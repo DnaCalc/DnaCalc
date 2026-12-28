@@ -222,10 +222,7 @@ mod provider_tests {
         assert_eq!(previous.frontier().results, current.frontier().results);
         assert!(!previous.0.cache.entries[&observed].dirty);
         assert!(current.0.cache.entries[&observed].dirty);
-        assert_eq!(
-            current.0.cache.entries[&observed].value,
-            CalcValue::number(77.0)
-        );
+        assert_eq!(current.0.cache.entries[&observed].value, CalcValue::number(77.0));
     }
 
     /// DNA provenance control: shape access keeps external ancestry without granting value access.
@@ -558,13 +555,7 @@ pub(crate) struct CatalogTables {
 }
 impl<'r> SnapshotCatalog<'r> {
     pub(crate) fn new(root: &'r ModelRoot) -> Self {
-        Self {
-            root,
-            trace: None,
-            unbound: &[],
-            missed: None,
-            tables: Cell::default(),
-        }
+        Self { root, trace: None, unbound: &[], missed: None, tables: Cell::default() }
     }
     pub(crate) fn tables_used(&self) -> CatalogTables {
         self.tables.get()
@@ -767,8 +758,7 @@ impl ReferenceCatalog for SnapshotCatalog<'_> {
             .iter()
             .find(|sheet| {
                 let units = sheet.name().text().utf16_code_units();
-                units == wanted.as_slice()
-                    || String::from_utf16(units).is_ok_and(|held| same(&held))
+                units == wanted.as_slice() || String::from_utf16(units).is_ok_and(|held| same(&held))
             })
             .map(|sheet| sheet.id());
         if found.is_none()
@@ -820,10 +810,7 @@ impl ReferenceCatalog for SnapshotCatalog<'_> {
         });
         match found {
             Some(table) => {
-                self.tables.set(CatalogTables {
-                    named: true,
-                    ..self.tables.get()
-                });
+                self.tables.set(CatalogTables { named: true, ..self.tables.get() });
                 TableLookup::Found(table_info(table))
             }
             None => TableLookup::Unknown,
@@ -832,10 +819,7 @@ impl ReferenceCatalog for SnapshotCatalog<'_> {
 
     /// The snapshot's table whose area holds `cell` (L3).
     fn table_containing(&self, cell: CellKey) -> TableLookup {
-        self.tables.set(CatalogTables {
-            own: true,
-            ..self.tables.get()
-        });
+        self.tables.set(CatalogTables { own: true, ..self.tables.get() });
         match self
             .root
             .definitions()
@@ -928,10 +912,7 @@ impl ReferenceCatalog for SnapshotCatalog<'_> {
 /// A document table as CalcFml's binding reads it.
 /// Whether formulas bind to the tables `a` as they bind to `b`: the facts binding reads
 /// ([`table_info`]) are the same, whatever the style, filter or labels.
-pub(crate) fn same_table_bindings(
-    a: &[calc_doc_model::Table],
-    b: &[calc_doc_model::Table],
-) -> bool {
+pub(crate) fn same_table_bindings(a: &[calc_doc_model::Table], b: &[calc_doc_model::Table]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| table_info(a) == table_info(b))
 }
 
@@ -1046,7 +1027,10 @@ impl BoundarySnapshot {
             FormulaResult::NotModeled { .. } => return,
         };
         let requirement = state.contract.requirement(node);
-        let held = state.spills.get(at).or_else(|| state.cached_arrays.get(at));
+        let held = state
+            .spills
+            .get(at)
+            .or_else(|| state.cached_arrays.get(at));
         let extent = held.map(Spill::area);
         if let Some(spill) = held {
             self.spills.insert(spill.clone());
@@ -1352,10 +1336,7 @@ impl Progress {
         if self.settled == Settled::Unread {
             self.settled = Settled::No;
         }
-        if result
-            .stamp()
-            .is_some_and(|stamp| !stamp.reads.stands_while_settled())
-        {
+        if result.stamp().is_some_and(|stamp| !stamp.reads.stands_while_settled()) {
             self.unproved.push(node);
         }
         self.staged.insert(node.slot(), (node, result));
@@ -1733,13 +1714,7 @@ impl<'a> WorkbookReader<'a> {
         let left = self.swap_effects(before);
         // The cells a link's cache holds stay as they are, and reading each has the same effect.
         let external = self.external_sheet(area.sheet()).is_some();
-        if answers
-            && left
-                == (ReadEffects {
-                    external,
-                    ..ReadEffects::default()
-                })
-        {
+        if answers && left == (ReadEffects { external, ..ReadEffects::default() }) {
             return true;
         }
         if left.uncomputed.is_some() {
@@ -1777,7 +1752,10 @@ impl<'a> WorkbookReader<'a> {
         let pending = |node| {
             self.view.progress.is_scheduled(node)
                 && !self.view.progress.is_evaluated(node)
-                && !self.view.iterates.is_some_and(|sweep| sweep.contains(node))
+                && !self
+                    .view
+                    .iterates
+                    .is_some_and(|sweep| sweep.contains(node))
                 && !matches!(
                     self.view.state.bindings.get(&node),
                     Some(crate::state::Binding::Refused(_)) | None
@@ -1849,19 +1827,19 @@ impl<'a> WorkbookReader<'a> {
                     });
             }
             if found.is_none() {
-                found =
-                    self.view
-                        .progress
-                        .footprints()
-                        .meeting(area)
-                        .find_map(|(node, footprint)| {
-                            pending(node)
-                                .then(|| {
-                                    area.intersection(footprint)
-                                        .map(|part| (part.first(), node))
-                                })
-                                .flatten()
-                        });
+                found = self
+                    .view
+                    .progress
+                    .footprints()
+                    .meeting(area)
+                    .find_map(|(node, footprint)| {
+                        pending(node)
+                            .then(|| {
+                                area.intersection(footprint)
+                                    .map(|part| (part.first(), node))
+                            })
+                            .flatten()
+                    });
             }
             if found.is_some() {
                 break;
@@ -2139,7 +2117,8 @@ impl<'a> WorkbookReader<'a> {
                 {
                     return Err(Unread::Kept);
                 }
-                if result.calculated().is_some() && swept.is_some() {
+                if result.calculated().is_some() && swept.is_some()
+                {
                     self.iterative_read(at, crate::contract::IterationReadKind::CurrentPass);
                 }
                 result
@@ -2505,10 +2484,7 @@ impl<'a> WorkbookReader<'a> {
                 return sink(CellRun::Blank(count));
             }
             for index in from..from + count {
-                let at = (
-                    first.row() + (index / width) as u32,
-                    first.column() + (index % width) as u32,
-                );
+                let at = (first.row() + (index / width) as u32, first.column() + (index % width) as u32);
                 if held.blanks.contains(&at) {
                     sink(CellRun::Blank(1))?;
                 } else {
@@ -2874,11 +2850,7 @@ impl ReferenceReader for WorkbookReader<'_> {
         })
     }
 
-    fn shared_sum(
-        &mut self,
-        _: calc_fml::ReadRequest,
-        area: GridArea,
-    ) -> Option<calc_fml::reference::AreaSum> {
+    fn shared_sum(&mut self, _: calc_fml::ReadRequest, area: GridArea) -> Option<calc_fml::reference::AreaSum> {
         let kept = self.sums(area)?.sum(area)?;
         #[cfg(feature = "growth-counts")]
         crate::work_count::visit(1);
@@ -2892,11 +2864,7 @@ impl ReferenceReader for WorkbookReader<'_> {
         }
     }
 
-    fn shared_cells(
-        &mut self,
-        _: calc_fml::ReadRequest,
-        area: GridArea,
-    ) -> Option<calc_fml::reference::AreaCells> {
+    fn shared_cells(&mut self, _: calc_fml::ReadRequest, area: GridArea) -> Option<calc_fml::reference::AreaCells> {
         let kept = self.sums(area)?.cells(area)?;
         #[cfg(feature = "growth-counts")]
         crate::work_count::visit(1);
@@ -2932,16 +2900,9 @@ impl ReferenceReader for WorkbookReader<'_> {
         // The cells that such a formula fills are left out as its own cell is: under `=BYROW(A2:A4,
         // LAMBDA(r,SUBTOTAL(9,r)))` in B1, `=SUBTOTAL(9,B2:B3)` is 0 (Excel 16.0.20729, engine case
         // creator-nest-spill).
-        let filled = view
-            .spills
-            .meeting(area)
-            .into_iter()
-            .chain(view.state.spills.meeting(area));
+        let filled = view.spills.meeting(area).into_iter().chain(view.state.spills.meeting(area));
         for spill in filled.filter(|spill| view.state.subtotal_cells.contains(&spill.anchor())) {
-            let part = area
-                .intersection(spill.area())
-                .into_iter()
-                .flat_map(crate::data_table::cells_of);
+            let part = area.intersection(spill.area()).into_iter().flat_map(crate::data_table::cells_of);
             exclusions.nested_subtotals.extend(part.filter(|at| {
                 matches!(view.spill_at_any(*at), Ok(Some(filling)) if filling.anchor() == spill.anchor())
             }));
@@ -2959,22 +2920,12 @@ impl ReferenceReader for WorkbookReader<'_> {
         // On a sheet that hides the rows it does not list, only those with something to read matter: what a
         // spill filled there, or a cell the sheet's list has not caught up with.
         let definitions = view.inputs.definitions();
-        if definitions
-            .axis_layouts()
-            .rows_hidden_by_default(area.sheet())
-        {
+        if definitions.axis_layouts().rows_hidden_by_default(area.sheet()) {
             let width = u64::from(area.column_count());
-            let mut rows: BTreeSet<u32> = view
-                .inputs
-                .cells(area)
-                .into_iter()
-                .flatten()
-                .map(|(at, _)| at.row())
-                .collect();
+            let mut rows: BTreeSet<u32> =
+                view.inputs.cells(area).into_iter().flatten().map(|(at, _)| at.row()).collect();
             rows.extend(
-                self.overlays(area)
-                    .keys()
-                    .map(|index| area.first().row() + (index / width) as u32),
+                self.overlays(area).keys().map(|index| area.first().row() + (index / width) as u32),
             );
             rows.retain(|row| !definitions.axis_layouts().lists_row(area.sheet(), *row));
             exclusions.hidden_rows.extend(rows);
@@ -3034,8 +2985,7 @@ impl ReferenceReader for WorkbookReader<'_> {
             Err(Unread::Waits(node))
                 if view.caller == Some(node)
                     && view.kept.is_some()
-                    && (scalar(node)
-                        || self.manual_entry && self.read_spill_anchor(node, anchor)) =>
+                    && (scalar(node) || self.manual_entry && self.read_spill_anchor(node, anchor)) =>
             {
                 return SpillExtent::Area(GridArea::cell(anchor));
             }
@@ -3139,11 +3089,11 @@ impl HostFacts for WorkbookReader<'_> {
 
     fn pivot_table_at(&mut self, areas: &[GridArea]) -> Option<bool> {
         let pivots = self.view.inputs.definitions().pivots();
-        Some(pivots.tables().any(|table| {
-            areas
-                .iter()
-                .any(|area| area.intersection(table.area).is_some())
-        }))
+        Some(
+            pivots
+                .tables()
+                .any(|table| areas.iter().any(|area| area.intersection(table.area).is_some())),
+        )
     }
 
     fn pivot_legacy_cell(&mut self, name: &str, pivot_table: &[GridArea]) -> calc_fml::PivotLookup {
@@ -3178,22 +3128,14 @@ impl HostFacts for WorkbookReader<'_> {
         let array = legacy_array(definitions, cell);
         let Some(CellInput::Formula(text)) = self.view.inputs.cell(array.unwrap_or(cell)) else {
             let table = definitions.data_table_containing(cell);
-            return Some(
-                table.map(|table| format!("{{{}}}", crate::data_table::shown_call(table.inputs()))),
-            );
+            return Some(table.map(|table| format!("{{{}}}", crate::data_table::shown_call(table.inputs()))));
         };
         let legacy = array.is_none() && text.form() == calc_doc_model::FormulaForm::Legacy;
         let text = String::from_utf16(text.text().utf16_code_units()).ok()?;
-        if text
-            .to_ascii_lowercase()
-            .contains(calc_catalogue::USER_DEFINED_FUNCTION_PREFIX)
-        {
+        if text.to_ascii_lowercase().contains(calc_catalogue::USER_DEFINED_FUNCTION_PREFIX) {
             return None;
         }
-        let own = definitions
-            .tables()
-            .iter()
-            .find(|table| table.area.contains(cell));
+        let own = definitions.tables().iter().find(|table| table.area.contains(cell));
         let own = own.map(|table| table.display_name.as_str());
         let bindings = &self.view.state.callables;
         let loaded = |name: &str| bindings.bind(None, &format!("_xll.{name}")).is_some();
@@ -3202,18 +3144,11 @@ impl HostFacts for WorkbookReader<'_> {
         let names = definitions.name_table();
         let named = |name: &str| {
             let sheet = calc_doc_model::value::NameScope::Sheet(cell.sheet());
-            let node = names
-                .lookup(sheet, name)
-                .or_else(|| names.lookup(calc_doc_model::value::NameScope::Workbook, name))?;
+            let node = names.lookup(sheet, name).or_else(|| names.lookup(calc_doc_model::value::NameScope::Workbook, name))?;
             Some(node.definition().formula.as_str())
         };
-        let shown =
-            calc_fml::assist::worksheet_formula_display(&text, legacy.then_some(&named), own);
-        Some(if array.is_some() {
-            shown.map(|shown| format!("{{{shown}}}"))
-        } else {
-            shown
-        })
+        let shown = calc_fml::assist::worksheet_formula_display(&text, legacy.then_some(&named), own);
+        Some(if array.is_some() { shown.map(|shown| format!("{{{shown}}}")) } else { shown })
     }
 
     fn sheet_index(&mut self, sheet: SheetId) -> Option<u32> {
@@ -3278,9 +3213,7 @@ impl HostFacts for WorkbookReader<'_> {
         }
         let full = GridArea::full_sheet(sheet);
         let definitions = self.view.inputs.definitions();
-        let arrays = definitions
-            .arrays_meeting(full)
-            .map(|array| array.area().last().row());
+        let arrays = definitions.arrays_meeting(full).map(|array| array.area().last().row());
         let unloaded = definitions.unloaded_in(full).map(|(at, _)| at.row());
         let spills = self
             .view
@@ -3293,17 +3226,8 @@ impl HostFacts for WorkbookReader<'_> {
             .tables()
             .filter(|table| table.area.sheet() == sheet)
             .map(|table| table.area.last().row());
-        let formatted = self
-            .view
-            .workbook_facts
-            .and_then(|facts| facts.last_formatted_row(sheet));
-        arrays
-            .chain(unloaded)
-            .chain(spills)
-            .chain(pivots)
-            .chain(formatted)
-            .chain([last])
-            .max()
+        let formatted = self.view.workbook_facts.and_then(|facts| facts.last_formatted_row(sheet));
+        arrays.chain(unloaded).chain(spills).chain(pivots).chain(formatted).chain([last]).max()
     }
 
     fn workbook_facts(&mut self) -> Option<std::sync::Arc<dyn calc_fml::WorkbookFacts>> {
@@ -3396,10 +3320,7 @@ impl ObservationSnapshots {
             self.snapshot = Some(snapshot.clone());
             return snapshot;
         }
-        let snapshot = self
-            .snapshot
-            .as_mut()
-            .expect("a materialized observation cut");
+        let snapshot = self.snapshot.as_mut().expect("a materialized observation cut");
         if !self.changed.is_empty() || snapshot.view != version.view {
             let snapshot = Arc::make_mut(snapshot);
             snapshot.view = version.view;
@@ -3425,11 +3346,7 @@ impl ObservationSnapshots {
                 } else {
                     snapshot.provisional.insert(at);
                 }
-                if snapshot
-                    .entries
-                    .get(&at)
-                    .is_some_and(|entry| entry.external)
-                {
+                if snapshot.entries.get(&at).is_some_and(|entry| entry.external) {
                     snapshot.external_entries.insert(at);
                 } else {
                     snapshot.external_entries.remove(&at);
@@ -3574,11 +3491,7 @@ impl CachedReadLease {
             })
         };
         for (node, value) in iterates.into_iter().flat_map(|(sweep, _)| sweep.iter()) {
-            let value = if reads_start(node) {
-                &value.start
-            } else {
-                &value.now
-            };
+            let value = if reads_start(node) { &value.start } else { &value.now };
             let Some(record) = state.node(node) else {
                 continue;
             };

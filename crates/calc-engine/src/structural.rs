@@ -13,6 +13,7 @@
 //! [`relocate_formula`] is the text a copy of a formula cell writes in another cell, and
 //! [`move_references`] the text a move (cut and paste) of cells leaves a formula with (dc-09v).
 
+
 use crate::read::SnapshotCatalog;
 use calc_doc_model::{
     Axis, AxisChange, FormulaRewriter, FormulaText, ModelRoot, NameScope, StructuralChange,
@@ -81,12 +82,7 @@ fn without_lost_tables(root: &ModelRoot, change: &StructuralChange, text: &str) 
         return None;
     };
     let mut lost: Option<String> = None;
-    for table in root
-        .definitions()
-        .tables()
-        .iter()
-        .filter(|table| table.sheet == *sheet)
-    {
+    for table in root.definitions().tables().iter().filter(|table| table.sheet == *sheet) {
         let held = lost.as_deref().unwrap_or(text);
         if let Some(next) = calc_fml::reference::lose_table(held, &table.display_name) {
             lost = Some(next);
@@ -122,8 +118,7 @@ impl FormulaRewriter for ReferenceRewriter {
             &fml_edit(root, change),
             &SnapshotCatalog::new(root).for_formula(formula),
         );
-        let rewritten =
-            without_lost_tables(root, change, rewritten.as_deref().unwrap_or(&text)).or(rewritten);
+        let rewritten = without_lost_tables(root, change, rewritten.as_deref().unwrap_or(&text)).or(rewritten);
         // A structural edit may split one group's reference occurrences differently. The
         // first slice materializes it before moving any member, even for constant formulas.
         let rewritten = match rewritten {
@@ -132,9 +127,7 @@ impl FormulaRewriter for ReferenceRewriter {
             None => return None,
         };
         formula
-            .rewritten(ExcelText::from_utf16_code_units(
-                rewritten.encode_utf16().collect(),
-            ))
+            .rewritten(ExcelText::from_utf16_code_units(rewritten.encode_utf16().collect()))
             .ok()
     }
 
@@ -195,12 +188,7 @@ pub fn convert_formula_reference_type(
     reference_type: Option<calc_fml::reference::ReferenceType>,
 ) -> Option<String> {
     calc_fml::reference::convert_notation_with_type(
-        text,
-        at,
-        from,
-        to,
-        reference_type,
-        &SnapshotCatalog::new(root),
+        text, at, from, to, reference_type, &SnapshotCatalog::new(root),
     )
 }
 
@@ -215,9 +203,7 @@ pub fn relocate_formula(
     from: CellKey,
     to: CellKey,
 ) -> Option<FormulaText> {
-    placed(root, formula, |text, catalog| {
-        calc_fml::reference::relocated(text, from, to, catalog)
-    })
+    placed(root, formula, |text, catalog| calc_fml::reference::relocated(text, from, to, catalog))
 }
 
 /// [`relocate_formula`] for one of many copies, which reads each formula of `copies` in full once.
@@ -229,23 +215,15 @@ pub fn relocate_formula_among(
     to: CellKey,
 ) -> Option<FormulaText> {
     placed(root, formula, |text, catalog| {
-        copies.relocated(text, from, to, || {
-            calc_fml::reference::relocated(text, from, to, catalog)
-        })
+        copies.relocated(text, from, to, || calc_fml::reference::relocated(text, from, to, catalog))
     })
 }
 
 /// [`relocate_formula`] for a copy of the cells `source` that is pasted with rows and columns exchanged.
 pub fn relocate_formula_transposed(
-    root: &ModelRoot,
-    formula: &FormulaText,
-    source: GridArea,
-    from: CellKey,
-    to: CellKey,
+    root: &ModelRoot, formula: &FormulaText, source: GridArea, from: CellKey, to: CellKey,
 ) -> Option<FormulaText> {
-    placed(root, formula, |text, catalog| {
-        calc_fml::reference::relocated_transposed(text, source, from, to, catalog)
-    })
+    placed(root, formula, |text, catalog| calc_fml::reference::relocated_transposed(text, source, from, to, catalog))
 }
 
 fn placed(
@@ -258,9 +236,7 @@ fn placed(
     let placed = place(&text, &catalog)?;
     // A copy keeps the source's unbound qualifiers (dc-s2nf4).
     formula
-        .rewritten(ExcelText::from_utf16_code_units(
-            placed.encode_utf16().collect(),
-        ))
+        .rewritten(ExcelText::from_utf16_code_units(placed.encode_utf16().collect()))
         .ok()
 }
 
@@ -300,9 +276,7 @@ pub fn move_references(
         &SnapshotCatalog::new(root).for_formula(formula),
     )?;
     formula
-        .rewritten(ExcelText::from_utf16_code_units(
-            moved.encode_utf16().collect(),
-        ))
+        .rewritten(ExcelText::from_utf16_code_units(moved.encode_utf16().collect()))
         .ok()
 }
 
@@ -318,11 +292,7 @@ pub fn formula_for_workbook(
     let text = String::from_utf16(formula.text().utf16_code_units()).ok()?;
     let catalog = SnapshotCatalog::new(root).for_formula(formula);
     let next = calc_fml::reference::transform_for_workbook(&text, at, moving, &catalog, qualify)?;
-    formula
-        .rewritten(ExcelText::from_utf16_code_units(
-            next.encode_utf16().collect(),
-        ))
-        .ok()
+    formula.rewritten(ExcelText::from_utf16_code_units(next.encode_utf16().collect())).ok()
 }
 
 /// [`formula_for_workbook`] for what the defined name of `scope` refers to.
@@ -338,13 +308,7 @@ pub fn name_for_workbook(
         NameScope::Workbook => root.sheets().first()?.id(),
     };
     let text = formula.strip_prefix('=').unwrap_or(formula);
-    calc_fml::reference::transform_name_for_workbook(
-        text,
-        sheet,
-        moving,
-        &SnapshotCatalog::new(root),
-        qualify,
-    )
+    calc_fml::reference::transform_name_for_workbook(text, sheet, moving, &SnapshotCatalog::new(root), qualify)
 }
 
 /// The formula a move of the cells of `area` to `to` leaves the defined name of `scope` with,
@@ -362,7 +326,12 @@ pub fn move_name(
         NameScope::Workbook => root.sheets().first()?.id(),
     };
     let text = formula.strip_prefix('=').unwrap_or(formula);
-    transform_name(text, sheet, edit, &SnapshotCatalog::new(root))
+    transform_name(
+        text,
+        sheet,
+        edit,
+        &SnapshotCatalog::new(root),
+    )
 }
 
 /// The text a formula of `source` has on the sheet's copy `name`: a reference that names the source names
@@ -374,32 +343,16 @@ pub fn copied_sheet_formula(
     name: &str,
 ) -> Option<FormulaText> {
     let text = String::from_utf16(formula.text().utf16_code_units()).ok()?;
-    let copied = copied_text(
-        root,
-        &text,
-        source,
-        name,
-        &SnapshotCatalog::new(root).for_formula(formula),
-    )?;
+    let copied = copied_text(root, &text, source, name, &SnapshotCatalog::new(root).for_formula(formula))?;
     formula
-        .rewritten(ExcelText::from_utf16_code_units(
-            copied.encode_utf16().collect(),
-        ))
+        .rewritten(ExcelText::from_utf16_code_units(copied.encode_utf16().collect()))
         .ok()
 }
 
 /// [`copied_sheet_formula`] for the text of a defined name, a rule or a chart series, with or without `=`.
-pub fn copied_sheet_text(
-    root: &ModelRoot,
-    text: &str,
-    source: SheetId,
-    name: &str,
-) -> Option<String> {
-    let (sign, body) = text
-        .strip_prefix('=')
-        .map_or(("", text), |body| ("=", body));
-    copied_text(root, body, source, name, &SnapshotCatalog::new(root))
-        .map(|copied| format!("{sign}{copied}"))
+pub fn copied_sheet_text(root: &ModelRoot, text: &str, source: SheetId, name: &str) -> Option<String> {
+    let (sign, body) = text.strip_prefix('=').map_or(("", text), |body| ("=", body));
+    copied_text(root, body, source, name, &SnapshotCatalog::new(root)).map(|copied| format!("{sign}{copied}"))
 }
 
 fn copied_text(
@@ -411,10 +364,7 @@ fn copied_text(
 ) -> Option<String> {
     root.sheet_by_id(source)?;
     let at = CellKey::new(source, 1, 1).ok()?;
-    let edit = StructuralEdit::CopySheet {
-        sheet: source,
-        name: name.to_owned(),
-    };
+    let edit = StructuralEdit::CopySheet { sheet: source, name: name.to_owned() };
     transform_formula(text, at, &edit, catalog)
 }
 
@@ -444,11 +394,7 @@ pub fn shift_formula(
 }
 
 /// The references of `formula`, entered at `at` with its `=`: where each stands, in UTF-16 code units, and its cells.
-pub fn reference_sites(
-    root: &ModelRoot,
-    formula: &str,
-    at: CellKey,
-) -> Vec<(usize, usize, GridArea)> {
+pub fn reference_sites(root: &ModelRoot, formula: &str, at: CellKey) -> Vec<(usize, usize, GridArea)> {
     use calc_fml::reference::{FormulaAnchor, bind_references};
     let catalog = SnapshotCatalog::new(root);
     let tree = calc_fml::parse_formula(formula);
@@ -465,49 +411,27 @@ pub fn reference_sites(
 
 /// The rows and the columns at which a cell that has the relative formula `formula` of the cell `at` begins or ends to
 /// read a row or a column of `area`: between two of them all cells read `area` alike.
-pub fn reading_breaks(
-    root: &ModelRoot,
-    formula: &str,
-    at: CellKey,
-    area: GridArea,
-) -> (BTreeSet<u32>, BTreeSet<u32>) {
+pub fn reading_breaks(root: &ModelRoot, formula: &str, at: CellKey, area: GridArea) -> (BTreeSet<u32>, BTreeSet<u32>) {
     use calc_fml::reference::{AxisRef, FormulaAnchor, ReferenceShape, bind_references};
     let whole = format!("={}", formula.strip_prefix('=').unwrap_or(formula));
     let (mut rows, mut columns) = (BTreeSet::new(), BTreeSet::new());
     let add = |into: &mut BTreeSet<u32>, axis: AxisRef, first: u32, last: u32| {
         if let AxisRef::Relative(offset) = axis {
-            into.extend(
-                [first, last + 1]
-                    .into_iter()
-                    .filter_map(|edge| u32::try_from(i64::from(edge) - i64::from(offset)).ok()),
-            );
+            into.extend([first, last + 1].into_iter().filter_map(|edge| u32::try_from(i64::from(edge) - i64::from(offset)).ok()));
         }
     };
     let (first, last) = (area.first(), area.last());
-    let sites = bind_references(
-        &calc_fml::parse_formula(&whole),
-        ReferenceNotation::A1,
-        FormulaAnchor::new(at),
-        &SnapshotCatalog::new(root),
-    );
-    for shape in sites
-        .into_iter()
-        .filter_map(|site| Some(site.binding.ok()?.shape))
-    {
+    let sites = bind_references(&calc_fml::parse_formula(&whole), ReferenceNotation::A1, FormulaAnchor::new(at), &SnapshotCatalog::new(root));
+    for shape in sites.into_iter().filter_map(|site| Some(site.binding.ok()?.shape)) {
         let (down, across) = match shape {
             ReferenceShape::Cell(cell) => (vec![cell.row], vec![cell.column]),
-            ReferenceShape::Area { first, last } => {
-                (vec![first.row, last.row], vec![first.column, last.column])
-            }
+            ReferenceShape::Area { first, last } => (vec![first.row, last.row], vec![first.column, last.column]),
             ReferenceShape::Rows { first, last } => (vec![first, last], Vec::new()),
             ReferenceShape::Columns { first, last } => (Vec::new(), vec![first, last]),
             ReferenceShape::Deleted => continue,
         };
-        down.into_iter()
-            .for_each(|axis| add(&mut rows, axis, first.row(), last.row()));
-        across
-            .into_iter()
-            .for_each(|axis| add(&mut columns, axis, first.column(), last.column()));
+        down.into_iter().for_each(|axis| add(&mut rows, axis, first.row(), last.row()));
+        across.into_iter().for_each(|axis| add(&mut columns, axis, first.column(), last.column()));
     }
     (rows, columns)
 }
@@ -517,27 +441,15 @@ pub fn refers_to(root: &ModelRoot, formula: &str, at: CellKey, area: GridArea) -
     use calc_fml::reference::{FormulaAnchor, bind_references};
     let whole = format!("={}", formula.strip_prefix('=').unwrap_or(formula));
     let anchor = FormulaAnchor::new(at);
-    bind_references(
-        &calc_fml::parse_formula(&whole),
-        ReferenceNotation::A1,
-        anchor,
-        &SnapshotCatalog::new(root),
-    )
-    .into_iter()
-    .filter_map(|site| site.binding.ok()?.instantiate(anchor).ok())
-    .any(|found| found.intersection(area).is_some())
+    bind_references(&calc_fml::parse_formula(&whole), ReferenceNotation::A1, anchor, &SnapshotCatalog::new(root))
+        .into_iter()
+        .filter_map(|site| site.binding.ok()?.instantiate(anchor).ok())
+        .any(|found| found.intersection(area).is_some())
 }
 
 /// `formula` with every reference to all rows of `data`, in some of its columns, reaching `count` rows further, or less far when it is negative; `None`
 /// when it has none. With `header` a reference that begins in the row above `data` is one of them.
-pub fn reach_new_rows(
-    root: &ModelRoot,
-    formula: &str,
-    at: CellKey,
-    data: GridArea,
-    header: bool,
-    count: i64,
-) -> Option<String> {
+pub fn reach_new_rows(root: &ModelRoot, formula: &str, at: CellKey, data: GridArea, header: bool, count: i64) -> Option<String> {
     if !formula.contains(':') {
         return None;
     }
@@ -545,11 +457,9 @@ pub fn reach_new_rows(
     let mut found: Vec<(usize, usize)> = reference_sites(root, &whole, at)
         .into_iter()
         .filter(|(_, _, area)| {
-            area.last().row() == data.last().row()
-                && data.contains(area.last())
+            area.last().row() == data.last().row() && data.contains(area.last())
                 && (data.first().column()..=data.last().column()).contains(&area.first().column())
-                && (area.first().row() == data.first().row()
-                    || header && area.first().row() + 1 == data.first().row())
+                && (area.first().row() == data.first().row() || header && area.first().row() + 1 == data.first().row())
         })
         .map(|(start, end, _)| (start, end))
         .collect();
@@ -561,12 +471,7 @@ pub fn reach_new_rows(
     let digits = |unit: &u16| (u16::from(b'0')..=u16::from(b'9')).contains(unit);
     let last = (i64::from(data.last().row()) + count).to_string();
     for (start, end) in found.into_iter().rev() {
-        let from = end
-            - units[start..end]
-                .iter()
-                .rev()
-                .take_while(|unit| digits(unit))
-                .count();
+        let from = end - units[start..end].iter().rev().take_while(|unit| digits(unit)).count();
         if from < end {
             units.splice(from..end, last.encode_utf16());
         }

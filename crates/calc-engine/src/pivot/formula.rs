@@ -116,29 +116,16 @@ fn check_syntax(tree: &calc_fml::syntax::SyntaxTree) -> Result<(), FormulaIssue>
             | SyntaxKind::PrefixExpr
             | SyntaxKind::PostfixExpr
             | SyntaxKind::GroupingExpr => {}
-            SyntaxKind::CallExpr => {
-                check_function(node.tokens().first().map_or("", |token| token.text()))?
-            }
+            SyntaxKind::CallExpr => check_function(node.tokens().first().map_or("", |token| token.text()))?,
             SyntaxKind::ArrayLiteralExpr => {
-                return Err(FormulaIssue::NotModelled(
-                    "Arrays in the formula of a calculated field are not modelled",
-                ));
+                return Err(FormulaIssue::NotModelled("Arrays in the formula of a calculated field are not modelled"));
             }
             _ => return Err(FormulaIssue::Wrong),
         }
         nodes.extend(node.child_nodes());
     }
-    let stray = |token: &&calc_fml::syntax::Token| {
-        matches!(
-            token.kind(),
-            TokenKind::At | TokenKind::Hash | TokenKind::Unknown
-        )
-    };
-    if tree.root().tokens().iter().any(stray) {
-        Err(FormulaIssue::Wrong)
-    } else {
-        Ok(())
-    }
+    let stray = |token: &&calc_fml::syntax::Token| matches!(token.kind(), TokenKind::At | TokenKind::Hash | TokenKind::Unknown);
+    if tree.root().tokens().iter().any(stray) { Err(FormulaIssue::Wrong) } else { Ok(()) }
 }
 
 /// Excel takes the functions of a worksheet that need neither cells nor a new value at each calculation: `NOW()` and
@@ -151,19 +138,10 @@ fn check_function(spelling: &str) -> Result<(), FormulaIssue> {
         Some(calc_catalogue::DeclarationRef::Worksheet(function)) => {
             let of_references = function.traits.shaped_by_reference
                 || OF_REFERENCES.contains(&name.as_str())
-                || function
-                    .parameters
-                    .iter()
-                    .any(|parameter| parameter.class == calc_catalogue::ParameterClass::Reference);
-            if function.traits.volatile || of_references {
-                Err(FormulaIssue::Wrong)
-            } else {
-                Ok(())
-            }
+                || function.parameters.iter().any(|parameter| parameter.class == calc_catalogue::ParameterClass::Reference);
+            if function.traits.volatile || of_references { Err(FormulaIssue::Wrong) } else { Ok(()) }
         }
-        Some(_) => Err(FormulaIssue::NotModelled(
-            "This function in the formula of a calculated field is not modelled",
-        )),
+        Some(_) => Err(FormulaIssue::NotModelled("This function in the formula of a calculated field is not modelled")),
         None => Err(FormulaIssue::Wrong),
     }
 }
@@ -180,8 +158,7 @@ pub enum FormulaIssue {
 
 /// Excel's words for the formulas of calculated items (16.0.20729, dc-2y7n7).
 const UNKNOWN_ITEM: &str = "An item name cannot be found. Check that you've typed the name correctly and the item is present in the PivotTable report.";
-const OTHER_FIELD: &str =
-    "PivotTable formulas can only refer to items in the same field as the calculated item.";
+const OTHER_FIELD: &str = "PivotTable formulas can only refer to items in the same field as the calculated item.";
 const NEEDS_CELLS: &str = "References, names, and arrays are not supported in PivotTable formulas.";
 const INCOMPLETE: &str = "This is an incomplete formula. It has an operator, like + or -, not followed by an operand. Try one of the following: \
     • Add the missing operand to the formula, or delete the extra operator. \
@@ -193,9 +170,7 @@ impl FormulaIssue {
 
     pub const fn text(self) -> &'static str {
         match self {
-            Self::Wrong => {
-                "The formula of a calculated field can use the names of other fields, numbers, texts and functions that need no cells"
-            }
+            Self::Wrong => "The formula of a calculated field can use the names of other fields, numbers, texts and functions that need no cells",
             Self::Item(why) | Self::NotModelled(why) => why,
         }
     }
@@ -203,16 +178,7 @@ impl FormulaIssue {
 
 /// How many leading fields of the cache come from the source. Calculated and grouped fields follow them.
 pub(super) fn source_count(cache: &PivotCache) -> usize {
-    cache
-        .fields
-        .iter()
-        .take_while(|field| {
-            !matches!(
-                field.attributes.get("databaseField").map(String::as_str),
-                Some("0" | "false")
-            )
-        })
-        .count()
+    cache.fields.iter().take_while(|field| !matches!(field.attributes.get("databaseField").map(String::as_str), Some("0" | "false"))).count()
 }
 
 /// The formula of a calculated field, ready for the totals of the source's fields.
@@ -224,49 +190,19 @@ pub(super) struct FieldFormula {
 
 impl FieldFormula {
     /// Reads the formula; unknown names and references refuse. Another calculated field takes part with its own formula.
-    pub(super) fn of(
-        cache: &PivotCache,
-        field: usize,
-        anchor: CellKey,
-    ) -> Result<Self, PivotIssue> {
+    pub(super) fn of(cache: &PivotCache, field: usize, anchor: CellKey) -> Result<Self, PivotIssue> {
         Self::read(cache, field, anchor).map_err(|issue| refusal(&cache.part, issue.text()))
     }
 
-    pub(super) fn read(
-        cache: &PivotCache,
-        field: usize,
-        anchor: CellKey,
-    ) -> Result<Self, FormulaIssue> {
+    pub(super) fn read(cache: &PivotCache, field: usize, anchor: CellKey) -> Result<Self, FormulaIssue> {
         let mut reads = Vec::new();
         let mut text = String::new();
-        expand(
-            cache,
-            &FieldNames::of(cache)?,
-            field,
-            &mut vec![field],
-            &mut reads,
-            &mut text,
-        )?;
-        let names = (0..reads.len())
-            .map(|at| {
-                (
-                    calc_value::fold_workbook_name(&placeholder(at)),
-                    format!("${}$1", column_name(at + 1)),
-                )
-            })
-            .collect();
-        Ok(Self {
-            reads,
-            ready: ReadyFormula::of(&text, FieldCatalog { names }, anchor)?,
-        })
+        expand(cache, &FieldNames::of(cache)?, field, &mut vec![field], &mut reads, &mut text)?;
+        let names = (0..reads.len()).map(|at| (calc_value::fold_workbook_name(&placeholder(at)), format!("${}$1", column_name(at + 1)))).collect();
+        Ok(Self { reads, ready: ReadyFormula::of(&text, FieldCatalog { names }, anchor)? })
     }
 
-    pub(super) fn value(
-        &self,
-        cache: &PivotCache,
-        totals: &[CalcValue],
-        numeric: &calc_value::NumericMode,
-    ) -> Result<CalcValue, PivotIssue> {
+    pub(super) fn value(&self, cache: &PivotCache, totals: &[CalcValue], numeric: &calc_value::NumericMode) -> Result<CalcValue, PivotIssue> {
         self.ready.value(cache, totals, numeric)
     }
 }
@@ -279,34 +215,15 @@ pub(super) struct Sums<K> {
 
 impl<K: Ord> Sums<K> {
     /// `None` for a field that is not calculated.
-    pub(super) fn of(
-        table: &PivotTable,
-        cache: &PivotCache,
-        field: usize,
-    ) -> Result<Option<Self>, PivotIssue> {
-        if !cache
-            .fields
-            .get(field)
-            .is_some_and(|field| field.attributes.contains_key("formula"))
-        {
+    pub(super) fn of(table: &PivotTable, cache: &PivotCache, field: usize) -> Result<Option<Self>, PivotIssue> {
+        if !cache.fields.get(field).is_some_and(|field| field.attributes.contains_key("formula")) {
             return Ok(None);
         }
-        Ok(Some(Self {
-            formula: FieldFormula::of(cache, field, table.area.first())?,
-            totals: BTreeMap::new(),
-        }))
+        Ok(Some(Self { formula: FieldFormula::of(cache, field, table.area.first())?, totals: BTreeMap::new() }))
     }
 
-    pub(super) fn add(
-        &mut self,
-        place: K,
-        cache: &PivotCache,
-        record: &[PivotItem],
-    ) -> Result<(), PivotIssue> {
-        let sums = self
-            .totals
-            .entry(place)
-            .or_insert_with(|| vec![Total::default(); self.formula.reads.len()]);
+    pub(super) fn add(&mut self, place: K, cache: &PivotCache, record: &[PivotItem]) -> Result<(), PivotIssue> {
+        let sums = self.totals.entry(place).or_insert_with(|| vec![Total::default(); self.formula.reads.len()]);
         for (sum, &field) in sums.iter_mut().zip(&self.formula.reads) {
             sum.push(resolve(cache, record, field)?)?;
         }
@@ -319,32 +236,16 @@ impl<K: Ord> Sums<K> {
     }
 
     /// What the field shows at `place`. Without records every sum is zero (Excel, m1-calculation calc-field-if).
-    pub(super) fn total(
-        &self,
-        place: &K,
-        cache: &PivotCache,
-        numeric: &calc_value::NumericMode,
-    ) -> Result<Total, PivotIssue> {
+    pub(super) fn total(&self, place: &K, cache: &PivotCache, numeric: &calc_value::NumericMode) -> Result<Total, PivotIssue> {
         self.of_sums(self.held(place).unwrap_or_default(), cache, numeric)
     }
 
-    pub(super) fn of_sums(
-        &self,
-        sums: &[Total],
-        cache: &PivotCache,
-        numeric: &calc_value::NumericMode,
-    ) -> Result<Total, PivotIssue> {
-        let values: Vec<_> = (0..self.formula.reads.len())
-            .map(|at| {
-                sums.get(at)
-                    .map(|sum| sum.result("sum"))
-                    .filter(|sum| !matches!(sum.core_ref(), calc_value::CoreRef::Empty))
-                    .unwrap_or_else(|| CalcValue::number(0.0))
-            })
-            .collect();
-        self.formula
-            .value(cache, &values, numeric)
-            .map(Total::calculated)
+    pub(super) fn of_sums(&self, sums: &[Total], cache: &PivotCache, numeric: &calc_value::NumericMode) -> Result<Total, PivotIssue> {
+        let values: Vec<_> = (0..self.formula.reads.len()).map(|at| {
+            sums.get(at).map(|sum| sum.result("sum")).filter(|sum| !matches!(sum.core_ref(), calc_value::CoreRef::Empty))
+                .unwrap_or_else(|| CalcValue::number(0.0))
+        }).collect();
+        self.formula.value(cache, &values, numeric).map(Total::calculated)
     }
 }
 
@@ -374,13 +275,8 @@ impl FieldNames {
     fn of(cache: &PivotCache) -> Result<Self, FormulaIssue> {
         let mut names = BTreeMap::new();
         for (at, field) in cache.fields.iter().enumerate() {
-            if names
-                .insert(calc_value::fold_workbook_name(&field.name), at)
-                .is_some()
-            {
-                return Err(FormulaIssue::NotModelled(
-                    "Ambiguous calculated-field names",
-                ));
+            if names.insert(calc_value::fold_workbook_name(&field.name), at).is_some() {
+                return Err(FormulaIssue::NotModelled("Ambiguous calculated-field names"));
             }
         }
         Ok(Self(names))
@@ -443,25 +339,10 @@ fn parts(formula: &str, names: &dyn Names) -> Result<Vec<Part>, FormulaIssue> {
             let (name, end) = quoted(start)?;
             (name, spaces(end), true)
         } else {
-            let end = letters[start..]
-                .iter()
-                .position(|&letter| letter == ']')
-                .map_or(letters.len(), |length| start + length);
-            (
-                letters[start..end]
-                    .iter()
-                    .collect::<String>()
-                    .trim_end()
-                    .to_owned(),
-                end,
-                false,
-            )
+            let end = letters[start..].iter().position(|&letter| letter == ']').map_or(letters.len(), |length| start + length);
+            (letters[start..end].iter().collect::<String>().trim_end().to_owned(), end, false)
         };
-        if letters.get(end) == Some(&']') {
-            Ok((name, quotes, end + 1))
-        } else {
-            Err(FormulaIssue::Wrong)
-        }
+        if letters.get(end) == Some(&']') { Ok((name, quotes, end + 1)) } else { Err(FormulaIssue::Wrong) }
     };
     while let Some(&letter) = letters.get(at) {
         let start = at;
@@ -489,23 +370,17 @@ fn parts(formula: &str, names: &dyn Names) -> Result<Vec<Part>, FormulaIssue> {
             '#' => {
                 // An error, as `#NAME?` where a field was deleted.
                 at += 1;
-                while letters.get(at).is_some_and(|letter| {
-                    letter.is_ascii_alphanumeric() || matches!(letter, '/' | '_')
-                }) {
+                while letters.get(at).is_some_and(|letter| letter.is_ascii_alphanumeric() || matches!(letter, '/' | '_')) {
                     at += 1;
                 }
                 at += usize::from(matches!(letters.get(at), Some('!' | '?')));
             }
             '0'..='9' | '.' => {
-                while letters
-                    .get(at)
-                    .is_some_and(|letter| letter.is_ascii_digit() || *letter == '.')
-                {
+                while letters.get(at).is_some_and(|letter| letter.is_ascii_digit() || *letter == '.') {
                     at += 1;
                 }
                 if matches!(letters.get(at), Some('e' | 'E')) {
-                    let signed =
-                        at + 1 + usize::from(matches!(letters.get(at + 1), Some('+' | '-')));
+                    let signed = at + 1 + usize::from(matches!(letters.get(at + 1), Some('+' | '-')));
                     if letters.get(signed).is_some_and(char::is_ascii_digit) {
                         at = signed;
                         while letters.get(at).is_some_and(char::is_ascii_digit) {
@@ -523,10 +398,7 @@ fn parts(formula: &str, names: &dyn Names) -> Result<Vec<Part>, FormulaIssue> {
                         end += 1;
                     }
                     words.push(end);
-                    while letters
-                        .get(end)
-                        .is_some_and(|letter| letter.is_whitespace())
-                    {
+                    while letters.get(end).is_some_and(|letter| letter.is_whitespace()) {
                         end += 1;
                     }
                 }
@@ -541,11 +413,7 @@ fn parts(formula: &str, names: &dyn Names) -> Result<Vec<Part>, FormulaIssue> {
                     continue;
                 }
                 if next != Some(&'(') {
-                    if let Some((end, own)) = words
-                        .iter()
-                        .rev()
-                        .find_map(|&end| Some((end, names.find(&run(end))?)))
-                    {
+                    if let Some((end, own)) = words.iter().rev().find_map(|&end| Some((end, names.find(&run(end))?))) {
                         at = spaces(end);
                         named(own, &mut text);
                         continue;
@@ -575,30 +443,20 @@ fn expand(
     reads: &mut Vec<usize>,
     out: &mut String,
 ) -> Result<(), FormulaIssue> {
-    let formula = cache
-        .fields
-        .get(field)
-        .and_then(|field| field.attributes.get("formula"))
-        .ok_or(FormulaIssue::NotModelled(
-            "A calculated field has no formula",
-        ))?;
+    let formula = cache.fields.get(field).and_then(|field| field.attributes.get("formula"))
+        .ok_or(FormulaIssue::NotModelled("A calculated field has no formula"))?;
     for part in parts(formula, names)? {
         match part {
             Part::Text(text) => out.push_str(&text),
             Part::Named(named) if named < source_count(cache) => {
-                let place = reads
-                    .iter()
-                    .position(|&read| read == named)
-                    .unwrap_or_else(|| {
-                        reads.push(named);
-                        reads.len() - 1
-                    });
+                let place = reads.iter().position(|&read| read == named).unwrap_or_else(|| {
+                    reads.push(named);
+                    reads.len() - 1
+                });
                 out.push_str(&placeholder(place));
             }
             Part::Named(named) if open.contains(&named) => {
-                return Err(FormulaIssue::NotModelled(
-                    "A calculated field's formula goes round in a circle",
-                ));
+                return Err(FormulaIssue::NotModelled("A calculated field's formula goes round in a circle"));
             }
             Part::Named(named) => {
                 open.push(named);
@@ -609,9 +467,7 @@ fn expand(
             }
         }
         if out.len() > 32_768 {
-            return Err(FormulaIssue::NotModelled(
-                "A calculated field's formula is too long",
-            ));
+            return Err(FormulaIssue::NotModelled("A calculated field's formula is too long"));
         }
     }
     Ok(())
@@ -619,17 +475,9 @@ fn expand(
 
 /// The formula as Excel keeps it: the fields as their names are written, functions in capitals, numbers in full.
 /// `typed` is without its equal sign. Fields for which `gone` holds become `#NAME?`, as when they are deleted.
-pub fn kept_formula(
-    cache: &PivotCache,
-    typed: &str,
-    gone: impl Fn(usize) -> bool,
-) -> Result<String, FormulaIssue> {
+pub fn kept_formula(cache: &PivotCache, typed: &str, gone: impl Fn(usize) -> bool) -> Result<String, FormulaIssue> {
     written(parts(typed.trim(), &FieldNames::of(cache)?)?, |field| {
-        if gone(field) {
-            "#NAME?".to_owned()
-        } else {
-            calc_fml::reference::format_sheet_qualifier(&cache.fields[field].name)
-        }
+        if gone(field) { "#NAME?".to_owned() } else { calc_fml::reference::format_sheet_qualifier(&cache.fields[field].name) }
     })
 }
 
@@ -655,8 +503,7 @@ fn written(parts: Vec<Part>, spelled: impl Fn(usize) -> String) -> Result<String
     let mut nodes = vec![tree.root()];
     while let Some(node) = nodes.pop() {
         if matches!(node.kind(), calc_fml::syntax::SyntaxKind::CallExpr)
-            && let Some(name) = node.tokens().first()
-        {
+            && let Some(name) = node.tokens().first() {
             names.push((name.span().start, name.text().to_ascii_uppercase()));
         }
         nodes.extend(node.child_nodes());
@@ -665,10 +512,7 @@ fn written(parts: Vec<Part>, spelled: impl Fn(usize) -> String) -> Result<String
     for (start, name) in names {
         written.replace_range(start..start + name.len(), &name);
     }
-    let mut written =
-        calc_fml::eval::canonicalize_entry_numbers(&calc_fml::parse_formula(&written))
-            .unwrap_or(written)
-            .split_off(1);
+    let mut written = calc_fml::eval::canonicalize_entry_numbers(&calc_fml::parse_formula(&written)).unwrap_or(written).split_off(1);
     // From the last to the first, so that `PivotTotal_1` is never found in `PivotTotal_12`, nor in a name put in before.
     for (at, &name) in named.iter().enumerate().rev() {
         written = written.replacen(&placeholder(at), &spelled(name), 1);
@@ -694,41 +538,17 @@ impl ReadyFormula {
         if !calc_fml::bind_references(&tree, ReferenceNotation::A1, origin, &catalog).is_empty() {
             return Err(FormulaIssue::Wrong);
         }
-        let plan = calc_fml::compile_loaded(
-            &tree,
-            ReferenceNotation::A1,
-            origin,
-            &catalog,
-            &mut PlanCache::new(),
-        )
-        .map_err(|_| FormulaIssue::NotModelled("This calculated-field formula is not modelled"))?;
-        Ok(Self {
-            instance: calc_fml::instantiate(&plan, origin),
-            catalog,
-            sheet: anchor.sheet(),
-        })
+        let plan = calc_fml::compile_loaded(&tree, ReferenceNotation::A1, origin, &catalog, &mut PlanCache::new())
+            .map_err(|_| FormulaIssue::NotModelled("This calculated-field formula is not modelled"))?;
+        Ok(Self { instance: calc_fml::instantiate(&plan, origin), catalog, sheet: anchor.sheet() })
     }
 
-    fn value(
-        &self,
-        cache: &PivotCache,
-        values: &[CalcValue],
-        numeric: &calc_value::NumericMode,
-    ) -> Result<CalcValue, PivotIssue> {
+    fn value(&self, cache: &PivotCache, values: &[CalcValue], numeric: &calc_value::NumericMode) -> Result<CalcValue, PivotIssue> {
         let bad = |why: &str| refusal(&cache.part, why);
-        let mut reader = TotalsReader {
-            sheet: self.sheet,
-            values,
-        };
+        let mut reader = TotalsReader { sheet: self.sheet, values };
         let mut scratch = EvalScratch::new();
-        let mut services = FormulaEvaluationContext::new(
-            numeric,
-            &mut reader,
-            None,
-            None,
-            ReadRequest::DEPENDENCY,
-        )
-        .with_catalog(&self.catalog);
+        let mut services = FormulaEvaluationContext::new(numeric, &mut reader, None, None, ReadRequest::DEPENDENCY)
+            .with_catalog(&self.catalog);
         let value = calc_fml::evaluate(EvalFrame::new(&self.instance, &mut scratch), &mut services)
             .map_err(|_| bad("This calculated-field evaluation is not modelled"))?;
         match value.core_ref() {
@@ -764,9 +584,7 @@ struct ItemNames<'a> {
 /// The name of an item in a formula. Dates and unread items have none.
 fn item_name(item: &PivotItem) -> Option<String> {
     match item {
-        PivotItem::Text(name) | PivotItem::Number(name) | PivotItem::Error(name) => {
-            Some(name.clone())
-        }
+        PivotItem::Text(name) | PivotItem::Number(name) | PivotItem::Error(name) => Some(name.clone()),
         PivotItem::Boolean(yes) => Some(if *yes { "TRUE" } else { "FALSE" }.into()),
         PivotItem::Missing => Some("(blank)".into()),
         _ => None,
@@ -775,65 +593,30 @@ fn item_name(item: &PivotItem) -> Option<String> {
 
 /// The name as a formula of an item has it: `Quarter[Q1]` needs no quotes, as no cell can stand there.
 fn plain_name(name: &str) -> String {
-    let plain = name
-        .starts_with(|first: char| first.is_alphabetic() || matches!(first, '_' | '\\'))
-        && name.chars().all(in_name);
-    if plain {
-        name.to_owned()
-    } else {
-        format!("'{}'", name.replace('\'', "''"))
-    }
+    let plain = name.starts_with(|first: char| first.is_alphabetic() || matches!(first, '_' | '\\')) && name.chars().all(in_name);
+    if plain { name.to_owned() } else { format!("'{}'", name.replace('\'', "''")) }
 }
 
 /// Whether the name reads as a cell, `A1`.
 fn names_a_cell(name: &str) -> bool {
-    let (column, row) = name.split_at(
-        name.find(|c: char| !c.is_ascii_alphabetic())
-            .unwrap_or(name.len()),
-    );
-    let column = column.bytes().take(4).fold(0, |number, letter| {
-        number * 26 + u32::from(letter.to_ascii_uppercase() - b'A') + 1
-    });
-    (1..=calc_value::MAX_COLUMNS).contains(&column)
-        && row.bytes().all(|digit| digit.is_ascii_digit())
-        && row
-            .parse()
-            .is_ok_and(|row: u32| (1..=calc_value::MAX_ROWS).contains(&row))
+    let (column, row) = name.split_at(name.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(name.len()));
+    let column = column.bytes().take(4).fold(0, |number, letter| number * 26 + u32::from(letter.to_ascii_uppercase() - b'A') + 1);
+    (1..=calc_value::MAX_COLUMNS).contains(&column) && row.bytes().all(|digit| digit.is_ascii_digit())
+        && row.parse().is_ok_and(|row: u32| (1..=calc_value::MAX_ROWS).contains(&row))
 }
 
 impl<'a> ItemNames<'a> {
     /// `captions` are the items' own names in the table, which come first.
-    fn of(
-        cache: &'a PivotCache,
-        field: usize,
-        captions: &BTreeMap<u32, String>,
-    ) -> Result<Self, FormulaIssue> {
-        let source = cache
-            .fields
-            .get(field)
-            .ok_or(FormulaIssue::NotModelled("Invalid calculated-item field"))?;
+    fn of(cache: &'a PivotCache, field: usize, captions: &BTreeMap<u32, String>) -> Result<Self, FormulaIssue> {
+        let source = cache.fields.get(field).ok_or(FormulaIssue::NotModelled("Invalid calculated-item field"))?;
         let mut items = BTreeMap::new();
         for (item, caption) in captions {
-            items
-                .entry(calc_value::fold_workbook_name(caption))
-                .or_insert(*item as usize);
+            items.entry(calc_value::fold_workbook_name(caption)).or_insert(*item as usize);
         }
-        for (item, name) in source
-            .items
-            .iter()
-            .enumerate()
-            .filter_map(|(item, own)| Some((item, item_name(own)?)))
-        {
-            items
-                .entry(calc_value::fold_workbook_name(&name))
-                .or_insert(item);
+        for (item, name) in source.items.iter().enumerate().filter_map(|(item, own)| Some((item, item_name(own)?))) {
+            items.entry(calc_value::fold_workbook_name(&name)).or_insert(item);
         }
-        Ok(Self {
-            cache,
-            field,
-            items,
-            reads: Default::default(),
-        })
+        Ok(Self { cache, field, items, reads: Default::default() })
     }
 
     fn number(&self, read: ItemRead) -> usize {
@@ -853,18 +636,10 @@ impl<'a> ItemNames<'a> {
         match read {
             ItemRead::Item(item) if gone == Some(item) => "#NAME?".into(),
             ItemRead::Item(item) => {
-                let name = source
-                    .items
-                    .get(item as usize)
-                    .and_then(item_name)
-                    .unwrap_or_default();
+                let name = source.items.get(item as usize).and_then(item_name).unwrap_or_default();
                 let name = plain_name(&name);
                 // Excel shows a name with an apostrophe as the file has it (16.0.20729, dc-2y7n7).
-                if stored || name.contains("''") {
-                    format!("{field}[{name}]")
-                } else {
-                    name
-                }
+                if stored || name.contains("''") { format!("{field}[{name}]") } else { name }
             }
             ItemRead::Place(place) => format!("{field}[{place}]"),
             ItemRead::Beside(distance) => format!("{field}[{distance:+}]"),
@@ -879,41 +654,23 @@ impl Names for ItemNames<'_> {
     }
 
     fn within(&self, name: &str, inside: &str, quoted: bool) -> Result<usize, FormulaIssue> {
-        let own = self
-            .cache
-            .fields
-            .iter()
-            .position(|field| calc_value::workbook_names_equal(&field.name, name));
+        let own = self.cache.fields.iter().position(|field| calc_value::workbook_names_equal(&field.name, name));
         if own.ok_or(FormulaIssue::Item(NEEDS_CELLS))? != self.field {
             return Err(FormulaIssue::Item(OTHER_FIELD));
         }
         if !quoted && let Ok(place) = inside.parse::<i64>() {
-            return Ok(self.number(if inside.starts_with(['+', '-']) {
-                ItemRead::Beside(place)
-            } else {
-                ItemRead::Place(place)
-            }));
+            return Ok(self.number(if inside.starts_with(['+', '-']) { ItemRead::Beside(place) } else { ItemRead::Place(place) }));
         }
         self.find(inside).ok_or(FormulaIssue::Item(UNKNOWN_ITEM))
     }
 
     fn unknown(&self, name: &str) -> FormulaIssue {
-        let elsewhere = |field: &PivotCacheField| {
-            field
-                .items
-                .iter()
-                .filter_map(item_name)
-                .any(|item| calc_value::workbook_names_equal(&item, name))
-        };
+        let elsewhere = |field: &PivotCacheField| field.items.iter().filter_map(item_name).any(|item| calc_value::workbook_names_equal(&item, name));
         // `Q1` is the item of another field before it is a cell.
         if self.cache.fields.iter().any(elsewhere) {
             return FormulaIssue::Item(OTHER_FIELD);
         }
-        FormulaIssue::Item(if names_a_cell(name) {
-            NEEDS_CELLS
-        } else {
-            UNKNOWN_ITEM
-        })
+        FormulaIssue::Item(if names_a_cell(name) { NEEDS_CELLS } else { UNKNOWN_ITEM })
     }
 }
 
@@ -931,30 +688,19 @@ pub fn kept_item_formula(
 }
 
 /// The formula of a calculated item as Excel shows it, `East+West`.
-pub fn shown_item_formula(
-    cache: &PivotCache,
-    item: &PivotCalculatedItem,
-) -> Result<String, FormulaIssue> {
+pub fn shown_item_formula(cache: &PivotCache, item: &PivotCalculatedItem) -> Result<String, FormulaIssue> {
     if item.formula.is_empty() {
         return Ok(String::new());
     }
     let names = ItemNames::of(cache, item.field as usize, &BTreeMap::new())?;
-    item_text_of(&item.formula, &names, |read| {
-        names.spelled(read, false, None)
-    })
+    item_text_of(&item.formula, &names, |read| names.spelled(read, false, None))
 }
 
-fn item_text_of(
-    formula: &str,
-    names: &ItemNames<'_>,
-    spelled: impl Fn(ItemRead) -> String,
-) -> Result<String, FormulaIssue> {
+fn item_text_of(formula: &str, names: &ItemNames<'_>, spelled: impl Fn(ItemRead) -> String) -> Result<String, FormulaIssue> {
     let formula = formula.trim();
     let found = parts(formula, names)?;
     written(found, |name| spelled(names.read(name))).map_err(|issue| match issue {
-        FormulaIssue::Wrong if formula.ends_with(['+', '-', '*', '/', '^', '&', '=', '<', '>']) => {
-            FormulaIssue::Item(INCOMPLETE)
-        }
+        FormulaIssue::Wrong if formula.ends_with(['+', '-', '*', '/', '^', '&', '=', '<', '>']) => FormulaIssue::Item(INCOMPLETE),
         FormulaIssue::Wrong => FormulaIssue::Item(NEEDS_CELLS),
         other => other,
     })
@@ -969,11 +715,7 @@ pub(super) struct ItemFormula {
 impl ItemFormula {
     /// `None` for an item without a formula, as Excel's `Formula1` from inserting cells inside a PivotTable
     /// (m5 out-ins-cells-partial-down).
-    pub(super) fn of(
-        cache: &PivotCache,
-        item: &PivotCalculatedItem,
-        anchor: CellKey,
-    ) -> Result<Option<Self>, PivotIssue> {
+    pub(super) fn of(cache: &PivotCache, item: &PivotCalculatedItem, anchor: CellKey) -> Result<Option<Self>, PivotIssue> {
         if item.formula.is_empty() {
             return Ok(None);
         }
@@ -991,31 +733,14 @@ impl ItemFormula {
                 }
             }
             let catalog = FieldCatalog {
-                names: (0..used.len())
-                    .map(|at| {
-                        (
-                            calc_value::fold_workbook_name(&placeholder(at)),
-                            format!("${}$1", column_name(at + 1)),
-                        )
-                    })
-                    .collect(),
+                names: (0..used.len()).map(|at| (calc_value::fold_workbook_name(&placeholder(at)), format!("${}$1", column_name(at + 1)))).collect(),
             };
-            Ok(Self {
-                reads: used,
-                ready: ReadyFormula::of(&text, catalog, anchor)?,
-            })
+            Ok(Self { reads: used, ready: ReadyFormula::of(&text, catalog, anchor)? })
         };
-        read()
-            .map(Some)
-            .map_err(|issue: FormulaIssue| refusal(&cache.part, issue.text()))
+        read().map(Some).map_err(|issue: FormulaIssue| refusal(&cache.part, issue.text()))
     }
 
-    pub(super) fn value(
-        &self,
-        cache: &PivotCache,
-        values: &[CalcValue],
-        numeric: &calc_value::NumericMode,
-    ) -> Result<CalcValue, PivotIssue> {
+    pub(super) fn value(&self, cache: &PivotCache, values: &[CalcValue], numeric: &calc_value::NumericMode) -> Result<CalcValue, PivotIssue> {
         self.ready.value(cache, values, numeric)
     }
 }

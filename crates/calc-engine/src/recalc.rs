@@ -87,12 +87,12 @@ use crate::read::{
     NodeStanding, ObservedEvaluation, Progress, ReadObserver, RecalcView, SnapshotCatalog,
     WorkbookReader,
 };
+#[cfg(feature = "schedule-trace")]
+use crate::schedule_trace::{self, ScheduleStep};
 use crate::result::{
     CalcTick, Calculation, FormulaResult, NotModeled, ResultDifferences, SpillChange, ValueChange,
     ValueDelta,
 };
-#[cfg(feature = "schedule-trace")]
-use crate::schedule_trace::{self, ScheduleStep};
 use crate::spill::{self, Spill, SpillIndex, SpillOutcome};
 use crate::state::{ArrayRole, Binding, EngineState};
 use calc_doc_model::{
@@ -694,8 +694,7 @@ fn join_reads(reads: &mut Vec<(calc_fml::ReadRequest, GridArea)>, from: usize) {
 
 /// The blanks of the reads, one for wholly blank areas that follow each other.
 fn join_blanks(reads: &[(GridArea, BlankRun)]) -> Vec<(GridArea, BlankRun)> {
-    let whole =
-        |area: GridArea, blank: BlankRun| blank.offset == 0 && blank.len == area.cell_count();
+    let whole = |area: GridArea, blank: BlankRun| blank.offset == 0 && blank.len == area.cell_count();
     let mut kept: Vec<(GridArea, BlankRun)> = Vec::new();
     for &(mut area, mut blank) in reads {
         while whole(area, blank)
@@ -882,9 +881,7 @@ pub(crate) struct EvalShared<'a> {
 impl<'a> EvalShared<'a> {
     fn manual_workbook(&self) -> bool {
         matches!(self.scope, CalcScope::Workbook)
-            && self
-                .workbook_facts
-                .and_then(|facts| facts.calculation_mode())
+            && self.workbook_facts.and_then(|facts| facts.calculation_mode())
                 == Some(calc_fml::CalculationMode::Manual)
     }
 
@@ -1006,14 +1003,8 @@ impl RecalcWork {
         let outside = [
             (self.iteration.enabled(), "iteration"),
             (!self.range_refused.is_empty(), "a refused range target"),
-            (
-                self.has_fences || !self.interest.is_empty(),
-                "viewport interest",
-            ),
-            (
-                !self.semantic_waits.is_empty(),
-                "a user function evaluated again",
-            ),
+            (self.has_fences || !self.interest.is_empty(), "viewport interest"),
+            (!self.semantic_waits.is_empty(), "a user function evaluated again"),
             (!self.async_waits.is_empty(), "an asynchronous call"),
         ]
         .into_iter()
@@ -1035,9 +1026,7 @@ impl RecalcWork {
             return false;
         };
         match (published.as_ref(), result.shared_stamp()) {
-            (Some(published), Some(staged)) => {
-                Arc::ptr_eq(published, staged) || published == staged
-            }
+            (Some(published), Some(staged)) => Arc::ptr_eq(published, staged) || published == staged,
             (None, None) => true,
             _ => false,
         }
@@ -1082,9 +1071,10 @@ impl RecalcWork {
     ) -> bool {
         self.progress.is_scheduled(node)
             && self.progress.staged(node).is_none_or(|result| {
-                result.rtd_reads().iter().all(|read| {
-                    read.topic != *topic || (read.lease == lease && read.sequence == sequence)
-                })
+                result
+                    .rtd_reads()
+                    .iter()
+                    .all(|read| read.topic != *topic || (read.lease == lease && read.sequence == sequence))
             })
     }
     /// Supply an immutable RTD input cut for this request.
@@ -1700,9 +1690,7 @@ fn begin_with_scope(
         let readers = dirty_closure(state, inputs, invalid.iter().copied().collect(), &|node| {
             invalidation_areas(state, inputs, node)
         });
-        state
-            .certificate_candidates
-            .extend(readers.members().iter().copied());
+        state.certificate_candidates.extend(readers.members().iter().copied());
         // What makes a certificate invalid is looked at again before its result is kept.
         let epoch = state.contract.advance();
         state.contract.reach_at(invalid, epoch);
@@ -1734,9 +1722,8 @@ fn begin_with_scope(
     let unread_arguments = state.callables.any_unread_references();
     let facility_roots = std::mem::take(&mut state.contract.facility_roots);
     // One walk for all of them: each root's own would visit the same formulas again (dc-h25d7.9).
-    if let Some(version) = (facility_roots.iter())
-        .map(|root| state.contract.requirement(*root).required)
-        .max()
+    if let Some(version) =
+        (facility_roots.iter()).map(|root| state.contract.requirement(*root).required).max()
     {
         let members = cone_closure(state, inputs, &facility_roots)
             .members()
@@ -1762,9 +1749,7 @@ fn begin_with_scope(
             volatile_cone.extend(members.iter().copied());
         }
         let epoch = state.contract.advance();
-        state
-            .contract
-            .require_at(volatile_roots.iter().copied(), epoch);
+        state.contract.require_at(volatile_roots.iter().copied(), epoch);
         state.contract.reach_at(members.iter().copied(), epoch);
         state.pending.extend(members);
     }
@@ -1808,9 +1793,7 @@ fn begin_with_scope(
         state.pending.extend(affected);
     }
     let iteration = match inputs.definitions().iteration() {
-        settings if selection == EvalSelection::SinglePass => {
-            IterationSettings::new(true, 1, settings.max_change())
-        }
+        settings if selection == EvalSelection::SinglePass => IterationSettings::new(true, 1, settings.max_change()),
         settings => settings,
     };
     if iteration.enabled() && !selection.forces_all() && !matches!(scope, CalcScope::Workbook) {
@@ -1822,11 +1805,9 @@ fn begin_with_scope(
             .filter(|node| state.node(*node).is_some() && scope.contains(live_anchor(state, *node)))
             .collect();
         if !cycles.is_empty() {
-            let affected = dirty_closure(state, inputs, cycles, &|node| {
-                invalidation_areas(state, inputs, node)
-            })
-            .members()
-            .to_vec();
+            let affected = dirty_closure(state, inputs, cycles, &|node| invalidation_areas(state, inputs, node))
+                .members()
+                .to_vec();
             state.contract.invalidate(affected.iter().copied());
             state.pending.extend(affected);
         }
@@ -1931,15 +1912,7 @@ fn begin_with_scope(
         && matches!(&scope, CalcScope::Range(_))
         && divides_cycles(state, inputs, &scope, &cyclic)
     {
-        return begin_with_scope(
-            state,
-            inputs,
-            mode,
-            scope,
-            EvalSelection::SinglePass,
-            empty_successor,
-            poststate,
-        );
+        return begin_with_scope(state, inputs, mode, scope, EvalSelection::SinglePass, empty_successor, poststate);
     }
     order.retain(|node| scope.contains(live_anchor(state, *node)));
     cyclic.retain(|node| scope.contains(live_anchor(state, *node)));
@@ -2307,14 +2280,13 @@ pub fn supersede_recalc_scoped(
         .staged_results()
         .filter_map(|(node, result)| {
             let stamp = result.stamp()?;
-            (rounded_before
-                || !certificate_valid(
-                    state,
-                    inputs,
-                    &previous.progress,
-                    stamp,
-                    state.contract.facts,
-                ))
+            (rounded_before || !certificate_valid(
+                state,
+                inputs,
+                &previous.progress,
+                stamp,
+                state.contract.facts,
+            ))
             .then_some(node)
         })
         .filter(|node| state.node(*node).is_some())
@@ -2804,13 +2776,7 @@ fn apply(
 
 /// Let `node` wait for the external answer its activation asks for, under a token of this work. Other
 /// cells calculate meanwhile where they can.
-fn await_external(
-    state: &EngineState,
-    inputs: &ModelRoot,
-    work: &mut RecalcWork,
-    node: NodeId,
-    local: EvalLocal,
-) {
+fn await_external(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork, node: NodeId, local: EvalLocal) {
     let (runtime, request) = local
         .activation
         .as_ref()
@@ -2863,12 +2829,7 @@ fn await_external(
 /// The calls of `previous` that wait for an answer, or have one they have not used yet, go on waiting in
 /// `next` when what they read still stands. New external inputs replace a calculation while such a call
 /// waits (another cell's pushed value, dc-26wtr.7), and the call must be neither made again nor lost.
-fn carry_waiting_calls(
-    state: &EngineState,
-    inputs: &ModelRoot,
-    previous: &mut RecalcWork,
-    next: &mut RecalcWork,
-) {
+fn carry_waiting_calls(state: &EngineState, inputs: &ModelRoot, previous: &mut RecalcWork, next: &mut RecalcWork) {
     if previous.failure.is_some()
         || previous.revision != state.revision()
         || next.admission.selection.forces_all()
@@ -2887,9 +2848,7 @@ fn carry_waiting_calls(
     if let Some(node) = previous.local.current_node.get()
         && previous.local.activation.is_some()
     {
-        previous
-            .suspended
-            .insert(node, std::mem::take(&mut previous.local));
+        previous.suspended.insert(node, std::mem::take(&mut previous.local));
     }
     for (node, local) in std::mem::take(&mut previous.suspended) {
         let answered = previous.async_resumed.contains(&node) && local.placement.is_none();
@@ -2929,13 +2888,15 @@ fn reads_stand(
     node: NodeId,
     local: &EvalLocal,
 ) -> bool {
-    local.read_stamps.iter().all(|read| {
-        span_versions_at(state, progress, read.region, Some(requirements), Some(node))
-            == read.versions
-    }) && local.fact_reads.iter().all(|read| {
-        fact_version(state, *read, facts_version)
-            == fact_version(state, *read, state.contract.facts)
-    }) && crate::contract::name_bindings_valid(inputs, &local.name_reads)
+    local
+        .read_stamps
+        .iter()
+        .all(|read| span_versions_at(state, progress, read.region, Some(requirements), Some(node)) == read.versions)
+        && local
+            .fact_reads
+            .iter()
+            .all(|read| fact_version(state, *read, facts_version) == fact_version(state, *read, state.contract.facts))
+        && crate::contract::name_bindings_valid(inputs, &local.name_reads)
 }
 
 /// Retains an executed reader's historical result and releases its pure waiters.
@@ -2977,10 +2938,7 @@ fn exclude_range_target(
     }
     if let Some(waiters) = work.waiting.remove(&node) {
         for waiter in waiters {
-            if work
-                .waits_on
-                .remove(&waiter)
-                .is_some_and(|wait| wait.on == node)
+            if work.waits_on.remove(&waiter).is_some_and(|wait| wait.on == node)
                 && !work.range_refused.contains(&waiter)
                 && !work.ready.contains(&waiter)
             {
@@ -3115,11 +3073,7 @@ mod parallel {
                         None => produced.push((at as u32, id)),
                     }
                     smaller = Some(id);
-                    next = if known.is_none() {
-                        state.index.larger_group(group)
-                    } else {
-                        None
-                    };
+                    next = if known.is_none() { state.index.larger_group(group) } else { None };
                 }
             }
         }
@@ -3340,9 +3294,7 @@ mod parallel {
         observer: &mut dyn ReadObserver,
     ) -> bool {
         drain(state, inputs, work, observer);
-        work.failure.is_none()
-            && !work.progress.is_evaluated(node)
-            && !work.waits_on.contains_key(&node)
+        work.failure.is_none() && !work.progress.is_evaluated(node) && !work.waits_on.contains_key(&node)
     }
 
     /// Evaluates the formulas released from waiting, as the one-thread route takes them before
@@ -3408,9 +3360,7 @@ mod parallel {
                     let entered = local.entered_evaluator;
                     // The owner may have a stack for more nested calls than a worker.
                     let attempt = match attempt {
-                        Ok(Attempt::Done(done))
-                            if calc_fml::call_depth_limit() < owner_depth && done.is_too_deep() =>
-                        {
+                        Ok(Attempt::Done(done)) if calc_fml::call_depth_limit() < owner_depth && done.is_too_deep() => {
                             Ok(Attempt::NeedsOwner)
                         }
                         attempt => attempt,
@@ -3540,7 +3490,8 @@ pub fn publish_ready(
                 !(waiting
                     && matches!(array.kind(), ArrayKind::Dynamic { .. })
                     && array.area().cell_count() == 1)
-            }) || state.spills.get(at).is_some()
+            })
+                || state.spills.get(at).is_some()
                 || work.spills.get(at).is_some())
         {
             continue;
@@ -3569,8 +3520,7 @@ pub fn publish_ready(
                 &|at| {
                     prefix
                         && state.node_at(at).is_some_and(|producer| {
-                            work.progress.is_scheduled(producer)
-                                && !work.progress.is_evaluated(producer)
+                            work.progress.is_scheduled(producer) && !work.progress.is_evaluated(producer)
                         })
                 },
             )
@@ -3618,8 +3568,7 @@ pub fn publish_ready(
                 .set_name_bindings(node, stamp.reads.names.clone());
         }
         state.contract.satisfy(node, stamp, work.pass);
-        work.early_published
-            .insert(node, result.shared_stamp().cloned());
+        work.early_published.insert(node, result.shared_stamp().cloned());
         if let Some(volatile) = result
             .stamp()
             .and_then(|stamp| stamp.reads.udf_volatility)
@@ -3672,16 +3621,14 @@ pub fn publish_ready(
     for node in installed {
         if let Some(result) = state.results.of_mut(node) {
             result.rebase_occupancy(|region| state.contract.occupancy(region));
-            work.early_published
-                .insert(node, result.shared_stamp().cloned());
+            work.early_published.insert(node, result.shared_stamp().cloned());
             work.progress.stage(node, result.clone());
         }
     }
     if !spill_changes.is_empty() && !work.invalidated_outside.is_empty() {
         let invalidated = std::mem::take(&mut work.invalidated_outside);
         state.contract.invalidate(invalidated.iter().copied());
-        work.progress
-            .observation_changes(invalidated.iter().copied());
+        work.progress.observation_changes(invalidated.iter().copied());
         state.pending.extend(invalidated);
     }
     if blocked_prefix.is_none() {
@@ -3766,7 +3713,9 @@ pub fn finish(
                 &|_| false,
                 &|_| false,
             ) {
-                return Err(RecalcFailure::InvalidCertificate { at: stamp.locus });
+                return Err(RecalcFailure::InvalidCertificate {
+                    at: stamp.locus,
+                });
             }
         }
     }
@@ -3787,7 +3736,12 @@ pub fn finish(
     } else {
         CompletionOutcome::Incomplete
     };
-    let completion = work.completion_with(coverage, outcome, state.result_view(), Some(unit));
+    let completion = work.completion_with(
+        coverage,
+        outcome,
+        state.result_view(),
+        Some(unit),
+    );
     // Each change is of a distinct cell: a published node's anchor, or a retired anchor whose
     // published result no live node there replaced. They are sorted by cell at the end.
     let mut changes: Vec<(CellKey, ValueChange)> = Vec::with_capacity(work.progress.scheduled());
@@ -3945,7 +3899,9 @@ pub fn finish(
                 || !work.admission.scope.contains(live_anchor(state, node))
         };
         let mut outside_unmet = std::mem::take(&mut state.cycle_unmet);
-        outside_unmet.retain(|node| state.node(*node).is_some() && left_alone(state, *node));
+        outside_unmet.retain(|node| {
+            state.node(*node).is_some() && left_alone(state, *node)
+        });
         outside_unmet.extend(unmet);
         state.cycle_unmet = outside_unmet;
         // A narrow command cannot discharge the known cyclic demand elsewhere.
@@ -3953,7 +3909,9 @@ pub fn finish(
             .cycle_members
             .iter()
             .copied()
-            .filter(|node| state.node(*node).is_some() && left_alone(state, *node))
+            .filter(|node| {
+                state.node(*node).is_some() && left_alone(state, *node)
+            })
             .collect::<BTreeSet<_>>();
         state.cycle_members = outside;
         state.cycle_members.extend(work.cyclic);
@@ -4068,27 +4026,16 @@ fn direct_ring_caller(
 
 /// A copy of `state` in which every formula is bound, for what a formula reads before anything was calculated.
 pub(crate) fn bound_copy(state: &EngineState, inputs: &ModelRoot) -> EngineState {
-    let mut state = state.snapshot_for_save(crate::contract::CommandId {
-        client_session: 0,
-        sequence: 0,
-    });
+    let mut state = state.snapshot_for_save(crate::contract::CommandId { client_session: 0, sequence: 0 });
     let mut repeated_sources = HashMap::new();
-    let nodes: Vec<(NodeId, CellKey)> = state
-        .by_anchor
-        .iter()
-        .map(|(at, node)| (*node, *at))
-        .collect();
+    let nodes: Vec<(NodeId, CellKey)> = state.by_anchor.iter().map(|(at, node)| (*node, *at)).collect();
     for (node, at) in nodes {
         if state.bindings.contains_key(&node) {
             continue;
         }
         match inputs.cell(at) {
-            Some(CellInput::Formula(text)) => {
-                bind(&mut state, inputs, node, at, text, &mut repeated_sources)
-            }
-            _ if crate::data_table::is_table_cell(inputs, at) => {
-                bind_table_cell(&mut state, inputs, node, at)
-            }
+            Some(CellInput::Formula(text)) => bind(&mut state, inputs, node, at, text, &mut repeated_sources),
+            _ if crate::data_table::is_table_cell(inputs, at) => bind_table_cell(&mut state, inputs, node, at),
             _ => {}
         }
     }
@@ -4335,10 +4282,7 @@ fn bind_table_cell(state: &mut EngineState, inputs: &ModelRoot, node: NodeId, at
 /// change of one row reaches that row's formulas alone, and a row that builds on the row above makes no
 /// circular reference.
 /// `is_table_data` says which areas are rows of a table.
-fn prerequisites(
-    instance: &FormulaInstance,
-    is_table_data: impl Fn(GridArea) -> bool,
-) -> Vec<Prerequisite> {
+fn prerequisites(instance: &FormulaInstance, is_table_data: impl Fn(GridArea) -> bool) -> Vec<Prerequisite> {
     let own_row = instance.plan().own_row_references();
     let row = instance.anchor().cell().row();
     let mut out: Vec<Prerequisite> = Vec::with_capacity(instance.areas().len());
@@ -4350,13 +4294,7 @@ fn prerequisites(
             }
         }
     }
-    for (index, (operand, placed)) in instance
-        .plan()
-        .references()
-        .iter()
-        .zip(instance.areas())
-        .enumerate()
-    {
+    for (index, (operand, placed)) in instance.plan().references().iter().zip(instance.areas()).enumerate() {
         let Ok(area) = placed else {
             continue;
         };
@@ -4381,26 +4319,20 @@ fn is_table_data(inputs: &ModelRoot, area: GridArea) -> bool {
         table.sheet == area.sheet()
             && table.area.first().row() + table.header_rows == area.first().row()
             && table.area.last().row() - table.totals_rows == area.last().row()
-            && (table.area.first().column()..=table.area.last().column())
-                .contains(&area.first().column())
+            && (table.area.first().column()..=table.area.last().column()).contains(&area.first().column())
             && area.last().column() <= table.area.last().column()
     })
 }
 
 /// The cells of `area` in `row`, one of its rows.
 fn own_row_of(area: GridArea, row: u32) -> GridArea {
-    let cell = |column| {
-        CellKey::new(area.sheet(), row, column).expect("a cell of a placed area lies on the grid")
-    };
-    GridArea::new(cell(area.first().column()), cell(area.last().column()))
-        .expect("one row of a placed area is an area")
+    let cell = |column| CellKey::new(area.sheet(), row, column).expect("a cell of a placed area lies on the grid");
+    GridArea::new(cell(area.first().column()), cell(area.last().column())).expect("one row of a placed area is an area")
 }
 
 /// Whether the plan holds a call of a function nobody publishes.
 fn calls_unknown(plan: &CompiledPlan) -> bool {
-    plan.callable_bindings()
-        .iter()
-        .any(|proof| proof.bound.is_none())
+    plan.callable_bindings().iter().any(|proof| proof.bound.is_none())
 }
 
 /// Those of a node's `placed` prerequisites its evaluation can read: not the cells named only in the
@@ -4413,7 +4345,7 @@ fn read_prerequisites<'p>(
     match state.bindings.get(&node) {
         Some(Binding::Placed(instance, _)) if calls_unknown(instance.plan()) => {
             prerequisites(instance, |area| !placed.contains(&area_prerequisite(area))).into()
-        }
+        },
         _ => placed.into(),
     }
 }
@@ -4432,16 +4364,13 @@ fn written_prerequisites(
     let mut out = Vec::new();
     for site in calc_fml::bind_references(&tree, ReferenceNotation::A1, source_anchor, &catalog) {
         let Ok(operand) = site.binding else { continue };
-        let Ok(area) = operand.instantiate(anchor) else {
-            continue;
-        };
+        let Ok(area) = operand.instantiate(anchor) else { continue };
         let row = anchor.cell().row();
-        let prerequisite =
-            if site.this_row && (area.first().row()..=area.last().row()).contains(&row) {
-                area_prerequisite(own_row_of(area, row))
-            } else {
-                shaped_prerequisite(&operand.shape, area)
-            };
+        let prerequisite = if site.this_row && (area.first().row()..=area.last().row()).contains(&row) {
+            area_prerequisite(own_row_of(area, row))
+        } else {
+            shaped_prerequisite(&operand.shape, area)
+        };
         if !out.contains(&prerequisite) {
             out.push(prerequisite);
         }
@@ -4454,9 +4383,7 @@ fn shaped_prerequisite(shape: &ReferenceShape, area: GridArea) -> Prerequisite {
     match shape {
         ReferenceShape::Rows { .. } => Prerequisite::AxisValue(axis_of(area, Axis::Rows)),
         ReferenceShape::Columns { .. } => Prerequisite::AxisValue(axis_of(area, Axis::Columns)),
-        ReferenceShape::Cell(_) | ReferenceShape::Area { .. } | ReferenceShape::Deleted => {
-            area_prerequisite(area)
-        }
+        ReferenceShape::Cell(_) | ReferenceShape::Area { .. } | ReferenceShape::Deleted => area_prerequisite(area),
     }
 }
 
@@ -4568,9 +4495,8 @@ fn grouped_readers_into(
             reached.sort_unstable();
             reached.dedup();
             direct.extend(reached.into_iter().filter(|reader| {
-                let none = *blankless
-                    .entry(*reader)
-                    .or_insert_with(|| reads_no_blank(state, inputs, *reader));
+                let none =
+                    *blankless.entry(*reader).or_insert_with(|| reads_no_blank(state, inputs, *reader));
                 debug_assert!(!none || !may_read_blank_in(state, inputs, *reader, *area));
                 !none && may_read_blank_in(state, inputs, *reader, *area)
             }));
@@ -4690,8 +4616,7 @@ impl Closure {
     /// The groups the member `node` is read through with those that follow them, each perhaps more
     /// than once.
     fn every_group_of(&self, node: NodeId) -> impl Iterator<Item = u32> + '_ {
-        let following =
-            move |group: &u32| Some(self.larger[*group as usize]).filter(|next| *next != NO_GROUP);
+        let following = move |group: &u32| Some(self.larger[*group as usize]).filter(|next| *next != NO_GROUP);
         self.groups_of(node)
             .iter()
             .flat_map(move |group| std::iter::successors(Some(*group), following))
@@ -4948,20 +4873,10 @@ fn reached(
     }
     members.sort_unstable();
     #[cfg(debug_assertions)]
-    if let Ok(closure) = bounded_closure(
-        state,
-        inputs,
-        roots,
-        None,
-        areas,
-        None,
-        Some(state.closure_edge_limit),
-    ) {
-        debug_assert_eq!(
-            closure.members(),
-            members,
-            "the members without their edges"
-        );
+    if let Ok(closure) =
+        bounded_closure(state, inputs, roots, None, areas, None, Some(state.closure_edge_limit))
+    {
+        debug_assert_eq!(closure.members(), members, "the members without their edges");
     }
     Reached(members)
 }
@@ -4971,11 +4886,7 @@ type ReachFilter<'a> = Option<&'a dyn Fn(NodeId, NodeId) -> bool>;
 
 /// The volatile cone of `roots`: they and what their recalculation reaches, which is not a reader
 /// that receives a member unread ([`reads_unread_only`]).
-pub(crate) fn cone_closure(
-    state: &EngineState,
-    inputs: &ModelRoot,
-    roots: &BTreeSet<NodeId>,
-) -> Reached {
+pub(crate) fn cone_closure(state: &EngineState, inputs: &ModelRoot, roots: &BTreeSet<NodeId>) -> Reached {
     let unread_only =
         |node: NodeId, reader: NodeId| !reads_unread_only(state, inputs, node, reader);
     reached(
@@ -5466,9 +5377,7 @@ fn bounded_closure(
                     slot
                 });
                 slot.get_or_insert(found_slot);
-                let GroupSlot::Kept(index) = found_slot else {
-                    break;
-                };
+                let GroupSlot::Kept(index) = found_slot else { break };
                 if let Some(smaller) = follows {
                     larger[smaller as usize] = index;
                 }
@@ -5608,15 +5517,8 @@ fn schedule(
                 }
                 return Ok(acyclic(kept.clone()));
             }
-            let closure = bounded_closure(
-                state,
-                inputs,
-                &roots,
-                Some(&mut *cache),
-                areas,
-                reach,
-                limit,
-            )?;
+            let closure =
+                bounded_closure(state, inputs, &roots, Some(&mut *cache), areas, reach, limit)?;
             let ordered = order(
                 &closure,
                 |node| cache.rank(node),
@@ -5645,14 +5547,24 @@ fn schedule(
             let key = |node| live_anchor(state, node);
             match order(&placed, key, key) {
                 Ok(order) => acyclic(order),
-                Err(_) => order_with_cycles(state, inputs, &placed, sweeps),
+                Err(_) => order_with_cycles(
+                    state,
+                    inputs,
+                    &placed,
+                    sweeps,
+                ),
             }
         }
     })
 }
 
 /// Whether one of the placed references of `reader` reads the cell `anchor` or a cell of `areas`.
-fn placed_reads(state: &EngineState, reader: NodeId, anchor: CellKey, areas: &[GridArea]) -> bool {
+fn placed_reads(
+    state: &EngineState,
+    reader: NodeId,
+    anchor: CellKey,
+    areas: &[GridArea],
+) -> bool {
     state
         .node(reader)
         .and_then(|record| record.prerequisites())
@@ -5745,9 +5657,7 @@ fn placed_closure(
         );
         for &group in closure.groups_of(node) {
             let covered = closure.group_keys[group as usize].placed_covers(anchor);
-            if covered
-                && (groups[group as usize].1 > 0 || closure.larger[group as usize] != NO_GROUP)
-            {
+            if covered && (groups[group as usize].1 > 0 || closure.larger[group as usize] != NO_GROUP) {
                 member_groups.push(group);
             }
         }
@@ -5819,10 +5729,7 @@ impl Vertices {
         let members = closure.members.len();
         let mut place = crate::slots::Slots::new(closure.slots, members);
         for (at, node) in closure.members.iter().enumerate() {
-            place.insert(
-                node.slot(),
-                u32::try_from(at).expect("fewer than 2^32 nodes"),
-            );
+            place.insert(node.slot(), u32::try_from(at).expect("fewer than 2^32 nodes"));
         }
         let place = |node: &NodeId| *place.get(node.slot()).expect("a closure reader");
         let first_group = u32::try_from(members).expect("fewer than 2^32 nodes");
@@ -5834,12 +5741,7 @@ impl Vertices {
         for node in &closure.members {
             starts.push(end(&targets));
             targets.extend(closure.readers(*node).iter().map(&place));
-            targets.extend(
-                closure
-                    .groups_of(*node)
-                    .iter()
-                    .map(|group| first_group + group),
-            );
+            targets.extend(closure.groups_of(*node).iter().map(|group| first_group + group));
             if let Some((from, to)) = awaited
                 && from == *node
             {
@@ -5911,11 +5813,7 @@ fn order_with_cycles(
     }
     if iterating {
         let (order, swept) = sweep_in_cell_order(state, inputs, closure, &graph, &cyclic);
-        return Scheduled {
-            order,
-            cyclic,
-            swept,
-        };
+        return Scheduled { order, cyclic, swept };
     }
     let mut waiting = vec![0u32; count];
     for vertex in 0..graph.len() {
@@ -5978,16 +5876,8 @@ fn order_with_cycles(
         order.extend(nodes);
         done.push(comp);
     }
-    debug_assert_eq!(
-        order.len(),
-        closure.members.len(),
-        "the components form no cycle"
-    );
-    Scheduled {
-        order,
-        cyclic,
-        swept: BTreeSet::new(),
-    }
+    debug_assert_eq!(order.len(), closure.members.len(), "the components form no cycle");
+    Scheduled { order, cyclic, swept: BTreeSet::new() }
 }
 
 /// The order with iteration on, and the formulas below a cycle and on none.
@@ -6035,11 +5925,7 @@ fn sweep_in_cell_order(
     for (at, vertex) in cells.iter().enumerate() {
         place[*vertex] = at;
     }
-    let sweep: Vec<usize> = cells
-        .iter()
-        .copied()
-        .filter(|vertex| below[*vertex])
-        .collect();
+    let sweep: Vec<usize> = cells.iter().copied().filter(|vertex| below[*vertex]).collect();
     // What a formula of the sweep gives holds nothing back; each waits for the one before it.
     let swept = |vertex: usize| vertex < members && below[vertex];
     let mut waiting = vec![0u32; graph.len()];
@@ -6053,9 +5939,7 @@ fn sweep_in_cell_order(
         after[pair[0]] = Some(pair[1]);
         waiting[pair[1]] += 1;
     }
-    let mut done: Vec<usize> = (members..graph.len())
-        .filter(|group| waiting[*group] == 0)
-        .collect();
+    let mut done: Vec<usize> = (members..graph.len()).filter(|group| waiting[*group] == 0).collect();
     let mut ready: BinaryHeap<Reverse<usize>> = (0..members)
         .filter(|vertex| waiting[*vertex] == 0)
         .map(|vertex| Reverse(place[vertex]))
@@ -6063,11 +5947,7 @@ fn sweep_in_cell_order(
     let mut order = Vec::with_capacity(members);
     loop {
         while let Some(vertex) = done.pop() {
-            let reached = if swept(vertex) {
-                &[][..]
-            } else {
-                graph.reached(vertex)
-            };
+            let reached = if swept(vertex) { &[][..] } else { graph.reached(vertex) };
             let next = after.get(vertex).copied().flatten();
             for to in reached.iter().map(|to| *to as usize).chain(next) {
                 waiting[to] -= 1;
@@ -6086,11 +5966,7 @@ fn sweep_in_cell_order(
         order.push(closure.members[cells[at]]);
         done.push(cells[at]);
     }
-    debug_assert_eq!(
-        order.len(),
-        members,
-        "the formulas above the cycles form none"
-    );
+    debug_assert_eq!(order.len(), members, "the formulas above the cycles form none");
     let swept = sweep
         .iter()
         .map(|vertex| closure.members[*vertex])
@@ -6372,15 +6248,7 @@ fn range_reference_closure(
     let mut blankless = Blankless::default();
     for &producer in previous {
         let footprint = published_areas(state, inputs, producer);
-        grouped_readers_into(
-            state,
-            inputs,
-            producer,
-            &footprint,
-            &mut found,
-            &mut keys,
-            &mut blankless,
-        );
+        grouped_readers_into(state, inputs, producer, &footprint, &mut found, &mut keys, &mut blankless);
         with_larger(state, &mut keys);
         let groups_start = member_groups.len();
         // A group every reader of which the filter keeps is kept (dc-4au75); any other is
@@ -6735,15 +6603,7 @@ fn scheduling_precedents(state: &EngineState, inputs: &ModelRoot, order: &[NodeI
     let mut blankless = Blankless::default();
     for &node in order {
         let footprint = published_areas(state, inputs, node);
-        grouped_readers_into(
-            state,
-            inputs,
-            node,
-            &footprint,
-            &mut direct,
-            &mut keys,
-            &mut blankless,
-        );
+        grouped_readers_into(state, inputs, node, &footprint, &mut direct, &mut keys, &mut blankless);
         with_larger(state, &mut keys);
         for &reader in &direct {
             if members.contains(&reader) {
@@ -6872,9 +6732,7 @@ fn choose_node(state: &EngineState, work: &RecalcWork) -> Option<Choice> {
     // Those cells are left out here, for each quantum chooses and a sheet can hold many thousands.
     let full = work.preferred.is_empty()
         && !work.overlapping
-        && parallel
-            .as_ref()
-            .is_some_and(|(limit, held)| held.len() >= *limit);
+        && parallel.as_ref().is_some_and(|(limit, held)| held.len() >= *limit);
     if full && !index.without_calls.contains_key(&segment) {
         let without = index.nodes[segment]
             .iter()
@@ -6887,14 +6745,8 @@ fn choose_node(state: &EngineState, work: &RecalcWork) -> Option<Choice> {
     }
     let index = index;
     let begun: Vec<_> = if full {
-        let begun = work
-            .suspended
-            .keys()
-            .copied()
-            .chain(work.local.current_node.get());
-        begun
-            .filter(|node| work.segments.get(node) == Some(&segment))
-            .collect()
+        let begun = work.suspended.keys().copied().chain(work.local.current_node.get());
+        begun.filter(|node| work.segments.get(node) == Some(&segment)).collect()
     } else {
         Vec::new()
     };
@@ -6908,20 +6760,13 @@ fn choose_node(state: &EngineState, work: &RecalcWork) -> Option<Choice> {
     let holds_placement = |node: NodeId| {
         work.overlapping
             && (work.local.current_node.get() == Some(node) && work.local.placement.is_some()
-                || work
-                    .suspended
-                    .get(&node)
-                    .is_some_and(|local| local.placement.is_some()))
+                || work.suspended.get(&node).is_some_and(|local| local.placement.is_some()))
     };
     // With a call waiting, the evaluated prefix of the index stops at it, so the queue is scanned instead.
     let queue = || work.ready.iter().chain(&work.order[work.next..]).copied();
     let queued = work.overlapping && by_rank;
     let preferred_left = std::cell::OnceCell::new();
-    let any_preferred = || {
-        work.preferred
-            .iter()
-            .any(|node| !work.progress.is_evaluated(*node))
-    };
+    let any_preferred = || work.preferred.iter().any(|node| !work.progress.is_evaluated(*node));
     let mut release_arrays = false;
     loop {
         let nodes = &index.nodes[segment][..];
@@ -6931,11 +6776,7 @@ fn choose_node(state: &EngineState, work: &RecalcWork) -> Option<Choice> {
             .iter()
             .chain(without_calls.into_iter().flatten())
             .copied()
-            .chain(
-                index
-                    .passed
-                    .open_nodes(nodes, from, |node| work.progress.is_evaluated(node)),
-            )
+            .chain(index.passed.open_nodes(nodes, from, |node| work.progress.is_evaluated(node)))
             .chain(queue().take(if queued { usize::MAX } else { 0 }))
             .filter(|node| !queued || work.segments.get(node) == Some(&segment))
             .filter(|node| !work.progress.is_evaluated(*node) && !work.waits_on.contains_key(node))
@@ -7012,8 +6853,7 @@ fn choose_node(state: &EngineState, work: &RecalcWork) -> Option<Choice> {
             // The cells come by rank, after those already begun, which have had a quantum. So
             // after one that has had none, none is chosen before it. A sheet can hold many thousands, and each quantum chooses.
             if other.is_some_and(|(age, ..)| age == 0)
-                && (preferred.is_some_and(|(age, ..)| age == 0)
-                    || !*preferred_left.get_or_init(any_preferred))
+                && (preferred.is_some_and(|(age, ..)| age == 0) || !*preferred_left.get_or_init(any_preferred))
             {
                 break;
             }
@@ -7049,9 +6889,7 @@ fn interested_node(state: &EngineState, work: &mut RecalcWork) -> Option<NodeId>
     let holds = if work.local.current_node.get() == Some(node) {
         work.local.placement.is_some()
     } else {
-        work.suspended
-            .get(&node)
-            .is_some_and(|local| local.placement.is_some())
+        work.suspended.get(&node).is_some_and(|local| local.placement.is_some())
     };
     work.place_now = (work.overlapping && holds).then_some(node);
     match position {
@@ -7103,10 +6941,7 @@ struct Passed {
 impl Passed {
     fn enter(&mut self, segment: usize, len: usize) {
         if self.segment != segment || self.next.len() != len {
-            *self = Passed {
-                segment,
-                next: (0..len).map(Cell::new).collect(),
-            };
+            *self = Passed { segment, next: (0..len).map(Cell::new).collect() };
         }
     }
 
@@ -7121,12 +6956,7 @@ impl Passed {
         std::iter::from_fn(move || {
             loop {
                 let mut open = at;
-                while let Some(next) = self
-                    .next
-                    .get(open)
-                    .map(Cell::get)
-                    .filter(|next| *next != open)
-                {
+                while let Some(next) = self.next.get(open).map(Cell::get).filter(|next| *next != open) {
                     open = next;
                 }
                 // Shorten the way for the next walk.
@@ -7324,11 +7154,7 @@ fn change_between(before: Option<&CalcValue>, after: Option<&CalcValue>) -> Opti
         }
         // Excel's number past the largest double, whose difference is no number: it has changed or not.
         (Some(a), Some(b)) if a.is_excel_overflow() || b.is_excel_overflow() => {
-            if a == b {
-                0.0
-            } else {
-                f64::INFINITY
-            }
+            if a == b { 0.0 } else { f64::INFINITY }
         }
         (Some(a), Some(b)) => match (a.as_number(), b.as_number()) {
             (Some(x), Some(y)) => (x - y).abs(),
@@ -7390,10 +7216,7 @@ fn keep_before_stage(state: &EngineState, work: &mut RecalcWork, node: NodeId) {
     };
     start.unsteady |= state.volatile.contains(&node)
         || !matches!(state.bindings.get(&node), Some(Binding::Placed(instance, _)) if !instance.plan().has_user_calls());
-    start
-        .before
-        .entry(node)
-        .or_insert_with(|| Held::of(state, work, node));
+    start.before.entry(node).or_insert_with(|| Held::of(state, work, node));
     work.wave_start = Some(start);
 }
 
@@ -7415,10 +7238,7 @@ fn skip_repeats(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) 
             && start.repairing == work.repairing_certificates
             && start.circular == circular
             && start.roots == work.rewave
-            && start
-                .before
-                .iter()
-                .all(|(node, held)| *held == Held::of(state, work, *node));
+            && start.before.iter().all(|(node, held)| *held == Held::of(state, work, *node));
         if repeats {
             let round = work.waves - start.wave;
             let skipped = (MAX_WAVES - work.waves) / round * round;
@@ -7477,17 +7297,7 @@ fn next_wave(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) {
         Err(())
     } else {
         let sweeps = work.iteration.enabled() && !work.iterative_range();
-        schedule(
-            state,
-            inputs,
-            roots.clone(),
-            None,
-            &areas,
-            None,
-            None,
-            sweeps,
-        )
-        .map_err(|_| ())
+        schedule(state, inputs, roots.clone(), None, &areas, None, None, sweeps).map_err(|_| ())
     };
     match ordered {
         Ok(Scheduled {
@@ -7538,9 +7348,8 @@ fn next_wave(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) {
                 construct: "spill ranges that kept changing size within one recalculation",
                 owner: "dc-b1l",
             });
-            let refusing: Vec<_> = (roots.into_iter())
-                .filter(|node| !work.range_refused.contains(node))
-                .collect();
+            let refusing: Vec<_> =
+                (roots.into_iter()).filter(|node| !work.range_refused.contains(node)).collect();
             // All are open before the first is refused: one that reads another's cells is refused in its turn.
             for &node in &refusing {
                 work.progress.schedule(node);
@@ -7594,12 +7403,13 @@ fn keep(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork, node: No
     } else {
         match state.result(at) {
             Some(FormulaResult::Calculated { value, calculation }) => {
-                let rule =
-                    if calculation.holds_an_evaluation() || !calculation.held_by_circular_rule() {
-                        rule.with_evaluated_hold()
-                    } else {
-                        rule
-                    };
+                let rule = if calculation.holds_an_evaluation()
+                    || !calculation.held_by_circular_rule()
+                {
+                    rule.with_evaluated_hold()
+                } else {
+                    rule
+                };
                 let rule = if calculation.reads_external_links() {
                     rule.with_external_links()
                 } else {
@@ -7692,11 +7502,7 @@ fn defer(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork, node: N
         && let Some(waiters) = work.waiting.get_mut(&node)
     {
         waiters.retain(|waiter| {
-            if work
-                .waits_on
-                .get(waiter)
-                .is_some_and(|w| w.reference == ReferenceWait::Placement)
-            {
+            if work.waits_on.get(waiter).is_some_and(|w| w.reference == ReferenceWait::Placement) {
                 work.waits_on.remove(waiter);
                 work.ready.push_back(*waiter);
                 false
@@ -7774,29 +7580,15 @@ fn pure_range_scalar(state: &EngineState, inputs: &ModelRoot, node: NodeId) -> b
 
 /// Whether `scope` meets circles and holds none of them whole. `cyclic` are the formulas on circles. Beside a whole
 /// circle Excel leaves the formula of a divided one too (engine case row-major-circle-fresh, state 11).
-fn divides_cycles(
-    state: &EngineState,
-    inputs: &ModelRoot,
-    scope: &CalcScope,
-    cyclic: &BTreeSet<NodeId>,
-) -> bool {
+fn divides_cycles(state: &EngineState, inputs: &ModelRoot, scope: &CalcScope, cyclic: &BTreeSet<NodeId>) -> bool {
     let inside = |node: &NodeId| scope.contains(live_anchor(state, *node));
     if cyclic.iter().all(inside) || !cyclic.iter().any(inside) {
         return false;
     }
-    let (mut readers, mut read) = (
-        BTreeMap::<NodeId, Vec<NodeId>>::new(),
-        BTreeMap::<NodeId, Vec<NodeId>>::new(),
-    );
+    let (mut readers, mut read) = (BTreeMap::<NodeId, Vec<NodeId>>::new(), BTreeMap::<NodeId, Vec<NodeId>>::new());
     for &node in cyclic {
         let mut found = Vec::new();
-        readers_into(
-            state,
-            inputs,
-            node,
-            &published_areas(state, inputs, node),
-            &mut found,
-        );
+        readers_into(state, inputs, node, &published_areas(state, inputs, node), &mut found);
         for reader in found.into_iter().filter(|reader| cyclic.contains(reader)) {
             readers.entry(node).or_default().push(reader);
             read.entry(reader).or_default().push(node);
@@ -7805,14 +7597,7 @@ fn divides_cycles(
     let reached = |from: NodeId, edges: &BTreeMap<NodeId, Vec<NodeId>>| {
         let (mut seen, mut next) = (BTreeSet::from([from]), vec![from]);
         while let Some(node) = next.pop() {
-            next.extend(
-                edges
-                    .get(&node)
-                    .into_iter()
-                    .flatten()
-                    .copied()
-                    .filter(|node| seen.insert(*node)),
-            );
+            next.extend(edges.get(&node).into_iter().flatten().copied().filter(|node| seen.insert(*node)));
         }
         seen
     };
@@ -7821,10 +7606,7 @@ fn divides_cycles(
         if done.contains(&node) {
             return true;
         }
-        let circle: BTreeSet<_> = reached(node, &readers)
-            .intersection(&reached(node, &read))
-            .copied()
-            .collect();
+        let circle: BTreeSet<_> = reached(node, &readers).intersection(&reached(node, &read)).copied().collect();
         let divided = !circle.iter().all(inside);
         done.extend(circle);
         divided
@@ -8016,10 +7798,7 @@ fn stage(
         return;
     }
     keep_before_stage(state, work, node);
-    work.same_values |= done
-        .result
-        .stamp()
-        .is_some_and(|stamp| stamp.value_since != work.pass);
+    work.same_values |= done.result.stamp().is_some_and(|stamp| stamp.value_since != work.pass);
     let at = live_anchor(state, node);
     let before = match work.filled.get(node) {
         Some(filled) => *filled,
@@ -8102,10 +7881,7 @@ fn stage(
     // Its cells change what an area holds, and a refused spill makes the blanks it may reach unknown.
     if before != after
         || matches!(done.result, FormulaResult::NotModeled { .. })
-            && matches!(
-                state.bindings.get(&node),
-                Some(Binding::Placed(_, ArrayRole::Spill))
-            )
+            && matches!(state.bindings.get(&node), Some(Binding::Placed(_, ArrayRole::Spill)))
     {
         work.progress.forget_lines();
     }
@@ -8237,8 +8013,8 @@ impl Observed<'_, '_> {
                 )
                 .expect("a cell of the area")
             };
-            let part =
-                GridArea::new(cell(top, 0), cell(bottom, right)).expect("a part of the area");
+            let part = GridArea::new(cell(top, 0), cell(bottom, right))
+                .expect("a part of the area");
             reads.push((request, part));
         };
         if rows > 0 {
@@ -8301,11 +8077,7 @@ impl Observed<'_, '_> {
     /// Records the read of the whole of `area` that a kept one, which met `blanks`, stands for.
     fn read_shared(&self, request: calc_fml::ReadRequest, area: GridArea, blanks: &[(u64, u64)]) {
         self.footprint.borrow_mut().push(area);
-        self.blanks.borrow_mut().extend(
-            blanks
-                .iter()
-                .map(|&(offset, len)| (area, BlankRun { offset, len })),
-        );
+        self.blanks.borrow_mut().extend(blanks.iter().map(|&(offset, len)| (area, BlankRun { offset, len })));
         self.read_values(request, area, area.cell_count());
     }
 
@@ -8457,20 +8229,13 @@ impl ReferenceReader for Observed<'_, '_> {
         }
         let found = self.cells.search_line(request, area, key)?;
         self.footprint.borrow_mut().push(area);
-        let blanks = found
-            .blanks
-            .iter()
-            .map(|&(offset, len)| (area, BlankRun { offset, len }));
+        let blanks = found.blanks.iter().map(|&(offset, len)| (area, BlankRun { offset, len }));
         self.blanks.borrow_mut().extend(blanks);
         self.read_values(request, area, found.read);
         Some(found)
     }
 
-    fn shared_sum(
-        &mut self,
-        request: calc_fml::ReadRequest,
-        area: GridArea,
-    ) -> Option<calc_fml::reference::AreaSum> {
+    fn shared_sum(&mut self, request: calc_fml::ReadRequest, area: GridArea) -> Option<calc_fml::reference::AreaSum> {
         if !self.shares(area) {
             return None;
         }
@@ -8482,16 +8247,11 @@ impl ReferenceReader for Observed<'_, '_> {
     fn keep_sum(&mut self, area: GridArea, sum: calc_fml::reference::AreaSum) {
         if self.shares(area) {
             let blanks = self.blanks_just_read(area);
-            self.cells
-                .keep_sum(area, calc_fml::reference::AreaSum { blanks, ..sum });
+            self.cells.keep_sum(area, calc_fml::reference::AreaSum { blanks, ..sum });
         }
     }
 
-    fn shared_cells(
-        &mut self,
-        request: calc_fml::ReadRequest,
-        area: GridArea,
-    ) -> Option<calc_fml::reference::AreaCells> {
+    fn shared_cells(&mut self, request: calc_fml::ReadRequest, area: GridArea) -> Option<calc_fml::reference::AreaCells> {
         if !self.shares(area) {
             return None;
         }
@@ -8507,8 +8267,7 @@ impl ReferenceReader for Observed<'_, '_> {
     fn keep_cells(&mut self, area: GridArea, cells: calc_fml::reference::AreaCells) {
         if self.shares(area) {
             let blanks = self.blanks_just_read(area);
-            self.cells
-                .keep_cells(area, calc_fml::reference::AreaCells { blanks, ..cells });
+            self.cells.keep_cells(area, calc_fml::reference::AreaCells { blanks, ..cells });
         }
     }
 
@@ -8751,24 +8510,15 @@ fn certificate_broken(
 /// The staged results whose proofs have to be looked at again: those of the others stand.
 fn results_to_prove(state: &EngineState, inputs: &ModelRoot, work: &RecalcWork) -> Vec<NodeId> {
     if inputs.revision() != state.revision() {
-        return work
-            .progress
-            .staged_results()
-            .map(|(node, _)| node)
-            .collect();
+        return work.progress.staged_results().map(|(node, _)| node).collect();
     }
-    let nodes = work.progress.unproved(crate::span_memo::SpanView::of(
-        state,
-        Some(&work.requirements),
-    ));
+    let nodes = work
+        .progress
+        .unproved(crate::span_memo::SpanView::of(state, Some(&work.requirements)));
     #[cfg(debug_assertions)]
     {
         let again: HashSet<NodeId> = nodes.iter().copied().collect();
-        for (node, _) in work
-            .progress
-            .staged_results()
-            .filter(|(node, _)| !again.contains(node))
-        {
+        for (node, _) in work.progress.staged_results().filter(|(node, _)| !again.contains(node)) {
             debug_assert!(
                 !certificate_broken(state, inputs, work, node),
                 "the proof of {:?}, held to stand, does not",
@@ -8830,9 +8580,7 @@ fn refuse_unsettled(
         owner: "dc-hsa5",
     });
     #[cfg(feature = "schedule-trace")]
-    schedule_trace::record(work, || {
-        ScheduleStep::Reject(schedule_trace::slots(&unsettled))
-    });
+    schedule_trace::record(work, || ScheduleStep::Reject(schedule_trace::slots(&unsettled)));
     for node in unsettled {
         let done = refused(work, refusal.clone());
         stage(state, inputs, work, node, done);
@@ -9185,11 +8933,7 @@ fn evaluate_with(
             }
         }
     } else {
-        debug_assert_eq!(
-            ancestry.count(),
-            0,
-            "no formula read by {at:?} holds an observation"
-        );
+        debug_assert_eq!(ancestry.count(), 0, "no formula read by {at:?} holds an observation");
     }
     reads.dependencies = dependencies;
     if reads.observations.iter().any(|read| read.external_cache) {
@@ -9439,22 +9183,12 @@ fn pending_read(
 ) -> Option<NodeId> {
     let reads = &stamp.reads.dependencies;
     // To begin again costs a formula that reads single cells less than to look at its reads once more.
-    if !stamp.reads.absences.is_empty()
-        || !reads
-            .iter()
-            .any(|read| read.region.first() != read.region.last())
-    {
+    if !stamp.reads.absences.is_empty() || !reads.iter().any(|read| read.region.first() != read.region.last()) {
         return None;
     }
     // The reads are in the order they were made.
     for read in reads {
-        let now = shared_span_versions_at(
-            state,
-            shared.progress,
-            read.region,
-            Some(shared.requirements),
-            node,
-        );
+        let now = shared_span_versions_at(state, shared.progress, read.region, Some(shared.requirements), node);
         if now.pending != 0 {
             return crate::contract::pending_in(state, shared.progress, read.region, node);
         }
@@ -9506,12 +9240,8 @@ fn unchanged(
     // Most often the first formula read has another value: seen without a look at anything else.
     if let Some(read) = stamp.reads.dependencies.first()
         && read.region.first() == read.region.last()
-        && let Some(result) = state
-            .node_at(read.region.first())
-            .and_then(|read| shared.progress.staged(read))
-        && result
-            .stamp()
-            .is_some_and(|now| Some(now.value_since) != read.versions.value)
+        && let Some(result) = state.node_at(read.region.first()).and_then(|read| shared.progress.staged(read))
+        && result.stamp().is_some_and(|now| Some(now.value_since) != read.versions.value)
     {
         return None;
     }
@@ -9536,10 +9266,7 @@ fn unchanged(
         shared.requirements,
         shared.volatile_inputs,
     ) {
-        return pending_read(state, shared, node, stamp).map(|on| Attempt::Waits {
-            on,
-            cell: live_anchor(state, on),
-        });
+        return pending_read(state, shared, node, stamp).map(|on| Attempt::Waits { on, cell: live_anchor(state, on) });
     }
     let mut stamp = stamp.clone();
     for read in &mut stamp.reads.dependencies {
@@ -9620,16 +9347,9 @@ fn evaluate_unstamped(
                 return Ok(Attempt::Kept);
             }
             return Ok(match outcome {
-                crate::data_table::TableOutcome::Value {
-                    value,
-                    external,
-                    earlier,
-                } => {
-                    let calculation = if external {
-                        calculation.with_external_links()
-                    } else {
-                        calculation
-                    };
+                crate::data_table::TableOutcome::Value { value, external, earlier } => {
+                    let calculation =
+                        if external { calculation.with_external_links() } else { calculation };
                     match NotModeled::publishable(value)
                         .and_then(|value| shared.round_cell_result(formula, value))
                     {
@@ -9812,8 +9532,8 @@ fn evaluate_unstamped(
         let (outcome, cached_stopped) = {
             let mut observation_cells = observation_pin.as_ref().map(|pin| {
                 let mut view = pin.view(state, shared.workbook_facts);
-                view.caller =
-                    (!shared.iterates.is_some_and(|sweep| sweep.contains(node))).then_some(node);
+                view.caller = (!shared.iterates.is_some_and(|sweep| sweep.contains(node)))
+                    .then_some(node);
                 WorkbookReader::new(view, &observation_uncomputed)
             });
             let mut cached_observed = observation_cells.as_mut().map(|cells| Observed {
@@ -9838,18 +9558,14 @@ fn evaluate_unstamped(
                     rows: source.row_count() as usize,
                     cols: source.column_count() as usize,
                 };
-                let (extent, placement) =
-                    spill_placement(view, shared.waits_on, node, formula, shape);
+                let (extent, placement) = spill_placement(view, shared.waits_on, node, formula, shape);
                 match placement {
                     Collision::Free => {
                         // The owner can confirm all or part of its existing
                         // spill before reading the values. A pending input
                         // to the range expression itself prevents this.
                         if uncomputed.get().is_none()
-                            && state
-                                .spills
-                                .get(formula)
-                                .is_some_and(|spill| spill.area().contains(extent.last()))
+                            && state.spills.get(formula).is_some_and(|spill| spill.area().contains(extent.last()))
                         {
                             local.reference_wait.set(ReferenceWait::Source(extent));
                         }
@@ -9881,17 +9597,17 @@ fn evaluate_unstamped(
             .with_user_function_effects(&mut user_effects)
             .observed_by(instrument)
             .placed_in_cell();
-            if role == ArrayRole::Spill
-                && shared.kept.is_some()
-                && shared.range_refused.is_empty()
+            if role == ArrayRole::Spill && shared.kept.is_some() && shared.range_refused.is_empty()
                 && !instance.plan().has_user_calls()
             {
                 services = services.with_reference_spill_check(&blocked);
             }
             // The formula's sheet has the Lotus evaluation option (sheetPr transitionEvaluation).
-            if inputs.sheets().iter().any(|entry| {
-                entry.id() == instance.anchor().cell().sheet() && entry.lotus_evaluation()
-            }) {
+            if inputs
+                .sheets()
+                .iter()
+                .any(|entry| entry.id() == instance.anchor().cell().sheet() && entry.lotus_evaluation())
+            {
                 services = services.with_lotus_evaluation();
             }
             match role {
@@ -10295,10 +10011,7 @@ fn place_value(
             && !was_held
             && shared.manual_workbook()
             && !state.volatile.contains(&node)
-            && matches!(
-                state.result_of(node, formula),
-                Some(FormulaResult::Calculated { .. })
-            );
+            && matches!(state.result_of(node, formula), Some(FormulaResult::Calculated { .. }));
         let anchor_read = local.spill_anchor_read.get();
         if anchor_read || (entered || was_held || expanding) && reads_child() {
             // Under Automatic calculation too, a formula entered beside a source that its result then covers
@@ -10398,10 +10111,7 @@ pub(crate) struct Footprint {
 
 impl Footprint {
     pub(crate) fn push(&mut self, area: GridArea) {
-        if self
-            .range
-            .is_some_and(|range| range.contains(area.first()) && range.contains(area.last()))
-        {
+        if self.range.is_some_and(|range| range.contains(area.first()) && range.contains(area.last())) {
             return;
         }
         if area.cell_count() > 1 {
@@ -10431,10 +10141,7 @@ struct Distinct<T> {
 
 impl<T> Default for Distinct<T> {
     fn default() -> Self {
-        Self {
-            items: Vec::new(),
-            seen: HashSet::new(),
-        }
+        Self { items: Vec::new(), seen: HashSet::new() }
     }
 }
 
@@ -10473,18 +10180,13 @@ impl<T: Copy + Eq + std::hash::Hash> Distinct<T> {
 /// A reference the formula takes only its own row of (`Sales[@Qty]`) has that row alone as its edge
 /// ([`prerequisites`]), so its whole column says nothing: `SUM(B2:Sales[@Qty])` reads the cells in between too.
 fn placed_holds(instance: &FormulaInstance, placed: &[Prerequisite], area: GridArea) -> bool {
-    if placed
-        .iter()
-        .any(|prerequisite| prerequisite.contains_area(area))
-    {
+    if placed.iter().any(|prerequisite| prerequisite.contains_area(area)) {
         return true;
     }
     let mut held = instance.areas().iter().enumerate().filter(|(_, placed)| {
         placed.is_ok_and(|placed| placed.contains(area.first()) && placed.contains(area.last()))
     });
-    let Some((first, _)) = held.next() else {
-        return false;
-    };
+    let Some((first, _)) = held.next() else { return false };
     let own_row = instance.plan().own_row_references();
     !own_row.contains(&first) || held.any(|(index, _)| !own_row.contains(&index))
 }
@@ -10548,9 +10250,7 @@ fn array_outcome(
             Some(array) => shown(array.get(0, 0).expect("a non-empty array")),
             None => value,
         })),
-        ArrayRole::LegacyFill(area) => spill::fill_of(area, &value)
-            .map(SpillOutcome::Fills)
-            .map_err(Placed::Refused),
+        ArrayRole::LegacyFill(area) => spill::fill_of(area, &value).map(SpillOutcome::Fills).map_err(Placed::Refused),
         ArrayRole::Spill => {
             let Some(array) = array else {
                 return Ok(SpillOutcome::Scalar(value));
@@ -10629,29 +10329,16 @@ fn collision(
     {
         return Collision::Blocked;
     }
-    if inputs
-        .cells(extent)
-        .into_iter()
-        .flatten()
-        .any(|(at, _)| at != anchor)
-    {
+    if inputs.cells(extent).into_iter().flatten().any(|(at, _)| at != anchor) {
         return Collision::Blocked;
     }
     // A formula in a table does not spill (Microsoft's description of #SPILL!, "Table formula"; dc-v3ikr.36).
-    if inputs
-        .definitions()
-        .tables()
-        .iter()
-        .any(|table| table.area.contains(anchor))
-    {
+    if inputs.definitions().tables().iter().any(|table| table.area.contains(anchor)) {
         return Collision::Blocked;
     }
     // A merge blocks a spill whether or not its cells hold anything (dc-0hs9q).
     let merges = crate::spill::merged_areas(view.state, inputs, extent.sheet());
-    if merges
-        .iter()
-        .any(|merge| spill::merge_blocks(extent, *merge))
-    {
+    if merges.iter().any(|merge| spill::merge_blocks(extent, *merge)) {
         return Collision::Blocked;
     }
     let definitions = inputs.definitions();
@@ -10677,10 +10364,7 @@ fn collision(
             NodeStanding::Pending => {
                 // A reference waiting only for its source values may
                 // already have released part of its former spill.
-                if let Some(Wait {
-                    reference: ReferenceWait::Source(current),
-                    ..
-                }) = waits_on.get(&owner)
+                if let Some(Wait { reference: ReferenceWait::Source(current), .. }) = waits_on.get(&owner)
                 {
                     if current.intersection(extent).is_some() {
                         return Collision::Blocked;
@@ -10712,11 +10396,7 @@ fn collision(
         // The area a file gives a dynamic array counts until the array is first calculated. After that
         // the engine's own spills say where it is: waiting for it here made two spills that each want a
         // cell of the other wait for each other, as if circular (engine case gc-unblock-shrink).
-        if view
-            .state
-            .result(other)
-            .is_some_and(|result| result.calculated().is_some())
-        {
+        if view.state.result(other).is_some_and(|result| result.calculated().is_some()) {
             continue;
         }
         match view.shape_standing(owner, other) {
@@ -10792,7 +10472,11 @@ impl RecalcWork {
             return Err(AsyncRejection::ProviderChanged);
         }
         if state.contract.requirement(node).required != token.required
-            || self.requirements.get(&node).map_or(1, |r| r.required) != token.required
+            || self
+                .requirements
+                .get(&node)
+                .map_or(1, |r| r.required)
+                != token.required
         {
             return Err(AsyncRejection::RequirementsChanged);
         }
@@ -10801,25 +10485,14 @@ impl RecalcWork {
             .get_mut(&node)
             .ok_or(AsyncRejection::ContinuationUnavailable)?;
         if state.environment != self.environment.map(Into::into)
-            || !reads_stand(
-                state,
-                inputs,
-                &self.progress,
-                &self.requirements,
-                self.facts_version,
-                node,
-                local,
-            )
+            || !reads_stand(state, inputs, &self.progress, &self.requirements, self.facts_version, node, local)
         {
             if self.overlapping {
                 // Another cell changed what this call read while it waited (an array that grew over a
                 // blank argument): the call is made again with the arguments as they are now.
                 self.async_waits.remove(&node);
                 self.external_idle = false;
-                let own = self
-                    .suspended
-                    .remove(&node)
-                    .expect("the waiting activation");
+                let own = self.suspended.remove(&node).expect("the waiting activation");
                 let other = std::mem::replace(&mut self.local, own);
                 record_reevaluation(state, self, node, ReevaluationReason::DependencyRepair);
                 self.local = other;
@@ -10893,15 +10566,7 @@ mod footprint_tests {
         for area in [column, cell(1), cell(3), cell(6)] {
             footprint.push(area);
         }
-        assert_eq!(
-            footprint.areas(),
-            [
-                cell(2),
-                column,
-                GridArea::new(cell(5).first(), cell(9).first()).unwrap(),
-                cell(6)
-            ]
-        );
+        assert_eq!(footprint.areas(), [cell(2), column, GridArea::new(cell(5).first(), cell(9).first()).unwrap(), cell(6)]);
     }
 }
 
@@ -10943,14 +10608,12 @@ mod expanded_order {
                             .node(*reader)
                             .and_then(|record| record.prerequisites())
                             .is_some_and(|placed| {
-                                read_prerequisites(state, *reader, placed).iter().any(
-                                    |prerequisite| {
-                                        prerequisite.covers(anchor)
-                                            || node_areas
-                                                .iter()
-                                                .any(|area| prerequisite.meets_area(*area))
-                                    },
-                                )
+                                read_prerequisites(state, *reader, placed).iter().any(|prerequisite| {
+                                    prerequisite.covers(anchor)
+                                        || node_areas
+                                            .iter()
+                                            .any(|area| prerequisite.meets_area(*area))
+                                })
                             })
                     })
                     .collect();
@@ -10970,9 +10633,7 @@ mod expanded_order {
 
     /// The same graph's temporary integer indices for Tarjan, used by initial
     /// ordering and by a dynamic edge that joins an existing cyclic component.
-    fn indexed_readers(
-        readers_of: &BTreeMap<NodeId, Vec<NodeId>>,
-    ) -> (Vec<NodeId>, Vec<Vec<usize>>) {
+    fn indexed_readers(readers_of: &BTreeMap<NodeId, Vec<NodeId>>) -> (Vec<NodeId>, Vec<Vec<usize>>) {
         let nodes: Vec<NodeId> = readers_of.keys().copied().collect();
         let index_of: BTreeMap<NodeId, usize> =
             nodes.iter().enumerate().map(|(i, n)| (*n, i)).collect();
@@ -11046,17 +10707,9 @@ mod expanded_order {
         debug_assert_eq!(order.len(), nodes.len(), "the components form no cycle");
         if iterating {
             let (order, swept) = expanded_sweep(state, inputs, readers_of, &cyclic);
-            return Scheduled {
-                order,
-                cyclic,
-                swept,
-            };
+            return Scheduled { order, cyclic, swept };
         }
-        Scheduled {
-            order,
-            cyclic,
-            swept: BTreeSet::new(),
-        }
+        Scheduled { order, cyclic, swept: BTreeSet::new() }
     }
 
     /// [`super::sweep_in_cell_order`], one formula at a time: the first cell whose precedents outside
@@ -11095,9 +10748,7 @@ mod expanded_order {
             let next = (0..cells.len())
                 .find(|at| {
                     (!below.contains(&cells[*at]) || Some(*at) == turn)
-                        && waits
-                            .get(&cells[*at])
-                            .is_none_or(|waits| waits.is_subset(&done))
+                        && waits.get(&cells[*at]).is_none_or(|waits| waits.is_subset(&done))
                 })
                 .expect("the formulas above the cycles form none");
             let node = cells.remove(next);
@@ -11172,8 +10823,7 @@ mod expanded_order {
         state: &EngineState,
         readers_of: &BTreeMap<NodeId, Vec<NodeId>>,
     ) -> Result<Vec<NodeId>, Vec<CellKey>> {
-        let mut waiting: BTreeMap<NodeId, usize> =
-            readers_of.keys().map(|node| (*node, 0)).collect();
+        let mut waiting: BTreeMap<NodeId, usize> = readers_of.keys().map(|node| (*node, 0)).collect();
         for readers in readers_of.values() {
             for reader in readers {
                 *waiting
@@ -11307,10 +10957,7 @@ mod closure_tests {
         let published: &crate::contract::ResultStamp =
             work.early_published[&node].as_ref().unwrap();
         let installed = state.result(at).unwrap().stamp().unwrap();
-        assert!(
-            std::ptr::eq(published, installed),
-            "publication copied the certificate"
-        );
+        assert!(std::ptr::eq(published, installed), "publication copied the certificate");
         finish(&mut state, &root, work).unwrap();
         assert_eq!(
             state.result(at).unwrap().calculated().unwrap().0,
@@ -11367,18 +11014,9 @@ mod closure_tests {
             // Running totals of running totals, from further down, of two columns, and read twice.
             if row > 4 {
                 operations.push(set(one, row, 11, formula(&format!("SUM(E$4:E{row})"))));
-                operations.push(set(
-                    one,
-                    row,
-                    12,
-                    formula(&format!("MAX(B$1:C{row})+SUM(B$1:B{row})")),
-                ));
+                operations.push(set(one, row, 12, formula(&format!("MAX(B$1:C{row})+SUM(B$1:B{row})"))));
                 // Running totals whose second cell waits for more than the ones after it.
-                let waits = if row == 5 {
-                    "M30+1".into()
-                } else {
-                    format!("A{row}*2")
-                };
+                let waits = if row == 5 { "M30+1".into() } else { format!("A{row}*2") };
                 operations.push(set(one, row, 20, formula(&waits)));
                 operations.push(set(one, row, 21, formula(&format!("SUM(T$4:T{row})"))));
                 // Ranges that grow to the right, within a row and over several.
@@ -11387,12 +11025,7 @@ mod closure_tests {
                     let text = format!("SUM($A{row}:{end}{row})+SUM($A{}:{end}{row})", row - 3);
                     operations.push(set(one, row, column, formula(&text)));
                 }
-                operations.push(set(
-                    one,
-                    row,
-                    13,
-                    formula(&format!("SUM(K$4:L{})-SUM(E$4:E{row})", row - 1)),
-                ));
+                operations.push(set(one, row, 13, formula(&format!("SUM(K$4:L{})-SUM(E$4:E{row})", row - 1))));
             }
         }
         operations.push(set(one, 1, 6, formula("SUM(2:3)")));
@@ -11502,11 +11135,7 @@ mod closure_tests {
                 let letters = |column: u32| {
                     let letter = |at: u32| char::from(b'A' + at as u8);
                     let last = letter((column - 1) % 26);
-                    if column > 26 {
-                        format!("{}{last}", letter((column - 27) / 26))
-                    } else {
-                        last.to_string()
-                    }
+                    if column > 26 { format!("{}{last}", letter((column - 27) / 26)) } else { last.to_string() }
                 };
                 let total = match (down, left_over) {
                     (true, false) => format!("SUM(A$1:A{row})"),
@@ -11526,49 +11155,18 @@ mod closure_tests {
                 .unwrap();
             let mut state = EngineState::new(&root);
             let mut work = begin_recalc(&mut state, &root, NumericMode::Fast).unwrap();
-            let done = step(
-                &mut state,
-                &root,
-                &mut work,
-                WorkBudget::UNLIMITED,
-                &mut crate::read::Unobserved,
-            );
+            let done = step(&mut state, &root, &mut work, WorkBudget::UNLIMITED, &mut crate::read::Unobserved);
             assert_eq!(done, RecalcProgress::Complete);
             finish(&mut state, &root, work).unwrap();
-            let at = |row, column| {
-                if down {
-                    CellKey::new(sheet, row, column)
-                } else {
-                    CellKey::new(sheet, column, row)
-                }
-                .unwrap()
-            };
-            assert_eq!(
-                state
-                    .result(at(if left_over { 1 } else { ROWS }, 2))
-                    .unwrap()
-                    .calculated()
-                    .unwrap()
-                    .0
-                    .as_number(),
-                Some(f64::from(ROWS * (ROWS + 1)))
-            );
+            let at = |row, column| if down { CellKey::new(sheet, row, column) } else { CellKey::new(sheet, column, row) }.unwrap();
+            assert_eq!(state.result(at(if left_over { 1 } else { ROWS }, 2)).unwrap().calculated().unwrap().0.as_number(), Some(f64::from(ROWS * (ROWS + 1))));
             let areas = |node| published_areas(&state, &root, node);
-            let closure = |roots: &BTreeSet<NodeId>| {
-                bounded_closure(&state, &root, roots, None, &areas, None, None).unwrap()
-            };
+            let closure = |roots: &BTreeSet<NodeId>| bounded_closure(&state, &root, roots, None, &areas, None, None).unwrap();
             let every = closure(&state.by_anchor.values().copied().collect());
             // A cell is in at most one group of each height of block, of which these rows take at most five.
-            assert!(
-                every.entry_count() < 7 * ROWS as usize,
-                "{} entries",
-                every.entry_count()
-            );
+            assert!(every.entry_count() < 7 * ROWS as usize, "{} entries", every.entry_count());
             let middle = closure(&BTreeSet::from([state.by_anchor[&at(240, 1)]]));
-            assert_eq!(
-                middle.members().len(),
-                1 + if left_over { 240 } else { ROWS - 240 + 1 } as usize
-            );
+            assert_eq!(middle.members().len(), 1 + if left_over { 240 } else { ROWS - 240 + 1 } as usize);
         }
     }
 
@@ -11582,8 +11180,7 @@ mod closure_tests {
         let (mut placed_only, mut circular, mut interleaved, mut acyclic) = (0, 0, 0, 0);
         for seed in 0..16 {
             let iterating = seed % 2 == 0;
-            let mut book =
-                crate::random_workbook::RandomWorkbook::new(seed, seed % 5 != 0, iterating);
+            let mut book = crate::random_workbook::RandomWorkbook::new(seed, seed % 5 != 0, iterating);
             for round in 0..4 {
                 if round > 0 {
                     book.edit();
@@ -11596,12 +11193,7 @@ mod closure_tests {
                 let mut filed = Vec::new();
                 for _ in 0..3 {
                     let node = nodes[book.draw.below(nodes.len() as u32) as usize];
-                    let before = book
-                        .state
-                        .node(node)
-                        .unwrap()
-                        .dynamic_prerequisites()
-                        .to_vec();
+                    let before = book.state.node(node).unwrap().dynamic_prerequisites().to_vec();
                     let mut dynamic = before.clone();
                     let sheet = book.draw.below(3) as usize;
                     let area = book.draw.area(sheets[sheet]);
@@ -11610,21 +11202,11 @@ mod closure_tests {
                     filed.push((node, before));
                 }
                 let spanning = nodes[book.draw.below(nodes.len() as u32) as usize];
-                let placed = book
-                    .state
-                    .node(spanning)
-                    .unwrap()
-                    .prerequisites()
-                    .unwrap()
-                    .to_vec();
+                let placed = book.state.node(spanning).unwrap().prerequisites().unwrap().to_vec();
                 let mut spanned = placed.clone();
                 let area = book.draw.area(sheets[0]);
-                spanned.push(Prerequisite::SheetSpan(crate::graph::SheetSpan::new(
-                    area, sheets[2],
-                )));
-                book.state
-                    .set_prerequisites(&book.root, spanning, spanned)
-                    .unwrap();
+                spanned.push(Prerequisite::SheetSpan(crate::graph::SheetSpan::new(area, sheets[2])));
+                book.state.set_prerequisites(&book.root, spanning, spanned).unwrap();
                 // In every other round, a formula with a dynamic read of its own cell and a placed
                 // one of a cell beside it that its result fills: the index leaves out the second,
                 // which makes it a circle.
@@ -11632,30 +11214,15 @@ mod closure_tests {
                 let own = nodes[book.draw.below(nodes.len() as u32) as usize];
                 let at = live_anchor(&book.state, own);
                 let below = |from: u32, to: u32| {
-                    let row =
-                        |down| CellKey::new(at.sheet(), at.row() + down, at.column()).unwrap();
+                    let row = |down| CellKey::new(at.sheet(), at.row() + down, at.column()).unwrap();
                     GridArea::new(row(from), row(to)).unwrap()
                 };
-                let own_dynamic = book
-                    .state
-                    .node(own)
-                    .unwrap()
-                    .dynamic_prerequisites()
-                    .to_vec();
-                let own_placed = book
-                    .state
-                    .node(own)
-                    .unwrap()
-                    .prerequisites()
-                    .unwrap()
-                    .to_vec();
+                let own_dynamic = book.state.node(own).unwrap().dynamic_prerequisites().to_vec();
+                let own_placed = book.state.node(own).unwrap().prerequisites().unwrap().to_vec();
                 if circle {
-                    book.state
-                        .set_dynamic(own, vec![Prerequisite::Area(below(0, 1))]);
+                    book.state.set_dynamic(own, vec![Prerequisite::Area(below(0, 1))]);
                     let beside = vec![Prerequisite::Area(below(1, 2))];
-                    book.state
-                        .set_prerequisites(&book.root, own, beside)
-                        .unwrap();
+                    book.state.set_prerequisites(&book.root, own, beside).unwrap();
                 }
                 let (state, root) = (&book.state, &book.root);
                 // What each formula fills, as the next wave of a recalculation asks: its spill,
@@ -11667,8 +11234,7 @@ mod closure_tests {
                         let mut areas = published_areas(state, root, *node);
                         if book.draw.chance(10) {
                             let (down, across) = (book.draw.below(3), book.draw.below(3));
-                            let end =
-                                CellKey::new(at.sheet(), at.row() + down, at.column() + across);
+                            let end = CellKey::new(at.sheet(), at.row() + down, at.column() + across);
                             areas = vec![GridArea::new(at, end.unwrap()).unwrap()];
                         }
                         if circle && *node == own {
@@ -11689,8 +11255,7 @@ mod closure_tests {
                     let closure =
                         bounded_closure(state, root, &roots, None, &areas, None, None).unwrap();
                     let expected = expanded_order::schedule(state, root, &closure, &areas);
-                    let found =
-                        schedule(state, root, roots, None, &areas, None, None, iterating).unwrap();
+                    let found = schedule(state, root, roots, None, &areas, None, None, iterating).unwrap();
                     assert_eq!(found.order, expected.order, "seed {seed} round {round}");
                     assert_eq!(found.cyclic, expected.cyclic, "seed {seed} round {round}");
                     assert_eq!(found.swept, expected.swept, "seed {seed} round {round}");
@@ -11705,26 +11270,21 @@ mod closure_tests {
                         let place = |node: &NodeId| found.cyclic.contains(node);
                         let first = found.order.iter().position(place).unwrap();
                         let last = found.order.iter().rposition(place).unwrap();
-                        interleaved +=
-                            usize::from(iterating && !found.order[first..=last].iter().all(place));
+                        interleaved += usize::from(
+                            iterating && !found.order[first..=last].iter().all(place),
+                        );
                     }
                 }
-                book.state
-                    .set_prerequisites(&book.root, own, own_placed)
-                    .unwrap();
+                book.state.set_prerequisites(&book.root, own, own_placed).unwrap();
                 book.state.set_dynamic(own, own_dynamic);
-                book.state
-                    .set_prerequisites(&book.root, spanning, placed)
-                    .unwrap();
+                book.state.set_prerequisites(&book.root, spanning, placed).unwrap();
                 for (node, before) in filed.into_iter().rev() {
                     book.state.set_dynamic(node, before);
                 }
             }
         }
         // Every way the ordering can end was met.
-        println!(
-            "acyclic {acyclic}, placed alone {placed_only}, circular {circular}, interleaved {interleaved}"
-        );
+        println!("acyclic {acyclic}, placed alone {placed_only}, circular {circular}, interleaved {interleaved}");
         assert!(acyclic > 1 && placed_only > 5 && circular > 150 && interleaved > 40);
     }
 
@@ -12161,36 +11721,16 @@ mod joined_read_tests {
         let mut sheets: IdAllocator<SheetId> = IdAllocator::new();
         let s = sheets.issue().unwrap();
         let area = |top, left, bottom, right| {
-            GridArea::new(
-                CellKey::new(s, top, left).unwrap(),
-                CellKey::new(s, bottom, right).unwrap(),
-            )
-            .unwrap()
+            GridArea::new(CellKey::new(s, top, left).unwrap(), CellKey::new(s, bottom, right).unwrap()).unwrap()
         };
         let cell = |row, column| area(row, column, row, column);
-        let blank = |area: GridArea| {
-            (
-                area,
-                BlankRun {
-                    offset: 0,
-                    len: area.cell_count(),
-                },
-            )
-        };
+        let blank = |area: GridArea| (area, BlankRun { offset: 0, len: area.cell_count() });
         let down: Vec<_> = (1..=100_000).map(|row| blank(cell(row, 1))).collect();
         assert_eq!(join_blanks(&down), [blank(area(1, 1, 100_000, 1))]);
-        let rows: Vec<_> = (1..=50)
-            .flat_map(|row| [blank(cell(row, 3)), blank(cell(row, 4))])
-            .collect();
+        let rows: Vec<_> = (1..=50).flat_map(|row| [blank(cell(row, 3)), blank(cell(row, 4))]).collect();
         assert_eq!(join_blanks(&rows), [blank(area(1, 3, 50, 4))]);
         let half = (area(1, 1, 2, 1), BlankRun { offset: 1, len: 1 });
-        let apart = [
-            blank(cell(1, 1)),
-            blank(cell(3, 1)),
-            half,
-            blank(cell(3, 1)),
-            blank(cell(4, 2)),
-        ];
+        let apart = [blank(cell(1, 1)), blank(cell(3, 1)), half, blank(cell(3, 1)), blank(cell(4, 2))];
         assert_eq!(join_blanks(&apart), apart);
 
         let value = calc_fml::ReadRequest::DEPENDENCY;
@@ -12245,11 +11785,7 @@ mod kept_result_tests {
             ("=IF(B1>0,ROW(),5)", 1.0),
             ("{=SUM(COUNTIF(B1:B3,B1:B2))}", 3.0),
         ] {
-            assert_eq!(
-                after_edit("5", "7", "=SIGN(A1)", formula),
-                (bits(value), 1),
-                "{formula}"
-            );
+            assert_eq!(after_edit("5", "7", "=SIGN(A1)", formula), (bits(value), 1), "{formula}");
         }
         // With another value it is calculated.
         assert_eq!(after_edit("5", "-7", "=SIGN(A1)", "=B1+1"), (bits(0.0), 0));
@@ -12257,10 +11793,7 @@ mod kept_result_tests {
         assert_eq!(after_edit("5", "7", "=SIGN(A1)", "=B1+0*A1").1, 0);
         assert_eq!(after_edit("5", "7", "=SIGN(A1)", "=B1+0*RAND()").1, 0);
         // And a D function, whose criteria are formulas.
-        assert_eq!(
-            after_edit("5", "7", "=SIGN(A1)", "=DCOUNT(B1:B3,1,B1:B2)").1,
-            0
-        );
+        assert_eq!(after_edit("5", "7", "=SIGN(A1)", "=DCOUNT(B1:B3,1,B1:B2)").1, 0);
     }
 
     /// After the workbook's date system changes, a formula that is due again gives the new system's date.
@@ -12272,8 +11805,7 @@ mod kept_result_tests {
         for sheet in 0..3 {
             book.clear(sheet);
         }
-        book.state
-            .set_environment(Some(CalcEnvironment::dates(DateSystem::System1900)));
+        book.state.set_environment(Some(CalcEnvironment::dates(DateSystem::System1900)));
         book.enter(1, 1, "5");
         book.enter(1, 2, "=SIGN(A1)");
         book.enter(1, 3, "=DATE(2024,B1,1)");
@@ -12285,8 +11817,7 @@ mod kept_result_tests {
                 panic!("the date was not calculated");
             };
             assert_eq!(value.as_number(), Some(serial));
-            book.state
-                .set_environment_from_now_on(CalcEnvironment::dates(DateSystem::System1904));
+            book.state.set_environment_from_now_on(CalcEnvironment::dates(DateSystem::System1904));
         }
     }
 
@@ -12327,9 +11858,7 @@ mod kept_result_tests {
                     plain.edit();
                 }
                 for state in [&mut book.state, &mut plain.state] {
-                    state.set_clock(Some(
-                        46_000.25 + f64::from(round / 4) + f64::from(round) / 100.0,
-                    ));
+                    state.set_clock(Some(46_000.25 + f64::from(round / 4) + f64::from(round) / 100.0));
                 }
                 let budget = if seed % 4 == 0 {
                     WorkBudget::UNLIMITED

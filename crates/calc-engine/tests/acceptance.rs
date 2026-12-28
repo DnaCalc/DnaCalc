@@ -1138,10 +1138,7 @@ fn ceng_m1_1__input_sharing() {
         InputSeed::Rewrite { at: seed_b1, .. },
     ] = prepared.seeds()
     else {
-        panic!(
-            "expected three cell seeds and a rewrite, got {:?}",
-            prepared.seeds()
-        );
+        panic!("expected three cell seeds and a rewrite, got {:?}", prepared.seeds());
     };
     assert_eq!(
         (*seed_a1, *seed_d1, *seed_gamma_b2, *seed_b1),
@@ -2143,10 +2140,7 @@ fn ceng_m1_2__wrong_cache_not_pass() {
             set(c(3, 1), formula("IF(A2>10,\"big\",\"small\")")),
             // A date in a text needs the regional settings, which this model does not hold; a
             // refusal is not caught.
-            set(
-                c(4, 1),
-                formula("SQRT(-1-ABS(IFERROR(ATANH(\"2024-01-15\"),0)))"),
-            ),
+            set(c(4, 1), formula("SQRT(-1-ABS(IFERROR(ATANH(\"2024-01-15\"),0)))")),
             set(c(5, 1), formula("A4+1")),
             // A reference to another workbook (L3 binds 3-D references, which this row held
             // before; external references stay refused).
@@ -2158,10 +2152,7 @@ fn ceng_m1_2__wrong_cache_not_pass() {
             // before, is one Excel refuses to enter, since COUNTIFS's range takes only a reference
             // (dc-mx3x); XLOOKUP's lookup array and CHISQ.TEST's ranges, before that, were measured
             // by L3 and dc-10y and lift.)
-            set(
-                c(9, 1),
-                formula("Data!A1*Data!A2*0+SQRT(-1-ABS(IFERROR(ATANH(\"2024-01-15\"),0)))"),
-            ),
+            set(c(9, 1), formula("Data!A1*Data!A2*0+SQRT(-1-ABS(IFERROR(ATANH(\"2024-01-15\"),0)))")),
             set(c(1, 3), formula("A2*2")),
         ],
     );
@@ -2203,12 +2194,7 @@ fn ceng_m1_2__wrong_cache_not_pass() {
             Arc::clone(&part),
         )
     };
-    let cached_num = || {
-        FileCached::new(
-            CachedValue::Error(WorksheetErrorCode::Num),
-            Arc::clone(&part),
-        )
-    };
+    let cached_num = || FileCached::new(CachedValue::Error(WorksheetErrorCode::Num), Arc::clone(&part));
     let caches = vec![
         (c(1, 1), cached_number(999.0)),
         (c(2, 1), cached_number(999.0)),
@@ -3755,11 +3741,7 @@ fn dc_bto1m__computed_criteria_through_the_engine() {
     let mut state = EngineState::new(&root);
     let mut waits = Waits::default();
     recalc(&mut state, &root, &mut waits);
-    assert!(
-        waits.deferred.contains(&(sum, later)),
-        "{:?}",
-        waits.deferred
-    );
+    assert!(waits.deferred.contains(&(sum, later)), "{:?}", waits.deferred);
     assert_eq!(l1_value(&state, criterion), CalcValue::logical(false));
     assert_eq!(l1_value(&state, sum), CalcValue::number(110.0));
 
@@ -3774,20 +3756,12 @@ fn dc_bto1m__computed_criteria_through_the_engine() {
     assert_eq!(l1_value(&state, criterion), CalcValue::logical(false));
     assert_eq!(l1_value(&state, sum), CalcValue::number(100.0));
 
-    let root = edit(
-        &mut state,
-        &root,
-        vec![set(criterion, formula("RAND()+A2>2"))],
-    );
+    let root = edit(&mut state, &root, vec![set(criterion, formula("RAND()+A2>2"))]);
     recalc(&mut state, &root, &mut Unobserved);
     assert_eq!(l1_value(&state, sum), CalcValue::number(110.0));
     let root = edit(&mut state, &root, vec![set(c(9, 9), number(1.0))]);
     let delta = recalc(&mut state, &root, &mut Unobserved);
-    assert!(
-        delta_cells(&delta).contains(&(sum, true)),
-        "{:?}",
-        delta_cells(&delta)
-    );
+    assert!(delta_cells(&delta).contains(&(sum, true)), "{:?}", delta_cells(&delta));
 }
 
 /// Two formulas that read each other only through INDIRECT are a circular reference the order
@@ -4203,9 +4177,7 @@ fn dc_m3u__tables_and_3d_through_the_engine() {
 fn l3_with_zeros(root: &ModelRoot, cells: &[(CellKey, CellInput)]) -> EngineState {
     let part = Arc::new(SourcePart::new("xl/worksheets/sheet1.xml".to_owned(), 1, 1));
     let zero = CachedValue::Number(FiniteNumber::new(0.0).unwrap());
-    let formulas = cells
-        .iter()
-        .filter(|(_, input)| matches!(input, CellInput::Formula(_)));
+    let formulas = cells.iter().filter(|(_, input)| matches!(input, CellInput::Formula(_)));
     let zeros = formulas.map(|(at, _)| (*at, FileCached::new(zero.clone(), Arc::clone(&part))));
     EngineState::with_file_caches(root, zeros).unwrap()
 }
@@ -4222,11 +4194,7 @@ fn l3_iterated(
         cells.clone(),
         Definitions::new(vec![], vec![], vec![], []).with_iteration(iteration),
     );
-    let mut state = if iteration.enabled() {
-        l3_with_zeros(&root, &cells)
-    } else {
-        EngineState::new(&root)
-    };
+    let mut state = if iteration.enabled() { l3_with_zeros(&root, &cells) } else { EngineState::new(&root) };
     recalc(&mut state, &root, &mut Unobserved);
     (state, root)
 }
@@ -4381,12 +4349,7 @@ fn cycles_without_stored_values_start_from_an_empty_text() {
     let c = |row, column| CellKey::new(sheet, row, column).unwrap();
     let n = CalcValue::number;
     let part = Arc::new(SourcePart::new("xl/worksheets/sheet1.xml".to_owned(), 1, 1));
-    let zero = || {
-        FileCached::new(
-            CachedValue::Number(FiniteNumber::new(0.0).unwrap()),
-            Arc::clone(&part),
-        )
-    };
+    let zero = || FileCached::new(CachedValue::Number(FiniteNumber::new(0.0).unwrap()), Arc::clone(&part));
     let formulas = [
         (c(1, 1), "A1+1"),
         (c(2, 1), "B2+1"),
@@ -4397,10 +4360,7 @@ fn cycles_without_stored_values_start_from_an_empty_text() {
         (c(6, 3), "B6+C8-C7"),
         (c(8, 3), "AVERAGE(B6,C6)*$A$5"),
     ];
-    let mut cells: Vec<_> = formulas
-        .iter()
-        .map(|(at, text)| (*at, formula(text)))
-        .collect();
+    let mut cells: Vec<_> = formulas.iter().map(|(at, text)| (*at, formula(text))).collect();
     for (at, value) in [(c(5, 1), 0.08), (c(6, 2), 5000.0), (c(7, 3), 1200.0)] {
         cells.push((at, number(value)));
     }
@@ -4427,8 +4387,7 @@ fn cycles_without_stored_values_start_from_an_empty_text() {
         assert_eq!(l1_value(&state, c(4, 1)), excel_text("3/2"));
         state.mark_all_pending();
     }
-    let mut state =
-        EngineState::with_file_caches(&root, formulas.map(|(at, _)| (at, zero()))).unwrap();
+    let mut state = EngineState::with_file_caches(&root, formulas.map(|(at, _)| (at, zero()))).unwrap();
     for count in [100.0, 200.0, 300.0] {
         recalc(&mut state, &root, &mut Unobserved);
         assert_eq!(l1_value(&state, c(1, 1)), n(count));
@@ -5126,10 +5085,7 @@ fn dc_o2rgq__table_cells_equal_a_workbook_with_the_inputs_typed_in() {
             (c(5, 5), formula("SUM(3:4)")),
             (c(6, 5), formula("SUM(Two!A1:B2)+E5")),
             (c(1, 7), formula("SUM(C1:C60)-MAX(A1:E6)")),
-            (
-                c(1, 8),
-                formula("SUMPRODUCT(A1:C2,A1:C2)+INDEX(C1:D5,3,1)+COUNT(A1:E9)"),
-            ),
+            (c(1, 8), formula("SUMPRODUCT(A1:C2,A1:C2)+INDEX(C1:D5,3,1)+COUNT(A1:E9)")),
             (CellKey::new(two, 1, 1).unwrap(), formula("One!C3*10")),
             (CellKey::new(two, 2, 2).unwrap(), number(7.0)),
             (c(20, 6), formula("H1*1000+G1*10+E6+D5")),
@@ -5261,11 +5217,7 @@ fn dc_2p221__a_table_whose_formula_reaches_the_input_through_indirect_is_right_a
     for (row, input) in [(3, 1.0), (4, 2.0)] {
         let wanted = [2.0 * input + 1.0, 2.0 * input + 100.0, 2.0 * input];
         for (column, wanted) in (4..).zip(wanted) {
-            assert_eq!(
-                l1_value(&state, c(row, column)),
-                CalcValue::number(wanted),
-                "row {row}, column {column}"
-            );
+            assert_eq!(l1_value(&state, c(row, column)), CalcValue::number(wanted), "row {row}, column {column}");
         }
     }
 }
@@ -7627,12 +7579,7 @@ fn names_local_add_delete_recreate_rebinds_each_time_and_workbook_edit_recalcs_o
     let mut root = l3_root(
         &[(a, "One")],
         vec![(at, formula("Pick"))],
-        Definitions::new(
-            vec![],
-            vec![l1_name("Pick", NameScope::Workbook, "11")],
-            vec![],
-            [],
-        ),
+        Definitions::new(vec![], vec![l1_name("Pick", NameScope::Workbook, "11")], vec![], []),
     );
     let mut state = EngineState::new(&root);
     recalc(&mut state, &root, &mut Unobserved);
@@ -7662,10 +7609,7 @@ fn names_local_add_delete_recreate_rebinds_each_time_and_workbook_edit_recalcs_o
     );
     let mut trace = Instrument::default();
     recalc(&mut state, &root, &mut trace);
-    assert_eq!(
-        trace.evaluations.iter().map(|v| v.0).collect::<Vec<_>>(),
-        [at]
-    );
+    assert_eq!(trace.evaluations.iter().map(|v| v.0).collect::<Vec<_>>(), [at]);
     assert_eq!(l1_value(&state, at), CalcValue::number(31.0));
 }
 
@@ -8531,12 +8475,8 @@ fn node_tracing_shows_a_calls_operands_and_result() {
             true
         }
         fn node(&mut self, formula: CellKey, node: calc_fml::EvaluatedNode<'_>) {
-            self.seen.push((
-                formula,
-                node.kind(),
-                node.span().start,
-                node.value().clone(),
-            ));
+            self.seen
+                .push((formula, node.kind(), node.span().start, node.value().clone()));
         }
     }
     let mut ids: IdAllocator<SheetId> = IdAllocator::new();
@@ -8592,10 +8532,7 @@ fn dc_1nbp_10__a_closure_beyond_the_edge_limit_is_refused_not_exhausted() {
     for row in 1..=ROWS {
         operations.push(set(key(sheet, row, 1), number(f64::from(row))));
         operations.push(set(key(sheet, row, 2), formula(&format!("A{row}*2"))));
-        operations.push(set(
-            key(sheet, row, 3),
-            formula(&format!("B{row}/SUM(B$1:B${ROWS})")),
-        ));
+        operations.push(set(key(sheet, row, 3), formula(&format!("B{row}/SUM(B$1:B${ROWS})"))));
     }
     let root = ModelRoot::new(rev(0), vec![sheet_entry(sheet, 1, "Sheet1")])
         .unwrap()

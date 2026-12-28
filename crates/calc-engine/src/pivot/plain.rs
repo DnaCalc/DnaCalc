@@ -2,9 +2,7 @@
 //! on either axis, each row field in compact, outline or tabular form, subtotals on top, below or off, blank rows and
 //! grand totals. `axis.rs` holds the shapes that were measured one by one with their special values (dc-8wp); this
 //! lays out what it leaves (dc-2y7n7).
-use super::axis::{
-    CUSTOM_SUBTOTALS, CustomSubtotal, axis_item, field_items, plain_text, positions, put_label,
-};
+use super::axis::{CUSTOM_SUBTOTALS, CustomSubtotal, axis_item, field_items, plain_text, positions, put_label};
 use super::*;
 use std::collections::BTreeSet;
 
@@ -77,95 +75,42 @@ enum BaseItem {
     Absent(bool),
 }
 impl<'a> ShowAs<'a> {
-    fn of(
-        table: &PivotTable,
-        data: &'a PivotDataField,
-        measure: usize,
-        rows: &[Level],
-        columns: &[Level],
-    ) -> Result<Option<Self>, PivotIssue> {
+    fn of(table: &PivotTable, data: &'a PivotDataField, measure: usize, rows: &[Level], columns: &[Level]) -> Result<Option<Self>, PivotIssue> {
         let bad = |why: &str| refusal(&table.part, why);
-        let kind = match (
-            data.extended_show.as_deref(),
-            data.attributes.get("showDataAs").map(String::as_str),
-        ) {
-            (Some(_), Some(show)) if show != "normal" => {
-                return Err(bad("Conflicting value calculations are not modelled"));
-            }
+        let kind = match (data.extended_show.as_deref(), data.attributes.get("showDataAs").map(String::as_str)) {
+            (Some(_), Some(show)) if show != "normal" => return Err(bad("Conflicting value calculations are not modelled")),
             (Some(show), _) => show,
             (None, None | Some("normal")) => return Ok(None),
             (None, Some(show)) => show,
         };
-        let mut show = ShowAs {
-            measure,
-            kind,
-            base: None,
-            inside: BTreeMap::new(),
-            item: BaseItem::Previous,
-            crossed: columns.iter().any(|level| level.field.is_some()),
-        };
+        let mut show = ShowAs { measure, kind, base: None, inside: BTreeMap::new(), item: BaseItem::Previous, crossed: columns.iter().any(|level| level.field.is_some()) };
         match kind {
-            "percentOfTotal" | "percentOfRow" | "percentOfCol" | "percentOfParentRow"
-            | "percentOfParentCol" | "index" => return Ok(Some(show)),
-            "difference"
-            | "percent"
-            | "percentDiff"
-            | "runTotal"
-            | "percentOfParent"
-            | "percentOfRunningTotal"
-            | "rankAscending"
-            | "rankDescending" => {}
+            "percentOfTotal" | "percentOfRow" | "percentOfCol" | "percentOfParentRow" | "percentOfParentCol" | "index" => return Ok(Some(show)),
+            "difference" | "percent" | "percentDiff" | "runTotal" | "percentOfParent" | "percentOfRunningTotal" | "rankAscending" | "rankDescending" => {}
             _ => return Err(bad("This value calculation is not modelled")),
         }
-        let number = |name: &str| {
-            data.attributes
-                .get(name)
-                .and_then(|number| number.parse::<usize>().ok())
-                .ok_or_else(|| bad("A value calculation has no base"))
-        };
+        let number = |name: &str| data.attributes.get(name).and_then(|number| number.parse::<usize>().ok())
+            .ok_or_else(|| bad("A value calculation has no base"));
         let field = number("baseField")?;
-        let level = [(true, rows), (false, columns)]
-            .into_iter()
-            .find_map(|(on_rows, levels)| {
-                levels
-                    .iter()
-                    .filter(|level| level.field.is_some())
-                    .enumerate()
-                    .find(|(_, level)| level.field == Some(field))
-                    .map(|(depth, level)| (on_rows, depth, level))
-            });
-        let (on_rows, depth, level) = level
-            .ok_or_else(|| bad("The base field of a value calculation is not in the table"))?;
+        let level = [(true, rows), (false, columns)].into_iter().find_map(|(on_rows, levels)| {
+            levels.iter().filter(|level| level.field.is_some()).enumerate()
+                .find(|(_, level)| level.field == Some(field))
+                .map(|(depth, level)| (on_rows, depth, level))
+        });
+        let (on_rows, depth, level) = level.ok_or_else(|| bad("The base field of a value calculation is not in the table"))?;
         if level.sort.is_some() && matches!(kind, "difference" | "percent" | "percentDiff") {
-            return Err(bad(
-                "A comparison along an inner field sorted by a value is not modelled",
-            ));
+            return Err(bad("A comparison along an inner field sorted by a value is not modelled"));
         }
-        let shown: Vec<usize> = (0..level.groups.len())
-            .filter(|&group| !level.groups[group].hidden)
-            .collect();
+        let shown: Vec<usize> = (0..level.groups.len()).filter(|&group| !level.groups[group].hidden).collect();
         if matches!(kind, "difference" | "percent" | "percentDiff") {
             show.item = match number("baseItem")? {
                 1_048_828 => BaseItem::Previous,
                 1_048_829 => BaseItem::Next,
                 item => {
-                    let shared = table.fields[field]
-                        .items
-                        .get(item)
-                        .and_then(|item| item.index);
-                    let group = shown
-                        .iter()
-                        .copied()
-                        .find(|&group| Some(level.groups[group].shared) == shared);
+                    let shared = table.fields[field].items.get(item).and_then(|item| item.index);
+                    let group = shown.iter().copied().find(|&group| Some(level.groups[group].shared) == shared);
                     group.map_or_else(
-                        || {
-                            BaseItem::Absent(
-                                level
-                                    .groups
-                                    .iter()
-                                    .any(|group| group.hidden && Some(group.shared) == shared),
-                            )
-                        },
+                        || BaseItem::Absent(level.groups.iter().any(|group| group.hidden && Some(group.shared) == shared)),
                         BaseItem::At,
                     )
                 }
@@ -177,53 +122,30 @@ impl<'a> ShowAs<'a> {
 
     /// What the cell of the total at `down` and `across` shows; `None` leaves it empty. Measured on 34 PivotTables
     /// of Excel 16.0.20625 (tests/fixtures/pivot/forms, dc-2y7n7).
-    fn value(
-        &self,
-        totals: &Totals,
-        kind: &str,
-        function: Option<&str>,
-        down: &[usize],
-        across: &[usize],
-    ) -> Result<Option<CalcValue>, &'static str> {
+    fn value(&self, totals: &Totals, kind: &str, function: Option<&str>, down: &[usize], across: &[usize]) -> Result<Option<CalcValue>, &'static str> {
         if function.is_some() && self.kind != "percentOfTotal" {
-            return Err(
-                "Chosen subtotals are only offered for values shown as such or as % of Grand Total",
-            );
+            return Err("Chosen subtotals are only offered for values shown as such or as % of Grand Total");
         }
-        let result = |kind: &str, down: &[usize], across: &[usize]| match totals
-            .get(&(down.to_vec(), across.to_vec(), self.measure))?
-            .result(kind)
-            .core_ref()
-        {
-            calc_value::CoreRef::Number(number) => Some(number),
-            _ => None,
+        let result = |kind: &str, down: &[usize], across: &[usize]| {
+            match totals.get(&(down.to_vec(), across.to_vec(), self.measure))?.result(kind).core_ref() {
+                calc_value::CoreRef::Number(number) => Some(number),
+                _ => None,
+            }
         };
-        let error = |kind: &str, down: &[usize], across: &[usize]| match totals
-            .get(&(down.to_vec(), across.to_vec(), self.measure))?
-            .result(kind)
-            .core_ref()
-        {
-            calc_value::CoreRef::Error(error) => Some(error),
-            _ => None,
+        let error = |kind: &str, down: &[usize], across: &[usize]| {
+            match totals.get(&(down.to_vec(), across.to_vec(), self.measure))?.result(kind).core_ref() {
+                calc_value::CoreRef::Error(error) => Some(error),
+                _ => None,
+            }
         };
         let unread = std::cell::Cell::new(false);
         let number = |down: &[usize], across: &[usize]| {
             unread.set(unread.get() || error(kind, down, across).is_some());
             result(kind, down, across)
         };
-        let finite = |number: f64| {
-            Ok(Some(if number.is_finite() {
-                CalcValue::number(number)
-            } else {
-                CalcValue::error(WorksheetErrorCode::Num)
-            }))
-        };
+        let finite = |number: f64| Ok(Some(if number.is_finite() { CalcValue::number(number) } else { CalcValue::error(WorksheetErrorCode::Num) }));
         let divided = |part: f64, whole: f64| {
-            if whole == 0.0 {
-                Ok(Some(CalcValue::error(WorksheetErrorCode::Div0)))
-            } else {
-                finite(part / whole)
-            }
+            if whole == 0.0 { Ok(Some(CalcValue::error(WorksheetErrorCode::Div0))) } else { finite(part / whole) }
         };
         // A share of a zero total is an error, also where the part itself is missing.
         let share = |part: Option<f64>, whole: Option<f64>| match whole {
@@ -244,10 +166,7 @@ impl<'a> ShowAs<'a> {
         let own_error = error(function.unwrap_or(kind), down, across);
         const OVER_ERROR: &str = "A value shown as a calculation over an error is not modelled";
         let shared = match self.kind {
-            "percentOfTotal" | "percentOfRow" | "percentOfCol" | "percentOfParentRow"
-            | "percentOfParentCol" | "index"
-                if own_error.is_some() =>
-            {
+            "percentOfTotal" | "percentOfRow" | "percentOfCol" | "percentOfParentRow" | "percentOfParentCol" | "index" if own_error.is_some() => {
                 return Ok(own_error.map(CalcValue::error));
             }
             "percentOfTotal" => Some(share(own, number(&[], &[]))),
@@ -257,53 +176,26 @@ impl<'a> ShowAs<'a> {
             // Without column fields there is no parent (Excel 16.0.20729, every-layout.tsv).
             "percentOfParentCol" if !self.crossed => return Ok(None),
             "percentOfParentCol" => Some(of_parent(own, number(down, &above(across)))),
-            "index" => Some(
-                match (
-                    own,
-                    number(&[], &[]),
-                    number(down, &[]),
-                    number(&[], across),
-                ) {
-                    (_, Some(_), Some(row), Some(column)) if row == 0.0 || column == 0.0 => {
-                        divided(0.0, 0.0)
-                    }
-                    (own, Some(all), Some(row), Some(column)) => {
-                        finite(own.unwrap_or(0.0) * all / row / column)
-                    }
-                    _ => Err("An index over a missing total is not modelled"),
-                },
-            ),
+            "index" => Some(match (own, number(&[], &[]), number(down, &[]), number(&[], across)) {
+                (_, Some(_), Some(row), Some(column)) if row == 0.0 || column == 0.0 => divided(0.0, 0.0),
+                (own, Some(all), Some(row), Some(column)) => finite(own.unwrap_or(0.0) * all / row / column),
+                _ => Err("An index over a missing total is not modelled"),
+            }),
             _ => None,
         };
         if let Some(shared) = shared {
-            return if unread.get() {
-                Err(OVER_ERROR)
-            } else {
-                shared
-            };
+            return if unread.get() { Err(OVER_ERROR) } else { shared };
         }
-        let Some((on_rows, depth, shown)) = &self.base else {
-            return Ok(None);
-        };
+        let Some((on_rows, depth, shown)) = &self.base else { return Ok(None) };
         let path = if *on_rows { down } else { across };
         // Compared with an item that is not in the table every item is #N/A, and so is the total when the item was
         // unticked (Excel 16.0.20625, pivot-edges.tsv).
         if let BaseItem::Absent(unticked) = self.item {
-            return Ok(
-                (unticked || path.len() > *depth).then(|| CalcValue::error(WorksheetErrorCode::NA))
-            );
+            return Ok((unticked || path.len() > *depth).then(|| CalcValue::error(WorksheetErrorCode::NA)));
         }
         // Totals over the base field show nothing.
-        let Some(&here) = path.get(*depth) else {
-            return Ok(None);
-        };
-        let along = |path: &[usize]| {
-            if *on_rows {
-                number(path, across)
-            } else {
-                number(down, path)
-            }
-        };
+        let Some(&here) = path.get(*depth) else { return Ok(None) };
+        let along = |path: &[usize]| if *on_rows { number(path, across) } else { number(down, path) };
         let instead = |group: usize| {
             let mut path = path.to_vec();
             path[*depth] = group;
@@ -311,27 +203,16 @@ impl<'a> ShowAs<'a> {
         };
         // A running total follows the order shown (Excel 16.0.20729, dc-2y7n7).
         let shown = self.inside.get(&path[..*depth]).unwrap_or(shown);
-        let Some(place) = shown.iter().position(|&group| group == here) else {
-            return Ok(None);
-        };
+        let Some(place) = shown.iter().position(|&group| group == here) else { return Ok(None) };
         let shown_as = match self.kind {
             "percentOfParent" if own_error.is_some() => return Ok(own_error.map(CalcValue::error)),
             "percentOfParent" => of_parent(own, along(&path[..=*depth])),
             "runTotal" | "percentOfRunningTotal" => {
-                let values = |groups: &[usize]| {
-                    groups
-                        .iter()
-                        .filter_map(|&group| instead(group))
-                        .collect::<Vec<_>>()
-                };
+                let values = |groups: &[usize]| groups.iter().filter_map(|&group| instead(group)).collect::<Vec<_>>();
                 let sum = |values: &[f64]| values.iter().fold(0.0, |sum, value| sum + value);
                 let so_far = values(&shown[..=place]);
                 if unread.get() {
-                    return if own_error.is_some() {
-                        Ok(own_error.map(CalcValue::error))
-                    } else {
-                        Err(OVER_ERROR)
-                    };
+                    return if own_error.is_some() { Ok(own_error.map(CalcValue::error)) } else { Err(OVER_ERROR) };
                 }
                 if self.kind == "runTotal" {
                     return finite(sum(&so_far));
@@ -340,13 +221,8 @@ impl<'a> ShowAs<'a> {
                 // of theirs (Excel 16.0.20729, every-layout.tsv).
                 let whole = match kind {
                     "sum" | "count" | "countNums" => sum(&values(shown)),
-                    _ if path.len() == depth + 1 => along(&path[..*depth])
-                        .ok_or("A share of a missing total is not modelled")?,
-                    _ => {
-                        return Err(
-                            "A running share inside another field is only modelled for sums and counts",
-                        );
-                    }
+                    _ if path.len() == depth + 1 => along(&path[..*depth]).ok_or("A share of a missing total is not modelled")?,
+                    _ => return Err("A running share inside another field is only modelled for sums and counts"),
                 };
                 // Over a zero total nothing shows before the first item that is not zero itself.
                 if whole == 0.0 && so_far.iter().all(|&value| value == 0.0) {
@@ -357,16 +233,8 @@ impl<'a> ShowAs<'a> {
             "rankAscending" | "rankDescending" => {
                 let Some(own) = own else { return Ok(None) };
                 // Equal totals share a rank, and the next total has the next number.
-                let mut before: Vec<f64> = shown
-                    .iter()
-                    .filter_map(|&group| instead(group))
-                    .filter(|&other| {
-                        if self.kind == "rankAscending" {
-                            other < own
-                        } else {
-                            other > own
-                        }
-                    })
+                let mut before: Vec<f64> = shown.iter().filter_map(|&group| instead(group))
+                    .filter(|&other| if self.kind == "rankAscending" { other < own } else { other > own })
                     .collect();
                 before.sort_by(f64::total_cmp);
                 before.dedup();
@@ -378,11 +246,7 @@ impl<'a> ShowAs<'a> {
                 let has_line = |group: &usize| {
                     let mut path = path.to_vec();
                     path[*depth] = *group;
-                    let key = if *on_rows {
-                        (path, Vec::new(), self.measure)
-                    } else {
-                        (Vec::new(), path, self.measure)
-                    };
+                    let key = if *on_rows { (path, Vec::new(), self.measure) } else { (Vec::new(), path, self.measure) };
                     totals.contains_key(&key)
                 };
                 let base = match self.item {
@@ -405,20 +269,14 @@ impl<'a> ShowAs<'a> {
                 match (self.kind, own, instead(base)) {
                     ("difference", own, base) => finite(own.unwrap_or(0.0) - base.unwrap_or(0.0)),
                     // An empty cell is #NULL!, and a filled one beside an empty one shows nothing.
-                    (_, None, _) if base != here => {
-                        Ok(Some(CalcValue::error(WorksheetErrorCode::Null)))
-                    }
+                    (_, None, _) if base != here => Ok(Some(CalcValue::error(WorksheetErrorCode::Null))),
                     (_, _, None) | (_, None, _) => Ok(None),
                     ("percent", Some(own), Some(base)) => divided(own, base),
                     (_, Some(own), Some(base)) => divided(own - base, base),
                 }
             }
         };
-        if unread.get() {
-            Err(OVER_ERROR)
-        } else {
-            shown_as
-        }
+        if unread.get() { Err(OVER_ERROR) } else { shown_as }
     }
 }
 
@@ -445,102 +303,57 @@ impl Walker<'_> {
             return Ok((0..here.groups.len()).collect());
         }
         if here.show_all && here.sort.is_none() {
-            return Ok((0..here.groups.len())
-                .filter(|&group| !here.groups[group].hidden)
-                .collect());
+            return Ok((0..here.groups.len()).filter(|&group| !here.groups[group].hidden).collect());
         }
         let mut low = source.to_vec();
         low.push(0);
-        let mut found: Vec<usize> = self
-            .present
-            .range(low..)
+        let mut found: Vec<usize> = self.present.range(low..)
             .take_while(|path| path.starts_with(source))
             .filter(|path| path.len() == source.len() + 1)
             .map(|path| path[source.len()])
             .collect();
-        if let Some(ValueSort {
-            measure,
-            descending,
-            across,
-        }) = &here.sort
-        {
+        if let Some(ValueSort { measure, descending, across }) = &here.sort {
             let totals = self.totals;
             let (measure, descending) = (*measure, *descending);
             found.sort_by_key(|&child| (here.groups[child].old, here.groups[child].first));
-            let mut scored = found
-                .into_iter()
-                .map(|child| {
-                    let path = [source, &[child]].concat();
-                    let place = if self.columns {
-                        (across.clone(), path, measure)
-                    } else {
-                        (path, across.clone(), measure)
-                    };
-                    let total = totals
-                        .get(&place)
-                        .map(|total| total.result(self.kinds[measure]));
-                    match total.as_ref().map(CalcValue::core_ref) {
-                        // An empty cell counts as zero (Excel 16.0.20625, dc-2y7n7).
-                        None if !across.is_empty() => Ok((child, 0.0)),
-                        Some(calc_value::CoreRef::Empty) if !across.is_empty() => Ok((child, 0.0)),
-                        _ => total
-                            .as_ref()
-                            .and_then(|total| super::records::score(total, !descending))
-                            .map(|score| (child, score))
-                            .ok_or_else(|| {
-                                refusal("pivot", "A nonnumeric value-sort total is not modelled")
-                            }),
-                    }
-                })
-                .collect::<Result<Vec<_>, _>>()?;
+            let mut scored = found.into_iter().map(|child| {
+                let path = [source, &[child]].concat();
+                let place = if self.columns { (across.clone(), path, measure) } else { (path, across.clone(), measure) };
+                let total = totals.get(&place).map(|total| total.result(self.kinds[measure]));
+                match total.as_ref().map(CalcValue::core_ref) {
+                    // An empty cell counts as zero (Excel 16.0.20625, dc-2y7n7).
+                    None if !across.is_empty() => Ok((child, 0.0)),
+                    Some(calc_value::CoreRef::Empty) if !across.is_empty() => Ok((child, 0.0)),
+                    _ => total.as_ref().and_then(|total| super::records::score(total, !descending)).map(|score| (child, score))
+                        .ok_or_else(|| refusal("pivot", "A nonnumeric value-sort total is not modelled")),
+                }
+            }).collect::<Result<Vec<_>, _>>()?;
             super::records::by_value(&mut scored, |&(_, total)| total, descending);
             found = scored.into_iter().map(|(child, _)| child).collect();
         }
         Ok(found)
     }
 
-    fn walk(
-        &mut self,
-        path: &mut Vec<usize>,
-        source: &mut Vec<usize>,
-        measure: Option<usize>,
-    ) -> Result<(), PivotIssue> {
+    fn walk(&mut self, path: &mut Vec<usize>, source: &mut Vec<usize>, measure: Option<usize>) -> Result<(), PivotIssue> {
         let level = path.len();
         let levels = self.levels;
         let here = &levels[level];
         let innermost = level + 1 == levels.len();
         // Values further in divides the item's own total by value field.
-        let values_inside = levels[level + 1..]
-            .iter()
-            .any(|level| level.field.is_none());
-        let divided = levels[level + 1..]
-            .iter()
-            .any(|level| level.field.is_some());
+        let values_inside = levels[level + 1..].iter().any(|level| level.field.is_none());
+        let divided = levels[level + 1..].iter().any(|level| level.field.is_some());
         for group in self.children(level, source)? {
             path.push(group);
-            let measure = if here.field.is_none() {
-                Some(group)
-            } else {
-                measure
-            };
+            let measure = if here.field.is_none() { Some(group) } else { measure };
             if here.field.is_some() {
                 source.push(group);
             }
-            let place = here.positions[group]
-                .ok_or_else(|| refusal("pivot", "A hidden item has records"))?;
+            let place = here.positions[group].ok_or_else(|| refusal("pivot", "A hidden item has records"))?;
             let whole = innermost || here.collapsed[group];
             if whole && !innermost && values_inside {
-                return Err(refusal(
-                    "pivot",
-                    "Collapsed items over Values are not modelled",
-                ));
+                return Err(refusal("pivot", "Collapsed items over Values are not modelled"));
             }
-            let on_top = here.outline
-                && here.top
-                && here.subtotal
-                && here.field.is_some()
-                && !values_inside
-                && here.chosen.len() < 2;
+            let on_top = here.outline && here.top && here.subtotal && here.field.is_some() && !values_inside && here.chosen.len() < 2;
             self.printed = self.printed.min(level);
             if whole || here.outline {
                 let mut item = axis_item("data", self.printed as u32, Vec::new());
@@ -556,19 +369,9 @@ impl Walker<'_> {
                     }
                 }
                 // One chosen subtotal stands there as the automatic one does.
-                let function = here
-                    .chosen
-                    .first()
-                    .filter(|_| !whole)
-                    .map(|(.., function)| *function);
+                let function = here.chosen.first().filter(|_| !whole).map(|(.., function)| *function);
                 let shows = (whole || on_top).then(|| (source.clone(), measure));
-                self.lines.push(Line {
-                    item,
-                    labels,
-                    caption: None,
-                    shows,
-                    function,
-                });
+                self.lines.push(Line { item, labels, caption: None, shows, function });
                 self.printed = level + 1;
             }
             if !whole {
@@ -576,29 +379,15 @@ impl Walker<'_> {
                 if here.subtotal && here.field.is_some() && divided && !on_top {
                     let label = label_text(&here.groups[group])?;
                     // Repeated labels stand beside the subtotals of the fields inside too (Excel 16.0.20729, every-layout.tsv).
-                    let around: Vec<_> = path[..level]
-                        .iter()
-                        .copied()
-                        .enumerate()
+                    let around: Vec<_> = path[..level].iter().copied().enumerate()
                         .filter(|&(at, _)| levels[at].repeats && levels[at].place != here.place)
                         .collect();
-                    let measures: Vec<_> = if values_inside {
-                        (0..self.captions.len()).map(Some).collect()
-                    } else {
-                        vec![measure]
-                    };
+                    let measures: Vec<_> = if values_inside { (0..self.captions.len()).map(Some).collect() } else { vec![measure] };
                     // Two or more stand below the items, whatever the place of the automatic one (M1 of dc-8wp).
-                    for (&(_, kind, name, function), &measure) in here
-                        .chosen
-                        .iter()
-                        .flat_map(|chosen| measures.iter().map(move |measure| (chosen, measure)))
-                    {
+                    for (&(_, kind, name, function), &measure) in here.chosen.iter().flat_map(|chosen| measures.iter().map(move |measure| (chosen, measure))) {
                         let mut item = axis_item(kind, level as u32, vec![place]);
                         item.data_index = measure.unwrap_or(0) as u32;
-                        let of = measure
-                            .filter(|_| values_inside)
-                            .map(|measure| format!(" of {}", self.sources[measure]))
-                            .unwrap_or_default();
+                        let of = measure.filter(|_| values_inside).map(|measure| format!(" of {}", self.sources[measure])).unwrap_or_default();
                         self.lines.push(Line {
                             item,
                             labels: around.clone(),
@@ -610,11 +399,7 @@ impl Walker<'_> {
                     for measure in measures.into_iter().filter(|_| here.chosen.is_empty()) {
                         let mut item = axis_item("default", level as u32, vec![place]);
                         item.data_index = measure.unwrap_or(0) as u32;
-                        let of = if values_inside {
-                            measure.map_or("Total", |measure| &self.captions[measure])
-                        } else {
-                            "Total"
-                        };
+                        let of = if values_inside { measure.map_or("Total", |measure| &self.captions[measure]) } else { "Total" };
                         self.lines.push(Line {
                             item,
                             labels: around.clone(),
@@ -628,13 +413,7 @@ impl Walker<'_> {
             }
             // A collapsed item keeps its blank line (Excel 16.0.20625, dc-2y7n7.1).
             if here.blank_after {
-                self.lines.push(Line {
-                    item: axis_item("blank", 0, vec![place]),
-                    labels: Vec::new(),
-                    caption: None,
-                    shows: None,
-                    function: None,
-                });
+                self.lines.push(Line { item: axis_item("blank", 0, vec![place]), labels: Vec::new(), caption: None, shows: None, function: None });
                 self.printed = level;
             }
             if here.field.is_some() {
@@ -648,39 +427,16 @@ impl Walker<'_> {
 
 /// For each level, the source items of the line of the other axis that its value sort names (`PivotField::sort_at`), from
 /// the outermost field inwards.
-fn sorted_lines(
-    table: &PivotTable,
-    levels: &[Level],
-    others: &[Level],
-) -> Result<Vec<Vec<usize>>, PivotIssue> {
-    levels
-        .iter()
-        .map(|level| {
-            let Some(field) = level.field.filter(|_| level.sort.is_some()) else {
-                return Ok(Vec::new());
-            };
-            let named = &table.fields[field].sort_at;
-            others
-                .iter()
-                .filter_map(|other| Some((other.field?, other)))
-                .take(named.len())
-                .map(|(field, other)| {
-                    let item = named.iter().find(|(own, _)| *own as usize == field)?.1;
-                    other
-                        .groups
-                        .iter()
-                        .position(|group| group.shared == item && !group.hidden)
-                })
-                .collect::<Option<Vec<_>>>()
-                .filter(|across| across.len() == named.len())
-                .ok_or_else(|| {
-                    refusal(
-                        &table.part,
-                        "The row or column that a field is sorted by is not shown",
-                    )
-                })
-        })
-        .collect()
+fn sorted_lines(table: &PivotTable, levels: &[Level], others: &[Level]) -> Result<Vec<Vec<usize>>, PivotIssue> {
+    levels.iter().map(|level| {
+        let Some(field) = level.field.filter(|_| level.sort.is_some()) else { return Ok(Vec::new()) };
+        let named = &table.fields[field].sort_at;
+        others.iter().filter_map(|other| Some((other.field?, other))).take(named.len()).map(|(field, other)| {
+            let item = named.iter().find(|(own, _)| *own as usize == field)?.1;
+            other.groups.iter().position(|group| group.shared == item && !group.hidden)
+        }).collect::<Option<Vec<_>>>().filter(|across| across.len() == named.len())
+            .ok_or_else(|| refusal(&table.part, "The row or column that a field is sorted by is not shown"))
+    }).collect()
 }
 
 /// The file's index of a field that a line of the innermost field's chosen subtotals stands over as a whole.
@@ -704,66 +460,28 @@ fn lines(
     grand: bool,
 ) -> Result<Vec<Line>, PivotIssue> {
     let mut walker = Walker {
-        levels,
-        present,
-        captions,
-        columns,
-        totals,
-        printed: 0,
-        lines: Vec::new(),
-        kinds: table
-            .data_fields
-            .iter()
-            .map(|data| data.subtotal.as_str())
-            .collect(),
-        sources: table
-            .data_fields
-            .iter()
-            .map(|data| cache.fields[data.field as usize].name.as_str())
-            .collect(),
+        levels, present, captions, columns, totals, printed: 0, lines: Vec::new(),
+        kinds: table.data_fields.iter().map(|data| data.subtotal.as_str()).collect(),
+        sources: table.data_fields.iter().map(|data| cache.fields[data.field as usize].name.as_str()).collect(),
     };
     if levels.is_empty() {
         walker.lines.push(Line {
-            item: axis_item("data", 0, Vec::new()),
-            labels: Vec::new(),
-            caption: None,
-            shows: Some((Vec::new(), None)),
-            function: None,
+            item: axis_item("data", 0, Vec::new()), labels: Vec::new(), caption: None, shows: Some((Vec::new(), None)), function: None,
         });
         return Ok(walker.lines);
     }
     for show in shows.iter_mut().flatten() {
-        let Some(depth) = show
-            .base
-            .as_ref()
-            .filter(|(on_rows, ..)| *on_rows != columns)
-            .map(|(_, depth, _)| *depth)
-        else {
-            continue;
-        };
-        let base = levels
-            .iter()
-            .enumerate()
-            .filter(|(_, level)| level.field.is_some())
-            .nth(depth);
-        let Some((at, _)) = base.filter(|(_, level)| level.sort.is_some()) else {
-            continue;
-        };
-        let outer: BTreeSet<&[usize]> = present
-            .iter()
-            .filter(|path| path.len() == depth + 1)
-            .map(|path| &path[..depth])
-            .collect();
+        let Some(depth) = show.base.as_ref().filter(|(on_rows, ..)| *on_rows != columns).map(|(_, depth, _)| *depth) else { continue };
+        let base = levels.iter().enumerate().filter(|(_, level)| level.field.is_some()).nth(depth);
+        let Some((at, _)) = base.filter(|(_, level)| level.sort.is_some()) else { continue };
+        let outer: BTreeSet<&[usize]> = present.iter().filter(|path| path.len() == depth + 1).map(|path| &path[..depth]).collect();
         for path in outer {
-            show.inside
-                .insert(path.to_vec(), walker.children(at, path)?);
+            show.inside.insert(path.to_vec(), walker.children(at, path)?);
         }
     }
     walker.walk(&mut Vec::new(), &mut Vec::new(), None)?;
     // Chosen subtotals of the innermost field stand together at the end, for each of its items over all others.
-    if let [_, .., last] = levels
-        && !last.chosen.is_empty()
-    {
+    if let [_, .., last] = levels && !last.chosen.is_empty() {
         let outer = levels.len() - 1;
         let mut first = true;
         for group in 0..last.groups.len() {
@@ -771,8 +489,7 @@ fn lines(
             if !totals.keys().any(|(path, ..)| *path == source) {
                 continue;
             }
-            let place = last.positions[group]
-                .ok_or_else(|| refusal(&table.part, "A hidden item has records"))?;
+            let place = last.positions[group].ok_or_else(|| refusal(&table.part, "A hidden item has records"))?;
             let label = label_text(&last.groups[group])?;
             for &(_, kind, name, function) in &last.chosen {
                 let item = if first {
@@ -782,39 +499,22 @@ fn lines(
                 };
                 first = false;
                 walker.lines.push(Line {
-                    item,
-                    labels: Vec::new(),
-                    caption: Some((last.place, format!("{label} {name}"))),
-                    shows: Some((source.clone(), None)),
-                    function: Some(function),
+                    item, labels: Vec::new(), caption: Some((last.place, format!("{label} {name}"))),
+                    shows: Some((source.clone(), None)), function: Some(function),
                 });
             }
         }
     }
     if grand && levels.iter().any(|level| level.field.is_some()) {
-        let measures = if levels.iter().any(|level| level.field.is_none()) {
-            (0..captions.len()).map(Some).collect()
-        } else {
-            vec![None]
-        };
+        let measures = if levels.iter().any(|level| level.field.is_none()) { (0..captions.len()).map(Some).collect() } else { vec![None] };
         for measure in measures {
             let mut item = axis_item("grand", 0, vec![0]);
             item.data_index = measure.unwrap_or(0) as u32;
             let label = match measure {
                 Some(measure) => format!("Total {}", captions[measure]),
-                None => table
-                    .attributes
-                    .get("grandTotalCaption")
-                    .map_or("Grand Total", String::as_str)
-                    .to_owned(),
+                None => table.attributes.get("grandTotalCaption").map_or("Grand Total", String::as_str).to_owned(),
             };
-            walker.lines.push(Line {
-                item,
-                labels: Vec::new(),
-                caption: Some((0, label)),
-                shows: Some((Vec::new(), measure)),
-                function: None,
-            });
+            walker.lines.push(Line { item, labels: Vec::new(), caption: Some((0, label)), shows: Some((Vec::new(), measure)), function: None });
         }
     }
     Ok(walker.lines)
@@ -822,11 +522,7 @@ fn lines(
 
 /// The empty PivotTable: Excel's frame of 3 columns by 18 rows (m7-names stub-*), or one cell without any output where
 /// only report filters stand above it (dc-2y7n7).
-pub(super) fn frame(
-    table: &PivotTable,
-    cache: &PivotCache,
-    snapshot: &PivotSnapshot,
-) -> Result<PivotLayout, PivotIssue> {
+pub(super) fn frame(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSnapshot) -> Result<PivotLayout, PivotIssue> {
     let invalid = |_| refusal(&table.part, "The empty pivot frame leaves the sheet");
     let first = table.area.first();
     let empty = table.page_fields.is_empty();
@@ -835,38 +531,24 @@ pub(super) fn frame(
             first.sheet(),
             (first.row() + 17).min(calc_value::MAX_ROWS),
             (first.column() + 2).min(calc_value::MAX_COLUMNS),
-        )
-        .map_err(invalid)?
+        ).map_err(invalid)?
     } else {
         first
     };
     let mut next = table.clone();
-    next.area = GridArea::new(first, last)
-        .map_err(|_| refusal(&table.part, "The empty pivot frame leaves the sheet"))?;
+    next.area = GridArea::new(first, last).map_err(|_| refusal(&table.part, "The empty pivot frame leaves the sheet"))?;
     next.collapsed = false;
     next.row_items.clear();
     next.col_items.clear();
     let row = if empty { "1" } else { "0" };
-    for (name, value) in [
-        ("firstHeaderRow", row),
-        ("firstDataRow", row),
-        ("firstDataCol", "0"),
-    ] {
+    for (name, value) in [("firstHeaderRow", row), ("firstDataRow", row), ("firstDataCol", "0")] {
         next.location.insert(name.into(), value.into());
     }
     page_field_items(table, cache, snapshot, None, &mut next)?;
-    Ok(PivotLayout {
-        table: next,
-        cells: BTreeMap::new(),
-        number_formats: BTreeMap::new(),
-    })
+    Ok(PivotLayout { table: next, cells: BTreeMap::new(), number_formats: BTreeMap::new() })
 }
 
-pub(super) fn layout(
-    table: &PivotTable,
-    cache: &PivotCache,
-    snapshot: &PivotSnapshot,
-) -> Result<PivotLayout, PivotIssue> {
+pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSnapshot) -> Result<PivotLayout, PivotIssue> {
     let bad = |why: &str| refusal(&table.part, why);
     let on = |name: &str, default: bool| truthy(table.attributes.get(name), default);
     if table.fields.len() != cache.fields.len()
@@ -889,20 +571,12 @@ pub(super) fn layout(
         listed
     };
     let measure = table.data_fields.first().map(|data| data.field as usize);
-    let captions: Vec<String> = table
-        .data_fields
-        .iter()
-        .map(|data| {
-            data.name
-                .clone()
-                .unwrap_or_else(|| cache.fields[data.field as usize].name.clone())
-        })
+    let captions: Vec<String> = table.data_fields.iter()
+        .map(|data| data.name.clone().unwrap_or_else(|| cache.fields[data.field as usize].name.clone()))
         .collect();
     let mut placed = BTreeSet::new();
     let mut levels = |axis: &[i32], rows: bool| -> Result<Vec<Level>, PivotIssue> {
-        let first = axis
-            .iter()
-            .find_map(|&field| table.fields.get(usize::try_from(field).ok()?));
+        let first = axis.iter().find_map(|&field| table.fields.get(usize::try_from(field).ok()?));
         let mut place = 0;
         let mut found = Vec::new();
         for (at, &field) in axis.iter().enumerate() {
@@ -912,10 +586,7 @@ pub(super) fn layout(
             let inner = at + 1 < axis.len();
             // Values takes the form of the fields around it, but the next field gets a column of its own.
             let said = |name: &str, default: bool| {
-                let saved = usize::try_from(field)
-                    .ok()
-                    .and_then(|field| table.fields.get(field))
-                    .or(first);
+                let saved = usize::try_from(field).ok().and_then(|field| table.fields.get(field)).or(first);
                 truthy(saved.and_then(|field| field.attributes.get(name)), default)
             };
             let mut level = Level {
@@ -940,90 +611,54 @@ pub(super) fn layout(
             }
             match level.field {
                 Some(field) => {
-                    let saved = table
-                        .fields
-                        .get(field)
-                        .ok_or_else(|| bad("Invalid axis field"))?;
+                    let saved = table.fields.get(field).ok_or_else(|| bad("Invalid axis field"))?;
                     if !cache.fields[field].unused_items.is_empty() {
                         return Err(bad("This axis field is not modelled in this layout"));
                     }
-                    level.chosen = CUSTOM_SUBTOTALS
-                        .into_iter()
-                        .filter(|(flag, ..)| truthy(saved.attributes.get(*flag), false))
-                        .collect();
+                    level.chosen = CUSTOM_SUBTOTALS.into_iter()
+                        .filter(|(flag, ..)| truthy(saved.attributes.get(*flag), false)).collect();
                     if !level.chosen.is_empty() {
                         // What Excel was asked (tests/fixtures/pivot/forms/subtotals.xlsx, dc-2y7n7): outer fields of
                         // both axes, and the innermost of two row fields. One field alone shows none of them.
-                        if !axis[at + 1..].iter().any(|&inner| inner >= 0)
-                            && (!rows || axis.len() > 2 || axis.contains(&-2))
-                        {
-                            return Err(bad(
-                                "Chosen subtotals of the innermost field are only offered with two row fields",
-                            ));
+                        if !axis[at + 1..].iter().any(|&inner| inner >= 0) && (!rows || axis.len() > 2 || axis.contains(&-2)) {
+                            return Err(bad("Chosen subtotals of the innermost field are only offered with two row fields"));
                         }
                         level.subtotal = true;
                     }
                     level.groups = field_groups(&listed, cache, snapshot, field, measure)?;
                     level.positions = positions(&level.groups, saved.sort_measure.is_some());
-                    level.collapsed = level
-                        .groups
-                        .iter()
-                        .map(|group| {
-                            inner
-                                && saved.items.iter().any(|item| {
-                                    item.collapsed
-                                        && item.kind == "data"
-                                        && item.index == Some(group.shared)
-                                })
-                        })
-                        .collect();
+                    level.collapsed = level.groups.iter().map(|group| inner && saved.items.iter()
+                        .any(|item| item.collapsed && item.kind == "data" && item.index == Some(group.shared))).collect();
                     // A collapsed item shows one total. Excel was asked with the value's own function among the chosen.
-                    if !level.chosen.is_empty()
-                        && level.collapsed.contains(&true)
-                        && table.data_fields.iter().any(|data| {
-                            level
-                                .chosen
-                                .iter()
-                                .all(|(.., function)| *function != data.subtotal)
-                        })
+                    if !level.chosen.is_empty() && level.collapsed.contains(&true)
+                        && table.data_fields.iter().any(|data| level.chosen.iter().all(|(.., function)| *function != data.subtotal))
                     {
-                        return Err(bad(
-                            "A collapsed item needs the function of the values among the field's chosen subtotals",
-                        ));
+                        return Err(bad("A collapsed item needs the function of the values among the field's chosen subtotals"));
                     }
                     let one_column = !saved.sort_at.is_empty();
-                    if (at > 0 || one_column)
-                        && let Some(measure) = saved.sort_measure
-                    {
+                    if (at > 0 || one_column) && let Some(measure) = saved.sort_measure {
                         if (!rows && !one_column) || (one_column && level.show_all) {
                             return Err(bad("This value sort layout is not modelled"));
                         }
                         level.sort = Some(ValueSort {
                             measure: measure as usize,
-                            descending: saved
-                                .attributes
-                                .get("sortType")
-                                .is_some_and(|sort| sort == "descending"),
+                            descending: saved.attributes.get("sortType").is_some_and(|sort| sort == "descending"),
                             across: Vec::new(),
                         });
                     }
                 }
                 None if field == -2 && table.data_fields.len() > 1 => {
-                    level.groups = captions
-                        .iter()
-                        .enumerate()
-                        .map(|(at, caption)| Group {
-                            key: PivotItem::Text(caption.clone()),
-                            shared: at as u32,
-                            first: at,
-                            total: Total::default(),
-                            old: at,
-                            hidden: false,
-                            caption: None,
-                            text: None,
-                            format: None,
-                        })
-                        .collect();
+                    level.groups = captions.iter().enumerate().map(|(at, caption)| Group {
+                        key: PivotItem::Text(caption.clone()),
+                        shared: at as u32,
+                        first: at,
+                        total: Total::default(),
+                        old: at,
+                        hidden: false,
+                        caption: None,
+                        text: None,
+                        format: None,
+                    }).collect();
                     level.positions = (0..captions.len() as u32).map(Some).collect();
                     level.collapsed = vec![false; captions.len()];
                 }
@@ -1035,15 +670,8 @@ pub(super) fn layout(
     };
     let mut rows = levels(&table.row_fields, true)?;
     let mut columns = levels(&table.column_fields, false)?;
-    let (row_lines, column_lines) = (
-        sorted_lines(table, &rows, &columns)?,
-        sorted_lines(table, &columns, &rows)?,
-    );
-    for (level, across) in rows
-        .iter_mut()
-        .zip(row_lines)
-        .chain(columns.iter_mut().zip(column_lines))
-    {
+    let (row_lines, column_lines) = (sorted_lines(table, &rows, &columns)?, sorted_lines(table, &columns, &rows)?);
+    for (level, across) in rows.iter_mut().zip(row_lines).chain(columns.iter_mut().zip(column_lines)) {
         if let Some(sort) = &mut level.sort {
             sort.across = across;
         }
@@ -1054,54 +682,28 @@ pub(super) fn layout(
         return Err(bad("Invalid Values position"));
     }
 
-    let mut calculated = table
-        .data_fields
-        .iter()
-        .map(|data| super::formula::Sums::of(table, cache, data.field as usize))
+    let mut calculated = table.data_fields.iter().map(|data| super::formula::Sums::of(table, cache, data.field as usize))
         .collect::<Result<Vec<_>, _>>()?;
 
     // Each record counts for every item it stands under, on both axes.
-    let (mut row_paths, mut column_paths, mut totals) =
-        (BTreeSet::new(), BTreeSet::new(), Totals::new());
+    let (mut row_paths, mut column_paths, mut totals) = (BTreeSet::new(), BTreeSet::new(), Totals::new());
     let sorted = |levels: &[Level]| -> Vec<(usize, BTreeMap<u32, usize>)> {
-        levels
-            .iter()
-            .filter_map(|level| {
-                Some((
-                    level.field?,
-                    level
-                        .groups
-                        .iter()
-                        .enumerate()
-                        .map(|(at, group)| (group.shared, at))
-                        .collect(),
-                ))
-            })
+        levels.iter().filter_map(|level| Some((level.field?, level.groups.iter().enumerate().map(|(at, group)| (group.shared, at)).collect())))
             .collect()
     };
     let (row_find, column_find) = (sorted(&rows), sorted(&columns));
     let hidden = |levels: &[Level], path: &[usize]| {
-        levels
-            .iter()
-            .filter(|level| level.field.is_some())
-            .zip(path)
-            .any(|(level, &group)| level.groups[group].hidden)
+        levels.iter().filter(|level| level.field.is_some()).zip(path).any(|(level, &group)| level.groups[group].hidden)
     };
     for record in &snapshot.records {
         if !page_allows(table, cache, record)? {
             continue;
         }
         let path = |fields: &[(usize, BTreeMap<u32, usize>)]| {
-            fields
-                .iter()
-                .map(|(field, groups)| {
-                    let shared = super::records::axis_value(cache, record, *field)?.1;
-                    groups
-                        .get(&shared)
-                        .copied()
-                        .ok_or_else(|| bad("A source label is missing from its field"))
-                })
-                .collect::<Result<Vec<usize>, _>>()
+            fields.iter().map(|(field, groups)| {
+                let shared = super::records::axis_value(cache, record, *field)?.1;
+                groups.get(&shared).copied().ok_or_else(|| bad("A source label is missing from its field"))
+            }).collect::<Result<Vec<usize>, _>>()
         };
         let (row, column) = (path(&row_find)?, path(&column_find)?);
         if hidden(&rows, &row) || hidden(&columns, &column) {
@@ -1113,19 +715,13 @@ pub(super) fn layout(
         for depth in 1..=column.len() {
             column_paths.insert(column[..depth].to_vec());
         }
-        let apart = rows
-            .last()
-            .filter(|level| rows.len() > 1 && !level.chosen.is_empty())
+        let apart = rows.last().filter(|level| rows.len() > 1 && !level.chosen.is_empty())
             .and_then(|_| Some(overall(rows.len() - 1, *row.last()?)));
         for (measure, data) in table.data_fields.iter().enumerate() {
             if let Some(sums) = &mut calculated[measure] {
                 for down in 0..=row.len() {
                     for across in 0..=column.len() {
-                        sums.add(
-                            (row[..down].to_vec(), column[..across].to_vec()),
-                            cache,
-                            record,
-                        )?;
+                        sums.add((row[..down].to_vec(), column[..across].to_vec()), cache, record)?;
                     }
                 }
                 continue;
@@ -1133,18 +729,12 @@ pub(super) fn layout(
             let value = resolve(cache, record, data.field as usize)?;
             if let Some(apart) = &apart {
                 for across in 0..=column.len() {
-                    totals
-                        .entry((apart.clone(), column[..across].to_vec(), measure))
-                        .or_default()
-                        .push(value)?;
+                    totals.entry((apart.clone(), column[..across].to_vec(), measure)).or_default().push(value)?;
                 }
             }
             for down in 0..=row.len() {
                 for across in 0..=column.len() {
-                    totals
-                        .entry((row[..down].to_vec(), column[..across].to_vec(), measure))
-                        .or_default()
-                        .push(value)?;
+                    totals.entry((row[..down].to_vec(), column[..across].to_vec(), measure)).or_default().push(value)?;
                 }
             }
         }
@@ -1172,32 +762,17 @@ pub(super) fn layout(
         // last bit, and is an error where one of them is, also when its own sums give a number (dc-2y7n7.1).
         let mut gathered = BTreeMap::<_, (Vec<Total>, Option<WorksheetErrorCode>)>::new();
         for line in row_paths.iter().filter(|line| line.len() == row_find.len()) {
-            for across in column_paths
-                .iter()
-                .chain([&whole])
-                .filter(|across| across.len() < column_find.len())
-            {
+            for across in column_paths.iter().chain([&whole]).filter(|across| across.len() < column_find.len()) {
                 let own = (line.clone(), across.clone());
-                let Some(held) = sums.held(&own) else {
-                    continue;
-                };
-                let error = match totals
-                    .get(&(own.0, own.1, measure))
-                    .map(|total| total.result("sum"))
-                    .as_ref()
-                    .map(CalcValue::core_ref)
-                {
+                let Some(held) = sums.held(&own) else { continue };
+                let error = match totals.get(&(own.0, own.1, measure)).map(|total| total.result("sum")).as_ref().map(CalcValue::core_ref) {
                     Some(calc_value::CoreRef::Error(error)) => Some(error),
                     _ => None,
                 };
                 for down in 0..line.len() {
-                    let (sums, first) = gathered
-                        .entry((line[..down].to_vec(), across.clone()))
-                        .or_default();
+                    let (sums, first) = gathered.entry((line[..down].to_vec(), across.clone())).or_default();
                     sums.resize(held.len(), Total::default());
-                    sums.iter_mut()
-                        .zip(held)
-                        .for_each(|(sum, line)| sum.merge_ordered_row(line));
+                    sums.iter_mut().zip(held).for_each(|(sum, line)| sum.merge_ordered_row(line));
                     *first = first.or(error);
                 }
             }
@@ -1217,48 +792,19 @@ pub(super) fn layout(
             || (grouped && !total.supports_grouped_product(kind))
             || (total.source_error().is_none() && total.variance_overflows(kind))
     }) {
-        return Err(bad(
-            "This numeric input for the value function is not modelled",
-        ));
+        return Err(bad("This numeric input for the value function is not modelled"));
     }
-    let mut shows = table
-        .data_fields
-        .iter()
-        .enumerate()
+    let mut shows = table.data_fields.iter().enumerate()
         .map(|(measure, data)| ShowAs::of(table, data, measure, &rows, &columns))
         .collect::<Result<Vec<_>, _>>()?;
-    let row_lines = lines(
-        &mut shows,
-        &rows,
-        &row_paths,
-        false,
-        &totals,
-        table,
-        &captions,
-        cache,
-        on("rowGrandTotals", true),
-    )?;
-    let column_lines = lines(
-        &mut shows,
-        &columns,
-        &column_paths,
-        true,
-        &totals,
-        table,
-        &captions,
-        cache,
-        on("colGrandTotals", true),
-    )?;
+    let row_lines = lines(&mut shows, &rows, &row_paths, false, &totals, table, &captions, cache, on("rowGrandTotals", true))?;
+    let column_lines = lines(&mut shows, &columns, &column_paths, true, &totals, table, &captions, cache, on("colGrandTotals", true))?;
 
     let source_columns = columns.iter().any(|level| level.field.is_some());
     // Without column fields the classic layout has the name of the values on a line of its own (Excel 16.0.20729,
     // every-layout.tsv); with them it is the ordinary one.
     let classic = on("gridDropZones", false) && !source_columns;
-    let header = if source_columns {
-        columns.len() as u32 + 1
-    } else {
-        1 + u32::from(classic)
-    };
+    let header = if source_columns { columns.len() as u32 + 1 } else { 1 + u32::from(classic) };
     let width = match rows.last() {
         Some(level) => level.place + 1,
         None => u32::from(source_columns && captions.len() == 1),
@@ -1268,13 +814,7 @@ pub(super) fn layout(
     }
     let mut cells = BTreeMap::<(u32, u32), CalcValue>::new();
     let mut formats = BTreeMap::<(u32, u32), u32>::new();
-    let captioned = |name: &str, default: &str| {
-        table
-            .attributes
-            .get(name)
-            .cloned()
-            .unwrap_or_else(|| default.to_owned())
-    };
+    let captioned = |name: &str, default: &str| table.attributes.get(name).cloned().unwrap_or_else(|| default.to_owned());
     let level_name = |level: &Level| match level.field {
         Some(field) => super::render::field_name(table, cache, field).to_owned(),
         None => captioned("dataCaption", "Values"),
@@ -1286,23 +826,13 @@ pub(super) fn layout(
             if at > 0 && rows[at - 1].place == level.place {
                 continue;
             }
-            let shared = rows
-                .get(at + 1)
-                .map_or(compact, |next| next.place == level.place);
-            let general =
-                at == 0 && (shared || compact) && rows.iter().any(|level| level.field.is_some());
-            let name = if general {
-                captioned("rowHeaderCaption", "Row Labels")
-            } else {
-                level_name(level)
-            };
+            let shared = rows.get(at + 1).map_or(compact, |next| next.place == level.place);
+            let general = at == 0 && (shared || compact) && rows.iter().any(|level| level.field.is_some());
+            let name = if general { captioned("rowHeaderCaption", "Row Labels") } else { level_name(level) };
             cells.insert((header - 1, level.place), plain_text(&name));
         }
         if source_columns && compact {
-            cells.insert(
-                (0, width),
-                plain_text(&captioned("colHeaderCaption", "Column Labels")),
-            );
+            cells.insert((0, width), plain_text(&captioned("colHeaderCaption", "Column Labels")));
         } else if source_columns {
             for level in &columns {
                 cells.insert((0, width + level.place), plain_text(&level_name(level)));
@@ -1325,36 +855,18 @@ pub(super) fn layout(
     // With several summaries of one column beside each other, an error of the source that the first, a sum, shows in the
     // line of grand totals stands in all of that line, also where the others count (Excel, m1-calculation err-values).
     // Under values on the rows it stands in each of their lines.
-    let one_source = !source_columns
-        && table.data_fields.len() > 1
-        && table.column_fields == [-2]
-        && table.data_fields[0].subtotal == "sum"
-        && table
-            .data_fields
-            .iter()
-            .all(|data| data.field == table.data_fields[0].field);
-    let common_error = totals
-        .get(&(Vec::new(), Vec::new(), 0))
-        .filter(|_| one_source)
-        .and_then(|total| match total.result("sum").core_ref() {
-            calc_value::CoreRef::Error(error) => Some(error),
-            _ => None,
-        });
-    let crossed = source_columns
-        && table.row_fields.contains(&-2)
-        && rows
-            .iter()
-            .find_map(|level| level.field)
-            .is_some_and(|field| !truthy(table.fields[field].attributes.get("compact"), true));
+    let one_source = !source_columns && table.data_fields.len() > 1 && table.column_fields == [-2]
+        && table.data_fields[0].subtotal == "sum" && table.data_fields.iter().all(|data| data.field == table.data_fields[0].field);
+    let common_error = totals.get(&(Vec::new(), Vec::new(), 0)).filter(|_| one_source).and_then(|total| match total.result("sum").core_ref() {
+        calc_value::CoreRef::Error(error) => Some(error),
+        _ => None,
+    });
+    let crossed = source_columns && table.row_fields.contains(&-2)
+        && rows.iter().find_map(|level| level.field).is_some_and(|field| !truthy(table.fields[field].attributes.get("compact"), true));
     for (at, line) in column_lines.iter().enumerate() {
         let column = width + at as u32;
         for &(level, group) in &line.labels {
-            put_label(
-                &mut cells,
-                &mut formats,
-                (label_row + columns[level].place, column),
-                &columns[level].groups[group],
-            )?;
+            put_label(&mut cells, &mut formats, (label_row + columns[level].place, column), &columns[level].groups[group])?;
         }
         if let Some((place, caption)) = &line.caption {
             cells.insert((label_row + place, column), plain_text(caption));
@@ -1363,57 +875,36 @@ pub(super) fn layout(
     for (at, line) in row_lines.iter().enumerate() {
         let row = header + at as u32;
         for &(level, group) in &line.labels {
-            put_label(
-                &mut cells,
-                &mut formats,
-                (row, rows[level].place),
-                &rows[level].groups[group],
-            )?;
+            put_label(&mut cells, &mut formats, (row, rows[level].place), &rows[level].groups[group])?;
         }
         if let Some((place, caption)) = &line.caption {
             cells.insert((row, *place), plain_text(caption));
         }
-        let Some((down, by_row)) = &line.shows else {
-            continue;
-        };
+        let Some((down, by_row)) = &line.shows else { continue };
         let function = line.function;
         for (at, line) in column_lines.iter().enumerate() {
-            let Some((across, by_column)) = &line.shows else {
-                continue;
-            };
+            let Some((across, by_column)) = &line.shows else { continue };
             let function = match (function, line.function) {
-                (Some(_), Some(_)) => {
-                    return Err(bad(
-                        "Chosen subtotals across chosen subtotals are not modelled",
-                    ));
-                }
+                (Some(_), Some(_)) => return Err(bad("Chosen subtotals across chosen subtotals are not modelled")),
                 (row, column) => row.or(column),
             };
             let measure = by_row.or(*by_column).unwrap_or(0);
-            let Some(data) = table.data_fields.get(measure) else {
-                continue;
-            };
+            let Some(data) = table.data_fields.get(measure) else { continue };
             let at = (row, width + at as u32);
             // A chosen subtotal of a calculated field is an empty cell in Excel (dc-2y7n7.1).
             if function.is_some() && calculated[measure].is_some() {
                 continue;
             }
             if let Some(show) = &shows[measure] {
-                if let Some(value) = show
-                    .value(&totals, &data.subtotal, function, down, across)
-                    .map_err(bad)?
-                {
+                if let Some(value) = show.value(&totals, &data.subtotal, function, down, across).map_err(bad)? {
                     cells.insert(at, value);
                 }
             } else if let Some(total) = totals.get(&(down.clone(), across.clone(), measure)) {
                 let kind = function.unwrap_or(&data.subtotal);
                 // Every chosen subtotal of values with an error is that error, a count too (Excel 16.0.20729, every-layout.tsv).
                 let chosen_error = total.source_error().filter(|_| function.is_some());
-                if chosen_error.is_none()
-                    && function.is_some()
-                    && (!total.supports(kind)
-                        || !total.supports_grouped_product(kind)
-                        || total.variance_overflows(kind))
+                if chosen_error.is_none() && function.is_some() && (!total.supports(kind)
+                    || !total.supports_grouped_product(kind) || total.variance_overflows(kind))
                 {
                     return Err(bad("This input for a chosen subtotal is not modelled"));
                 }
@@ -1421,61 +912,29 @@ pub(super) fn layout(
                 if matches!(function, Some("max" | "min")) && total.is_empty() {
                     continue;
                 }
-                let error = common_error
-                    .or_else(|| total.source_error().filter(|_| crossed))
-                    .filter(|_| down.is_empty())
-                    .or(chosen_error);
-                cells.insert(
-                    at,
-                    error.map_or_else(|| total.result(kind), CalcValue::error),
-                );
-            } else if let Some(shown) =
-                super::render::empty_cell(table, function.unwrap_or(&data.subtotal))
-            {
+                let error = common_error.or_else(|| total.source_error().filter(|_| crossed)).filter(|_| down.is_empty()).or(chosen_error);
+                cells.insert(at, error.map_or_else(|| total.result(kind), CalcValue::error));
+            } else if let Some(shown) = super::render::empty_cell(table, function.unwrap_or(&data.subtotal)) {
                 cells.insert(at, shown);
             }
             if let Some(format) = data.attributes.get("numFmtId") {
-                formats.insert(
-                    at,
-                    format
-                        .parse()
-                        .map_err(|_| bad("Invalid value-field number format"))?,
-                );
+                formats.insert(at, format.parse().map_err(|_| bad("Invalid value-field number format"))?);
             }
         }
     }
 
     let first = table.area.first();
     let at = |row: u32, column: u32| {
-        CellKey::new(first.sheet(), first.row() + row, first.column() + column)
-            .map_err(|_| bad("Pivot output exceeds worksheet"))
+        CellKey::new(first.sheet(), first.row() + row, first.column() + column).map_err(|_| bad("Pivot output exceeds worksheet"))
     };
     // Without value fields an axis without fields has no line of its own.
-    let height = header
-        + if rows.is_empty() && captions.is_empty() {
-            0
-        } else {
-            row_lines.len() as u32
-        };
-    let breadth = width
-        + if columns.is_empty() && captions.is_empty() {
-            0
-        } else {
-            column_lines.len() as u32
-        };
+    let height = header + if rows.is_empty() && captions.is_empty() { 0 } else { row_lines.len() as u32 };
+    let breadth = width + if columns.is_empty() && captions.is_empty() { 0 } else { column_lines.len() as u32 };
     let mut next = table.clone();
-    next.area = GridArea::new(first, at(height - 1, breadth - 1)?)
-        .map_err(|_| bad("Invalid pivot output area"))?;
+    next.area = GridArea::new(first, at(height - 1, breadth - 1)?).map_err(|_| bad("Invalid pivot output area"))?;
     next.collapsed = false;
     for (name, value) in [
-        (
-            "firstHeaderRow",
-            if classic {
-                header
-            } else {
-                u32::from(source_columns || columns.is_empty())
-            },
-        ),
+        ("firstHeaderRow", if classic { header } else { u32::from(source_columns || columns.is_empty()) }),
         ("firstDataRow", header),
         ("firstDataCol", width),
     ] {
@@ -1483,34 +942,15 @@ pub(super) fn layout(
     }
     for level in rows.iter().chain(&columns) {
         if let Some(field) = level.field {
-            next.fields[field].items = field_items(
-                table,
-                cache,
-                field,
-                &level.groups,
-                &level.positions,
-                false,
-                false,
-                level.subtotal && level.chosen.is_empty(),
-            );
-            next.fields[field]
-                .items
-                .extend(level.chosen.iter().map(|&(_, kind, ..)| PivotFieldItem {
-                    index: None,
-                    kind: kind.into(),
-                    hidden: false,
-                    missing: false,
-                    calculated: false,
-                    collapsed: false,
-                    caption: None,
-                }));
+            next.fields[field].items = field_items(table, cache, field, &level.groups, &level.positions, false, false, level.subtotal && level.chosen.is_empty());
+            next.fields[field].items.extend(level.chosen.iter().map(|&(_, kind, ..)| PivotFieldItem {
+                index: None, kind: kind.into(), hidden: false, missing: false, calculated: false, collapsed: false, caption: None,
+            }));
         }
     }
     for (field, changed) in next.fields.iter_mut().enumerate() {
         if let Some(format) = super::records::label_format(table, cache, field) {
-            changed
-                .attributes
-                .insert("numFmtId".into(), format.to_string());
+            changed.attributes.insert("numFmtId".into(), format.to_string());
         }
     }
     next.row_items = row_lines.into_iter().map(|line| line.item).collect();
@@ -1519,21 +959,11 @@ pub(super) fn layout(
     let mut placed = BTreeMap::new();
     for row in 0..height {
         for column in 0..breadth {
-            placed.insert(
-                at(row, column)?,
-                cells
-                    .remove(&(row, column))
-                    .unwrap_or_else(CalcValue::empty),
-            );
+            placed.insert(at(row, column)?, cells.remove(&(row, column)).unwrap_or_else(CalcValue::empty));
         }
     }
-    let number_formats = formats
-        .into_iter()
+    let number_formats = formats.into_iter()
         .map(|((row, column), format)| Ok((at(row, column)?, format)))
         .collect::<Result<BTreeMap<_, _>, PivotIssue>>()?;
-    Ok(PivotLayout {
-        table: next,
-        cells: placed,
-        number_formats,
-    })
+    Ok(PivotLayout { table: next, cells: placed, number_formats })
 }

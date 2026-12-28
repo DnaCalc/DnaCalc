@@ -58,20 +58,15 @@ pub fn tokens(pattern: &str) -> Vec<Token> {
 
 /// Returns the literal text of a Find pattern with only text and documented wildcard escapes.
 pub fn literal_pattern(pattern: &str) -> Option<String> {
-    tokens(pattern)
-        .into_iter()
-        .map(|token| match token {
-            Token::Char(c) | Token::Escape(Some(c @ ('*' | '?' | '~'))) => Some(c),
-            _ => None,
-        })
-        .collect()
+    tokens(pattern).into_iter().map(|token| match token {
+        Token::Char(c) | Token::Escape(Some(c @ ('*' | '?' | '~'))) => Some(c),
+        _ => None,
+    }).collect()
 }
 
 /// Whether the pattern uses only the documented tilde escapes for Replace.
 pub fn replacement_pattern_supported(pattern: &str) -> bool {
-    tokens(pattern)
-        .into_iter()
-        .all(Token::supported_for_replacement)
+    tokens(pattern).into_iter().all(Token::supported_for_replacement)
 }
 
 /// Excel's documented *, ? and ~ pattern syntax, with explicit case and whole-cell options.

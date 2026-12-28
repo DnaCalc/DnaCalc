@@ -39,10 +39,7 @@ impl Column {
         for (level, held) in self.0.iter().enumerate() {
             let mut take = |from: u32, to: u32| {
                 if from < to {
-                    latest = held
-                        .range(from..to)
-                        .map(|(_, version)| *version)
-                        .fold(latest, u64::max);
+                    latest = held.range(from..to).map(|(_, version)| *version).fold(latest, u64::max);
                 }
             };
             let (up, down) = (first.div_ceil(1 << SHIFT) << SHIFT, end >> SHIFT << SHIFT);
@@ -62,10 +59,7 @@ impl Written {
     pub(crate) fn note(&mut self, area: GridArea, version: u64) {
         if area.cell_count() == 1 {
             let at: CellKey = area.first();
-            self.columns
-                .entry((at.sheet(), at.column()))
-                .or_default()
-                .note(at.row(), version);
+            self.columns.entry((at.sheet(), at.column())).or_default().note(at.row(), version);
         } else {
             let held = self.areas.entry(area).or_default();
             *held = version.max(*held);
@@ -99,24 +93,17 @@ mod tests {
         let sheets = [SheetId::from_parts(1, 1), SheetId::from_parts(2, 1)];
         let mut seed = 7u64;
         let mut below = |limit: u32| {
-            seed = seed
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1_442_695_040_888_963_407);
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
             (seed >> 33) as u32 % limit
         };
         let mut area = |height: u32| {
             let sheet = sheets[below(2) as usize];
             // Rows near one another, near the edges of blocks, and at the end of the sheet.
-            let top =
-                1 + [below(200), 4_000 + below(200), 1_048_575 - below(200)][below(3) as usize];
+            let top = 1 + [below(200), 4_000 + below(200), 1_048_575 - below(200)][below(3) as usize];
             let bottom = (top + below(height)).min(1_048_576);
             let left = 1 + below(6);
             let cell = |row, column| CellKey::new(sheet, row, column).unwrap();
-            GridArea::new(
-                cell(top, left),
-                cell(bottom, if height == 1 { left } else { left + below(4) }),
-            )
-            .unwrap()
+            GridArea::new(cell(top, left), cell(bottom, if height == 1 { left } else { left + below(4) })).unwrap()
         };
         let (mut written, mut all) = (Written::default(), Vec::new());
         for version in 1..=600 {
@@ -125,11 +112,7 @@ mod tests {
             all.push((at, version));
             for height in [1, 70, 5_000, 1_048_576] {
                 let asked = area(height);
-                let expected = all
-                    .iter()
-                    .filter(|(held, _)| crate::contract::meets(*held, asked))
-                    .map(|(_, version)| *version)
-                    .max();
+                let expected = all.iter().filter(|(held, _)| crate::contract::meets(*held, asked)).map(|(_, version)| *version).max();
                 assert_eq!(written.latest(asked), expected.unwrap_or(0), "{asked:?}");
             }
         }

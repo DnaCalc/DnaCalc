@@ -24,55 +24,25 @@ pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, Piv
     let captioned = !truthy(table.attributes.get("showMissing"), true)
         || empty_cell(table, "sum").is_some_and(|value| !matches!(value.core_ref(), calc_value::CoreRef::Number(number) if number == 0.0));
     // Calculated fields are laid out field by field only.
-    let calculated = table.data_fields.iter().any(|data| {
-        cache
-            .fields
-            .get(data.field as usize)
-            .is_some_and(|field| field.attributes.contains_key("formula"))
-    });
+    let calculated = table.data_fields.iter().any(|data| cache.fields.get(data.field as usize).is_some_and(|field| field.attributes.contains_key("formula")));
     // Values shown as a calculation follow one set of rules in every layout; the measured shapes keep only what those refuse.
-    let shown_as = table.data_fields.iter().any(|data| {
-        data.extended_show.is_some()
-            || data
-                .attributes
-                .get("showDataAs")
-                .is_some_and(|show| show != "normal")
+    let shown_as = table.data_fields.iter().any(|data| data.extended_show.is_some() || data.attributes.get("showDataAs").is_some_and(|show| show != "normal"));
+    let one_line = captioned || calculated || table.fields.iter().any(|field| {
+        let on = |name: &str| truthy(field.attributes.get(name), true);
+        !field.sort_at.is_empty() || (on("outline") && on("subtotalTop")
+            && axis::CUSTOM_SUBTOTALS.iter().filter(|(flag, ..)| truthy(field.attributes.get(*flag), false)).count() == 1)
     });
-    let one_line = captioned
-        || calculated
-        || table.fields.iter().any(|field| {
-            let on = |name: &str| truthy(field.attributes.get(name), true);
-            !field.sort_at.is_empty()
-                || (on("outline")
-                    && on("subtotalTop")
-                    && axis::CUSTOM_SUBTOTALS
-                        .iter()
-                        .filter(|(flag, ..)| truthy(field.attributes.get(*flag), false))
-                        .count()
-                        == 1)
-        });
     // Items without records stay in the lists of their fields. Two axes of one field each were measured with them.
     if let Some((bare, used)) = retained::without(table, cache) {
-        if !one_line
-            && !shown_as
-            && let Ok(layout) = measured(table, cache, snapshot)
-        {
+        if !one_line && !shown_as && let Ok(layout) = measured(table, cache, snapshot) {
             return Ok(layout);
         }
         let mut layout = self::layout(&bare, &used)?;
         retained::restore(table, cache, &mut layout);
         return Ok(layout);
     }
-    let ruled = (shown_as && !one_line)
-        .then(|| plain::layout(table, cache, snapshot).ok())
-        .flatten();
-    let mut layout = match if let Some(layout) = ruled {
-        Ok(layout)
-    } else if one_line {
-        plain::layout(table, cache, snapshot)
-    } else {
-        measured(table, cache, snapshot)
-    } {
+    let ruled = (shown_as && !one_line).then(|| plain::layout(table, cache, snapshot).ok()).flatten();
+    let mut layout = match if let Some(layout) = ruled { Ok(layout) } else if one_line { plain::layout(table, cache, snapshot) } else { measured(table, cache, snapshot) } {
         Ok(layout) => layout,
         // What the measured shapes leave is laid out field by field.
         Err(issue) if one_line => return Err(issue),
@@ -81,14 +51,8 @@ pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, Piv
     keep_bases(table, &mut layout.table);
     if truthy(table.attributes.get("showError"), false) {
         // Without a caption the cell is empty (Excel 16.0.20625).
-        let shown = match table
-            .attributes
-            .get("errorCaption")
-            .filter(|caption| !caption.is_empty())
-        {
-            Some(caption) => CalcValue::text(ExcelText::from_utf16_code_units(
-                caption.encode_utf16().collect(),
-            )),
+        let shown = match table.attributes.get("errorCaption").filter(|caption| !caption.is_empty()) {
+            Some(caption) => CalcValue::text(ExcelText::from_utf16_code_units(caption.encode_utf16().collect())),
             None => CalcValue::empty(),
         };
         for value in layout.cells.values_mut() {
@@ -103,17 +67,10 @@ pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, Piv
 /// The table without the sorts by a value that is itself compared with the item before or after: Excel does not
 /// keep such a sort, whatever the base field is, and its files have none (16.0.20729, dc-2y7n7). `None` when there is none.
 fn without_circular_sorts(table: &PivotTable) -> Option<PivotTable> {
-    let circular = |measure: u32| {
-        table.data_fields.get(measure as usize).is_some_and(|data| {
-            matches!(
-                data.attributes.get("showDataAs").map(String::as_str),
-                Some("difference" | "percent" | "percentDiff")
-            ) && data
-                .attributes
-                .get("baseItem")
-                .is_some_and(|item| matches!(item.as_str(), "1048828" | "1048829"))
-        })
-    };
+    let circular = |measure: u32| table.data_fields.get(measure as usize).is_some_and(|data| {
+        matches!(data.attributes.get("showDataAs").map(String::as_str), Some("difference" | "percent" | "percentDiff"))
+            && data.attributes.get("baseItem").is_some_and(|item| matches!(item.as_str(), "1048828" | "1048829"))
+    });
     let sorted = |field: &PivotField| field.sort_measure.is_some_and(circular);
     table.fields.iter().any(sorted).then(|| {
         let mut table = table.clone();
@@ -129,44 +86,22 @@ fn without_circular_sorts(table: &PivotTable) -> Option<PivotTable> {
 /// changed, with the same fields. An item that is gone leaves a place that no item has, which a layout refuses.
 pub fn keep_bases(was: &PivotTable, now: &mut PivotTable) {
     for data in &mut now.data_fields {
-        if !matches!(
-            data.attributes.get("showDataAs").map(String::as_str),
-            Some("difference" | "percent" | "percentDiff")
-        ) {
+        if !matches!(data.attributes.get("showDataAs").map(String::as_str), Some("difference" | "percent" | "percentDiff")) {
             continue;
         }
-        let number = |name: &str| {
-            data.attributes
-                .get(name)
-                .and_then(|number| number.parse::<usize>().ok())
-        };
-        let (Some(field), Some(place)) = (number("baseField"), number("baseItem")) else {
-            continue;
-        };
+        let number = |name: &str| data.attributes.get(name).and_then(|number| number.parse::<usize>().ok());
+        let (Some(field), Some(place)) = (number("baseField"), number("baseItem")) else { continue };
         // The numbers for the item before and the one after stay.
         if matches!(place, 1_048_828 | 1_048_829) {
             continue;
         }
-        let (Some(old), Some(new)) = (was.fields.get(field), now.fields.get(field)) else {
-            continue;
-        };
+        let (Some(old), Some(new)) = (was.fields.get(field), now.fields.get(field)) else { continue };
         if old.items == new.items {
             continue;
         }
-        let shared = old
-            .items
-            .get(place)
-            .filter(|item| item.kind == "data")
-            .and_then(|item| item.index);
-        let place = shared.and_then(|shared| {
-            new.items
-                .iter()
-                .position(|item| item.kind == "data" && item.index == Some(shared))
-        });
-        data.attributes.insert(
-            "baseItem".into(),
-            place.map_or(NO_ITEM, |place| place as u32).to_string(),
-        );
+        let shared = old.items.get(place).filter(|item| item.kind == "data").and_then(|item| item.index);
+        let place = shared.and_then(|shared| new.items.iter().position(|item| item.kind == "data" && item.index == Some(shared)));
+        data.attributes.insert("baseItem".into(), place.map_or(NO_ITEM, |place| place as u32).to_string());
     }
 }
 const NO_ITEM: u32 = 1_048_830;
@@ -177,38 +112,24 @@ const NO_ITEM: u32 = 1_048_830;
 pub(super) fn empty_cell(table: &PivotTable, subtotal: &str) -> Option<CalcValue> {
     if !truthy(table.attributes.get("showMissing"), true) {
         return Some(match subtotal {
-            "average" | "stdDev" | "stdDevp" | "var" | "varp" => {
-                CalcValue::error(calc_value::WorksheetErrorCode::Div0)
-            }
+            "average" | "stdDev" | "stdDevp" | "var" | "varp" => CalcValue::error(calc_value::WorksheetErrorCode::Div0),
             _ => CalcValue::number(0.0),
         });
     }
-    let caption = table
-        .attributes
-        .get("missingCaption")
-        .filter(|caption| !caption.is_empty())?;
+    let caption = table.attributes.get("missingCaption").filter(|caption| !caption.is_empty())?;
     Some(match caption.as_str() {
         "-" => CalcValue::number(0.0),
         text => match text.parse::<f64>() {
             Ok(number) if number.is_finite() => CalcValue::number(number),
-            _ => CalcValue::text(ExcelText::from_utf16_code_units(
-                text.encode_utf16().collect(),
-            )),
+            _ => CalcValue::text(ExcelText::from_utf16_code_units(text.encode_utf16().collect())),
         },
     })
 }
 
 /// The shapes that were measured one by one.
-fn measured(
-    table: &PivotTable,
-    cache: &PivotCache,
-    snapshot: &PivotSnapshot,
-) -> Result<PivotLayout, PivotIssue> {
+fn measured(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSnapshot) -> Result<PivotLayout, PivotIssue> {
     if !truthy(table.attributes.get("showHeaders"), true) {
-        return Err(refusal(
-            &table.part,
-            "Hidden field headers are laid out field by field",
-        ));
+        return Err(refusal(&table.part, "Hidden field headers are laid out field by field"));
     }
     // M7 captures a compact labels-only report with one field on each axis.
     if table.data_fields.is_empty()
@@ -229,10 +150,7 @@ fn measured(
                 field.sort_measure.is_some() || field.items.iter().any(|item| item.hidden)
             }))
     {
-        return Err(refusal(
-            &table.part,
-            "This labels-only pivot layout is not modelled",
-        ));
+        return Err(refusal(&table.part, "This labels-only pivot layout is not modelled"));
     }
     render_axes(table, cache, snapshot)
 }
@@ -241,15 +159,8 @@ pub(super) fn truthy(value: Option<&String>, default: bool) -> bool {
     value.map_or(default, |v| v != "0" && v != "false")
 }
 /// The name that the table shows for a field: its own, or that of the source's column.
-pub(super) fn field_name<'a>(
-    table: &'a PivotTable,
-    cache: &'a PivotCache,
-    field: usize,
-) -> &'a str {
-    let own = table
-        .fields
-        .get(field)
-        .and_then(|field| field.attributes.get("name"));
+pub(super) fn field_name<'a>(table: &'a PivotTable, cache: &'a PivotCache, field: usize) -> &'a str {
+    let own = table.fields.get(field).and_then(|field| field.attributes.get("name"));
     own.unwrap_or(&cache.fields[field].name)
 }
 pub(super) fn label_text(group: &Group) -> Result<String, PivotIssue> {
@@ -287,13 +198,8 @@ pub fn item_label(
 pub fn cache_items(cache: &PivotCache, field: usize) -> Result<Vec<(u32, String)>, PivotIssue> {
     let items = super::records::axis_items(cache, field);
     let mut order: Vec<usize> = (0..items.len()).collect();
-    order.sort_by(|&a, &b| {
-        super::records::compare(&items[a], &items[b]).unwrap_or(std::cmp::Ordering::Equal)
-    });
-    order
-        .into_iter()
-        .map(|at| Ok((at as u32, item_text(&items[at])?)))
-        .collect()
+    order.sort_by(|&a, &b| super::records::compare(&items[a], &items[b]).unwrap_or(std::cmp::Ordering::Equal));
+    order.into_iter().map(|at| Ok((at as u32, item_text(&items[at])?))).collect()
 }
 
 /// The value of an item of a field as text. `None` for a date, which needs a number format.
@@ -302,18 +208,8 @@ pub fn cache_text(cache: &PivotCache, field: usize, index: u32) -> Option<String
 }
 
 /// The number of the item at `position`, where it is one and has no caption of its own.
-pub fn item_number(
-    table: &PivotTable,
-    cache: &PivotCache,
-    field: usize,
-    position: usize,
-) -> Option<f64> {
-    let item = table
-        .fields
-        .get(field)
-        .filter(|_| field < cache.fields.len())?
-        .items
-        .get(position)?;
+pub fn item_number(table: &PivotTable, cache: &PivotCache, field: usize, position: usize) -> Option<f64> {
+    let item = table.fields.get(field).filter(|_| field < cache.fields.len())?.items.get(position)?;
     match super::records::axis_items(cache, field).get(item.index? as usize)? {
         PivotItem::Number(number) if item.caption.is_none() => number.parse().ok(),
         _ => None,

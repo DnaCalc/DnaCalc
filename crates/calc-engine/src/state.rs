@@ -311,31 +311,21 @@ impl Bindings {
             let mut columns = SpillColumns::new();
             for (node, _) in self.spill_iter() {
                 if let Some(at) = anchor(*node) {
-                    columns
-                        .entry((at.sheet(), at.column()))
-                        .or_default()
-                        .push((at.row(), *node));
+                    columns.entry((at.sheet(), at.column())).or_default().push((at.row(), *node));
                 }
             }
-            columns
-                .values_mut()
-                .for_each(|column| column.sort_unstable());
+            columns.values_mut().for_each(|column| column.sort_unstable());
             columns
         });
         let (sheet, first, last) = (region.sheet(), region.first(), region.last());
         let mut found = Vec::new();
         for (_, column) in columns.range((sheet, 1)..=(sheet, last.column())) {
-            let from = column
-                .partition_point(|(row, _)| *row <= first.row())
-                .saturating_sub(1);
+            let from = column.partition_point(|(row, _)| *row <= first.row()).saturating_sub(1);
             let to = column.partition_point(|(row, _)| *row <= last.row());
             found.extend(column[from.min(to)..to].iter().map(|(_, node)| *node));
         }
         found.sort_unstable_by_key(|node| node.slot());
-        found
-            .into_iter()
-            .filter_map(|node| Some((node, self.get(&node)?)))
-            .collect()
+        found.into_iter().filter_map(|node| Some((node, self.get(&node)?))).collect()
     }
 
     /// The nodes' anchors moved.
@@ -628,10 +618,7 @@ impl DeletedResults {
             shown.is_none_or(|shown| shown.clone().without_stamp() != *held)
         });
         let kept: BTreeSet<CellKey> = self.results.iter().map(|(at, _)| *at).collect();
-        for (spills, index) in [
-            (&mut self.spills, &engine.spills),
-            (&mut self.cached_arrays, &engine.cached_arrays),
-        ] {
+        for (spills, index) in [(&mut self.spills, &engine.spills), (&mut self.cached_arrays, &engine.cached_arrays)] {
             // A value goes with the cells it fills.
             spills.retain(|spill| {
                 index.get(spill.anchor()) != Some(spill) || kept.contains(&spill.anchor())
@@ -650,11 +637,7 @@ impl DeletedResults {
     /// Only what the formulas in `areas` showed, and those whose spill met one of them.
     pub fn within(self, areas: &[GridArea]) -> Self {
         let meeting: BTreeSet<CellKey> = (self.spills.iter().chain(&self.cached_arrays))
-            .filter(|spill| {
-                areas
-                    .iter()
-                    .any(|area| area.intersection(spill.area()).is_some())
-            })
+            .filter(|spill| areas.iter().any(|area| area.intersection(spill.area()).is_some()))
             .map(Spill::anchor)
             .collect();
         self.keep(&|at| meeting.contains(&at) || areas.iter().any(|area| area.contains(at)))
@@ -670,21 +653,9 @@ impl DeletedResults {
     pub fn join_later(&mut self, later: Self, back: &dyn Fn(CellKey) -> Option<CellKey>) {
         let held: BTreeSet<CellKey> = self.cells().collect();
         let place = |at| back(at).filter(|at| !held.contains(at));
-        self.results.extend(
-            later
-                .results
-                .into_iter()
-                .filter_map(|(at, result)| Some((place(at)?, result))),
-        );
-        for (own, theirs) in [
-            (&mut self.spills, later.spills),
-            (&mut self.cached_arrays, later.cached_arrays),
-        ] {
-            own.extend(
-                theirs
-                    .into_iter()
-                    .filter_map(|spill| spill.moved_to(place(spill.anchor())?)),
-            );
+        self.results.extend(later.results.into_iter().filter_map(|(at, result)| Some((place(at)?, result))));
+        for (own, theirs) in [(&mut self.spills, later.spills), (&mut self.cached_arrays, later.cached_arrays)] {
+            own.extend(theirs.into_iter().filter_map(|spill| spill.moved_to(place(spill.anchor())?)));
         }
     }
 
@@ -770,21 +741,11 @@ impl EngineState {
         let origin = |result: &FormulaResult| {
             result.stamp().map(|stamp| {
                 let reads = &stamp.reads;
-                (
-                    reads.uses_boundary_cache,
-                    reads.uses_imported_cache,
-                    reads.legacy_boundary,
-                )
+                (reads.uses_boundary_cache, reads.uses_imported_cache, reads.legacy_boundary)
             })
         };
-        let calculated =
-            |before: &&FormulaResult| matches!(before, FormulaResult::Calculated { .. });
-        if self
-            .results
-            .of(node)
-            .filter(calculated)
-            .is_some_and(|before| origin(before) != origin(&result))
-        {
+        let calculated = |before: &&FormulaResult| matches!(before, FormulaResult::Calculated { .. });
+        if self.results.of(node).filter(calculated).is_some_and(|before| origin(before) != origin(&result)) {
             self.certificate_context = None;
         }
         let array = self.cached_arrays.remove(at);
@@ -815,8 +776,7 @@ impl EngineState {
                 // replaced formula's (rw12 finding 5, dc-iq8o8).
                 match self.results.of(node) {
                     Some(FormulaResult::FileCached(cache)) if !self.entered.contains(&node) => {
-                        self.refused_file_caches
-                            .insert(node, (cache.clone(), array));
+                        self.refused_file_caches.insert(node, (cache.clone(), array));
                     }
                     // Refused again with no edit in between: the cache the first refusal kept stays (rw13 finding 1).
                     Some(FormulaResult::NotModeled { .. }) if !self.entered.contains(&node) => {}
@@ -1084,12 +1044,9 @@ impl EngineState {
     pub fn reads_rtd_topic(&self, topic: &calc_fml::TopicKey, lease: calc_fml::RtdLease) -> bool {
         self.rtd_readers.get(topic).is_some_and(|readers| {
             readers.iter().any(|node| {
-                self.results.of(*node).is_some_and(|result| {
-                    result
-                        .rtd_reads()
-                        .iter()
-                        .any(|read| read.topic == *topic && read.lease == lease)
-                })
+                self.results
+                    .of(*node)
+                    .is_some_and(|result| result.rtd_reads().iter().any(|read| read.topic == *topic && read.lease == lease))
             })
         })
     }
@@ -1219,37 +1176,26 @@ impl EngineState {
     /// Application.CalculationState is [`EngineState::needs_recalc_for_state`].
     pub fn needs_recalc(&self, inputs: &ModelRoot) -> bool {
         let required = self.contract.demanded.iter();
-        self.pending
-            .iter()
-            .chain(required)
-            .chain(&self.range_redemand)
-            .any(|node| {
-                !(self.tables_deferred
-                    && self.node(*node).is_some_and(|record| {
-                        crate::data_table::is_table_cell(inputs, record.anchor())
-                    }))
-            })
+        self.pending.iter().chain(required).chain(&self.range_redemand).any(|node| {
+            !(self.tables_deferred
+                && self.node(*node).is_some_and(|record| {
+                    crate::data_table::is_table_cell(inputs, record.anchor())
+                }))
+        })
     }
 
     /// Whether a formula's shown value waits for a calculation, one that has been asked for or not: also a data
     /// table's cell while tables are deferred, and a reader outside a calculation's sheet or range. The cells of a
     /// circular reference and their readers do not count, which every calculation calculates again.
     pub fn formulas_wait(&self) -> bool {
-        let waiting = self
-            .pending
-            .iter()
-            .chain(&self.contract.demanded)
-            .chain(&self.range_redemand);
-        waiting
-            .into_iter()
-            .any(|node| !self.cycle_members.contains(node) && self.node(*node).is_some())
+        let waiting = self.pending.iter().chain(&self.contract.demanded).chain(&self.range_redemand);
+        waiting.into_iter().any(|node| !self.cycle_members.contains(node) && self.node(*node).is_some())
     }
 
     /// Whether every calculation has something to calculate, whatever was edited: a formula that reads a volatile
     /// function, or a cycle while iteration is on.
     pub fn always_calculates(&self, inputs: &ModelRoot) -> bool {
-        !self.volatile.is_empty()
-            || inputs.definitions().iteration().enabled() && !self.cycle_members.is_empty()
+        !self.volatile.is_empty() || inputs.definitions().iteration().enabled() && !self.cycle_members.is_empty()
     }
 
     /// [`EngineState::needs_recalc`] for Application.CalculationState (dc-x8do8): after a calculation
@@ -1426,18 +1372,10 @@ impl EngineState {
     /// holds in the saved chain's order; otherwise the first in cell order. `None` without one, and
     /// after a calculation with iteration on (Excel 16.0.20625, dc-6c98a).
     pub fn circular_reported(&self) -> Option<CellKey> {
-        let named = self
-            .circular_reported
-            .filter(|_| !self.last_calculation_iterated)?;
-        let stands = self
-            .node_at(named)
-            .is_some_and(|node| self.cycle_members.contains(&node));
+        let named = self.circular_reported.filter(|_| !self.last_calculation_iterated)?;
+        let stands = self.node_at(named).is_some_and(|node| self.cycle_members.contains(&node));
         // An edit under Manual calculation can take the formula away before the next calculation chooses again.
-        if stands {
-            Some(named)
-        } else {
-            self.circular_cells().first().copied()
-        }
+        if stands { Some(named) } else { self.circular_cells().first().copied() }
     }
 
     /// Whether formulas bound from now on are traced (dc-dnbcq.1): their evaluation shows the
@@ -1519,11 +1457,7 @@ impl EngineState {
         let areas = |node| crate::recalc::invalidation_areas(self, inputs, node);
         let mut pending = self.pending.clone();
         let outdated = self.outdated_results(inputs);
-        debug_assert_eq!(
-            outdated,
-            self.outdated_results_of_all(inputs),
-            "the candidates cover every outdated result"
-        );
+        debug_assert_eq!(outdated, self.outdated_results_of_all(inputs), "the candidates cover every outdated result");
         pending.extend(outdated);
         let mut cells: Vec<CellKey> = dirty_closure(self, inputs, pending, &areas)
             .members()
@@ -1544,16 +1478,10 @@ impl EngineState {
         if self.certificate_context != Some((self.contract.environment, self.contract.bindings)) {
             return self.nodes().map(|node| node.id()).collect();
         }
-        let mut nodes: BTreeSet<NodeId> = self
-            .certificate_candidates
-            .union(&self.certificate_watch)
-            .copied()
-            .collect();
+        let mut nodes: BTreeSet<NodeId> = self.certificate_candidates.union(&self.certificate_watch).copied().collect();
         if !self.contract.facility_roots.is_empty() {
             let areas = |node| crate::recalc::invalidation_areas(self, inputs, node);
-            nodes.extend(
-                dirty_closure(self, inputs, self.contract.facility_roots.clone(), &areas).members(),
-            );
+            nodes.extend(dirty_closure(self, inputs, self.contract.facility_roots.clone(), &areas).members());
         }
         nodes
     }
@@ -1576,19 +1504,9 @@ impl EngineState {
         let progress = crate::read::Progress::new(0);
         nodes.retain(|node| {
             self.node(*node).is_some()
-                && self
-                    .results
-                    .of(*node)
-                    .and_then(FormulaResult::stamp)
-                    .is_some_and(|stamp| {
-                        !crate::contract::certificate_valid(
-                            self,
-                            inputs,
-                            &progress,
-                            stamp,
-                            self.contract.facts,
-                        )
-                    })
+                && self.results.of(*node).and_then(FormulaResult::stamp).is_some_and(|stamp| {
+                    !crate::contract::certificate_valid(self, inputs, &progress, stamp, self.contract.facts)
+                })
         });
         nodes
     }
@@ -1655,10 +1573,7 @@ impl EngineState {
     /// The anchors of the arrays that spill over a cell of `area`, their own cell included, by their
     /// published result or, until they are calculated, by the values their file held.
     pub fn spill_anchors_meeting(&self, area: GridArea) -> Vec<CellKey> {
-        let cached = self
-            .cached_arrays
-            .iter()
-            .filter(|spill| spill.area().intersection(area).is_some());
+        let cached = self.cached_arrays.iter().filter(|spill| spill.area().intersection(area).is_some());
         self.spills
             .meeting(area)
             .into_iter()
@@ -1713,9 +1628,7 @@ impl EngineState {
             return None;
         }
         match self.results.of(node)? {
-            FormulaResult::NotModeled { .. } => {
-                self.refused_file_caches.get(&node).map(|(cache, _)| cache)
-            }
+            FormulaResult::NotModeled { .. } => self.refused_file_caches.get(&node).map(|(cache, _)| cache),
             _ => None,
         }
     }
@@ -1739,27 +1652,18 @@ impl EngineState {
     /// something they read. Every other formula that can't be calculated waits for nothing (dc-pk2h0).
     pub fn changed_since_opening(&self, inputs: &ModelRoot) -> BTreeSet<CellKey> {
         let anchors = |state: &Self, nodes: &mut dyn Iterator<Item = NodeId>| {
-            nodes
-                .filter_map(|node| state.node(node).map(|record| record.anchor()))
-                .collect()
+            nodes.filter_map(|node| state.node(node).map(|record| record.anchor())).collect()
         };
         if self.early_edits.is_empty() {
             return anchors(self, &mut self.changed_inputs.iter().copied());
         }
-        let bound = (self.bindings.len() < self.by_anchor.len())
-            .then(|| crate::recalc::bound_copy(self, inputs));
+        let bound = (self.bindings.len() < self.by_anchor.len()).then(|| crate::recalc::bound_copy(self, inputs));
         let state = bound.as_ref().unwrap_or(self);
         let mut roots = self.changed_inputs.clone();
         for area in &self.early_edits {
             state.index.dependents_of_area(inputs, *area, &mut roots);
         }
-        anchors(
-            state,
-            &mut crate::recalc::edit_closure(state, inputs, roots)
-                .members()
-                .iter()
-                .copied(),
-        )
+        anchors(state, &mut crate::recalc::edit_closure(state, inputs, roots).members().iter().copied())
     }
 
     /// Records the formulas an edit reaches that still show the file's values. What a formula reads is known once it
@@ -1883,19 +1787,9 @@ impl EngineState {
     /// The cells of `area` whose formula calls SUBTOTAL or AGGREGATE and those such a formula fills, which those
     /// functions leave out.
     pub fn subtotal_cells_in(&self, area: calc_value::GridArea) -> Vec<CellKey> {
-        let filled = self
-            .spills
-            .meeting(area)
-            .into_iter()
-            .filter(|spill| self.subtotal_cells.contains(&spill.anchor()));
-        let filled = filled
-            .filter_map(|spill| area.intersection(spill.area()))
-            .flat_map(crate::data_table::cells_of);
-        let own = self
-            .subtotal_cells
-            .range(area.first()..=area.last())
-            .copied()
-            .filter(|at| area.contains(*at));
+        let filled = self.spills.meeting(area).into_iter().filter(|spill| self.subtotal_cells.contains(&spill.anchor()));
+        let filled = filled.filter_map(|spill| area.intersection(spill.area())).flat_map(crate::data_table::cells_of);
+        let own = self.subtotal_cells.range(area.first()..=area.last()).copied().filter(|at| area.contains(*at));
         own.chain(filled).collect()
     }
 
@@ -1906,35 +1800,17 @@ impl EngineState {
         if !layouts.rows_hidden_by_default(area.sheet()) {
             return Vec::new();
         }
-        let mut rows: BTreeSet<u32> = inputs
-            .cells(area)
-            .into_iter()
-            .flatten()
-            .map(|(at, _)| at.row())
-            .collect();
+        let mut rows: BTreeSet<u32> =
+            inputs.cells(area).into_iter().flatten().map(|(at, _)| at.row()).collect();
         for spill in self.spills.meeting(area) {
             let held = spill.area();
             rows.extend(
-                held.first().row().max(area.first().row())
-                    ..=held.last().row().min(area.last().row()),
+                held.first().row().max(area.first().row())..=held.last().row().min(area.last().row()),
             );
         }
         let within = area.first()..=area.last();
-        rows.extend(
-            self.by_anchor
-                .range(within.clone())
-                .map(|(at, _)| *at)
-                .filter(|at| area.contains(*at))
-                .map(|at| at.row()),
-        );
-        rows.extend(
-            self.pivot_results
-                .cells
-                .range(within)
-                .map(|(at, _)| *at)
-                .filter(|at| area.contains(*at))
-                .map(|at| at.row()),
-        );
+        rows.extend(self.by_anchor.range(within.clone()).map(|(at, _)| *at).filter(|at| area.contains(*at)).map(|at| at.row()));
+        rows.extend(self.pivot_results.cells.range(within).map(|(at, _)| *at).filter(|at| area.contains(*at)).map(|at| at.row()));
         rows.retain(|row| !layouts.lists_row(area.sheet(), *row));
         rows.into_iter().collect()
     }
@@ -2045,10 +1921,7 @@ impl EngineState {
             {
                 state.spills.insert(spill);
             }
-            if let Some(spill) = self
-                .cached_arrays
-                .get(at)
-                .and_then(|spill| spill.moved_to(to))
+            if let Some(spill) = self.cached_arrays.get(at).and_then(|spill| spill.moved_to(to))
                 && state.cached_arrays.meeting(spill.area()).is_empty()
             {
                 state.cached_arrays.insert(spill);
@@ -2070,10 +1943,7 @@ impl EngineState {
     /// What the formula cells of `areas` show, for the edit that writes over them to be undone or redone.
     pub fn results_in(&self, areas: &[GridArea]) -> DeletedResults {
         let mut held = DeletedResults::default();
-        let anchors: BTreeSet<CellKey> = areas
-            .iter()
-            .flat_map(|area| self.anchors_in(*area))
-            .collect();
+        let anchors: BTreeSet<CellKey> = areas.iter().flat_map(|area| self.anchors_in(*area)).collect();
         for at in anchors {
             self.keep_shown(at, &mut held);
         }
@@ -2084,8 +1954,7 @@ impl EngineState {
         if let Some(result) = self.node_at(at).and_then(|node| self.results.of(node)) {
             held.results.push((at, result.clone().without_stamp()));
             held.spills.extend(self.spills.get(at).cloned());
-            held.cached_arrays
-                .extend(self.cached_arrays.get(at).cloned());
+            held.cached_arrays.extend(self.cached_arrays.get(at).cloned());
         }
     }
 
@@ -2107,9 +1976,7 @@ impl EngineState {
             (&held.cached_arrays, &mut self.cached_arrays),
         ] {
             for spill in spills {
-                if self.by_anchor.contains_key(&spill.anchor())
-                    && index.meeting(spill.area()).is_empty()
-                {
+                if self.by_anchor.contains_key(&spill.anchor()) && index.meeting(spill.area()).is_empty() {
                     index.insert(spill.clone());
                 }
             }
@@ -2119,17 +1986,11 @@ impl EngineState {
 
     /// Shows what `held` shows where `to` says its cells went, in the formula cells there that show nothing: cells cut or
     /// shifted under Manual calculation keep their values (dc-v3ikr.52). Whether there were any.
-    pub fn hold_moved(
-        &mut self,
-        held: &DeletedResults,
-        to: &dyn Fn(CellKey) -> Option<CellKey>,
-    ) -> bool {
+    pub fn hold_moved(&mut self, held: &DeletedResults, to: &dyn Fn(CellKey) -> Option<CellKey>) -> bool {
         let mut placed = BTreeSet::new();
         for (at, result) in &held.results {
             let Some(there) = to(*at) else { continue };
-            let Some(node) = self.node_at(there) else {
-                continue;
-            };
+            let Some(node) = self.node_at(there) else { continue };
             if self.results.of(node).is_none() {
                 if self.hold_result(there, result.clone()) {
                     placed.insert(*at);
@@ -2197,9 +2058,7 @@ impl EngineState {
     /// Shows `spill` around its anchor, as [`EngineState::hold_result`] shows the anchor's own value, unless it meets
     /// another.
     pub fn hold_spill(&mut self, spill: Spill) {
-        let held = self
-            .node_at(spill.anchor())
-            .and_then(|node| self.results.of(node));
+        let held = self.node_at(spill.anchor()).and_then(|node| self.results.of(node));
         let index = match held {
             Some(FormulaResult::FileCached(_)) => &mut self.cached_arrays,
             Some(_) => &mut self.spills,
@@ -2207,11 +2066,7 @@ impl EngineState {
         };
         if spill.is_fixed() {
             // An array over fixed cells takes them; a spill that reaches one of them shows its anchor alone.
-            let reaching: Vec<CellKey> = index
-                .meeting(spill.area())
-                .iter()
-                .map(|spill| spill.anchor())
-                .collect();
+            let reaching: Vec<CellKey> = index.meeting(spill.area()).iter().map(|spill| spill.anchor()).collect();
             for anchor in reaching {
                 index.remove(anchor);
             }
@@ -2324,11 +2179,7 @@ impl EngineState {
 
     /// The links to other workbooks changed, or what the sheets `sheets` of them hold: the formulas that read those are
     /// calculated again.
-    pub fn external_books_changed(
-        &mut self,
-        inputs: &ModelRoot,
-        sheets: &std::collections::BTreeSet<SheetId>,
-    ) {
+    pub fn external_books_changed(&mut self, inputs: &ModelRoot, sheets: &std::collections::BTreeSet<SheetId>) {
         for (number, book) in inputs.definitions().external_books() {
             self.link_targets.insert(number, link_target(book));
         }
@@ -2341,13 +2192,7 @@ impl EngineState {
         };
         let readers: Vec<NodeId> = self
             .nodes()
-            .filter(|node| {
-                node.prerequisites()
-                    .into_iter()
-                    .flatten()
-                    .chain(node.dynamic_prerequisites())
-                    .any(reads)
-            })
+            .filter(|node| node.prerequisites().into_iter().flatten().chain(node.dynamic_prerequisites()).any(reads))
             .map(|node| node.id())
             .collect();
         if !readers.is_empty() {
@@ -2430,11 +2275,7 @@ impl EngineState {
 
     /// Makes the formulas pending that have no value because a cell they read had none.
     pub fn mark_valueless_pending(&mut self) {
-        let valueless = |node: &NodeId| {
-            self.results
-                .of(*node)
-                .is_none_or(FormulaResult::awaits_another_cell)
-        };
+        let valueless = |node: &NodeId| self.results.of(*node).is_none_or(FormulaResult::awaits_another_cell);
         let nodes: Vec<NodeId> = self.by_anchor.values().copied().filter(valueless).collect();
         self.contract.invalidate(nodes.iter().copied());
         self.pending.extend(nodes);
@@ -2807,8 +2648,7 @@ impl EngineState {
                     // The formula stays the same one, so a value of the file that a save keeps goes with it.
                     let from_file = self.refused_file_caches.remove(&node);
                     self.unbind_node(node);
-                    self.refused_file_caches
-                        .extend(from_file.map(|cache| (node, cache)));
+                    self.refused_file_caches.extend(from_file.map(|cache| (node, cache)));
                     anchors.insert(node, at);
                 }
             }

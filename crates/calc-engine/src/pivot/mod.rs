@@ -51,30 +51,25 @@ mod retained;
 mod slicers;
 use aggregate::Total;
 use axis::render_axes;
-pub use formula::{FormulaIssue, kept_formula, kept_item_formula, shown_item_formula};
 pub use items::{NO_AVERAGES, NO_CHOSEN_SUBTOTALS, has_chosen_subtotals};
+pub use formula::{FormulaIssue, kept_formula, kept_item_formula, shown_item_formula};
 pub(crate) use model::data_cell as model_data_cell;
 pub use model::{cube_model, valid_model_snapshot};
 pub use records::{SHORT_DATE, SHORT_DATE_AND_TIME, item_format, item_value, label_format};
+pub use slicers::{items_with_data, list_sliced, slicer_order};
+pub use render::{cache_items, cache_text, item_label, item_number, keep_bases};
 use records::{compare, field_groups, page_allows, page_field_items, resolve};
 use render::{Form, label_text, truthy};
-pub use render::{cache_items, cache_text, item_label, item_number, keep_bases};
-pub use slicers::{items_with_data, list_sliced, slicer_order};
 
 /// Whether the formula of a calculated field can be read: only other fields' names, and no circle.
 pub fn read_calculated_field(cache: &PivotCache, field: usize) -> Result<(), FormulaIssue> {
-    let anywhere = CellKey::new(calc_value::SheetId::from_parts(0, 1), 1, 1)
-        .map_err(|_| FormulaIssue::NotModelled("Invalid cell"))?;
+    let anywhere = CellKey::new(calc_value::SheetId::from_parts(0, 1), 1, 1).map_err(|_| FormulaIssue::NotModelled("Invalid cell"))?;
     formula::FieldFormula::read(cache, field, anywhere).map(|_| ())
 }
 
 /// Whether the formula of a calculated item can be read.
-pub fn read_calculated_item(
-    cache: &PivotCache,
-    item: &PivotCalculatedItem,
-) -> Result<(), PivotIssue> {
-    let anywhere = CellKey::new(calc_value::SheetId::from_parts(0, 1), 1, 1)
-        .map_err(|_| refusal(&cache.part, "Invalid cell"))?;
+pub fn read_calculated_item(cache: &PivotCache, item: &PivotCalculatedItem) -> Result<(), PivotIssue> {
+    let anywhere = CellKey::new(calc_value::SheetId::from_parts(0, 1), 1, 1).map_err(|_| refusal(&cache.part, "Invalid cell"))?;
     formula::ItemFormula::of(cache, item, anywhere).map(|_| ())
 }
 
@@ -102,11 +97,7 @@ pub struct PivotResults {
 }
 /// Whether [`calculate`] gives any output: from records, or for a pivot without room for its own.
 pub(crate) fn has_output(state: &PivotState) -> bool {
-    state
-        .caches
-        .caches
-        .values()
-        .any(|cache| cache.snapshot.is_some())
+    state.caches.caches.values().any(|cache| cache.snapshot.is_some())
         || state.tables().any(|table| table.collapsed)
 }
 /// Rebuild only derived output; snapshot records remain the actual source readings.
@@ -120,18 +111,9 @@ pub(crate) fn calculate(state: &PivotState, tick: CalcTick) -> PivotResults {
             // No room for the output: one cell, the top-left, holds the error Excel shows (code 2045). It needs no
             // records, so a pivot that its file saved in this state shows it too.
             let calculation = Calculation::new(
-                AuthoredRevision::new(
-                    cache
-                        .snapshot
-                        .as_ref()
-                        .map_or(0, |snapshot| snapshot.source_revision),
-                ),
+                AuthoredRevision::new(cache.snapshot.as_ref().map_or(0, |snapshot| snapshot.source_revision)),
                 tick,
-                cache
-                    .snapshot
-                    .as_ref()
-                    .map(|snapshot| snapshot.numeric.clone())
-                    .unwrap_or_default(),
+                cache.snapshot.as_ref().map(|snapshot| snapshot.numeric.clone()).unwrap_or_default(),
             );
             out.cells.insert(
                 table.area.first(),
@@ -169,5 +151,5 @@ pub(crate) fn calculate(state: &PivotState, tick: CalcTick) -> PivotResults {
 }
 
 mod index;
-pub(crate) use index::invalid_model_request;
 pub use index::{DataReference, ValueDetail, data_cell, data_reference, legacy_cell, value_detail};
+pub(crate) use index::invalid_model_request;

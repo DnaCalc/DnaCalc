@@ -131,7 +131,6 @@ pub use schedule_trace::{ScheduleRecord, ScheduleStep, record_schedule, take_sch
 pub use work_count::{GrowthWork, take_growth_work};
 pub use work_count::{SpillWork, take_spill_work};
 
-pub use data_table::shown_call;
 pub use detached::{
     DependencySpelling, DetachedEvaluationContext, DetachedFormula, DetachedNameEvaluation,
     DetachedReadPolicy, FormulaInspection, InspectionRefusal,
@@ -141,6 +140,7 @@ pub use edit::{
     CommitReceipt, InputSeed, NodeChange, PrepareError, PreparedEngineChange, commit_edit,
     prepare_edit,
 };
+pub use data_table::shown_call;
 pub use external::AsyncReturns;
 pub use graph::{AxisInterval, Prerequisite, SheetSpan};
 pub use pinned::PinnedCalculation;
@@ -159,16 +159,11 @@ pub use result::{
     ValueChange, ValueDelta,
 };
 pub use spill::Spill;
-pub use state::{
-    CalculationInputVersion, DeletedResults, EngineState, FormulaNode, PrerequisiteError,
-    Validation,
-};
+pub use state::{CalculationInputVersion, DeletedResults, EngineState, FormulaNode, PrerequisiteError, Validation};
 pub use structural::{
-    ReferenceRewriter, convert_defined_name_r1c1, convert_formula_notation,
-    convert_formula_reference_type, copied_sheet_formula, copied_sheet_text, formula_for_workbook,
-    move_edit, move_name, move_references, name_for_workbook, reach_new_rows, read_entry_in_r1c1,
-    reading_breaks, reference_sites, refers_to, relocate_formula, relocate_formula_among,
-    relocate_formula_losslessly, relocate_formula_transposed, shift_formula,
+    ReferenceRewriter, convert_defined_name_r1c1, copied_sheet_formula, copied_sheet_text, convert_formula_notation, convert_formula_reference_type, read_entry_in_r1c1,
+    move_edit, move_name, move_references, relocate_formula, relocate_formula_among, relocate_formula_transposed, formula_for_workbook, name_for_workbook,
+    reach_new_rows, reading_breaks, reference_sites, refers_to, relocate_formula_losslessly, shift_formula,
 };
 
 pub use contract::{
