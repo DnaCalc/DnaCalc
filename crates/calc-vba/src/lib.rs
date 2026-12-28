@@ -197,8 +197,21 @@ pub fn load_module_in(
         backend.unwrap_or_else(default_backend),
         profile,
         None,
-    )?
+    )
+    .map_err(|failed| failed.why)?
     .functions)
+}
+
+/// Why a compiled module did not become a project.
+struct NotPrepared {
+    why: String,
+    /// The backend cannot compile some code of the module, which the interpreter runs.
+    beyond_backend: bool,
+}
+impl From<String> for NotPrepared {
+    fn from(why: String) -> Self {
+        Self { why, beyond_backend: false }
+    }
 }
 
 fn prepare_project(
@@ -207,7 +220,7 @@ fn prepare_project(
     backend: Backend,
     profile: Profile,
     model: Option<Rc<dyn calc_object_model::ObjectModel>>,
-) -> Result<events::LoadedProject, String> {
+) -> Result<events::LoadedProject, NotPrepared> {
     let metadata = module.functions().cloned().collect::<Vec<_>>();
     let mut refusals = module
         .worksheet_refusals()
@@ -239,7 +252,10 @@ fn prepare_project(
             .map(|f| (f.name.clone(), f.qualified_name.clone(), NEEDS_A_WORKBOOK)),
     );
     let values_only = profile == Profile::ValuesOnly;
-    let session = prepare_module(module, backend, model, values_only).map_err(|e| e.to_string())?;
+    let session = prepare_module(module, backend, model, values_only).map_err(|e| NotPrepared {
+        why: e.to_string(),
+        beyond_backend: matches!(e, runtime::Error::UnsupportedBackend(_)),
+    })?;
     let session = Rc::new(session);
     let sheets = Rc::new(RefCell::new(Sheets { values_only: profile == Profile::ValuesOnly, ..Sheets::default() }));
     let mut functions = UserFunctions::new();
