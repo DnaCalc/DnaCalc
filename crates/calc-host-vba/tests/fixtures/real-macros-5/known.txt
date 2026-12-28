@@ -1,0 +1,6 @@
+language	1033 1
+rows -4122 used	A1:F404
+rows 0 used	A1:F404
+wide colon	error 1004 Application-defined or object-defined error nothing
+wide colon in a formula	done -230 #NAME?
+wide comma	error 1004 Application-defined or object-defined error nothing

@@ -688,7 +688,12 @@ impl WorkbookAutomation {
                 return Ok(AutoValue::text(code));
             }
             let first = host.styles().cell_formats.get(host.cell_style(range.areas()[0].first()) as usize);
-            Ok(AutoValue::text(&american_code(host.entry_environment().profile, first.and_then(|format| format.number_format_id), code)))
+            let id = first.and_then(|format| format.number_format_id);
+            // A format of the region that a file names by number: 44 has the dollar and parentheses for negative numbers.
+            if let Some(id) = id.filter(|id| *id != 0) && host.builtin_format(id) == Some(code) {
+                return Ok(AutoValue::text(calc_doc_model::builtin_number_format(id).unwrap_or(code)));
+            }
+            Ok(AutoValue::text(&american_code(host.entry_environment().profile, id, code)))
         })
     }
 
@@ -971,6 +976,20 @@ fn integral_format_arg(call: &Call<'_>) -> Result<i32, AutoError> {
         return Err(format_error());
     }
     Ok(integer)
+}
+
+/// A color as a number: more than a Long holds is an overflow (Excel 16.0.20729).
+fn color_arg(call: &Call<'_>) -> Result<i32, AutoError> {
+    match call.arg(0) {
+        AutoValue::Bool(_) => Err(format_error()),
+        _ if number_format_arg(call)?.abs() > f64::from(i32::MAX) => Err(AutoError::excel(6, "Overflow")),
+        _ => integral_format_arg(call),
+    }
+}
+
+/// The color that a member of another object is given as a number.
+pub(super) fn color_of(call: &Call<'_>) -> Result<crate::FillColor, AutoError> {
+    Ok(borders::rgb_color(color_arg(call)?))
 }
 
 /// A number of one of Excel's lists, where the numbers of Excel 4 count too and True is 1.

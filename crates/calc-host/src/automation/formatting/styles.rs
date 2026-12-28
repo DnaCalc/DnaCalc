@@ -514,7 +514,9 @@ impl WorkbookAutomation {
                 }),
             );
             if receipt.error.is_some() {
-                return Err(AutoError::excel(1004, "Add method of Styles class failed"));
+                // A name that Excel has a style for (16.0.20729).
+                let own = calc_doc::cell_styles::built_in_cell_styles().iter().any(|style| style.name.eq_ignore_ascii_case(&name));
+                return Err(AutoError::excel(1004, if own { "Unable to get the Add property of the Styles class" } else { "Add method of Styles class failed" }));
             }
             self.context_changed(session);
             let styles = session.host().styles();

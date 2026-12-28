@@ -335,7 +335,17 @@ impl WorkbookAutomation {
 
     fn window_visible_range(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
+        self.pane_cells(target, call, (true, true))
+    }
+
+    /// The cells that a window shows, or one of its panes: `scrolled` says for rows and columns whether they are those that
+    /// scroll or the frozen ones.
+    pub(super) fn pane_cells(&self, target: &ObjectRef, call: &Call<'_>, scrolled: (bool, bool)) -> Reply {
         let (window, sheet) = self.window_sheet(target)?;
+        let read = |member: &str| -> Result<f64, AutoError> { super::report_draw::number(&self.invoke_named(target, member, InvokeKind::Get, &[])?) };
+        let first = (read("ScrollRow")? as u32, read("ScrollColumn")? as u32);
+        let frozen = (read("SplitRow")? as u32, read("SplitColumn")? as u32);
+        let room = (read("UsableHeight")? - super::everyday::HEADINGS.1 * 0.75, read("UsableWidth")? - super::everyday::HEADINGS.0 * 0.75);
         let unavailable = || {
             AutoError::not_modelled("Window.VisibleRange without a displayed worksheet viewport", REMAINDER)
         };
@@ -343,16 +353,29 @@ impl WorkbookAutomation {
             .get(window)
             .and_then(|record| record.visible_range)
             .filter(|area| area.sheet() == sheet)
-            .ok_or_else(unavailable)?;
+            // What the page said before the window was scrolled is no longer true.
+            .filter(|area| (area.first().row(), area.first().column()) == first);
         self.with_target(target, |access, _| {
             let Access::Session(session, _) = access else {
                 return Err(unavailable());
             };
             let cell = self.window_view_cell(window, session);
             let view = session.host().sheet_view_with(sheet, &cell).ok_or_else(unavailable)?;
-            if view.frozen.is_some() || view.split.is_some() {
-                return Err(AutoError::not_modelled("Window.VisibleRange with split or frozen panes", REMAINDER));
+            if view.frozen.is_none() && view.split.is_some() {
+                return Err(AutoError::not_modelled("Window.VisibleRange with split panes", REMAINDER));
             }
+            // Without a page that says what it shows: as many cells as the window has room for.
+            let last = area.map_or_else(|| {
+                let host = session.host();
+                let (left, top) = host.cell_corner(sheet, first.0, first.1);
+                let frozen = host.cell_corner(sheet, frozen.0 + 1, frozen.1 + 1);
+                let point = host.point_at(sheet, left + (room.1 - frozen.0).max(0.0), top + (room.0 - frozen.1).max(0.0));
+                (point.row + 1, point.column + 1)
+            }, |area| (area.last().row(), area.last().column()));
+            let rows = if scrolled.0 { (first.0, last.0.max(first.0)) } else { (1, frozen.0.max(1)) };
+            let columns = if scrolled.1 { (first.1, last.1.max(first.1)) } else { (1, frozen.1.max(1)) };
+            let corner = |row, column| CellKey::new(sheet, row, column).map_err(|_| refused());
+            let area = GridArea::new(corner(rows.0, columns.0)?, corner(rows.1, columns.1)?).map_err(|_| refused())?;
             let reference = ReferenceLike::from_areas(vec![area]).map_err(|_| refused())?;
             self.acquire(access, &reference, RangeAxis::Cells)
         })

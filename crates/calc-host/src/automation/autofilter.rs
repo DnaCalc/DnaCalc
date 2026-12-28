@@ -292,9 +292,14 @@ impl WorkbookAutomation {
         }
         let button = if given(4) { geometry::boolean(call.arg(4))? } else { true };
         let (field, criteria) = match call.arg(0) {
-            AutoValue::Missing | AutoValue::Empty => (FilterField::Toggle, None),
+            AutoValue::Missing => (FilterField::Toggle, None),
+            // Empty counts as 0, which is no field, and a part of a number is cut off (Excel 16.0.20729).
+            AutoValue::Empty => return Err(refused()),
             other => {
-                let field = geometry::integer(other)?;
+                let field = match other {
+                    AutoValue::R8(number) => geometry::integer(&AutoValue::R8(number.trunc()))?,
+                    other => geometry::integer(other)?,
+                };
                 if field < 1 {
                     return Err(refused());
                 }
@@ -357,7 +362,7 @@ impl WorkbookAutomation {
                         FilterField::SelectedCell if base.contains(selected) && selected.row() > base.first().row() => {
                             selected.column()
                         }
-                        _ => return Err(error_1004()),
+                        _ => return Err(refused()),
                     };
                     let change = match &criteria {
                         CriteriaRequest::Comparison(criteria) => FilterChange::EnableColumn {

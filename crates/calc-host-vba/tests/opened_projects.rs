@@ -6909,6 +6909,7 @@ Public Sub Order()
     Me.Shapes("Two").ZOrder msoSendToBack
     Me.Shapes.Range(Array("One", "Flag")).Visible = msoFalse
     With Me.Shapes("Press")
+        ' A control keeps its proportions from here on, and says no all the same (Excel 16.0.20729).
         If .LockAspectRatio <> msoFalse Then Err.Raise 5
         .LockAspectRatio = msoTrue
         .Height = 60
@@ -6933,7 +6934,7 @@ End Function
     let mut file = workbook_with_controls(CODE, "Option Explicit\n", "", &[("Flag", "8BD21D40-EC42-11CE-9E0D-00AA006002F3", &[], "")]);
     for (entry, after) in [
         ("Draw", "One -1 40 20 0|Two -1 40 20 0|Flag -1 96 15 0|Press -1 60 30 0|True 48"),
-        ("Order", "Two -1 40 20 0|One 0 40 20 0|Flag 0 96 15 0|Press -1 120 60 -1|False 48"),
+        ("Order", "Two -1 40 20 0|One 0 40 20 0|Flag 0 96 15 0|Press -1 120 60 0|False 48"),
         ("Show", "Two -1 40 20 0|One -1 40 20 0|Flag -1 96 15 0|Press -1 60 60 0|True 48"),
     ] {
         for run_it in [true, false] {
@@ -7297,7 +7298,7 @@ End Function
         Outcome::Success(ProcedureResult::Text(text)) => text,
         other => panic!("{other:?}"),
     };
-    assert_eq!(text, "Normal,Normal,Normal,Percent|Percent,General,Input,Mine|1,1,450");
+    assert_eq!(text, "Normal,Normal,Normal,Percent|Percent,General,Input,Mine|1,1,0");
     let mut saved = Vec::new();
     session.save(&calc_host::SavePolicy::default(), &mut saved).unwrap();
     let text = styles(&saved);

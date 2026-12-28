@@ -1,8 +1,8 @@
 //! Write a source-only .xlsm from VBA source files, with CalcDoc's own project writer.
 //!
-//! cargo run -p calc-doc --example vba_workbook -- <out.xlsm> <sheet tab> [std:<Name>=<file.bas>]... [workbook:<file.cls>]
+//! cargo run -p calc-doc --example vba_workbook -- <out.xlsm> <sheet tab> [std:<Name>=<file.bas>]... [workbook:<file.cls>] [sheet:<file.cls>]
 //!
-//! Each `std:` module becomes a standard module; `workbook:` is the ThisWorkbook document module.
+//! Each `std:` module becomes a standard module; `workbook:` is the ThisWorkbook document module, `sheet:` the worksheet's.
 //! Sources must be Windows-1252 without `Attribute` lines (CRLF or LF). Excel compiles the source
 //! on first open; saving from Excel then stores its own compiled project.
 
@@ -13,7 +13,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 3 {
         eprintln!(
-            "usage: vba_workbook <out.xlsm> <sheet tab> [std:<Name>=<file.bas>]... [workbook:<file.cls>]"
+            "usage: vba_workbook <out.xlsm> <sheet tab> [std:<Name>=<file.bas>]... [workbook:<file.cls>] [sheet:<file.cls>]"
         );
         return ExitCode::from(2);
     }
@@ -31,6 +31,8 @@ fn main() -> ExitCode {
                 "ThisWorkbook".to_owned(),
                 path.to_owned(),
             )
+        } else if let Some(path) = spec.strip_prefix("sheet:") {
+            (SourceModuleKind::Worksheet, args[1].clone(), path.to_owned())
         } else {
             eprintln!("unknown module spec {spec}");
             return ExitCode::from(2);

@@ -358,6 +358,10 @@ impl WorkbookAutomation {
         if (rule.kind != "none" && rule.formula1.is_none()) || (two && rule.formula2.is_none()) {
             return Err(refused());
         }
+        // Unlike a conditional rule, a validation takes no formula in R1C1 notation (Excel 16.0.20729).
+        if [&rule.formula1, &rule.formula2].into_iter().flatten().any(|formula| crate::entry::reads_in_r1c1_only(&format!("={}", formula.trim_start_matches('=')))) {
+            return Err(refused());
+        }
         let bounds = !matches!(rule.kind.as_str(), "none" | "list" | "custom");
         if bounds && [&rule.formula1, &rule.formula2].into_iter().flatten().any(|formula| session.host().names_several_cells(formula)) {
             return Err(refused());

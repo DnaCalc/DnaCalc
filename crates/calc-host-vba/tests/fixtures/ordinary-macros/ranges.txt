@@ -202,7 +202,7 @@ Dim t As ListObject, i: Range("A1:B1").Value = Array("a", "b"): For i = 2 To 5: 
 Set t = ActiveSheet.ListObjects.Add(1, Range("A1:B5"), , 1): t.Name = "Held": Range("Held").AutoFilter Field:=2, Criteria1:=">4"
 For i = 2 To 5: r = r & Rows(i).Hidden & " ": Next: r = Trim(r) & "|" & t.AutoFilter.Filters(2).On & " " & ActiveSheet.AutoFilterMode
 Range("Held").Select: Selection.AutoFilter: r = r & "|" & t.ShowAutoFilter: Range("A3:A4").AutoFilter: r = r & "|" & t.ShowAutoFilter & " " & Rows(3).Hidden
-# find_an_empty_cell | $A$7 $A$7 $B$3 $B$3 $F$1 $A$1048576 $B$5
+# find_an_empty_cell | $A$7 $A$7 $B$3 $B$3 $F$1 $A$7 $B$5
 Call Seed: Range("B3").ClearContents
 r = Columns(1).Find("", , xlFormulas, xlWhole, xlByRows).Address & " " & Range("A:A").Find("", Range("A1"), xlValues, xlPart).Address
 r = r & " " & Range("A1:E6").Find("", LookAt:=xlWhole).Address & " " & Range("A1:E6").Find("", SearchDirection:=xlPrevious).Address
@@ -215,7 +215,7 @@ Call Seed: r = (Range("A1:E6").Find("", LookIn:=xlFormulas) Is Nothing) & " " & 
 Range("A1:A2").Value = "a1": Range("A1:A2").Validation.Add xlValidateList, xlValidAlertStop, xlBetween, "a1,a2"
 Range("A1").Replace "a", "b", xlPart: r = Range("A1").Value
 Range("A2").Replace "a1", "=1&""/a""", xlWhole: r = r & " " & Range("A2").Value
-# volatile formulas wait for an entry or a hidden row, not for a change of looks | same drawn same drawn
+# volatile formulas wait for an entry or a hidden row, not for a change of looks, but for ClearFormats | same drawn drawn drawn
 Dim a: Range("A1").Formula = "=RAND()": a = Range("A1").Value
 Range("C3").Interior.Color = vbYellow: Range("C3").Font.Bold = True: Range("C3:D9").Borders.LineStyle = xlContinuous: Columns(9).ColumnWidth = 20
 Rows(20).RowHeight = 30: ActiveSheet.Shapes.AddShape(1, 300, 300, 40, 20).Name = "Box": ActiveSheet.Shapes("Box").Visible = False
