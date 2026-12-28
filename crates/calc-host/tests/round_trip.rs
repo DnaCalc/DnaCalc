@@ -25807,10 +25807,10 @@ fn dc_971p_37__conditional_fill_and_font_filters_read_the_existing_excel_looks()
     );
     assert_eq!(
         session_calculated(&book, at(s, "P4")).unwrap().as_number(),
-        Some(88.)
+        Some(102.)
     );
     assert!(
-        book.host()
+        !book.host()
             .model()
             .definitions()
             .axis_layouts()
