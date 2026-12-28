@@ -1665,6 +1665,24 @@ pub fn run_classes(
     classes
 }
 
+/// One run of a formula that is only shown, with the colour it has in the field.
+pub struct ShownRun {
+    /// UTF-16 code units of the text.
+    pub start: usize,
+    pub end: usize,
+    pub class: String,
+}
+
+/// The coloured runs of a formula that is only shown. Text that is no formula has none.
+pub fn shown_runs(text: &str) -> Vec<ShownRun> {
+    if !text.starts_with('=') {
+        return Vec::new();
+    }
+    assist::highlight(text).iter().map(|run| ShownRun {
+        start: run.span.start, end: run.span.end(), class: run_classes(run, &[], None),
+    }).collect()
+}
+
 fn role_name(role: TokenRole) -> &'static str {
     match role {
         TokenRole::Function => "function",

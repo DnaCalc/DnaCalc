@@ -29,7 +29,7 @@ impl Line {
 }
 
 /// A number, date or text in quotes stays a value. Anything else is a formula.
-fn entry(text: &str) -> String {
+pub fn entry(text: &str) -> String {
     let text = text.trim();
     if text.is_empty() || text.starts_with('=') {
         return text.into();
