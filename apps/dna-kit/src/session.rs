@@ -3378,6 +3378,14 @@ impl Session {
         if component.is_none() && matches!(focus, Focus::Stage | Focus::Editor) && crate::dialog::opening_takes(self, input) {
             return true;
         }
+        // A menu that has the keyboard gets the keys that waited for it a moment later. A new key comes after those.
+        if component.is_some() && !inner.type_ahead.replaying.get() && !inner.type_ahead.pending.borrow().is_empty()
+            && inner.type_ahead.menu.get().and_then(focused_in).is_some()
+            && !matches!(input.key.as_str(), "Alt" | "Control" | "Meta" | "Shift" | "AltGraph" | "CapsLock")
+        {
+            inner.type_ahead.pending.borrow_mut().push_back(AfterEntry::Key(input.clone()));
+            return true;
+        }
         let mut context = self.context();
         context.component = component.map(str::to_owned);
         let bare_alt = input.key == "Alt" && !input.ctrl && !input.shift && !input.meta && !input.alt_graph && !input.composing;

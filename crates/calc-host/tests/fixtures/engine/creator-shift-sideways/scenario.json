@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-shift-sideways",
+  "shape": [
+    "shift"
+  ],
+  "source": {
+    "author": "Allen Wyatt",
+    "url": "https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html",
+    "section": "Adding Rows without Changing a Cell Reference",
+    "statement": "Inserting at the start of a sum can move even an absolute reference. A string passed to INDIRECT stays unchanged."
+  },
+  "description": "Shift part of a row to the right and then left. Check a horizontal range and a column crossing the shift.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 4,
+          "B1": 8,
+          "B2": 16,
+          "B3": 32,
+          "C1": 64,
+          "C2": 128,
+          "C3": 256,
+          "H1": "=SUM($A$1:$C$3)",
+          "H2": "=SUM(B$1:B3)",
+          "H3": "=B2",
+          "H4": "=INDIRECT(\"B2\")",
+          "I1": "=FORMULATEXT(H1)",
+          "I2": "=FORMULATEXT(H2)",
+          "I3": "=FORMULATEXT(H3)",
+          "H5": "=SUM(A2:C2)",
+          "I5": "=FORMULATEXT(H5)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["insert-cells","Grid!B2","cols"],
+    ["set","Grid!B2",15],
+    ["delete-cells","Grid!B2","cols"],
+    ["set","Grid!C2",35],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

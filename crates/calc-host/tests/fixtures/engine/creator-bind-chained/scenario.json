@@ -1,0 +1,53 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-bind-chained",
+  "shape": [
+    "bind"
+  ],
+  "source": {
+    "author": "My Online Training Hub",
+    "url": "https://www.myonlinetraininghub.com/relative-named-ranges",
+    "section": "Relative names",
+    "statement": "A relative name resolves against the cell using it. Copying a formula can change the referenced position without changing the name."
+  },
+  "description": "Use a relative name inside a second named calculation. Retarget the first name without rewriting its readers.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 5,
+          "A3": 11,
+          "A4": 17,
+          "B1": "=InRow",
+          "B2": "=InRow",
+          "B3": "=InRow",
+          "C1": "=SUM(B1:B3)",
+          "D1": "=Charge",
+          "D2": "=Charge",
+          "D3": "=Charge"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "InRow",
+        "refers_to": "=Grid!$A1"
+      },
+      {
+        "name": "Charge",
+        "refers_to": "=InRow*10"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",12],
+    ["name","InRow","=Grid!$A2"],
+    ["set","Grid!A4",18],
+    ["name","InRow","=Grid!$A$1"],
+    ["set","Grid!A1",8],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

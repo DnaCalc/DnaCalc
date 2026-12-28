@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-relocate-cycle",
+  "shape": [
+    "relocate"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas",
+    "section": "Move a formula and keep references from changing",
+    "statement": "Cutting a formula to a different position preserves its references."
+  },
+  "description": "Move one member of a converging circular pair. Read the consumer before breaking and restoring the loop.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 8,
+          "B1": "=(A1+C1)/2",
+          "C1": "=B1/2",
+          "H1": "=B1+C1"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      8,
+      0.001
+    ]
+  },
+  "steps": [
+    ["cut","Grid!B1","Grid!E2"],
+    ["set","Grid!A1",10],
+    ["set","Grid!C1",1],
+    ["formula","Grid!C1","=E2/2"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-relocate-indirect",
+  "shape": [
+    "relocate"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas",
+    "section": "Move a formula and keep references from changing",
+    "statement": "Cutting a formula to a different position preserves its references."
+  },
+  "description": "Separate a direct reader from a string address and an OFFSET reader after a move.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B1": "=A1*2",
+          "C1": "=B1+1",
+          "H1": "=FORMULATEXT(C1)",
+          "H2": "=SUM(A1:C1)",
+          "H3": "=INDIRECT(\"B1\")",
+          "H4": "=OFFSET(A1,0,1)",
+          "H5": "=OFFSET(B1,0,0)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["cut","Grid!B1","Grid!E2"],
+    ["set","Grid!B1",77],
+    ["set","Grid!A1",8],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

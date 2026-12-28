@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-shift-cycle",
+  "shape": [
+    "shift"
+  ],
+  "source": {
+    "author": "Allen Wyatt",
+    "url": "https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html",
+    "section": "Adding Rows without Changing a Cell Reference",
+    "statement": "Inserting at the start of a sum can move even an absolute reference. A string passed to INDIRECT stays unchanged."
+  },
+  "description": "Insert into one column of a two-cell circular pair, break the loop, then shift back and restore it.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 7,
+          "B1": "=(A1+C1)/2",
+          "C1": "=B1/2",
+          "H1": "=B1+C1",
+          "H2": "=FORMULATEXT(C1)"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      12,
+      0.001
+    ]
+  },
+  "steps": [
+    ["insert-cells","Grid!B1","rows"],
+    ["set","Grid!A1",12],
+    ["set","Grid!C1",2],
+    ["delete-cells","Grid!B1","rows"],
+    ["formula","Grid!C1","=B1/2"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

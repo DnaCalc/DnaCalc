@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-freeze-types",
+  "shape": [
+    "freeze"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/videos/how-to-convert-formulas-to-values",
+    "section": "How to convert formulas to values",
+    "statement": "Pasting results as values can freeze a formula result against subsequent recalculation."
+  },
+  "description": "Freeze empty text, an actual blank, an error and a Boolean over existing numbers. Test their types after clearing the source.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=\"\"",
+          "A3": "=NA()",
+          "A4": "=TRUE()",
+          "E1": 1,
+          "E2": 2,
+          "E3": 3,
+          "E4": 4,
+          "H1": "=ISBLANK(E1)",
+          "H2": "=ISBLANK(E2)",
+          "H3": "=ISNA(E3)",
+          "H4": "=TYPE(E4)",
+          "I1": "=COUNTA(E1:E4)",
+          "I2": "=COUNTBLANK(E1:E4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["paste-values","Grid!A1:A4","Grid!E1"],
+    ["clear","Grid!A1:A4"],
+    ["set","Grid!E2",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -76,7 +76,7 @@ fn options() -> JsValue {
 
 /// Asks the class and gives what its promise gives, or `None` when it fails.
 fn ask(class: &JsValue, name: &str, then: impl Fn(Option<JsValue>) + Clone + 'static) {
-    let promise = call(class, name, Some(&options())).ok().and_then(|answer| answer.dyn_into::<Promise>().ok());
+    let promise = call(class, name, Some(&options())).ok().map(|answer| Promise::resolve(&answer));
     let Some(promise) = promise else { return then(None) };
     let failed = then.clone();
     let (done, failed) = (Closure::once_into_js(move |value: JsValue| then(Some(value))), Closure::once_into_js(move |_: JsValue| failed(None)));
@@ -155,7 +155,8 @@ impl Microphone {
     fn listen(self) {
         let started = recognition()
             .and_then(|class| Reflect::construct(class.unchecked_ref::<Function>(), &Array::new()).ok())
-            .and_then(|object| object.dyn_into::<Object>().ok());
+            .filter(JsValue::is_object)
+            .map(JsCast::unchecked_into::<Object>);
         let Some(recognition) = started else { return self.state.set(State::Unavailable(NOT_HERE)) };
         set(&recognition, "lang", language());
         set(&recognition, "processLocally", true);

@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-transpose-sheet",
+  "shape": [
+    "transpose"
+  ],
+  "source": {
+    "author": "Journal of Accountancy",
+    "url": "https://www.journalofaccountancy.com/issues/2012/apr/transpositionerrors/",
+    "section": "Transposition errors in Excel",
+    "statement": "Transposing a row of formulas can change its references. Locking both coordinates keeps references fixed."
+  },
+  "description": "Transpose a local and an explicitly qualified reference to a sheet with different inputs.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B1": "=A1",
+          "C1": "=Grid!$A$1"
+        }
+      },
+      {
+        "name": "Out",
+        "cells": {
+          "B1": 6,
+          "A1": 4,
+          "D1": "=B2+B3",
+          "D2": "=FORMULATEXT(B2)",
+          "D3": "=FORMULATEXT(B3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["paste-transposed","Grid!B1:C1","Out!B2"],
+    ["set","Grid!A1",8],
+    ["set","Out!B1",20],
+    ["set","Out!A1",13],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-bind-shadow",
+  "shape": [
+    "bind"
+  ],
+  "source": {
+    "author": "Ablebits",
+    "url": "https://www.ablebits.com/office-addins-blog/excel-named-range/",
+    "section": "Scope of a name",
+    "statement": "A name may be local to one sheet or visible throughout the workbook."
+  },
+  "description": "Define both a global price and a sheet-local price. Compare explicit, unqualified and indirect lookups on two sheets.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B1": "=UnitPrice",
+          "C1": "=Out!UnitPrice",
+          "D1": "=INDIRECT(\"UnitPrice\")"
+        }
+      },
+      {
+        "name": "Out",
+        "cells": {
+          "A1": 7,
+          "B1": "=UnitPrice",
+          "C1": "=Grid!A1+UnitPrice",
+          "D1": "=INDIRECT(\"UnitPrice\")"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "UnitPrice",
+        "refers_to": "=Grid!$A$1"
+      },
+      {
+        "name": "Out!UnitPrice",
+        "refers_to": "=Out!$A$1"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",8],
+    ["set","Out!A1",11],
+    ["name","UnitPrice","=Grid!$A$1*3"],
+    ["set","Grid!A1",6],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

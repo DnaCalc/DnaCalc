@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-bind-offset",
+  "shape": [
+    "bind"
+  ],
+  "source": {
+    "author": "My Online Training Hub",
+    "url": "https://www.myonlinetraininghub.com/relative-named-ranges",
+    "section": "Relative names",
+    "statement": "A relative name resolves against the cell using it. Copying a formula can change the referenced position without changing the name."
+  },
+  "description": "The named reference is one row below the caller. Compare copied readers with their explicit addresses.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 5,
+          "A3": 11,
+          "A4": 17,
+          "B1": "=Following",
+          "C1": "=A2",
+          "B2": "=Following",
+          "C2": "=A3",
+          "B3": "=Following",
+          "C3": "=A4"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Following",
+        "refers_to": "=Grid!$A2"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A4",21],
+    ["copy","Grid!B1:C1","Grid!B3:C3"],
+    ["set","Grid!A2",4],
+    ["set","Grid!A3",7],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

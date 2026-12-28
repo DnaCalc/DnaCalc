@@ -69,6 +69,16 @@ pub fn run_logged(
     command: &mut Command,
     log: &Path,
 ) -> Result<(Option<i32>, String), String> {
+    run_watched(root, command, log, None)
+}
+
+/// [`run_logged`]; a test program that writes nothing for `quiet` is described in the log and stopped.
+pub fn run_watched(
+    root: &Path,
+    command: &mut Command,
+    log: &Path,
+    quiet: Option<std::time::Duration>,
+) -> Result<(Option<i32>, String), String> {
     command.current_dir(root);
     let mut file = OpenOptions::new()
         .create(true)
@@ -80,9 +90,14 @@ pub fn run_logged(
     let started = Instant::now();
     command.stdout(Stdio::from(file.try_clone().map_err(|e| e.to_string())?));
     command.stderr(Stdio::from(file.try_clone().map_err(|e| e.to_string())?));
-    let status = command
-        .status()
+    let mut child = command
+        .spawn()
         .map_err(|e| format!("cannot start {command:?}: {e}"))?;
+    let status = match quiet {
+        Some(quiet) => crate::stuck::wait(&mut child, log, &mut file, quiet),
+        None => child.wait(),
+    }
+    .map_err(|e| format!("cannot wait for {command:?}: {e}"))?;
     let bytes = fs::read(log).map_err(|e| e.to_string())?;
     let text = cargo::text(&bytes[start as usize..]);
     writeln!(

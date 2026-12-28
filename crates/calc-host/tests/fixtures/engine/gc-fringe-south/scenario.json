@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gc-fringe-south",
+  "shape": [
+    "fringe"
+  ],
+  "source": {
+    "author": "gridcraft issue tracker",
+    "url": "https://github.com/storytold/gridcraft/issues/3401",
+    "section": "gridcraft #3401",
+    "statement": "A GridCraft example has an output child inside the source rectangle. The value seen after an edit differs from the one after full calculation."
+  },
+  "description": "Anchor B3 stays outside the source and the source starts one row below. Watch the spill size, child and sum after editing a non-overlapping input.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A4": 11,
+          "H1": "=IFERROR(ROWS(B3#),-1)",
+          "H2": "=IFERROR(SUM(B3#),-1)",
+          "H3": "=C4"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!B3","=A4:C8"],
+    ["set","Grid!A4",21],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"],
+    ["formula","Grid!B3","=J1:L5"],
+    ["set","Grid!J1",7],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
