@@ -54,8 +54,8 @@ file and calculate it.
 starts at 20 and gains `Tap - Leak`. The model then has a clock, and the bar at the top runs it, pauses it, takes one step or goes back to the
 start. A condition such as `Level > 30` stops it by itself. The dot on the edge of a block puts its value on the scope, which draws it while the
 model runs. **Feedback** lists every loop in the model and says whether it strengthens a change or works against it. When a circle of formulas
-has no answer in Excel, it says that too, with ways to solve it. All of it is in ordinary cells, on worksheets you can open. In Excel the clock
-itself stands still, because it is a part of DNA Calc. An empty workbook offers three small models to try.
+has no answer in Excel, it says that too, with ways to solve it. All of it is in ordinary cells, on worksheets you can open. For Excel
+the clock is a [small add-in](add-ins.md#models-with-a-clock-in-excel) that comes with DNA Calc for Windows; its test in Excel is not finished. An empty workbook offers three small models to try.
 
 **Apps.** An App is a page that belongs to one workbook: fields to fill in and the results, for people who use the model and don't need to see
 its cells. You make one with the **App builder** in the same menu.
