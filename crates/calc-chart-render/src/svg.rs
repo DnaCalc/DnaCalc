@@ -1950,7 +1950,8 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
         let max_w = if horizontal {
             (width - 20.).max(1.)
         } else {
-            width * 0.4
+            // Excel 16.0.20729: 81.4 of 240 points (dc-zjsg.6).
+            width * 0.34
         };
         // One that someone sized fills that box, and one that is wider than it is high lists its entries in lines.
         let sized = chart.element_place.contains_key("legend")
@@ -1971,11 +1972,12 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
         let row_height = (legend_pixels * 1.5 + 2.).max(18.);
         let baseline = legend_pixels + 2.;
         if max_h >= row_height && max_w >= 24. {
+            let size = set_pixels(chart, "legend", legend_pixels);
             let desired = entries
                 .iter()
-                .map(|(n, _)| n.chars().count() as f64 * legend_pixels * 0.6 + key_width + 13.)
+                .map(|(n, _)| lines(n, size).0 * 1.05 + key_width + 13.)
                 .fold(if horizontal { 80. } else { 40. }, f64::max)
-                .min(153. + key_width);
+                .min(max_w);
             let rows = (max_h / row_height).floor().max(1.) as usize;
             let max_columns = (max_w / 80.).floor().max(1.) as usize;
             let columns = if horizontal {
@@ -1985,12 +1987,6 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             } else {
                 entries.len().div_ceil(rows).min(max_columns).max(1)
             };
-            let rows = entries.len().div_ceil(columns).min(rows).max(1);
-            let capacity = columns * rows;
-            let overflow = entries.len() > capacity;
-            let visible = entries
-                .len()
-                .min(capacity.saturating_sub(usize::from(overflow)));
             let slot = (if horizontal {
                 max_w / columns as f64
             } else {
@@ -1998,11 +1994,19 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             })
             .max(1.);
             // On top or below, entries that fit on one line stand together in the middle.
-            let widths: Vec<f64> = entries.iter().map(|(name, _)| text_width(name, legend_pixels) + key_width + 14.).collect();
+            let widths: Vec<f64> = entries.iter().map(|(name, _)| lines(name, size).0 * 1.05 + key_width + 14.).collect();
             // The place that a drag wrote is rounded, and the entries that fitted before still do.
             let slack = if sized.is_some() { 1. } else { 0. };
             let line = Some(widths.iter().sum::<f64>()).filter(|total| horizontal && *total <= max_w + slack);
-            let (rows, visible, overflow) = if line.is_some() { (1, entries.len(), false) } else { (rows, visible, overflow) };
+            // In a single column a long name goes on in another line, and all entries have the height of the highest. Those
+            // for which there is no room are left out, without a word (Excel 16.0.20729, dc-zjsg.6).
+            let words: Vec<String> = entries.iter().map(|(name, _)| {
+                if columns == 1 && line.is_none() { wrapped(name, size, slot - key_width - 6.) } else { name.clone() }
+            }).collect();
+            let single = row_height;
+            let row_height = single + words.iter().map(|name| lines(name, legend_pixels).1).fold(0., f64::max).min((max_h - single).max(0.));
+            let rows = if line.is_some() { 1 } else { entries.len().div_ceil(columns).min((max_h / row_height).floor().max(1.) as usize).max(1) };
+            let visible = if line.is_some() { entries.len() } else { entries.len().min(columns * rows) };
             let legend_w = slot * columns as f64;
             let legend_h = rows as f64 * row_height;
             let own_x = match position {
@@ -2035,7 +2039,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             // The entries stand in the middle of a box that is larger than they need.
             let (x, y) = (box_x + 4. + ((box_w - own[2]) / 2.).max(0.) * f64::from(u8::from(line.is_some())), box_y + 1. + ((box_h - own[3]) / 2.).max(0.));
             behind(&mut svg, chart, "legend", (box_x, box_y), (box_w, box_h), 0.);
-            for (i, (name, color)) in entries.iter().take(visible).enumerate() {
+            for (i, ((name, color), words)) in entries.iter().zip(&words).take(visible).enumerate() {
                 let col = if horizontal { i % columns } else { i / rows };
                 let row = if horizontal { i / columns } else { i % rows };
                 let (x, y, slot) = match line {
@@ -2043,7 +2047,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
                     None => (x + col as f64 * slot, y + row as f64 * row_height, slot),
                 };
                 let (number, middle) = (number_of(shown[i]), baseline - legend_pixels * 0.32);
-                note(&format!("legend-entry:{number}"), [x, y, (key_width + 4. + text_width(name, legend_pixels)).min(slot), row_height]);
+                note(&format!("legend-entry:{number}"), [x, y, (key_width + 4. + lines(words, size).0).min(slot), row_height]);
                 note(&format!("legend-key:{number}"), [x, y + middle - 3.5, key_width, 7.]);
                 let _ = write!(
                     svg,
@@ -2054,19 +2058,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
                     Some(number).filter(|entry| chart.element_text.contains_key(&format!("legend-entry:{entry}")))
                         .map_or_else(String::new, |entry| format!(" data-chart-entry=\"{entry}\"")),
                     key_width + 4.,
-                    escape(name)
-                );
-            }
-            if overflow {
-                let i = visible;
-                let col = if horizontal { i % columns } else { i / rows };
-                let row = if horizontal { i / columns } else { i % rows };
-                let _ = write!(
-                    svg,
-                    "<svg x=\"{:.1}\" y=\"{:.1}\" width=\"{slot:.1}\" height=\"{row_height:.1}\" overflow=\"hidden\"><text data-dnacalc=\"chart-legend-overflow\" data-chart-text=\"legend\" x=\"0\" y=\"{baseline:.1}\" fill=\"{TEXT}\">+{} entries</text></svg>",
-                    x + col as f64 * slot,
-                    y + row as f64 * row_height,
-                    entries.len() - visible
+                    line_spans(words, key_width + 4.)
                 );
             }
         }
@@ -6152,7 +6144,6 @@ mod tests {
                 }
                 if w == 640. {
                     assert_eq!(svg.matches("data-dnacalc=\"chart-legend\"").count(), 25);
-                    assert!(!svg.contains("chart-legend-overflow"));
                 }
             }
         }
@@ -6966,6 +6957,16 @@ mod ui29_chart_tests {
             assert_eq!(svg.contains(">Length proposed\u{2026}<"), width == 180., "{name}");
         }
         wrong.extend(wrong_lines);
+        // A legend without enough room lists its first entries, as many as Excel, and says nothing of the others.
+        let mut chart = base("One", &names, &(0..12).map(|at| (at % 5 + 2) as f64).collect::<Vec<_>>());
+        chart.plots[0].kind = ChartKind::Pie;
+        chart.plots[0].vary_colors = true;
+        chart.legend = Some("r".into());
+        let svg = chart_svg(&chart, 240. * PIXELS, 160. * PIXELS);
+        let entries: Vec<&str> = svg.split("<g data-dnacalc=\"chart-legend\"").skip(1).map(|entry| entry.split("</g>").next().unwrap()).collect();
+        let rows: Vec<usize> = entries.iter().map(|entry| entry.matches("<tspan").count()).collect();
+        assert_eq!(rows, [0, 2, 2, 0]);
+        assert!(entries[1].contains(">Length proposed<") && entries[1].contains(">for enhancement<"), "{}", entries[1]);
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
@@ -7132,9 +7133,10 @@ mod ui29_chart_tests {
         let id = axis.id;
         let svg = chart_svg(&chart, 680., 440.);
         let edges = column_edges(&svg, 0);
-        let day = edges[1] - edges[0];
+        // The drawing has tenths of a pixel, so a day is measured over all of them.
+        let day = (edges[5] - edges[0]) / (dates[5] - dates[0]);
         for (edge, date) in edges.iter().zip(dates) {
-            assert!((edge - edges[0] - (date - dates[0]) * day).abs() < 0.6, "{edges:?}");
+            assert!((edge - edges[0] - (date - dates[0]) * day).abs() < 0.16, "{edges:?}");
         }
         let names = category_names(&svg, id);
         assert_eq!(names[0].1, "2023-01-01");
