@@ -1,0 +1,88 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "spill-turns",
+ "shape": [
+  "spill"
+ ],
+ "description": "Two spills that cross, grown and shrunk by turns: who holds the shared cell.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "D1": 4,
+     "D2": 3,
+     "B1": "=SEQUENCE(D1)",
+     "A3": "=SEQUENCE(1,D2,21)",
+     "F1": "=SUM(A3#)",
+     "F2": "=B3",
+     "F3": "=SUM(B1#)"
+    }
+   },
+   {
+    "name": "Late",
+    "cells": {
+     "D1": 4,
+     "D2": 3,
+     "A3": "=SEQUENCE(1,D2,21)",
+     "F1": "=SUM(A3#)",
+     "F2": "=B3",
+     "F3": "=SUM(B1#)",
+     "B1": "=SEQUENCE(D1+0*F4)",
+     "F4": "=D2"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "Grid!D1",
+   2
+  ],
+  [
+   "set",
+   "Grid!D1",
+   4
+  ],
+  [
+   "set",
+   "Grid!D2",
+   1
+  ],
+  [
+   "set",
+   "Grid!D2",
+   3
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "set",
+   "Grid!D1",
+   2
+  ],
+  [
+   "set",
+   "Late!D1",
+   2
+  ],
+  [
+   "set",
+   "Late!D1",
+   4
+  ],
+  [
+   "set",
+   "Late!D2",
+   1
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "calculate-rebuild"
+  ]
+ ]
+}

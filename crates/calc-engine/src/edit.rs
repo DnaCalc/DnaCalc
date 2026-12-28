@@ -4,7 +4,7 @@
 //! and returns no error.
 
 use crate::graph::Prerequisite;
-use crate::state::{EngineState, issue_node_id};
+use crate::state::{Binding, EngineState, issue_node_id};
 use calc_doc_model::{DataTable, 
     AuthoredRevision, Axis, CellInput, ModelRoot, OpBatch, SheetEdit, WorkbookOp, moved_area, moved_cell,
 };
@@ -949,6 +949,10 @@ fn deleted_area(op: &WorkbookOp) -> Option<GridArea> {
 /// only a row below B2 is meant, or the cells that its own result fills.
 fn reads_only_spills_from_above(state: &EngineState, node: NodeId, rows: GridArea) -> bool {
     let Some(record) = state.node(node) else { return false };
+    // `B2:INDEX(B2#,5)` reads the same cells as `B2#`, and Excel calculates it.
+    if matches!(state.bindings.get(&node), Some(Binding::Placed(instance, _)) if instance.plan().joins_references()) {
+        return false;
+    }
     let (placed, dynamic) = (record.prerequisites().unwrap_or_default(), record.dynamic_prerequisites());
     let anchors = || placed.iter().chain(dynamic).filter_map(|read| match read {
         Prerequisite::Cell(at) if !rows.contains(*at) => Some(*at),
@@ -996,7 +1000,7 @@ fn rows_shown_otherwise(inputs: &ModelRoot, change: &OpBatch) -> Vec<GridArea> {
             WorkbookOp::SetAutoFilter { sheet, filter } => {
                 // Arrows alone hide and show nothing (Excel 16.0.20729).
                 let filters = || definitions.auto_filter(*sheet).into_iter().chain(filter);
-                if filters().any(|filter| !filter.filtered_rows.is_empty()) {
+                if filters().any(|filter| !filter.arrows_alone()) {
                     filters().for_each(|filter| add(filter.area));
                 }
             }
@@ -1212,7 +1216,7 @@ fn structural_moves(
             | WorkbookOp::SetFrozenPanes { .. } => unreachable!("refused above"),
             WorkbookOp::EditAxis(edit) => {
                 require_sheet(inputs, operation, edit.sheet())?;
-                // A data table that loses an input cell goes, and its cells are left without one (dc-v3ikr.52).
+                // A data table whose cells are deleted goes; one that loses an input cell stays, and gives #REF!.
                 tables.retain_mut(|table| {
                     let moved = table.moved(|area| moved_area(*edit, area), |at| moved_cell(*edit, at));
                     match moved {
@@ -1369,9 +1373,11 @@ pub fn commit_edit(mut change: PreparedEngineChange<'_, '_>) -> CommitReceipt {
         }
     }
     // New iteration settings (dc-y2o.2): the formulas the last recalculation found on a circular
-    // reference are calculated again under them.
+    // reference are calculated again under them, except those whose evaluation never met the circle
+    // (a blocked spill beside its reader): their results do not depend on the settings.
     if change.iteration_changed {
-        let members: Vec<NodeId> = state.cycle_members.iter().copied().collect();
+        let members: Vec<NodeId> =
+            state.cycle_members.difference(&state.cycle_unmet).copied().collect();
         state.pending.extend(members);
     }
     if let Some(moves) = change.moves.take() {

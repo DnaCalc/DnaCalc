@@ -493,6 +493,8 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             let shape = self.visit(argument, under, if refused { Admission::Lift } else { admission }, depth + 1)?;
             shapes.push(match shape {
                 Shape::Range if refused => Shape::Scalar,
+                // Nor before a call that gives a range: `=EDATE(OFFSET(A1,0,0,3),B1)` (engine case toolpak-shown).
+                Shape::Array if refused && gives_reference(argument) => Shape::Scalar,
                 Shape::Array if refused && shape.intersects(admission)? => {
                     self.intersections.push(argument.span().start);
                     Shape::Scalar
@@ -569,6 +571,13 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
         }
         Some(Shape::Scalar)
     }
+}
+
+/// Whether `node` is a call of OFFSET or INDIRECT, whose result is a reference.
+fn gives_reference(node: &SyntaxNode) -> bool {
+    matches!(node.children(), [SyntaxChild::Token(name), SyntaxChild::Node(_)]
+        if node.kind() == SyntaxKind::CallExpr
+            && ["OFFSET", "INDIRECT"].iter().any(|function| name.text().eq_ignore_ascii_case(function)))
 }
 
 /// The range operator of a trimmed range a file stores as a call: `C1:.C20` as `_xlfn._TRO_TRAILING(C1:C20)`.
@@ -717,7 +726,7 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn a_range_a_toolpak_function_refuses_shows_no_at() {
         let shown = |text: &str| explicit_legacy_intersections(text, |_| None);
-        for text in ["EDATE(A1:A3,B1)", "EOMONTH(A1:A3,B1)", "EDATE(A1,B1:B3)"] {
+        for text in ["EDATE(A1:A3,B1)", "EOMONTH(A1:A3,B1)", "EDATE(A1,B1:B3)", "EDATE(OFFSET(A1,0,0,3),B1)"] {
             assert_eq!(shown(text).as_deref(), Some(text));
         }
         assert_eq!(shown("ABS(A1:A3)").as_deref(), Some("ABS(@A1:A3)"));

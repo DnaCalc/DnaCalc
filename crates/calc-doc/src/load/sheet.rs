@@ -206,8 +206,8 @@ struct Formula {
     kind: Option<String>,
     index: Option<String>,
     area: Option<String>,
-    /// A data table's `dt2D`, `dtr`, `r1` and `r2`.
-    data_table: [Option<String>; 4],
+    /// A data table's `dt2D`, `dtr`, `r1`, `r2`, `del1` and `del2`.
+    data_table: [Option<String>; 6],
     text: String,
     calculate_always: bool,
 }
@@ -379,7 +379,16 @@ impl Sheet<'_> {
         if units.len() > FORMULA_MAX_UTF16_CODE_UNITS {
             return Err(CellError::FormulaTooLong { units: units.len() });
         }
-        FormulaText::with_form(ExcelText::from_utf16_code_units(units), FormulaForm::Legacy)
+        // Asked before the text is made, because hardly a formula has one.
+        let sign = |unit: u16| unit == u16::from(b'-') || unit == u16::from(b'+');
+        let zero = |unit: u16| unit == u16::from(b'0') || unit == u16::from(b'.');
+        let units = match units.windows(2).any(|pair| sign(pair[0]) && zero(pair[1])).then(|| String::from_utf16(&units)) {
+            Some(Ok(text)) => calc_fml::eval::without_signed_zeros(&text)
+                .map_or(units, |text| text.encode_utf16().collect()),
+            _ => units,
+        };
+        let text = ExcelText::from_utf16_code_units(units);
+        FormulaText::with_form(text, FormulaForm::Legacy)
             .map(CellInput::Formula)
             .map_err(|_| CellError::EmptyFormula)
     }
@@ -570,6 +579,8 @@ impl Sheet<'_> {
                         attribute("dtr"),
                         attribute("r1"),
                         attribute("r2"),
+                        attribute("del1"),
+                        attribute("del2"),
                     ],
                     text,
                     calculate_always: matches!(child.attribute("ca"), Some("1" | "true")),
@@ -773,9 +784,14 @@ impl Sheet<'_> {
         area: (u32, u32, u32, u32),
     ) -> Option<calc_doc_model::DataTable> {
         let flag = |value: &Option<String>| matches!(value.as_deref(), Some("1" | "true"));
-        let [two, row, r1, r2] = &formula.data_table;
+        let [two, row, r1, r2, del1, del2] = &formula.data_table;
+        let deleted = [flag(del1), flag(del2)];
         let cell = |text: &Option<String>| {
-            let (row, column) = address::cell(text.as_deref()?.trim())?;
+            // A deleted input cell needs no address.
+            let (row, column) = match text.as_deref() {
+                Some(text) => address::cell(text.trim())?,
+                None => deleted.contains(&true).then_some((1, 1))?,
+            };
             Some(self.key(row, column))
         };
         let inputs = if flag(two) {
@@ -790,7 +806,7 @@ impl Sheet<'_> {
         };
         let (top, left, bottom, right) = area;
         let area = GridArea::new(self.key(top, left), self.key(bottom, right)).ok()?;
-        calc_doc_model::DataTable::new(area, inputs)
+        Some(calc_doc_model::DataTable::new(area, inputs)?.with_deleted(deleted))
     }
 
     fn formula(

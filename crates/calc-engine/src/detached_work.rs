@@ -308,6 +308,7 @@ impl NameCalculationWork {
             spills: &self.spills,
             iterates: None,
             kept: None,
+            own_cells: None,
         };
         let uncomputed = Cell::new(None);
         let observation_uncomputed = Cell::new(None);

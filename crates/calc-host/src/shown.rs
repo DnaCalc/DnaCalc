@@ -16,7 +16,7 @@ pub fn shown_formula(model: &ModelRoot, at: CellKey) -> Option<String> {
     if let input @ Some(CellInput::Formula(_)) = model.cell(at) {
         return Some(shown_formula_text(model, at, &crate::search::entry_text(input)));
     }
-    model.definitions().data_table_containing(at).map(|table| calc_engine::shown_call(table.inputs()))
+    model.definitions().data_table_containing(at).map(|table| calc_engine::shown_call(table))
 }
 
 /// Stored formula text, with its `=`, as Excel shows it in the cell `at`. The `@` of an ordinary formula is not

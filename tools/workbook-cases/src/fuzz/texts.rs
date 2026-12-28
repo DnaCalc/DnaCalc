@@ -769,8 +769,12 @@ mod tests {
             // A formula entered before its sheet was there asks for a file and never follows the sheet.
             let unbound = path.ends_with("missing-sheet/excel.json")
                 && step.first() == Some(&Value::from("delete-sheet"));
+            // A table that would lose all its data rows keeps one, so other rows go than the step names.
+            let kept_row = path.to_string_lossy().contains("list-rows-all-deleted")
+                && step.first() == Some(&Value::from("delete-rows"));
             if state["error"].is_null()
                 && !unbound
+                && !kept_row
                 && step.first() != Some(&Value::from("rename-name"))
             {
                 let (count, wrong) = miswritten(&step, &before, &after, &fixed);

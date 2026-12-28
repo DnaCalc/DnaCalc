@@ -1,0 +1,70 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "near-zero-lambda",
+ "shape": [
+  "near"
+ ],
+ "description": "Where the final sum of a LAMBDA body is adjusted near zero: called at once, through LET, a name, and each function that takes one; bracketed or inside another call in the body.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A1": 1000000000000000.0,
+     "A2": 0.125,
+     "A3": -1000000000000000.0,
+     "A4": "=A1+A2",
+     "C1": "=LAMBDA(a,b,a+b)(A4,A3)",
+     "C2": "=LET(f,LAMBDA(a,b,a+b),f(A4,A3))",
+     "C3": "=1*LAMBDA(a,b,a+b)(A4,A3)",
+     "C4": "=SUM(LAMBDA(a,b,a+b)(A4,A3))",
+     "C5": "=MAP(A4,A3,LAMBDA(a,b,a+b))",
+     "C6": "=SUM(MAP(A4,A3,LAMBDA(a,b,a+b)))",
+     "C7": "=BYROW(HSTACK(A4,A3),LAMBDA(r,INDEX(r,1)+INDEX(r,2)))",
+     "C8": "=BYCOL(VSTACK(A4,A3),LAMBDA(r,INDEX(r,1)+INDEX(r,2)))",
+     "C9": "=MAKEARRAY(1,1,LAMBDA(i,j,A4+A3))",
+     "C10": "=REDUCE(0,A1:A3,LAMBDA(t,v,(t+v)))",
+     "C11": "=REDUCE(0,A1:A3,LAMBDA(t,v,1*(t+v)))",
+     "C12": "=REDUCE(0,A1:A3,LAMBDA(t,v,IF(TRUE,t+v)))",
+     "C13": "=REDUCE(0,A1:A3,LAMBDA(t,v,LET(x,v,t+x)))",
+     "C14": "=REDUCE(0,A1:A3,LAMBDA(t,v,LAMBDA(a,b,a+b)(t,v)))",
+     "C15": "=REDUCE(0,A1:A3,LAMBDA(t,v,t--v))",
+     "C16": "=REDUCE(0,A1:A3,Adder)",
+     "C17": "=Adder(A4,A3)",
+     "C18": "=1*Adder(A4,A3)",
+     "C19": "=REDUCE(0,A1:A3,LAMBDA(t,v,t+v+0))",
+     "C20": "=GROUPBY({1;1},VSTACK(A4,A3),LAMBDA(x,INDEX(x,1)+INDEX(x,2)),0,0)",
+     "C21": "=Total",
+     "C22": "=1*Total",
+     "C23": "=REDUCE(0,A1:A3,LAMBDA(t,v,SUM(t,v)))",
+     "C24": "=REDUCE(0,A1:A3,SUM)"
+    }
+   }
+  ],
+  "names": [
+   {
+    "name": "Adder",
+    "refers_to": "=LAMBDA(a,b,a+b)"
+   },
+   {
+    "name": "Total",
+    "refers_to": "=Grid!$A$4+Grid!$A$3"
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "Grid!A2",
+   1
+  ],
+  [
+   "set",
+   "Grid!A2",
+   0.25
+  ],
+  [
+   "calculate-full"
+  ]
+ ]
+}

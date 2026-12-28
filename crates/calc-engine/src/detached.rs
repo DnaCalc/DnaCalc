@@ -201,6 +201,7 @@ impl<'a> DetachedEvaluationContext<'a> {
             spills: &self.spills,
             iterates: None,
             kept: None,
+            own_cells: None,
         }
     }
 

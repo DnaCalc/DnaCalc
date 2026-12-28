@@ -275,6 +275,9 @@ pub(crate) fn evaluate_cell(
     let Some((formula, pairs)) = table.what_if(at) else {
         return TableOutcome::Refused(refusal("a data table cell outside its table"));
     };
+    if table.deleted().contains(&true) {
+        return TableOutcome::Value { value: CalcValue::error(calc_value::WorksheetErrorCode::Ref), external: false, earlier: Vec::new() };
+    }
     let uncomputed = Cell::new(None);
     let external = Cell::new(false);
     let under = |overrides: BTreeMap<CellKey, CalcValue>, observe| WhatIf {
@@ -773,13 +776,16 @@ impl WhatIf<'_> {
 }
 
 /// The formula that Excel shows in the cells a what-if table fills: `=TABLE(A2,A1)`, `=TABLE(,A1)`
-/// (Excel 16.0.20625, engine case data-table).
-pub fn shown_call(inputs: DataTableInputs) -> String {
-    let name = |cell: CellKey| format!("{}{}", calc_fml::reference::column_letters(cell.column()), cell.row());
-    match inputs {
-        DataTableInputs::Row(row) => format!("=TABLE({},)", name(row)),
-        DataTableInputs::Column(column) => format!("=TABLE(,{})", name(column)),
-        DataTableInputs::Both { row, column } => format!("=TABLE({},{})", name(row), name(column)),
+/// (Excel 16.0.20625, engine case data-table), `=TABLE(,#REF!)` when the input cell was deleted.
+pub fn shown_call(table: &DataTable) -> String {
+    let name = |index: usize, cell: CellKey| match table.deleted()[index] {
+        true => "#REF!".to_owned(),
+        false => format!("{}{}", calc_fml::reference::column_letters(cell.column()), cell.row()),
+    };
+    match table.inputs() {
+        DataTableInputs::Row(row) => format!("=TABLE({},)", name(0, row)),
+        DataTableInputs::Column(column) => format!("=TABLE(,{})", name(0, column)),
+        DataTableInputs::Both { row, column } => format!("=TABLE({},{})", name(0, row), name(1, column)),
     }
 }
 

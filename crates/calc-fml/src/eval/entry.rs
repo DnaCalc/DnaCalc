@@ -377,6 +377,32 @@ pub fn canonicalize_entry_numbers(tree: &SyntaxTree) -> Option<String> {
     Some(text)
 }
 
+/// `text`, a formula as a file stores it, without a sign directly before a zero: Excel makes that sign
+/// part of the number each time it reads the text, so `=--0` is `=-0` once opened and `=0` once opened
+/// again (Excel 20729, signed-zeros). A sign with a space behind it stays. `None` where nothing changes.
+pub fn without_signed_zeros(text: &str) -> Option<String> {
+    let tree = crate::parse_formula(text);
+    if !tree.diagnostics().is_empty() {
+        return None;
+    }
+    let mut signs = Vec::new();
+    let mut pending = vec![tree.root()];
+    while let Some(node) = pending.pop() {
+        if node.kind() == SyntaxKind::PrefixExpr
+            && let [SyntaxChild::Token(sign), SyntaxChild::Node(number)] = node.children()
+            && matches!(sign.kind(), TokenKind::Plus | TokenKind::Minus)
+            && number.kind() == SyntaxKind::NumberLiteralExpr
+            && let Some(token) = only_token(number)
+            && sign.span().end() == token.span().start
+            && calc_func::number_literal(token.text()) == Some(0.0)
+        {
+            signs.push((sign.span().start, sign.span().end(), ""));
+        }
+        pending.extend(node.child_nodes());
+    }
+    if signs.is_empty() { None } else { super::legacy::apply_readback_edits(text, signs) }
+}
+
 fn omit_leading_trivia(token: &Token, edits: &mut BTreeMap<usize, String>) {
     edits.extend(
         token
@@ -765,6 +791,21 @@ pub(crate) fn operand_form(node: &SyntaxNode, loaded: bool) -> OperandForm {
 mod tests {
     use super::*;
     use crate::parse_formula;
+
+    /// See [`without_signed_zeros`].
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_stored_sign_before_a_zero_goes() {
+        for (stored, read) in [
+            ("-0", "0"), ("--0", "-0"), ("-0+1", "0+1"), ("+0", "0"), ("1--0", "1-0"), ("-(-0)", "-(0)"),
+            ("2^-0", "2^0"), ("-0%", "0%"), ("{-0,1}", "{0,1}"),
+        ] {
+            assert_eq!(without_signed_zeros(stored).as_deref(), Some(read), "{stored}");
+        }
+        for kept in ["- 0", "--1", "--0.5", "A1-0", "1-0.5", "\"-0\""] {
+            assert_eq!(without_signed_zeros(kept), None, "{kept}");
+        }
+    }
 
     /// Excel's answers to 3,822 formula entries (dc-mx3x; the file's header says how they were
     /// taken).
