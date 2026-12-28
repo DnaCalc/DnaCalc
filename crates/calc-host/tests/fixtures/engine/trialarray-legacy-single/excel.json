@@ -1,0 +1,17 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"trialarray-legacy-single",
+ "scenario_sha256":"c29e3d704861d8f27845ccf66f2f9fe3a15614a232187a79f67cacf615f97d9c","book_sha256":"7a848a4763a55547cf605635c9e16a21288b26b1568c9c9232fa53088383476b",
+ "environment":{"excel_version":"16.0","excel_build":"20729","excel_file_version":"16.0.20729.20116","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"eg2","time":"2026-12-28T19:54:58Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"B1":"n:4028000000000000","E3":"n:4028000000000000","F3":"n:4045000000000000","D4":"n:401c000000000000","E4":"e:2023","F4":"e:2023"},"formulas":{"B1":"=SUM(ROW(1:3)*2)","E3":"=B1","F3":"=40+2","E4":"=TABLE(,B1)","F4":"=TABLE(,B1)"},"spills":{}}],
+   "counts":{"cells":6,"formulas":5,"spills":0},"digest":"decbc6d36fec91b1019a415430cb31f4be3b37a279182eb0aac6142eedaa247d"},
+  {"step":1,"op":["set","Grid!D4",11],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"D4":"n:4026000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":6,"formulas":5,"spills":0},"digest":"619fb167587e368d1ff962619e479074f2bb9df46b4f48c1d3558f7ae0b269ec"},
+  {"step":2,"op":"calculate-full","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":6,"formulas":5,"spills":0},"digest":"619fb167587e368d1ff962619e479074f2bb9df46b4f48c1d3558f7ae0b269ec"},
+  {"step":3,"op":"calculate-rebuild","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":6,"formulas":5,"spills":0},"digest":"619fb167587e368d1ff962619e479074f2bb9df46b4f48c1d3558f7ae0b269ec"}
+ ]}

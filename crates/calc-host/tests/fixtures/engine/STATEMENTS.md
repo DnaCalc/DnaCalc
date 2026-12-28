@@ -30,7 +30,7 @@ The [15 follow-up cases](#questions-that-followed) run with the full engine corp
 
 ## Where the differences stand
 
-This snapshot covers all 829 workbooks on 28 December 2026. Only the cases under "Open", two `fuzz-*` cases, two cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 843 workbooks on 28 December 2026. Only the cases under "Open", two `fuzz-*` cases, two cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -60,6 +60,7 @@ This snapshot covers all 829 workbooks on 28 December 2026. Only the cases under
 | A what-if table whose input cell is deleted | The table stays and shows `#REF!`, with `=TABLE(,#REF!)`. CalculateRowMajorOrder and Range.Calculate leave its cells. | `table-input-deleted*`, `table-range-calculate` |
 | Sums near zero in a name | The last addition of a name's formula is adjusted near zero, also in an array of one element. | `near-zero-lambda` |
 | The input cell of a what-if table during a trial | It holds the trial value and no formula: ISFORMULA is FALSE, FORMULATEXT #N/A, and SUBTOTAL counts it although a subtotal stands there. Hidden and filtered rows still count as such. | `ms-trialinput-*`, `cw-trialinput-*` |
+| A what-if table whose input cell belongs to an array | All its cells show `#REF!` for as long as the input cell holds an array formula (dynamic or Ctrl+Shift+Enter, also of one cell or blocked) or lies in what one fills. | `gc-trialspill-*`, `trialarray-*` |
 | Part of a spill copied under manual calculation | Until it is calculated the copy shows the values of all copied cells, as a spill of that size. | `other-spillpaste-*` |
 | Names that follow a formula cut to another sheet | The other sheet gets the name only when the formula uses it as a name without its sheet, and neither that sheet nor the workbook has one. A text, INDIRECT, `Grid!UnitPrice` and a variable of LET take nothing along. | `other-cutname-*` |
 | Long chains of spills that read each other's second cell | They all settle, however long the chain is. DNA Calc stopped after 32 rounds and refused the rest. | `gc-wave-*` |
@@ -1699,6 +1700,14 @@ Twenty-five more followed on the same day, on what the repairs left open:
 | [circle-part](circle-part/scenario.json), [circle-part-five](circle-part-five/scenario.json), [circle-part-off](circle-part-off/scenario.json), [table-range-calculate](table-range-calculate/scenario.json) | Range.Calculate on part of a circle, and on a what-if table. |
 | [show-rows-filter](show-rows-filter/scenario.json), [subtotal-nested](subtotal-nested/scenario.json), [near-zero-lambda](near-zero-lambda/scenario.json), [toolpak-shown](toolpak-shown/scenario.json), [signed-zeros](signed-zeros/scenario.json) | Rows shown under a filter, nested totals, sums near zero, and formula texts. |
 | [table-input-deleted](table-input-deleted/scenario.json), [table-input-deleted-manual](table-input-deleted-manual/scenario.json), [reference-deleted-manual](reference-deleted-manual/scenario.json), [list-rows-all-deleted](list-rows-all-deleted/scenario.json), [list-rows-all-deleted-manual](list-rows-all-deleted-manual/scenario.json), [transposed-whole-lines](transposed-whole-lines/scenario.json) | What stays when the cells a formula names are deleted, and whole rows and columns pasted transposed. |
+
+Six more followed on what-if tables, after the cases gc-trialspill-*:
+
+| Cases | What Excel answered |
+|---|---|
+| [trialarray-legacy-anchor](trialarray-legacy-anchor/scenario.json), [trialarray-legacy-child](trialarray-legacy-child/scenario.json), [trialarray-legacy-single](trialarray-legacy-single/scenario.json) | An input cell of a Ctrl+Shift+Enter array gives `#REF!` too, the only cell of one included. |
+| [trialarray-blocked](trialarray-blocked/scenario.json) | A blocked anchor as input gives `#REF!`; the blocking cell as input gives values until the way is free. |
+| [trialarray-two-inputs](trialarray-two-inputs/scenario.json), [trialarray-manual](trialarray-manual/scenario.json) | One of two input cells in a spill is enough. Under manual calculation the change shows at the next calculation. |
 
 What no workbook here can show: how often a function is called, which needs a
 function that counts, and what conditional formats do during a range calculation.
