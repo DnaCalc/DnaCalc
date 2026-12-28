@@ -10088,7 +10088,16 @@ fn dynamic_prerequisites(
         .unwrap_or(&[]);
     let mut out: Vec<Prerequisite> = Vec::new();
     let mut found: HashSet<Prerequisite> = HashSet::new();
+    // A conditional function that meets a cell not worked out yet reads parts of the range it asked for just before,
+    // whose edge holds them, so the edges do not tell in which order the cells were worked out.
+    let mut whole: Option<GridArea> = None;
     for &area in footprint {
+        if whole.is_some_and(|whole| whole.contains(area.first()) && whole.contains(area.last())) {
+            continue;
+        }
+        if area.cell_count() > 1 {
+            whole = Some(area);
+        }
         let prerequisite = area_prerequisite(area);
         if !placed_holds(instance, placed, area) && found.insert(prerequisite) {
             out.push(prerequisite);
