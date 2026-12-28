@@ -1,0 +1,84 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "list-rows-all-deleted",
+ "shape": [
+  "list"
+ ],
+ "description": "All data rows of a table deleted with their sheet rows: does the table keep an empty row, and what do its readers show?",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Auto",
+    "cells": {
+     "B1": "=SUM(Stock[Fee])",
+     "B2": "=ROWS(Stock[Fee])",
+     "B3": "=Stock[#Headers]",
+     "G12": "=SUM(Stock[Fee])",
+     "G13": "=ROWS(Stock)",
+     "J8": "Name",
+     "K8": "Fee",
+     "J9": "a",
+     "K9": 5,
+     "J10": "b",
+     "K10": 7
+    },
+    "tables": [
+     {
+      "name": "Stock",
+      "ref": "J8:K10"
+     }
+    ]
+   },
+   {
+    "name": "Part",
+    "cells": {
+     "B1": "=SUM(Goods[Fee])",
+     "B2": "=ROWS(Goods[Fee])",
+     "B3": "=Goods[#Headers]",
+     "G12": "=SUM(Goods[Fee])",
+     "G13": "=ROWS(Goods)",
+     "J8": "Name",
+     "K8": "Fee",
+     "J9": "a",
+     "K9": 5,
+     "J10": "b",
+     "K10": 7
+    },
+    "tables": [
+     {
+      "name": "Goods",
+      "ref": "J8:K10"
+     }
+    ]
+   }
+  ]
+ },
+ "steps": [
+  [
+   "delete-rows",
+   "Auto",
+   9,
+   2
+  ],
+  [
+   "delete-rows",
+   "Part",
+   9,
+   1
+  ],
+  [
+   "delete-rows",
+   "Part",
+   9,
+   1
+  ],
+  [
+   "set",
+   "Auto!K9",
+   4
+  ],
+  [
+   "calculate-full"
+  ]
+ ]
+}

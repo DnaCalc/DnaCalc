@@ -1,0 +1,49 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "list-rows-all-deleted-manual",
+ "shape": [
+  "list"
+ ],
+ "description": "The same under manual calculation.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Auto",
+    "cells": {
+     "B1": "=SUM(Stock[Fee])",
+     "B2": "=ROWS(Stock[Fee])",
+     "B3": "=Stock[#Headers]",
+     "G12": "=SUM(Stock[Fee])",
+     "G13": "=ROWS(Stock)",
+     "J8": "Name",
+     "K8": "Fee",
+     "J9": "a",
+     "K9": 5,
+     "J10": "b",
+     "K10": 7
+    },
+    "tables": [
+     {
+      "name": "Stock",
+      "ref": "J8:K10"
+     }
+    ]
+   }
+  ]
+ },
+ "steps": [
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "delete-rows",
+   "Auto",
+   9,
+   2
+  ],
+  [
+   "calculate"
+  ]
+ ]
+}

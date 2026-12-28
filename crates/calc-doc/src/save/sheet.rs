@@ -345,7 +345,7 @@ enum Change<'c> {
 }
 
 /// The attributes of the `<f>` of a data table, in the order of the schema (ISO/IEC 29500-1, 18.3.1.40).
-fn table_attributes(table: DataTable) -> [(&'static str, Option<String>); 6] {
+fn table_attributes(table: DataTable) -> [(&'static str, Option<String>); 8] {
     let (first, last) = (table.area().first(), table.area().last());
     let cell = |at: CellKey| Some(a1(at.row(), at.column()));
     let flag = |on: bool| Some(u8::from(on).to_string());
@@ -359,6 +359,8 @@ fn table_attributes(table: DataTable) -> [(&'static str, Option<String>); 6] {
         ("ref", Some(area_text((first.row(), first.column(), last.row(), last.column())))),
         ("dt2D", flag(two)),
         ("dtr", flag(row)),
+        ("del1", table.deleted()[0].then(|| "1".into())),
+        ("del2", table.deleted()[1].then(|| "1".into())),
         ("r1", r1),
         ("r2", r2),
     ]
@@ -378,13 +380,15 @@ fn parsed(number: &[u8]) -> Option<f64> {
 /// Whether the part's `<f>` is the one of `table`.
 fn holds_table(held: &XmlElement, table: DataTable) -> bool {
     let flag = |text: Option<&str>| matches!(text.map(collapsed), Some("1" | "true"));
-    let [_, area, two, row, r1, r2] = table_attributes(table);
+    let [_, area, two, row, del1, del2, r1, r2] = table_attributes(table);
     let same = |name, wanted: &Option<String>| held.attribute(name).map(collapsed) == wanted.as_deref();
     let two_inputs = two.1.as_deref() == Some("1");
     held.attribute("t") == Some("dataTable")
         && same("ref", &area.1)
         && flag(held.attribute("dt2D")) == two_inputs
         && (two_inputs || flag(held.attribute("dtr")) == (row.1.as_deref() == Some("1")))
+        && flag(held.attribute("del1")) == del1.1.is_some()
+        && flag(held.attribute("del2")) == del2.1.is_some()
         && same("r1", &r1.1)
         && (!two_inputs || same("r2", &r2.1))
 }

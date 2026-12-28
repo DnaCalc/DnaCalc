@@ -1650,8 +1650,11 @@ pub(crate) fn move_outside_references(
                     .array_containing(at)
                     .filter(|a| a.anchor() == at)
                 {
+                    // The size a file stored for a spill would take what is cut onto its cells (dc-v3ikr).
+                    let met = array.kind() != ArrayKind::Legacy
+                        && target_cells.range(array.area().first()..=array.area().last()).any(|cell| array.area().contains(*cell));
                     edits.push(CellEdit::SetArray {
-                        array: *array,
+                        array: if met { ArrayFormula::new(GridArea::cell(at), array.kind()) } else { *array },
                         formula: moved,
                     });
                 } else {

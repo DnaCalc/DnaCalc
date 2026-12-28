@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "show-rows-filter",
+  "description": "Rows that a filter hides are shown again by hand, one, two or all at once, from a visible or a hidden row. Which of them calculate, and are the rows shown? In cw-rowcalc-unhide, showing rows 2 to 6 left SUBTOTAL as it was.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group", "B1": "Value", "A2": "x", "A3": "y", "A4": "x", "A5": "y", "A6": "x",
+          "B2": 2, "B3": 4, "B4": 8, "B5": 16, "B6": 32,
+          "D1": "=SUBTOTAL(9,B2:B6)", "E1": "=SUBTOTAL(109,B2:B6)", "F1": "=SUM(B2:B6)", "H1": "=SUBTOTAL(103,A2:A6)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:B6",1,"=x"],
+    ["show-rows","Grid",2,5],
+    ["calculate"],
+    ["calculate-full"],
+    ["filter-again","Grid"],
+    ["show-rows","Grid",3,3],
+    ["calculate-full"],
+    ["filter-again","Grid"],
+    ["show-rows","Grid",2,2],
+    ["calculate-full"],
+    ["filter-again","Grid"],
+    ["show-rows","Grid",3,1],
+    ["show-rows","Grid",2,5],
+    ["calculate-full"],
+    ["filter-off","Grid"],
+    ["hide-rows","Grid",3,2],
+    ["show-rows","Grid",2,5],
+    ["calculate-full"]
+  ]
+}

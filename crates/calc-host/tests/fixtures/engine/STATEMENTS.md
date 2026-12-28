@@ -30,7 +30,7 @@ The [15 follow-up cases](#questions-that-followed) run with the full engine corp
 
 ## Where the differences stand
 
-This snapshot covers the first 765 workbooks on 28 December 2026. Only the cases under "Open", a few `fuzz-*` cases and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 805 workbooks on 28 December 2026. Only the cases under "Open", two `fuzz-*` cases, two cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -50,15 +50,21 @@ This snapshot covers the first 765 workbooks on 28 December 2026. Only the cases
 | A column formula under a filter | It goes into the rows that show. | `ms-columncalc-filter` |
 | Hidden rows and filters | Applying a filter shows the rows hidden by hand that meet it. A text key ignores the spaces around a cell's text, and a blank key also finds empty text. | `creator-filterkey-*`, `creator-vismask-*`, `creator-visibility-mixed`, `cw-rowcalc-*` |
 | `@` in shown formulas | A formula entered through Range.Formula shows every `@` that Formula2 has. | `ms-dialect-*` |
+| A formula whose result covers cells it reads | `=A1:C5` in B3 is a numeric 0 and does not spill. One entered beside its source finishes once and then stands on a circle. A file's values of such a spill stay as they are. | `gc-self-overlap`, `gc-footprint-*`, `gc-fringe-*`, `spill-own-source*`, `circle-spill-readers` |
+| Readers of a spill that reads its own cells | Once the block is cleared the spill shows, and a formula that reads its first cell keeps `#SPILL!`. | `gc-fill-crossing`, `spill-own-source-readers` |
+| Readers of `B2#` when a row of the spill is hidden | They keep their value until the anchor's own row is hidden or shown, or something calculates them. | `creator-spillhide-*`, `creator-hiddenagg-spill` |
+| Several rows shown at once under a filter | When one of them shows already, the rows the filter hides stay hidden and a SUBTOTAL stays as it was. When all of them are hidden, they are shown. See the [mixed selection tests](#showing-a-mix-of-visible-and-filtered-rows). | `cw-rowcalc-unhide`, `show-rows-filter`, `cw-showmix-*` |
+| Range.Calculate on part of a circular chain | With iteration on, the cell is worked out once from the values that the cells outside the range hold. | `other-ic-range-*`, `other-ic-interest-partial`, `circle-part*` |
+| An old array formula that reads its own cells | Each cell is worked out after those it reads, so a running total over itself is no circle. A cell that needs itself puts the array on one: it shows one pass over zeros and then stays. With iteration on each pass reads the whole array as the last pass left it. | `creator-cse-*`, `array-own-cells*` |
+| Its own cell in a record or an array criterion that is left out | DSUM and the other database functions read the field only in the records that meet the criteria, and SUMIF with a criterion for each cell reads only the rows that criterion selects. | `own-cell-left-out`, `own-cell-iterated` |
+| A what-if table whose input cell is deleted | The table stays and shows `#REF!`, with `=TABLE(,#REF!)`. CalculateRowMajorOrder and Range.Calculate leave its cells. | `table-input-deleted*`, `table-range-calculate` |
+| Sums near zero in a name | The last addition of a name's formula is adjusted near zero, also in an array of one element. | `near-zero-lambda` |
+| Long chains of spills that read each other's second cell | They all settle, however long the chain is. DNA Calc stopped after 32 rounds and refused the rest. | `gc-wave-*` |
+| A minus directly before a zero | It is part of the number each time a formula is read: a file's `=--0` is `=-0` once opened. `=- 0` stays. | `signed-zeros` |
 
 | Open | What Excel does | Workbooks |
 |---|---|---|
-| A formula whose result covers cells it reads | `=A1:C5` in B3 is a numeric 0 and does not spill. The rule is known from the `gc-footprint-*` readings; the repair is written. | `gc-self-overlap`, `gc-footprint-*`, `gc-fringe-*` |
-| Readers of `B2#` when a row of the spill is hidden | They keep their value until the anchor's own row is hidden or shown, or something calculates them (dc-2vcn1). | `creator-spillhide-*`, `creator-hiddenagg-spill` |
-| Several rows shown at once under a filter | See the [mixed selection tests](#showing-a-mix-of-visible-and-filtered-rows). Two excluded rows can be shown together, but including a visible row leaves the totals unchanged in Excel. | `cw-rowcalc-unhide` |
-| A reader below a spill that reads its own cells | It keeps #SPILL! after the block is cleared. | `gc-fill-crossing` |
-| Range.Calculate on part of a circular chain | With iteration on, the cell is worked out from the values that the cells outside the range hold. | `other-ic-range-*`, `other-ic-interest-partial` |
-| An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
+| All data rows of a table deleted with their sheet rows | Excel deletes all rows but one, calculates, and empties the last without calculating. So a reader shows the last row's value until the next calculation. DNA Calc shows 0 at once. Automatic calculation only. | `list-rows-all-deleted` |
 
 ## Further experiments
 
@@ -1571,6 +1577,17 @@ questions after the rules were written down.
 | [row-major-circle](row-major-circle/scenario.json), [row-major-circle-off](row-major-circle-off/scenario.json), [row-major-circle-passes](row-major-circle-passes/scenario.json), [row-major-circle-fresh](row-major-circle-fresh/scenario.json) | The same holds for circular formulas, with iteration on or off and whatever the maximum number of iterations. `=D1+1` in D1 goes up by 1 for each call. Range.Calculate leaves the circle as it is. |
 | [circle-automatic](circle-automatic/scenario.json) | Under automatic calculation both range methods do what F9 does: every circle of the workbook goes on, wherever the range lies. DNA Calc reported a failure here. |
 | [lifted-text-choose](lifted-text-choose/scenario.json), [lifted-text-others](lifted-text-others/scenario.json), [lifted-text-arrays](lifted-text-arrays/scenario.json), [lifted-text-errors](lifted-text-errors/scenario.json), [lifted-text-readers](lifted-text-readers/scenario.json), [lifted-text-fresh](lifted-text-fresh/scenario.json) | IFERROR and IFNA have the limit of 255 too when their first argument is an array: longer text counts as `#VALUE!`. ERROR.TYPE has it always. IF, IFS, SWITCH and the other functions asked have none. HYPERLINK gives every link of an array the first of its names. |
+
+Twenty-five more followed on the same day, on what the repairs left open:
+
+| Cases | What they ask |
+|---|---|
+| [spill-own-source](spill-own-source/scenario.json), [spill-own-source-stored](spill-own-source-stored/scenario.json), [spill-own-source-readers](spill-own-source-readers/scenario.json), [spill-turns](spill-turns/scenario.json), [circle-spill-readers](circle-spill-readers/scenario.json), [circle-readers](circle-readers/scenario.json) | Spills over their own source, as entered, as opened from a file, and once unblocked, with the cells that read them. |
+| [array-own-cells](array-own-cells/scenario.json), [array-own-cells-iterated](array-own-cells-iterated/scenario.json) | Twelve old array formulas that read their own cells: which stand on a circle, and what they show. |
+| [own-cell-left-out](own-cell-left-out/scenario.json), [own-cell-iterated](own-cell-iterated/scenario.json) | Functions with a condition that leaves the formula's own row out. |
+| [circle-part](circle-part/scenario.json), [circle-part-five](circle-part-five/scenario.json), [circle-part-off](circle-part-off/scenario.json), [table-range-calculate](table-range-calculate/scenario.json) | Range.Calculate on part of a circle, and on a what-if table. |
+| [show-rows-filter](show-rows-filter/scenario.json), [subtotal-nested](subtotal-nested/scenario.json), [near-zero-lambda](near-zero-lambda/scenario.json), [toolpak-shown](toolpak-shown/scenario.json), [signed-zeros](signed-zeros/scenario.json) | Rows shown under a filter, nested totals, sums near zero, and formula texts. |
+| [table-input-deleted](table-input-deleted/scenario.json), [table-input-deleted-manual](table-input-deleted-manual/scenario.json), [reference-deleted-manual](reference-deleted-manual/scenario.json), [list-rows-all-deleted](list-rows-all-deleted/scenario.json), [list-rows-all-deleted-manual](list-rows-all-deleted-manual/scenario.json), [transposed-whole-lines](transposed-whole-lines/scenario.json) | What stays when the cells a formula names are deleted, and whole rows and columns pasted transposed. |
 
 What no workbook here can show: how often a function is called, which needs a
 function that counts, and what conditional formats do during a range calculation.

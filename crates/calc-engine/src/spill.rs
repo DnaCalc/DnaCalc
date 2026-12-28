@@ -180,6 +180,13 @@ pub(crate) fn cached_spill(area: GridArea, values: CalcArray, fixed: bool) -> Sp
     }
 }
 
+/// The cells of an old array formula over `area`, each with what `value` gives for its place.
+pub(crate) fn cells_of(area: GridArea, value: impl Fn(usize) -> CalcValue) -> Spill {
+    let shape = ArrayShape { rows: area.row_count() as usize, cols: area.column_count() as usize };
+    let values = CalcArray::new(shape, (0..shape.rows * shape.cols).map(value).collect()).expect("a value for each cell");
+    Spill { area, values, fixed: true }
+}
+
 /// The most cells an array formula fills, as the largest range lifted as an array.
 const FILL_LIMIT: u64 = 1 << 24;
 
@@ -429,6 +436,18 @@ impl SpillIndex {
         let spill = self.by_anchor.remove(&anchor)?;
         self.areas.remove(anchor, spill.area);
         Some(spill)
+    }
+
+    /// Puts in the spills that moved with their cells, each unless it meets another. Deleted rows or columns can
+    /// bring a spill onto one above or left of it, or onto an array over fixed cells, which keeps its cells whichever
+    /// stands first.
+    pub(crate) fn insert_apart(&mut self, mut moved: Vec<Spill>) {
+        moved.sort_by_key(|spill| !spill.is_fixed());
+        for spill in moved {
+            if self.meeting(spill.area()).is_empty() {
+                self.insert(spill);
+            }
+        }
     }
 
     /// The spill whose area holds `at`, its anchor included.

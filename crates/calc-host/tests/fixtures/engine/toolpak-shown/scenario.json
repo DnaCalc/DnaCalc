@@ -1,0 +1,76 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "toolpak-shown",
+ "shape": [
+  "toolpak"
+ ],
+ "description": "How Excel shows ToolPak functions over ranges (an @ or none), entered as dynamic formulas and opened again.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A1": 45000,
+     "A2": 45031,
+     "A3": 45061,
+     "B1": 1,
+     "B2": 2,
+     "B3": 3,
+     "D1": "=WEEKNUM(A1:A3)",
+     "D2": "=YEARFRAC(A1:A3,B1)",
+     "D3": "=QUOTIENT(A1:A3,2)",
+     "D4": "=MROUND(A1:A3,2)",
+     "D5": "=GCD(A1:A3)",
+     "D6": "=LCM(A1:A3,2)",
+     "D7": "=ISEVEN(A1:A3)",
+     "D8": "=DEC2BIN(B1:B3)",
+     "D9": "=CONVERT(A1:A3,\"m\",\"m\")",
+     "D10": "=NETWORKDAYS(A1:A3,B1)",
+     "D11": "=NETWORKDAYS(A1,B1,A2:A3)",
+     "D12": "=WORKDAY(A1:A3,B1)",
+     "D13": "=WORKDAY.INTL(A1,B1,B1:B2)",
+     "D14": "=COUPDAYS(A1:A3,A1,2)",
+     "D15": "=RANDBETWEEN(A1:A3,A3)*0",
+     "D16": "=ERF(B1:B3)",
+     "D17": "=BESSELJ(B1:B3,1)",
+     "D18": "=IMSUM(A1:A3)",
+     "D19": "=IMABS(A1:A3)",
+     "D20": "=SERIESSUM(B1:B3,1,1,A1:A3)",
+     "D21": "=XNPV(B1:B3,A1:A3,A1:A3)",
+     "D22": "=EDATE(Days,B1)",
+     "D23": "=EDATE(A1:A3*1,B1)",
+     "D24": "=EDATE(A1,B1:B3)",
+     "D25": "=EFFECT(B1:B3,2)",
+     "D26": "=ABS(A1:A3)",
+     "D27": "=T(A1:A3)",
+     "D28": "=N(A1:A3)",
+     "D29": "=SUM(EDATE(A1:A3,B1))",
+     "D30": "=SUMPRODUCT(EDATE(A1:A3,B1))",
+     "D31": "=EDATE(A:A,B1)",
+     "D32": "=EDATE(OFFSET(A1,0,0,3),B1)"
+    }
+   }
+  ],
+  "names": [
+   {
+    "name": "Days",
+    "refers_to": "=Grid!$A$1:$A$3"
+   }
+  ]
+ },
+ "steps": [
+  [
+   "formula",
+   "Grid!F1",
+   "=EDATE(A1:A3,B1)"
+  ],
+  [
+   "formula",
+   "Grid!F2",
+   "=EDATE(@A1:A3,B1)"
+  ],
+  [
+   "calculate-full"
+  ]
+ ]
+}
