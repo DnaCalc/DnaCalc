@@ -61,17 +61,20 @@ pub(super) fn commands(session: Session) -> Vec<ViewCommand> {
     ]
 }
 
-/// The parts of the band above the stage, in order. A view the window was built with has both.
+/// The parts of the band above the stage, in order. A view the window was built with has both, unless
+/// everything is typed in its own work area.
 pub(super) fn bridge(session: Session) -> Vec<String> {
     match session.document() {
         Some(_) if bar_shown(session, FORMULA_BAR) == Some(false) => Vec::new(),
         Some(document) => document.manifest.chrome.bridge.clone(),
+        None if session.layout().own_entry => Vec::new(),
         None => vec!["name-box".into(), "formula-bar".into()],
     }
 }
 
+/// Whether the sheet tabs are drawn. Over a view that shows no sheet they would only move a selection nobody sees.
 pub(super) fn sheet_tabs(session: Session) -> bool {
-    session.document().is_none_or(|document| document.manifest.chrome.sheet_tabs)
+    session.document().map_or_else(|| !session.layout().own_entry, |document| document.manifest.chrome.sheet_tabs)
 }
 
 /// A place that shows or hides a bar is marked while the bar is there.

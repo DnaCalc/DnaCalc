@@ -3958,7 +3958,8 @@ fn notebook_jupyter_inserts_code_slots_and_advances_after_a_successful_run() {
     assert!(page.press("Shift+Enter", Focus::Editor));
     page.settle();
     assert_eq!(page.shown(at), "42");
-    assert_eq!(cells()[1]["kind"], "code-slot");
+    // A new cell is open after the last one. Nothing is saved for it until something is typed.
+    assert_eq!(cells().len(), 1);
 
     assert!(page.press("K", Focus::Stage));
     assert!(page.press("Enter", Focus::Stage));
@@ -3966,16 +3967,20 @@ fn notebook_jupyter_inserts_code_slots_and_advances_after_a_successful_run() {
     assert!(page.press("Alt+Enter", Focus::Editor));
     page.settle();
     assert_eq!(page.shown(at), "48");
-    assert_eq!(cells().len(), 3);
-    assert_eq!(cells()[1]["kind"], "code-slot");
-    assert_eq!(cells()[2]["kind"], "code-slot");
+    assert_eq!(cells().len(), 1, "an open cell is not saved before it runs");
     assert!(page.press("A", Focus::Stage));
-    assert_eq!(cells()[1]["kind"], "code-slot");
-    assert_eq!(cells().len(), 4);
+    page.settle();
+    assert_eq!(cells().len(), 2);
+    assert_eq!((&cells()[0]["kind"], &cells()[1]["kind"]), (&"code-slot".into(), &"formula".into()));
     assert!(page.press("M", Focus::Stage));
-    assert_eq!(cells()[1]["kind"], "prose");
+    page.settle();
+    assert_eq!(cells()[0]["kind"], "prose");
     assert!(page.press("Y", Focus::Stage));
-    assert_eq!(cells()[1]["kind"], "code-slot");
+    page.settle();
+    assert_eq!(cells()[0]["kind"], "code-slot");
+    assert!(page.press("B", Focus::Stage));
+    page.settle();
+    assert_eq!((cells().len(), &cells()[1]["kind"]), (3, &"code-slot".into()));
 }
 
 /// Native-only: cut and paste the real Notebook declaration and keep its workbook ownership.
@@ -4028,7 +4033,7 @@ fn notebook_cut_and_paste_keeps_the_owned_cell_and_its_name() {
 
 /// Native-only: the Alt+Enter command keeps multiline formula text in the draft.
 #[test]
-fn notebook_alt_enter_inserts_a_line_inside_a_multiline_formula() {
+fn notebook_runs_a_formula_of_several_lines_with_alt_enter_and_leaves_enter_to_the_field() {
     let page = Page::open();
     let session = page.session;
     session.command("view.notebook").unwrap();
@@ -4044,10 +4049,14 @@ fn notebook_alt_enter_inserts_a_line_inside_a_multiline_formula() {
     assert!(page.press("Enter", Focus::Stage));
     let formula = "=LET(x,\n6,x*7)";
     session.edit_text(formula.into());
+    // Enter is the field's own key and starts a line there, as in Jupyter.
+    assert!(!page.press("Enter", Focus::Editor));
+    assert_eq!((session.stamp(), session.edit().unwrap().text), (Some(before), formula.to_owned()));
+    session.edit_text("=LET(x,\n6,x*8)".into());
     assert!(page.press("Alt+Enter", Focus::Editor));
-    assert_eq!(session.stamp(), Some(before));
-    assert_eq!(session.edit().unwrap().text, format!("{formula}\n"));
-    assert_eq!(page.shown(active), "42");
+    page.settle();
+    assert!(session.edit().is_none());
+    assert_eq!(page.shown(active), "48");
 }
 
 /// Native-only: F4 uses the shared formula-anchor cycle through the Notebook keymap.

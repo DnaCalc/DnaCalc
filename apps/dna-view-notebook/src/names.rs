@@ -33,8 +33,13 @@ pub(super) fn name_output(state: State, name: String) -> Result<(), String> {
     if !item.owns_cell() || !matches!(item.kind, Kind::Formula) {
         return Err("Choose a formula owned by this Notebook.".into());
     }
-    let name = name.trim().to_owned();
-    let action = if let Some(previous) = &item.output_name {
+    let name = name.trim().split_whitespace().collect::<Vec<_>>().join("_");
+    if name.is_empty() && item.output_name.is_none() {
+        return Ok(());
+    }
+    let action = if name.is_empty() {
+        NameChange::Remove { name: item.output_name.clone().unwrap_or_default() }
+    } else if let Some(previous) = &item.output_name {
         if *previous == name {
             return Ok(());
         }
@@ -67,7 +72,7 @@ pub(super) fn name_output(state: State, name: String) -> Result<(), String> {
             formula,
         }
     };
-    item.output_name = Some(name);
+    item.output_name = (!name.is_empty()).then_some(name);
     let mut batch = state.prepare_batch(
         &snapshot,
         &chain,
@@ -75,26 +80,22 @@ pub(super) fn name_output(state: State, name: String) -> Result<(), String> {
         "Name Notebook output",
     )?;
     pin_workbook_revision(state.session, &snapshot, &mut batch)?;
-    state.session.submit(batch);
+    state.send(batch, |_| {});
     Ok(())
 }
 
-pub(super) fn define_lambda(state: State, name: String, formula: String) -> Result<(), String> {
+/// Defines a function of the workbook and adds its cell: in `place`, or below the chosen one.
+pub(super) fn define_lambda(
+    state: State, name: String, formula: String, place: Option<author::Place>, after: impl FnOnce() + 'static,
+) -> Result<(), String> {
     let snapshot = state.snapshot()?;
     let mut chain = snapshot.chain.clone();
-    let id = AnchorId(snapshot.next_id()?);
-    let index = state.selected(&snapshot).map_or(0, |index| index + 1);
     let name = name.trim().to_owned();
-    chain.cells.insert(
-        index,
-        Item::new(
-            id,
-            Kind::Function {
-                name: name.clone(),
-                owns_name: true,
-            },
-        ),
-    );
+    let place = place.unwrap_or_else(|| {
+        state.selected(&snapshot).map_or(author::Place::Top, |index| author::Place::After(chain.cells[index].id))
+    });
+    let kind = Kind::Function { name: name.clone(), owns_name: true };
+    let id = author::put(&snapshot, &mut chain.cells, place, |item| *item = Item::new(item.id, kind))?;
     let definition = change(NameChange::DefineFunction { name, formula });
     let mut batch = state.prepare_batch(
         &snapshot,
@@ -103,10 +104,11 @@ pub(super) fn define_lambda(state: State, name: String, formula: String) -> Resu
         "Define Notebook function",
     )?;
     pin_workbook_revision(state.session, &snapshot, &mut batch)?;
-    state.session.submit_then(batch, move || {
+    state.send(batch, move |_| {
         state.function_form.set(None);
         if state.session.view().0 == ID {
             state.select(snapshot.part.stamp, id, None);
+            after();
         }
     });
     Ok(())
@@ -138,23 +140,39 @@ pub(super) fn live_function(session: Session, name: String) -> impl IntoView {
     }
 }
 
-pub(super) fn output_name_form(
-    state: State,
-    id: AnchorId,
-    current: Option<String>,
-) -> impl IntoView {
-    let name = NodeRef::<leptos::html::Input>::new();
+/// The name in front of the Notebook's own formula, typed in place.
+pub(super) fn output_name(state: State, id: AnchorId, current: Signal<Option<String>>) -> impl IntoView {
+    let name = move || current.get().unwrap_or_default();
+    let keep = move |event: &leptos::ev::Event| {
+        let typed = event_target_value(event);
+        if typed.trim() != current.get_untracked().unwrap_or_default() {
+            super::commands::invoke(state.session, "notebook.focus", id);
+            super::commands::invoke(state.session, "notebook.name-output", typed);
+        }
+    };
     view! {
-        <form class="dna-notebook-tools dna-notebook-name" on:submit=move |event| {
-            event.prevent_default();
-            if let Some(name) = name.get_untracked() {
-                super::commands::invoke(state.session, "notebook.focus", id);
-                super::commands::invoke(state.session, "notebook.name-output", name.value());
-            }
-        }>
-            <label>"Name " <input type="text" value=current.unwrap_or_default() node_ref=name /></label>
-            <button type="submit" data-command="notebook.name-output">"Save name"</button>
-        </form>
+        <input type="text" class="dna-notebook-name" aria-label="Name" placeholder="name" data-notebook-name
+            title="The name other cells use for this result"
+            spellcheck="false" autocomplete="off" prop:value=name
+            size=move || name().chars().count().clamp(4, 40).to_string()
+            on:change=move |event| keep(&event)
+            on:keydown=move |event| {
+                if event.is_composing() || !matches!(event.key().as_str(), "Enter" | "Escape") {
+                    return;
+                }
+                event.prevent_default();
+                event.stop_propagation();
+                if event.key() == "Escape"
+                    && let Some(field) = event.target().and_then(|target| {
+                        use leptos::wasm_bindgen::JsCast;
+                        target.dyn_into::<leptos::web_sys::HtmlInputElement>().ok()
+                    })
+                {
+                    field.set_value(&current.get_untracked().unwrap_or_default());
+                }
+                // The change is told when the field loses the keyboard.
+                stage::focus_chain();
+            }/>
     }
 }
 

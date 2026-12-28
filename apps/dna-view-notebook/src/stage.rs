@@ -6,6 +6,9 @@ use dna_formula_ui::formula_field::{FormulaAssist, TextBinding};
 pub(super) fn mount(state: State) -> impl IntoView {
     let readings = FormulaReadings::new(state);
     state.follow_shown();
+    state.follow_queue();
+    state.author.follow_refusals();
+    super::panel::offer(state.session);
     let declaration = Memo::new(move |_| state.snapshot().map(|snapshot| snapshot.doc));
     let chain = Memo::new(move |_| state.snapshot().ok().map(|snapshot| snapshot.chain));
     let items = move || {
@@ -15,18 +18,32 @@ pub(super) fn mount(state: State) -> impl IntoView {
             .flat_map(|chain| chain.cells.into_iter().map(|item| item.id))
             .collect::<Vec<_>>()
     };
+    // A Notebook without cells is ready to be typed in. Looking at it writes nothing.
+    let empty = Memo::new(move |_| chain.with(|chain| chain.as_ref().is_some_and(|chain| chain.cells.is_empty())));
+    Effect::new(move |was: Option<bool>| {
+        let empty = empty.get();
+        if empty && was != Some(true) {
+            state.author.offer_first(state, was.is_none());
+        }
+        empty
+    });
+    let typing = move |event: leptos::ev::FocusEvent, there: bool| {
+        if is_field(event.target()) {
+            state.typing.set(there);
+        }
+    };
+    on_cleanup(move || { state.typing.try_set(false); });
     view! {
-        <section class="dna-notebook" data-dnacalc="notebook" aria-label="Notebook" tabindex="0" on:keydown=keep_page_unmarked>
-            {super::author::form(state, super::author::Place::Top)}
-            {super::names::lambda_form(state)}
+        <section class="dna-notebook" data-dnacalc="notebook" aria-label="Notebook" tabindex="0" on:keydown=keep_page_unmarked
+            on:focusin=move |event| typing(event, true) on:focusout=move |event| typing(event, false)>
             {super::blocks::inserter(state)}
+            {super::names::lambda_form(state)}
             {move || match declaration.get() {
                 Err(message) => view! { <p role="status">{message}</p> }.into_any(),
-                Ok(None) => first_visit(state).into_any(),
-                Ok(Some(_)) => view! {
+                Ok(_) => view! {
                     <Show when=move || { state.session.held_edits() > 0 }>
                         <div class="dna-notebook-tools">
-                            {button(state.session, "notebook.run-all", "Run all held drafts")}
+                            {button(state.session, "notebook.run-all", "Run all edited cells")}
                         </div>
                     </Show>
                     {move || state.linked.get()
@@ -34,31 +51,46 @@ pub(super) fn mount(state: State) -> impl IntoView {
                         .map(|(_, said)| notes(said))}
                     <div role="list" class="dna-notebook-chain"
                         class:dna-notebook-pipeline=move || chain.get().is_some_and(|chain| chain.layout == Layout::Pipeline)>
+                        <Show when=move || !empty.get()>{inserts(state, None)}</Show>
+                        {super::author::form(state, super::author::Place::Top)}
                         <For each=items
                             key=|id| *id
                             children=move |id| item_card(state, readings, id) />
                     </div>
-                    <Show when=move || chain.get().is_some_and(|chain| chain.cells.is_empty())>
-                        <p>"Add a formula or Markdown, or link a worksheet cell, from the toolbar above."</p>
-                    </Show>
-                    {super::home::flag(state)}
+                    <Show when=move || empty.get()>{first_visit(state)}</Show>
                 }.into_any(),
             }}
         </section>
     }
 }
 
+/// Adds a cell between two others, or at the end.
+fn inserts(state: State, after: Option<AnchorId>) -> impl IntoView {
+    let session = state.session;
+    let add = move |command: &'static str, label: &'static str, title: &'static str| view! {
+        <button type="button" data-command=command title=title on:click=move |_| {
+            invoke(session, command, serde_json::json!({ "after": after }));
+        }>{label}</button>
+    };
+    view! {
+        <div class="dna-notebook-insert" class:dna-notebook-insert-top=after.is_none()>
+            {add("notebook.new-formula", "+ Formula", "Add a formula here")}
+            {add("notebook.prose-below", "+ Text", "Add text here")}
+        </div>
+    }
+}
+
 fn first_visit(state: State) -> impl IntoView {
+    let session = state.session;
     view! {
         <div class="dna-notebook-start">
-            <h1>"Notebook"</h1>
-            <p>"Put workbook formulas, results and Markdown in the order you want to read them."</p>
+            <p>"Type a formula and press "<kbd>"Shift+Enter"</kbd>". A name in front, as in "<code>"Flights = 4 * 850"</code>
+                ", lets other cells use it."</p>
+            <p class="dna-notebook-hint">"Or begin with what this workbook has already:"</p>
             <div class="dna-notebook-tools">
-                {button(state.session, "notebook.link", "Start with selected cells")}
-                {button(state.session, "notebook.draft", "Draft from workbook structure")}
-                {button(state.session, "notebook.blank", "Blank notebook")}
+                {button(session, "notebook.link", "Start with selected cells")}
+                {button(session, "notebook.draft", "Draft from workbook structure")}
             </div>
-            <p>"Or add the first formula or Markdown from the toolbar above."</p>
             {move || drafted(state)}
         </div>
     }
@@ -83,7 +115,7 @@ fn drafted(state: State) -> AnyView {
     };
     if draft.rows.is_empty() {
         return view! {
-            <p role="status">"This workbook has no formulas or tables yet. Start with selected cells, or with a new formula."</p>
+            <p role="status">"This workbook has no formulas or tables yet. Start with a new formula above."</p>
         }.into_any();
     }
     let session = state.session;
@@ -116,7 +148,7 @@ fn notes(notes: Vec<String>) -> impl IntoView {
     })
 }
 
-fn place(session: Session, area: Area) -> String {
+pub(super) fn place(session: Session, area: Area) -> String {
     let first = address(session, Some(area.0));
     if area.0 == area.1 {
         first
@@ -235,49 +267,102 @@ fn item_card(state: State, readings: FormulaReadings, id: AnchorId) -> impl Into
         })
     };
     let serial = id.to_string();
+    let session = state.session;
+    let own = move || item.with(|item| item.as_ref().is_some_and(|item| item.owns_cell() && matches!(item.kind, Kind::Formula)));
+    let at = Memo::new(move |_| source.with(|source| source.as_ref().and_then(first_cell)));
+    let held = move || at.get().is_some_and(|at| session.held_edit(at).is_some());
+    let slot = Memo::new(move |_| match item.with(|item| item.as_ref().map(|item| item.kind.clone())) {
+        Some(Kind::CodeSlot { text }) => Some(text),
+        _ => None,
+    });
+    let opened = move || state.author.place(state) == Some(super::author::Place::Slot(id));
+    let editing = move || at.get().is_some_and(|at| session.edit().is_some_and(|edit| edit.at == at)) && selected();
+    let to_run = move || editing() || held() || slot.with(|slot| slot.as_ref().is_some_and(|text| !text.trim().is_empty()));
+    // What the chosen cell reads, and what reads it.
+    let relation = Memo::new(move |_| {
+        let snapshot = state.snapshot().ok()?;
+        let chosen = snapshot.chain.cells[state.selected(&snapshot)?].id;
+        state.links.with(|links| if links.reads(chosen).contains(&id) {
+            Some("read")
+        } else {
+            links.readers(chosen).contains(&id).then_some("reader")
+        })
+    });
+    let kind = move || match item.get().map(|item| item.kind) {
+        Some(Kind::Prose { .. }) => "Text",
+        Some(Kind::Control { .. }) => "Input",
+        Some(Kind::Chart { .. }) => "Chart",
+        Some(Kind::Table { .. }) => "Table",
+        Some(Kind::Function { .. }) => "Function",
+        Some(Kind::Formula) if constant() => "Value",
+        _ => "Formula",
+    };
+    let tool = move |command: &'static str, sign: &'static str, title: &'static str, id_too: bool| view! {
+        <button type="button" data-command=command title=title aria-label=title on:click=move |_| {
+            invoke(session, "notebook.focus", id);
+            if id_too { invoke(session, command, id) } else { let _ = session.command(command); }
+        }>{sign}</button>
+    };
     view! {
         <article class="dna-notebook-cell" class:dna-notebook-selected=selected
+            class:dna-notebook-editing=editing class:dna-notebook-plain=constant
             role="listitem" aria-current=move || selected().to_string() data-notebook-cell=serial
+            data-notebook-relation=move || relation.get()
             data-notebook-output-name=move || item.get().and_then(|item| item.output_name)
+            hidden=opened
+            on:mousedown=move |event| point(state, id, &event)
             on:click=move |event| if on_plain_part(&event) && !untrack(selected) {
                 invoke(state.session, "notebook.focus", id);
             }>
+            <div class="dna-notebook-gutter">
+                <button type="button" class="dna-notebook-run" class:dna-notebook-unseen=move || !to_run()
+                    data-command="notebook.run" title="Run this cell (Shift+Enter)" aria-label="Run this cell"
+                    on:mousedown=|event| event.prevent_default()
+                    on:click=move |_| if editing() { let _ = session.command("notebook.run"); } else { invoke(session, "notebook.run", id); }>"▶"</button>
+                <span class="dna-notebook-relation">{move || match relation.get() {
+                    Some("read") => "read here",
+                    Some(_) => "reads this",
+                    None => "",
+                }}</span>
+            </div>
             <header>
-                <button type="button" data-command="notebook.focus"
-                    on:click=move |_| invoke(state.session, "notebook.focus", id)>
-                    {move || match item.get().map(|item| item.kind) {
-                        Some(Kind::Prose { .. }) => "Markdown",
-                        Some(Kind::Control { .. }) => "Input",
-                        Some(Kind::Chart { .. }) => "Chart",
-                        Some(Kind::Table { .. }) => "Table",
-                        Some(Kind::Function { .. }) => "Function",
-                        Some(Kind::Formula) if constant() => "Value",
-                        _ => "Formula",
-                    }}
-                </button>
                 {move || {
                     let item = item.get()?;
-                    let label = item.output_name.or_else(|| match item.kind {
-                        Kind::Formula | Kind::Table { name: None } => readings.label(source.get().as_ref().and_then(first_cell)?),
+                    let label = match item.kind {
+                        Kind::Formula | Kind::Table { name: None } if !item.owns_cell() =>
+                            item.output_name.or_else(|| readings.label(at.get()?)),
                         Kind::Table { name } => name,
                         _ => None,
-                    })?;
+                    }?;
                     Some(view! { <strong class="dna-notebook-label">{label}</strong> })
                 }}
-                <Show when=move || source.get().is_some()>
-                    <span>{move || {
-                        if item.get().is_some_and(|item| item.owns_cell()) { "Owned" } else { "Referenced" }
-                    }}</span>
-                    <button type="button" data-command="notebook.reveal"
-                        on:click=move |_| invoke(state.session, "notebook.reveal", id)>
-                        {move || address(state.session, source.get().as_ref().and_then(first_cell))}
+                {move || own().then(|| super::names::output_name(
+                    state, id, Signal::derive(move || item.with(|item| item.as_ref().and_then(|item| item.output_name.clone()))),
+                ))}
+            </header>
+            <div class="dna-notebook-meta">
+                <Show when=move || source.with(Option::is_some) && !item.with(|item| item.as_ref().is_some_and(Item::owns_cell))>
+                    <button type="button" data-command="notebook.reveal" title="Show this cell in the grid"
+                        on:click=move |_| invoke(session, "notebook.reveal", id)>
+                        {move || address(session, at.get())}
                     </button>
                 </Show>
-                {move || {
-                    item.get().filter(|item| item.owns_cell() && matches!(item.kind, Kind::Formula))
-                        .map(|item| super::names::output_name_form(state, id, item.output_name))
+                <button type="button" class="dna-notebook-kind" data-command="notebook.focus"
+                    on:click=move |_| invoke(session, "notebook.focus", id)>{kind}</button>
+            </div>
+            <div class="dna-notebook-toolbar" role="toolbar" aria-label="Cell">
+                {move || (matches!(item.with(|item| item.as_ref().map(|item| item.kind == Kind::Formula)), Some(true)) && !constant())
+                    .then(|| tool("notebook.tree", "Parts", "Show each part of the formula with its value", true))}
+                {tool("notebook.move-up", "↑", "Move up (Alt+↑)", false)}
+                {tool("notebook.move-down", "↓", "Move down (Alt+↓)", false)}
+                {move || match item.with(|item| item.as_ref().map(|item| item.kind.clone())) {
+                    Some(Kind::Prose { .. }) => Some(tool("notebook.code", "Formula", "Make it a formula (Y)", false)),
+                    Some(Kind::Formula | Kind::CodeSlot { .. }) => Some(tool("notebook.markdown", "Text", "Make it text (M)", false)),
+                    _ => None,
                 }}
-            </header>
+                {tool("notebook.delete", "✕", "Delete (D twice)", false)}
+            </div>
+            {inserts(state, Some(id))}
             {move || match shape.get() {
                 Some(item) if broken.get() => broken_entry(state, id, item).into_any(),
                 Some(Item { kind: Kind::Prose { .. }, .. }) => prose(state, id, markdown).into_any(),
@@ -287,12 +372,19 @@ fn item_card(state: State, readings: FormulaReadings, id: AnchorId) -> impl Into
                     super::blocks::input(state.session, id, label, address, control).into_any(),
                 Some(Item { kind: Kind::Chart { address, requires }, .. }) =>
                     super::blocks::chart(state, id, address, requires, readings.cells).into_any(),
-                Some(Item { kind: Kind::CodeSlot, .. }) => view! {
-                    {super::author::form(state, super::author::Place::Slot(id))}
-                    <button type="button" class="dna-notebook-empty" class:dna-notebook-hidden=move || state.author.place(state) == Some(super::author::Place::Slot(id)) data-command="notebook.edit" on:click=move |_| {
+                Some(Item { kind: Kind::CodeSlot { .. }, line_numbers, .. }) => view! {
+                    <button type="button" class="dna-notebook-empty" data-command="notebook.edit" on:click=move |_| {
                         invoke(state.session, "notebook.focus", id);
                         let _ = state.session.command("notebook.edit");
-                    }>"Enter formula"</button>
+                    }>
+                        {move || match slot.get().filter(|text| !text.trim().is_empty()) {
+                            Some(text) => view! {
+                                <pre data-notebook-formula><code>{formula_text(session, &text, &[], line_numbers)}</code></pre>
+                                <span class="dna-notebook-draft">"Not run yet"</span>
+                            }.into_any(),
+                            None => view! { <span class="dna-notebook-hint">"Type a formula"</span> }.into_any(),
+                        }}
+                    </button>
                 }.into_any(),
                 Some(Item { kind: Kind::Formula, folded, line_numbers, .. }) => match source.get() {
                     Some(source) => formula(state, readings, id, source, folded, line_numbers).into_any(),
@@ -306,8 +398,32 @@ fn item_card(state: State, readings: FormulaReadings, id: AnchorId) -> impl Into
                 None => ().into_any(),
             }}
         </article>
+        {super::author::form(state, super::author::Place::Slot(id))}
         {super::author::form(state, super::author::Place::After(id))}
     }
+}
+
+/// While a formula is open where a reference can stand, a press on another cell writes its name into the formula.
+fn point(state: State, id: AnchorId, event: &leptos::ev::MouseEvent) {
+    use leptos::wasm_bindgen::JsCast;
+    let on_result = event.target().and_then(|target| target.dyn_into::<leptos::web_sys::Element>().ok())
+        .is_some_and(|target| matches!(target.closest("[data-notebook-output], [data-notebook-rows]"), Ok(Some(_))));
+    let Some(editor) = state.open_editor().filter(|editor| on_result && event.button() == 0 && editor.has_focus()) else { return };
+    let text = editor.text.get_untracked();
+    let caret = editor.selection().1;
+    // Without the equals sign at its start the field has text that will be a formula all the same.
+    let (text, caret) = if text.starts_with('=') { (text, caret) } else { (format!("={text}"), caret + 1) };
+    if dna_formula_ui::editor::expects_reference(&text, caret, caret) {
+        event.prevent_default();
+        event.stop_propagation();
+        invoke(state.session, "notebook.insert-reference", id);
+    }
+}
+
+fn is_field(target: Option<leptos::web_sys::EventTarget>) -> bool {
+    use leptos::wasm_bindgen::JsCast;
+    target.and_then(|target| target.dyn_into::<leptos::web_sys::Element>().ok())
+        .is_some_and(|target| matches!(target.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT"))
 }
 
 /// An entry whose cells were deleted shows what a formula that read them shows. It stays until the person deletes it.
@@ -326,7 +442,6 @@ fn broken_entry(state: State, id: AnchorId, item: Item) -> impl IntoView {
         } else {
             "The cells this entry showed were deleted. Press D twice to delete the entry."
         }}</p>
-        {formula.then(|| super::author::form(state, super::author::Place::Slot(id)))}
     }
 }
 
@@ -339,10 +454,7 @@ fn on_plain_part(event: &leptos::ev::MouseEvent) -> bool {
 
 /// Ctrl+A on a cell would mark the words of the whole window. In a field it marks the field's text.
 fn keep_page_unmarked(event: leptos::ev::KeyboardEvent) {
-    use leptos::wasm_bindgen::JsCast;
-    let typing = event.target().and_then(|target| target.dyn_into::<leptos::web_sys::Element>().ok())
-        .is_some_and(|target| matches!(target.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT"));
-    if !typing && (event.ctrl_key() || event.meta_key()) && event.key().eq_ignore_ascii_case("a") {
+    if !is_field(event.target()) && (event.ctrl_key() || event.meta_key()) && event.key().eq_ignore_ascii_case("a") {
         event.prevent_default();
     }
 }
@@ -374,6 +486,7 @@ fn formula(
     let plain = Memo::new(move |_| {
         held().is_none() && cell.with(|cell| cell.as_ref().is_some_and(|cell| !cell.input.is_empty() && !cell.input.starts_with('=')))
     });
+    let fresh = changed(Signal::derive(move || cell.with(|cell| cell.as_ref().map(|cell| cell.text.clone()))));
     let structure = Memo::new(move |_| {
         state.tree.get().is_some_and(|(workbook, item)| {
             item == id && session.stamp().is_some_and(|stamp| stamp.workbook == workbook)
@@ -398,10 +511,10 @@ fn formula(
                     })
                 }}</code></pre>
             }>
-                {move || formula_editor(state)}
+                {move || formula_editor(state, id)}
             </Show>
             <Show when=move || held().is_some()>
-                <p class="dna-notebook-draft">"Edited · not run"
+                <p class="dna-notebook-draft">"Edited · not run "
                     <button type="button" data-command="notebook.revert"
                         on:click=move |_| invoke(session, "notebook.revert", id)>
                         "Revert cell"
@@ -409,7 +522,7 @@ fn formula(
                 </p>
             </Show>
         </div>
-        <div class="dna-notebook-output" aria-label="Output" on:dblclick=open>
+        <div class="dna-notebook-output" aria-label="Output" class:dna-notebook-fresh=move || fresh.get() on:dblclick=open>
             {move || {
                 if folded { return view! { <p>"Output folded"</p> }.into_any(); }
                 let Some(cell) = cell.get() else {
@@ -430,38 +543,63 @@ fn formula(
                 }.into_any()
             }}
         </div>
-        <Show when=move || cell.get().is_some_and(|cell| cell.input.starts_with('='))>
-            <button type="button" data-command="notebook.tree"
-                aria-expanded=move || structure.get().to_string()
-                title="Show each part of the formula with its value"
-                on:click=move |_| invoke(session, "notebook.tree", id)>
-                "Formula parts"
-            </button>
-        </Show>
         <Show when=move || structure.get()>
             {at.map(|at| dna_kit::live_tree::live_tree(session, at))}
         </Show>
     }
 }
 
+/// Holds for a moment after a shown result becomes another one, so the eye finds what a change reached.
+fn changed(text: Signal<Option<String>>) -> RwSignal<bool> {
+    let fresh = RwSignal::new(false);
+    Effect::new(move |before: Option<Option<String>>| {
+        let now = text.get();
+        // Leaving out a moment in which nothing is known keeps a reload quiet.
+        let Some(now) = now else { return before.flatten() };
+        if before.flatten().is_some_and(|before| before != now) {
+            fresh.set(true);
+            set_timeout(move || { fresh.try_set(false); }, std::time::Duration::from_millis(900));
+        }
+        Some(now)
+    });
+    fresh
+}
+
 fn formula_text(
     session: Session, text: &str, links: &[query::FormulaNameLink], line_numbers: bool,
 ) -> Vec<AnyView> {
+    let runs = dna_formula_ui::formula_field::shown_runs(text);
     let mut offset = 0;
     let mut content = Vec::new();
     let mut links = links.iter().peekable();
     for (number, line) in text.split_inclusive('\n').enumerate() {
         if line_numbers {
-            content.push(format!("{}  ", number + 1).into_any());
+            content.push(view! { <span class="dna-notebook-line">{format!("{}  ", number + 1)}</span> }.into_any());
         }
         let units = line.encode_utf16().collect::<Vec<_>>();
+        // The text from `start` to `end` of this line, each part in its colour.
+        let coloured = |content: &mut Vec<AnyView>, start: usize, end: usize| {
+            let mut at = start;
+            for run in runs.iter().filter(|run| run.end > offset + start && run.start < offset + end) {
+                let (from, to) = (run.start.max(offset + start) - offset, run.end.min(offset + end) - offset);
+                if at < from {
+                    content.push(String::from_utf16_lossy(&units[at..from]).into_any());
+                }
+                let class = run.class.clone();
+                content.push(view! { <span class=class>{String::from_utf16_lossy(&units[from..to])}</span> }.into_any());
+                at = to;
+            }
+            if at < end {
+                content.push(String::from_utf16_lossy(&units[at..end]).into_any());
+            }
+        };
         let mut cursor = 0;
         while let Some(link) = links.next_if(|link| link.start < offset + units.len()) {
             if link.start < offset + cursor || link.end <= link.start || link.end > offset + units.len() {
                 continue;
             }
             let (start, end) = (link.start - offset, link.end - offset);
-            content.push(String::from_utf16_lossy(&units[cursor..start]).into_any());
+            coloured(&mut content, cursor, start);
             let label = String::from_utf16_lossy(&units[start..end]);
             let source = link.source.clone();
             content.push(view! {
@@ -470,20 +608,28 @@ fn formula_text(
             }.into_any());
             cursor = end;
         }
-        content.push(String::from_utf16_lossy(&units[cursor..]).into_any());
+        coloured(&mut content, cursor, units.len());
         offset += units.len();
     }
     content
 }
 
-fn formula_editor(state: State) -> impl IntoView {
+/// The field over a cell that is in the workbook already. A worksheet's cell can be pointed at with the arrow keys; in
+/// the Notebook's own cells those keys move the caret, as no worksheet is in view.
+fn formula_editor(state: State, id: AnchorId) -> impl IntoView {
     let session = state.session;
     let text = TextBinding::new(Signal::derive(move || session.entry()), move |text| {
         session.edit_text(text)
     });
     let assist = FormulaAssist::new(text);
-    assist.enable_worksheet_pointing(move || session.edit().map_or((1, 1), |edit| (edit.at.2, edit.at.3)));
-    evaluate_draft_part(session, assist);
+    let own = untrack(|| state.snapshot()).is_ok_and(|snapshot| {
+        snapshot.chain.cells.iter().any(|item| item.id == id && item.owns_cell())
+    });
+    if !own {
+        assist.enable_worksheet_pointing(move || session.edit().map_or((1, 1), |edit| (edit.at.2, edit.at.3)));
+    }
+    assist.use_part_keymap();
+    evaluate_parts(session, assist, move || session.edit().map(|edit| (edit.at, edit.text)));
     let functions = dna_kit::functions::known_functions(session, || true);
     dna_formula_ui::function_card::attach_functions(assist, functions);
     state.formula_editor.set_value(Some(assist));
@@ -491,44 +637,44 @@ fn formula_editor(state: State) -> impl IntoView {
         state.formula_editor.try_set_value(None);
     });
     let diagnostics = Signal::derive(Vec::new);
+    let text_now = Signal::derive(move || session.entry());
     view! {
-        <div class="dna-notebook-formula-editor" data-dna-editor="true">
-            {assist.anchored_field(diagnostics, None, 2, "Enter an Excel formula")}
+        <div class="dna-notebook-editor" data-dna-editor="true" data-notebook-editor>
+            {assist.anchored_field(diagnostics, None, 1, "Type a formula")}
             <Show when=move || !assist.part_status().get().is_empty()>
-                <p role="status">{move || assist.part_status().get()}</p>
+                <p class="dna-notebook-hint" role="status">{move || assist.part_status().get()}</p>
             </Show>
         </div>
+        {super::preview::line(state, text_now, Signal::derive(move || session.edit().map(|edit| edit.at)))}
     }
 }
 
 type PartReply = Box<dyn FnOnce(Result<String, String>)>;
 
-fn evaluate_draft_part(session: Session, assist: FormulaAssist) {
+/// F9 on a part of the text in the field. `draft`: the cell it is for, and its text.
+pub(super) fn evaluate_parts(session: Session, assist: FormulaAssist, draft: impl Fn() -> Option<(Key, String)> + Copy + 'static) {
     let request = RwSignal::new(None::<query::EvaluateDraftPart>);
     let pending = StoredValue::new_local(None::<PartReply>);
     let work = session.following_with_budget::<query::EvaluateDraftPart>(dna_kit::live_tree::EXPRESSION_BUDGET);
-    assist.use_part_keymap();
     assist.enable_part_evaluation(move |start, len, reply| {
-        let Some(edit) = session.edit() else {
+        let Some((at, formula)) = untrack(draft) else {
             reply(Err("Open a Notebook formula.".into()));
             return;
         };
         pending.set_value(Some(reply));
-        request.set(Some(query::EvaluateDraftPart {
-            at: edit.at, formula: edit.text, start, len,
-        }));
+        request.set(Some(query::EvaluateDraftPart { at, formula, start, len }));
     });
     Effect::new(move |_| {
-        let draft = request.get();
-        let result = match work.at(draft.clone()) {
+        let asked = request.get();
+        let result = match work.at(asked.clone()) {
             Live::Ready(answer) => Ok(answer.body.literal),
             Live::Refused(reason) => Err(dna_kit::refusal_text(reason)),
             _ => return,
         };
-        let Some(draft) = draft else { return };
+        let Some(asked) = asked else { return };
         request.set(None);
         let reply = pending.try_update_value(Option::take).flatten();
-        if session.edit().is_some_and(|edit| edit.at == draft.at && edit.text == draft.formula)
+        if untrack(draft).is_some_and(|(at, formula)| at == asked.at && formula == asked.formula)
             && let Some(reply) = reply
         {
             reply(result);
@@ -584,7 +730,15 @@ fn rows(state: State, id: AnchorId, source: SourceRef) -> impl IntoView {
                 page.matched_rows
             )
         };
+        // The Notebook's own results count from 1: where they are kept says nothing to their reader.
+        let own = untrack(|| state.snapshot()).is_ok_and(|snapshot| {
+            snapshot.chain.cells.iter().any(|item| item.id == id && item.owns_cell())
+        });
+        let first = page.bounds.0.2;
         let headers = page.headers.unwrap_or_else(|| {
+            if own {
+                return (1..=page.columns).map(|column| column.to_string()).collect();
+            }
             (0..page.columns)
                 .map(|column| calc_skin::address::column_letters(page.bounds.0.3 + column))
                 .collect()
@@ -610,8 +764,8 @@ fn rows(state: State, id: AnchorId, source: SourceRef) -> impl IntoView {
                 </div>
                 <div class="dna-notebook-table-scroll">
                     <table aria-label="Workbook results" aria-rowcount=page.matched_rows + 1>
-                        <thead><tr>
-                            <th scope="col">"Row"</th>
+                        <thead hidden={own && page.columns == 1}><tr>
+                            <th scope="col"><span class="dna-notebook-away">"Row"</span></th>
                             {headers.into_iter().enumerate().map(|(col, label)| view! {
                                 <th scope="col"><button type="button" data-command="notebook.rows-sort"
                                     on:click=move |_| invoke(session, "notebook.rows-sort", (id, col as u32))>
@@ -621,8 +775,11 @@ fn rows(state: State, id: AnchorId, source: SourceRef) -> impl IntoView {
                         </tr></thead>
                         <tbody>{page.rows.into_iter().enumerate().map(|(index, row)| view! {
                             <tr aria-rowindex=page.offset as usize + index + 2>
-                                <th scope="row">{row.row}</th>
-                                {row.cells.into_iter().map(|cell| view! { <td>{value(cell)}</td> }).collect_view()}
+                                <th scope="row">{if own { row.row.saturating_sub(first) + 1 } else { row.row }}</th>
+                                {row.cells.into_iter().map(|cell| {
+                                    let words = matches!(cell.shown.value, calc_skin::RawValue::Text(_));
+                                    view! { <td class:dna-notebook-words=words>{value(cell)}</td> }
+                                }).collect_view()}
                             </tr>
                         }).collect_view()}</tbody>
                         {page.totals.map(|totals| view! {
@@ -816,10 +973,33 @@ pub(super) fn reveal(id: AnchorId) {
     if let Ok(Some(element)) =
         leptos::prelude::document().query_selector(&format!("[data-notebook-cell='{id}']"))
     {
-        element.scroll_into_view();
+        let options = web_sys::ScrollIntoViewOptions::new();
+        options.set_block(web_sys::ScrollLogicalPosition::Nearest);
+        element.scroll_into_view_with_scroll_into_view_options(&options);
     }
     #[cfg(not(target_arch = "wasm32"))]
     let _ = id;
+}
+
+/// How a formula in the Notebook writes these cells: with their worksheet, and `#` for all that a formula fills.
+pub(super) fn reference(session: Session, source: &SourceRef) -> Option<String> {
+    let spill = matches!(source, SourceRef::Spill { .. });
+    let at = first_cell(source)?;
+    let last = match source {
+        SourceRef::Cells { areas, .. } => areas.first()?.1,
+        _ => at,
+    };
+    let sheet = super::author::sheet_name(session, Sheet(at.0, at.1)).ok()?;
+    let cell = |at: Key| format!("{}{}", calc_skin::address::column_letters(at.3), at.2);
+    let area = if last == at { cell(at) } else { format!("{}:{}", cell(at), cell(last)) };
+    Some(format!("{}!{area}{}", calc_skin::address::quoted_sheet(&sheet), if spill { "#" } else { "" }))
+}
+
+/// Nothing has the keyboard, or only the Notebook itself.
+pub(super) fn keyboard_is_free() -> bool {
+    document().active_element().is_none_or(|now| {
+        now.tag_name() == "BODY" || now.get_attribute("data-dnacalc").as_deref() == Some("notebook")
+    })
 }
 
 /// Gives the keyboard back to the Notebook, so its keys move between cells again.
@@ -828,7 +1008,9 @@ pub(super) fn focus_chain() {
     if let Ok(Some(element)) = leptos::prelude::document().query_selector("[data-dnacalc='notebook']") {
         use leptos::wasm_bindgen::JsCast;
         if let Ok(element) = element.dyn_into::<leptos::web_sys::HtmlElement>() {
-            let _ = element.focus();
+            let options = web_sys::FocusOptions::new();
+            options.set_prevent_scroll(true);
+            let _ = element.focus_with_options(&options);
         }
     }
 }

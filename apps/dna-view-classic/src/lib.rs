@@ -16,6 +16,7 @@ pub const COMPOSITION: Composition = Composition {
         strip: StripContents::Excel,
         contributions: &[],
         ribbon: true,
+        own_entry: false,
     },
     key_tips: Some("classic.key-tips"),
     panel: Some("selection-pane"),
