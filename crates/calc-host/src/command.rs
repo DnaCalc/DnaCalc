@@ -1166,8 +1166,11 @@ fn stage_slice<T>(
             }
         }
     }
-    crate::tables::validate_cells(host, &batch)
-        .map_err(|s| CommandError::Document(EditError::SheetOperation(s)))?;
+    // What undo and redo bring back stood in the workbook once.
+    if !host.replaying {
+        crate::tables::validate_cells(host, &batch)
+            .map_err(|s| CommandError::Document(EditError::SheetOperation(s)))?;
+    }
     for op in &batch.operations {
         if let WorkbookOp::SetTables(tables) = op {
             crate::tables::validate(host, tables, &crate::tables::proposed_merges(&batch.operations))

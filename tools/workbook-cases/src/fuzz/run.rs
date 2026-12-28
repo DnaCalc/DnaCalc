@@ -59,6 +59,8 @@ pub(crate) struct State {
     pub circular: bool,
     /// The cells on a circle, and the one the user is told of.
     pub circle: Vec<(usize, At)>,
+    /// Circles are iterated.
+    pub iterates: bool,
     pub named: Option<(usize, At)>,
     /// Data tables wait to be calculated, everything else does not.
     pub tables_wait: bool,
@@ -279,6 +281,7 @@ pub(crate) fn state_of(
     };
     Ok(State {
         circle: host.circular_cells().into_iter().map(place).collect(),
+        iterates: host.model().definitions().iteration().enabled(),
         named: host.circular_reported().map(place),
         tables_wait: host.calc_mode() == CalcMode::AutomaticExceptTables,
         overrun: overrun(host, &book, &facts.filled),

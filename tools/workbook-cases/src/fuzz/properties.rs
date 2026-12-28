@@ -5,7 +5,7 @@ use super::always::{
     calculates_a_part, cuts_an_array, entered, never_taken, no_circle, reasoned, unasked, unowned,
 };
 use super::case::Case;
-use super::explain::{Area, Moves, TableFacts, settled, unexplained, unkept};
+use super::explain::{Area, Facts, Moves, TableFacts, settled, unexplained, unkept};
 use super::run::{
     Difference, Except, Run, State, Way, calculates, difference, open, run, start, state_of, take,
 };
@@ -287,6 +287,19 @@ fn kept_by(step: &[Value], before: &State, after: &State) -> (usize, Option<(Str
         Some((moves, rigid)) => unkept(before, after, &*moves, rigid),
         None => (0, None),
     }
+}
+
+/// Whether `step` deletes all the data rows of a table. The table keeps one, so other rows go than the step names.
+fn empties_a_table(step: &[Value], facts: &Facts) -> bool {
+    let deleted = |place: usize| step.get(place).and_then(Value::as_u64);
+    let (true, Some(first), Some(count)) = (step[0] == "delete-rows", deleted(2), deleted(3)) else {
+        return false;
+    };
+    facts.tables.iter().any(|table| {
+        let top = u64::from(table.area.first.0 + table.headers);
+        let bottom = u64::from(table.area.last.0 - table.totals);
+        first <= top && bottom < first + count
+    })
 }
 
 /// Where a step puts each cell, and whether a range that grows or shrinks by it is left out of what is judged.
@@ -967,7 +980,7 @@ impl Checker<'_> {
         for k in 1..states.len() {
             let (before, after) = (&states[k - 1], &states[k]);
             let step = &self.case.steps[k - 1];
-            if after.refused.is_some() {
+            if after.refused.is_some() || empties_a_table(step, &before.facts) {
                 continue;
             }
             let moves = match moves_of(step, before, after) {
@@ -1015,15 +1028,7 @@ impl Checker<'_> {
             }
             let after = texts(&states[k]);
             let (step, facts) = (&self.case.steps[k - 1], &states[k - 1].facts);
-            // A table that would lose all its data rows keeps one, so other rows go than the step names.
-            if step[0] == "delete-rows"
-                && let (Some(first), Some(count)) = (step[2].as_u64(), step[3].as_u64())
-                && facts.tables.iter().any(|table| {
-                    let top = u64::from(table.area.first.0 + table.headers);
-                    let bottom = u64::from(table.area.last.0 - table.totals);
-                    first <= top && bottom < first + count
-                })
-            {
+            if empties_a_table(step, facts) {
                 before = after;
                 continue;
             }

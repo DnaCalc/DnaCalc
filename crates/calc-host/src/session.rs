@@ -4628,8 +4628,10 @@ impl HostSession {
         self.history.keep_shown(&self.host.engine, edits, self.host.calc_mode() == CalcMode::Manual);
         let filled = self.filled_by_new_rows(edits);
         let base = self.host.revision();
-        let committed =
-            dispatch_slice(&mut self.host, base, edits).map_err(IntentError::Command)?;
+        self.host.replaying = shown.is_some();
+        let committed = dispatch_slice(&mut self.host, base, edits);
+        self.host.replaying = false;
+        let committed = committed.map_err(IntentError::Command)?;
         self.unshown.extend(filled);
         self.moved |= !coordinates.is_empty() || edits.iter().any(|edit| matches!(edit, CellEdit::Axis(_)));
         // Under Automatic calculation the calculation that follows fills them.

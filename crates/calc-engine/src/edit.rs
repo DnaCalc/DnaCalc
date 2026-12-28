@@ -1361,9 +1361,11 @@ pub fn commit_edit(mut change: PreparedEngineChange<'_, '_>) -> CommitReceipt {
         }
     }
     // New iteration settings (dc-y2o.2): the formulas the last recalculation found on a circular
-    // reference are calculated again under them.
+    // reference are calculated again under them, except those whose evaluation never met the circle
+    // (a blocked spill beside its reader): their results do not depend on the settings.
     if change.iteration_changed {
-        let members: Vec<NodeId> = state.cycle_members.iter().copied().collect();
+        let members: Vec<NodeId> =
+            state.cycle_members.difference(&state.cycle_unmet).copied().collect();
         state.pending.extend(members);
     }
     if let Some(moves) = change.moves.take() {
