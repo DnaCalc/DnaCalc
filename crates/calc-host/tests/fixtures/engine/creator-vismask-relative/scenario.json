@@ -1,0 +1,54 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-vismask-relative",
+  "shape": [
+    "vismask"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/formulas/count-visible-rows-with-criteria",
+    "section": "Count visible rows with criteria",
+    "statement": "SUBTOTAL with code 103 can test visibility one cell at a time. COUNTIFS alone does not distinguish visible rows."
+  },
+  "description": "Use a caller-relative name in one-cell subtotals. Copy down and compare the helper column with an explicit reference.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "B1": "Value",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "A5": "y",
+          "A6": "x",
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "B5": 16,
+          "B6": 32,
+          "C2": "=SUBTOTAL(103,ThisItem)",
+          "D2": "=SUBTOTAL(103,A2)",
+          "F1": "=SUM(C2:C6)",
+          "G1": "=SUM(D2:D6)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "ThisItem",
+        "refers_to": "=Grid!$A1"
+      }
+    ]
+  },
+  "steps": [
+    ["fill-down","Grid!C2:D6"],
+    ["hide-rows","Grid",3,1],
+    ["hide-rows","Grid",5,1],
+    ["clear","Grid!A2"],
+    ["show-rows","Grid",3,3],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

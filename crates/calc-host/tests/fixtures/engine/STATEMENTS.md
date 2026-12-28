@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **534 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **544 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 534 or select a group](#run-from-the-repository-root).
+[Run all 544 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -54,6 +54,31 @@ This snapshot covers the first 429 workbooks on 28 December 2026. Only the cases
 | An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
 
 ## Further experiments
+
+### Visibility through helper formulas
+
+[One subtotal per row](creator-vismask-helper/scenario.json) and [MAP over INDEX references](creator-vismask-index/scenario.json) both expose the same difference after hiding a row and then applying a filter. In the helper version at step 2, Excel's C4 is 1 and DNA Calc's is 0. The FILTER result starts with 2 in both engines, but its second element is 8 versus 32. A comparison of the top left value alone would miss the disagreement. Excel returns three elements totalling 42 and DNA Calc two totalling 34. The MAP version also gives those counts and totals.
+
+The other eight cases match, including [a table column](creator-vismask-table/scenario.json) and [a named LAMBDA](creator-vismask-lambda/scenario.json).
+
+```text
+cargo xtask scenario --case creator-vismask-helper --case creator-vismask-index --out target/visibility-helpers
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 10 workbooks and 91 states. Of 469 formula readings, 431 matched and 38 differed. A fresh Excel session reproduced all 36 states in 4 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-blank](creator-vismask-blank/scenario.json) | Use an empty string, true blank and zero as visibility probes. Compare a mask based on labels with one based on amounts. | 0 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-byrow](creator-vismask-byrow/scenario.json) | Compare BYROW over the original cells and over a calculated array with a reference selected by INDEX. | 0 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-helper](creator-vismask-helper/scenario.json) | Use one helper per row to drive a FILTER spill and a sum. Compare helper values, spill length and a single direct subtotal. | 22 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-index](creator-vismask-index/scenario.json) | Use MAP with INDEX on row numbers. Compare the mask spill with a direct count and weighted sum. | 16 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-indirect](creator-vismask-indirect/scenario.json) | Compare a direct row with INDIRECT and OFFSET before and after an address change. Hide the old and new target separately. | 0 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-lambda](creator-vismask-lambda/scenario.json) | Pass a single cell to a named LAMBDA and a local LET. Compare direct SUBTOTAL and an explicitly computed argument. | 0 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-manual](creator-vismask-manual/scenario.json) | Change the visibility mask in manual mode. Calculate the consumer first, then the spill anchor, then the consumer again. | 0 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-offset](creator-vismask-offset/scenario.json) | Use a vector of single-row OFFSET references to build a visibility mask. Compare a conditional count, a weighted sum and ordinary COUNTIF. | 0 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-relative](creator-vismask-relative/scenario.json) | Use a caller-relative name in one-cell subtotals. Copy down and compare the helper column with an explicit reference. | 0 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-table](creator-vismask-table/scenario.json) | Hide table members while comparing a structured reference and the same cells in ordinary address notation. | 0 | 0 |
 
 ### Repeating a filter or a hide operation
 
@@ -982,13 +1007,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 534 cases against saved Excel readings.
+# Replay all 544 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 129 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 458 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 468 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.

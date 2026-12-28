@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-vismask-manual",
+  "shape": [
+    "vismask"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/formulas/count-visible-rows-with-criteria",
+    "section": "Count visible rows with criteria",
+    "statement": "SUBTOTAL with code 103 can test visibility one cell at a time. COUNTIFS alone does not distinguish visible rows."
+  },
+  "description": "Change the visibility mask in manual mode. Calculate the consumer first, then the spill anchor, then the consumer again.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "B1": "Value",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "A5": "y",
+          "A6": "x",
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "B5": 16,
+          "B6": 32,
+          "D1": "=MAP(SEQUENCE(5),LAMBDA(idx,SUBTOTAL(103,INDEX(A2:A6,idx))))",
+          "E1": "=SUMPRODUCT(D1#,B2:B6)",
+          "F1": "=SUBTOTAL(109,B2:B6)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["hide-rows","Grid",3,2],
+    ["calculate-range","Grid!E1"],
+    ["calculate-range","Grid!D1"],
+    ["calculate-range","Grid!E1"],
+    ["calculate"],
+    ["show-rows","Grid",3,2],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

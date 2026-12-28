@@ -1,0 +1,55 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-vismask-lambda",
+  "shape": [
+    "vismask"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/formulas/count-visible-rows-with-criteria",
+    "section": "Count visible rows with criteria",
+    "statement": "SUBTOTAL with code 103 can test visibility one cell at a time. COUNTIFS alone does not distinguish visible rows."
+  },
+  "description": "Pass a single cell to a named LAMBDA and a local LET. Compare direct SUBTOTAL and an explicitly computed argument.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "B1": "Value",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "A5": "y",
+          "A6": "x",
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "B5": 16,
+          "B6": 32,
+          "D1": "=IsShown(A3)",
+          "E1": "=LET(v,A3,SUBTOTAL(103,v))",
+          "F1": "=SUBTOTAL(103,A3)",
+          "G1": "=IsShown(A3&\"\")"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "IsShown",
+        "refers_to": "=LAMBDA(item,SUBTOTAL(103,item))"
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",3,1],
+    ["hide-rows","Grid",4,2],
+    ["show-rows","Grid",3,2],
+    ["set","Grid!B5",17],
+    ["show-rows","Grid",5,1],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
