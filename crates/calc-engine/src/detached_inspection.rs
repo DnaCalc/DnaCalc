@@ -158,7 +158,7 @@ impl<'a> FormulaInspection<'a> {
         if let Some(FormulaResult::Calculated { calculation, .. }) = state.result(self.at) {
             tick = calculation.tick().get();
             if let Some(stamp) = calculation.stamp()
-                && let ComputationOrigin::Evaluated { root } = &stamp.computed_by
+                && let ComputationOrigin::Evaluated { root } = stamp.computed_by()
             {
                 seed = crate::random::evaluation_seed(seed, root.pass.ordinal, root.evaluation);
             }

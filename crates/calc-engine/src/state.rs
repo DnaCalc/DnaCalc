@@ -675,7 +675,7 @@ pub struct Validation<'a> {
 
 impl<'a> Validation<'a> {
     /// The claim of the result at `at`, if it is still up to date ([`EngineState::validated_result`]).
-    pub fn result(&self, at: CellKey) -> Option<&'a crate::contract::FreshnessClaim> {
+    pub fn result(&self, at: CellKey) -> Option<crate::contract::FreshnessClaim> {
         if self.unsettled().contains(&self.state.node_at(at)?) {
             return None;
         }
@@ -1725,7 +1725,7 @@ impl EngineState {
         &self,
         inputs: &ModelRoot,
         at: CellKey,
-    ) -> Option<&crate::contract::FreshnessClaim> {
+    ) -> Option<crate::contract::FreshnessClaim> {
         let validation = self.validation(inputs);
         if validation.unsettled().contains(&self.node_at(at)?) {
             return None;
@@ -1749,7 +1749,7 @@ impl EngineState {
         inputs: &ModelRoot,
         progress: &crate::read::Progress,
         at: CellKey,
-    ) -> Option<&crate::contract::FreshnessClaim> {
+    ) -> Option<crate::contract::FreshnessClaim> {
         #[cfg(feature = "growth-counts")]
         crate::work_count::visit(1);
         let stamp = self.result(at)?.stamp()?;
@@ -1760,7 +1760,7 @@ impl EngineState {
         {
             return None;
         }
-        let current = self.contract.requirement(stamp.target.node);
+        let current = self.contract.requirement(stamp.node);
         (current.required == current.satisfied
             && crate::contract::certificate_valid(
                 self,
@@ -1769,7 +1769,7 @@ impl EngineState {
                 stamp,
                 self.contract.facts,
             ))
-        .then_some(&stamp.certification)
+        .then(|| stamp.certification())
     }
 
     /// Every published spill, in anchor order.
