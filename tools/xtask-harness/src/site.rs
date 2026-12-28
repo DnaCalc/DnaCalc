@@ -1409,8 +1409,10 @@ fn verify(
                 .trim()
                 .to_ascii_lowercase()
         };
-        // Caddy names no type for a .br asked for by its own name, which no page does.
-        if essence(served) != essence(want) && !name.ends_with(app::BROTLI) {
+        // Caddy names no type for a .br asked for by its own name, which no page does, nor for forms.code, which the page
+        // reads as bytes: without a type a file is plain data (RFC 9110, 8.3).
+        let untyped = |served: &str| served.is_empty() && want == "application/octet-stream";
+        if essence(served) != essence(want) && !name.ends_with(app::BROTLI) && !untyped(served) {
             failures.push(format!("{path}: content type {served:?}, not {want:?}"));
         }
         for (header, value) in headers.for_path(&path) {
@@ -1433,7 +1435,7 @@ fn verify(
                         failures.push(format!("{path}: the compressed bytes are not build.json's"));
                     }
                     let served = got.header("content-type").unwrap_or_default();
-                    if essence(served) != essence(want) {
+                    if essence(served) != essence(want) && !untyped(served) {
                         failures.push(format!("{path}: compressed, its content type is {served:?}, not {want:?}"));
                     }
                 }

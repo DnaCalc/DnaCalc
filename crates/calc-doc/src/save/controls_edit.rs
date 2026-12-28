@@ -10,7 +10,7 @@
 use super::{
     SaveRefusal,
     author::Changes,
-    controls::{AFTER_CONTROLS, check, chosen, control_unit, controls_element, div_side, escape, first_buttons, item_list, quoted, vml_anchor, vml_points, vml_shape, vml_side, vml_text},
+    controls::{check, chosen, control_unit, div_side, escape, first_buttons, item_list, quoted, vml_anchor, vml_points, vml_shape, vml_side, vml_text, with_units},
     parts,
     reader::Reader,
     text::{RawTag, Splice},
@@ -624,6 +624,12 @@ fn change(
                 vml_edits.push(retag(vml_source, shape, &[("style", Some(&style_with(shape, new.hidden)))]));
             }
             let Some(data) = all(shape, "ClientData").into_iter().next() else { continue };
+            if old.lock_aspect != new.lock_aspect {
+                match all(shape, "lock").first() {
+                    Some(lock) => vml_edits.push(retag(vml_source, lock, &[("aspectratio", new.lock_aspect.then_some("t"))])),
+                    None => vml_edits.push(((data.start_tag.0, data.start_tag.0), b"<o:lock v:ext=\"edit\" aspectratio=\"t\"/>".to_vec())),
+                }
+            }
             let prefix = data_prefix(vml_source, data);
             let changes = vml_changes(old, new);
             if (!changes.is_empty() || old.list.items != new.list.items) && RawTag::parse(&vml_source[data.start_tag.0..data.start_tag.1]).is_empty() {
@@ -766,7 +772,7 @@ fn change(
     let gone: Vec<String> = relationships.iter().filter_map(|rid| target_of(rid)).collect();
     let mut bytes = apply(source, edits);
     if !units.is_empty() {
-        bytes = parts::worksheet_child(&xml.with_bytes(bytes), "controls", &controls_element(&units), AFTER_CONTROLS)?;
+        bytes = with_units(sheet, &xml.with_bytes(bytes), &units)?;
     }
     parts::put_part(package, out, sheet, bytes);
     parts::remove_relationship_ids(package, out, sheet, &relationships)?;

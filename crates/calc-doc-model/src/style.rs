@@ -143,11 +143,22 @@ pub struct CellFormat {
 /// A named cell style (`cellStyle`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct CellStyle {
+    /// A built-in style's is English, whatever Excel wrote the file.
     pub name: String,
+    /// What the file calls a built-in style in another language, as `Standard` for `Normal`. A save writes it again.
+    pub local_name: Option<String>,
     pub xf_id: u32,
     pub builtin_id: Option<u32>,
     pub custom_builtin: bool,
     pub hidden: bool,
+}
+
+impl CellStyle {
+    /// Whether `name` is this style's, in any case: a built-in style answers to its English name and to the file's.
+    pub fn is_named(&self, name: &str) -> bool {
+        let name = name.to_lowercase();
+        self.name.to_lowercase() == name || self.local_name.as_ref().is_some_and(|local| local.to_lowercase() == name)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]

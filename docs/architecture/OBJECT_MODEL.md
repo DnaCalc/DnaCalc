@@ -1468,7 +1468,8 @@ Found by running the macros of public workbooks.
   refused. For an add-in the member still makes the control of its own (`SheetControlHost`).
 - The workbook keeps the control in `ActiveXChanges::added` (calc-doc) and its place as a drawing object with
   `kept = "ActiveX control"`; its name is the drawing object's. The running control is made in the project that holds the
-  sheet's module (`CalcFormsHostAddControl`), so a sheet without a module takes none.
+  sheet's module (`CalcFormsHostAddControl`). A sheet that the macro has just made or copied has no module in the running
+  project: its controls run in a module of their own (`CalcFormsNewSheets`) until the macro has ended.
 - The macro uses the control at once through `OLEObject.Object`. The sheet's module gets a variable and events for it when
   the macros start anew, which they do once the macro has ended; variables of modules lose their values then.
 - A save writes the ActiveX part with the control's state, the `controls` of the worksheet and the shape in the legacy
@@ -1567,6 +1568,24 @@ still differs, which is `CallByName` with an empty name.
   were inserted, deleted or sized, and also where the file's own transform names another place than its cells. Still open:
   the `Top` of a running ActiveX control after rows went in above it, and the place that is saved of one that code moved
   before they did.
+
+### 10zzp. Shapes beside controls and whole rows (dc-3zb90, dc-m2mm5)
+
+Excel hasn't been asked about these yet, except where it is said.
+
+- A worksheet without a module in the file gets an empty one when the project adds controls or the sheet has ActiveX controls.
+- `Range("A1") = OLEObjects(1).Object` stores the control's value: an object of the project gives its default member.
+- `Left`, `Top`, `Width`, `Height` and `Visible` of several shapes at once also work with an ActiveX control among them.
+- `LockAspectRatio` of a Forms control is `o:lock aspectratio` in the legacy drawing; when it is on, the other side goes along.
+  That of an ActiveX control's shape is still refused, and so is `ScaleWidth`.
+- `ZOrder` leaves controls and embedded documents alone that stand only in the legacy drawing.
+- A new Forms button can be saved on a sheet that has ActiveX controls of the file.
+- Copied whole rows are written to the last column that any worksheet uses. Past it each row has one format, so rows pasted on
+  hundreds of rows no longer count as millions of cells.
+- An empty `dataConsolidate` element in the file doesn't stop a copy of the worksheet.
+- A built-in cell style is found by its English name and by the name the file gives it (`Styles("Normal")` where the file says
+  "Standard"). `Name` answers the English one, and the file keeps its own when it is saved.
+- `ActiveWindow.SelectedSheets.HPageBreaks` and `VPageBreaks` are those of the active sheet; on any other `Sheets` they are error 450.
 
 ## 11. Open items
 

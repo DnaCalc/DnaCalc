@@ -1135,7 +1135,9 @@ impl LoadedWorkbook {
                     "oleObjects" => return Some(OBJECTS),
                     "picture" => return Some("a background picture"),
                     "customSheetViews" => return Some("custom views"),
-                    "dataConsolidate" => return Some("data consolidation settings"),
+                    // Without attributes and sources it says what a sheet without one has.
+                    "dataConsolidate" if e.attributes.is_empty() => {}
+                    "dataConsolidate" | "dataRefs" => return Some("data consolidation settings"),
                     "webPublishItems" => return Some("web publishing settings"),
                     _ => {}
                 },

@@ -339,23 +339,19 @@ fn failed_load_rolls_back_every_registration_from_its_origin() {
     );
 }
 
-/// Native-only: a known Ftab name absent from CalcFunc must identify the XLL capability owner.
+/// Native-only: what Excel denies a worksheet function, here GET.CELL, is an answer to the add-in and refuses no formula.
 #[test]
-fn known_but_unimplemented_worksheet_callbacks_keep_the_xll_owner() {
+fn a_callback_that_excel_denies_does_not_refuse_the_formula() {
     let fixture = new_fixture();
-    let output = fixture
-        .command()
-        .env("DNA_XLL_NEGATIVE_CALLBACK", "185")
-        .args(["--formula", "=IFERROR(MyUnsupported(),123)"])
-        .output()
-        .unwrap();
-    assert!(!output.status.success());
-    let error = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        error.contains("NotModelled") && error.contains("dc-snz.2"),
-        "{error}"
+    let result = checked(
+        fixture
+            .command()
+            .env("DNA_XLL_NEGATIVE_CALLBACK", "185")
+            .args(["--formula", "=IFERROR(MyUnsupported(),123)"])
+            .output()
+            .unwrap(),
     );
-    assert!(!error.contains("dc-snz.5"), "{error}");
+    assert_eq!(result["results"][0]["value"], 0.);
 }
 
 /// Native-only: an in-context xlStack call uses this thread's actual Windows stack bounds.
@@ -421,25 +417,6 @@ fn failed_second_load_restores_previous_names_and_use_counts() {
         error.contains(
             "after rollback: 52 active registrations, 51 callable names, 0 callback allocations"
         ),
-        "{error}"
-    );
-}
-
-/// Native-only: unimplemented EVALUATE reads remain refusals through native swallowing and IFERROR.
-#[test]
-fn unimplemented_evaluate_reference_remains_a_typed_refusal() {
-    let fixture = new_fixture();
-    let output = fixture
-        .command()
-        .env("DNA_XLL_NEGATIVE_CALLBACK", "257")
-        .env("DNA_XLL_EVALUATE_TEXT", "A1")
-        .args(["--formula", "=IFERROR(MyUnsupported(),123)"])
-        .output()
-        .unwrap();
-    assert!(!output.status.success());
-    let error = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        error.contains("NotModelled") && error.contains("dc-snz.2"),
         "{error}"
     );
 }
@@ -513,10 +490,10 @@ fn nested_read_mode_changes_remain_typed_refusals() {
     );
 }
 
-/// Native-only: constant EVALUATE expressions execute through a real native callback in OneCalc's composition.
+/// Native-only: EVALUATE expressions, an address among them, execute through a real native callback in OneCalc's composition.
 #[test]
-fn constant_evaluate_callbacks_use_the_application_formula_route() {
-    for expression in ["1+1", "=SUM(3,4)*2", "SUM({1,2;3,4})"] {
+fn evaluate_callbacks_use_the_application_formula_route() {
+    for expression in ["1+1", "=SUM(3,4)*2", "SUM({1,2;3,4})", "A1"] {
         {
             let fixture = new_fixture();
             let mut command = fixture.command();

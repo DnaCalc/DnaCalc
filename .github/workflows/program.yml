@@ -24,7 +24,7 @@ jobs:
   page:
     if: contains(inputs.parts, 'browsers') || contains(inputs.parts, 'safari') || contains(inputs.parts, 'window') || contains(inputs.parts, 'mac')
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,11 +34,16 @@ jobs:
           sudo rm -rf /usr/local/lib/android /opt/ghc /usr/share/swift
           sudo fallocate -l 16G /page.swap && sudo chmod 600 /page.swap && sudo mkswap /page.swap && sudo swapon /page.swap
           free -g
-      - run: rustup toolchain install && rustup target add wasm32-unknown-unknown
+      - run: rustup toolchain install && rustup target add wasm32-unknown-unknown wasm32-wasip1
       - run: cargo install wasm-bindgen-cli --version =0.2.117 --locked
-      - run: cargo xtask app bundle classic-preview --out target/page/files --pack target/page/calc-page.block
-        env:
-          DNACALC_WEB_PROFILE: dev
+      # The page as people get it, not the quick build of a developer: the cases wait as long as that one needs.
+      - name: The page for a browser, with its code for macro windows
+        run: |
+          node --version
+          cargo xtask app bundle classic-preview --out target/page/files
+      # The program for a desktop has its own code for macro windows.
+      - name: The page for the program
+        run: cargo xtask app bundle classic-preview --out target/packed --pack target/page/calc-page.block
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: page

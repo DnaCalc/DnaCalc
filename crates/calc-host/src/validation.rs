@@ -512,7 +512,7 @@ impl HostState {
             }
         }
         if let Some(&(first, ..)) = calculated.first() {
-            let calculated_now = self.engine.stale(&self.model).is_some_and(|stale| stale.is_empty());
+            let calculated_now = self.engine.stale_cells(&self.model).is_some_and(|stale| stale.is_empty());
             if calculated_now && let Some(found) = self.check_unaffected(entries, cleared, &calculated) {
                 failures.extend(found);
                 return failures;

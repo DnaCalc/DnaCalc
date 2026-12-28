@@ -349,6 +349,7 @@ pub(crate) fn read_styles(package: &Package, part: &str, complements: &super::ch
                     }
                     (Some("cellStyles"), "cellStyle", _) => table.cell_styles.push(CellStyle {
                         name: text(&element, "name").unwrap_or_default(),
+                        local_name: None,
                         xf_id: number(&element, "xfId").unwrap_or(0),
                         builtin_id: number(&element, "builtinId"),
                         custom_builtin: flag(&element, "customBuiltin").unwrap_or(false),
@@ -446,6 +447,7 @@ pub(crate) fn read_styles(package: &Package, part: &str, complements: &super::ch
         }
     }
     events.end()?;
+    crate::cell_styles::name_built_in_styles(&mut table);
     Ok(table)
 }
 
