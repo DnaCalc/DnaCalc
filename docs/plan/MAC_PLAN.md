@@ -214,8 +214,11 @@ In order of how soon a person misses it:
 5. **Trackpad, Retina and dark mode.** Smooth scrolling, pinch, sharp text on a screen of scale 2, and the window moved
    between two screens of different scale.
 6. **Input methods.** Japanese or Chinese input in a cell and in the formula bar; press and hold for accents.
-7. **Fonts.** Workbooks name Calibri and Aptos, which a Mac lacks unless Office is installed. The page then takes
-   fonts of the same widths where we ship them. Compare column widths with Linux.
+7. **Fonts.** Workbooks name Calibri and Aptos, which a Mac lacks. Office keeps its fonts inside its own programs, so
+   other programs lack them there too. The page then takes fonts of the same widths where we ship them.
+   *Done: the page loads Carlito (`web/boot.js`), and Cambria, Consolas and Segoe UI have stand-ins that every Mac has. On a
+   Mac without them, AutoFit gave each text its room at 11 points and 100%, on a screen of scale 1. Not compared with a
+   Linux computer.*
 
 ### Step 6: macros, native libraries and add-ins
 
