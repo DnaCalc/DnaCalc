@@ -2447,6 +2447,10 @@ impl HostSession {
                     } => self.shown_leaving(*sheet),
                     _ => None,
                 };
+                let copied = match &command {
+                    crate::WorkbookCommand::Paste(plan) if self.host.calc_mode() == CalcMode::Manual => plan.copied(),
+                    _ => None,
+                };
                 let mut held = Vec::new();
                 // The formulas a longer table takes in its columns are calculated at once, under Manual calculation
                 // too (Excel 16.0.20625, dc-v3ikr.25), and so are those a column is given (dc-v3ikr.49).
@@ -2455,6 +2459,15 @@ impl HostSession {
                         change: crate::TableChange::Resize { .. } | crate::TableChange::CalculatedColumn { .. },
                         ..
                     });
+                // Excel calculates once more though these change nothing: a name given the definition it had and a sort
+                // that moves no row, but not over a single row (16.0.20729, engine cases cw-action-name, ms-pass-sort and
+                // ms-sortpass-*).
+                let calculates_again = match &command {
+                    crate::WorkbookCommand::Name(_) => true,
+                    crate::WorkbookCommand::SortRows { area, header, .. }
+                    | crate::WorkbookCommand::SortRowsWithOptions { area, header, .. } => area.row_count() > 1 + u32::from(*header),
+                    _ => false,
+                };
                 let command = match command {
                     crate::WorkbookCommand::SortRows { area, keys, header, revision } => {
                         let options = crate::SortOptions::default();
@@ -2484,9 +2497,16 @@ impl HostSession {
                     .map_err(IntentError::Workbook)
                     .and_then(|edits| {
                         if edits.is_empty() {
+                            if calculates_again {
+                                self.calculate_again(&mut receipt);
+                            }
                             return Ok(());
                         }
                         let edits = self.authored_edits(edits);
+                        let mut spills = Vec::new();
+                        if let Some(copied) = copied {
+                            (held, spills) = copied.shown(&self.host, &edits);
+                        }
                         let results = self.data_table_results(&edits);
                         let mut entered = self.spills_entered_into(&edits);
                         if resized {
@@ -2500,7 +2520,7 @@ impl HostSession {
                             &mut receipt,
                         );
                         if done.is_ok() {
-                            self.hold_shown(held, Vec::new(), &mut receipt);
+                            self.hold_shown(held, spills, &mut receipt);
                             self.show_zeros(results, &mut receipt);
                             self.collapse_spills(entered, &mut receipt);
                         }
@@ -2745,7 +2765,8 @@ impl HostSession {
                 } else {
                     // What was cancelled, by an interrupt or a new file name, is calculated now (dc-v3ikr.18).
                     self.host.calculation_cancelled = false;
-                    self.recalculate(&mut receipt);
+                    // Choosing automatic again calculates once more (Excel 16.0.20729, engine case cw-settings-automatic).
+                    self.calculate_again(&mut receipt);
                 }
                 Ok(())
             }
@@ -4494,6 +4515,12 @@ impl HostSession {
                 self.unshown.extend(self.formulas_entered(&edits));
                 self.replacing.extend(over_a_result);
             }
+        } else if !coordinates.is_empty() && self.host.model.definitions().iteration().enabled() {
+            // A circle whose cells moved iterates on from the values it had (Excel 16.0.20729, engine cases
+            // creator-relocate-cycle and creator-shift-cycle).
+            self.host.engine.hold_moved(&taken, &|at| {
+                coordinates.iter().try_fold(at, |at, change| change.cell(at).filter(|_| !change.overwrites(at)))
+            });
         }
         // Keep the inverse with this entry's Change even when recalculation defers delivery.
         let undo_entry = self
@@ -5005,6 +5032,14 @@ impl HostSession {
         self.after_commit(receipt, None);
         self.show_zeros(self.data_tables_without_values(), receipt);
         Ok(())
+    }
+
+    /// Calculates as after an edit: what waits, the volatile formulas and the circles. Nothing under manual calculation.
+    fn calculate_again(&mut self, receipt: &mut IntentReceipt) {
+        if self.host.calc_mode() != CalcMode::Manual {
+            self.host.published = None;
+            self.recalculate(receipt);
+        }
     }
 
     /// Runs one authorized step and delivers any publication it completed.

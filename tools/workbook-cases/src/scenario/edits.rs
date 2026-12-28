@@ -373,15 +373,14 @@ pub(super) fn apply(
                 criteria: Some(criterion(condition)?),
             };
             let sheet = area.sheet();
-            send(
-                session,
-                SkinIntent::Command(WorkbookCommand::AutoFilter {
-                    sheet,
-                    revision,
-                    change,
-                }),
-                drive,
-            )
+            // In a table it is the table's own filter.
+            let tables = session.host().model().definitions().tables().iter();
+            let part = tables.into_iter().find(|table| table.area.contains(area.first())).map(|table| table.part.clone());
+            let command = match part {
+                Some(part) => WorkbookCommand::TableFilter { sheet, revision, part, change },
+                None => WorkbookCommand::AutoFilter { sheet, revision, change },
+            };
+            send(session, SkinIntent::Command(command), drive)
         }
         Edit::FilterOff { sheet } | Edit::FilterAgain { sheet } => {
             let sheet = sheet_id(session.host(), sheet)?;

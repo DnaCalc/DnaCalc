@@ -476,9 +476,9 @@ fn empty_row_filled(host: &HostState, table: &Table, entered: impl Fn(CellKey) -
 }
 
 /// The formulas, names, rules and charts that read all data rows of `table`, with its header or without, reach the
-/// `count` rows that joined it at the end, and so do the column formulas of `grown` (Excel 16.0.20625, 25 December
+/// `count` rows that joined it at the end, or let go of those that left it when `count` is negative, and so do the column formulas of `grown` (Excel 16.0.20625, 25 December
 /// 2026, table-follow.tsv: `SUM(B2:B5)` becomes `SUM(B2:B6)`, but not in `SUM(B3:B5)` or `SUM(B2:E5)`).
-fn reach_joined_rows(host: &HostState, table: &Table, grown: &mut Table, count: u32, edits: &mut Vec<CellEdit>) {
+fn reach_joined_rows(host: &HostState, table: &Table, grown: &mut Table, count: i64, edits: &mut Vec<CellEdit>) {
     let cell = |row, column| CellKey::new(table.sheet, row, column).expect("a cell of the table");
     let data = GridArea::new(
         cell(table.area.first().row() + table.header_rows, table.area.first().column()),
@@ -655,17 +655,22 @@ fn relocated(host: &HostState, source: &str, from: CellKey, to: CellKey) -> Resu
     let moved = moved.ok_or_else(|| refusal("This calculated-column formula cannot be copied"))?;
     Ok(moved.text().to_string_lossy().trim_start_matches('=').to_owned())
 }
+/// Fills the calculated column `index` of `table` from the row `first` down, in the cells that `fills` takes.
 fn column_writes(
     host: &HostState,
     table: &Table,
     index: usize,
     first: u32,
+    fills: impl Fn(CellKey) -> bool,
     edits: &mut Vec<CellEdit>,
 ) -> Result<(), String> {
     let rule = ColumnRule::of(host, table, index)?;
     for row in first..=table.area.last().row() - table.totals_rows {
         let at =
             CellKey::new(table.sheet, row, table.area.first().column() + index as u32).unwrap();
+        if !fills(at) {
+            continue;
+        }
         edits.push(CellEdit::Set {
             at,
             input: rule.input(host, row)?,
@@ -1500,7 +1505,7 @@ pub(crate) fn prepare(
                         }
                     }
                     if at_the_end {
-                        reach_joined_rows(host, &old, &mut table, count, &mut edits);
+                        reach_joined_rows(host, &old, &mut table, i64::from(count), &mut edits);
                     }
                     // The new rows have the format of the row above them; a checkbox starts out as FALSE.
                     let model = if cells.first().row() > first.row() + old.header_rows { cells.first().row() - 1 } else { cells.first().row() };
@@ -1608,6 +1613,10 @@ pub(crate) fn prepare(
                             "This imported table has calculated columns or other metadata whose resizing is unavailable",
                         ));
                     }
+                    // Excel does nothing, not even a calculation (16.0.20729, engine case ms-columncalc-resize).
+                    if area == old.area {
+                        return Ok(Vec::new());
+                    }
                     bounds(host, area, Some(&old.part))?;
                     // Excel's rule: the header stays in its row, and the new area overlaps the old one.
                     if area.first().row() != old.area.first().row() || area.intersection(old.area).is_none() {
@@ -1699,7 +1708,10 @@ pub(crate) fn prepare(
                     let first_new_row = old.area.last().row() - old.totals_rows + 1;
                     for i in 0..table.columns.len() {
                         if table.column_formulas[i].is_some() {
-                            column_writes(host, &table, i, first_new_row, &mut edits)?;
+                            // What stood under the table stays as it is (Excel 16.0.20729, engine cases ms-expand-*).
+                            // The total row that stood there has moved on.
+                            let fills = |at: CellKey| host.model().cell(at).is_none() || old.area.contains(at);
+                            column_writes(host, &table, i, first_new_row, fills, &mut edits)?;
                         }
                     }
                     let bottom = table.area.last().row() - table.totals_rows;
@@ -1713,7 +1725,11 @@ pub(crate) fn prepare(
                         }
                         edits.extend(crate::table_formats::new_rows(host, host.styles(), &table, first_new_row, bottom)?);
                         edits.extend(total_formats(host, &old, area));
-                        reach_joined_rows(host, &old, &mut table, bottom + 1 - first_new_row, &mut edits);
+                        reach_joined_rows(host, &old, &mut table, i64::from(bottom + 1 - first_new_row), &mut edits);
+                    } else if bottom + 1 < first_new_row {
+                        // What reads all rows follows a table that gets shorter as well (Excel 16.0.20729, engine case
+                        // ms-columncalc-shrink).
+                        reach_joined_rows(host, &old, &mut table, -i64::from(first_new_row - bottom - 1), &mut edits);
                     }
                 }
                 TableChange::Options {
@@ -1930,13 +1946,6 @@ pub(crate) fn prepare(
                             "This imported table's calculated metadata is preserved",
                         ));
                     }
-                    if formula.is_some()
-                        && old.filter.as_ref().is_some_and(|f| !f.columns.is_empty())
-                    {
-                        return Err(refusal(
-                            "Clear the table's filters before filling a calculated column",
-                        ));
-                    }
                     let i = column_index(&old, column)?;
                     let formula = formula.map(|s| s.strip_prefix('=').unwrap_or(&s).to_owned());
                     if let Some(source) = &formula {
@@ -1953,11 +1962,27 @@ pub(crate) fn prepare(
                     // `[@Qty]` is stored as a file holds it, as an entry in the column is.
                     let first = CellKey::new(table.sheet, table.area.first().row(), table.area.first().column())
                         .unwrap();
+                    let mut dynamic = false;
                     table.column_formulas[i] = formula.map(|source| {
-                        formula_text(&source)
-                            .ok()
-                            .and_then(|formula| crate::shown::stored_references(host.model(), first, &formula))
-                            .map_or(source, |formula| formula.text().to_string_lossy())
+                        let Ok(formula) = formula_text(&source) else { return source };
+                        let stored = crate::shown::stored_references(host.model(), first, &formula).unwrap_or(formula);
+                        let names = host.model().definitions().name_table();
+                        let named = |sheet: Option<&str>, name: &str| {
+                            if sheet.is_some() {
+                                return None;
+                            }
+                            let node = names
+                                .lookup(calc_doc_model::NameScope::Sheet(table.sheet), name)
+                                .or_else(|| names.lookup(calc_doc_model::NameScope::Workbook, name))?;
+                            Some(node.definition().formula.as_str())
+                        };
+                        match calc_doc::file_form_with_lookup(&stored, &named, &[]) {
+                            Ok(form) => {
+                                dynamic = form.dynamic;
+                                ExcelText::from_utf16_code_units(form.text).to_string_lossy()
+                            }
+                            Err(_) => stored.text().to_string_lossy(),
+                        }
                     });
                     table.opaque = table.column_formulas.iter().any(Option::is_some);
                     if table.column_formulas[i].is_some() {
@@ -1966,8 +1991,19 @@ pub(crate) fn prepare(
                             &table,
                             i,
                             table.area.first().row() + table.header_rows,
+                            // The rows that the table's filter hides keep what they have (Excel 16.0.20729, engine case
+                            // ms-columncalc-filter).
+                            |at| old.filter.as_ref().is_none_or(|filter| !filter.filtered_rows.contains(&at.row())),
                             &mut edits,
                         )?;
+                        // A formula that may give an array does so in each cell, #SPILL! in a table when it is larger than
+                        // one (Excel 16.0.20729, engine case ms-columncalc-spill).
+                        for edit in edits.iter_mut().filter(|_| dynamic) {
+                            if let CellEdit::Set { input: CellInput::Formula(formula), .. } = edit {
+                                *formula = FormulaText::with_form(formula.text().clone(), calc_doc_model::FormulaForm::Dynamic)
+                                    .map_err(|_| refusal("Enter a column formula"))?;
+                            }
+                        }
                     }
                 }
                 _ => unreachable!(),
@@ -2958,6 +2994,10 @@ pub(crate) fn validate_cells(
             O::SetCell { at, input } => {
                 writes.insert(*at, (index, input));
             }
+            // A formula that may spill, which in a table gives #SPILL! when it does.
+            O::SetArray { array, input } if array.area().cell_count() == 1 => {
+                writes.insert(array.anchor(), (index, input));
+            }
             O::Clear { area } => clears.push((index, *area)),
             O::SetDataTable(table) => clears.push((index, table.area())),
             _ => {}
@@ -3042,7 +3082,7 @@ pub(crate) fn validate_cells(
                             row < t.area.first().row() + t.header_rows
                                 || row > t.area.last().row() - t.totals_rows
                         });
-                        if !changed && !added {
+                        if !changed && !added || !added && table.filter.as_ref().is_some_and(|filter| filter.filtered_rows.contains(&row)) {
                             continue;
                         }
                         let at = CellKey::new(
