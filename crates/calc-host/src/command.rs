@@ -688,7 +688,8 @@ pub(crate) fn displayed_number(
 /// does, is pending after the edit and calculates anyway.
 fn changes_only_looks(before: &ModelRoot, op: &WorkbookOp) -> bool {
     let definitions = before.definitions();
-    let shows_all = |filter: Option<&calc_doc_model::AutoFilter>| filter.is_none_or(|filter| filter.filtered_rows.is_empty());
+    // A criterion calculates also where every row meets it (engine case cw-rowpass-all).
+    let arrows_alone = |filter: Option<&calc_doc_model::AutoFilter>| filter.is_none_or(calc_doc_model::AutoFilter::arrows_alone);
     match op {
         WorkbookOp::SetAxisFormat(edit) if edit.axis() == calc_doc_model::Axis::Rows => {
             let row = definitions.axis_layouts().get(edit.sheet(), edit.axis(), edit.index());
@@ -701,10 +702,10 @@ fn changes_only_looks(before: &ModelRoot, op: &WorkbookOp) -> bool {
             now.column_breaks.clone_from(&setup.column_breaks);
             now == *setup
         }
-        WorkbookOp::SetAutoFilter { sheet, filter } => shows_all(definitions.auto_filter(*sheet)) && shows_all(filter.as_ref()),
+        WorkbookOp::SetAutoFilter { sheet, filter } => arrows_alone(definitions.auto_filter(*sheet)) && arrows_alone(filter.as_ref()),
         WorkbookOp::SetTables(next) => {
             let now = definitions.tables();
-            calc_engine::same_table_bindings(now, next) && now.iter().chain(next).all(|table| shows_all(table.filter.as_ref()))
+            calc_engine::same_table_bindings(now, next) && now.iter().chain(next).all(|table| arrows_alone(table.filter.as_ref()))
         }
         WorkbookOp::RestoreNames(names) => names.iter().all(|name| {
             let mut shown = name.clone();
