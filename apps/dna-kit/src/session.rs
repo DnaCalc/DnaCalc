@@ -1673,11 +1673,19 @@ impl Session {
         Some(EditorSelection {
             bounds,
             place: Rc::new(move |(start, end)| {
-                request_animation_frame(move || if let Some(field) = field() {
-                    let _ = field.set_selection_range(start as u32, end as u32);
-                });
+                let Some(field) = field() else { return };
+                if let Some(text) = self.draft_ahead_of(&field.value()) {
+                    field.set_value(&text);
+                }
+                let _ = field.set_selection_range(start as u32, end as u32);
             }),
         })
+    }
+
+    /// The draft's text when an editor still holds `shown`. A caret can be placed in the new text only, and at once: a frame
+    /// later the next letters may be in it, and the caret would go back before them (Firefox, "North", Alt+Enter, "South").
+    pub fn draft_ahead_of(self, shown: &str) -> Option<String> {
+        self.peek(|client| client.edit().map(|edit| edit.text.clone())).filter(|text| text != shown)
     }
 
     /// Rewrite the draft at the editor's UTF-16 selection, or at its end when invoked without an editor.
