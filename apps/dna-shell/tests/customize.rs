@@ -133,7 +133,10 @@ fn undo_puts_a_changed_view_back_and_a_locked_window_has_no_panel() {
     session.command("customize.open").unwrap();
     assert_eq!(enabled(session, UNDO), Some(false));
     let mut mine = arrange::as_it_came(session, &map).unwrap();
-    mine.chrome.toolbars.clear();
+    // The Model map comes without a toolbar, so one is the change.
+    mine.chrome.toolbars = serde_json::from_value(json!([{ "id": "tools", "label": "Model map", "items": [
+        { "id": "in", "kind": "button", "label": "One level in", "command": "map.drill" },
+    ] }])).unwrap();
     arrange::install_view(session, mine.clone()).unwrap();
     assert_eq!(enabled(session, UNDO), Some(true));
     session.command("customize.undo").unwrap();
