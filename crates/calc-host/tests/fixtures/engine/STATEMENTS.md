@@ -30,7 +30,7 @@ The [15 follow-up cases](#questions-that-followed) run with the full engine corp
 
 ## Where the differences stand
 
-This snapshot covers all 856 workbooks on 28 December 2026. Only the cases under "Open", two `fuzz-*` cases, two cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 869 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -63,6 +63,7 @@ This snapshot covers all 856 workbooks on 28 December 2026. Only the cases under
 | A what-if table whose input cell belongs to an array | All its cells show `#REF!` for as long as the input cell holds an array formula (dynamic or Ctrl+Shift+Enter, also of one cell or blocked) or lies in what one fills. | `gc-trialspill-*`, `trialarray-*` |
 | When a what-if table calculates again | The input cell is no precedent of the table, and a change does not travel through cells that a volatile input cell makes calculate every time. The table keeps its values until its formulas or its row or column values are entered, a change reaches them another way, or everything is calculated. Then the whole table is calculated. | `other-trialform-*`, `trialstale-*`, `trialdue-*` |
 | A what-if table over RAND | It was refused. Each cell draws its own numbers now, also through cells that do not read the input cell. | tests/acceptance.rs of calc-engine |
+| Arrays in the trials of what-if tables and of the What-if view | A trial gives what an entry gives where arrays grow into one cell, where the changed cell stood in an array's way or in what it fills, for an array in one cell, and for SUBTOTAL over an array of subtotals. | `trialmeet-*`, tests/trials.rs of calc-host |
 | Part of a spill copied under manual calculation | Until it is calculated the copy shows the values of all copied cells, as a spill of that size. | `other-spillpaste-*` |
 | Names that follow a formula cut to another sheet | The other sheet gets the name only when the formula uses it as a name without its sheet, and neither that sheet nor the workbook has one. A text, INDIRECT, `Grid!UnitPrice` and a variable of LET take nothing along. | `other-cutname-*` |
 | Long chains of spills that read each other's second cell | They all settle, however long the chain is. DNA Calc stopped after 32 rounds and refused the rest. | `gc-wave-*` |
@@ -71,6 +72,8 @@ This snapshot covers all 856 workbooks on 28 December 2026. Only the cases under
 | Open | What Excel does | Workbooks |
 |---|---|---|
 | All data rows of a table deleted with their sheet rows | Excel deletes all rows but one, calculates, and empties the last without calculating. So a reader shows the last row's value until the next calculation. DNA Calc shows 0 at once. Automatic calculation only. | `list-rows-all-deleted` |
+| Two arrays that grow into the same free cell at once | The array that has the cell keeps it. Otherwise neither the place nor the direction decides: the same change can end one way the first time and the other way the second. DNA Calc takes the first cell in row order. | `twospills-*`, `trialmeet-two-spills` |
+| A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 
 ## Further experiments
 
@@ -2091,3 +2094,15 @@ formula values that differed across all states, including downstream cells.
 | [PhpSpreadsheet #707](https://github.com/PHPOffice/PhpSpreadsheet/issues/707) | [other-php-average-anchor](other-php-average-anchor/scenario.json) | Use a single-cell average range beside a full-size control. Change a selected cell outside the explicit address, then an excluded cell. | 0 |
 | [PhpSpreadsheet #707](https://github.com/PHPOffice/PhpSpreadsheet/issues/707) | [other-php-average-manual](other-php-average-manual/scenario.json) | After an out-of-range edit compare ordinary calculation with a targeted recalculation of the two averages. | 0 |
 | [PhpSpreadsheet #707](https://github.com/PHPOffice/PhpSpreadsheet/issues/707) | [other-php-average-shift](other-php-average-shift/scenario.json) | Insert a row inside the criteria and data ranges, populate it, then delete a different entry. | 0 |
+
+### Counts that follow cells they do not name, and arrays that meet
+
+An independent review of the engine asked these. Excel's COUNTBLANK over blank rows, and DCOUNT over rows below the data, follow what other cells of the sheet hold, and keep their result until everything is calculated.
+
+| Workbook | What Excel does |
+|---|---|
+| [outside-countblank](outside-countblank/scenario.json) | A number beside or below the counted cells changes the count at the next full calculation only. After a counted cell is cleared the count differs from the one of a full calculation, and DNA Calc gives the latter at once. |
+| [outside-dcount](outside-dcount/scenario.json) | The same for DCOUNT. A formula that names the cell too gets the new count at once. |
+| [trialmeet-grows](trialmeet-grows/scenario.json) | In a trial with a blank the array fills the input cell, and with a number there it is `#SPILL!`. |
+| [trialmeet-blocker](trialmeet-blocker/scenario.json), [trialmeet-boxed](trialmeet-boxed/scenario.json), [trialmeet-subtotals](trialmeet-subtotals/scenario.json), [trialmeet-two-spills](trialmeet-two-spills/scenario.json) | Each asks for a trial and then enters the same value. |
+| [twospills-open](twospills-open/scenario.json), [twospills-open-turned](twospills-open-turned/scenario.json), [twospills-down-last](twospills-down-last/scenario.json), [twospills-right-last](twospills-right-last/scenario.json), [twospills-readers](twospills-readers/scenario.json), [twospills-far](twospills-far/scenario.json) | Which of two arrays gets a cell that both want, with other histories and places. |
