@@ -153,14 +153,9 @@ label, a narrow window, the dark theme, the keyboard alone?
 - A label is not always beside its number. A year above a column is a heading, and so is the text above that.
 - Take the text of a value from the engine (`Shown`). Formatting it yourself will differ from the cell.
 
-## 5. Keep a fork alive
+## 5. Keep the fork current
 
-- **Only add.** A crate, a CSS file and the lines of section 3 merge with ours nearly always. A change inside another view or `dna-kit` won't for long.
-- To change one of our views, copy its crate under another name and give it another ID. Both then stand in the menu, and you can compare.
-- Choose IDs with a prefix of yours (`acme.what-if`). Ours have none.
-- Merge from our master often; many changes land each day. The contract is the stable part: a variant isn't changed once it is out, only
-  added to. `dna-kit` is not stable.
-- What your view keeps in a workbook, under its ID, is carried along by DNA Calc versions without your view. Such a file opens anywhere.
+See [KEEP_A_FORK.md](KEEP_A_FORK.md).
 
 ## 6. Why there are no plug-ins for views yet
 
