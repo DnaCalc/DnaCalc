@@ -634,6 +634,7 @@ impl WhatIf<'_> {
                 deeper: &self.deeper,
             });
             let mut host = WorkbookReader::new(self.view, self.uncomputed);
+            host.tried = Some(&self.overrides);
             let mut services = FormulaEvaluationContext::new(
                 self.mode,
                 &mut reader,
@@ -976,7 +977,9 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
     }
 
     fn subtotal_exclusions(&mut self, area: GridArea) -> Option<calc_fml::SubtotalExclusions> {
-        WorkbookReader::new(self.what_if.view, self.what_if.uncomputed).subtotal_exclusions(area)
+        let mut reader = WorkbookReader::new(self.what_if.view, self.what_if.uncomputed);
+        reader.tried = Some(&self.what_if.overrides);
+        reader.subtotal_exclusions(area)
     }
 }
 
