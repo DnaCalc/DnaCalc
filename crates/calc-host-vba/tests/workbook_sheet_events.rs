@@ -364,6 +364,10 @@ fn a_withevents_variable_hears_an_event_before_the_sheets_own_module() {
 }
 
 fn run_book(backend: calc_vba::Backend, api: &str, watch: &str, procedure: &str) -> String {
+    run_book_with_sheet(backend, api, watch, "", procedure)
+}
+
+fn run_book_with_sheet(backend: calc_vba::Backend, api: &str, watch: &str, sheet_code: &str, procedure: &str) -> String {
     let mut session = session();
     let sheet = session.host().sheets()[0].id();
     assert!(
@@ -381,7 +385,7 @@ fn run_book(backend: calc_vba::Backend, api: &str, watch: &str, procedure: &str)
         &[
             ModuleSource { name: "Api".into(), source: format!("{API}{api}"), target: ModuleTarget::Standard },
             ModuleSource { name: "Watch".into(), source: watch.into(), target: ModuleTarget::Class },
-            ModuleSource { name: "Sheet1".into(), source: String::new(), target: ModuleTarget::Worksheet(sheet) },
+            ModuleSource { name: "Sheet1".into(), source: sheet_code.into(), target: ModuleTarget::Worksheet(sheet) },
             ModuleSource { name: "ThisWorkbook".into(), source: String::new(), target: ModuleTarget::Workbook },
         ],
         1_000_000,
@@ -451,10 +455,7 @@ fn a_sheet_kept_in_a_collection_or_as_a_key_is_still_that_sheet() {
     let api = "Private Sub Note(ByVal what As Boolean)\n History = History & CStr(what) & \";\"\nEnd Sub\nPublic Sub Keep()\n Dim c As New Collection, d As Object, a(1) As Object, sh As Variant, found As Long\n Set d = CreateObject(\"Scripting.Dictionary\")\n c.Add Worksheets(1)\n c.Add Range(\"A1\")\n Set a(0) = ThisWorkbook\n d.Add Worksheets(1), \"first\"\n d.Add Range(\"A1\"), \"cell\"\n Note c(1) Is Sheet1\n Note c(2) Is Range(\"A1\")\n Note a(0) Is ActiveWorkbook\n Note d.Exists(Sheet1)\n Note d.Exists(Worksheets(2))\n Note d.Exists(Range(\"A1\"))\n For Each sh In Worksheets\n  If sh Is Sheet1 Then found = found + 1\n Next\n Note found = 1\nEnd Sub\n";
     let answers = [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit]
         .map(|backend| run_book(backend, api, "", "Api.Keep"));
-    // Windows' own Dictionary compares the objects' addresses, and CalcVBA gives the code name another one than the sheet:
-    // `Exists(Sheet1)` is True in Excel. To repair in CalcVBA (`compat_query_interface` of a document module).
-    let named = if cfg!(windows) { "False" } else { "True" };
-    assert_eq!(answers, [format!("True;False;True;{named};False;False;True;"), format!("True;False;True;{named};False;False;True;")]);
+    assert_eq!(answers, ["True;False;True;True;False;False;True;"; 2]);
 }
 
 /// `ThisWorkbook` and a sheet's code name in an `Object` variable, or passed as one, have the workbook's and the
@@ -466,6 +467,19 @@ fn a_code_name_held_as_an_object_has_the_objects_members() {
     let answers = [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit]
         .map(|backend| run_book(backend, api, "", "Api.Late"));
     assert_eq!(answers, ["5;First;book.xlsx;First;book.xlsx;2;"; 2]);
+}
+
+/// `Application.Run` finds a Private Sub of a sheet by name, as it does one of a module.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_sheets_private_macro_runs_by_name() {
+    let api = "Public Sub Outside()\n Application.Run \"Sheet1.Hidden\"\nEnd Sub\n";
+    let sheet = "Private Sub Hidden()\n History = History & Me.Name & \";\"\nEnd Sub\n";
+    for procedure in ["Api.Outside", "Sheet1.Hidden"] {
+        let answers = [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit]
+            .map(|backend| run_book_with_sheet(backend, api, "", sheet, procedure));
+        assert_eq!(answers, ["Sheet1;"; 2], "{procedure}");
+    }
 }
 
 /// `Set ThisWorkbook = Nothing` does not compile (Excel 16.0.20625, dc-hu4zt): the procedure does not start.
