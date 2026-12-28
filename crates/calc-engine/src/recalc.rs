@@ -9996,20 +9996,35 @@ fn place_value(
 /// evaluation that waits and runs a kernel again all read the same areas many times over. The
 /// footprint keeps one entry per distinct area, so its size is bounded by the areas read rather
 /// than the number of reads, and turning it into prerequisites takes time linear in that size.
+///
+/// A part of the range asked for just before is no area of its own: a conditional function that meets a
+/// cell not worked out yet goes on with parts of the range, and what a formula depends on must not tell in
+/// which order its cells were worked out.
 #[derive(Debug, Default)]
-pub(crate) struct Footprint(Distinct<GridArea>);
+pub(crate) struct Footprint {
+    areas: Distinct<GridArea>,
+    /// The last range of several cells that was asked for.
+    range: Option<GridArea>,
+}
 
 impl Footprint {
     pub(crate) fn push(&mut self, area: GridArea) {
-        self.0.push(area);
+        if self.range.is_some_and(|range| range.contains(area.first()) && range.contains(area.last())) {
+            return;
+        }
+        if area.cell_count() > 1 {
+            self.range = Some(area);
+        }
+        self.areas.push(area);
     }
 
     pub(crate) fn areas(&self) -> &[GridArea] {
-        &self.0.items
+        &self.areas.items
     }
 
     pub(crate) fn clear(&mut self) {
-        self.0.clear();
+        self.areas.clear();
+        self.range = None;
     }
 }
 
@@ -10088,16 +10103,7 @@ fn dynamic_prerequisites(
         .unwrap_or(&[]);
     let mut out: Vec<Prerequisite> = Vec::new();
     let mut found: HashSet<Prerequisite> = HashSet::new();
-    // A conditional function that meets a cell not worked out yet reads parts of the range it asked for just before,
-    // whose edge holds them, so the edges do not tell in which order the cells were worked out.
-    let mut whole: Option<GridArea> = None;
     for &area in footprint {
-        if whole.is_some_and(|whole| whole.contains(area.first()) && whole.contains(area.last())) {
-            continue;
-        }
-        if area.cell_count() > 1 {
-            whole = Some(area);
-        }
         let prerequisite = area_prerequisite(area);
         if !placed_holds(instance, placed, area) && found.insert(prerequisite) {
             out.push(prerequisite);
@@ -10452,6 +10458,13 @@ mod footprint_tests {
             [cell(2)],
             "a cleared footprint files an area again"
         );
+        // Parts of the range asked for just before, also when it was asked for earlier too.
+        footprint.push(column);
+        footprint.push(GridArea::new(cell(5).first(), cell(9).first()).unwrap());
+        for area in [column, cell(1), cell(3), cell(6)] {
+            footprint.push(area);
+        }
+        assert_eq!(footprint.areas(), [cell(2), column, GridArea::new(cell(5).first(), cell(9).first()).unwrap(), cell(6)]);
     }
 }
 

@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-detect-error",
+  "shape": [
+    "detect"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/functions/formulatext-function",
+    "section": "FORMULATEXT",
+    "statement": "FORMULATEXT reads the formula at a referenced address as text."
+  },
+  "description": "Extend a two-value result into a third cell. Test whether the padding error is still identified as a formula.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": 4,
+          "C1": "=ISFORMULA(B1)",
+          "C2": "=ISFORMULA(B2)",
+          "C3": "=ISFORMULA(B3)",
+          "D1": "=FORMULATEXT(B1)",
+          "D2": "=FORMULATEXT(B2)",
+          "D3": "=FORMULATEXT(B3)",
+          "E1": "=SUM(B1:B3)",
+          "E2": "=SUMPRODUCT(--ISFORMULA(B1:B3))"
+        },
+        "arrays": [
+          [
+            "B1:B3",
+            "=A1:A2*10"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A2","=NA()"],
+    ["set","Grid!A2",6],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

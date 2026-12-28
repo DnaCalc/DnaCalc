@@ -1,0 +1,53 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-detect-address",
+  "shape": [
+    "detect"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/functions/formulatext-function",
+    "section": "FORMULATEXT",
+    "statement": "FORMULATEXT reads the formula at a referenced address as text."
+  },
+  "description": "Pass the middle member through INDEX, OFFSET, a name and INDIRECT. Shift the requested row to the anchor and back.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": 4,
+          "E1": 2,
+          "C1": "=ISFORMULA(INDEX(B1:B3,E1))",
+          "C2": "=ISFORMULA(OFFSET(B1,E1-1,0))",
+          "C3": "=ISFORMULA(INDIRECT(\"B\"&E1))",
+          "C4": "=ISFORMULA(MiddleCell)",
+          "D1": "=FORMULATEXT(INDEX(B1:B3,E1))",
+          "D2": "=FORMULATEXT(INDIRECT(\"B\"&E1))",
+          "D3": "=FORMULATEXT(MiddleCell)"
+        },
+        "arrays": [
+          [
+            "B1:B3",
+            "=A1:A3*10"
+          ]
+        ]
+      }
+    ],
+    "names": [
+      {
+        "name": "MiddleCell",
+        "refers_to": "=Grid!$B$2"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!E1",1],
+    ["set","Grid!E1",3],
+    ["set","Grid!E1",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

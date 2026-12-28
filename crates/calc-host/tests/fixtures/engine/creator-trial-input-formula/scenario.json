@@ -1,0 +1,52 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-trial-input-formula",
+  "shape": [
+    "trial"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/",
+    "section": "What-if tables",
+    "statement": "A what-if table substitutes trial inputs to evaluate a model for different scenarios."
+  },
+  "description": "Use a computed input instead of a constant. Update its precedent and check that the real formula survives the substitutions.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=A3+1",
+          "A2": 10,
+          "B1": "=A1*A2",
+          "B2": "=B1+1",
+          "C2": 1,
+          "C3": 2,
+          "C4": 4,
+          "D1": "=B2",
+          "E1": "=A1",
+          "G1": "=SUM(D2:D4)",
+          "G2": "=A1+B1",
+          "G3": "=D3+E3",
+          "A3": 2,
+          "G4": "=FORMULATEXT(A1)"
+        },
+        "data_tables": [
+          [
+            "C1:E4",
+            null,
+            "A1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3",7],
+    ["set","Grid!C4",9],
+    ["set","Grid!A2",12],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **375 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **429 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 375 or select a group](#run-from-the-repository-root).
+[Run all 429 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -50,6 +50,235 @@ On 28 December 2026 DNA Calc matches Excel in every one of the 375 workbooks but
 | Range.Calculate on part of a circular chain | With iteration on, the cell is worked out from the values that the cells outside the range hold. | `other-ic-range-*`, `other-ic-interest-partial` |
 
 ## Further experiments
+
+### Calculation model findings from 54 workbooks
+
+Thirty workbooks expose a difference. In 28, at least one calculated
+result mismatches. In five, DNA Calc cannot evaluate at least one formula.
+Three workbooks exhibit both. The counts below cover 485 states, including
+repeated readings of the same cell. All 30 affected workbooks reproduced
+their recorded states in a second Excel session.
+
+| Experiment | Workbooks | Affected | Formula readings | Matched | Mismatched | Refused |
+|---|---:|---:|---:|---:|---:|---:|
+| [What-if tables](#what-if-tables-and-partial-calculation) | 14 | 7 | 1,674 | 1,577 | 69 | 28 |
+| [Cross-sheet calculation](#which-sheet-owns-the-pending-calculation) | 12 | 0 | 1,063 | 1,063 | 0 | 0 |
+| [Legacy array dependencies](#when-one-array-result-feeds-the-next) | 7 | 6 | 515 | 321 | 36 | 158 |
+| [Order of trial inputs](#trial-inputs-that-depend-on-the-substituted-cell) | 12 | 11 | 1,136 | 733 | 403 | 0 |
+| [Detecting formulas](#which-cells-contain-formulas) | 9 | 6 | 591 | 414 | 177 | 0 |
+| **Total** | **54** | **30** | **4,979** | **4,108** | **685** | **186** |
+
+### Which cells contain formulas?
+
+Enter `=A1:A3*10` in B1:B3 as a legacy array, then repeat in a second
+workbook as a dynamic formula in B1. Both engines return 20, 30 and 40
+in both workbooks. The following queries distinguish them.
+
+| Query at open | [Excel legacy array](creator-detect-legacy/excel.json) | DNA Calc legacy array | [Dynamic spill](creator-detect-spill/excel.json), both engines |
+|---|---|---|---|
+| `ISFORMULA(B2)` | TRUE | FALSE | FALSE |
+| `FORMULATEXT(B1)` | `{=A1:A3*10}` | `=A1:A3*10` | `=A1:A3*10` |
+| `FORMULATEXT(B2)` | `{=A1:A3*10}` | #N/A | #N/A |
+| `SUMPRODUCT(--ISFORMULA(B1:B3))` | 3 | 1 | 1 |
+
+[Clearing the array and entering the same expression as a spill](creator-detect-clear/scenario.json)
+restores agreement. A [what-if table](creator-detect-table/excel.json)
+shows a similar distinction. For a table result Excel reports TRUE and
+`{=TABLE(,D5)}`, whereas DNA Calc reports FALSE and #N/A.
+These are values returned by functions. The recorded formula texts of the
+workbooks themselves match. The [rectangular array](creator-detect-rectangle/scenario.json)
+also yields 18 differing spill child readings, counted separately.
+
+```powershell
+cargo xtask scenario --case creator-detect-legacy --case creator-detect-spill --case creator-detect-table --out target/detect-formulas
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 9 workbooks and 60 states. Of 591 formula readings, 414 matched and 177 differed. A fresh Excel session reproduced all 60 states in 9 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Exceljet / FORMULATEXT](https://exceljet.net/functions/formulatext-function) | [creator-detect-address](creator-detect-address/scenario.json) | Pass the middle member through INDEX, OFFSET, a name and INDIRECT. Shift the requested row to the anchor and back. | 39 | 0 |
+| [Exceljet / Counting formulas](https://exceljet.net/formulas/count-cells-that-contain-formulas) | [creator-detect-clear](creator-detect-clear/scenario.json) | Remove the entire legacy array and enter the same expression as a spill. Compare the count before and after, then switch to a single value. | 6 | 0 |
+| [Exceljet / FORMULATEXT](https://exceljet.net/functions/formulatext-function) | [creator-detect-error](creator-detect-error/scenario.json) | Extend a two-value result into a third cell. Test whether the padding error is still identified as a formula. | 36 | 0 |
+| [Exceljet / ISFORMULA](https://exceljet.net/functions/isformula-function) | [creator-detect-individual](creator-detect-individual/scenario.json) | Fill the output with three separate formulas. Replace just the middle one by an equal constant, then restore its formula. | 0 | 0 |
+| [Exceljet / ISFORMULA](https://exceljet.net/functions/isformula-function) | [creator-detect-legacy](creator-detect-legacy/scenario.json) | Ask the same two questions of each member of a three-cell legacy array. Compare their sum with the count of formula cells. | 36 | 0 |
+| [Exceljet / Counting formulas](https://exceljet.net/formulas/count-cells-that-contain-formulas) | [creator-detect-rectangle](creator-detect-rectangle/scenario.json) | Count a two-by-two array by row and column. Read the lower-right formula and expose the entire ISFORMULA result as an array. | 30 | 0 |
+| [Exceljet / ISFORMULA](https://exceljet.net/functions/isformula-function) | [creator-detect-resize](creator-detect-resize/scenario.json) | Shrink and regrow a dynamic result. Leave the individual observers in place as their target cells alternate between empty and populated. | 0 | 0 |
+| [Exceljet / ISFORMULA](https://exceljet.net/functions/isformula-function) | [creator-detect-spill](creator-detect-spill/scenario.json) | Use the same expression as a dynamic spill instead of a fixed array. Keep all six individual checks unchanged. | 0 | 0 |
+| [Exceljet / FORMULATEXT](https://exceljet.net/functions/formulatext-function) | [creator-detect-table](creator-detect-table/scenario.json) | Test the result cells of a what-if data table, then compare a literal input with a formula producing the same trial value. | 30 | 0 |
+
+### Trial inputs that depend on the substituted cell
+
+Eleven of twelve workbooks differ. In the [smallest comparison](creator-substitute-step/scenario.json),
+A1 starts at 10. Each trial cell C2:C4 contains `=A1+1`. D1 echoes A1,
+and E1 multiplies it by ten. Although the three trial cells all display
+11 after calculation, the [recorded results](creator-substitute-step/excel.json)
+show a different progression down column D.
+
+| Trial list | Excel D2:D4 | DNA Calc D2:D4 |
+|---|---|---|
+| [Three increments](creator-substitute-step/scenario.json) | 11, 12, 13 | 11, 11, 11 |
+| [Constant in the middle](creator-substitute-reset/scenario.json) | 11, 50, 51 | 11, 50, 11 |
+| [Division by zero in the middle](creator-substitute-errors/scenario.json) | 11, #DIV/0!, #DIV/0! | 11, #DIV/0!, 11 |
+| [Separate starting cell](creator-substitute-snapshot/scenario.json) | 11, 11, 11 | 11, 11, 11 |
+
+The results are consistent with Excel evaluating the next trial while
+the previous substitution is still in effect. In the matching control
+all three trial formulas instead read a separate cell holding 10.
+
+The [two-input test](creator-substitute-grid/excel.json) makes the order
+visible. The top row repeatedly adds one to A1, initially 10. The left
+column repeatedly adds one to A2, initially 2. The model returns
+`100*A1+A2`. At open, DNA Calc returns 1103 in all nine positions.
+Excel returns the following grid.
+
+| Row | D | E | F |
+|---|---:|---:|---:|
+| 2 | 1103 | 1203 | 1303 |
+| 3 | 1404 | 1504 | 1604 |
+| 4 | 1705 | 1805 | 1905 |
+
+The hundreds increase at every position, including the start of the next
+row. The units increase once per row. The [row-only](creator-substitute-row-axis/scenario.json)
+and [column-only](creator-substitute-column-axis/scenario.json) cases
+separate those effects.
+
+```powershell
+cargo xtask scenario --case creator-substitute-step --case creator-substitute-reset --case creator-substitute-snapshot --case creator-substitute-grid --out target/trial-order
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 12 workbooks and 78 states. Of 1,136 formula readings, 733 matched and 403 differed. A fresh Excel session reproduced all 78 states in 12 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-column-axis](creator-substitute-column-axis/scenario.json) | Only the left trial column depends on its input. Check whether its progression restarts between columns. | 42 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-cross-axis](creator-substitute-cross-axis/scenario.json) | Read the opposite input for both trial axes. Identify whether changes to one input affect the next combination. | 54 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-errors](creator-substitute-errors/scenario.json) | Introduce a division error in the middle trial and test recovery in the following row. Replace the error with a constant. | 18 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-grid](creator-substitute-grid/scenario.json) | Encode both substituted inputs in one number. Make both axes read their own input and follow all nine results. | 54 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-horizontal](creator-substitute-horizontal/scenario.json) | Transpose the repeated increment trials. Check whether a later column sees the preceding trial or the original input. | 30 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-indirect](creator-substitute-indirect/scenario.json) | Make each trial depend on the input through an intermediate cell. Compare the restored intermediate with all three echoes. | 30 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-offset](creator-substitute-offset/scenario.json) | Resolve each trial input with OFFSET. Vary a separate increment without touching the original input. | 35 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-reset](creator-substitute-reset/scenario.json) | Separate two computed trial rows with a constant. This distinguishes the original input from the immediately preceding substitution. | 23 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-reverse](creator-substitute-reverse/scenario.json) | Give each row a different transformation. Swap the outer transformations and keep the middle row fixed. | 33 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-row-axis](creator-substitute-row-axis/scenario.json) | Only the top trial row depends on the input. Compare the first and last columns across three fixed row keys. | 54 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-snapshot](creator-substitute-snapshot/scenario.json) | Use a separate cell equal to the starting input. Compare identical trial formulas that never read the substituted cell. | 0 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-step](creator-substitute-step/scenario.json) | Repeat the same input-plus-one expression in all three trial cells. Echo the substituted input and its multiple. | 30 | 0 |
+
+### When one array result feeds the next
+
+In [the forward sequence](creator-cse-sequence/scenario.json), B1 is 10 and
+A2 through A5 hold 1, 2, 4 and 8. Enter `=B1:B4+A2:A5` as a single legacy
+Ctrl+Shift+Enter formula in B2:B5. With iteration off, Excel returns
+**11, 13, 17, 25**, matching the separate formulas in column C.
+DNA Calc reports missing inputs. The [reverse sequence](creator-cse-sequence-reverse/excel.json)
+also works in Excel. DNA Calc refuses it as circular. Microsoft describes
+this behaviour as [CSE breakup](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-vs-legacy-cse-array-formulas).
+The [two-seed case](creator-cse-lag-two/scenario.json) makes two independent
+sequences within a single array.
+
+There is a separate difference even for an array with no such dependency.
+In [the whole-array case](creator-cse-whole/excel.json), B1:B4 contains one
+legacy formula and both engines sum its results to 140 at open. Excel says
+`ISFORMULA(B3)` is TRUE. DNA Calc says FALSE. The same difference appears
+in the [row-major case](creator-cse-row-order/scenario.json).
+
+Seven additional trials asked Range.Calculate to calculate only part of a
+legacy array. Excel rejected those requests. They are excluded from these
+counts and fixtures because the runner requires successful Excel steps.
+
+```powershell
+cargo xtask scenario --case creator-cse-sequence --case creator-cse-sequence-reverse --case creator-cse-whole --out target/legacy-sequences
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 7 workbooks and 64 states. Of 515 formula readings, 321 matched and 36 differed. DNA Calc refused 158 readings. A fresh Excel session reproduced all 64 states in 7 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Peter Bartholomew / Sequence calculations](https://eusprig.org/wp-content/uploads/Bartholomew-EuSpRIG-2019.pdf#page=7) | [creator-cse-lag-two](creator-cse-lag-two/scenario.json) | Read two rows back to produce two independent sequences inside a single legacy array. Edit just one seed. | 0 | 42 |
+| [Charles Williams / RangeCalc](https://decisionmodels.com/downloads.htm) | [creator-cse-row-order](creator-cse-row-order/scenario.json) | Use row-major calculation on an entire array and then the individual cells that read it. | 10 | 0 |
+| [Peter Bartholomew / Sequence calculations](https://eusprig.org/wp-content/uploads/Bartholomew-EuSpRIG-2019.pdf#page=7) | [creator-cse-sequence](creator-cse-sequence/scenario.json) | Compare an array reading the preceding row of its own output with an explicit four-cell chain. Change an interior increment and the seed. | 7 | 40 |
+| [Peter Bartholomew / Sequence calculations](https://eusprig.org/wp-content/uploads/Bartholomew-EuSpRIG-2019.pdf#page=7) | [creator-cse-sequence-manual](creator-cse-sequence-manual/scenario.json) | Change a seed in manual mode. Calculate the whole array first, then the separate chain and its readers. | 7 | 48 |
+| [Peter Bartholomew / Sequence calculations](https://eusprig.org/wp-content/uploads/Bartholomew-EuSpRIG-2019.pdf#page=7) | [creator-cse-sequence-reverse](creator-cse-sequence-reverse/scenario.json) | Use the next output row as a precedent. Compare the explicit calculation in reverse order. | 1 | 28 |
+| [Charles Williams / RangeCalc](https://decisionmodels.com/downloads.htm) | [creator-cse-whole](creator-cse-whole/scenario.json) | Change the first and last inputs. Calculate B1:B4 and then only the readers, before calculating the full block. | 11 | 0 |
+| [gridcraft #1636](https://github.com/storytold/gridcraft/issues/1636) | [other-gc-intersect-entry](other-gc-intersect-entry/scenario.json) | Enter identical text using Formula and Formula2, then switch which column uses implicit intersection. | 0 | 0 |
+
+### Which sheet owns the pending calculation?
+
+All 12 workbooks agree, including 379 readings where DNA Calc kept a
+previous value. These are controls for local and cross-sheet calculation
+in manual mode. [Calculating the readers first](creator-hold-new-child/scenario.json)
+tests whether a not-yet-populated address becomes a dependency after a
+remote spill grows. A [branch switch](creator-hold-switch/scenario.json)
+compares INDEX, IF, INDIRECT and OFFSET against the same stale inputs.
+A [same-value edit](creator-hold-same-number/scenario.json) replaces a
+formula without changing its result, then changes only its new precedent.
+
+```powershell
+cargo xtask scenario --case creator-hold-new-child --case creator-hold-switch --case creator-hold-same-number --out target/sheet-holds
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 12 workbooks and 166 states. Of 1,063 formula readings, 1,063 matched and 0 differed. A fresh Excel session reproduced all 29 states in 2 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Different formula readings |
+|---|---|---|---:|
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-child-only](creator-hold-child-only/scenario.json) | Calculate only the reader of the future child, then only the producer. Edit the start value before a second pass. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-edit-text](creator-hold-edit-text/scenario.json) | Read a changed formula as both text and value after a precedent edit. Force the model formula and the remote reader in different orders. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-named-branch](creator-hold-named-branch/scenario.json) | Retarget a workbook name while the new precedent is dirty. Compare direct, named and name-as-text readers with a model-side calculation. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-new-child](creator-hold-new-child/scenario.json) | Calculate readers before the spill grows and again after it shrinks. Compare a future child, the spill operator and a fixed range. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-other-sheet-block](creator-hold-other-sheet-block/scenario.json) | Grow a spill into a constant, calculate its observers and then clear the obstacle. Check a second sheet calculation after recovery. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-partial-chain](creator-hold-partial-chain/scenario.json) | Refresh only the head of a backwards chain after its readers have calculated, then refresh the tail and compare readers. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-reader-name](creator-hold-reader-name/scenario.json) | Read a remote spill through a defined name and through the direct reference after both sheets have been calculated separately. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-reader-spill](creator-hold-reader-spill/scenario.json) | Pass the remote spill through a second spill that reverses its order. Compare a reader of the final child with a direct SUM. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-reverse](creator-hold-reverse/scenario.json) | Read a remote chain after a single backwards row-major pass. Compare two sheet calculations with an ordinary calculation. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-same-number](creator-hold-same-number/scenario.json) | Replace a formula with a different expression producing the same number. Change the second input and calculate only the new precedent. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-switch](creator-hold-switch/scenario.json) | Switch to a dirty branch on the remote sheet. Contrast INDEX, IF, INDIRECT and OFFSET when the readers are calculated first. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-switch-range](creator-hold-switch-range/scenario.json) | Replace the target cell formula while only one reader is current. Compare the result of a single-cell calculation with the sheet result. | 0 |
+
+### What-if tables and partial calculation
+
+The [one-cell test](creator-trial-one-cell/scenario.json) starts with a table
+of `input * 10 + 1`. In manual mode change the multiplier from 10 to 6.
+Ask Excel to calculate D3, the result for input 2. At step 3 Excel still
+shows 21 and DNA Calc shows 13. At step 5, after calculating the entire
+table body, the [Excel readings](creator-trial-one-cell/excel.json) are
+11, 21 and 41. DNA Calc gives 7, 13 and 25. An ordinary calculation
+brings the two back into agreement. [Changing a trial value](creator-trial-one-output/scenario.json)
+instead of the multiplier also exposes the difference.
+
+A second discrepancy occurs [before any edits](creator-trial-trial-formula/excel.json).
+A1 is 3 and the trial list is calculated from A1 minus one, A1 itself
+and A1 plus one. A second output echoes the substituted input. It shows
+2, 2, 3 in Excel and 2, 3, 4 in DNA Calc. The first output sums to 73
+versus 93. The [computed input control](creator-trial-input-formula/scenario.json)
+puts a formula in the input cell and constants in the list. It matches.
+
+Six workbooks have mismatched results. A seventh, the
+[linked tables case](creator-trial-linked/scenario.json), records 28 refusals
+because a substitution reaches another table. Those are counted separately
+from disagreements about a calculated value.
+
+```powershell
+cargo xtask scenario --case creator-trial-one-cell --case creator-trial-trial-formula --case creator-trial-input-formula --out target/table-trials
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 14 workbooks and 117 states. Of 1,674 formula readings, 1,577 matched and 69 differed. DNA Calc refused 28 readings. A fresh Excel session reproduced all 79 states in 9 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-array](creator-trial-array/scenario.json) | Vary the length of a dynamic array. Compare its sum and terminal element during trials and the restored spill after changes. | 0 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-blank-source](creator-trial-blank-source/scenario.json) | Start with a genuinely blank model input. Distinguish restoring a blank from leaving zero after the trial. | 0 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-header](creator-trial-header/scenario.json) | Change the output definition while everything is manual. Compare recalculating the header with calculating the range including headers. | 3 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-indirect](creator-trial-indirect/scenario.json) | Use a trial number to build a different INDIRECT address for each result. Edit a cell read only under substitution. | 0 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-input-formula](creator-trial-input-formula/scenario.json) | Use a computed input instead of a constant. Update its precedent and check that the real formula survives the substitutions. | 0 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-input-kind](creator-trial-input-kind/scenario.json) | Pass an empty cell, text, a logical value and a formula returning empty text. Record the type as a second output. | 0 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-linked](creator-trial-linked/scenario.json) | Make another table read an earlier table result. Only the second table substitutes the multiplier. Check both after an edit and rebuild. | 0 | 28 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-one-cell](creator-trial-one-cell/scenario.json) | Change the model multiplier in manual mode. Calculate one output, then one complete trial row and finally the entire result area. | 11 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-one-output](creator-trial-one-output/scenario.json) | Change a trial value and calculate one result column at a time. The second output echoes the trial input. | 7 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-only-results](creator-trial-only-results/scenario.json) | Calculate the table body while its two headers and the model are stale. Observe the real input and a dependent outside the table. | 9 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-selector](creator-trial-selector/scenario.json) | Select a different precedent in each trial, edit the currently inactive one, then switch the real branch. | 0 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-spill-element](creator-trial-spill-element/scenario.json) | Read the third child position of a spill that exists only on some trials. Also read its length from a separate header. | 0 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-trial-formula](creator-trial-trial-formula/scenario.json) | Derive each trial value from the original input. Check that changing the original does not keep the previous trial list. | 30 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-two-models](creator-trial-two-models/scenario.json) | Give two separate tables the same input. Calculate the first body alone, then the second. Compare totals after a sheet calculation. | 9 | 0 |
 
 ### Findings from 57 workbooks
 
@@ -553,13 +782,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 375 cases against saved Excel readings.
+# Replay all 429 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
-# Replay the 128 cases from other implementations and conformance reports.
+# Replay the 129 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 311 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 365 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.

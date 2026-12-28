@@ -1,0 +1,54 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-cse-whole",
+  "shape": [
+    "cse"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://decisionmodels.com/downloads.htm",
+    "section": "RangeCalc",
+    "statement": "The RangeCalc example expands selections that intersect only part of a multi-cell array formula."
+  },
+  "description": "Change the first and last inputs. Calculate B1:B4 and then only the readers, before calculating the full block.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": 4,
+          "A4": 5,
+          "D1": "=SUM(B1:B4)",
+          "D2": "=B2*2",
+          "D3": "=B4",
+          "D4": "=ISFORMULA(B3)"
+        },
+        "arrays": [
+          [
+            "B1:B4",
+            "=A1:A4*10"
+          ]
+        ]
+      }
+    ],
+    "iteration": [
+      false,
+      100,
+      0.001
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",8],
+    ["set","Grid!A4",9],
+    ["calculate-range","Grid!B1:B4"],
+    ["calculate-range","Grid!D1:D4"],
+    ["calculate-range","Grid!B1:B4"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
