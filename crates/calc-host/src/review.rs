@@ -402,7 +402,7 @@ pub(crate) fn place_note(host: &HostState, note: &mut ReviewNote, [left, top, wi
         from.column, pixels(from.column_offset), from.row, pixels(from.row_offset),
         to.column, pixels(to.column_offset), to.row, pixels(to.row_offset),
     ];
-    note.frame = Some(NoteFrame { auto_size: held.auto_size, ..NoteFrame::of_anchor(note.at, anchor, held.fill) });
+    note.frame = Some(NoteFrame { auto_size: held.auto_size, locked: held.locked, ..NoteFrame::of_anchor(note.at, anchor, held.fill) });
 }
 
 /// Gives the box of a note the size of its text: a line for each line of the text, none broken. The height is Excel's for

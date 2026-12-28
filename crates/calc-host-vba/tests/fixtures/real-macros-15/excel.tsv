@@ -1,0 +1,99 @@
+clean-up 1, Unprotect	done
+clean-up 1, ShowAllData	error 1004 Method 'ShowAllData' of object '_Worksheet' failed
+clean-up 1, AutoFilterMode = False	done
+clean-up 1, Hidden	done
+clean-up 1, Clear	done
+clean-up 1, Validation.Delete	done
+clean-up 1, SortFields.Clear	done
+clean-up 1, the cells	done
+clean-up 2, Unprotect	done
+clean-up 2, ShowAllData	error 1004 Method 'ShowAllData' of object '_Worksheet' failed
+clean-up 2, AutoFilterMode = False	done
+clean-up 2, Hidden	done
+clean-up 2, Clear	done
+clean-up 2, Validation.Delete	done
+clean-up 2, SortFields.Clear	done
+clean-up 2, the cells	done
+sort A:C	done k,x,y,1*,3,2,2,6,4,3,2,6,4,5,8,,4,0,,,,,,,*,,,,,,,,,,,*,
+sort A:C, guess	done k,x,y,4,5,8,3,2,6,2,6,4,1*,3,2,,4,0,,,,,,,*,,,,,,,,,,,*,
+sort A:C, no header	done k,x,y,4,5,8,3,2,6,2,6,4,1*,3,2,,4,0,,,,,,,*,,,,,,,,,,,*,
+sort A:C by color	done k,x,y,1*,3,2,*,,,3,2,6,,4,0,4,5,8,2,6,4,,,,,,,,,,,,,,,*,
+sort A:A	done k,x,y,1*,2,6,2,3,2,3,4,0,4,5,8,,6,4,,,,,,,*,,,,,,,,,,,*,
+sort A:A, guess	done k,x,y,4,2,6,3,3,2,2,4,0,1*,5,8,,6,4,,,,,,,*,,,,,,,,,,,*,
+sort A:A, no header	done k,x,y,4,2,6,3,3,2,2,4,0,1*,5,8,,6,4,,,,,,,*,,,,,,,,,,,*,
+sort A:A by color	done k,x,y,1*,2,6,*,3,2,3,4,0,,5,8,4,6,4,2,,,,,,,,,,,,,,,,,*,
+sort A:E	done k,x,y,1*,3,2,2,6,4,3,2,6,4,5,8,,4,0,,,,,,,*,,,,,,,,,,,*,
+sort A:E, guess	done k,x,y,4,5,8,3,2,6,2,6,4,1*,3,2,,4,0,,,,,,,*,,,,,,,,,,,*,
+sort A:E, no header	done k,x,y,4,5,8,3,2,6,2,6,4,1*,3,2,,4,0,,,,,,,*,,,,,,,,,,,*,
+sort A:E by color	done k,x,y,1*,3,2,*,,,3,2,6,,4,0,4,5,8,2,6,4,,,,,,,,,,,,,,,*,
+sort A1:C20	done k,x,y,1*,3,2,2,6,4,3,2,6,4,5,8,,4,0,,,,,,,*,,,,,,,,,,,*,
+sort A1:C20, guess	done k,x,y,4,5,8,3,2,6,2,6,4,1*,3,2,,4,0,,,,,,,*,,,,,,,,,,,*,
+sort A1:C20, no header	done k,x,y,4,5,8,3,2,6,2,6,4,1*,3,2,,4,0,,,,,,,*,,,,,,,,,,,*,
+sort A1:C20 by color	done k,x,y,1*,3,2,*,,,3,2,6,,4,0,4,5,8,2,6,4,,,,,,,,,,,,,,,*,
+sort Cells	done k,x,y,1*,3,2,2,6,4,3,2,6,4,5,8,,4,0,,,,,,,*,,,,,,,,,,,*,
+sort Cells by an empty column	done k,x,y,3,2,6,1*,3,2,,4,0,4,5,8,2,6,4,,,,,,,*,,,,,,,,,,,*,
+sort with a hidden row	done k,x,y,2,6,4,1*,3,2,3,2,6,4,5,8,,4,0,,,,,,,*,,,,,,,,,,,*,
+sort a whole row	done k,x,y,,
+sort a header alone	done k,x,y,3,2,6,
+sort one row	done k,x,y,3,2,6,
+Apply to a header alone	done
+Apply to a filter without rows	done
+sort empty columns	done
+ShowAllData without a filter	error 1004 Method 'ShowAllData' of object '_Worksheet' failed False
+a filter that hides nothing	done False
+ShowAllData then	error 1004 Method 'ShowAllData' of object '_Worksheet' failed False
+ShowAllData once more	error 1004 Method 'ShowAllData' of object '_Worksheet' failed False
+an AutoFilter that hides a row	done True
+ShowAllData of it	done False
+an AutoFilter that hides nothing	done True
+ShowAllData of that	done False
+ShowAllData of a filter without criteria	error 1004 Method 'ShowAllData' of object '_Worksheet' failed False
+protected 1, InputTitle E2	error 1004 Application-defined or object-defined error  done
+protected 1, Modify E2	error 1004 Application-defined or object-defined error 1 1
+protected 1, Delete E2	done none 1 1
+protected 1, Add E2	error 1004 Application-defined or object-defined error none
+protected 1, InputTitle E3	error 1004 Application-defined or object-defined error  done
+protected 1, Modify E3	error 1004 Application-defined or object-defined error 1 1
+protected 1, Delete E3	done 1 1 none
+protected 1, Add E3	error 1004 Application-defined or object-defined error none
+protected 2, InputTitle E2	error 1004 Application-defined or object-defined error  done
+protected 2, Modify E2	error 1004 Application-defined or object-defined error 1 1
+protected 2, Delete E2	done none 1 1
+protected 2, Add E2	error 1004 Application-defined or object-defined error none
+protected 2, InputTitle E3	error 1004 Application-defined or object-defined error  done
+protected 2, Modify E3	error 1004 Application-defined or object-defined error 1 1
+protected 2, Delete E3	done 1 1 none
+protected 2, Add E3	error 1004 Application-defined or object-defined error none
+protected, shape to the front	done Press(1) Plot(2) Round(3) Box(4) 
+protected, button to the front	done Plot(1) Round(2) Box(3) Press(4) 
+protected, chart to the front	done Round(1) Box(2) Press(3) Plot(4) 
+protected, ChartObject to the back	done Plot(1) Round(2) Box(3) Press(4) 
+protected, Button to the back	done Press(1) Plot(2) Round(3) Box(4) 
+NewSeries in 51	done =SERIES(,,,1) Series1 done
+Values in 51	0 0 0 done
+Values given in 51	done =SERIES(,,{4,5},1) 2 done
+NewSeries in 5	done =SERIES(,,,1) Series1 done
+Values in 5	0 0 0 done
+Values given in 5	done =SERIES(,,{4,5},1) 2 done
+NewSeries in 4	done =SERIES(,,,1) Series1 done
+Values in 4	0 0 0 done
+Values given in 4	done =SERIES(,,{4,5},1) 2 done
+NewSeries in 1	done =SERIES(,,,1) Series1 done
+Values in 1	0 0 0 done
+Values given in 1	done =SERIES(,,{4,5},1) 2 done
+NewSeries in 15	done =SERIES(,,,1,{) Series1 done
+Values in 15	0 0 0 done
+BubbleSizes	String done
+Values given in 15	done =SERIES(,,{4,5},1,{) 2 done
+NewSeries in -4151	done =SERIES(,,,1) Series1 done
+Values in -4151	0 0 0 done
+Values given in -4151	done =SERIES(,,{4,5},1) 2 done
+NewSeries in -4120	done =SERIES(,,,1) Series1 done
+Values in -4120	0 0 0 done
+Values given in -4120	done =SERIES(,,{4,5},1) 2 done
+NewSeries in -4169	done =SERIES(,,,1) Series1 done
+Values in -4169	0 0 0 done
+Values given in -4169	done =SERIES(,,{4,5},1) 2 done
+NewSeries in 74	done =SERIES(,,,1) Series1 done
+Values in 74	0 0 0 done
+Values given in 74	done =SERIES(,,{4,5},1) 2 done

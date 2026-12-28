@@ -843,7 +843,14 @@ fn answer(
     } else if worker_latency && name.as_deref() == Some("smoke-latency.js") {
         Some(br#"window.__dcHeldReplies=[];const NativeWorker=window.Worker;window.Worker=class extends NativeWorker {set onmessage(fn){this.handler=fn;super.onmessage=fn?event=>setTimeout(()=>{const deliver=()=>fn.call(this,event);if(window.__dcHoldReplies)window.__dcHeldReplies.push(deliver);else deliver();},300):null;}get onmessage(){return this.handler;}};"#.to_vec())
     } else if plain_canvas && name.as_deref() == Some("smoke-canvas.js") {
-        Some(br#"for (const kind of [HTMLCanvasElement, OffscreenCanvas]) { const own = kind.prototype.getContext; kind.prototype.getContext = function (name, options) { return name === "webgl2" ? null : own.call(this, name, name === "2d" ? { ...options, willReadFrequently: true } : options); }; }"#.to_vec())
+        Some(br#"for (const kind of [HTMLCanvasElement, OffscreenCanvas]) { const own = kind.prototype.getContext; kind.prototype.getContext = function (name, options) { return name === "webgl2" ? null : own.call(this, name, name === "2d" ? { ...options, willReadFrequently: true } : options); }; }
+// What reached the page last, for a case that fails.
+window.__dcEvents = [];
+for (const type of ["keydown", "input", "change", "focusin", "paste"]) addEventListener(type, event => {
+  const at = event.target;
+  __dcEvents.push([type, at.dataset?.dnacalc || at.dataset?.cell || at.tagName || "", event.key || at.files?.length || "", String(at.value ?? "").slice(0, 20)].join(" "));
+  __dcEvents.splice(0, __dcEvents.length - 24);
+}, true);"#.to_vec())
     } else if (worker_latency || plain_canvas) && name.as_deref() == Some("index.html") {
         let script = if plain_canvas { "smoke-canvas.js" } else { "smoke-latency.js" };
         fs::read_to_string(dir.join("index.html")).ok().map(|html| {
@@ -1414,6 +1421,14 @@ impl Session {
                 )?;
             }
             return flush(&mut buffer);
+        }
+        if self.safari {
+            // Safari's driver loses text that comes in one piece, and takes a file's path as one.
+            let css = serde_json::to_string(css).expect("a serializable selector");
+            if self.script(&format!("const at = document.querySelector({css}); if (at.type === 'file') return true; at.focus(); return false;"))? != json!(true) {
+                self.post("/actions", json!({"actions":[{"type":"key","id":"keys","actions":key_presses(text)}]}))?;
+                return Ok(());
+            }
         }
         if self.bidi.is_some() && text.chars().count() > 1 && text.contains(|key| ('\u{E000}'..='\u{F8FF}').contains(&key)) {
             // Firefox's driver gives all keys of one Element Send Keys in a single turn of the page, which no keyboard
@@ -2347,7 +2362,8 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
         Action::Into(name, text) => {
             let css = select(app, name);
             act_click(app, session, name)?;
-            session.keys(&css, "\u{E009}a\u{E000}")?;
+            // A Mac's fields select everything with Command.
+            session.keys(&css, if session.safari { "\u{E03D}a\u{E000}" } else { "\u{E009}a\u{E000}" })?;
             session.keys(&css, &format!("\u{E003}{text}"))
         }
         Action::PauseMillis(ms) => {
@@ -4043,7 +4059,7 @@ fn run_browser(
                             println!("{} OPEN DIALOGS AT FAILURE: {dialogs}",app.label);
                         }
                     }
-                    if session.safari && let Ok(state) = session.script("return JSON.stringify({status: document.querySelector('[data-dnacalc=status]')?.textContent, seam: window.__dnaProbe?.().seam, stamp: window.__dnaProbe?.().stamp, isolated: window.crossOriginIsolated, bar: document.querySelector('[data-dnacalc=formula-bar]')?.value, title: document.querySelector('.dna-book-title')?.textContent});") {
+                    if session.safari && let Ok(state) = session.script("return JSON.stringify({events: window.__dcEvents, status: document.querySelector('[data-dnacalc=status]')?.textContent, seam: window.__dnaProbe?.().seam, stamp: window.__dnaProbe?.().stamp, isolated: window.crossOriginIsolated, bar: document.querySelector('[data-dnacalc=formula-bar]')?.value, title: document.querySelector('.dna-book-title')?.textContent});") {
                         println!("{} STATE AT FAILURE: {}", app.label, state.as_str().unwrap_or_default());
                     }
                     if case

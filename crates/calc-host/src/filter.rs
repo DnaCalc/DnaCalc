@@ -495,13 +495,20 @@ fn validate_area(
     // A header row alone gets its buttons too (Excel 16.0.20729, ExcelQuestions4).
     if host.model().definitions().tables().iter().any(|t| {
         table.is_none()
+            && hides_rows(t)
             && t.sheet == area.sheet()
             && t.area.first().row() <= area.last().row()
             && t.area.last().row() > area.first().row()
     }) {
-        return Err(refusal("on rows containing tables is not modelled"));
+        return Err(refusal("on rows of a filtered table is not modelled"));
     }
     Ok(())
+}
+
+/// Whether the table's own filter chooses rows. A filter beside a table without one hides the table's rows too
+/// (Excel 16.0.20729); two filters over the same rows are left out.
+fn hides_rows(table: &calc_doc_model::Table) -> bool {
+    table.filter.as_ref().is_some_and(|filter| !filter.columns.is_empty() || !filter.filtered_rows.is_empty())
 }
 
 /// A filter that begins over `area`: of a header merged across columns only the first has an arrow, and a merged cell
@@ -621,11 +628,12 @@ pub(crate) fn prepare_for(
         && table.is_none()
         && host.model().definitions().tables().iter().any(|t| {
             t.sheet == sheet
+                && hides_rows(t)
                 && t.area.first().row() <= filter.area.last().row()
                 && t.area.last().row() > filter.area.first().row()
         })
     {
-        return Err(refusal("on rows containing tables is not modelled"));
+        return Err(refusal("on rows of a filtered table is not modelled"));
     }
 
     let edit = filter_edit(matches!(change, FilterChange::Enable { .. } | FilterChange::Remove));

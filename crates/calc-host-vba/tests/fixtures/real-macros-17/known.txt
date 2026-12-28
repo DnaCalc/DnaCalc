@@ -1,0 +1,6 @@
+link over 1/2/2020	done 43832 Date 
+TextToDisplay over 1/2/2020	done other String
+TextToDisplay a number over 1/2/2020	done 12 Date
+cut to another sheet, the cell	done $B$2 Sheet2 here
+the range around it	$D$3:$F$5 Sheet2 done
+macros free, Subtotal	done 2 Total,,

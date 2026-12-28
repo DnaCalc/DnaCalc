@@ -9160,6 +9160,8 @@ fn dc_oxh8w_8_print_setters_and_add_require_one_argument() {
     let (_, model, sheet) = blank_report();
     let setup = obj(invoke(&model, &sheet, "PageSetup", vec![]).unwrap());
     let breaks = obj(invoke(&model, &sheet, "HPageBreaks", vec![]).unwrap());
+    // A break counts once something stands under it.
+    invoke_kind(&model, &range(&model, "A15"), "Value", InvokeKind::Put, vec![AutoValue::I4(1)]).unwrap();
     let before = AutoValue::Object(range(&model, "A10"));
     let line = obj(invoke_kind(
         &model,
@@ -12491,10 +12493,12 @@ fn dc_b4k8c__a_macros_show_detail_puts_the_rows_on_a_sheet_without_a_heading() {
         let cell = obj(invoke(&model, &output, "Range", vec![AutoValue::text(at)]).unwrap());
         invoke_kind(&model, &cell, "ShowDetail", InvokeKind::Put, vec![AutoValue::Bool(value)])
     };
-    for refused in [show("B4", true), show("A1", true), show("D6", false)] {
+    let message = "Unable to set the ShowDetail property of the Range class";
+    for refused in [show("B4", true), show("D6", false)] {
         assert!(matches!(refused, Err(AutoError::NotModelled { .. })), "{refused:?}");
     }
-    let message = "Unable to set the ShowDetail property of the Range class";
+    // Outside the report it is about outlines.
+    assert_eq!(excel_error(show("A1", true)), (1004, message.to_owned()));
     // A label with no field under it.
     for value in [true, false] {
         assert_eq!(excel_error(show("B6", value)), (1004, message.to_owned()));
@@ -21929,7 +21933,8 @@ fn dc_xki2a__clear_comments_honors_unprotect_after_reopening() {
             .iter().any(|note| note.at == target_at)
     };
     assert!(note_present());
-    assert!(matches!(clear(), Err(AutoError::Excel { number: 1004, .. })));
+    // No error, and the note stays (Excel 16.0.20729).
+    clear().unwrap();
     assert!(note_present());
     invoke_kind(&model, &sheet, "Unprotect", InvokeKind::Method, vec![]).unwrap();
     assert!(!reopened.session.borrow().host().sheet_contents_protected(sheet_id));
@@ -23259,7 +23264,10 @@ fn dc_6q9t4__write_paths_meet_the_protection_of_their_destination() {
         "Add",
         vec![AutoValue::I4(1), AutoValue::I4(3), AutoValue::text("=1")],
     );
-    assert!(protected_error(&r), "a rule over a locked cell: {r:?}");
+    assert!(
+        matches!(&r, Err(AutoError::Excel { number: 1004, description }) if description == "Application-defined or object-defined error"),
+        "a rule over a locked cell: {r:?}"
+    );
     // A one-cell Sort of an unlocked cell widens to its current region, which holds locked cells: H1:H3.
     let r = method(&range(&model, "H2"), "Sort", vec![a("H1")]);
     // Excel's text for a refused sort (mvf1 protection matrix, dc-irelq).
@@ -24623,7 +24631,8 @@ fn dc_hduqd__advanced_filter_in_place_hides_rows_and_show_all_data_undoes_it() {
     let first = filter();
     assert!(matches!(first, Ok(AutoValue::Bool(true))), "{first:?}");
     assert_eq!(hidden(), [false; 6]);
-    assert!(flag("FilterMode") && !flag("AutoFilterMode"));
+    // A filter that hides nothing is none (Excel 16.0.20729).
+    assert!(!flag("FilterMode") && !flag("AutoFilterMode"));
     invoke_kind(
         &model,
         &range(&model, "E2"),

@@ -338,9 +338,6 @@ impl WorkbookAutomation {
             let (workbook, sheet, _) = Self::report_key(t)?;
             m.spark_group(t, |_, _| Ok(report(workbook, sheet, "FormatColor", ReportItem::Sparklines(SparkPlace::Paint(cell, own)))))
         });
-        for kind in [Get, Put] {
-            on("FormatColor", "ThemeColor", kind, |m, t, c| m.spark_paint(t, c));
-        }
     }
 
     fn spark_kind(value: &AutoValue) -> Result<Option<String>, AutoError> {

@@ -2135,7 +2135,12 @@ fn check_dimension_sheet(host: &HostState, sheet: SheetId, rows: bool) -> Result
     if host.loaded().sheet(sheet).is_some_and(|s| s.geometry().outline_unsupported) {
         return Err("Imported outline metadata is not modelled for dimension edits (dc-971p); nothing changed".into());
     }
-    let edit = if rows { crate::ProtectedEdit::Rows } else { crate::ProtectedEdit::Columns };
+    let edit = match host.editor() {
+        // The object model asked already.
+        crate::Editor::Program => crate::ProtectedEdit::Checked,
+        crate::Editor::Person if rows => crate::ProtectedEdit::Rows,
+        crate::Editor::Person => crate::ProtectedEdit::Columns,
+    };
     if host.protection_refuses(sheet, edit).unwrap_or(true) {
         return Err("Dimensions on a protected sheet are not available here".into());
     }
@@ -2441,7 +2446,7 @@ pub(crate) fn conditional_edits(
     if revision != host.revision().get() {
         return Err("Rules changed; reopen the current rule and try again".into());
     }
-    if host.sheet_edit_refused(sheet) {
+    if !host.edited_by_a_program() && host.sheet_edit_refused(sheet) {
         return Err("Worksheet protection prevents conditional rule edits".into());
     }
     if host
@@ -2869,6 +2874,28 @@ pub(crate) fn prepare_sort_again(
     sort_rows(host, body, &keys, false, host.revision().get(), &SortOptions::default(), order).map(|(edits, _)| edits)
 }
 
+/// The part of `area` that a sort can change where it holds whole columns or rows: the rows and columns past the last used
+/// one are empty, and those stay last. `looks` counts formatted cells without content among the used rows, for a sort by
+/// colors. What `keep` names stays inside.
+pub(crate) fn sortable_part(host: &HostState, area: GridArea, looks: bool, keep: &[CellKey]) -> GridArea {
+    let whole_rows = area.last().column() == calc_value::MAX_COLUMNS;
+    if area.last().row() != calc_value::MAX_ROWS && !whole_rows {
+        return area;
+    }
+    let sheet = area.sheet();
+    let formatted = host.extent_used(sheet, false, false);
+    let held = if looks { formatted } else { host.used_area(sheet) };
+    let merged = host.merged_areas(sheet).into_iter().filter(|merged| merged.intersection(area).is_some());
+    let mut row = merged.clone().chain(held).map(|used| used.last().row()).max().unwrap_or(1);
+    let mut column = merged.chain(formatted).map(|used| used.last().column()).max().unwrap_or(1);
+    for at in keep.iter().filter(|at| area.contains(**at)) {
+        (row, column) = (row.max(at.row()), column.max(at.column()));
+    }
+    let row = row.clamp(area.first().row(), area.last().row());
+    let column = column.clamp(area.first().column(), area.last().column());
+    CellKey::new(sheet, row, column).ok().and_then(|last| GridArea::new(area.first(), last).ok()).unwrap_or(area)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn sort_rows(
     host: &HostState,
@@ -2904,6 +2931,9 @@ fn sort_rows(
     if first > area.last().row() {
         return Err("Select at least one data row below the header".into());
     }
+    let looks = matches!(order, RowOrder::MarkFirst(..)) || (0..keys.len()).any(|index| options.mark(index).is_some());
+    let kept: Vec<CellKey> = keys.iter().filter_map(|key| CellKey::new(area.sheet(), first, key.column).ok()).collect();
+    let area = sortable_part(host, area, looks, &kept);
     let data = GridArea::new(
         CellKey::new(area.sheet(), first, area.first().column()).unwrap(),
         area.last(),
@@ -2981,7 +3011,10 @@ fn sort_rows(
         RowOrder::Refiltered(..) => host.own_sheet_geometry(area.sheet()),
         _ => host.sheet_geometry(area.sheet()),
     };
-    if let Some(geometry) = &geometry {
+    // Duplicates go from hidden rows as from others (Excel 16.0.20729).
+    if matches!(order, RowOrder::Given(_)) {
+        fixed_rows.clear();
+    } else if let Some(geometry) = &geometry {
         fixed_rows.extend(
             geometry
                 .rows

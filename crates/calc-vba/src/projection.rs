@@ -348,7 +348,10 @@ pub(crate) fn fault(number: i32, detail: impl Into<String>) -> api::TypedFault {
 /// Error 1004 for which the object gave no text, in Excel's words: a member that VBA calls through the vtable is named
 /// with its interface, one that it calls through IDispatch is not (Excel 16.0.20729: `Range("NoSuchName")`).
 fn worded(mut fault: api::TypedFault, early: Option<&EarlyMemberCall<'_>>) -> api::TypedFault {
-    if fault.number != 1004 || !fault.description.is_empty() {
+    // What Excel tells a caller through IDispatch of this one; through the vtable it gives no text.
+    const SHOW_ALL: &str = "Unable to get the ShowAllData property of the Worksheet class";
+    let untold = fault.description.is_empty() || fault.description == SHOW_ALL && early.is_some();
+    if fault.number != 1004 || !untold {
         return fault;
     }
     let interface = early.and_then(|call| {

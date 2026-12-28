@@ -662,9 +662,9 @@ impl WorkbookAutomation {
             if Self::of_drawing(t) { return m.drawing_characters_member(t, c); }
             no_args(c)?;
             let (before, _, after) = m.characters(t)?;
-            let ObjectKey::Characters { reference, .. } = &t.key else { return Err(geometry::type_mismatch()) };
+            let ObjectKey::Characters { reference, start, length } = &t.key else { return Err(geometry::type_mismatch()) };
             if !before.is_empty() || !after.is_empty() {
-                return Ok(AutoValue::Object(object("Font", t.key.clone())));
+                return m.about_same_cells(t, "Font", |reference| ObjectKey::Characters { reference, start: *start, length: *length });
             }
             m.invoke_named(&object("Range", ObjectKey::Range(reference.clone())), "Font", Get, &[])
         });
