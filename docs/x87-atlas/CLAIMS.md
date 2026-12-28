@@ -167,6 +167,20 @@ sum or the deepest odd sums of small FSIN and FCOS. Those rest on the
 operands recorded with the coefficients. No operand is known where the
 Intel model differs from an Intel processor.
 
+### Intel FPATAN quadrant controls (2026-12-28)
+
+Software test only, on an AMD machine. On seed 28107, the
+[focused search](HARNESS.md#directed-search) found both one-step
+changes in magnitude for each of the six small coefficients and each
+of the four table coefficients. It took 4,274,329 attempts and 185
+selected pairs on `small-quadrant`, and 3,558,814 attempts and 100
+selected pairs on `table-quadrant`. Each fault was planted separately
+and compared with the unchanged Intel model. Replaying those pairs
+with the literals changed in a separate copy also exposed the eight-step
+increase in the second table coefficient. On seed 28128 all 20 changes
+were visible again, after 11,191,959 and 1,326,588 attempts respectively.
+No Intel processor was queried.
+
 ### Intel small sine and cosine crossings (2026-12-27)
 
 FPTAN and FSINCOS evaluate a single chain per function. FSIN and
@@ -1127,6 +1141,40 @@ Map seed `3458691168` retains all 6,291,456 matches. All 12 live EXP answers
 were stable again. The open Intel paths remain with dc-gj1cr.4, and extended
 exceptions and encodings remain with dc-r8tc9.
 
+### AMD F2XM1 inner sums (2026-12-28)
+
+On dna-firehorse (AMD-23-1, stepping 2, CPUID `00800f12`), the first
+version of the [focused search](HARNESS.md#directed-search) found 8
+differences among 4,174 operands (seed 28112). Each operand exposed
+a decrease by one step in P[3], the coefficient of x⁷ in x P(x²).
+
+For example, at `3ffeeb5b29ab85fb666e` the fractional parts of the
+three sums in P, innermost first, were 2049/4096, 129/256 and 33/64
+in units of the respective 68-bit grids. One step down in P[3] turns
+all three into ties with even lower neighbours. The result under RD
+changes from `3ffee42aa70f0e2e0cef` to the processor's
+`3ffee42aa70f0e2e0cee`. RN alone misses this difference.
+
+With the other coefficients fixed, the matching probes suggested
+searching down to −352 steps. For each bisection choose an operand
+separating the two adjacent values at the split. Nine questions
+(28113) led to −38. Replaying all integer offsets from −352 through
+0 on the eight differences and these nine probes left only −38.
+The significand at exponent −7 changes from `0xca971a0ec1c941429`
+to `0xca971a0ec1c941403`. The unit is 2⁻⁷⁴.
+
+After freezing that choice, six fresh questions on each side (28114)
+gave 6 differences in 12 operands before and 0 after. Across discovery,
+bisection and this check, 19 operands differed in 37 operand and mode
+pairs. The test `amd_f2xm1_inner_sums` keeps them and the matching
+lower witness. Two further **positive** operands give the bounds
+without having to assume monotonicity on negative x (28121).
+
+| P[3] change from the new value | x | RD on AMD and in the model | RD with the change |
+|---|---|---|---|
+| −1 | `3ffee960cc8da7017f18` | `3ffee1949e46d1a72adc` | `3ffee1949e46d1a72adb` |
+| +1 | `3ffef40cdfa5faf34b3b` | `3ffeefb305e150666e44` | `3ffeefb305e150666e45` |
+
 ## The AMD model of FPATAN (dc-gj1cr.6)
 
 On AMD-23-1, the smaller magnitude divided by the larger is rounded to nearest at
@@ -1809,3 +1857,85 @@ The separate `x87_cpu` fixture includes COS input `4062a6de023b2c9c`.
 The software Intel build gives `bf86a175abef3a93` through FPTAN, the
 recorded Intel result. The test selector now uses that measurement.
 The reference and AMD values remain `bf86a175abef3a94`.
+
+## AMD coefficient bounds on 2026-12-28
+
+On dna-firehorse (AMD-23-1, stepping 2), choose an operand only when
+moving a coefficient to an adjacent magnitude changes a final result.
+The [search](HARNESS.md#directed-search) compares all four rounding
+modes. Count the question once if any mode differs. These are the
+`directed` lines with `--model amd --seed 28121 --draws 0`, selecting
+each instruction and path separately. F2XM1 includes the [P change](#amd-f2xm1-inner-sums-2026-12-28).
+Indices are zero-based in the stored arrays.
+
+| Instruction | Path | Coefficients | Focus attempts | Differing / selected |
+|---|---|---|---:|---:|
+| F2XM1 | rational | P[0–3], Q[0–3] | 300,000 | 0 / 31,846 |
+| FYL2X | near | linear, P[0–3], Q[0–4] | 3,000,000 | 0 / 41,917 |
+| FYL2X | exponent | linear, P[0–3], Q[0–4] | 3,000,000 | 0 / 21,734 |
+| FPTAN | direct | shared constant, P[0–3], Q[0–3] | 300,000 | 0 / 29,154 |
+| FPTAN | reciprocal | shared constant, P[0–3], Q[0–3] | 300,000 | 0 / 21,374 |
+| FPATAN | direct | P[0–7], Q[0–7] | 200,000 | 0 / 5,169 |
+| FPATAN | quadrant | P[0–7], Q[0–7] | 200,000 | 0 / 2,938 |
+
+For every coefficient in every row both one-step faults were found
+in software with `--phase controls` (28121, limit 3,000,000 and
+28128, limit 8,000,000). The FYL2X linear factor uses the 68-bit
+grid of the multiplication. Its witnesses also distinguish the
+neighbours at the source constant's 67 bits.
+On hardware the remaining offsets in magnitude were [0, 0] for
+each coefficient, holding the other coefficients and rounding rules
+fixed. The `witness` lines give the two operands and modes, which
+can coincide. A separate copy with changed literals reproduced the
+156 exclusions.
+
+The search tests only neighbours of the shared FPTAN constant C.
+Moving C can increase **both** magnitudes in the division. To check
+the wider interval of ±2⁵⁰ steps separately, split it in two until
+a whole interval can be rejected or one value remains. For [a,b],
+use a in P and b in Q, then b in P and a in Q. These two rounded
+answers enclose all joint moves in [a,b] since each polynomial is
+positive and grows with its own constant. Discard an interval if
+the hardware answer lies outside. Test surviving points on the
+next operands. Each path independently leaves the current C.
+
+| Path | x | Mode | Hardware | Remaining values |
+|---|---|---|---|---:|
+| direct | `3ffec7d4e33f3b58cb8e` | RN | `3ffefd8d135200ddb398` | 41 |
+| direct | `3ffec3ad886b020af470` | RD | `3ffef573bff90cdae39a` | 1 |
+| reciprocal | `3ffec99c47a20dc6ef36` | RD | `3fff808cba3fcfe35f04` | 79 |
+| reciprocal | `3ffed0b7cd8d65d02c9a` | RD | `3fff87e4fdfdde645e61` | 5 |
+| reciprocal | `3ffecf298e310541569e` | RD | `3fff8640228e44d1b057` | 1 |
+
+## Review of the AMD models (2026-12-28)
+
+The review wrote the four AMD paths again from the formulas and chose
+98,982 operands with a search of its own, each asked in all four rounding
+modes. The operators of dna-firehorse (AMD family 23, model 1) and kode-fi
+(family 23, model 49) ran the questions there and report 0 differences from
+the model on the 395,928 lines, by the digest of the answers. Before the
+change of P[3] the model gives another answer on 736 of the 72,828 F2XM1 lines.
+
+| Instruction | Operands | Aimed at inner roundings |
+|---|---:|---|
+| F2XM1 | 18,207 | both signs |
+| FYL2X | 26,345 | near one, other exponents |
+| FPATAN | 25,270 | direct and all quadrants |
+| FPTAN | 29,160 | direct, reciprocal, arguments that need reduction |
+
+The witnesses above vary one coefficient at a time. Alone they leave
+thousands of joint changes of coefficients possible for FYL2X, FPATAN
+and FPTAN. With these questions none of those tried is left, 55,000 to
+4,300,000 for each path. Exact ties in most inner products never appeared.
+
+A further 30,642 operands, 30,000 of them random, were answered by
+AMD-23-1 after the repair was finished: 0 differ from the model.
+
+No operand is known where these four models differ from an AMD processor.
+Families 25 and 26 have only been asked random operands. Exception flags
+remain with dc-r8tc9.
+
+On INTEL-6-207 the new focused search of `small-quadrant` and
+`table-quadrant` (seeds 40712 and 40711) found 0 differences in 327
+coefficient questions. In `table-quadrant` the last coefficient stayed
+open on one side.

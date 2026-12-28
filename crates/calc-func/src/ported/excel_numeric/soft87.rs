@@ -2141,7 +2141,7 @@ const F2XM1_AMD_P: [Fp68; 4] = [
     Fp68 {
         neg: false,
         e: -7,
-        m: 0xca971a0ec1c941429,
+        m: 0xca971a0ec1c941403,
     },
 ];
 
@@ -5071,6 +5071,50 @@ mod tests {
             assert_eq!(amd::ext_f2xm1(&x, 0x1b3f), value(ru), "{x:?}");
         }
         assert_eq!(amd::ext_f2xm1(&zero(true), CW_PC64_RN), zero(true));
+    }
+
+    /// AMD family 23, model 1, stepping 2 (CPUID 00800f12), 2026-12-28.
+    /// Successive 68-bit Horner midpoints expose the last numerator term.
+    /// Each row gives x, nearest, down and up. The last two also distinguish
+    /// the two neighbours of P[3] (dc-gj1cr.4, docs/x87-atlas/CLAIMS.md).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn amd_f2xm1_inner_sums() {
+        let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        // One row per input. Keep the three rounding results aligned.
+        #[rustfmt::skip]
+        let rows: [[u128; 4]; 20] = [
+            // Simultaneous crossings.
+            [0x3ffeeb5b29ab85fb666e, 0x3ffee42aa70f0e2e0cef, 0x3ffee42aa70f0e2e0cee, 0x3ffee42aa70f0e2e0cef],
+            [0x3ffeed656717cfc4c62b, 0x3ffee6d92b0a1ed90819, 0x3ffee6d92b0a1ed90819, 0x3ffee6d92b0a1ed9081a],
+            [0x3ffeefe90e0dcdd9e823, 0x3ffeea2c8554898dc7eb, 0x3ffeea2c8554898dc7eb, 0x3ffeea2c8554898dc7ec],
+            [0x3ffef5c230e541b395a1, 0x3ffef1ff54eb07c6aa5b, 0x3ffef1ff54eb07c6aa5a, 0x3ffef1ff54eb07c6aa5b],
+            [0x3ffef806db90cd2de999, 0x3ffef510b361b6d5973d, 0x3ffef510b361b6d5973c, 0x3ffef510b361b6d5973d],
+            [0x3ffeffa05a657f92e0bf, 0x3ffeff7b78e8cff270fe, 0x3ffeff7b78e8cff270fe, 0x3ffeff7b78e8cff270ff],
+            [0xbffef5c7de148692d1c3, 0xbffdf8d150803ab4b812, 0xbffdf8d150803ab4b813, 0xbffdf8d150803ab4b812],
+            [0xbffefcee6207c74b2dc3, 0xbffdfddd2edf9118a806, 0xbffdfddd2edf9118a806, 0xbffdfddd2edf9118a805],
+            // Further differences during bisection.
+            [0x3ffee367a7bac9dd9cfe, 0x3ffed9dac21d24076327, 0x3ffed9dac21d24076326, 0x3ffed9dac21d24076327],
+            [0xbffef3d10391f44a481a, 0xbffdf76a0783bc63ac9a, 0xbffdf76a0783bc63ac9a, 0xbffdf76a0783bc63ac99],
+            [0xbffefa8f7da3dd4cf197, 0xbffdfc33a4afb0cc45fc, 0xbffdfc33a4afb0cc45fd, 0xbffdfc33a4afb0cc45fc],
+            [0xbffefda22c1074edd4ba, 0xbffdfe5ab94ff23160d0, 0xbffdfe5ab94ff23160d1, 0xbffdfe5ab94ff23160d0],
+            // Inputs selected after freezing the coefficient.
+            [0x3ffee5cfc591d6659733, 0x3ffedcf3d2f2cebf48ab, 0x3ffedcf3d2f2cebf48ab, 0x3ffedcf3d2f2cebf48ac],
+            [0x3ffee7301d26155f62b5, 0x3ffedebbaff0ad3126af, 0x3ffedebbaff0ad3126ae, 0x3ffedebbaff0ad3126af],
+            [0x3ffef5f8a310330cf5a6, 0x3ffef248c449cbbbccb4, 0x3ffef248c449cbbbccb4, 0x3ffef248c449cbbbccb5],
+            [0x3ffefb2dd7e369b8500e, 0x3ffef95c36a66e1bafb5, 0x3ffef95c36a66e1bafb5, 0x3ffef95c36a66e1bafb6],
+            [0xbffef26721e48b76b302, 0xbffdf66648616f5bc9ff, 0xbffdf66648616f5bca00, 0xbffdf66648616f5bc9ff],
+            [0xbffef43d75aa22fa1440, 0xbffdf7b7acb7762b083a, 0xbffdf7b7acb7762b083a, 0xbffdf7b7acb7762b0839],
+            // Upper and lower witnesses from the last part of the bisection.
+            [0x3ffef405293d41b14859, 0x3ffeefa8ac04ad6d22cd, 0x3ffeefa8ac04ad6d22cc, 0x3ffeefa8ac04ad6d22cd],
+            [0xbffeebe70d5203663a69, 0xbffdf1aefaf628af8111, 0xbffdf1aefaf628af8111, 0xbffdf1aefaf628af8110],
+        ];
+        for [x, rn, rd, ru] in rows {
+            let rz = if x >> 79 != 0 { ru } else { rd };
+            for (cw, answer) in [(CW_PC64_RN, rn), (0x173f, rd), (0x1b3f, ru), (0x1f3f, rz)] {
+                assert_eq!(amd::ext_f2xm1(&value(x), cw), value(answer), "{x:x} {cw:x}");
+            }
+        }
     }
 
     /// The exact tangent reduces by pi/2 from 1 in magnitude: tangents of operands up to 2^63 and
