@@ -99,7 +99,7 @@ typedef struct dna_settings {
  * answer differently, mostly in the last bit. This chooses whose bits an engine gives, in its functions, formulas and
  * workbooks. Values read from a file stand until they are recalculated, and the file does not remember the choice. */
 enum {
-    DNA_PROCESSOR_DEFAULT = 0, /* THIS where there is one, as Excel does; otherwise AMD (WebAssembly, ARM) */
+    DNA_PROCESSOR_DEFAULT = 0, /* THIS where there is one, as Excel does; otherwise INTEL on a Mac and AMD elsewhere */
     DNA_PROCESSOR_THIS = 1,    /* the processor of this machine; DNA_REFUSED where the library cannot use it */
     DNA_PROCESSOR_INTEL = 2,   /* a model of Intel's in software, the same bits on every machine; very close, not exact */
     DNA_PROCESSOR_AMD = 3      /* a model of AMD's in software, the same bits on every machine */

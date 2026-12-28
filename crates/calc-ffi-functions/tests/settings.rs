@@ -93,14 +93,16 @@ fn an_engine_calculates_as_the_processor_it_was_given() {
         assert_eq!(logarithm(engine), bits);
         unsafe { f::dna_engine_free(engine) };
     }
-    // The default, of an older caller too, is this processor where the library can use it, and otherwise AMD's.
+    // The default, of an older caller too, is this processor where the library can use it, otherwise AMD's, and
+    // Intel's on a Mac's own processor.
+    let model = if cfg!(all(target_os = "macos", target_arch = "aarch64")) { 2 } else { 3 };
     let (this, given) = engine(today, 1, 0, [0, 0]);
     unsafe { f::dna_engine_free(given) };
     assert!(this == OK || this == REFUSED);
     for size in [std::mem::offset_of!(Later, processor), today] {
         let (_, engine) = engine(size, 0, 0, [0, 0]);
         let used = unsafe { f::dna_processor(engine) };
-        assert_eq!(used, if this == OK { 1 } else { 3 });
+        assert_eq!(used, if this == OK { 1 } else { model });
         unsafe { f::dna_engine_free(engine) };
     }
     // A processor of a later version.

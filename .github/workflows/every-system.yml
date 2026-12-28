@@ -113,6 +113,7 @@ jobs:
           name: values-${{ matrix.machine }}
           path: target/systems
 
+  # Sometimes no macos-26 is to be had and the job is given up; macos-15 is older and freer. The tests take the newer one.
   values-mac:
     name: values, ${{ matrix.machine }}
     if: contains(inputs.parts, 'values')
@@ -120,7 +121,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        machine: [macos-26, macos-26-intel]
+        machine: [macos-15, macos-26-intel]
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 240
     steps: *value-steps
@@ -132,7 +133,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [windows-2025, windows-11-arm, ubuntu-24.04, ubuntu-24.04-arm, macos-26, macos-26-intel]
+        machine: [windows-2025, windows-11-arm, ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-26-intel]
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 45
     env:
