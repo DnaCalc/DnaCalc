@@ -16,7 +16,7 @@
 
 use crate::read::SnapshotCatalog;
 use calc_doc_model::{
-    Axis, AxisChange, FormulaRewriter, FormulaText, ModelRoot, NameScope, StructuralChange,
+    Axis, AxisChange, AxisEdit, FormulaRewriter, FormulaText, ModelRoot, NameScope, StructuralChange,
 };
 use calc_fml::reference::{
     EditAxis, ReferenceNotation, StructuralEdit, convert_notation, transform_formula,
@@ -76,6 +76,52 @@ fn fml_edit(root: &ModelRoot, change: &StructuralChange) -> StructuralEdit {
     }
 }
 
+/// Whether the references of the formula `text` of the cell `at` may change with inserted or deleted rows or columns, by a
+/// look at its characters alone. An edit asks this for every formula of the workbook, and most stay as they are: those of
+/// another sheet that name no sheet, and those whose numbers, or columns, all lie before the edit.
+fn axis_edit_may_reach(text: &str, at: CellKey, edit: AxisEdit) -> bool {
+    // A structured reference loses a column that goes.
+    if text.contains('[') {
+        return true;
+    }
+    if at.sheet() != edit.sheet() && !text.contains('!') {
+        return false;
+    }
+    let bytes: Vec<u8> = text.bytes().filter(|byte| *byte != b' ').collect();
+    let mut start = 0;
+    while start < bytes.len() {
+        let byte = bytes[start];
+        let same = |own: &u8| match edit.axis() {
+            Axis::Rows => own.is_ascii_digit(),
+            Axis::Columns => own.is_ascii_alphabetic(),
+        };
+        if !same(&byte) {
+            start += 1;
+            continue;
+        }
+        let end = start + bytes[start..].iter().take_while(|own| same(own)).count();
+        let run = &bytes[start..end];
+        let position = match edit.axis() {
+            Axis::Rows => run.iter().try_fold(0_u32, |value, digit| value.checked_mul(10)?.checked_add(u32::from(digit - b'0'))),
+            Axis::Columns => {
+                let next = bytes[end..].iter().find(|own| **own != b'$');
+                let before = bytes[..start].iter().rev().find(|own| **own != b'$');
+                let part = next.is_some_and(|own| own.is_ascii_digit() || *own == b':') || before == Some(&b':');
+                if part {
+                    run.iter().try_fold(0_u32, |value, letter| value.checked_mul(26)?.checked_add(u32::from(letter.to_ascii_uppercase() - b'A') + 1))
+                } else {
+                    Some(0)
+                }
+            }
+        };
+        if position.is_none_or(|position| position >= edit.first()) {
+            return true;
+        }
+        start = end;
+    }
+    false
+}
+
 /// `text` without the tables that go with the worksheet `change` removes; `None` when it names none of them.
 fn without_lost_tables(root: &ModelRoot, change: &StructuralChange, text: &str) -> Option<String> {
     let StructuralChange::RemoveSheet { sheet } = change else {
@@ -110,6 +156,17 @@ impl FormulaRewriter for ReferenceRewriter {
         change: &StructuralChange,
     ) -> Option<FormulaText> {
         let text = String::from_utf16(formula.text().utf16_code_units()).ok()?;
+        if let StructuralChange::Axis(edit) = change
+            && formula.block().is_none()
+            && !axis_edit_may_reach(&text, at, *edit)
+        {
+            debug_assert_eq!(
+                transform_formula(&text, at, &fml_edit(root, change), &SnapshotCatalog::new(root).for_formula(formula)),
+                None,
+                "{text} changes"
+            );
+            return None;
+        }
         // A qualifier unbound at entry names no sheet of this workbook: deleting a sheet of that
         // name leaves it as typed (dc-s2nf4).
         let rewritten = transform_formula(

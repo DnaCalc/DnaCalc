@@ -7188,6 +7188,58 @@ End Sub
     assert_eq!(shown.text().to_string_lossy(), "7;2;3+4;6x");
 }
 
+/// A change of looks calculates no volatile formula, hiding and showing a sheet included, and an entry does. Evaluate, which
+/// keeps the shown results from one call to the next, reads each new result (dc-3zb90).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_3zb90_looks_leave_volatile_formulas_and_evaluate_reads_new_results() {
+    use calc_host_vba::Outcome;
+    const CODE: &str = r#"
+Option Explicit
+Private Drawn As Double
+Private Function Same() As String
+    Same = IIf(Sheets("First").Range("B1").Value = Drawn, "same;", "new;")
+    Drawn = Sheets("First").Range("B1").Value
+End Function
+Public Sub Looks()
+    Dim Told As String, I As Long
+    Range("B1").Formula = "=RAND()"
+    Drawn = Range("B1").Value
+    Range("B1").Interior.Color = vbRed: Told = Told & Same()
+    Range("D1").RowHeight = 30: Told = Told & Same()
+    Sheets("Second").Visible = False: Told = Told & Same()
+    Sheets("Second").Visible = True: Told = Told & Same()
+    Range("D1").Value = 1: Told = Told & Same()
+    Range("E1").Formula = "=D1*2"
+    For I = 1 To 3
+        Range("D1").Value = I
+        Told = Told & Application.Evaluate("E1+0") & Application.Evaluate("SUM(D1:E1)") & ";"
+    Next
+    Application.Calculation = xlCalculationManual
+    Range("D1").Value = 10
+    Told = Told & Application.Evaluate("E1+0") & ";"
+    Application.Calculate
+    Told = Told & Application.Evaluate("E1+0")
+    Range("A1").Value = Told
+End Sub
+"#;
+    let grant = calc_host_vba::ProjectGrant::trust_all("looks", calc_macro_security::VbaPolicy::Guarded);
+    let file = calc_doc::source_vba_package_for_sheets(
+        &["First", "Second"],
+        &[calc_doc::SourceModule { name: "Module1", kind: calc_doc::SourceModuleKind::Standard, source: CODE }],
+    )
+    .unwrap();
+    let mut session = opened(&file, "Looks.xlsm");
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime).with_context(calc_vba::LoadContext::default());
+    let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, "Looks.xlsm", 5_000_000, None).unwrap().unwrap();
+    let made = project.run_procedure(&mut session, "Looks", &[]).outcome;
+    assert!(matches!(made, Outcome::Success(_)), "{made:?}");
+    let sheet = session.host().sheets()[0].id();
+    let Some(calc_host::CellInput::Text(told)) = session.host().model().cell(calc_host::value::CellKey::new(sheet, 1, 1).unwrap()) else { panic!("no text") };
+    assert_eq!(told.text().to_string_lossy(), "same;same;same;same;new;23;46;69;6;20");
+}
+
 /// Built-in cell styles go by their English names in a file of another Excel, and by the file's own. Page breaks are added
 /// as the macro recorder writes it (dc-3zb90).
 #[cfg(not(target_arch = "wasm32"))]

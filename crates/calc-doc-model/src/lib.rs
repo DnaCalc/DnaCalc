@@ -80,6 +80,8 @@ pub use review::{
     review_thread_text,
 };
 mod conditional;
+mod shared;
+pub use shared::Shared;
 mod definitions;
 mod filter;
 pub use conditional::ConditionalRuleSource;

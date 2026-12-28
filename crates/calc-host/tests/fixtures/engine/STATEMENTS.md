@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **663 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **670 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,11 +26,11 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 663 or select a group](#run-from-the-repository-root).
+[Run all 670 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
-This snapshot covers all 765 workbooks on 28 December 2026. Only the cases under "Open", a few `fuzz-*` cases and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers the first 765 workbooks on 28 December 2026. Only the cases under "Open", a few `fuzz-*` cases and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -55,12 +55,42 @@ This snapshot covers all 765 workbooks on 28 December 2026. Only the cases under
 |---|---|---|
 | A formula whose result covers cells it reads | `=A1:C5` in B3 is a numeric 0 and does not spill. The rule is known from the `gc-footprint-*` readings; the repair is written. | `gc-self-overlap`, `gc-footprint-*`, `gc-fringe-*` |
 | Readers of `B2#` when a row of the spill is hidden | They keep their value until the anchor's own row is hidden or shown, or something calculates them (dc-2vcn1). | `creator-spillhide-*`, `creator-hiddenagg-spill` |
-| Several rows shown at once under a filter | SUBTOTAL stays as it was; one row shown calculates it. More readings are asked. | `cw-rowcalc-unhide` |
+| Several rows shown at once under a filter | See the [mixed selection tests](#showing-a-mix-of-visible-and-filtered-rows). Two excluded rows can be shown together, but including a visible row leaves the totals unchanged in Excel. | `cw-rowcalc-unhide` |
 | A reader below a spill that reads its own cells | It keeps #SPILL! after the block is cleared. | `gc-fill-crossing` |
 | Range.Calculate on part of a circular chain | With iteration on, the cell is worked out from the values that the cells outside the range hold. | `other-ic-range-*`, `other-ic-interest-partial` |
 | An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
 
 ## Further experiments
+
+### Showing a mix of visible and filtered rows
+
+The [earlier example](cw-rowcalc-unhide/scenario.json) left open whether the number of rows selected mattered. These three-row lists separate the **mix of rows in the selection** from its size. The amounts are 2, 4 and 8. At step 1 the filter includes group x. At step 2 the Excel script sets Hidden to false for the selected entire rows in a single operation. Both SUBTOTAL codes 9 and 109 give the sums shown here.
+
+| Groups in rows 2 to 4 | Rows requested | Excel before | Excel after | DNA Calc after |
+|---|---|---:|---:|---:|
+| y, y, x | [2 and 3, both excluded](cw-showmix-both/scenario.json) | 8 | 14 | 14 |
+| x, y, x | [2 and 3, first included](cw-showmix-first/scenario.json) | 10 | 10 | 14 |
+| y, x, x | [2 and 3, last included](cw-showmix-last/scenario.json) | 12 | 12 | 14 |
+| y, x, y | [2 through 4, middle included](cw-showmix-middle/scenario.json) | 4 | 4 | 14 |
+| x, y, x | [3 alone](cw-showmix-one/scenario.json) | 10 | 14 | 14 |
+
+The two mixed pairs still differ after full calculation and rebuild. In the [edit recording](cw-showmix-edit/excel.json), replacing 4 with 40 and explicitly calculating D1:F1 leaves Excel at 10 and DNA Calc at 50. Showing row 3 alone brings both to 50. [Hiding row 3 by hand](cw-showmix-manual/scenario.json) instead of filtering makes the same mixed selection work in both engines. These observations come from formula results. The runner does not read the underlying row flags.
+
+```text
+cargo xtask scenario --case cw-showmix-both --case cw-showmix-first --case cw-showmix-edit --out target/show-mixed-rows
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `258c18e8a9d4` were compared across 7 workbooks and 40 states. Of 120 formula readings, 87 matched and 33 differed. A fresh Excel session reproduced all 40 states in 7 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / AutoFilter and showing rows](https://decisionmodels.com/calcsecretsi.htm) | [cw-showmix-both](cw-showmix-both/scenario.json) | Show rows 2 and 3 together when the filter has excluded both of them. | 0 | 0 |
+| [Charles Williams / AutoFilter and showing rows](https://decisionmodels.com/calcsecretsi.htm) | [cw-showmix-edit](cw-showmix-edit/scenario.json) | After showing a mixed pair, change the excluded amount from 4 to 40. Explicitly calculate the readers, then show row 3 alone. | 9 | 0 |
+| [Charles Williams / AutoFilter and showing rows](https://decisionmodels.com/calcsecretsi.htm) | [cw-showmix-first](cw-showmix-first/scenario.json) | Show the same pair with only row 2 already included. Leave the selection unchanged through full calculation and rebuild. | 9 | 0 |
+| [Charles Williams / AutoFilter and showing rows](https://decisionmodels.com/calcsecretsi.htm) | [cw-showmix-last](cw-showmix-last/scenario.json) | Reverse which member of the pair is included. Compare both subtotal codes and the visible count. | 9 | 0 |
+| [Charles Williams / AutoFilter and showing rows](https://decisionmodels.com/calcsecretsi.htm) | [cw-showmix-manual](cw-showmix-manual/scenario.json) | Hide row 3 by hand instead of filtering. Show the same mixed pair and compare subtotal codes 9 and 109. | 0 | 0 |
+| [Charles Williams / AutoFilter and showing rows](https://decisionmodels.com/calcsecretsi.htm) | [cw-showmix-middle](cw-showmix-middle/scenario.json) | Show three rows whose endpoints are excluded but middle row is included. Then show the two endpoints separately. | 6 | 0 |
+| [Charles Williams / AutoFilter and showing rows](https://decisionmodels.com/calcsecretsi.htm) | [cw-showmix-one](cw-showmix-one/scenario.json) | Select only row 3 for showing, with the same filter and initial data as the pair starting with a visible row. | 0 | 0 |
 
 ### Further calculation triggers and calculated columns
 
@@ -1357,7 +1387,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 663 cases against saved Excel readings.
+# Replay all 670 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 129 cases from other implementations and conformance reports.
