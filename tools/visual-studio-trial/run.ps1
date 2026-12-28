@@ -1,8 +1,9 @@
 # On a Windows machine that is thrown away: Visual Studio opens an Excel-DNA project, starts DNA Calc with F5 and stops at a
 # breakpoint in the add-in. It installs the published DNA Calc. There is no Excel here.
+param([ValidateSet('net10.0-windows', 'net48', 'templates')] [string] $Part)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'This installs programs and drives windows. It is only for a GitHub machine.' }
-$here = $PSScriptRoot; $work = Join-Path $env:RUNNER_TEMP 'vs'; $result = "$work\result"
+$here = $PSScriptRoot; $log = 'log.txt'; $work = Join-Path $env:RUNNER_TEMP 'vs'; $result = "$work\result"
 New-Item -ItemType Directory -Force $result | Out-Null
 $failed = 0
 function Say($name, $right, $more) { if ($right) { "right: $name $more" } else { $script:failed++; "WRONG: $name $more" } }
@@ -24,10 +25,17 @@ function Project($name, $target) {
     New-Item -ItemType Directory -Force "$folder\Properties" | Out-Null
     @{ profiles = @{ 'DNA Calc' = @{ commandName = 'Executable'; executablePath = '%LOCALAPPDATA%\Programs\DNA Calc\dna-calc-desktop.exe'
         commandLineArgs = "--app --open `"$here\hello.xlsx`" --xll `"`$(TargetDir)$name-AddIn64.xll`"" } } } | ConvertTo-Json -Depth 5 | Set-Content "$folder\Properties\launchSettings.json"
+    dotnet new sln -o $folder -n $name | Out-Null; $solution = (Get-ChildItem $folder -Filter "$name.sln*").FullName; dotnet sln $solution add $file | Out-Null
     '<Project><PropertyGroup><ActiveDebugProfile>DNA Calc</ActiveDebugProfile></PropertyGroup></Project>' | Set-Content "$file.user"
 }
-Project Net10 'net10.0-windows'; Project Net48 'net48'
-
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class Running {
+    [DllImport("ole32")] static extern int CLSIDFromProgID([MarshalAs(UnmanagedType.LPWStr)] string name, out Guid id);
+    [DllImport("oleaut32", PreserveSig = false)] static extern void GetActiveObject(ref Guid id, IntPtr zero, [MarshalAs(UnmanagedType.IUnknown)] out object it);
+    public static object Get(string name) { Guid id; Marshal.ThrowExceptionForHR(CLSIDFromProgID(name, out id)); object it; GetActiveObject(ref id, IntPtr.Zero, out it); return it; }
+}
+'@
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 function Picture($name) {
     try { $area = [Windows.Forms.SystemInformation]::VirtualScreen; $map = [Drawing.Bitmap]::new($area.Width, $area.Height)
@@ -49,11 +57,12 @@ Copy-Item "$here\hello.xlsx" $work
 
 function Trial($name) {
     "== $name"
-    $dte = New-Object -ComObject "VisualStudio.DTE.$($version.Split('.')[0]).0"
+    # As a person opens it. The program then says through COM what it does.
+    $null = Start-Process $studio.productPath "`"$((Get-ChildItem "$work\$name" -Filter "$name.sln*").FullName)`"" -PassThru
     try {
-        Ask { $dte.MainWindow.Visible = $true; $dte.UserControl = $false }
-        Ask { $dte.Solution.Open("$work\$name\$name.csproj") }
-        Start-Sleep 15
+        $dte = Ask { [Running]::Get("VisualStudio.DTE.$($version.Split('.')[0]).0") } 180
+        Say 'the project opens' (Until { $dte.Solution.IsOpen -and $dte.Solution.Projects.Count -eq 1 } 120)
+        Start-Sleep 20; Picture "$name-open"
         Ask { $dte.Solution.SolutionBuild.Build($true) } 300
         $xll = Get-ChildItem "$work\$name\bin" -Recurse -Filter "$name-AddIn64.xll" | Where-Object FullName -notmatch publish
         Say "Visual Studio built the add-in" $xll "$($xll.FullName)"
@@ -95,8 +104,11 @@ function Trial($name) {
         Start-Sleep 3; Get-Process devenv, dna-calc-desktop -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     }
 }
-Trial Net10 *>&1 | Tee-Object "$result\log.txt" -Append
-Trial Net48 *>&1 | Tee-Object "$result\log.txt" -Append
+if ($Part -ne 'templates') {
+    $name = "Try$($Part.Split('.')[0])"; Project $name $Part
+    Trial $name *>&1 | Tee-Object "$result\$log"
+    "$failed wrong"; exit $failed
+}
 
 # Whether the New Project window lists the templates that `dotnet new install` brought.
 "== New Project"
@@ -109,6 +121,8 @@ try {
     $button = $root.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match 'new project' } | Select-Object -First 1
     if ($button) {
         $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 25; Picture 'new-project'
+        $root = [Windows.Automation.AutomationElement]::FromHandle((Get-Process -Id $new.Id).MainWindowHandle)
+        ($root.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match 'Search for templates' } | Select-Object -First 1).SetFocus()
         [Windows.Forms.SendKeys]::SendWait('Excel'); Start-Sleep 10; Picture 'new-project-excel'
         $root = [Windows.Automation.AutomationElement]::FromHandle((Get-Process -Id $new.Id).MainWindowHandle)
         'window: ' + ((Named $root) -join ' | ')
