@@ -546,6 +546,34 @@ pub fn transform_name_for_workbook(
     transform(text, a1, moving, catalog, true, Some(qualify))
 }
 
+/// The formula `text` (without `=`) with the worksheet of the cell `at`, named `sheet`, in front of each reference that
+/// names none: what a name refers to when it is given `=$A$1`. `None` when nothing changes.
+pub fn with_own_sheet(text: &str, at: CellKey, sheet: &str, catalog: &dyn ReferenceCatalog) -> Option<String> {
+    let source = format!("={text}");
+    let tree = crate::parse_formula(&source);
+    if !tree.diagnostics().is_empty() {
+        return None;
+    }
+    let mut units: Vec<u16> = source.encode_utf16().collect();
+    let mut places: Vec<usize> = bind_references(&tree, ReferenceNotation::A1, FormulaAnchor::new(at), catalog)
+        .into_iter()
+        .filter(|site| !site.structured && !site.this_row)
+        .filter(|site| site.binding.as_ref().is_ok_and(|operand| matches!(operand.sheet, SheetTarget::Anchor)))
+        .filter(|site| !units[site.span.start..site.span.end()].contains(&u16::from(b'!')))
+        .map(|site| site.span.start)
+        .collect();
+    places.sort_unstable();
+    places.dedup();
+    if places.is_empty() {
+        return None;
+    }
+    let qualifier: Vec<u16> = sheet_qualifier(sheet).encode_utf16().collect();
+    for place in places.into_iter().rev() {
+        units.splice(place..place, qualifier.iter().copied());
+    }
+    String::from_utf16(&units[1..]).ok()
+}
+
 /// `Sheet!` as a qualifier needs it; the name of a sheet of another workbook has it in front: `[1]Sheet`, `[Book2.xlsx]Sheet`.
 pub fn sheet_qualifier(name: &str) -> String {
     // The name of a worksheet has no brackets.

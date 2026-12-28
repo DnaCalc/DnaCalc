@@ -40,6 +40,7 @@ pub mod highlight_rules;
 pub mod hyperlink;
 pub mod insert_delete;
 mod insert_chart;
+pub(crate) mod function_arguments;
 pub mod insert_function;
 mod insert_pivot;
 mod insert_slicer;
@@ -176,6 +177,7 @@ pub const FAMILIES: &[&Family] = &[
     &colors::OBJECT_COLORS[1],
     &blend::FAMILY,
     &insert_function::FAMILY,
+    &function_arguments::FAMILY,
     &goal_seek::FAMILY,
     &data_table::FAMILY,
     &add_watch::FAMILY,

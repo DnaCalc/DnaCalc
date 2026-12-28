@@ -64,6 +64,9 @@ const VERTICAL: &[(i32, &str)] = &[
     (-4117, "distributed"),
 ];
 const XL_VERTICAL_TEXT: i32 = -4166;
+/// The numbers of Excel 4 that still name an alignment, and today's number (Excel 16.0.20729, 28 December 2026, dc-3zb90).
+const OLD_HORIZONTAL: &[(i32, i32)] = &[(2, -4131), (3, -4108), (4, -4152), (6, -4130), (8, -4117)];
+const OLD_VERTICAL: &[(i32, i32)] = &[(1, -4160), (2, -4108), (3, -4107), (4, -4130), (5, -4117)];
 
 impl WorkbookAutomation {
     pub(super) fn register_formatting(handlers: &mut Handlers<Self>) {
@@ -324,12 +327,8 @@ impl WorkbookAutomation {
 
     fn put_indent_level(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.put_format(target, call, || {
-            let level = integral_format_arg(call)?;
-            if !(0..=15).contains(&level) {
-                return Err(format_error());
-            }
             Ok(FormatPatch {
-                indent: Some(level as u16),
+                indent: Some(indent_arg(call)?),
                 ..Default::default()
             })
         })
@@ -341,7 +340,10 @@ impl WorkbookAutomation {
                 .and_then(|a| a.text_rotation.as_deref())
                 .unwrap_or("0");
             match rotation.parse::<i32>() {
-                Ok(n @ 0..=90) => Ok(n),
+                Ok(0) => Ok(XL_HORIZONTAL),
+                Ok(90) => Ok(XL_UPWARD),
+                Ok(180) => Ok(XL_DOWNWARD),
+                Ok(n @ 1..=89) => Ok(n),
                 Ok(n @ 91..=180) => Ok(90 - n),
                 Ok(255) => Ok(XL_VERTICAL_TEXT),
                 _ => Err(AutoError::not_modelled(
@@ -354,16 +356,8 @@ impl WorkbookAutomation {
 
     fn put_orientation(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.put_format(target, call, || {
-            let rotation = match integral_format_arg(call)? {
-                n @ -90..=90 => n as i16,
-                -4128 => 0,   // xlHorizontal
-                -4171 => 90,  // xlUpward
-                -4170 => -90, // xlDownward
-                XL_VERTICAL_TEXT => 255,
-                _ => return Err(format_error()),
-            };
             Ok(FormatPatch {
-                rotation: Some(rotation),
+                rotation: Some(rotation_arg(call)?),
                 ..Default::default()
             })
         })
@@ -483,9 +477,9 @@ impl WorkbookAutomation {
 
     fn put_dimension(&self, target: &ObjectRef, call: &Call<'_>, axis: Axis) -> Reply {
         format_arity(call, 1)?;
-        let size = super::report_draw::number(call.arg(0)).map_err(|_| format_error())?;
+        let size = number_format_arg(call)?;
         let rows = axis == Axis::Rows;
-        let limit = if rows { 409.0 } else { 255.0 };
+        let limit = if rows { 409.5 } else { 255.0 };
         if !(0.0..=limit).contains(&size) {
             return Err(format_error());
         }
@@ -638,7 +632,7 @@ impl WorkbookAutomation {
     fn put_horizontal_alignment(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.put_format(target, call, || {
             Ok(FormatPatch {
-                horizontal: Some(format_enum_keyword(HORIZONTAL, call)?),
+                horizontal: Some(format_enum_keyword(HORIZONTAL, OLD_HORIZONTAL, call)?),
                 ..Default::default()
             })
         })
@@ -647,7 +641,7 @@ impl WorkbookAutomation {
     fn put_vertical_alignment(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.put_format(target, call, || {
             Ok(FormatPatch {
-                vertical: Some(format_enum_keyword(VERTICAL, call)?),
+                vertical: Some(format_enum_keyword(VERTICAL, OLD_VERTICAL, call)?),
                 ..Default::default()
             })
         })
@@ -706,8 +700,13 @@ impl WorkbookAutomation {
                 .map_err(|_| AutoError::not_modelled("Range.NumberFormat with unpaired UTF-16", OWNER))?,
             // `NumberFormat = 0` for "0".
             value => super::report_draw::number(value).map(|number| number.to_string())
-                .map_err(|_| AutoError::not_modelled("Range.NumberFormat coercion to a format code", OWNER))?,
+                .map_err(|_| format_error())?,
         };
+        // An empty text is General, and a bracket has to be closed (Excel 16.0.20729).
+        let code = if code.is_empty() { "General".to_owned() } else { code };
+        if bracket_stays_open(&code) {
+            return Err(format_error());
+        }
         let profile = self.metadata()?.formats.profile.filter(|_| call.member.name == "NumberFormat" && in_american(call));
         let code = profile.map_or(code.clone(), |profile| code_of_region(&profile, &code));
         let patch = FormatPatch { number_format: Some(code.clone()), ..Default::default() };
@@ -832,8 +831,8 @@ fn reading_order_value(order: Option<u8>) -> i32 {
 
 fn reading_order_arg(call: &Call<'_>) -> Result<u8, AutoError> {
     match integral_format_arg(call)? {
-        -5002 => Ok(0),
-        -5003 => Ok(1),
+        -5002 | 1 => Ok(0),
+        -5003 | 2 => Ok(1),
         -5004 => Ok(2),
         _ => Err(format_error()),
     }
@@ -882,6 +881,11 @@ fn bool_format_arg(call: &Call<'_>, member: &str) -> Result<bool, AutoError> {
         AutoValue::Bool(_) | AutoValue::I2(_) | AutoValue::I4(_) | AutoValue::R4(_) | AutoValue::R8(_) => {
             geometry::boolean(call.arg(0))
         }
+        AutoValue::Text(text) => match text.to_string_lossy().trim().to_ascii_lowercase().as_str() {
+            "true" => Ok(true),
+            "false" => Ok(false),
+            text => geometry::text_number(text).map(|number| number != 0.0).ok_or_else(geometry::type_mismatch),
+        },
         _ => Err(AutoError::not_modelled(format!("{member} coercion"), OWNER)),
     }
 }
@@ -925,9 +929,11 @@ fn tint_arg(call: &Call<'_>) -> Result<FiniteNumber, AutoError> {
 /// A tint as Excel keeps it, in whole parts of 32,767: 0.4 becomes 0.399975585192419 (Excel 16.0.20729).
 fn tint_value(call: &Call<'_>) -> Result<f64, AutoError> {
     const PARTS: f64 = 32_767.0;
-    let value = super::report_draw::number(call.arg(0)).map_err(|_| format_error())?;
+    // A text and a number beyond 1 give this error, not 1004 (Excel 16.0.20729).
+    let wrong = || AutoError::excel(5, "Invalid procedure call or argument");
+    let value = super::report_draw::number(call.arg(0)).map_err(|_| wrong())?;
     if !(-1.0..=1.0).contains(&value) {
-        return Err(format_error());
+        return Err(wrong());
     }
     let parts = value * PARTS;
     let whole = if (parts - parts.round()).abs() < 1e-3 { parts.round() } else { parts.trunc() };
@@ -950,17 +956,73 @@ fn color_number(member: &str, value: i32) -> AutoValue {
     if member == "Color" { AutoValue::R8(f64::from(value)) } else { AutoValue::I4(value) }
 }
 
+/// A number, also as text: `Interior.Color = "16777215"`, `Font.Size = "12"`.
+fn number_format_arg(call: &Call<'_>) -> Result<f64, AutoError> {
+    match call.arg(0) {
+        AutoValue::Text(text) => geometry::text_number(&text.to_string_lossy()).ok_or_else(geometry::type_mismatch),
+        value => super::report_draw::number(value).map_err(|_| format_error()),
+    }
+}
+
+/// A whole number. A part of one is rounded: `ColorIndex = 3.4` is 3 (Excel 16.0.20729).
 fn integral_format_arg(call: &Call<'_>) -> Result<i32, AutoError> {
-    let value = match call.arg(0) {
-        // Interior.Color = "16777215"
-        AutoValue::Text(text) => geometry::text_number(&text.to_string_lossy()).ok_or_else(geometry::type_mismatch)?,
-        value => super::report_draw::number(value).map_err(|_| format_error())?,
-    };
+    let value = number_format_arg(call)?.round_ties_even();
     let integer = value as i32;
     if f64::from(integer) != value {
         return Err(format_error());
     }
     Ok(integer)
+}
+
+/// A number of one of Excel's lists, where the numbers of Excel 4 count too and True is 1.
+fn listed_format_arg(old: &[(i32, i32)], call: &Call<'_>) -> Result<i32, AutoError> {
+    let value = match call.arg(0) {
+        AutoValue::Bool(on) => i32::from(*on),
+        _ => integral_format_arg(call)?,
+    };
+    Ok(old.iter().find(|(number, _)| *number == value).map_or(value, |(_, now)| *now))
+}
+
+/// An indentation: a part of one is cut off, and less than none is the most there is (Excel 16.0.20729).
+fn indent_arg(call: &Call<'_>) -> Result<u16, AutoError> {
+    const MOST: f64 = 250.0;
+    match number_format_arg(call)?.trunc() {
+        level if level < 0.0 => Ok(MOST as u16),
+        level if level <= MOST => Ok(level as u16),
+        _ => Err(format_error()),
+    }
+}
+
+const XL_HORIZONTAL: i32 = -4128;
+const XL_UPWARD: i32 = -4171;
+const XL_DOWNWARD: i32 = -4170;
+
+/// The direction of a text in degrees, 255 for letters below each other.
+fn rotation_arg(call: &Call<'_>) -> Result<i16, AutoError> {
+    match integral_format_arg(call)? {
+        degrees @ -90..=90 => Ok(degrees as i16),
+        XL_HORIZONTAL => Ok(0),
+        XL_UPWARD => Ok(90),
+        XL_DOWNWARD => Ok(-90),
+        XL_VERTICAL_TEXT | 255 => Ok(255),
+        _ => Err(format_error()),
+    }
+}
+
+/// Whether a number format opens a bracket and doesn't close it, outside its texts.
+fn bracket_stays_open(code: &str) -> bool {
+    let (mut open, mut quoted) = (false, false);
+    let mut letters = code.chars();
+    while let Some(letter) = letters.next() {
+        match letter {
+            '"' if !open => quoted = !quoted,
+            '\\' | '_' | '*' if !quoted && !open => _ = letters.next(),
+            '[' if !quoted => open = true,
+            ']' if !quoted => open = false,
+            _ => {}
+        }
+    }
+    open
 }
 
 fn format_enum_value(
@@ -980,8 +1042,8 @@ fn format_enum_value(
         })
 }
 
-fn format_enum_keyword(values: &[(i32, &str)], call: &Call<'_>) -> Result<String, AutoError> {
-    let value = integral_format_arg(call)?;
+fn format_enum_keyword(values: &[(i32, &str)], old: &[(i32, i32)], call: &Call<'_>) -> Result<String, AutoError> {
+    let value = listed_format_arg(old, call)?;
     values
         .iter()
         .find(|(constant, _)| *constant == value)

@@ -287,7 +287,15 @@ impl WorkbookAutomation {
         });
         on("Series", "ChartType", Put, Self::series_put_type);
         on("Series", "Name", Put, |m, t, c| {
-            let name = m.plain_text(one(c)?)?;
+            let given = one(c)?;
+            let name = match super::report_draw::number(given) {
+                Ok(number) => number.to_string(),
+                Err(_) => m.plain_text(given)?,
+            };
+            // A formula names cells with their sheet (Excel 16.0.20729).
+            if name.starts_with('=') && (!name.contains('!') || name.contains('{')) {
+                return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
+            }
             let name = if name.starts_with('=') { m.reference_in_a1(&name)? } else { name };
             m.series_source(t, c, Some(name), None, None)
         });

@@ -189,8 +189,9 @@ impl super::LoadedWorkbook {
                         }
                     } else {
                         let notes = self.model().definitions().review_notes(sheet);
-                        crate::save::review::check_note_shapes(&xml, notes, notes)
-                            .map_err(|_| fail())?;
+                        if crate::save::review::check_note_shapes(&xml, notes, notes).map_err(|_| fail())? > 0 {
+                            return Err(fail());
+                        }
                     }
                 }
             }

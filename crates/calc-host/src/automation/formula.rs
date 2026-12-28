@@ -653,7 +653,13 @@ impl WorkbookAutomation {
             if r1c1 {
                 for (cells, entry) in &mut entries {
                     if entry.starts_with('=') {
-                        *entry = convert_text(session.host().model(), entry, cells.first(), true)?;
+                        // What looks like an A1 reference is a name here: `=RC[-1]+A1` becomes `=B5+'A1'` (Excel 16.0.20729).
+                        let read = calc_engine::read_entry_in_r1c1(session.host().model(), &entry[1..], cells.first());
+                        let read = format!("={}", read.ok_or_else(|| AutoError::excel(1004, "Application-defined or object-defined error"))?);
+                        // One with such a name reads in R1C1 only, and is entered so.
+                        if !crate::entry::reads_in_r1c1_only(&read) {
+                            *entry = read;
+                        }
                     }
                 }
             } else if !matches!(call.arg(0), AutoValue::Array(_)) {

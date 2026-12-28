@@ -83,6 +83,11 @@ fn take_cells(session: Session, host: Host, handle: Handle) -> crate::range_pick
             Some((field.id, field.picks?))
         }).flatten()
     });
+    Effect::new(move |_| {
+        if let Some((id, _)) = at.get() && host.focused.get_untracked() != Some(id) {
+            host.focused.set(Some(id));
+        }
+    });
     let keys = crate::range_pick::start(session, crate::range_pick::Taker {
         beside: false,
         inside: super::while_open(host.element),
