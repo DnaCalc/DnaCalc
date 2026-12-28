@@ -1583,6 +1583,9 @@ Excel hasn't been asked about these yet, except where it is said.
 - Copied whole rows are written to the last column that any worksheet uses. Past it each row has one format, so rows pasted on
   hundreds of rows no longer count as millions of cells.
 - An empty `dataConsolidate` element in the file doesn't stop a copy of the worksheet.
+- A built-in cell style is found by its English name and by the name the file gives it (`Styles("Normal")` where the file says
+  "Standard"). `Name` answers the English one, and the file keeps its own when it is saved.
+- `ActiveWindow.SelectedSheets.HPageBreaks` and `VPageBreaks` are those of the active sheet; on any other `Sheets` they are error 450.
 
 ## 11. Open items
 

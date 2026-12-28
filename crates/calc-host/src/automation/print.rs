@@ -147,6 +147,8 @@ impl WorkbookAutomation {
         on("Range", "PrintPreview", Method, Self::range_print);
         on("Range", "PrintOut", Method, Self::range_print);
         on("Worksheet", "HPageBreaks", Get, Self::sheet_h_breaks);
+        on("Sheets", "HPageBreaks", Get, Self::selected_sheets_breaks);
+        on("Sheets", "VPageBreaks", Get, Self::selected_sheets_breaks);
         on("Worksheet", "VPageBreaks", Get, Self::sheet_v_breaks);
         on(
             "Worksheet",
@@ -385,6 +387,20 @@ impl WorkbookAutomation {
                 ReportItem::Page(index as u32),
             ))
         })
+    }
+
+    /// `ActiveWindow.SelectedSheets.HPageBreaks.Add`, as Excel's macro recorder writes it: the breaks of the active sheet.
+    /// Another collection of sheets has none (Excel 16.0.20729).
+    fn selected_sheets_breaks(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let ObjectKey::SheetGroup { workbook, selection_snapshot: true, .. } = target.key else {
+            return Err(AutoError::excel(450, "Wrong number of arguments or invalid property assignment"));
+        };
+        let book = object("Workbook", ObjectKey::Workbook(workbook));
+        let AutoValue::Object(sheet) = self.invoke_named(&book, "ActiveSheet", InvokeKind::Get, &[])? else {
+            return Err(AutoError::excel(450, "Wrong number of arguments or invalid property assignment"));
+        };
+        self.invoke_named(&sheet, &call.member.name, InvokeKind::Get, &[])
     }
 
     fn sheet_h_breaks(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
