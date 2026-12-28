@@ -139,8 +139,13 @@ fn build(raw: &[String]) -> ExitCode {
 }
 
 fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool, dna_kode: Option<&Path>) -> Result<Value, String> {
-    // A folder that is not DNA Kode's shows before the long builds.
-    let dna_kode = dna_kode.map(dna_kode_files).transpose()?;
+    // What goes with DNA Calc comes first: a fault in it shows before the long builds.
+    let mut beside = Vec::new();
+    if let Some(folder) = dna_kode {
+        let files = dna_kode_files(folder)?;
+        beside = macro_tools(ws)?;
+        beside.extend(files);
+    }
     let io = |what: &str, path: &Path, e: std::io::Error| format!("{what} {}: {e}", path.display());
     fs::create_dir_all(out).map_err(|e| io("cannot create", out, e))?;
     let out = out
@@ -223,11 +228,6 @@ fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool, dna_kode: Option<&
             "cargo build failed:\n{}",
             cargo::tail(&built.stderr, 40)
         ));
-    }
-    let mut beside = Vec::new();
-    if let Some(files) = dna_kode {
-        beside = macro_tools(ws)?;
-        beside.extend(files);
     }
     let release = ws.target_dir().join(WINDOWS_TARGET).join("release");
     let exe = fs::read(release.join(EXE)).map_err(|e| io("cannot read", &release.join(EXE), e))?;
@@ -448,7 +448,7 @@ fn macro_tools(ws: &Workspace) -> Result<Vec<(String, Vec<u8>)>, String> {
     let target = ws.target_dir().join("calcvba");
     build
         .current_dir(&ws.root)
-        .args(["build", "--release", "--locked", "--target", WINDOWS_TARGET, "-p", "calcvba-service", "-p", "calcvba-cli"])
+        .args(["build", "--release", "--target", WINDOWS_TARGET, "-p", "calcvba-service", "-p", "calcvba-cli"])
         .arg("--manifest-path")
         .arg(sources.join("Cargo.toml"))
         .arg("--target-dir")
@@ -471,7 +471,8 @@ fn macro_tools(ws: &Workspace) -> Result<Vec<(String, Vec<u8>)>, String> {
         .collect()
 }
 
-/// Cargo's own checkout of the CalcVBA commit in Cargo.lock.
+/// The CalcVBA commit in Cargo.lock, in a folder of its own. CalcVBA keeps no Cargo.lock, so DNA Calc's goes with it: the
+/// libraries that both use then have the same versions.
 fn calcvba_sources(ws: &Workspace) -> Result<PathBuf, String> {
     let told = cargo::output(Command::new(cargo::cargo_program()).current_dir(&ws.root).args(["metadata", "--format-version", "1", "--locked"]))?;
     if !told.status.success() {
@@ -480,8 +481,16 @@ fn calcvba_sources(ws: &Workspace) -> Result<PathBuf, String> {
     let told: Value = serde_json::from_slice(&told.stdout).map_err(|why| format!("cargo metadata: {why}"))?;
     let manifest = told["packages"].as_array().into_iter().flatten().find(|package| package["name"] == "calcvba-symbol");
     let manifest = manifest.and_then(|package| package["manifest_path"].as_str()).ok_or("DNA Calc is built without calcvba-symbol")?;
-    let root = Path::new(manifest).ancestors().skip(2).find(|folder| folder.join("Cargo.lock").is_file());
-    root.map(Path::to_owned).ok_or_else(|| format!("no CalcVBA workspace holds {manifest}"))
+    let root = Path::new(manifest).ancestors().skip(2).find(|folder| folder.join("Cargo.toml").is_file());
+    let root = root.ok_or_else(|| format!("no CalcVBA workspace holds {manifest}"))?;
+    let commit = cargo::git(root, &["rev-parse", "HEAD"])?;
+    let own = ws.target_dir().join("calcvba-sources").join(commit.trim());
+    if !own.join("Cargo.toml").is_file() {
+        cargo::git(&ws.root, &["clone", "--quiet", &root.display().to_string(), &own.display().to_string()])?;
+    }
+    let lock = |why: std::io::Error| format!("CalcVBA's Cargo.lock: {why}");
+    fs::copy(ws.root.join("Cargo.lock"), own.join("Cargo.lock")).map_err(lock)?;
+    Ok(own)
 }
 
 fn readme(calc: bool) -> String {
