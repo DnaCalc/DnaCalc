@@ -417,7 +417,8 @@ impl StyleRuns {
         let mut regions = Self {
             runs: vec![StyleRun { area, format: 0 }],
         };
-        for (index, run) in sources.into_iter().enumerate() {
+        let mut applied = 0_usize;
+        for run in sources {
             if let Some(part) = style_intersection(area, run.area) {
                 regions.runs = regions
                     .runs
@@ -429,9 +430,10 @@ impl StyleRuns {
                     })
                     .collect();
                 regions.runs.push(StyleRun { area: part, ..run });
-            }
-            if index % 64 == 63 {
-                regions.coalesce();
+                applied += 1;
+                if applied.is_multiple_of(64) {
+                    regions.coalesce();
+                }
             }
         }
         regions.coalesce();

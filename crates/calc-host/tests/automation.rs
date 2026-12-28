@@ -27272,3 +27272,31 @@ fn a_full_calculation_follows_the_one_of_opening() {
         assert!(matches!(value, AutoValue::R8(n) if n == expected), "{method}: {value:?}");
     }
 }
+
+/// Cells formatted one by one share their records, and a format taken back is the one the cell had. Records of another
+/// origin stay apart, because the file may say more of them than the model holds (dc-3zb90).
+#[test]
+fn dc_3zb90_formats_made_one_by_one_share_their_records() {
+    use calc_host::{FormatPatch, patched_style};
+    let mut table = calc_doc_model::StyleTable::default();
+    let bold = |on| FormatPatch { bold: Some(on), ..Default::default() };
+    let red = FormatPatch { fill: Some("FF0000".into()), ..Default::default() };
+    let first = patched_style(&mut table, 0, &bold(true)).unwrap();
+    let painted = patched_style(&mut table, first, &red).unwrap();
+    let size = |table: &calc_doc_model::StyleTable| (table.cell_formats.len(), table.fonts.len(), table.fills.len());
+    let held = size(&table);
+    assert_eq!(patched_style(&mut table, 0, &bold(true)), Ok(first));
+    assert_eq!(patched_style(&mut table, first, &red), Ok(painted));
+    let plain = patched_style(&mut table, first, &bold(false)).unwrap();
+    assert_eq!(table.cell_formats[plain as usize].font_id, table.cell_formats[0].font_id);
+    assert_eq!(patched_style(&mut table, plain, &bold(true)), Ok(first));
+    assert_eq!(size(&table), (held.0 + 1, held.1, held.2));
+
+    // The same font once more, from the file: a cell with it keeps to its own.
+    table.fonts.push(table.fonts[0].clone());
+    let format = calc_doc_model::CellFormat { font_id: Some(table.fonts.len() as u32 - 1), ..table.cell_formats[0].clone() };
+    table.cell_formats.push(format);
+    let other = table.cell_formats.len() as u32 - 1;
+    let made = patched_style(&mut table, other, &bold(true)).unwrap();
+    assert_ne!(table.cell_formats[made as usize].font_id, table.cell_formats[first as usize].font_id);
+}

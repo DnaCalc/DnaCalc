@@ -529,7 +529,7 @@ impl WorkbookEvents {
         let entry = self.resolve(callback)?;
         self.lend(session, || {
             // Excel can assign an ordinary workbook macro to a saved toolbar button.
-            if saved_toolbar && entry.parameters.is_empty() {
+            if saved_toolbar && entry.takes(0) {
                 return self.project.run_procedure(&entry.module, &entry.name, &[], self.max_steps);
             }
             self.project.run_object_callback(
@@ -754,7 +754,7 @@ impl WorkbookEvents {
             })?,
             None => Vec::new(),
         };
-        if entry.kind != ProcedureKind::Sub || entry.parameters.len() != arguments.len() {
+        if entry.kind != ProcedureKind::Sub || !entry.takes(arguments.len()) {
             return Err(missing());
         }
         Ok((entry, arguments))

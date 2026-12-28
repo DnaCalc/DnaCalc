@@ -3,9 +3,10 @@ import init from "./dna-calc-preview-worker-web.js";
 // The add-ins' own Worker script, for calc-js-host.
 self.__dnaAddinWorker = new URL("./browser_worker.js", import.meta.url).href;
 
-// Called synchronously when a project needs the JIT's MSForms library for the first time.
-self.__dnaFormsCode = () => {
-  const url = new URL("./forms.code", import.meta.url);
+// A file that is published beside this script. The program waits for it: the JIT's MSForms library ("forms.code") when a
+// project needs it for the first time, and the fonts when a macro first asks where the texts of a chart stand.
+self.__dnaOwnFile = name => {
+  const url = new URL(`./${name}`, import.meta.url);
   const request = new XMLHttpRequest();
   request.open("GET", url, false);
   // A stalled download must also let the local JIT take over.
@@ -14,11 +15,11 @@ self.__dnaFormsCode = () => {
   try {
     request.send();
   } catch (error) {
-    if (error.name === "TimeoutError") throw new Error("forms.code request timed out");
+    if (error.name === "TimeoutError") throw new Error(`${name} request timed out`);
     throw error;
   }
-  if (request.status !== 200) throw new Error(`forms.code returned HTTP ${request.status}`);
-  if (request.responseURL !== url.href) throw new Error("forms.code was redirected");
+  if (request.status !== 200) throw new Error(`${name} returned HTTP ${request.status}`);
+  if (request.responseURL !== url.href) throw new Error(`${name} was redirected`);
   return new Uint8Array(request.response);
 };
 

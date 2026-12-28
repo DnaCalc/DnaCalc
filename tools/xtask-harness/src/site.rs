@@ -1458,8 +1458,8 @@ fn verify(
                 .to_ascii_lowercase()
         };
         // Caddy names no type for a .br asked for by its own name, which no page does, nor for forms.code, which the page
-        // reads as bytes: without a type a file is plain data (RFC 9110, 8.3).
-        let untyped = |served: &str| served.is_empty() && want == "application/octet-stream";
+        // reads as bytes: without a type a file is plain data (RFC 9110, 8.3). The worker reads its fonts as bytes too.
+        let untyped = |served: &str| served.is_empty() && matches!(want, "application/octet-stream" | "font/ttf");
         if essence(served) != essence(want) && !name.ends_with(app::BROTLI) && !untyped(served) {
             failures.push(format!("{path}: content type {served:?}, not {want:?}"));
         }
