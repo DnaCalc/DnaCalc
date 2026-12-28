@@ -1557,7 +1557,8 @@ after review to the original caller. Reject a stale second apply and close on bo
 replacement. Undo from Classic and verify the standalone tool still has no cell action.
 
 **U4 exit.** All five journeys work through the same page and the applicable tool menu.
-Retain the wider acceptance cases in dc-b67gh, dc-aje2v, dc-xiw20 and dc-zh096.
+The wider cases of the November milestones that are left are in dc-1vsn6.8 (Windows) and
+dc-1vsn6.10 (what the views refuse).
 
 ## Remaining migration evidence
 
@@ -1606,8 +1607,8 @@ case or documented retirement. No accepted path depends on the deleted server.
 
 Keep dc-uhq1j for the final inventory. Compare the pre-`b05cca0d7` page's commands and
 smoke coverage with `apps/dna-calc-preview/tests/smoke/cases.rs`, the installed package
-and current architecture rules. Record remaining M1/M2/M3 gaps against dc-iopjy,
-dc-7e5b6 and dc-s2xup. Retain the historical commits and evidence in the tracker.
+and current architecture rules. Record remaining gaps against dc-1vsn6.11,
+dc-1vsn6.8 and dc-1vsn6.9. Retain the historical commits and evidence in the tracker.
 
 **Exit.** Installer ships only the new page, the old crates and `SkinIntent` are absent,
 AGENTS targets the current page and each uncovered behaviour has an owner. A historical

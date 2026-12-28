@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-range-expand",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/2101",
+    "section": "EPPlus #2101",
+    "statement": "An adjusted SUMIF result range can require formula cells outside the explicitly supplied address to calculate first."
+  },
+  "description": "Edit an indirect precedent of the implicit third cell. Change its formula, then select a different row.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 0,
+          "A3": 1,
+          "B1": "=SUMIF(A1:A3,1,E1)",
+          "B2": "=SUMIF(A1:A3,1,E1:E3)",
+          "B3": "=B1-B2",
+          "D1": 3,
+          "E1": 1,
+          "E2": "=D1*2",
+          "E3": "=D1*3"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!D1",8],
+    ["formula","Grid!E3","=D1+12"],
+    ["set","Grid!D1",5],
+    ["set","Grid!A2",1],
+    ["set","Grid!A3",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

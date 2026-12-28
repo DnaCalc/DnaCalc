@@ -2,6 +2,7 @@
 //! so an application opens one from a command it handles, never from a pump.
 use super::shell::window_of;
 pub use crate::dialog_choices::{Buttons, FileFilter, FileQuestion, FileUse, Pressed};
+use crate::dialog_choices::labelled;
 use gtk::{ButtonsType, FileChooserAction, MessageType, ResponseType, prelude::*};
 use std::{
     cell::RefCell,
@@ -16,7 +17,7 @@ thread_local! {
 
 /// The file the person chooses to open, or `None` when they cancel.
 pub fn open_file(owner: *mut c_void, title: &str, filters: &[FileFilter<'_>]) -> Result<Option<PathBuf>, String> {
-    let dialog = chooser(owner, title, filters, FileChooserAction::Open, "_Open");
+    let dialog = labelled(filters, |filters| chooser(owner, title, filters, FileChooserAction::Open, "_Open"));
     let chosen = ask(&dialog);
     close(&dialog);
     Ok(chosen)
@@ -34,7 +35,7 @@ pub fn save_file(
 pub fn save_file_named(
     owner: *mut c_void, title: &str, filters: &[FileFilter<'_>], name: &str, extension: &str,
 ) -> Result<Option<PathBuf>, String> {
-    let dialog = chooser(owner, title, filters, FileChooserAction::Save, "_Save");
+    let dialog = labelled(filters, |filters| chooser(owner, title, filters, FileChooserAction::Save, "_Save"));
     let chosen = save_in(&dialog, name, extension);
     close(&dialog);
     chosen

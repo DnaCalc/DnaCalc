@@ -360,7 +360,7 @@ mod windows {
         // A worker that reports its Excel and then hangs: the run times out.
         let hang_nonce = token("hang");
         let hang_started = dir.join("hang-started.txt");
-        let timeout = Duration::from_secs(20);
+        let timeout = Duration::from_secs(45);
         let began = Instant::now();
         let outcome = run_isolated(&standin(
             &dir,

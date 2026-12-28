@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-spill-branch",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/2358",
+    "section": "EPPlus #2358",
+    "statement": "An IF that switches branches during a spill resize can introduce new dependencies."
+  },
+  "description": "One edit switches IF branches and resizes both an upstream and a downstream spill. Read a child that disappears.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 10,
+          "B1": "=IF(A1>1,F3,A2)",
+          "B2": "=IF(A1>2,F2,100)",
+          "B3": "=B1+B2",
+          "D1": "=SEQUENCE(1+MOD(B1,3),1,B2)",
+          "F1": "=SEQUENCE(A1,1,A2,1)",
+          "H1": "=SUM(D1#)",
+          "H2": "=D3+1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",3],
+    ["set","Grid!A2",11],
+    ["set","Grid!A1",2],
+    ["set","Grid!A1",1],
+    ["set","Grid!A1",4],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

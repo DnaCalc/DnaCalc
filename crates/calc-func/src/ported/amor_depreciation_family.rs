@@ -1,3 +1,4 @@
+use calc_value::SameBits as _;
 use crate::locale::{
     DateSystem as WorkbookDateSystem, excel_serial_from_ymd, ymd_from_excel_serial,
 };
@@ -183,7 +184,7 @@ pub fn amorlinc_kernel(
 
     if period == 0.0 {
         // Serial 59 to 60 has a signed US day count of minus one.
-        return Ok(first_depreciation.min(depreciable_basis));
+        return Ok(first_depreciation.smaller(depreciable_basis));
     }
 
     // A positive fractional period takes the annual charge before
@@ -206,12 +207,12 @@ pub fn amorlinc_kernel(
     if past_range(remaining) {
         return Ok(0.0);
     }
-    let remaining = remaining.max(0.0);
+    let remaining = remaining.larger(0.0);
     // The deductions before the period, as a count: one past u64::MAX saturates, which leaves the
     // balance as it is, since a balance a deduction moves is spent within about 2^54 deductions
     // and one it does not move stays.
     let balance = linear_balance(remaining, annual_depreciation, (normalized_period - 1.0) as u64);
-    Ok(balance.min(annual_depreciation))
+    Ok(balance.smaller(annual_depreciation))
 }
 
 /// Apply the annual deductions preceding the requested period. Each subtraction
@@ -291,7 +292,7 @@ pub fn amordegrc_kernel(
     let no_stub = !prorated_charge.is_normal();
     let first_charge = if no_stub { excel_stored_mul(cost, adjusted_rate) } else { prorated_charge };
     // The rounded first charge is also the amount deducted from the opening book value.
-    let first_depreciation = whole_charge(first_charge.min(excel_x87_sub(cost, salvage)));
+    let first_depreciation = whole_charge(first_charge.smaller(excel_x87_sub(cost, salvage)));
     if normalized_period == 0.0 {
         return Ok(first_depreciation);
     }
@@ -352,7 +353,7 @@ fn later_charge(
         if current == period {
             return Ok(whole_charge(charge));
         }
-        let next_book_value = excel_x87_sub(book_value, charge).max(0.0);
+        let next_book_value = excel_x87_sub(book_value, charge).larger(0.0);
         // The book value never grows, so no later regular charge rounds above a charge that
         // rounds to zero, and a regular charge that leaves the book value unchanged repeats
         // until the last two periods: from there on the remaining value cannot change. Both

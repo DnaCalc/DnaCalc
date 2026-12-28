@@ -6,7 +6,10 @@ import "./userform.js";
 window.__dnacalcPreviewFaults = [];
 window.addEventListener("error", event => window.__dnacalcPreviewFaults.push(event.message));
 window.addEventListener("unhandledrejection", event => window.__dnacalcPreviewFaults.push(String(event.reason)));
-document.addEventListener("securitypolicyviolation", event => window.__dnacalcPreviewFaults.push(event.violatedDirective));
+document.addEventListener("securitypolicyviolation", event => {
+  const { violatedDirective, sourceFile, lineNumber, columnNumber, sample } = event;
+  window.__dnacalcPreviewFaults.push(`${violatedDirective} at ${sourceFile}:${lineNumber}:${columnNumber} ${sample}`);
+});
 window.__dnaClassicWorker = new URL("./worker.js", import.meta.url).href;
 // In a browser the workbook's program loads beside the page's instead of after it. It waits there for the page.
 if (!window.__dnacalcNative) {

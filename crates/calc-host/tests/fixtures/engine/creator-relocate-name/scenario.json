@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-relocate-name",
+  "shape": [
+    "relocate"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas",
+    "section": "Move a formula and keep references from changing",
+    "statement": "Cutting a formula to a different position preserves its references."
+  },
+  "description": "Cut the whole area behind a name, then cut just one member back.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 4,
+          "B1": "=SUM(Basket)",
+          "B2": "=A2*5",
+          "H1": "=ROW(INDEX(Basket,1))",
+          "H2": "=COLUMN(INDEX(Basket,1))"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Basket",
+        "refers_to": "=Grid!$A$1:$A$2"
+      }
+    ]
+  },
+  "steps": [
+    ["cut","Grid!A1:B2","Grid!D4"],
+    ["set","Grid!D4",8],
+    ["cut","Grid!D5","Grid!A2"],
+    ["set","Grid!A2",7],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

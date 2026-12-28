@@ -63,7 +63,7 @@ fn places(xml: &XmlPart) -> Result<Vec<Found>, SaveRefusal> {
                 if chart && local.ends_with("Chart") && matches!(names[..], ["chartSpace", "chart", "plotArea"]) {
                     plots += 1;
                 } else if chart && local == "axId" && names.last().is_some_and(|name| name.ends_with("Ax")) {
-                    axis = value();
+                    axis = element.attribute("val").and_then(crate::load::chart::axis_number);
                 } else if local == "ser" {
                     (index, bars) = (None, 0);
                 } else if chart && local == "idx" && names.last() == Some(&"ser") {

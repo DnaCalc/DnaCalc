@@ -340,7 +340,7 @@ pub fn project_values<'a>(
 
 struct ValueProjection<'a> {
     host: &'a HostState,
-    stale: Vec<CellKey>,
+    stale: std::sync::Arc<[CellKey]>,
     cause: StaleCause,
 }
 
@@ -358,7 +358,7 @@ impl<'a> ValueProjection<'a> {
         }
         let stale = host
             .engine
-            .stale(&host.model)
+            .stale_cells(&host.model)
             .expect("the host keeps its authored revision and its engine state at one revision");
         let cause = match &host.last_failure {
             Some((revision, _)) if *revision == host.model.revision() => StaleCause::RecalcFailed,

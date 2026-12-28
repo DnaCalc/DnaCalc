@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-substitute-reverse",
+  "shape": [
+    "substitute"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/",
+    "section": "Substituting input combinations",
+    "statement": "A data table evaluates a model with trial values taken from a row, a column or both."
+  },
+  "description": "Give each row a different transformation. Swap the outer transformations and keep the middle row fixed.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 10,
+          "A2": 1,
+          "B1": "=A1+1",
+          "C2": "=A1*2",
+          "C3": "=A1-3",
+          "C4": "=A1+5",
+          "D1": "=A1",
+          "E1": "=A1*10",
+          "G1": "=SUM(D2:D4)",
+          "G2": "=SUM(C2:C4)"
+        },
+        "data_tables": [
+          [
+            "C1:E4",
+            null,
+            "A1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",3],
+    ["formula","Grid!C2","=A1+5"],
+    ["formula","Grid!C4","=A1*2"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

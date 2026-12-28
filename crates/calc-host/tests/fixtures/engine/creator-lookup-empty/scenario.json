@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-lookup-empty",
+  "shape": [
+    "lookup"
+  ],
+  "source": {
+    "author": "Dave Bruns, Exceljet",
+    "url": "https://exceljet.net/formulas/xlookup-return-blank-if-blank",
+    "section": "XLOOKUP and empty results",
+    "statement": "A successful lookup of a blank cell can display zero while a LET expression can return an empty string."
+  },
+  "description": "Replace a true blank with zero, empty text and FALSE. Compare type tests before and after binding the lookup.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "B2": 8,
+          "C1": 1,
+          "D1": "=XLOOKUP(C1,A1:A2,B1:B2)",
+          "D2": "=ISBLANK(XLOOKUP(C1,A1:A2,B1:B2))",
+          "D3": "=LET(v,XLOOKUP(C1,A1:A2,B1:B2),IF(v=\"\",\"\",v))",
+          "D4": "=ISBLANK(D1)",
+          "D5": "=LET(v,XLOOKUP(C1,A1:A2,B1:B2),ISBLANK(v))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",0],
+    ["formula","Grid!B1","=\"\""],
+    ["set","Grid!B1",false],
+    ["clear","Grid!B1"],
+    ["set","Grid!C1",2],
+    ["set","Grid!C1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

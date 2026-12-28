@@ -168,7 +168,6 @@ impl Region<'_> {
             place
         };
         let inset = text.inset.map(|part| part * pixel);
-        let width = right - left - inset[0] - inset[2];
         let face = |name: Option<&str>| CellFace { name: name.or(text.face.as_deref()).unwrap_or("Calibri").to_owned(), size: 11. };
         // Each paragraph as stretches of one look, broken into lines.
         struct Part {
@@ -177,24 +176,41 @@ impl Region<'_> {
             bold: bool,
             italic: bool,
             underline: bool,
+            strike: bool,
+            /// How far it stands above the line.
+            raise: f64,
             color: Color,
             line: Line,
         }
-        let mut lines: Vec<(Vec<Part>, &str)> = Vec::new();
+        /// A line of a paragraph, and whether it begins the paragraph.
+        struct Row<'a> {
+            parts: Vec<Part>,
+            paragraph: &'a calc_skin::ShapeParagraph,
+            first: bool,
+        }
+        let mut lines: Vec<Row<'_>> = Vec::new();
         for paragraph in &text.paragraphs {
+            let [from, to, indent] = paragraph.indents.map(|part| part * pixel);
+            let width = right - left - inset[0] - inset[2] - from - to;
             let whole = paragraph.runs.iter().map(|run| run.text.as_str()).collect::<String>() == paragraph.text;
             let parts: Vec<_> = if whole && !paragraph.runs.is_empty() {
-                paragraph.runs.iter().map(|run| (face(run.face.as_deref()), run.size, run.bold, run.italic, run.underline, hex(&run.colour), run.text.as_str())).collect()
+                paragraph.runs.iter().map(|run| {
+                    let size = if run.raise.is_some() { run.size * calc_skin::RAISED_SIZE } else { run.size };
+                    let place = (run.strike, run.raise.unwrap_or(0.) * run.size * pixel, run.spacing.unwrap_or(0.) * pixel);
+                    (face(run.face.as_deref()), size, run.bold, run.italic, run.underline, place, hex(&run.colour), run.text.as_str())
+                }).collect()
             } else {
-                vec![(face(None), text.size, text.bold, text.italic, text.underline, hex(&text.colour), paragraph.text.as_str())]
+                vec![(face(None), text.size, text.bold, text.italic, text.underline, (false, 0., 0.), hex(&text.colour), paragraph.text.as_str())]
             };
             let mut line: Vec<Part> = Vec::new();
-            let mut open = 0.;
-            for (face, size, bold, italic, underline, color, words) in parts {
+            let mut first = true;
+            let mut open = indent;
+            for (face, size, bold, italic, underline, (strike, raise, spacing), color, words) in parts {
                 let size = size * pixel;
-                for (forced, words) in words.split('\n').enumerate().map(|(index, words)| (index > 0, words)) {
+                let part = |line: Line| Part { face: face.clone(), size, bold, italic, underline, strike, raise, color, line: text::spread(line, spacing) };
+                for (forced, words) in words.split(['\n', '\u{b}']).enumerate().map(|(index, words)| (index > 0, words)) {
                     if forced {
-                        lines.push((std::mem::take(&mut line), &paragraph.align));
+                        lines.push(Row { parts: std::mem::take(&mut line), paragraph, first: std::mem::take(&mut first) });
                         open = 0.;
                     }
                     let style = Style { face: &face, size, bold, italic };
@@ -202,54 +218,79 @@ impl Region<'_> {
                     // The words that still fit go on this line, a word at a time.
                     for word in words.split_inclusive(' ') {
                         let at = word.as_ptr() as usize - words.as_ptr() as usize;
-                        let so_far = self.paper.fonts.width(style, words[from..at + word.len()].trim_end_matches(' '));
+                        let held = words[from..at + word.len()].trim_end_matches(' ');
+                        let so_far = self.paper.fonts.width(style, held) + spacing * held.chars().count() as f64;
                         if text.wrap && open + so_far > width && (at > from || !line.is_empty()) {
                             if at > from {
-                                line.push(Part { face: face.clone(), size, bold, italic, underline, color, line: self.paper.fonts.line(style, &words[from..at]) });
+                                line.push(part(self.paper.fonts.line(style, &words[from..at])));
                             }
-                            lines.push((std::mem::take(&mut line), &paragraph.align));
+                            lines.push(Row { parts: std::mem::take(&mut line), paragraph, first: std::mem::take(&mut first) });
                             (open, from) = (0., at);
                         }
                     }
-                    let rest = self.paper.fonts.line(style, &words[from..]);
-                    open += rest.width;
-                    line.push(Part { face: face.clone(), size, bold, italic, underline, color, line: rest });
+                    let rest = part(self.paper.fonts.line(style, &words[from..]));
+                    open += rest.line.width;
+                    line.push(rest);
                 }
             }
-            lines.push((line, &paragraph.align));
+            lines.push(Row { parts: line, paragraph, first });
         }
-        let height = |line: &[Part]| 1.2 * line.iter().map(|part| part.size).fold(0., f64::max).max(if line.is_empty() { text.size * pixel } else { 0. });
+        let height = |row: &Row<'_>| {
+            let size = row.parts.iter().map(|part| part.size).fold(0., f64::max).max(if row.parts.is_empty() { text.size * pixel } else { 0. });
+            row.paragraph.line_height(size / pixel) * pixel
+        };
         let room = bottom - top - inset[1] - inset[3];
         if text.clip && text.wrap {
             // Excel leaves out a line that does not fit whole.
             let mut used = 0.;
-            lines.retain(|(line, _)| {
-                used += height(line);
+            lines.retain(|row| {
+                used += height(row);
                 used <= room.max(1.) + 0.5
             });
         }
-        let total: f64 = lines.iter().map(|(line, _)| height(line)).sum();
+        let total: f64 = lines.iter().map(height).sum::<f64>()
+            + text.paragraphs.iter().flat_map(|paragraph| paragraph.room).sum::<f64>() * pixel;
         let mut y = top + pixel + inset[1] + match text.anchor.as_str() { "ctr" => (room - total) / 2., "b" => room - total, _ => 0. };
+        // Lines that stand together in the middle are aligned within the widest of them.
+        let between = right - left - inset[0] - inset[2];
+        let together = text.centred.then(|| lines.iter().map(|row| {
+            let [from, to, indent] = row.paragraph.indents.map(|part| part * pixel);
+            from + to + if row.first { indent } else { 0. } + row.parts.iter().map(|part| part.line.width).sum::<f64>()
+        }).fold(0., f64::max)).filter(|width| *width < between);
+        let aside = together.map_or(0., |width| (between - width) / 2.);
         let level = place[1] == 0. && place[0] > 0.;
         let clip = if level && (text.clip || text.clip_across) {
             clip.meet(Rect::between(f64::from(place[4]) + left, f64::from(clip.y), f64::from(place[4]) + right, f64::from(clip.bottom())))
         } else {
             clip
         };
-        for (parts, align) in lines {
-            let tall = height(&parts);
-            let wide: f64 = parts.iter().map(|part| part.line.width).sum();
-            let mut x = left + inset[0] + match align { "ctr" => (width - wide) / 2., "r" => width - wide, _ => 0. };
-            for part in &parts {
+        for (index, row) in lines.iter().enumerate() {
+            let [from, to, indent] = row.paragraph.indents.map(|part| part * pixel);
+            if row.first {
+                y += row.paragraph.room[0] * pixel;
+            }
+            let width = together.unwrap_or(between) - from - to;
+            let tall = height(row);
+            let wide: f64 = row.parts.iter().map(|part| part.line.width).sum();
+            let mut x = left + inset[0] + aside + from + match row.paragraph.align.as_str() {
+                "ctr" => (width - wide) / 2.,
+                "r" => width - wide,
+                _ if row.first => indent,
+                _ => 0.,
+            };
+            for part in &row.parts {
                 let style = Style { face: &part.face, size: part.size, bold: part.bold, italic: part.italic };
                 let baseline = y + (tall - style.ascent() - style.descent()) / 2. + style.ascent();
-                let look = Look { style, color: self.paper.color(part.color), underline: part.underline.then_some(UnderlineStyle::Single), strike: false };
+                let look = Look { style, color: self.paper.color(part.color), underline: part.underline.then_some(UnderlineStyle::Single), strike: part.strike };
                 // A shape that is not turned is placed on whole pixels, like the text of the cells.
                 let (dx, dy, turn) = if level { (f64::from(place[4]), f64::from(place[5]), None) } else { (0., 0., Some(place)) };
-                text::place(&part.line, &look, Place { x: x + dx, baseline: baseline + dy, clip: Some(clip), turn, stretch: 0. }, faces, out);
+                text::place(&part.line, &look, Place { x: x + dx, baseline: baseline - part.raise + dy, clip: Some(clip), turn, stretch: 0. }, faces, out);
                 x += part.line.width;
             }
             y += tall;
+            if lines.get(index + 1).is_none_or(|next| next.first) {
+                y += row.paragraph.room[1] * pixel;
+            }
         }
     }
 }

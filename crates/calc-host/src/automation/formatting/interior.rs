@@ -1,4 +1,5 @@
 //! `Range.Interior`: the fill of worksheet ranges, written through Format Cells' Fill tab.
+use calc_value::SameBits as _;
 use super::font::reverse_rgb;
 use super::*;
 use crate::{FillColor, InteriorPatch};
@@ -350,7 +351,7 @@ pub(in crate::automation) fn color_index(host: &HostState, color: Option<&StyleC
             let have = hue_saturation_brightness(u32::from_str_radix(text.strip_prefix('#')?, 16).ok()?);
             let hue = (want[0] - have[0]).abs();
             let hue = hue.min(1.0 - hue);
-            Some((4.0 * hue * hue + (want[1] - have[1]).powi(2) + 4.0 * (want[2] - have[2]).powi(2), index))
+            Some((4.0 * hue * hue + (want[1] - have[1]).whole_power(2) + 4.0 * (want[2] - have[2]).whole_power(2), index))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, nearest)| {

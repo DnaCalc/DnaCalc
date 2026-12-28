@@ -9,9 +9,14 @@ pub mod covered;
 pub mod harness;
 pub mod health;
 pub mod libraries;
+pub mod light;
 pub mod licence;
 pub mod nightly;
 pub mod prune;
 pub mod refusal_owners;
 pub mod rust_source;
+mod stuck;
+pub mod systems;
+#[cfg(test)]
+mod system_mathematics;
 pub mod test_output;

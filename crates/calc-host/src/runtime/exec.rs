@@ -137,6 +137,7 @@ impl HostRuntime {
             let held = session.borrow();
             held.share_events_switch(self.app.enable_events.clone());
             held.share_screen_updating(self.app.screen_updating.clone());
+            held.share_multithreaded(self.app.multithreaded.clone());
             held.share_table_typing(self.app.table_typing.clone());
             self.share_calculation_mode(id, &held);
             held.share_default_file_path(self.app.default_file_path.clone());
@@ -703,7 +704,7 @@ impl HostRuntime {
         let run = |held: &mut crate::HostSession| -> Result<bool, AutoError> {
             let before = held.selection().clone();
             let chart = held.active_chart();
-            Self::apply_view(actor, held, &command)?;
+            held.acting_for(actor == Actor::User, |held| Self::apply_view(actor, held, &command))?;
             Ok(matches!(command, ViewCommand::Select { .. })
                 || (matches!(command, ViewCommand::Activate { .. })
                     && (held.selection() != before || held.active_chart() != chart)))

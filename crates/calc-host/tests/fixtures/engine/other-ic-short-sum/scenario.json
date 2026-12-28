@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ic-short-sum",
+  "shape": [
+    "ic"
+  ],
+  "source": {
+    "author": "IronCalc issue tracker",
+    "url": "https://github.com/ironcalc/IronCalc/issues/1818",
+    "section": "IronCalc #1818",
+    "statement": "SUMIF and AVERAGEIF can read beyond the written end of a short result range."
+  },
+  "description": "Edit outside the explicit result range. Toggle the corresponding criterion and compare a full range with one starting at a single cell.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 0,
+          "A3": 1,
+          "B1": 4,
+          "B2": 7,
+          "B3": 9,
+          "C1": "=SUMIF(A1:A3,1,B1)",
+          "C2": "=AVERAGEIF(A1:A3,1,B1:B2)",
+          "D1": "=SUMIF(A1:A3,1,B1:B3)",
+          "D2": "=AVERAGEIF(A1:A3,1,B1:B3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B3",32],
+    ["set","Grid!A3",0],
+    ["set","Grid!B3",8],
+    ["set","Grid!A3",1],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

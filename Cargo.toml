@@ -73,6 +73,7 @@ members = [
     "platform/calc-update",
     "tools/calc-verdict",
     "tools/com-descriptor",
+    "tools/model-drive",
     "tools/small-copy",
     "tools/smart-fuzz",
     "tools/touchstone-client",
@@ -119,6 +120,15 @@ inherits = "release"
 opt-level = 3
 lto = true
 codegen-units = 1
+
+# The program that writes the page's forms.code (tools/xtask-harness/src/app_forms_code.rs) runs once for
+# each bundle, so it is built quickly: link-time optimisation of it took 22 minutes. What it writes is
+# the same byte for byte. Debug assertions must be as in `web`, or the page refuses the file.
+[profile.web-writer]
+inherits = "release"
+opt-level = 1
+lto = "off"
+codegen-units = 16
 
 # Native performance measurements retain line tables for profilers.
 [profile.perf]

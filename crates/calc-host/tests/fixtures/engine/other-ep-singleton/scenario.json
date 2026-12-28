@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-singleton",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/2685",
+    "section": "EPPlus #2685",
+    "statement": "A one-cell reference may behave differently from an explicit one-cell range in matrix and lookup functions."
+  },
+  "description": "Compare reference spellings for a matrix inverse, multiplication and a conditional sum. Cross singular and blank cases.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "B1": 3,
+          "C1": "=MINVERSE(A1)",
+          "D1": "=MINVERSE(A1:A1)",
+          "C2": "=MMULT(A1,B1)",
+          "D2": "=MMULT(A1:A1,B1:B1)",
+          "C3": "=SUMIF(A1,\">0\",B1)",
+          "D3": "=SUMIF(A1:A1,\">0\",B1:B1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",0],
+    ["clear","Grid!A1"],
+    ["set","Grid!A1",-2],
+    ["set","Grid!A1",5],
+    ["calculate-rebuild"]
+  ]
+}

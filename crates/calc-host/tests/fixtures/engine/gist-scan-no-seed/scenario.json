@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gist-scan-no-seed",
+  "shape": [
+    "scan"
+  ],
+  "source": {
+    "author": "RackofLambda",
+    "url": "https://gist.github.com/RackofLambda/8c38a707b1194825069bb8a780600ce4",
+    "section": "Scanning rows and columns",
+    "statement": "The order of a two-dimensional scan and the choice of seed affect intermediate results."
+  },
+  "description": "Use multiplication to distinguish a missing seed from zero and one. Compare a blank, a formula returning empty text and zero.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": 4,
+          "C1": "=SCAN(,A1:A3,LAMBDA(u,v,u*v))",
+          "D1": "=SCAN(1,A1:A3,LAMBDA(u,v,u*v))",
+          "E1": "=REDUCE(,A1:A3,LAMBDA(u,v,u*v))",
+          "F1": "=PRODUCT(A1:A3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["clear","Grid!A1"],
+    ["formula","Grid!A1","=\"\""],
+    ["set","Grid!A1",0],
+    ["set","Grid!A1",-3],
+    ["clear","Grid!A2"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

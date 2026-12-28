@@ -251,6 +251,29 @@ pub struct ShapeParagraph {
     pub align: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runs: Vec<ShapeParagraphRun>,
+    /// How far the lines begin and end inside the text's box, and the first line from the others, in pixels.
+    #[serde(default, skip_serializing_if = "zeros")]
+    pub indents: [f64; 3],
+    /// The room before and after the paragraph, in pixels.
+    #[serde(default, skip_serializing_if = "zeros")]
+    pub room: [f64; 2],
+    /// From one line to the next, as a share of the usual distance; nothing is the usual one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_share: Option<f64>,
+    /// The same in pixels, whatever size the letters have.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_pixels: Option<f64>,
+}
+
+fn zeros<const N: usize>(numbers: &[f64; N]) -> bool {
+    numbers.iter().all(|number| *number == 0.0)
+}
+
+impl ShapeParagraph {
+    /// The height of one of its lines whose largest letters have `size`.
+    pub fn line_height(&self, size: f64) -> f64 {
+        self.line_pixels.unwrap_or(1.2 * size * self.line_share.unwrap_or(1.0))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -264,7 +287,18 @@ pub struct ShapeParagraphRun {
     #[serde(default)]
     pub underline: bool,
     pub colour: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strike: bool,
+    /// How far the letters stand above their line, as a share of their size. Raised and lowered letters are smaller.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raise: Option<f64>,
+    /// More room between the letters, in pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing: Option<f64>,
 }
+
+/// The size of raised and lowered letters, as a share of the size of the others.
+pub const RAISED_SIZE: f64 = 2.0 / 3.0;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ShapeText {
@@ -275,6 +309,9 @@ pub struct ShapeText {
     pub inset: [f64; 4],
     /// `t`, `ctr` or `b`.
     pub anchor: String,
+    /// The lines stand together in the middle between the sides, each aligned within their width.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub centred: bool,
     pub wrap: bool,
     /// Lines that do not fit between the upper and lower insets are left out, and text ends at the shape's sides.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1452,9 +1489,11 @@ fn finish(
             // starts past the shape's side and is cut off with everything there. A line that does not wrap has no
             // column: the browser would cut it off at the column's side.
             let _ = write!(
-                out, "<div style=\"flex:none;max-height:{}px;column-count:1;column-fill:auto;column-gap:{}px\">",
-                number((rb - rt - t - b).max(1.0)), number(r + 1.0)
+                out, "<div style=\"flex:none;max-height:{}px;column-count:1;column-fill:auto;column-gap:{}px{}\">",
+                number((rb - rt - t - b).max(1.0)), number(r + 1.0), if text.centred { ";align-self:center" } else { "" }
             );
+        } else if text.centred {
+            out.push_str("<div style=\"flex:none;align-self:center\">");
         }
         for paragraph in &text.paragraphs {
             let align = match paragraph.align.as_str() {
@@ -1463,21 +1502,50 @@ fn finish(
                 "just" => "justify",
                 _ => "left",
             };
-            let _ = write!(out, "<p style=\"flex:none;margin:0;min-height:1.2em;text-align:{align}\">");
+            let [left, right, first] = paragraph.indents.map(|indent| indent * zoom);
+            let [before, after] = paragraph.room.map(|room| room * zoom);
+            let mut place = if zeros(&paragraph.room) && left == 0.0 && right == 0.0 {
+                "margin:0;min-height:1.2em".to_owned()
+            } else {
+                format!("margin:{}px {}px {}px {}px;min-height:1.2em", number(before), number(right), number(after), number(left))
+            };
+            if first != 0.0 {
+                let _ = write!(place, ";text-indent:{}px", number(first));
+            }
+            if let Some(pixels) = paragraph.line_pixels {
+                let _ = write!(place, ";line-height:{}px", number(pixels * zoom));
+            } else if let Some(share) = paragraph.line_share {
+                let _ = write!(place, ";line-height:{}", number(1.2 * share));
+            }
+            let _ = write!(out, "<p style=\"flex:none;{place};text-align:{align}\">");
             if !paragraph.runs.is_empty() && paragraph.runs.iter().map(|r| r.text.as_str()).collect::<String>() == paragraph.text {
                 for run in &paragraph.runs {
                     let face = font_family(run.face.as_deref());
-                    let _ = write!(out, "<span style=\"font-size:{}px;font-weight:{};font-style:{};color:{}{}{}\">{}</span>",
-                        number(run.size * zoom), if run.bold { "bold" } else { "normal" },
-                        if run.italic { "italic" } else { "normal" }, run.colour, face,
-                        if run.underline { ";text-decoration:underline" } else { "" }, escape(&run.text));
+                    let mut more = match (run.underline, run.strike) {
+                        (true, true) => ";text-decoration:underline line-through",
+                        (true, false) => ";text-decoration:underline",
+                        (false, true) => ";text-decoration:line-through",
+                        (false, false) => "",
+                    }.to_owned();
+                    let mut size = run.size * zoom;
+                    if let Some(raise) = run.raise {
+                        // Moved by itself, so that the line keeps its height.
+                        let _ = write!(more, ";position:relative;top:{}px;line-height:0", number(-raise * size));
+                        size *= RAISED_SIZE;
+                    }
+                    if let Some(spacing) = run.spacing {
+                        let _ = write!(more, ";letter-spacing:{}px", number(spacing * zoom));
+                    }
+                    let _ = write!(out, "<span style=\"font-size:{}px;font-weight:{};font-style:{};color:{}{}{more}\">{}</span>",
+                        number(size), if run.bold { "bold" } else { "normal" },
+                        if run.italic { "italic" } else { "normal" }, run.colour, face, escape(&run.text));
                 }
             } else {
                 out.push_str(&escape(&paragraph.text));
             }
             out.push_str("</p>");
         }
-        out.push_str(if columns { "</div></div>" } else { "</div>" });
+        out.push_str(if columns || text.centred { "</div></div>" } else { "</div>" });
     }
     if let Some(math) = &shape.math {
         let [l, t, r, b] = math.inset.map(|v| v * zoom);
@@ -1602,14 +1670,15 @@ mod tests {
             text: Some(ShapeText {
                 face: None,
                 paragraphs: vec![
-                    ShapeParagraph { text: "a < b".into(), align: "ctr".into(), runs: Vec::new() },
-                    ShapeParagraph { text: String::new(), align: "l".into(), runs: Vec::new() },
+                    ShapeParagraph { text: "a < b".into(), align: "ctr".into(), runs: Vec::new(), indents: [0.0; 3], room: [0.0; 2], line_share: None, line_pixels: None },
+                    ShapeParagraph { text: String::new(), align: "l".into(), runs: Vec::new(), indents: [0.0; 3], room: [0.0; 2], line_share: None, line_pixels: None },
                 ],
                 inset: [9.6, 4.8, 9.6, 4.8],
                 anchor: "ctr".into(),
                 wrap: true,
                 clip: false,
                 clip_across: false,
+                centred: false,
                 size: 14.666,
                 bold: true,
                 italic: false,
@@ -1648,8 +1717,8 @@ mod tests {
         let mut shape = sample();
         let paragraph = &mut shape.text.as_mut().unwrap().paragraphs[0];
         paragraph.runs = vec![
-            ShapeParagraphRun { text: "a ".into(), face: None, size: 12.0, bold: true, italic: false, underline: false, colour: "#FF0000".into() },
-            ShapeParagraphRun { text: "< b".into(), face: None, size: 16.0, bold: false, italic: true, underline: false, colour: "#000000".into() },
+            ShapeParagraphRun { text: "a ".into(), face: None, size: 12.0, bold: true, italic: false, underline: false, colour: "#FF0000".into(), strike: false, raise: None, spacing: None },
+            ShapeParagraphRun { text: "< b".into(), face: None, size: 16.0, bold: false, italic: true, underline: false, colour: "#000000".into(), strike: false, raise: None, spacing: None },
         ];
         let markup = shape_markup(&shape, 80.0, 40.0, 1.0).unwrap();
         assert!(markup.contains("font-size:12px;font-weight:bold;font-style:normal;color:#FF0000\">a </span>"), "{markup}");

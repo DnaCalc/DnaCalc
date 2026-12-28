@@ -92,6 +92,7 @@ impl XllFunction {
         arguments: &[CalcValue],
         context: Option<&mut dyn UserFunctionContext>,
     ) -> Result<CalcValue, String> {
+        let _reading = reading_with(context.as_ref().and_then(|context| context.environment()));
         let formula_entry = context.as_ref().is_some_and(|context| {
             context
                 .invocation()
@@ -226,6 +227,7 @@ impl XllFunction {
         as_run: bool,
         stage: &mut Option<Record>,
     ) -> Result<NativeReturn, String> {
+        let _reading = reading_with(context.as_ref().and_then(|context| context.environment()));
         let r = &self.registration;
         let signature = &r.info.signature;
         if let Some(record) = stage {
@@ -326,8 +328,8 @@ impl XllFunction {
             if value.is_missing() {
                 step(stage, argument - 1, "omitted");
             }
-            let not_entered = |stage: &mut Option<Record>| {
-                let value = CalcValue::error(WorksheetErrorCode::Value);
+            let shows = |stage: &mut Option<Record>, error| {
+                let value = CalcValue::error(error);
                 if let Some(record) = stage {
                     record.decided = true;
                     record.trace.outcome = CallOutcome::NotEntered {
@@ -337,10 +339,12 @@ impl XllFunction {
                 }
                 Ok(NativeReturn::Value(value, XL_ERR))
             };
+            let not_entered = |stage: &mut Option<Record>| shows(stage, WorksheetErrorCode::Value);
             // An array or area gives its first cell to a parameter that takes one value.
             if kind.scalar().is_some() && let Some(first) = value.as_array().map(|own| own.get(0, 0).cloned()) {
                 value = first.unwrap_or_else(CalcValue::empty);
             }
+            let typed = *kind;
             if let Some(kind) = kind.scalar() {
                 if value.as_error().is_some() {
                     return not_entered(stage);
@@ -351,6 +355,12 @@ impl XllFunction {
                     Err((_, why)) if why.contains("dc-snz.") => return Err(why),
                     Err(_) => return not_entered(stage),
                 };
+                if let Some(number) = value.as_number() {
+                    match whole_argument(typed, number) {
+                        Some(number) => value = CalcValue::number(number),
+                        None => return shows(stage, WorksheetErrorCode::Num),
+                    }
+                }
                 if before.is_some_and(|before| before != value) {
                     step(
                         stage,
@@ -447,6 +457,7 @@ impl XllFunction {
             transient: Vec::new(),
             uncalced: false,
             began: self.state.borrow().workbook.as_ref().and_then(|own| own.active_sheet()),
+            called_at: 0,
             stage: stage.is_some().then(Default::default),
         };
         if let Some(record) = stage {
@@ -643,7 +654,9 @@ impl XllFunction {
                 let flags = raw.map_or(0, |raw| {
                     u32::from_le_bytes([raw[24], raw[25], raw[26], raw[27]])
                 });
-                let copy =
+                let copy = if raw.is_some() && no_cell_shows(flags) {
+                    Ok(CalcValue::error(WorksheetErrorCode::Num))
+                } else {
                     unsafe { from_oper(ptr, &self.state.borrow().sheets, sheet) }.map_err(|why| {
                         match &raw {
                             Some(raw) => format!(
@@ -652,7 +665,8 @@ impl XllFunction {
                             ),
                             None => why,
                         }
-                    });
+                    })
+                };
                 if flags & DLL_FREE != 0 {
                     match r.module.auto_free12() {
                         Ok(address) => *auto_free = Some((address, ptr)),
@@ -731,6 +745,11 @@ impl XllFunction {
             return Ok(CalcValue::error(WorksheetErrorCode::Num));
         }
         Ok(match kind {
+            XllType::Oper12 | XllType::Oper12Reference
+                if no_cell_shows(unsafe { (pointer as *const XlOper12).read_unaligned() }.xltype) =>
+            {
+                CalcValue::error(WorksheetErrorCode::Num)
+            }
             XllType::Oper12 | XllType::Oper12Reference => unsafe {
                 from_oper(
                     pointer as *const XlOper12,
@@ -785,6 +804,15 @@ impl XllFunction {
     }
 }
 
+/// Whether an `XLOPER12` with these flags has a type that Excel doesn't take from a function: the formula shows #NUM!
+/// (Excel 16.0.20729), as for an `XLOPER`.
+fn no_cell_shows(flags: u32) -> bool {
+    !matches!(
+        flags & TYPE_MASK,
+        0 | XL_NUM | XL_STR | XL_BOOL | XL_REF | XL_ERR | XL_MULTI | XL_MISSING | XL_NIL | XL_SREF | XL_INT | XL_BIG_DATA
+    )
+}
+
 fn marshal(
     kind: XllType,
     value: &CalcValue,
@@ -832,21 +860,12 @@ fn marshal(
         }
         Boolean => u64::from(numeric(value)? != 0.),
         UShort => {
-            let n = numeric(value)?;
-            if !(0. ..=65535.).contains(&n) {
-                return Err("XLL unsigned short out of range".into());
-            }
-            n.trunc() as u64
+            // [`whole_argument`] made the number whole and in range, here and for the types below.
+            numeric(value)? as u64
         }
         Short | ShortPointer | BooleanPointer => {
-            let n = if kind == BooleanPointer {
-                f64::from(u8::from(numeric(value)? != 0.))
-            } else {
-                numeric(value)?.trunc()
-            };
-            if !(f64::from(i16::MIN)..=f64::from(i16::MAX)).contains(&n) {
-                return Err("XLL short out of range".into());
-            }
+            let n = numeric(value)?;
+            let n = if kind == BooleanPointer { f64::from(u8::from(n != 0.)) } else { n };
             if kind == Short {
                 n as i16 as u64
             } else {
@@ -854,10 +873,7 @@ fn marshal(
             }
         }
         Int | IntPointer => {
-            let n = numeric(value)?.trunc();
-            if !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&n) {
-                return Err("XLL int out of range".into());
-            }
+            let n = numeric(value)?;
             if kind == Int {
                 n as i32 as u64
             } else {
@@ -954,8 +970,8 @@ mod tests {
                 bytes[1] = 0;
                 bytes[2] = 0;
                 bytes[3] = 0;
-                bytes[24] = 0x20;
-                bytes[25] = 0;
+                bytes[24] = 0x02;
+                bytes[25] = 0x08;
                 bytes[26] = 0;
                 bytes[27] = 0;
                 std::cell::UnsafeCell::new(Bytes(bytes))
@@ -1002,7 +1018,7 @@ mod tests {
         assert_eq!(
             why,
             format!(
-                "dc-snz.2: XLL type 0x20 has no worksheet value conversion (returned operand xltype 0x0020 (kind 0x0020), bytes 63000000{}20000000{})",
+                "dc-snz.2: XLL type 0x802 has no worksheet value conversion (returned operand xltype 0x0802 (kind 0x0802), bytes 63000000{}02080000{})",
                 "5a".repeat(20),
                 "5a".repeat(4)
             )

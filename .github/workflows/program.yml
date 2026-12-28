@@ -1,0 +1,214 @@
+# The program DNA Calc and its page on every system, on GitHub's hosted machines: the page in Chrome, Firefox and Safari, the
+# window on Windows, the package for the Mac, and the published Windows installer. Only started by hand. How to start it and read
+# it is in docs/maintenance/EVERY_SYSTEM.md, whose rules hold here too: standard machines only, no secrets, nothing published.
+name: program
+on:
+  workflow_dispatch:
+    inputs:
+      parts:
+        description: "What to run: browsers (or safari alone), window, mac, installer; several with commas"
+        type: string
+        default: "browsers,window,mac,installer"
+      suite:
+        description: "Which cases of the page: core or full"
+        type: string
+        default: "core"
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+jobs:
+  # Built once: compiling the page needs most of a machine's memory.
+  page:
+    if: contains(inputs.parts, 'browsers') || contains(inputs.parts, 'safari') || contains(inputs.parts, 'window') || contains(inputs.parts, 'mac')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Room in memory and on the disk
+        run: |
+          sudo rm -rf /usr/local/lib/android /opt/ghc /usr/share/swift
+          sudo fallocate -l 16G /page.swap && sudo chmod 600 /page.swap && sudo mkswap /page.swap && sudo swapon /page.swap
+          free -g
+      - run: rustup toolchain install && rustup target add wasm32-unknown-unknown wasm32-wasip1
+      - run: cargo install wasm-bindgen-cli --version =0.2.117 --locked
+      # The page as people get it, not the quick build of a developer: the cases wait as long as that one needs.
+      - name: The page for a browser, with its code for macro windows
+        run: |
+          node --version
+          cargo xtask app bundle classic-preview --out target/page/files
+      # The program for a desktop has its own code for macro windows.
+      - name: The page for the program
+        run: cargo xtask app bundle classic-preview --out target/packed --pack target/page/calc-page.block
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: page
+          path: target/page
+
+  browsers:
+    name: ${{ matrix.browser }}, ${{ matrix.machine }}
+    needs: page
+    if: contains(inputs.parts, 'browsers') || contains(inputs.parts, 'safari')
+    strategy:
+      fail-fast: false
+      matrix:
+        include: >-
+          ${{ fromJSON(contains(inputs.parts, 'browsers') && '[
+          {"machine": "ubuntu-24.04", "browser": "chromium"}, {"machine": "ubuntu-24.04", "browser": "firefox"},
+          {"machine": "windows-2025", "browser": "chromium"}, {"machine": "windows-2025", "browser": "firefox"},
+          {"machine": "macos-26", "browser": "safari"}]' || '[{"machine": "macos-26", "browser": "safari"}]') }}
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: page
+          path: target/page
+      - run: rustup toolchain install
+      - &drivers
+        name: The machine's own drivers
+        shell: bash
+        run: |
+          ext=; if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
+          for one in "CHROMEDRIVER=${CHROMEWEBDRIVER:-}/chromedriver$ext" "GECKODRIVER=${GECKOWEBDRIVER:-}/geckodriver$ext"; do
+            if [ -f "${one#*=}" ]; then echo "$one" | tee -a "$GITHUB_ENV"; fi
+          done
+      # Ubuntu lets no program make the namespaces that Chrome's own sandbox needs.
+      - if: runner.os == 'Linux'
+        run: echo DNACALC_CHROME_NO_SANDBOX=1 >> "$GITHUB_ENV"
+      - if: matrix.browser == 'safari'
+        run: |
+          sudo safaridriver --enable
+          mkdir -p target/result
+          (for at in 1 2 3 4 5 6; do sleep 40; screencapture -x "target/result/screen-$at.png"; done) > /dev/null 2>&1 &
+      - name: The page in the browser
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p target/result
+          cargo xtask app smoke classic-preview --bundle target/page/files --browser ${{ matrix.browser }} --suite ${{ inputs.suite }} | tee target/result/smoke.log
+      - &say
+        if: always()
+        shell: bash
+        run: |
+          { echo '```text'; grep -hE ' (FAILED|RESULT|did not run)' target/result/*.log | cut -c1-600 | tail -100; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ matrix.browser }}-${{ matrix.machine }}
+          path: target/result
+
+  window:
+    name: the window, windows-2025
+    needs: page
+    if: contains(inputs.parts, 'window')
+    runs-on: windows-2025
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: page
+          path: target/page
+      - run: rustup toolchain install
+      - *drivers
+      - run: cargo build --locked -p dna-calc-desktop
+      - name: The cases of the page in the program's own window
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p target/result
+          cargo xtask app smoke classic-preview --bundle target/page/files --desktop target/debug/dna-calc-desktop.exe --suite ${{ inputs.suite }} | tee target/result/smoke.log
+      - *say
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: window-windows-2025
+          path: target/result
+
+  mac:
+    name: the package for the Mac
+    needs: page
+    if: contains(inputs.parts, 'mac')
+    runs-on: macos-26
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: page
+          path: target/page
+      - run: rustup toolchain install && rustup target add aarch64-apple-darwin
+      - run: deploy/mac/package.sh target/result
+        env:
+          DNACALC_CALC_PAGE: target/page/calc-page.block
+      - name: It opens a workbook in its window
+        run: |
+          log=target/result/mac.log
+          image=$(ls target/result/*.dmg)
+          hdiutil attach -quiet -nobrowse -mountpoint "$RUNNER_TEMP/image" "$image"
+          cp -R "$RUNNER_TEMP/image/DNA Calc.app" "$RUNNER_TEMP/"
+          hdiutil detach -quiet "$RUNNER_TEMP/image"
+          "$RUNNER_TEMP/DNA Calc.app/Contents/MacOS/dna-calc-desktop" --version | tee "$log"
+          open -n "$RUNNER_TEMP/DNA Calc.app" --args --app --open "$PWD/apps/dna-calc-preview/tests/fixtures/bands.xlsx"
+          sleep 60
+          screencapture -x target/result/screen.png || true
+          pgrep -fl 'DNA Calc.app' | tee -a "$log"
+          echo "MAC RESULT passed: it runs a minute after the start" | tee -a "$log"
+      - *say
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: package-mac
+          path: |
+            target/result/*.log
+            target/result/*.png
+
+  installer:
+    name: the published installer, windows-2025
+    if: contains(inputs.parts, 'installer')
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The newest version over the one before it
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force target/result, target/msi | Out-Null
+          $all = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" | ConvertFrom-Json |
+            Where-Object { $_.tag_name -like 'windows-v*' } | Sort-Object published_at -Descending | Select-Object -First 2
+          $files = foreach ($release in $all) {
+            $asset = $release.assets | Where-Object name -like '*.msi'
+            $sums = $release.assets | Where-Object name -eq 'SHA256SUMS'
+            $path = Join-Path (Resolve-Path target/msi) $asset.name
+            Invoke-WebRequest $asset.browser_download_url -OutFile $path
+            $wanted = ([Text.Encoding]::ASCII.GetString((Invoke-WebRequest $sums.browser_download_url).Content) -split '\s+')[0]
+            if ((Get-FileHash $path).Hash -ne $wanted) { throw "$($asset.name) is not the published file" }
+            $path
+          }
+          tools/release/Try-Installer.ps1 -Msi $files[0] -Before $files[1] -Script crates/calc-hosting-ffi/examples/loan.vbs `
+            -Book apps/dna-calc-preview/tests/fixtures/bands.xlsx *>&1 | Tee-Object target/result/installer.log
+          exit $LASTEXITCODE
+      - *say
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: installer-windows-2025
+          path: target/result

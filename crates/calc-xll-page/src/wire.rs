@@ -60,7 +60,7 @@ impl Out {
 
     pub fn value(&mut self, value: &CalcValue, sheets: &mut SheetMap) -> Result<(), String> {
         if value.callable_value().is_some() {
-            return Err("dc-snz.2: an XLL argument cannot be a LAMBDA".into());
+            return self.value(&CalcValue::error(WorksheetErrorCode::Value), sheets);
         }
         match value.core_ref() {
             CoreRef::Number(n) if n.is_finite() => self.number(n),
@@ -78,7 +78,7 @@ impl Out {
                 self.u8(3);
                 self.units(units);
             }
-            CoreRef::Error(code) => self.error(error_number(code).ok_or("dc-snz.2: unsupported XLL worksheet error")?),
+            CoreRef::Error(code) => self.error(error_operand_code(code)),
             CoreRef::Missing => self.u8(6),
             CoreRef::Array(array) => {
                 let shape = array.shape();

@@ -321,6 +321,21 @@ impl ObjectRef {
     pub fn new(interface: InterfaceId, key: ObjectKey) -> ObjectRef {
         ObjectRef { interface, key }
     }
+    /// What the range counts: rows for `Range.Rows` and what comes from it, else its cells.
+    pub fn range_axis(&self) -> crate::geometry::RangeAxis {
+        match self.key {
+            ObjectKey::RangeView { axis, .. } => axis,
+            _ => crate::geometry::RangeAxis::Cells,
+        }
+    }
+    /// The member that makes each area of a range of several what the range itself counts.
+    pub fn area_view(&self) -> Option<&'static str> {
+        match self.range_axis() {
+            crate::geometry::RangeAxis::Cells => None,
+            crate::geometry::RangeAxis::Rows => Some("Rows"),
+            crate::geometry::RangeAxis::Columns => Some("Columns"),
+        }
+    }
 }
 
 /// What a chart fill applies to. (dc-oxh8w.31)
@@ -719,6 +734,24 @@ pub enum SortPlace {
     Table(String),
 }
 
+/// A part of a text: its place in UTF-16 units, and what it counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TextPart {
+    pub start: u32,
+    pub length: u32,
+    pub unit: TextUnit,
+}
+
+/// What a range of text is made of for `Count` and `Item`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TextUnit {
+    /// It counts itself.
+    Whole,
+    Characters,
+    Paragraphs,
+    Runs,
+}
+
 /// Which report object of a worksheet an [`ObjectKey::Report`] denotes.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ReportItem {
@@ -882,7 +915,9 @@ pub enum ReportItem {
     /// members from a shape to it.
     ShapeRangePart(Vec<ReportItem>, Vec<String>),
     /// The colour of the text of the shape with that drawing ID (`Font2.Fill`).
-    ShapeTextColour(u32),
+    ShapeTextColour(u32, Option<TextPart>),
+    /// A part of the text of the shape with that drawing ID (`TextRange2.Characters(1, 3)`), its font or its paragraphs.
+    ShapeTextPart(u32, TextPart),
     /// A freeform being built (`Shapes.BuildFreeform`), by its number, and the drawing it is for.
     Freeform(u32, Box<ReportItem>),
     /// A cell of the worksheet that Watch Window follows, by its row and column. (dc-3zb90)

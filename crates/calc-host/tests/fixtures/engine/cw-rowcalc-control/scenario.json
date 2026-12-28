@@ -1,0 +1,59 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-rowcalc-control",
+  "shape": [
+    "rowcalc"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://decisionmodels.com/calcsecretsi.htm",
+    "section": "Autofilter and row visibility",
+    "statement": "Williams describes Excel marking formulas in the AutoFilter region for recalculation even when the criteria are repeated. He also reports recalculation on hiding or showing rows in Excel 2003."
+  },
+  "description": "Perform only ordinary calculation passes on the same single-step iterative formulas used by the filter and hide tests.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "B1": "Value",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "A5": "y",
+          "A6": "x",
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "B5": 16,
+          "B6": 32,
+          "D1": "=SUBTOTAL(9,B2:B6)",
+          "E1": "=SUBTOTAL(109,B2:B6)",
+          "F1": "=SUM(B2:B6)",
+          "G1": "=D1-E1",
+          "H1": "=SUBTOTAL(103,A2:A6)",
+          "C2": "=(C2+100)/2",
+          "C3": "=(C3+100)/2",
+          "C4": "=(C4+100)/2",
+          "C7": "=(C7+100)/2",
+          "I1": "=C2+C3+C4+C7"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["calculate"],
+    ["calculate"],
+    ["calculate"],
+    ["calculate"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

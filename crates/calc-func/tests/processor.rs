@@ -89,7 +89,9 @@ fn a_call_within_a_call_keeps_each_choice() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn the_choice_in_use_is_named_and_this_processor_is_refused_where_it_is_not_used() {
-    assert_eq!(Processor::default().numeric_mode(), Ok(NumericMode::Fast));
+    let apple = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+    let expected = if apple { mode(Processor::Intel) } else { NumericMode::Fast };
+    assert_eq!(Processor::default().numeric_mode(), Ok(expected));
     assert_eq!(Processor::in_use(&mode(Processor::Intel)), Processor::Intel);
     assert_eq!(Processor::in_use(&mode(Processor::Amd)), Processor::Amd);
     let by_default = Processor::in_use(&NumericMode::Fast);
@@ -114,6 +116,7 @@ const RECORDED: &[(&str, u64, u64, u64)] = &[
     ("COS", 0x4062a6de010c2964, 0xbf86a1c16b8e1a81, 0xbf86a1c16b8e1a80),
     ("COS", 0x4062a6de013d1552, 0xbf86a1b530c38ba1, 0xbf86a1b530c38ba0),
     ("COS", 0x4062a6de01455e43, 0xbf86a1b31e8f956e, 0xbf86a1b31e8f956d),
+    ("EXP", 0xbfcbd6dbaf60d52a, 0x3fe9beba0a17700e, 0x3fe9beba0a17700f),
     ("GAMMA", 0x4057c7094d411649, 0x5e4cb7e926a18565, 0x5e4cb7e926a18569),
     ("GAMMA", 0xc045285c84c333b0, 0xb5539a4b007d0460, 0xb5539a4b007d0461),
     ("GAMMA", 0xc057c7094d411649, 0x215bd4606164e00f, 0x215bd4606164e00b),

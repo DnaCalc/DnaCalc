@@ -2409,7 +2409,7 @@ impl UserFunction for Probe {
             let model = self.model.upgrade().unwrap();
             if self.refuse {
                 let r = range(&model, "A3");
-                let error = invoke(&model, &r, "Value", vec![]).unwrap_err();
+                let error = invoke(&model, &r, "Value", vec![AutoValue::I4(11)]).unwrap_err();
                 // The projection records the refused call even if its client swallows it.
                 model.record_refusal(&error);
                 assert!(matches!(
@@ -3081,32 +3081,24 @@ fn command_writes_use_one_automation_transaction_and_calculate_real_formulas() {
     assert!(matches!(read.values[2], AutoValue::Bool(true)));
     assert!(matches!(read.values[3], AutoValue::Error(2042)));
     let log = host.session.borrow().intent_log().len();
-    let AutoValue::Array(mut wrong) = array() else {
+    let AutoValue::Array(mut column) = array() else {
         unreachable!()
     };
-    wrong.shape = calc_object_model::AutoArrayShape::Matrix {
+    column.shape = calc_object_model::AutoArrayShape::Matrix {
         rows: 2,
         columns: 1,
         lower: (1, 1),
     };
-    assert!(matches!(
-        invoke_kind(
-            &model,
-            &block,
-            "Value2",
-            InvokeKind::Put,
-            vec![AutoValue::Array(wrong)]
-        ),
-        Err(AutoError::NotModelled {
-            owner: "dc-1nbp.6",
-            ..
-        })
-    ));
-    assert_eq!(
-        host.session.borrow().intent_log().len(),
-        log,
-        "shape refusals are atomic"
-    );
+    column.values.truncate(2);
+    invoke_kind(&model, &block, "Value2", InvokeKind::Put, vec![AutoValue::Array(column)]).unwrap();
+    assert_eq!(host.session.borrow().intent_log().len(), log + 1, "one step");
+    let AutoValue::Array(read) = invoke(&model, &block, "Value2", vec![]).unwrap() else {
+        panic!("array");
+    };
+    let read: Vec<_> = read.values.iter().map(|value| format!("{value:?}")).collect();
+    let once = [AutoValue::R8(7.), AutoValue::text("ordinary text")].map(|value| format!("{value:?}"));
+    assert_eq!(read, [0, 0, 1, 1].map(|at: usize| once[at].clone()), "one column goes across");
+    let log = log + 1;
     // Without a clock a date without its year is refused (dc-r6b20) before any cell is written.
     let AutoValue::Array(mut dated) = array() else {
         unreachable!()
@@ -3130,25 +3122,14 @@ fn command_writes_use_one_automation_transaction_and_calculate_real_formulas() {
         log,
         "a refused text refuses before any cell is written"
     );
-    // A formula through Range.Value in Manual calculation is not measured (E11 ran Automatic).
+    // A formula goes in as Range.Formula enters it, and is calculated.
     let AutoValue::Array(mut formula) = array() else {
         unreachable!()
     };
     formula.values[3] = AutoValue::text("=1+1");
-    assert!(matches!(
-        invoke_kind(
-            &model,
-            &block,
-            "Value2",
-            InvokeKind::Put,
-            vec![AutoValue::Array(formula)]
-        ),
-        Err(AutoError::NotModelled {
-            owner: "dc-1nbp.6",
-            ..
-        })
-    ));
-    assert_eq!(host.session.borrow().intent_log().len(), log);
+    invoke_kind(&model, &block, "Value2", InvokeKind::Put, vec![AutoValue::Array(formula)]).unwrap();
+    let read = invoke(&model, &range(&model, "B21"), "Value2", vec![]).unwrap();
+    assert_eq!(format!("{read:?}"), format!("{:?}", AutoValue::R8(2.)));
     // Other texts read as Excel's E11 puts read them (ww17): a number, a logical, and the text
     // after an apostrophe.
     for (text, expected) in [
@@ -3726,7 +3707,7 @@ fn dc_xepkm__range_value_is_a_currency_where_the_format_holds_the_regions_symbol
     let format_of = |model: &WorkbookAutomation, cell: &ObjectRef| {
         call(model, cell, "NumberFormat", InvokeKind::Get, vec![]).unwrap().as_text().unwrap()
     };
-    let (_host, model) = open(LocaleId::EnZa);
+    let (host, model) = open(LocaleId::EnZa);
     let cell = range(&model, "A1");
     let (red, plain) = ("R#,##0.00;[Red]-R#,##0.00", "R#,##0.00;-R#,##0.00");
     for (code, currency) in [
@@ -3752,6 +3733,7 @@ fn dc_xepkm__range_value_is_a_currency_where_the_format_holds_the_regions_symbol
         ("_-* #,##0.00_-;-* #,##0.00_-;_-* \"-\"??_-;_-@_-", false),
         ("0.00", false),
         ("0 \"Rand\"", false),
+        ("_ * #,##0_ ;_ * \\-#,##0_ ;_ * \"-\"??_ ;_ @_ ", false),
     ] {
         put(&model, &cell, "NumberFormat", AutoValue::text(code)).unwrap();
         for (number, units) in [(123.45678, 1_234_568), (-123.45678, -1_234_568), (0.0, 0)] {
@@ -3762,6 +3744,17 @@ fn dc_xepkm__range_value_is_a_currency_where_the_format_holds_the_regions_symbol
             assert_e6(invoke(&model, &cell, "Value2", vec![]), &Ok(AutoValue::R8(number)));
         }
     }
+    // The Currency style writes no sign after a backslash, so also where the file has lost the style's name this is a number.
+    let mut styles = (**host.session.borrow().host().styles()).clone();
+    let format = Some(styles.cell_formats.len() as u32);
+    let id = 230;
+    styles.number_formats.push(calc_doc_model::NumberFormat { id, code: r"\$#,##0_);[Red]\(\$#,##0\)".into() });
+    styles.cell_formats.push(calc_doc_model::CellFormat { number_format_id: Some(id), xf_id: Some(77), ..Default::default() });
+    let at = at(&host, 1, 1);
+    let edits = vec![CellEdit::Styles(Arc::new(styles)), CellEdit::SetFormat { at, format }];
+    assert!(host.session.borrow_mut().dispatch(SkinIntent::Edit { edits }).accepted());
+    put(&model, &cell, "Value2", AutoValue::R8(12.5)).unwrap();
+    assert_e6(invoke(&model, &cell, "Value", vec![]), &Ok(AutoValue::R8(12.5)));
     // =PMT gives its cell the format by itself.
     let payment = range(&model, "B1");
     put(&model, &payment, "Formula", AutoValue::text("=-PMT(0.095/12,240,250000)")).unwrap();
@@ -3836,7 +3829,9 @@ fn range_value_uses_current_session_formats_for_held_ranges_and_keeps_unknown_cl
         ("0.00", Some(AutoValue::R8(45292.25))),
         ("hh:mm:ss", Some(AutoValue::R8(45292.25))),
         ("yyyy\\-mm\\-dd", Some(AutoValue::Date(45292.25))),
-        ("[>=1]yyyy-mm-dd;0", None),
+        ("[>=1]yyyy-mm-dd;0", Some(AutoValue::Date(45292.25))),
+        ("0;yyyy-mm-dd", Some(AutoValue::R8(45292.25))),
+        ("yyyy-mm-dd\\", None),
     ] {
         assert!(
             host.session
@@ -6634,8 +6629,7 @@ fn dc_1nbp_6_e11_text_puts_read_back_as_excel() {
 /// E11 in ww7 (Excel 16.0.20527.20196, `ww7-e11-array-puts.json`): seven Range.Value2 puts of
 /// an array into two areas. Each area takes the array as a single-area put does (a 1x1 fills
 /// it, a smaller array leaves #N/A in the cells it does not reach) and the later area wins
-/// where two overlap. A one-row array into two-row areas laid out differently in the second
-/// area and stays refused. Every case reads back A1:G3 exactly as Excel's did, or is refused.
+/// where two overlap. A one-row array into two-row areas runs down the second area. Every case reads back A1:G3 exactly as Excel's did, or is refused.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_1nbp_6_e11_array_puts_into_areas_read_back_as_excel() {
@@ -6692,9 +6686,9 @@ fn dc_1nbp_6_e11_array_puts_into_areas_read_back_as_excel() {
     }
     assert_eq!(
         exact,
-        ["equal-areas", "broadcast", "unequal-height", "unequal-width", "overlap", "overlap-reversed"]
+        ["equal-areas", "broadcast", "unequal-height", "unequal-width", "wide-payload", "overlap", "overlap-reversed"]
     );
-    assert_eq!(refused, ["wide-payload"]);
+    assert!(refused.is_empty(), "{refused:?}");
 }
 
 /// Read a table through a worksheet cell, including the header and the gap between tables.
@@ -9965,6 +9959,14 @@ mod xlc {
             put("ThreadMode", AutoValue::I4(1));
             assert_eq!(read(), (true, 1, 1024));
         }
+        // A calculation follows the setting, up to the processors there are.
+        for (count, on) in [(1, true), (2, true), (1024, true), (1024, false)] {
+            put("ThreadCount", AutoValue::I4(count));
+            put("Enabled", AutoValue::Bool(on));
+            invoke_kind(&model, &app, "CalculateFull", InvokeKind::Method, vec![]).unwrap();
+            let expected = if on { i64::from(count).min(automatic_count) } else { 1 };
+            assert_eq!(host.session.borrow().host().threads() as i64, expected);
+        }
         put("Enabled", AutoValue::Bool(false));
         let fresh_runtime = calc_host::automation::HostRuntime::new();
         let fresh = WorkbookAutomation::with_runtime(host, &fresh_runtime);
@@ -10493,20 +10495,20 @@ mod xlc {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn status_bar_refuses_unmeasured_coercion_without_changing_text() {
+    fn the_status_bar_takes_every_kind_of_value() {
         let (_, model) = setup();
         let app = model.application();
         let put = |value| invoke_kind(&model, &app, "StatusBar", InvokeKind::Put, vec![value]);
         put(AutoValue::text("Working")).unwrap();
-        for value in [AutoValue::Bool(true), AutoValue::I4(1), AutoValue::Null] {
-            assert!(matches!(
-                put(value),
-                Err(AutoError::NotModelled {
-                    owner: "dc-oxh8w.9",
-                    ..
-                })
-            ));
-            assert_eq!(text(&model, &app, "StatusBar"), "Working");
+        // Excel's answers in fixtures/filters-and-sheets.
+        for (value, shown) in [(AutoValue::Bool(true), "TRUE"), (AutoValue::I4(7), "7"), (AutoValue::R8(12.5), "12.5"), (AutoValue::Date(46_024.0), "1/2/2026")] {
+            put(value).unwrap();
+            assert_eq!(text(&model, &app, "StatusBar"), shown);
+        }
+        for value in [AutoValue::text(""), AutoValue::Empty, AutoValue::Null] {
+            put(AutoValue::text("Working")).unwrap();
+            put(value).unwrap();
+            assert!(matches!(invoke(&model, &app, "StatusBar", vec![]), Ok(AutoValue::Bool(false))));
         }
         put(AutoValue::Bool(false)).unwrap();
         assert!(matches!(
@@ -11259,15 +11261,7 @@ fn dc_oxh8w_4__range_insert_and_delete_shift_cells_and_references() {
     assert_eq!(format("E41"), "0.00", "from above");
     call("E41", "Insert", vec![AutoValue::I4(-4121)]).unwrap();
     assert_eq!(format("E41"), "0.00", "default is from above");
-    // Whole rows with CopyOrigin below are refused typed; the sheet is unchanged.
-    assert!(matches!(
-        call(
-            "50:51",
-            "Insert",
-            vec![AutoValue::Missing, AutoValue::I4(1)]
-        ),
-        Err(AutoError::NotModelled { .. })
-    ));
+    call("50:51", "Insert", vec![AutoValue::Missing, AutoValue::I4(1)]).unwrap();
     assert!(matches!(cell_text(&model, "A20"), AutoValue::R8(7.)));
 }
 
@@ -15521,16 +15515,9 @@ fn dc_oxh8w_33_borders_collection_and_inside_edges() {
         invoke(&model, &all, "LineStyle", vec![]).unwrap(),
         AutoValue::Null
     ));
-    assert_eq!(
-        excel_error(put_font(
-            &model,
-            &border(&model, "B2", 11),
-            "LineStyle",
-            AutoValue::I4(1)
-        ))
-        .0,
-        1004
-    );
+    // One cell has no line inside: a put does nothing.
+    put_font(&model, &border(&model, "B2", 11), "LineStyle", AutoValue::I4(1)).unwrap();
+    assert_eq!(i4(&model, &border(&model, "B2", 11), "LineStyle"), -4142);
     let reopened = reopen_formatting(&host);
     assert_eq!(
         i4(&reopened, &border(&reopened, "B2:C3", 11), "LineStyle"),
@@ -23365,10 +23352,10 @@ fn dc_6q9t4__advanced_filter_guards_its_destination_not_its_source() {
 }
 
 /// rw12 finding 7 (dc-6q9t4, dc-5oumk): Protect's Allow* arguments (5..16) are stored and the sheet protects;
-/// UserInterfaceOnly on an already-protected sheet is not modelled and is refused typed (dc-ml3k0).
+/// UserInterfaceOnly on an already-protected sheet without a password protects it so from then on.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_6q9t4__protect_allow_arguments_and_user_interface_only_are_refused_typed() {
+fn dc_6q9t4__protect_takes_the_allow_arguments_and_user_interface_only() {
     let (_host, model, _) = blank_report();
     let sheets = worksheets(&model);
     let sheet = obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(1)]).unwrap());
@@ -23391,24 +23378,16 @@ fn dc_6q9t4__protect_allow_arguments_and_user_interface_only_are_refused_typed()
         invoke_kind(&model, &sheet, "Unprotect", InvokeKind::Method, vec![]).unwrap();
     }
     protect(vec![]).unwrap();
-    let r = protect(vec![
+    assert!(!flag("ProtectionMode"));
+    protect(vec![
         AutoValue::Missing,
         AutoValue::Missing,
         AutoValue::Missing,
         AutoValue::Missing,
         AutoValue::Bool(true),
-    ]);
-    assert!(
-        matches!(
-            r,
-            Err(AutoError::NotModelled {
-                owner: "dc-ml3k0",
-                ..
-            })
-        ),
-        "{r:?}"
-    );
-    assert!(!flag("ProtectionMode"));
+    ])
+    .unwrap();
+    assert!(flag("ProtectionMode") && flag("ProtectContents"));
 }
 
 /// dc-ml3k0 (ww22 allow/observations.jsonl, Excel 16.0.20625.20108): Protect again with the same Password re-protects
@@ -23781,13 +23760,15 @@ fn dc_p7gpy_refusals_cite_open_beads() {
         "Workbooks.Add without factory must cite dc-oxh8w.75: {add_book:?}"
     );
 
-    // 4. autofilter.rs: host refusal on merged range -> dc-oxh8w.43 (was closed dc-0f1k.24)
+    // 4. autofilter.rs: a filter over merged cells is one like any other; a field of a data type -> dc-3zb90
     let merged = range(&model, "D1:E2");
     invoke_kind(&model, &merged, "Merge", InvokeKind::Method, vec![]).unwrap();
-    let af = invoke_kind(&model, &merged, "AutoFilter", InvokeKind::Method, vec![]);
+    let missing = || AutoValue::Missing;
+    let of_field = vec![AutoValue::I4(1), AutoValue::text("X"), missing(), missing(), missing(), AutoValue::text("Name")];
+    let af = invoke_kind(&model, &merged, "AutoFilter", InvokeKind::Method, of_field);
     assert!(
-        matches!(&af, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-oxh8w.43"),
-        "Range.AutoFilter host refusal must cite dc-oxh8w.43: {af:?}"
+        matches!(&af, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-3zb90"),
+        "Range.AutoFilter with SubField must cite dc-3zb90: {af:?}"
     );
 
     // 5. application.rs: Application.Calculation inside invocation without UserView.settings -> dc-1nbp.6 (was closed dc-oxh8w.52)
@@ -27140,6 +27121,41 @@ fn native_addins_hear_the_calculations_that_excel_tells_them_of() {
     assert_eq!(heard(), ended(0, 0), "nothing was calculating");
 }
 
+/// `Range.CalculateRowMajorOrder` under manual calculation: a formula that reads a later cell of the range takes the
+/// value that cell still has, area by area, and the cells wait for F9 still (Excel 16.0.20527, probe P02
+/// `reverse-rowmajor`: 3, then 11; 16.0.20729, engine case cw-order-forward).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn calculate_row_major_order_reads_later_cells_as_they_are() {
+    let (host, model, _) = blank_report();
+    let app = model.application();
+    let calculate = |object: &ObjectRef, member: &str| {
+        invoke_kind(&model, object, member, InvokeKind::Method, vec![]).unwrap()
+    };
+    let shown = |cell: &str| match invoke(&model, &range(&model, cell), "Value2", vec![]).unwrap() {
+        AutoValue::R8(number) => number,
+        other => panic!("{cell}: {other:?}"),
+    };
+    enter(&host, at(&host, 1, 3), "1");
+    enter(&host, at(&host, 1, 2), "=C1*2");
+    enter(&host, at(&host, 1, 1), "=B1+1");
+    enter(&host, at(&host, 2, 1), "=A1+C1");
+    invoke_kind(&model, &app, "Calculation", InvokeKind::Put, vec![AutoValue::I4(-4135)]).unwrap();
+    assert_eq!(["A1", "B1", "A2"].map(shown), [3., 2., 4.]);
+    enter(&host, at(&host, 1, 3), "5");
+    let row = range(&model, "A1:B1");
+    assert!(matches!(calculate(&row, "CalculateRowMajorOrder"), AutoValue::Null));
+    assert_eq!(["A1", "B1", "A2"].map(shown), [3., 10., 4.]);
+    calculate(&app, "Calculate");
+    assert_eq!(["A1", "B1", "A2"].map(shown), [11., 10., 16.]);
+    enter(&host, at(&host, 1, 3), "7");
+    calculate(&range(&model, "B1,A1:A2"), "CalculateRowMajorOrder");
+    assert_eq!(["A1", "B1", "A2"].map(shown), [15., 14., 22.], "the areas in the order given");
+    enter(&host, at(&host, 1, 3), "1");
+    calculate(&row, "Calculate");
+    assert_eq!(["A1", "B1", "A2"].map(shown), [3., 2., 22.]);
+}
+
 /// The records arrive as `GetRows` answers them, fields by records (dc-3zb90).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -27218,4 +27234,41 @@ fn dc_d7fnu_the_menu_of_an_addin_shows_and_runs_its_command() {
     bars.detach(model.workbook_identity().unwrap());
     press(shown());
     assert_eq!(*commands.0.borrow(), ["WEBVIEW.PANE", "WEBVIEW.PANE"]);
+}
+
+/// A loop with a stored 0 that adds 1 to itself 100 times in each calculation: opening the workbook is one, and
+/// CalculateFull another also where it is the first thing asked (Excel 16.0.20729, 2026-12-27: 100 after opening, 200
+/// after Calculate, 300 after CalculateFull).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_full_calculation_follows_the_one_of_opening() {
+    const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const PACKAGE: &str = "http://schemas.openxmlformats.org/package/2006";
+    let relationship = |kind: &str, target: &str| {
+        format!(r#"<Relationships xmlns="{PACKAGE}/relationships"><Relationship Id="rId1" Type="{OFFICE}/{kind}" Target="{target}"/></Relationships>"#)
+    };
+    let types = format!(
+        r#"<Types xmlns="{PACKAGE}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>"#
+    );
+    let workbook = format!(
+        r#"<workbook xmlns="{MAIN}" xmlns:r="{OFFICE}"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets><calcPr calcId="191029" iterate="1"/></workbook>"#
+    );
+    let sheet = format!(r#"<worksheet xmlns="{MAIN}"><sheetData><row r="1"><c r="A1"><f>A1+1</f><v>0</v></c></row></sheetData></worksheet>"#);
+    let package = calc_doc::new_archive(&[
+        ("[Content_Types].xml", types.as_bytes()),
+        ("_rels/.rels", relationship("officeDocument", "xl/workbook.xml").as_bytes()),
+        ("xl/workbook.xml", workbook.as_bytes()),
+        ("xl/_rels/workbook.xml.rels", relationship("worksheet", "worksheets/sheet1.xml").as_bytes()),
+        ("xl/worksheets/sheet1.xml", sheet.as_bytes()),
+    ])
+    .unwrap();
+    for (method, expected) in [("Calculate", 100.0), ("CalculateFull", 200.0), ("CalculateFullRebuild", 200.0)] {
+        let session = HostSession::open(Arc::new(MemorySource::new(package.clone())), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let (_host, model) = setup_session(session);
+        let app = model.application();
+        invoke_kind(&model, &app, method, InvokeKind::Method, vec![]).unwrap();
+        let value = invoke(&model, &range(&model, "A1"), "Value2", vec![]).unwrap();
+        assert!(matches!(value, AutoValue::R8(n) if n == expected), "{method}: {value:?}");
+    }
 }

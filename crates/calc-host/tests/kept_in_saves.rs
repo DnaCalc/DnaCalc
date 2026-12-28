@@ -588,13 +588,16 @@ fn dc_1nzde__a_binary_workbook_saved_to_another_folder_keeps_its_links() {
     let rels = "xl/worksheets/_rels/sheet1.bin.rels";
     let features = include_bytes!("../../calc-doc/tests/fixtures/dc_5sr/features.xlsb");
     let bytes = with(features, rels, "https://example.com/", "notes.txt");
+    // Relocation requires absolute paths on both sides of the save.
+    let root = if cfg!(windows) { "C:/work" } else { "/work" };
     for changed in [false, true] {
         let mut book = open(&bytes);
-        book.set_file_location("/work/plans/Book.xlsb".into());
+        book.set_file_location(format!("{root}/plans/Book.xlsb"));
         if changed {
             enter(&mut book, 40, 1, "7");
         }
-        let policy = SavePolicy { format: SaveFormat::Xlsb, relocation: book.relocation_to("/work/Book.xlsb"), ..SavePolicy::default() };
+        let relocation = book.relocation_to(&format!("{root}/Book.xlsb")).expect("distinct absolute folders");
+        let policy = SavePolicy { format: SaveFormat::Xlsb, relocation: Some(relocation), ..SavePolicy::default() };
         let saved = saved_as(&mut book, &policy).unwrap();
         let again = open(&saved);
         let links = &again.host().loaded().sheets()[0].review().links;

@@ -26,10 +26,16 @@
 //! - `views` (UI plan U0.29): every `dna-view-*` package has a closure rule that forbids the workbook host
 //!   crates, the shell and every other view; the level-zero packages forbid every view above them; and a
 //!   composed view (Classic) depends on the kit alone and holds one declaration. See [`views`].
+//!
+//! `architecture.json` also names the places that break `dependencies` or `os-imports` on purpose, each with its reason:
+//! `file_exceptions` one file and what it may use, `package_exceptions` one package, one target and which packages it may
+//! take there. A new file or another use is still a finding, and so is an exception that nothing needs any more.
+//!
 //! The source scan does not follow `include!` or `include_str!`: a portable package that uses one,
 //! in a shipped target or its build script, fails `os-imports` until a bead extends it to read the
 //! included file. `include_bytes!` is allowed: raw bytes
-//! are data, never imports or identifiers, and the grid's GDI advance table is read that way.
+//! are data, never imports or identifiers, and the grid's GDI advance table is read that way. So is
+//! `include_str!` of a file whose name says that it is no Rust or assembly code ([`DATA_FILES`]).
 
 pub mod views;
 
@@ -92,6 +98,65 @@ pub struct Config {
     os_import_abis: Vec<String>,
     os_import_attributes: Vec<String>,
     processor_checks: ProcessorChecks,
+    file_exceptions: Exceptions,
+    package_exceptions: Exceptions,
+}
+
+/// What breaks a rule on purpose: the place (a file, or `[target] package`) and what it uses there.
+#[derive(Default)]
+struct Exceptions(BTreeSet<(String, String)>);
+
+impl Exceptions {
+    fn parse(value: &Value, what: &str, keys: &[&str], place: fn(&Value) -> Option<String>) -> Result<Self, String> {
+        let mut found = BTreeSet::new();
+        for exception in value.as_array().ok_or_else(|| format!("{what} is not an array"))? {
+            only_keys(exception, &[keys, &["allows", "reason"]].concat(), what)?;
+            if exception["reason"].as_str().is_none_or(str::is_empty) {
+                return Err(format!("an entry of {what} has no reason"));
+            }
+            let place = place(exception).ok_or_else(|| format!("an entry of {what} names no place"))?;
+            for name in string_list(&exception["allows"], what)? {
+                found.insert((place.clone(), name));
+            }
+        }
+        Ok(Exceptions(found))
+    }
+
+    /// Whether `place` may use `name`. `used` collects the exceptions that something needs.
+    fn allow(&self, place: &str, name: &str, used: &mut BTreeSet<(String, String)>) -> bool {
+        let key = (place.to_owned(), name.to_owned());
+        let allowed = self.0.contains(&key);
+        if allowed {
+            used.insert(key);
+        }
+        allowed
+    }
+
+    /// A finding for each exception that nothing needs, of those that `concerns` accepts by what they allow.
+    fn unused(&self, used: &BTreeSet<(String, String)>, concerns: impl Fn(&str) -> bool) -> Vec<String> {
+        self.0
+            .difference(used)
+            .filter(|(_, name)| concerns(name))
+            .map(|(place, name)| format!("the exception of {place} for {name} is not needed any more: remove it from {CONFIG_PATH}"))
+            .collect()
+    }
+}
+
+/// The findings of one file without those its exceptions allow.
+fn without_exceptions(
+    file: &str,
+    findings: Vec<String>,
+    config: &Config,
+    used: &mut BTreeSet<(String, String)>,
+) -> Vec<String> {
+    findings
+        .into_iter()
+        .filter(|finding| {
+            // `<file>:<line>: <what>`
+            let what = finding.strip_prefix(file).and_then(|rest| rest.split_once(": ")).map_or("", |(_, what)| what);
+            !config.file_exceptions.allow(file, what, used)
+        })
+        .collect()
 }
 
 /// The processor checks the os-imports scan denies (PF.3): the calculation code never asks which
@@ -194,6 +259,8 @@ impl Config {
                 "os_import_abis",
                 "os_import_attributes",
                 "processor_checks",
+                "file_exceptions",
+                "package_exceptions",
             ],
             CONFIG_PATH,
         )?;
@@ -254,6 +321,15 @@ impl Config {
                 "os_import_attributes",
             )?,
             processor_checks: ProcessorChecks::parse(&value["processor_checks"])?,
+            file_exceptions: Exceptions::parse(&value["file_exceptions"], "file_exceptions", &["file"], |entry| {
+                Some(entry["file"].as_str()?.to_owned())
+            })?,
+            package_exceptions: Exceptions::parse(
+                &value["package_exceptions"],
+                "package_exceptions",
+                &["package", "target"],
+                |entry| Some(format!("[{}] {}", entry["target"].as_str()?, entry["package"].as_str()?)),
+            )?,
         })
     }
 
@@ -377,14 +453,16 @@ fn dependencies(ws: &Workspace, config: &Config, resolved: &ResolvedTargets) -> 
             ));
         }
     }
+    // A rule may forbid an outside package too, such as leptos; the lock file knows its name.
+    let locked = std::fs::read_to_string(ws.root.join("Cargo.lock")).unwrap_or_default();
+    let locked: BTreeSet<&str> =
+        locked.lines().filter_map(|line| line.strip_prefix("name = \"")?.strip_suffix('"')).collect();
     for rule in &config.rules {
-        for name in std::iter::once(&rule.package).chain(&rule.forbidden) {
-            if ws.member(name).is_none() {
-                findings.push(format!(
-                    "the rule for {} names {name}, which is not a workspace member",
-                    rule.package
-                ));
-            }
+        if ws.member(&rule.package).is_none() {
+            findings.push(format!("the rule for {} is for no workspace member", rule.package));
+        }
+        for name in rule.forbidden.iter().filter(|name| !locked.contains(name.as_str())) {
+            findings.push(format!("the rule for {} names {name}, which Cargo.lock does not have", rule.package));
         }
     }
     let native_only: BTreeSet<&str> = ws
@@ -393,6 +471,7 @@ fn dependencies(ws: &Workspace, config: &Config, resolved: &ResolvedTargets) -> 
         .filter(|member| member.is_native_only())
         .map(|member| member.name.as_str())
         .collect();
+    let mut used = BTreeSet::new();
     let mut details = Map::new();
     for (target, result) in resolved {
         let graph = match result {
@@ -415,6 +494,9 @@ fn dependencies(ws: &Workspace, config: &Config, resolved: &ResolvedTargets) -> 
                     .iter()
                     .filter(|name| native_only.contains(name.as_str()))
                 {
+                    if config.package_exceptions.allow(&format!("[{target}] {}", member.name), name, &mut used) {
+                        continue;
+                    }
                     findings.push(format!(
                         "[{target}] portable {} has native-only {name} in its dependency closure (plan 1.3: native implementations do not enter portable library or browser builds)",
                         member.name
@@ -446,6 +528,7 @@ fn dependencies(ws: &Workspace, config: &Config, resolved: &ResolvedTargets) -> 
         }
         details.insert(target.clone(), json!({ "workspace_closures": closures }));
     }
+    findings.extend(config.package_exceptions.unused(&used, |name| !config.os_binding_crates.contains(name)));
     let summary = format!(
         "{} layering rules and the portable/native-only rule over normal and build dependencies with all features, on {}",
         config.rules.len(),
@@ -480,6 +563,18 @@ fn repeated_revisions(lock: &str) -> Vec<String> {
 /// not follow.
 const INCLUDE_MACROS: [&str; 2] = ["include", "include_str"];
 
+/// Files that a program reads as text: nothing in them is compiled into it.
+const DATA_FILES: [&str; 8] = [".tsv", ".csv", ".txt", ".json", ".md", ".css", ".js", ".html"];
+
+/// Whether the arguments of an `include_str!` are one plain name of a data file.
+fn names_a_data_file(arguments: Option<&TokenTree>) -> bool {
+    let Some(TokenTree::Group(group)) = arguments else { return false };
+    let mut tokens = group.stream().into_iter();
+    let (Some(TokenTree::Literal(name)), None) = (tokens.next(), tokens.next()) else { return false };
+    let name = name.to_string();
+    DATA_FILES.iter().any(|end| name.trim_end_matches('"').ends_with(end))
+}
+
 /// Every `include!` or `include_str!` in one file's non-test tokens, with its
 /// line. `check` names the check whose scan the macro defeats.
 fn include_uses(file: &SourceFile, check: &str, found: &mut BTreeSet<(usize, String)>) {
@@ -488,6 +583,7 @@ fn include_uses(file: &SourceFile, check: &str, found: &mut BTreeSet<(usize, Str
             if let Some(name) = rust_source::ident_text(tokens.get(i))
                 && INCLUDE_MACROS.contains(&name.as_str())
                 && matches!(tokens.get(i + 1), Some(TokenTree::Punct(p)) if p.as_char() == '!')
+                && !(name == "include_str" && names_a_data_file(tokens.get(i + 2)))
             {
                 found.insert((
                     rust_source::line_of(&tokens[i]),
@@ -709,7 +805,7 @@ fn idents_anywhere(stream: TokenStream) -> Vec<(String, usize)> {
 }
 
 /// What `os-imports` covers, recorded in every receipt.
-const OS_IMPORTS_SCOPE: &str = "the non-test code of the lib and bin targets of every portable package, as parsed, for denied std modules, ABIs and attributes, for processor checks (the denied intrinsic and is_*_feature_detected! names anywhere, #[target_feature] also inside cfg_attr while cfg(target_feature) stays allowed, and cpuid or xgetbv in the string literals of asm! and global_asm!) and for include! and include_str! (include_bytes! reads data and is allowed); build scripts run on the build host and are scanned only for those include macros; plain comments, tests/, benches/, examples/ and #[cfg(test)] items are outside the scan; OS-binding crates are denied as direct normal or build dependencies of a portable package on every resolved target and anywhere in its wasm32-unknown-unknown closure of normal dependencies excluding host proc-macro trees, while a transitive one on a native target (libc or rustix under a std-only crate) is allowed";
+const OS_IMPORTS_SCOPE: &str = "the non-test code of the lib and bin targets of every portable package, as parsed, for denied std modules, ABIs and attributes, for processor checks (the denied intrinsic and is_*_feature_detected! names anywhere, #[target_feature] also inside cfg_attr while cfg(target_feature) stays allowed, and cpuid or xgetbv in the string literals of asm! and global_asm!) and for include! and include_str! (include_bytes!, and include_str! of a data file by its extension, read data and are allowed); build scripts run on the build host and are scanned only for those include macros; plain comments, tests/, benches/, examples/ and #[cfg(test)] items are outside the scan; OS-binding crates are denied as direct normal or build dependencies of a portable package on every resolved target and anywhere in its wasm32-unknown-unknown closure of normal dependencies excluding host proc-macro trees, while a transitive one on a native target (libc or rustix under a std-only crate) is allowed";
 
 fn os_imports(
     ws: &Workspace,
@@ -719,6 +815,7 @@ fn os_imports(
     build_sources: &Sources,
 ) -> CheckResult {
     let mut findings = Vec::new();
+    let (mut used, mut used_packages) = (BTreeSet::new(), BTreeSet::new());
     let mut files_scanned = Map::new();
     let mut build_files = 0;
     for member in ws.members.iter().filter(|member| member.is_portable()) {
@@ -726,7 +823,7 @@ fn os_imports(
             Some(Ok(files)) => {
                 files_scanned.insert(member.name.clone(), json!(files.len()));
                 for file in files {
-                    findings.extend(os_import_findings(file, config));
+                    findings.extend(without_exceptions(&file.rel, os_import_findings(file, config), config, &mut used));
                 }
             }
             Some(Err(e)) => findings.push(format!("{}: {e}", member.name)),
@@ -759,7 +856,9 @@ fn os_imports(
                 BTreeSet::new()
             };
             for name in direct.union(&closure) {
-                if !config.os_binding_crates.contains(name) {
+                if !config.os_binding_crates.contains(name)
+                    || config.package_exceptions.allow(&format!("[{target}] {}", member.name), name, &mut used_packages)
+                {
                     continue;
                 }
                 if !direct.contains(name) {
@@ -786,6 +885,8 @@ fn os_imports(
             }
         }
     }
+    findings.extend(config.file_exceptions.unused(&used, |_| true));
+    findings.extend(config.package_exceptions.unused(&used_packages, |name| config.os_binding_crates.contains(name)));
     let total: u64 = files_scanned.values().filter_map(Value::as_u64).sum();
     let summary = format!(
         "{total} non-test source files of {} portable packages against {} denied std modules, {} ABIs, {} attributes, {} processor checks and the include macros, plus {build_files} build-script files for the include macros; {} OS-binding crates as direct dependencies on {} and in the {WASM_TARGET} closure",
@@ -1063,6 +1164,30 @@ mod tests {
             ],
             "{build:#?}"
         );
+    }
+
+    #[test]
+    fn an_exception_allows_one_use_in_one_file_and_is_reported_when_unused() {
+        let mut config = real_config();
+        config.file_exceptions = Exceptions(BTreeSet::from(
+            [("src/a.rs", "std::fs"), ("src/a.rs", "std::os")].map(|(file, what)| (file.to_owned(), what.to_owned())),
+        ));
+        let mut used = BTreeSet::new();
+        let left = |file: &str, what: &str, used: &mut BTreeSet<_>| {
+            without_exceptions(file, vec![format!("{file}:7: {what}")], &config, used).len()
+        };
+        assert_eq!(left("src/a.rs", "std::fs", &mut used), 0);
+        assert_eq!(left("src/a.rs", "std::net", &mut used), 1);
+        assert_eq!(left("src/b.rs", "std::fs", &mut used), 1);
+        let unused = config.file_exceptions.unused(&used, |_| true);
+        assert!(matches!(&unused[..], [one] if one.contains("src/a.rs for std::os")), "{unused:?}");
+    }
+
+    #[test]
+    fn a_text_file_that_is_read_in_is_data() {
+        let first = |text: &str| names_a_data_file(text.parse::<TokenStream>().unwrap().into_iter().next().as_ref());
+        assert!(first("(\"../data/help.tsv\")") && first("(\"office.js\")"));
+        assert!(!first("(\"kernel.s\")") && !first("(\"part.rs\")") && !first("(concat!(\"a\", \".txt\"))"));
     }
 
     /// PF.3 (dc-cnd41): the x87 backend is chosen when the crate is built, never by asking the

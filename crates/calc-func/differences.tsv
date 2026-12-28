@@ -305,9 +305,6 @@ ets-very-far-ahead	FORECAST.ETS	last-bit	cells	functions/stats-r10-hz2 0011	=FOR
 ets-very-far-ahead	FORECAST.ETS	last-bit	cells	functions/stats-r10-hz2 0018	=FORECAST.ETS(15032385740.300001,A1:A16,T1:T16,3)	0x41bfd9a65280d18a	0x41bfd9a65280d18b
 ets-very-far-ahead	FORECAST.ETS	last-bit	cells	functions/stats-r10-hz3 0017	=FORECAST.ETS(1073741830.475,A1:A20,T1:T20)	0x418b810a741a597c	0x418b810a741a597d
 ets-very-far-ahead	FORECAST.ETS	last-bit	cells	functions/stats-r11-s01 0042	=FORECAST.ETS(6+2^31-0.5,A1:A6,B1:B6,0)	0x41f0922a45a70c47	0x41f0922a45a70c48
-fieldvalue-of-an-error	FIELDVALUE	other	workbook	calc-func/catalogue/oracle.xlsx dcb1l_language R10C4	=ERROR.TYPE(@FIELDVALUE(@Data!A1:A3,"x"))	{"number":"402a000000000000"}	{"value":{"number":"4008000000000000"}}
-fieldvalue-of-an-error	FIELDVALUE	other	workbook	calc-func/catalogue/oracle.xlsx dcb1l_language R17C4	=ROWS(FIELDVALUE(@Data!A1:A3,"x"))	{"error":"field"}	{"value":{"error":"value"}}
-fieldvalue-of-an-error	FIELDVALUE	other	workbook	calc-func/catalogue/oracle.xlsx dcb1l_language R4C4	=ERROR.TYPE(@FIELDVALUE(NA(),"x"))	{"number":"402a000000000000"}	{"value":{"number":"401c000000000000"}}
 info-of-this-session	INFO	number	cells	functions/money-r14-n18 0012	=INFO("numfile")	0x4010000000000000	0x3ff0000000000000
 info-of-this-session	INFO	refused	cells	functions/money-r14-n18 0013	=INFO("directory")	names a folder, not shown	fault:NotModeled:Evaluation(Function(NotImplemented { id: FunctionId(204.2), argument: Some(0) }))
 japanese-byte-functions	ASC	refused	cells	functions/fuzz-ja-JP-ASC 08	=ASC("ID=42;v=7 café")	text:ID=42;v=7 café	fault:NotModeled:Evaluation(Function(NotImplemented { id: FunctionId(202.9), argument: None }))

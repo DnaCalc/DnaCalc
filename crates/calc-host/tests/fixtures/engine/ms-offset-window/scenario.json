@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-offset-window",
+  "shape": [
+    "offset"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/offset-function",
+    "section": "Remarks",
+    "statement": "OFFSET produces a movable reference and rejects coordinates outside the grid."
+  },
+  "description": "Slide a two-cell sum over its inputs. Move off the top, the left and the bottom, then recover. Compare the returned address with the sum.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 4,
+          "A4": 8,
+          "B1": 0,
+          "B2": 0,
+          "C1": "=SUM(OFFSET(A2,B1,B2,2,1))",
+          "C2": "=ROW(OFFSET(A2,B1,B2))",
+          "C3": "=IFERROR(C1,-1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!B1", 1],
+    ["set", "Grid!A4", 19],
+    ["set", "Grid!B1", -1],
+    ["set", "Grid!B1", -2],
+    ["set", "Grid!B1", 0],
+    ["set", "Grid!B2", -1],
+    ["set", "Grid!B2", 0],
+    ["set", "Grid!B1", 1048574],
+    ["set", "Grid!B1", 1],
+    ["calculate-full"]
+  ]
+}

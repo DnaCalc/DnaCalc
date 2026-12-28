@@ -9,11 +9,28 @@ pub(super) const HEADINGS: (f64, f64) = (26.0, 20.0);
 
 impl WorkbookAutomation {
     pub(super) fn register_everyday(handlers: &mut Handlers<Self>) {
-        // Tracer arrows and circles are not drawn here, so there are none to clear.
-        for member in ["ClearArrows", "ClearCircles"] {
+        // Tracer arrows are not drawn here, so there are none to clear.
+        handlers.on("Worksheet", "ClearArrows", Method, |m, t, c| {
+            no_args(c)?;
+            m.with_target(t, |_, _| Ok(AutoValue::Empty))
+        });
+        // The circles are the window's: it draws them round the worksheet it shows.
+        for member in ["CircleInvalid", "ClearCircles"] {
             handlers.on("Worksheet", member, Method, |m, t, c| {
                 no_args(c)?;
-                m.with_target(t, |_, _| Ok(AutoValue::Empty))
+                let circles = c.member.name == "CircleInvalid";
+                let ObjectKey::Worksheet { sheet, .. } = t.key else { return Err(geometry::type_mismatch()) };
+                let mut shown = false;
+                m.with_target(t, |_, meta| {
+                    shown = m.book_active(meta).is_some_and(|at| at.sheet() == sheet);
+                    Ok(AutoValue::Empty)
+                })?;
+                if shown {
+                    m.runtime().send_command(if circles { "DataValidationCircleInvalid" } else { "DataValidationClearValidationCircles" });
+                } else if circles {
+                    return Err(AutoError::not_modelled("Worksheet.CircleInvalid on a worksheet that is not shown", "dc-3zb90"));
+                }
+                Ok(AutoValue::Empty)
             });
         }
         // A point of the sheet on the screen, as the window stands for this program: scrolled to its first cell shown.
@@ -150,7 +167,8 @@ impl WorkbookAutomation {
         });
         handlers.on("PageSetup", "PrintNotes", Put, |m, t, c| {
             let on = geometry::boolean(one(c)?)?;
-            m.invoke_named(t, "PrintComments", Put, &[AutoValue::I4(if on { 1 } else { -4142 })])
+            m.invoke_named(t, "PrintComments", Put, &[AutoValue::I4(if on { 1 } else { -4142 })])?;
+            Ok(AutoValue::Bool(true))
         });
         // How far the frozen part reaches, in points.
         for member in ["SplitHorizontal", "SplitVertical"] {

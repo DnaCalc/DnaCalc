@@ -3,6 +3,25 @@ import init from "./dna-calc-preview-worker-web.js";
 // The add-ins' own Worker script, for calc-js-host.
 self.__dnaAddinWorker = new URL("./browser_worker.js", import.meta.url).href;
 
+// Called synchronously when a project needs the JIT's MSForms library for the first time.
+self.__dnaFormsCode = () => {
+  const url = new URL("./forms.code", import.meta.url);
+  const request = new XMLHttpRequest();
+  request.open("GET", url, false);
+  // A stalled download must also let the local JIT take over.
+  request.timeout = 10_000;
+  request.responseType = "arraybuffer";
+  try {
+    request.send();
+  } catch (error) {
+    if (error.name === "TimeoutError") throw new Error("forms.code request timed out");
+    throw error;
+  }
+  if (request.status !== 200) throw new Error(`forms.code returned HTTP ${request.status}`);
+  if (request.responseURL !== url.href) throw new Error("forms.code was redirected");
+  return new Uint8Array(request.response);
+};
+
 const program = new URL("./dna-calc-preview-worker-web_bg.wasm", import.meta.url);
 const compiled = WebAssembly.compileStreaming(fetch(program)).catch(() => program);
 

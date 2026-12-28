@@ -110,21 +110,15 @@ impl Clip {
     }
 }
 
-/// What a Copy takes of `area`: down to the last row of the sheet (whole columns, or the cells from one with nothing
-/// under it to `End(xlDown)`), only as many rows as any sheet uses. The rest is empty and would clear empty cells.
-pub(super) fn copied_part(session: &HostSession, area: GridArea) -> GridArea {
-    if area.last().row() < calc_value::MAX_ROWS {
-        return area;
-    }
-    let host = session.host();
-    let last = host.sheets().iter().filter_map(|sheet| host.used_extent(sheet.id())).map(|used| used.last().row()).max();
-    first_rows(area, last.unwrap_or(1).min(area.row_count()))
-}
-
 /// Where the copy of `named`, of which `copied` was taken, goes when `to` too reaches the last row: the same rows.
 /// It fails where the whole of `named` doesn't fit under `to`.
 pub(super) fn pasted_part(member: &str, named: GridArea, copied: GridArea, to: GridArea) -> Result<GridArea, AutoError> {
-    if named.row_count() > calc_value::MAX_ROWS - to.first().row() + 1 {
+    let first = to.first();
+    let all = named.row_count() == calc_value::MAX_ROWS && named.column_count() == calc_value::MAX_COLUMNS;
+    if all && first != CellKey::new(to.sheet(), 1, 1).expect("A1") {
+        return Err(AutoError::excel(1004, ALL_CELLS));
+    }
+    if named.row_count() > calc_value::MAX_ROWS - first.row() + 1 {
         return Err(if member == "Copy" { AutoError::excel(1004, NOT_THE_SAME_SIZE) } else { failed(member) });
     }
     Ok(if named != copied && to.last().row() == calc_value::MAX_ROWS && to.row_count() >= copied.row_count() {
@@ -136,6 +130,9 @@ pub(super) fn pasted_part(member: &str, named: GridArea, copied: GridArea, to: G
 
 /// Excel's words for `Columns(1).Copy Range("F2")` (16.0.20729).
 const NOT_THE_SAME_SIZE: &str = "You can't paste this here because the Copy area and paste area aren't the same size.  Select just one cell in the paste area or an area that's the same size, and try pasting again.";
+
+/// Excel's words for the cells of a whole worksheet pasted on B2 (16.0.20729).
+const ALL_CELLS: &str = "To copy all cells from another worksheet to this worksheet, make sure you paste them into the first cell (A1 or R1C1).";
 
 fn first_rows(area: GridArea, rows: u32) -> GridArea {
     let last = CellKey::new(area.sheet(), area.first().row() + rows - 1, area.last().column()).expect("a row of the sheet");
@@ -247,11 +244,7 @@ impl WorkbookAutomation {
             XL_PASTE_OPERATION_DIVIDE => Some(PasteArithmetic::Divide),
             _ => return Err(failed("PasteSpecial")),
         };
-        let flag = |index: usize| match call.arg(index) {
-            AutoValue::Missing | AutoValue::Empty => Ok(false),
-            AutoValue::Bool(value) => Ok(*value),
-            _ => Err(geometry::type_mismatch()),
-        };
+        let flag = |index: usize| geometry::flag(call.arg(index), false);
         let combine = Combine {
             options: PasteCellOptions {
                 arithmetic,
@@ -293,15 +286,11 @@ impl WorkbookAutomation {
             ));
         }
         for (index, what) in [(1, "Link"), (2, "DisplayAsIcon")] {
-            match call.arg(index) {
-                AutoValue::Missing | AutoValue::Empty | AutoValue::Bool(false) => {}
-                AutoValue::Bool(true) => {
-                    return Err(AutoError::not_modelled(
-                        format!("Worksheet.PasteSpecial {what}"),
-                        OWNER,
-                    ));
-                }
-                _ => return Err(geometry::type_mismatch()),
+            if geometry::flag(call.arg(index), false)? {
+                return Err(AutoError::not_modelled(
+                    format!("Worksheet.PasteSpecial {what}"),
+                    OWNER,
+                ));
             }
         }
         if (3..7).any(given) {

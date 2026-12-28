@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-transpose-manual",
+  "shape": [
+    "transpose"
+  ],
+  "source": {
+    "author": "Journal of Accountancy",
+    "url": "https://www.journalofaccountancy.com/issues/2012/apr/transpositionerrors/",
+    "section": "Transposition errors in Excel",
+    "statement": "Transposing a row of formulas can change its references. Locking both coordinates keeps references fixed."
+  },
+  "description": "Transpose a dirty chain in manual mode. Calculate the last copied cell before the first.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B1": "=A1+1",
+          "C1": "=B1*2",
+          "H1": "=F3+C1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",7],
+    ["paste-transposed","Grid!A1:C1","Grid!F1"],
+    ["calculate-range","Grid!F3"],
+    ["calculate-range","Grid!F2:F3"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

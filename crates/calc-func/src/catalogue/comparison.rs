@@ -27,6 +27,7 @@ mod root_collation;
 mod sort_key;
 mod windows_collation;
 
+use calc_value::SameBits as _;
 use super::FunctionId;
 use crate::call::{EvalServices, FunctionFault};
 use crate::coerce;
@@ -360,6 +361,16 @@ pub(super) fn criteria_numbers(
     }
 }
 
+/// Whether two finite numbers differ by twice [`APART`] of the larger or more, in binary64. No rounding of
+/// the difference and of the product then brings them within it, so that the two sites, which take
+/// most of the time of a long criteria range, need not be asked. Not told below 2^-900, where a
+/// product can lose digits.
+fn plainly_apart(a: f64, b: f64) -> bool {
+    const SMALL: f64 = f64::from_bits(0x07B0_0000_0000_0000);
+    let larger = a.abs().larger(b.abs());
+    larger >= SMALL && (a - b).abs() > 2.0 * APART * larger
+}
+
 /// The order of two ordinary finite numbers. Equal numbers need no rounding. For different numbers the
 /// nearness test computes their difference and [`APART`] of the larger magnitude at the call's
 /// arithmetic sites, which round under its numeric mode. Numbers farther apart order by value;
@@ -372,8 +383,12 @@ pub(super) fn numbers(site: &Site<'_>, a: f64, b: f64) -> Step<Ordering> {
     if a == b {
         return Ok(Ordering::Equal);
     }
+    site.binary64()?;
+    if plainly_apart(a, b) {
+        return Ok(a.total_cmp(&b));
+    }
     let difference = site.subtract(a, b)?.abs();
-    let apart = site.multiply(a.abs().max(b.abs()), APART)?;
+    let apart = site.multiply(a.abs().larger(b.abs()), APART)?;
     if difference > apart || a.is_sign_negative() != b.is_sign_negative() {
         return Ok(a.total_cmp(&b));
     }
@@ -460,4 +475,41 @@ pub(super) fn stretch_equal(run: &[u16], stretch: &[u16]) -> Result<bool, Beyond
         return Ok(run.iter().zip(stretch).all(|(x, y)| fold(*x) == fold(*y)));
     }
     collation::weighed(run, stretch).map(Ordering::is_eq)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ported::excel_numeric::{excel_x87_mul, excel_x87_sub};
+
+    /// dc-f4ueu.6: two numbers that binary64 tells apart are apart for the comparison's own sites too, at every
+    /// size and as near the limit as it can tell.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn numbers_plainly_apart_are_apart_for_the_sites() {
+        let mut seed = 11u64;
+        let (mut plain, mut near) = (0, 0);
+        for round in 0..200_000u32 {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            let a = f64::from_bits(seed ^ (seed >> 29));
+            if !a.is_finite() {
+                continue;
+            }
+            let share = f64::from(round % 1000) * 1e-16;
+            let b = [a * (1.0 + share), a - a * share, -a, 0.0, f64::from(round)][round as usize % 5];
+            if !b.is_finite() || a == b {
+                continue;
+            }
+            for (a, b) in [(a, b), (b, a)] {
+                let apart = excel_x87_mul(a.abs().larger(b.abs()), APART);
+                if plainly_apart(a, b) {
+                    plain += 1;
+                    assert!(excel_x87_sub(a, b).abs() > apart, "{a:e} and {b:e}");
+                } else {
+                    near += 1;
+                }
+            }
+        }
+        assert!(plain > 100_000 && near > 10_000, "{plain} apart, {near} near");
+    }
 }

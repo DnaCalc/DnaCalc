@@ -4173,7 +4173,17 @@ fn dc_m3u__tables_and_3d_through_the_engine() {
     assert_eq!(l1_value(&state, at(tab, 3, 3)), n(70.0));
 }
 
-/// One sheet, Calc, of `cells`, with the iteration settings `iteration`, calculated once.
+/// The state of `root` with a 0 stored for each formula of `cells`.
+fn l3_with_zeros(root: &ModelRoot, cells: &[(CellKey, CellInput)]) -> EngineState {
+    let part = Arc::new(SourcePart::new("xl/worksheets/sheet1.xml".to_owned(), 1, 1));
+    let zero = CachedValue::Number(FiniteNumber::new(0.0).unwrap());
+    let formulas = cells.iter().filter(|(_, input)| matches!(input, CellInput::Formula(_)));
+    let zeros = formulas.map(|(at, _)| (*at, FileCached::new(zero.clone(), Arc::clone(&part))));
+    EngineState::with_file_caches(root, zeros).unwrap()
+}
+
+/// One sheet, Calc, of `cells`, with the iteration settings `iteration`, calculated once; with
+/// iteration on, each formula cell holds 0 before.
 fn l3_iterated(
     cells: Vec<(CellKey, CellInput)>,
     calc: SheetId,
@@ -4181,10 +4191,10 @@ fn l3_iterated(
 ) -> (EngineState, Arc<ModelRoot>) {
     let root = l3_root(
         &[(calc, "Calc")],
-        cells,
+        cells.clone(),
         Definitions::new(vec![], vec![], vec![], []).with_iteration(iteration),
     );
-    let mut state = EngineState::new(&root);
+    let mut state = if iteration.enabled() { l3_with_zeros(&root, &cells) } else { EngineState::new(&root) };
     recalc(&mut state, &root, &mut Unobserved);
     (state, root)
 }
@@ -4325,6 +4335,66 @@ fn dc_10y__cycles_with_stored_values() {
     recalc(&mut state, &root, &mut Unobserved);
     for at in [c(1, 3), c(1, 4), c(1, 5)] {
         assert_eq!(held_by_circular_rule(&state, at), n(100.0), "{at:?}");
+    }
+}
+
+/// Formulas on a cycle whose file stores no value for them start from an empty text, those with a
+/// stored 0 from 0 (Excel 16.0.20729 through COM, 2026-12-27, iteration on as in a new workbook):
+/// after the file is opened and after each of two further calculations.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn cycles_without_stored_values_start_from_an_empty_text() {
+    let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+    let sheet = ids.issue().unwrap();
+    let c = |row, column| CellKey::new(sheet, row, column).unwrap();
+    let n = CalcValue::number;
+    let part = Arc::new(SourcePart::new("xl/worksheets/sheet1.xml".to_owned(), 1, 1));
+    let zero = || FileCached::new(CachedValue::Number(FiniteNumber::new(0.0).unwrap()), Arc::clone(&part));
+    let formulas = [
+        (c(1, 1), "A1+1"),
+        (c(2, 1), "B2+1"),
+        (c(2, 2), "A2*0.5"),
+        (c(3, 1), "SUM(B3,1)*0.5"),
+        (c(3, 2), "A3+1"),
+        (c(4, 1), "LEN(A4)&\"/\"&TYPE(A4)"),
+        (c(6, 3), "B6+C8-C7"),
+        (c(8, 3), "AVERAGE(B6,C6)*$A$5"),
+    ];
+    let mut cells: Vec<_> = formulas.iter().map(|(at, text)| (*at, formula(text))).collect();
+    for (at, value) in [(c(5, 1), 0.08), (c(6, 2), 5000.0), (c(7, 3), 1200.0)] {
+        cells.push((at, number(value)));
+    }
+    cells.sort_by_key(|(at, _)| (at.row(), at.column()));
+    let root = l3_root(
+        &[(sheet, "S")],
+        cells,
+        Definitions::new(vec![], vec![], vec![], [])
+            .with_iteration(calc_doc_model::IterationSettings::new(true, 100, 0.001)),
+    );
+    let value = CalcValue::error(calc_value::WorksheetErrorCode::Value);
+    let mut state = EngineState::new(&root);
+    for (a3, b3) in [
+        (1.999267578125, 2.999267578125),
+        (1.9996337890625, 2.9996337890625),
+        (1.99981689453125, 2.99981689453125),
+    ] {
+        recalc(&mut state, &root, &mut Unobserved);
+        for at in [c(1, 1), c(2, 1), c(2, 2), c(6, 3), c(8, 3)] {
+            assert_eq!(l1_value(&state, at), value, "{at:?}");
+        }
+        assert_eq!(l1_value(&state, c(3, 1)), n(a3));
+        assert_eq!(l1_value(&state, c(3, 2)), n(b3));
+        assert_eq!(l1_value(&state, c(4, 1)), excel_text("3/2"));
+        state.mark_all_pending();
+    }
+    let mut state = EngineState::with_file_caches(&root, formulas.map(|(at, _)| (at, zero()))).unwrap();
+    for count in [100.0, 200.0, 300.0] {
+        recalc(&mut state, &root, &mut Unobserved);
+        assert_eq!(l1_value(&state, c(1, 1)), n(count));
+        assert_eq!(l1_value(&state, c(2, 1)), n(2.0));
+        assert_eq!(l1_value(&state, c(3, 1)), n(2.0));
+        assert_eq!(l1_value(&state, c(4, 1)), excel_text("3/2"));
+        state.mark_all_pending();
     }
 }
 
@@ -4483,11 +4553,11 @@ fn dc_86f__cycle_members_evaluate_by_sheet_name_then_row_then_column() {
     ];
     let root = l3_root(
         &[(order, "Order"), (b, "b"), (a, "A"), (cc, "C")],
-        cells,
+        cells.clone(),
         Definitions::new(vec![], vec![], vec![], [])
             .with_iteration(calc_doc_model::IterationSettings::new(true, 1, 0.001)),
     );
-    let mut state = EngineState::new(&root);
+    let mut state = l3_with_zeros(&root, &cells);
     recalc(&mut state, &root, &mut Unobserved);
     let n = CalcValue::number;
     for (cell, value) in [

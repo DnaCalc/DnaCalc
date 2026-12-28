@@ -353,6 +353,42 @@ fn a_macro_waits_while_the_page_measures_and_prints() {
     assert_eq!(prints.told.get(), 3);
 }
 
+/// The sheets of a workbook print as one job, those with nothing on them left out, in the order of their tabs.
+#[test]
+fn a_macro_prints_several_sheets_and_some_pages_as_one_job() {
+    let bench = Bench::trusted("Public Sub PrintAll()
+ Range(\"A1\").Value = 1
+ Sheets.Add After:=Sheets(1)
+ Sheets.Add After:=Sheets(2)
+ Range(\"A1\").Value = 1
+ ActiveWorkbook.PrintOut
+ Sheets(1).PrintOut 2, 3
+ Sheets(Array(3, 1)).PrintPreview
+ Sheets(1).PrintOut Copies:=1, Collate:=True
+ Sheets(1).PrintOut 1, 1, 3
+ Range(\"A2\").Value = 2
+End Sub
+", "", "");
+    let (run, reply) = bench.start("PrintAll");
+    assert!(reply.is_none(), "{reply:?}");
+    let asked = |done: ServiceOutcome| {
+        let request = bench.prompt();
+        let SurfaceBody::Service(service) = request.body.clone() else { panic!("{request:?}") };
+        bench.answer(&request, SurfaceAnswer::Service(done)).unwrap();
+        service
+    };
+    let Service::PrintSheets { sheets: all, from: None, to: None, copies: 1, preview: false, .. } = asked(ServiceOutcome::Printed { pages: 2 }) else { panic!() };
+    assert_eq!((all.len(), all[0]), (2, bench.sheet()));
+    let some = asked(ServiceOutcome::Printed { pages: 2 });
+    assert!(matches!(&some, Service::PrintSheets { sheets, from: Some(2), to: Some(3), preview: false, .. } if sheets[..] == all[..1]), "{some:?}");
+    let shown = asked(ServiceOutcome::Previewed { pages: 2 });
+    assert!(matches!(&shown, Service::PrintSheets { sheets, preview: true, .. } if *sheets == all), "{shown:?}");
+    assert!(matches!(asked(ServiceOutcome::Cancelled), Service::PrintSheet { sheet, preview: false, .. } if sheet == all[0]));
+    let thrice = asked(ServiceOutcome::Printed { pages: 3 });
+    assert!(matches!(thrice, Service::PrintSheets { from: Some(1), to: Some(1), copies: 3, .. }), "{thrice:?}");
+    assert_eq!(bench.finished(run).unwrap().error, None);
+}
+
 /// `Application.InputBox` returns what its `Type` asks for, read on the host; an entry of another kind leaves it open.
 #[test]
 fn application_input_box_takes_the_kinds_of_its_type() {
@@ -1249,6 +1285,44 @@ End Sub
 }
 
 /// Keys that a macro sends reach the page that shows the workbook, in order, before it answers what the macro asks.
+/// `CommandBars.ExecuteMso` and `Worksheet.CircleInvalid` ask the page for the ribbon's own command.
+#[test]
+fn ribbon_commands_of_a_macro_reach_the_page() {
+    let module = "Public Sub Ask()
+ On Error Resume Next
+ Application.CommandBars.ExecuteMso \"MinimizeRibbon\"
+ Range(\"A1\").Value = Err.Number: Err.Clear
+ SendKeys \"a\"
+ Application.CommandBars.ExecuteMso \"Underline\"
+ Range(\"A2\").Value = Err.Number: Err.Clear
+ Application.CommandBars.ExecuteMso \"NoSuchCommand\"
+ Range(\"A3\").Value = Err.Number: Err.Clear
+ ActiveSheet.CircleInvalid
+ ActiveSheet.ClearCircles
+ Range(\"A4\").Value = Err.Number
+ Range(\"A5\").Value = Application.CommandBars.GetLabelMso(\"MinimizeRibbon\")
+End Sub
+";
+    let asked = |level| {
+        let bench = Bench::at_level(level, calc_skin_host::MacroCarrier::Desktop, package(module, "", ""), HostRuntime::new());
+        bench.start("Ask");
+        bench.settle();
+        let events = bench.packets().into_iter().filter_map(|(_, message)| match message {
+            Message::Frame(frame) => Some(frame.events),
+            _ => None,
+        });
+        let sent: Vec<_> = events.flatten().filter_map(|event| match event {
+            Event::MacroView(ViewRequest::PressKeys { keys }) => Some(keys.into_iter().map(|key| key.key).collect()),
+            Event::MacroView(ViewRequest::RunOfficeCommand { id }) => Some(id),
+            _ => None,
+        }).collect();
+        (sent.join(" "), [1, 2, 3, 4, 5].map(|row| bench.cell(row, 1)).join(" "))
+    };
+    let circles = "DataValidationCircleInvalid DataValidationClearValidationCircles";
+    assert_eq!(asked(MacroSecurity::Unguarded), (format!("MinimizeRibbon:on a Underline {circles}"), "0 0 5 0 Collapse the Ribbon".into()));
+    assert_eq!(asked(MacroSecurity::Guarded), (format!("MinimizeRibbon:on {circles}"), "0 70 5 0 Collapse the Ribbon".into()));
+}
+
 #[test]
 fn keys_that_a_macro_sends_reach_the_page() {
     let module = "Public Sub Press()
@@ -1412,6 +1486,146 @@ End Sub
     assert_eq!(bench.session.borrow_mut().notify_before_double_click(CellKey::new(sheet, 3, 1).unwrap()).unwrap(), Some(true));
     due();
     assert_eq!(bench.cell(1, 5).trim(), "typed1 left shown2 own clicked");
+}
+
+/// The page selects as the mouse button goes down and as it drags, and macros hear of it once, at the release. Excel
+/// 16.0.20729 with a real mouse, 27 December 2026.
+#[test]
+fn macros_hear_of_a_press_when_the_button_is_up() {
+    let hears = |sheet: &str| format!("Private Sub Worksheet_Activate()
+ Tell \"{sheet} shown\"
+End Sub
+Private Sub Worksheet_Deactivate()
+ Tell \"{sheet} left\"
+End Sub
+Private Sub Worksheet_Change(ByVal Target As Range)
+ Tell \"change \" & Target.Address(0, 0) & \" at \" & ActiveCell.Address(0, 0)
+End Sub
+Private Sub Worksheet_SelectionChange(ByVal Target As Range)
+ Tell \"select \" & Target.Address(0, 0)
+ If Target.Address(0, 0) = \"H8\" Then MsgBox \"H8\"
+End Sub
+");
+    let module = "Public Heard As String
+Public Sub Tell(ByVal text As String)
+ Heard = Heard & text & \"; \"
+End Sub
+Public Sub Report()
+ Application.EnableEvents = False
+ Worksheets(1).Range(\"Z1\").Value2 = \"[\" & Heard & \"]\"
+ Heard = \"\"
+ Application.EnableEvents = True
+End Sub
+Public Sub Move()
+ Range(\"F6\").Select
+End Sub
+Public Sub Second()
+ Application.EnableEvents = False
+ Worksheets.Add After:=Worksheets(1)
+ Worksheets(1).Activate
+ Application.EnableEvents = True
+End Sub
+";
+    let bench = Bench::trusted(module, &hears("one"), "");
+    let heard = || {
+        bench.settle();
+        bench.runs("Report");
+        bench.cell(1, 26)
+    };
+    let sent = Cell::new(0);
+    let select = |from: (u32, u32), to: (u32, u32)| {
+        let Sheet(slot, generation) = bench.sheet();
+        let key = |(row, column): (u32, u32)| Key(slot, generation, row, column);
+        let (first, last) = ((from.0.min(to.0), from.1.min(to.1)), (from.0.max(to.0), from.1.max(to.1)));
+        sent.set(sent.get() + 1);
+        bench.ask(WorkbookRequest::Select {
+            selection: calc_skin::Selection {
+                seq: 0,
+                target: SourceRef::Cells { sheet: bench.sheet(), areas: vec![Area(key(first), key(last))] },
+                active: Some(key(from)),
+                grouped: Vec::new(),
+                item: None,
+            },
+            client_seq: sent.get(),
+        }).unwrap();
+    };
+    let press = |down: bool| { bench.ask(WorkbookRequest::Press { down }).unwrap(); };
+    bench.runs("Second");
+    select((3, 3), (3, 3));
+    assert_eq!(heard(), "[select C3; ]", "a key selects and is heard at once");
+
+    // B2 to D5, by way of C3 and D4.
+    press(true);
+    for to in [(2, 2), (3, 3), (4, 4), (5, 4)] {
+        select((2, 2), to);
+    }
+    assert_eq!(heard(), "[]", "the button is down");
+    press(false);
+    assert_eq!(heard(), "[select B2:D5; ]");
+
+    // The cell that was selected, and a drag that comes back to it.
+    select((3, 3), (3, 3));
+    heard();
+    press(true);
+    select((3, 3), (3, 3));
+    press(false);
+    press(true);
+    select((3, 3), (5, 5));
+    select((3, 3), (3, 3));
+    press(false);
+    assert_eq!(heard(), "[]");
+
+    // An entry in C3 that a press on C9 ends, in a workbook that calculates it.
+    bench.enter(20, 1, "=C3*2").unwrap();
+    heard();
+    press(true);
+    bench.enter(3, 3, "7").unwrap();
+    select((9, 3), (9, 3));
+    bench.settle();
+    assert_eq!(bench.cell(3, 3), "7");
+    assert_eq!(heard(), "[]");
+    press(false);
+    assert_eq!(heard(), "[change C3 at C9; select C9; ]");
+    // The same with a button that is up before the workbook has calculated.
+    press(true);
+    bench.enter(3, 3, "8").unwrap();
+    select((10, 3), (10, 3));
+    press(false);
+    assert_eq!(heard(), "[change C3 at C10; select C10; ]");
+    assert_eq!(bench.cell(20, 1), "16");
+
+    // A macro's own selection during a press.
+    press(true);
+    select((4, 4), (4, 4));
+    bench.runs("Move");
+    assert_eq!(heard(), "[select F6; ]");
+    press(false);
+    heard();
+
+    // A sheet tab.
+    press(true);
+    let other = Sheet::of(bench.session.borrow().host().sheets()[1].id());
+    bench.ask(WorkbookRequest::Navigate(calc_skin::Target::Sheet(other))).unwrap();
+    assert_eq!(bench.session.borrow().sheet_in_front(), Some(other.id()));
+    assert_eq!(heard(), "[]");
+    press(false);
+    assert_eq!(heard(), "[one left; ]");
+    bench.ask(WorkbookRequest::Navigate(calc_skin::Target::Sheet(bench.sheet()))).unwrap();
+    assert_eq!(heard(), "[one shown; ]");
+
+    // The handler can ask, and a page that goes away in a press leaves nothing waiting.
+    press(true);
+    select((8, 8), (8, 8));
+    press(false);
+    bench.press("H8", 1);
+    assert_eq!(heard(), "[select H8; ]");
+    let other = connect(&bench.host);
+    other.handle(Packet { envelope: Envelope::new(1, Message::WorkbookRequest(WorkbookRequest::Press { down: true })), bytes: None });
+    select((9, 9), (9, 9));
+    assert_eq!(heard(), "[]");
+    drop(other);
+    assert_eq!(heard(), "[select I9; ]");
+    assert!(bench.failures().is_empty() && !bench.runtime.macro_waits(), "{:?}", bench.failures());
 }
 
 /// A double click and a right click reach the sheet, the workbook and the application before they do anything. A handler
@@ -1774,6 +1988,30 @@ End Sub
     bench.runs("Follow");
     assert_eq!(bench.column(4), ["sheet Cases!D1 B2", "book Cases ", "app There", "D1"]);
     assert!(bench.failures().is_empty(), "{:?}", bench.failures());
+}
+
+/// A web address that a macro follows is shown to the person, and the page opens it when they agree. The macro goes on
+/// either way.
+#[test]
+fn a_macro_asks_before_it_opens_a_web_address() {
+    let bench = Bench::trusted("Public Sub Visit()
+ ThisWorkbook.FollowHyperlink \"https://example.com/help?q=1\", \"top\"
+ Range(\"A1\").Value = \"on\"
+ ThisWorkbook.FollowHyperlink \"mailto:someone@example.com\"
+ Range(\"A2\").Value = \"end\"
+End Sub
+", "", "");
+    let (run, _) = bench.start("Visit");
+    for (address, choice) in [("https://example.com/help?q=1#top", 0), ("mailto:someone@example.com", 1)] {
+        let prompt = bench.prompt();
+        let SurfaceBody::Alert(alert) = &prompt.body else { panic!("{prompt:?}") };
+        assert_eq!(alert.opens.as_deref(), Some(address));
+        assert!(alert.text.ends_with(address), "{}", alert.text);
+        assert_eq!(alert.default, alert.choices[0].code);
+        bench.choose(&prompt, choice);
+    }
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.column(1), ["on", "end"]);
 }
 
 /// Three `Application` variables, the one set last first. The second clears a variable and then asks: it goes
@@ -2160,6 +2398,7 @@ fn a_click_runs_the_macro_of_an_object() {
         id: 1025 + row,
         name: name.into(),
         anchor: calc_doc_model::ChartAnchor::TwoCell { from: at(2, row), to: at(4, row + 1) },
+        edit_as: None,
         kind: kind.into(),
         caption: Some(name.into()),
         hidden: false,
@@ -2179,6 +2418,7 @@ fn a_click_runs_the_macro_of_an_object() {
         prints: true,
         locked: true,
         disabled: false,
+        lock_aspect: false,
         look: Default::default(),
         list: Default::default(),
     };
@@ -2260,7 +2500,8 @@ fn code_moves_a_control_on_a_sheet() {
         let answer = query::Objects::decode(WorkbookPort::ask(&bench.page, query.request(), BUDGET).unwrap()).unwrap();
         answer.body.drawings.into_iter().find(|drawing| drawing.name == "Words").unwrap().frame.unwrap()
     };
-    assert!(matches!(frame(), calc_skin::ObjectFrame::Cells { .. }), "{:?}", frame());
+    // The file says neither that it moves nor that it grows with its cells, so it has a place on the sheet.
+    assert_eq!(frame(), calc_skin::ObjectFrame::Absolute { x: 64.0, y: 40.0, width: 128.0, height: 20.0 });
     for action in [ControlMouse::Down, ControlMouse::Up] {
         let workbook = bench.session.borrow().host().skin_stamp().workbook;
         let input = ControlInput::Mouse { action, x: 10.0, y: 6.0, button: 1, shift: 0 };
@@ -2270,6 +2511,35 @@ fn code_moves_a_control_on_a_sheet() {
     assert_eq!(bench.failures(), Vec::<String>::new());
     let calc_skin::ObjectFrame::Absolute { x, width, .. } = frame() else { panic!("{:?}", frame()) };
     assert_eq!((x, width), (40.0, 200.0));
+}
+
+
+/// A control that a macro puts on a sheet shows itself, and its events run once that macro has ended (dc-m2mm5).
+#[test]
+fn a_macro_puts_a_button_on_the_sheet() {
+    let file = include_bytes!("../../../apps/dnacalc/tests/fixtures/userforms/sheet-controls.xlsm");
+    let source = "Private Sub RunButton_Click()\n Me.OLEObjects.Add \"Forms.CommandButton.1\", Left:=300, Top:=30, Width:=90, Height:=30\nEnd Sub\n\
+                  Private Sub CommandButton1_Click()\n Range(\"F30\").Value = CommandButton1.Caption & Range(\"F30\").Value\nEnd Sub\n";
+    let file = vba_project::replace_sources(file, &[("Sheet1", source)]);
+    let bench = Bench::with_file(calc_skin_host::MacroCarrier::Page, file, HostRuntime::new());
+    let sheet = bench.sheet();
+    let press = |control: &str| {
+        for action in [ControlMouse::Down, ControlMouse::Up] {
+            let workbook = bench.session.borrow().host().skin_stamp().workbook;
+            let input = ControlInput::Mouse { action, x: 10.0, y: 6.0, button: 1, shift: 0 };
+            bench.send(WorkbookRequest::Run(Operation::ControlInput { workbook, sheet, control: control.into(), input }));
+            bench.settle();
+        }
+    };
+    press("RunButton");
+    let query = query::Objects { sheet };
+    let answer = query::Objects::decode(WorkbookPort::ask(&bench.page, query.request(), BUDGET).unwrap()).unwrap();
+    let made = answer.body.drawings.into_iter().find(|drawing| drawing.name == "CommandButton1").expect("the new button");
+    assert!(made.control.is_some_and(|control| control.picture.starts_with("data:image/svg+xml;base64,")));
+    press("CommandButton1");
+    press("CommandButton1");
+    assert_eq!(bench.cell(30, 6), "CommandButton1CommandButton1");
+    assert_eq!(bench.failures(), Vec::<String>::new());
 }
 
 /// The ActiveX controls on a sheet come with their own picture, and take the person's input. A handler that asks waits

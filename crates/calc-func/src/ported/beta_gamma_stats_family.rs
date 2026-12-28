@@ -1,3 +1,4 @@
+use calc_value::SameBits as _;
 use crate::ported::real_policy::value_order;
 use crate::ported::special_math_common::{
     gratio_checked, regularized_beta_checked,
@@ -364,7 +365,7 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<f64, WorksheetErrorCode> 
     // chain for both powers, including 10^(-300) at the exponent floor.
     // A literal 1e-300 has different bits (dc-vrs6u).
     let exponent = excel_x87_sub(excel_x87_sub(-26.0, shape_term), 2.0 * excel_pow_chain(p, -0.2));
-    let tolerance_squared = excel_pow_chain(10.0, exponent.max(-300.0)).min(f64::EPSILON * f64::EPSILON);
+    let tolerance_squared = excel_pow_chain(10.0, exponent.larger(-300.0)).smaller(f64::EPSILON * f64::EPSILON);
 
     let mut iters = 0usize;
     // A start that cannot be formed (NaN) is #NUM!, as the distribution at it would be.
@@ -428,7 +429,7 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<f64, WorksheetErrorCode> 
             // residual's square is normal whenever the density's is: the route is the density's.
             let overflow = sign > 0.0 && excel_x87_mul(correction, last_correction).is_infinite();
             if sign <= 0.0 || overflow {
-                step_limit = last_adjustment.abs().max(1e-300);
+                step_limit = last_adjustment.abs().larger(1e-300);
                 if overflow && square.in_squares {
                     step_limit = excel_x87_div(step_limit, 3.0);
                 }

@@ -200,6 +200,18 @@ pub fn moved_cell(edit: AxisEdit, at: CellKey) -> Option<CellKey> {
     CellKey::new(at.sheet(), row, column).ok()
 }
 
+/// The cell that `edit` moves to `at`, `None` for a cell it inserts.
+fn source_cell(edit: AxisEdit, at: CellKey) -> Option<CellKey> {
+    if at.sheet() != edit.sheet() {
+        return Some(at);
+    }
+    let (row, column) = match edit.axis() {
+        Axis::Rows => (source_position(edit, at.row())?, at.column()),
+        Axis::Columns => (at.row(), source_position(edit, at.column())?),
+    };
+    CellKey::new(at.sheet(), row, column).ok()
+}
+
 /// The area `area` covers under `edit`, `None` when all of it is deleted.
 pub fn moved_area(edit: AxisEdit, area: GridArea) -> Option<GridArea> {
     if area.sheet() != edit.sheet() {
@@ -539,10 +551,7 @@ impl ModelRoot {
                                 .filter_map(|r| moved_position(edit, *r))
                                 .collect();
                         } else {
-                            f.columns = std::mem::take(&mut f.columns)
-                                .into_iter()
-                                .filter_map(|(c, v)| Some((moved_position(edit, c)?, v)))
-                                .collect();
+                            f.move_columns(|column| moved_position(edit, column));
                         }
                     }
                 }
@@ -703,11 +712,7 @@ impl ModelRoot {
                         .filter(|r| *r > area.first().row() && *r <= area.last().row())
                         .collect();
                 } else {
-                    filter.columns = filter
-                        .columns
-                        .into_iter()
-                        .filter_map(|(c, v)| Some((moved_position(edit, c)?, v)))
-                        .collect();
+                    filter.move_columns(|column| moved_position(edit, column));
                 }
             }
             next = next.with_auto_filter(sheet, Some(filter));
@@ -751,21 +756,7 @@ impl ModelRoot {
                     }
                     let &(t, l, _, _) = rule.areas.first()?;
                     let new = CellKey::new(sheet, t, l).ok()?;
-                    let survivor = if sheet == edit.sheet() {
-                        let row = if edit.axis() == Axis::Rows {
-                            source_position(edit, new.row())?
-                        } else {
-                            new.row()
-                        };
-                        let column = if edit.axis() == Axis::Columns {
-                            source_position(edit, new.column())?
-                        } else {
-                            new.column()
-                        };
-                        CellKey::new(sheet, row, column).ok()?
-                    } else {
-                        new
-                    };
+                    let survivor = source_cell(edit, new)?;
                     for formula in [&mut rule.formula1, &mut rule.formula2]
                         .into_iter()
                         .flatten()
@@ -840,9 +831,8 @@ impl ModelRoot {
                         .iter()
                         .filter_map(|a| moved_area(edit, *a))
                         .collect();
-                    if rule.areas.is_empty() {
-                        return None;
-                    }
+                    // The first cell may go: the formulas are then those of the first one that stays.
+                    let survivor = source_cell(edit, rule.origin()?)?;
                     for formula in rule.formulas.iter_mut().chain(&mut rule.threshold_formulas) {
                         // A file can hold an empty formula, which stays as it is.
                         let Ok(text) = FormulaText::new(ExcelText::from_utf16_code_units(
@@ -850,7 +840,9 @@ impl ModelRoot {
                         )) else {
                             continue;
                         };
-                        if let Some(next) = rewriter.formula(self, &text, old, &change) {
+                        let copied = if survivor == old { None } else { rewriter.relocate(self, &text, old, survivor) };
+                        let text = copied.as_ref().unwrap_or(&text);
+                        if let Some(next) = rewriter.formula(self, text, survivor, &change).or_else(|| copied.clone()) {
                             *formula = next
                                 .text()
                                 .to_string_lossy()

@@ -20,7 +20,7 @@ use crate::value::{
 use calc_catalogue::ContextFacility;
 use std::fmt;
 use std::ops::ControlFlow;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// The arguments of one call. The caller produces each value when the call interface asks for
 /// it, so a lazy entry's held-back arguments are never evaluated by the interface.
@@ -31,6 +31,12 @@ pub trait PreparedArguments {
     /// Argument `index`, below [`PreparedArguments::count`]. An omitted argument is
     /// [`CalcValue::missing`].
     fn argument(&mut self, index: usize) -> CalcValue;
+
+    /// All the arguments where they lie, when the caller has evaluated them already: a kernel that
+    /// takes them as they are reads them there, without a copy.
+    fn evaluated(&self) -> Option<&[CalcValue]> {
+        None
+    }
 
     /// Whether a lazy kernel that is entered again asked for argument `index` on an earlier entry,
     /// which has worked it out since. A kernel given all its arguments at once is entered once.
@@ -68,6 +74,17 @@ pub trait CellReader {
         visit: &mut dyn FnMut(CellKey, &CalcValue) -> ControlFlow<()>,
     ) -> Result<(), Unreadable>;
 
+    /// [`CellReader::read_area`] for a caller that can do without cells the reader can't give yet: refused,
+    /// it leaves no mark that the formula waits for them. The caller then reads the cells it needs by
+    /// themselves. The default is the ordinary read.
+    fn read_ready_area(
+        &mut self,
+        area: GridArea,
+        visit: &mut dyn FnMut(CellKey, &CalcValue) -> ControlFlow<()>,
+    ) -> Result<(), Unreadable> {
+        self.read_area(area, visit)
+    }
+
     /// Where the exact search for `key` ends in `area`, one row or one column (its position from 0,
     /// or `Some(None)` when no cell is equal), from an index of the cells earlier searches of the
     /// same area read ([`crate::LineIndex`]). `None`: the reader keeps none or cannot answer from
@@ -86,6 +103,21 @@ pub trait CellReader {
     /// Offers the reader what the read of `area` just made came to, for the next SUM or AVERAGE of it.
     fn keep_sum(&mut self, _area: GridArea, _sum: RunningSum) {}
 
+    /// The cells of `area` as an earlier complete read gave them, when that read left them with the reader
+    /// ([`CellReader::keep_cells`]). `None`: the caller reads the area. An answer stands for that read in all
+    /// it records.
+    fn shared_cells(&mut self, _area: GridArea) -> Option<Arc<HeldCells>> {
+        None
+    }
+
+    /// Whether the read of `area` about to be made is worth keeping: another was asked for before it.
+    fn wants_cells(&mut self, _area: GridArea) -> bool {
+        false
+    }
+
+    /// Offers the reader the cells the complete read of `area` just made gave.
+    fn keep_cells(&mut self, _area: GridArea, _cells: Arc<HeldCells>) {}
+
     /// Whether `sheet` holds a cell (a constant or a formula, whatever its value) in rows
     /// `first_row` to `last_row`, in any column; `None` when the reader cannot say. It reads no
     /// value and names no dependency: COUNTBLANK asks it about the 16-row blocks of its range
@@ -96,10 +128,34 @@ pub trait CellReader {
     }
 
     /// What SUBTOTAL and AGGREGATE leave out of `area`: the cells holding a SUBTOTAL or
-    /// AGGREGATE formula, and the rows that are hidden or filtered out. An explicit `None` when
+    /// AGGREGATE formula (one that a defined name computes is counted), and the rows that are hidden or filtered out. An explicit `None` when
     /// the reader cannot say; those functions then refuse a reference argument as not modelled
     /// rather than count cells Excel would leave out.
     fn subtotal_exclusions(&mut self, area: GridArea) -> Option<SubtotalExclusions>;
+}
+
+/// The cells of a range that hold a value, as one read of the whole of it gave them.
+#[derive(Debug, Default)]
+pub struct HeldCells {
+    cells: Vec<(u64, CalcValue)>,
+    first_alike: OnceLock<Vec<usize>>,
+}
+
+impl HeldCells {
+    /// `cells` by their offsets in the range, row by row, in increasing order.
+    pub(crate) fn new(cells: Vec<(u64, CalcValue)>) -> Self {
+        HeldCells { cells, first_alike: OnceLock::new() }
+    }
+
+    /// The cells that hold a value, each with its offset in the range, row by row.
+    pub fn cells(&self) -> &[(u64, CalcValue)] {
+        &self.cells
+    }
+
+    /// For each of the cells the first that no criterion can tell from it.
+    pub(crate) fn first_alike(&self) -> &[usize] {
+        self.first_alike.get_or_init(|| crate::catalogue::conditional::first_alike(&self.cells))
+    }
 }
 
 /// Where SUM's addition stands: the total, and the total before the last number, which the
@@ -115,7 +171,7 @@ pub struct RunningSum {
 /// The cells of an area that SUBTOTAL and AGGREGATE leave out, as a [`CellReader`] reports them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SubtotalExclusions {
-    /// The cells whose formula is a SUBTOTAL or AGGREGATE call.
+    /// The cells whose formula calls SUBTOTAL or AGGREGATE itself, not through a defined name.
     pub nested_subtotals: Vec<CellKey>,
     /// The rows hidden by hand (SUBTOTAL's function numbers 101 to 111 leave them out).
     pub hidden_rows: Vec<u32>,
@@ -529,10 +585,7 @@ pub struct EvalServices<'s> {
 pub(crate) struct KeptRange {
     pub(crate) area: GridArea,
     pub(crate) width: u32,
-    /// Its cells that hold a value, by offset.
-    pub(crate) held: Vec<(u64, CalcValue)>,
-    /// For each of them the first that holds the same value; empty until a second criterion asks.
-    pub(crate) first_alike: Vec<usize>,
+    pub(crate) held: Arc<HeldCells>,
 }
 
 impl<'s> EvalServices<'s> {
@@ -1018,6 +1071,9 @@ pub fn invoke(
             kernel(&mut selectable, services)
         }
         Kernel::Eager(kernel) => {
+            if let Some(values) = arguments.evaluated().filter(|values| taken_as_given(entry, values)) {
+                return crate::float_status::call(entry, services, values, |services| kernel(values, services));
+            }
             scratch.arguments.clear();
             let result = match prepare_eager(entry, arguments, services, &mut scratch.arguments) {
                 Err(fault) => Err(fault),
@@ -1105,6 +1161,14 @@ pub fn invoke_slice(
     ended.map(Some)
 }
 
+/// Whether the kernel of `entry` takes `values` as they are given: what [`prepare_eager`] decides
+/// is about references, LAMBDAs and arguments left out.
+fn taken_as_given(entry: &CatalogueEntry, values: &[CalcValue]) -> bool {
+    values.iter().enumerate().all(|(index, value)| {
+        value.is_plain() && entry.parameter_class(index) != ParameterClass::Reference
+    })
+}
+
 fn prepare_eager(
     entry: &CatalogueEntry,
     arguments: &mut dyn PreparedArguments,
@@ -1115,6 +1179,9 @@ fn prepare_eager(
     let start = evaluated.len();
     for index in 0..arguments.count() {
         evaluated.push(arguments.argument(index));
+    }
+    if taken_as_given(entry, &evaluated[start..]) {
+        return Ok(None);
     }
     if let Some(refused) = not_a_reference(entry, &evaluated[start..]) {
         let result = Site::finish(refusal(entry, &evaluated[start..], refused, services));
@@ -1237,10 +1304,11 @@ fn given_as(entry: &CatalogueEntry, index: usize, value: CalcValue) -> Given {
             _ => Given::Value(value),
         };
     }
-    if !rule::toolpak(entry.spelling) {
+    let several_areas = value.as_reference().is_some_and(|reference| reference.areas().len() > 1);
+    if !(several_areas || value.is_missing()) || !rule::toolpak(entry.spelling) {
         return Given::Value(value);
     }
-    if value.as_reference().is_some_and(|reference| reference.areas().len() > 1) {
+    if several_areas {
         return Given::Value(CalcValue::error(WorksheetErrorCode::Value));
     }
     if value.is_missing() {
@@ -1276,6 +1344,22 @@ fn admit_argument(
 }
 
 impl FunctionCallTarget<'_> {
+    /// The answer [`Self::invoke`] gives where the entry is one of the four basic operators and
+    /// `arguments` are two ordinary numbers, which needs none of the call's preparation; `None`
+    /// where the call has to be made. A raised `status` is the call's to meet
+    /// ([`crate::float_status`]), and exact arithmetic is the kernel's to refuse.
+    pub fn of_ordinary_numbers(
+        self,
+        arguments: &[CalcValue],
+        mode: &NumericMode,
+        status: Option<&crate::FloatStatus>,
+    ) -> Option<CalcValue> {
+        if matches!(mode, NumericMode::Exact(_)) || status.is_some_and(crate::FloatStatus::is_raised) {
+            return None;
+        }
+        crate::catalogue::arithmetic::of_ordinary_numbers(self.entry.id, arguments)
+    }
+
     /// Runs this entry through [`invoke`].
     pub fn invoke(
         self,
@@ -1349,6 +1433,38 @@ mod tests {
             &mut EvalServices::new(&mode),
             &mut FunctionCallScratch::new(),
         )
+    }
+
+    /// [`FunctionCallTarget::of_ordinary_numbers`] gives the kernel's bits or leaves the call to it.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn ordinary_numbers_have_the_kernels_answer() {
+        let mut numbers = vec![
+            0.0, -0.0, 1.0, 3.0, 0.1, 0.2, 1e15 + 0.5, 1e-300, 1e300, f64::MAX, f64::MIN_POSITIVE,
+            f64::MIN_POSITIVE / 2.0, f64::EPSILON, 1.0 + f64::EPSILON, 9_007_199_254_740_993.0,
+        ];
+        numbers.extend(numbers.clone().iter().map(|n| -n));
+        let mode = NumericMode::Fast;
+        let mut direct = 0;
+        for id in calc_catalogue::operators::arithmetic::ENTRIES.iter().map(|entry| entry.id) {
+            let target = crate::catalogue::catalogue().resolve(id).expect("an operator");
+            if !target.accepts(2) {
+                continue;
+            }
+            for (a, b) in numbers.iter().flat_map(|a| numbers.iter().map(move |b| (*a, *b))) {
+                let given = vec![CalcValue::number(a), CalcValue::number(b)];
+                let Some(answer) = target.of_ordinary_numbers(&given, &mode, None) else { continue };
+                let called = target.invoke(
+                    &mut Given(given),
+                    &mut EvalServices::new(&mode),
+                    &mut FunctionCallScratch::new(),
+                );
+                let bits = |value: &CalcValue| value.as_number().map(f64::to_bits);
+                assert_eq!(bits(&answer), bits(&called.unwrap()), "{} of {a:e} and {b:e}", target.spelling());
+                direct += 1;
+            }
+        }
+        assert!(direct > 2_000, "only {direct} pairs took the direct route");
     }
 
     fn a_reference() -> CalcValue {

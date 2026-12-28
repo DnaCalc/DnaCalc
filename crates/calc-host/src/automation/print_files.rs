@@ -1,4 +1,4 @@
-//! `ExportAsFixedFormat`, and `PrintOut` and `PrintPreview` of more than a worksheet (dc-3zb90).
+//! `ExportAsFixedFormat`, and `PrintOut` and `PrintPreview` of a workbook, a window or several sheets (dc-3zb90).
 //!
 //! A workbook gives its visible sheets, and the active sheet all sheets that are selected with it, as Excel does. The PDF
 //! is written where the macro's other files are. A program that brings no fonts refuses it, and XPS is not written.
@@ -31,7 +31,7 @@ impl WorkbookAutomation {
         for member in ["PrintOut", "PrintPreview"] {
             handlers.on("Workbook", member, Method, |m, t, c| {
                 let sheets = m.visible_sheets(t)?;
-                m.print_one_of(t, c, &sheets)
+                m.print_filled(t, c, &sheets)
             });
             handlers.on("Sheets", member, Method, |m, t, c| {
                 let mut sheets = Vec::new();
@@ -39,7 +39,7 @@ impl WorkbookAutomation {
                     sheets = m.listed(t, meta).iter().map(|sheet| sheet.id()).collect();
                     Ok(AutoValue::Empty)
                 })?;
-                m.print_one_of(t, c, &sheets)
+                m.print_filled(t, c, &sheets)
             });
             handlers.on("Window", member, Method, |m, t, c| {
                 let AutoValue::Object(selected) = m.invoke_named(t, "SelectedSheets", InvokeKind::Get, &[])? else { return Err(geometry::type_mismatch()) };
@@ -60,23 +60,21 @@ impl WorkbookAutomation {
         Ok(sheets)
     }
 
-    /// Prints the one sheet that has something on it.
-    fn print_one_of(&self, target: &ObjectRef, call: &Call<'_>, sheets: &[SheetId]) -> Reply {
+    /// Prints the sheets that have something on them as one job, in the order of their tabs.
+    fn print_filled(&self, target: &ObjectRef, call: &Call<'_>, sheets: &[SheetId]) -> Reply {
         let mut wanted = Vec::new();
-        let mut workbook = 0;
         self.with_target(target, |access, meta| {
             let session = Self::session_of(access, call)?;
-            workbook = meta.workbook;
             // A sheet whose pages cannot be counted tells why when it prints.
-            wanted = sheets.iter().copied().filter(|sheet| print_plan::page_count(session.host(), *sheet).is_ok_and(|pages| pages > 0)).collect();
+            wanted = meta.model.sheets().iter().map(|sheet| sheet.id())
+                .filter(|sheet| sheets.contains(sheet) && print_plan::page_count(session.host(), *sheet).is_ok_and(|pages| pages > 0))
+                .collect();
             Ok(AutoValue::Empty)
         })?;
-        match (wanted.as_slice(), sheets) {
-            ([sheet], _) | ([], [sheet, ..]) => {
-                self.invoke_named(&object("Worksheet", ObjectKey::Worksheet { workbook, sheet: *sheet }), &call.member.name, Method, &call.args)
-            }
-            _ => Err(AutoError::not_modelled(format!("{} of more than one sheet", call.label()), "dc-eqdas")),
+        if wanted.is_empty() {
+            wanted.extend(sheets.first());
         }
+        self.print_sheets(target, call, &wanted, &[])
     }
 
     fn export_fixed(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

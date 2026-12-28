@@ -28,15 +28,16 @@ struct Members {
     item: i32,
     /// The number that the collection gives its first item.
     first: i32,
-    /// A range of several areas gives the cells of each in turn.
+    /// A range of several areas gives the cells of each in turn, or with `view` its rows or columns.
     areas: Option<i32>,
+    view: Option<i32>,
 }
 
 /// The enumerator of `collection`; `None` for an object without the members that it needs.
-pub(crate) fn items(interface: InterfaceId, collection: IDispatch) -> Option<IUnknown> {
+pub(crate) fn items(interface: InterfaceId, view: Option<&str>, collection: IDispatch) -> Option<IUnknown> {
     let members = Descriptor::get().members(interface);
     let id = |name: &str| members.iter().find(|member| member.name == name).map(|member| member.dispid);
-    let members = Members { count: id("CountLarge").or_else(|| id("Count"))?, item: id("Item")?, first: Descriptor::get().first_item(interface), areas: id("Areas") };
+    let members = Members { count: id("CountLarge").or_else(|| id("Count"))?, item: id("Item")?, first: Descriptor::get().first_item(interface), areas: id("Areas"), view: view.and_then(id) };
     let items: IEnumVARIANT = Items { collection, members, next: Cell::new(1) }.into();
     items.cast().ok()
 }
@@ -79,7 +80,10 @@ impl Items {
         }
         let mut before = 0.0;
         for area in 1..=count {
-            let area = IDispatch::try_from(&ask(&areas, item, Some(area))?)?;
+            let mut area = IDispatch::try_from(&ask(&areas, item, Some(area))?)?;
+            if let Some(view) = self.members.view {
+                area = IDispatch::try_from(&ask(&area, view, None)?)?;
+            }
             let cells = self.count(&area)?;
             if f64::from(number) <= before + cells {
                 return ask(&area, self.members.item, Some((f64::from(number) - before) as i32)).map(Some);

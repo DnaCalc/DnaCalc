@@ -19,12 +19,16 @@ calc-skin = { path = "../calc-skin" }
 calc-vba = { path = "../calc-vba" }
 calc-macro-security = { path = "../calc-macro-security" }
 calc-value = { path = "../calc-value" }
-calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dc87d5fda419eabc1faf9dde3de7e3d69722f0f" }
+calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "e54f50dcb6ebafccb70d4585aaf09e715c9533c5" }
 cfb = "=0.10.0"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 serde = { version = "=1.0.229", features = ["derive"] }
 toml = "=1.1.8"
+
+# Where Windows has the Documents folder.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_System_Com", "Win32_UI_Shell"] }
 
 [dev-dependencies]
 miniz_oxide = "=0.8.9"

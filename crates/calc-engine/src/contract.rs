@@ -182,11 +182,21 @@ pub enum EvalSelection {
     /// One assigned formula, evaluated on the owner before a later calculation.
     /// Only a single-cell range is admitted; Manual entry leaves it required.
     FormulaEntry,
+    /// Every formula of a range, evaluated once from the values the cells hold, one on a cycle
+    /// included, whatever the iteration settings: what `Range.CalculateRowMajorOrder` does with
+    /// each cell (Excel 16.0.20729, engine cases row-major-circle, -off and -passes: D1 `=D1+1`
+    /// goes up by 1 in each pass, with iteration off and with 1, 3, 5 or 10 iterations allowed).
+    /// `ForceAll` leaves the members of a cycle as they are.
+    SinglePass,
 }
 impl EvalSelection {
     /// Whether selection forces evaluation of each formula in its admitted scope.
     pub fn forces_all(self) -> bool {
-        matches!(self, Self::ForceAll | Self::FormulaEntry)
+        matches!(self, Self::ForceAll | Self::FormulaEntry | Self::SinglePass)
+    }
+    /// Whether a range of formulas is evaluated by itself, the members of a cycle too.
+    pub(crate) fn enters_cycles(self) -> bool {
+        matches!(self, Self::FormulaEntry | Self::SinglePass)
     }
 }
 /// Reason for starting a fresh semantic evaluation.
@@ -531,6 +541,15 @@ impl Eq for OptionalReadDetails {}
 impl std::hash::Hash for OptionalReadDetails {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         std::hash::Hash::hash(&**self, state);
+    }
+}
+impl ReadCertificate {
+    /// Whether this proves the reading of calculated cells and nothing else, so that it stands for as
+    /// long as they do ([`Progress::settled`]).
+    pub(crate) fn stands_while_settled(&self) -> bool {
+        self.details.0.is_none()
+            && self.volatile_inputs.is_none()
+            && self.dependencies.iter().all(|read| read.versions.pending == 0)
     }
 }
 impl std::ops::Deref for ReadCertificate {
@@ -1110,8 +1129,19 @@ pub(crate) fn shared_span_versions_at(
     cut: Option<&RequirementCut>,
     reader: NodeId,
 ) -> SpanVersions {
+    shared_span_at(state, progress, region, cut, reader).versions
+}
+
+/// [`shared_span_versions_at`], with whether a formula of the area holds an observation.
+pub(crate) fn shared_span_at(
+    state: &EngineState,
+    progress: &Progress,
+    region: GridArea,
+    cut: Option<&RequirementCut>,
+    reader: NodeId,
+) -> SpanSummary {
     if region.cell_count() < SHARED_CELLS || may_produce(state, progress, region, reader) {
-        return span_versions_at(state, progress, region, cut, Some(reader));
+        return walk_span(state, progress, region, cut, Some(reader));
     }
     let view = SpanView::of(state, cut);
     if let Some(held) = progress.spans.get(view, region) {
@@ -1122,7 +1152,7 @@ pub(crate) fn shared_span_versions_at(
             walk_span(state, progress, region, cut, Some(reader)),
             "the versions held for {region:?} stand"
         );
-        return held.versions;
+        return held;
     }
     let found = grown_span(state, progress, region, cut, reader, view)
         .or_else(|| pieced_span(state, progress, region, cut, reader, view))
@@ -1134,7 +1164,7 @@ pub(crate) fn shared_span_versions_at(
     if found.versions.pending == 0 && visits >= SHARED_VISITS {
         progress.spans.keep(view, region, found);
     }
-    found.versions
+    found
 }
 
 /// What a walk of `region` finds, from what is held for all of it but its last row or its last column
@@ -1350,52 +1380,49 @@ pub(crate) fn pending_in(
         .find(|node| *node != except && progress.is_scheduled(*node) && !progress.is_evaluated(*node))
 }
 
+/// The formulas that can produce a value in `region`, each once.
 #[inline]
 fn span_nodes_at(
     state: &EngineState,
     progress: &Progress,
     region: GridArea,
 ) -> impl Iterator<Item = NodeId> {
-    // A scalar span with no published, imported or staged array footprint has
-    // exactly its authored anchor as a possible producer. Keep the ordinary
-    // validator, without two range bounds or a temporary ordered allocation.
-    if region.first() == region.last()
-        && state.spills.is_empty()
-        && state.cached_arrays.is_empty()
-        && progress.footprints().is_empty()
-    {
-        return state
-            .node_at(region.first())
-            .into_iter()
-            .chain(BTreeSet::new());
-    }
-    let mut nodes: BTreeSet<_> = state.nodes_anchored_in(region).into_iter().collect();
-    for spill in state.spills.meeting(region) {
-        if let Some(node) = state.node_at(spill.anchor()) {
-            if !progress.is_evaluated(node) {
-                nodes.insert(node);
-            }
-        }
-    }
-    nodes.extend(
-        state
-            .cached_arrays
-            .meeting(region)
-            .into_iter()
-            .filter_map(|spill| state.node_at(spill.anchor()))
-            .filter(|node| {
-                !progress.is_evaluated(*node)
-                    && matches!(state.results.of(*node), Some(FormulaResult::FileCached(_)))
-            }),
-    );
-    nodes.extend(
-        progress
-            .footprints()
-            .meeting(region)
-            .map(|(node, _)| node),
-    );
-    None.into_iter().chain(nodes)
+    let spills = state.spills.meeting(region);
+    let cached = state.cached_arrays.meeting(region);
+    let mut staged = progress.footprints().meeting(region).peekable();
+    // Where no array reaches, exactly the formulas anchored there can. Most formulas read one cell
+    // or a few, which are looked up without a temporary allocation.
+    let plain = spills.is_empty() && cached.is_empty() && staged.peek().is_none();
+    let few = plain && region.cell_count() <= FEW_CELLS;
+    let looked_up = few.then(|| crate::data_table::cells_of(region).filter_map(|at| state.node_at(at)));
+    let anchored = if few { Vec::new() } else { state.nodes_anchored_in(region) };
+    let (anchored, merged) = if plain {
+        (anchored, BTreeSet::new())
+    } else {
+        let mut nodes: BTreeSet<_> = anchored.into_iter().collect();
+        nodes.extend(
+            spills
+                .into_iter()
+                .filter_map(|spill| state.node_at(spill.anchor()))
+                .filter(|node| !progress.is_evaluated(*node)),
+        );
+        nodes.extend(
+            cached
+                .into_iter()
+                .filter_map(|spill| state.node_at(spill.anchor()))
+                .filter(|node| {
+                    !progress.is_evaluated(*node)
+                        && matches!(state.results.of(*node), Some(FormulaResult::FileCached(_)))
+                }),
+        );
+        nodes.extend(staged.map(|(node, _)| node));
+        (Vec::new(), nodes)
+    };
+    looked_up.into_iter().flatten().chain(anchored).chain(merged)
 }
+
+/// At most this many cells are looked up one by one rather than found by ranging over the anchors.
+const FEW_CELLS: u64 = 8;
 
 pub(crate) fn boundary_ancestry_at(
     state: &EngineState,
@@ -1426,24 +1453,8 @@ pub(crate) fn observation_ancestry_at(
     state: &EngineState,
     progress: &Progress,
     region: GridArea,
-    cut: Option<&RequirementCut>,
 ) -> Vec<CachedObservation> {
     let mut observations = Vec::new();
-    // Most areas many formulas read hold no observation, which their first walk found.
-    if region.cell_count() >= SHARED_CELLS
-        && (progress.spans)
-            .get(SpanView::of(state, cut), region)
-            .is_some_and(|held| !held.observed)
-    {
-        debug_assert!(span_nodes_at(state, progress, region).all(|node| {
-            progress
-                .staged(node)
-                .or_else(|| state.results.of(node))
-                .and_then(FormulaResult::stamp)
-                .is_none_or(|stamp| stamp.reads.observations.is_empty())
-        }));
-        return observations;
-    }
     for node in span_nodes_at(state, progress, region) {
         let result = if progress.is_evaluated(node) {
             progress.staged(node)
@@ -1782,7 +1793,18 @@ fn reads_stand_at(
     {
         return false;
     }
+    let settled = !values && progress.settled(SpanView::of(state, cut));
     stamp.reads.dependencies.iter().all(|read| {
+        if settled && read.versions.pending == 0 {
+            debug_assert_eq!(
+                walk_span(state, progress, read.region, cut, Some(target.node)).versions,
+                read.versions,
+                "what {:?} read in {:?} stands",
+                target.locus,
+                read.region
+            );
+            return true;
+        }
         let now = shared_span_versions_at(state, progress, read.region, cut, target.node);
         if values { now.same_values(&read.versions) } else { now == read.versions }
     }) && stamp

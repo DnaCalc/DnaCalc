@@ -1,0 +1,57 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-3d-reverse",
+  "shape": [
+    "3d"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/create-a-3-d-reference-to-the-same-cell-range-on-multiple-worksheets",
+    "section": "Move an endpoint",
+    "statement": "Passing the opposite end of a 3-D interval can replace one endpoint with an interior sheet."
+  },
+  "description": "Move the first endpoint beyond the last. Edit the excluded sheet, rename the new boundary and remove the opposite end.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Report",
+        "cells": {
+          "A1": "=SUM(Early:Late!A1)",
+          "B1": "=AVERAGE(Early:Late!A1)"
+        }
+      },
+      {
+        "name": "Early",
+        "cells": {
+          "A1": 1
+        }
+      },
+      {
+        "name": "Middle",
+        "cells": {
+          "A1": 2
+        }
+      },
+      {
+        "name": "Late",
+        "cells": {
+          "A1": 4
+        }
+      },
+      {
+        "name": "Extra",
+        "cells": {
+          "A1": 8
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["move-sheet", "Early", 5],
+    ["set", "Early!A1", 32],
+    ["rename-sheet", "Middle", "New Mid"],
+    ["delete-sheet", "Late"],
+    ["set", "New Mid!A1", 7],
+    ["calculate-rebuild"]
+  ]
+}

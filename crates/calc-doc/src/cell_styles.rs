@@ -51,11 +51,24 @@ pub fn unused_cell_styles(table: &StyleTable) -> impl Iterator<Item = &'static s
     }).map(|style| style.name)
 }
 
+/// Gives the built-in styles their English names, as Excel gives them those of its own language when it opens a file that
+/// another one wrote. A name that a second style has already stays as it is.
+pub(crate) fn name_built_in_styles(table: &mut StyleTable) {
+    for at in 0..table.cell_styles.len() {
+        let style = &table.cell_styles[at];
+        let Some(own) = BUILT_IN.iter().find(|own| style.builtin_id == Some(own.builtin_id) && style.name != own.name) else { continue };
+        if !table.cell_styles.iter().enumerate().any(|(other, held)| other != at && held.name.eq_ignore_ascii_case(own.name)) {
+            let style = &mut table.cell_styles[at];
+            style.local_name = Some(std::mem::replace(&mut style.name, own.name.to_owned()));
+        }
+    }
+}
+
 /// The place of the style `name` in the workbook's cell styles: its own, or the built-in one, which is added
 /// when the workbook does not hold it yet. `None` when there is no such style.
 pub fn use_cell_style(table: &mut StyleTable, name: &str) -> Option<usize> {
     let built_in = BUILT_IN.iter().find(|style| style.name.eq_ignore_ascii_case(name));
-    let held = table.cell_styles.iter().position(|style| style.name.to_lowercase() == name.to_lowercase())
+    let held = table.cell_styles.iter().position(|style| style.is_named(name))
         .or_else(|| table.cell_styles.iter().position(|style| style.builtin_id.is_some() && style.builtin_id == built_in.map(|b| b.builtin_id)));
     if held.is_some() {
         return held;
@@ -68,6 +81,7 @@ pub fn use_cell_style(table: &mut StyleTable, name: &str) -> Option<usize> {
     if style.builtin_id == 0 {
         table.cell_styles.push(CellStyle {
             name: style.name.into(),
+            local_name: None,
             xf_id: 0,
             builtin_id: Some(0),
             custom_builtin: false,
@@ -117,6 +131,7 @@ pub fn use_cell_style(table: &mut StyleTable, name: &str) -> Option<usize> {
     });
     table.cell_styles.push(CellStyle {
         name: style.name.into(),
+        local_name: None,
         xf_id,
         builtin_id: Some(style.builtin_id),
         custom_builtin: false,

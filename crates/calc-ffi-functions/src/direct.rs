@@ -277,6 +277,12 @@ impl Call<'_> {
             }
             lifted.sort_unstable();
         }
+        // Every link of an array has the first name of an array of names, as in calc-fml's `lifted_elements`.
+        if target.spelling() == "HYPERLINK" && lifted == [0, 1] {
+            let names = arguments[1].as_array().expect("an array of names");
+            arguments[1] = names.get(0, 0).cloned().unwrap_or_else(CalcValue::empty);
+            lifted.pop();
+        }
         if lifted.is_empty() || target.selects_whole_result(&arguments, self.numeric) {
             let value = self.once(&arguments, &mut week)?;
             return Ok(self.finished(value));
@@ -309,6 +315,15 @@ impl Call<'_> {
             id: target.id(),
             argument: None,
         })?;
+        let limited: Vec<CalcValue>;
+        let arguments = if calc_catalogue::arguments::bounds_lifted_text(target.spelling())
+            && arguments[0].as_array().is_some()
+        {
+            limited = arguments.iter().map(bounded).collect();
+            &limited
+        } else {
+            arguments
+        };
         let mut element = arguments.to_vec();
         let mut results = Vec::with_capacity(count);
         // SORT, SORTBY and UNIQUE use up their data with the first array they give.

@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-split-ragged",
+  "shape": [
+    "split"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "url": "https://exceljet.net/formulas/split-comma-separated-values-to-multiple-columns",
+    "section": "Dave Bruns / Split comma-separated values",
+    "statement": "Applying TEXTSPLIT across a range and stacking individual splits can give different results."
+  },
+  "description": "Expand a short record beyond its neighbours, then change an empty field into a missing record. Inspect padding and spill extent.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a|b",
+          "A2": "c",
+          "A3": "d||f",
+          "B1": "=TEXTSPLIT(A1:A3,\"|\")",
+          "H1": "=LET(parts,LAMBDA(txt,TEXTSPLIT(txt,\"|\")),VSTACK(parts(A1),parts(A2),parts(A3)))",
+          "N1": "=COLUMNS(H1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2","x|y|z|t"],
+    ["clear","Grid!A3"],
+    ["set","Grid!A3","a|"],
+    ["set","Grid!A2","x"],
+    ["calculate-rebuild"]
+  ]
+}

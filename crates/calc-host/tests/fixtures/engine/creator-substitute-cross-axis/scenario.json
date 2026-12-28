@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-substitute-cross-axis",
+  "shape": [
+    "substitute"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/",
+    "section": "Substituting input combinations",
+    "statement": "A data table evaluates a model with trial values taken from a row, a column or both."
+  },
+  "description": "Read the opposite input for both trial axes. Identify whether changes to one input affect the next combination.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 10,
+          "A2": 2,
+          "C1": "=A1*100+A2",
+          "D1": "=A2+1",
+          "E1": "=A2+2",
+          "F1": "=A2+3",
+          "C2": "=A1-1",
+          "C3": "=A1-2",
+          "C4": "=A1-3",
+          "H1": "=SUM(D2:F4)",
+          "H2": "=A1*100+A2"
+        },
+        "data_tables": [
+          [
+            "C1:F4",
+            "A1",
+            "A2"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",3],
+    ["set","Grid!A1",7],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

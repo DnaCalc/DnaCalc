@@ -1,0 +1,51 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-datatable-column",
+  "shape": [
+    "datatable"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation",
+    "section": "Calculation Modes, Commands, Selective Recalculation, and Data Tables",
+    "statement": "A one-variable data table substitutes each listed input into the calculation."
+  },
+  "description": "Substitute zero and duplicate inputs into two outputs. Check the real input and ordinary dependent after parameter and row edits.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "A2": 2,
+          "B1": "=A1*A2",
+          "B2": "=A2/A1",
+          "D1": "=B1",
+          "E1": "=B2",
+          "C2": 0,
+          "C3": 3,
+          "C4": 3,
+          "C5": 9,
+          "G1": "=SUM(D2:D5)",
+          "G2": "=B1+A1"
+        },
+        "data_tables": [
+          [
+            "C1:E5",
+            null,
+            "A1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!A2", 7],
+    ["calc-mode", "manual"],
+    ["set", "Grid!C4", -1],
+    ["calculate"],
+    ["set", "Grid!A1", 8],
+    ["calculate-full"],
+    ["calc-mode", "automatic"]
+  ]
+}

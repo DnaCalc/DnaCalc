@@ -1,0 +1,57 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-cse-sequence-manual",
+  "shape": [
+    "cse"
+  ],
+  "source": {
+    "author": "Peter Bartholomew",
+    "url": "https://eusprig.org/wp-content/uploads/Bartholomew-EuSpRIG-2019.pdf#page=7",
+    "section": "Sequence calculations",
+    "statement": "A model with one result dependent on the previous period can be expressed as a sequence of array calculations."
+  },
+  "description": "Change a seed in manual mode. Calculate the whole array first, then the separate chain and its readers.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": 1,
+          "A3": 2,
+          "A4": 4,
+          "A5": 8,
+          "B1": 10,
+          "C1": 10,
+          "C2": "=C1+A2",
+          "C3": "=C2+A3",
+          "C4": "=C3+A4",
+          "C5": "=C4+A5",
+          "E1": "=B5-C5",
+          "E2": "=SUM(B2:B5)"
+        },
+        "arrays": [
+          [
+            "B2:B5",
+            "=B1:B4+A2:A5"
+          ]
+        ]
+      }
+    ],
+    "iteration": [
+      false,
+      100,
+      0.001
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A2",10],
+    ["calculate-range","Grid!B2:B5"],
+    ["calculate-range","Grid!C2:C5"],
+    ["calculate-range","Grid!E1:E2"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

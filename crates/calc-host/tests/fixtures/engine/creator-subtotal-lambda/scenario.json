@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-subtotal-lambda",
+  "shape": [
+    "subtotal"
+  ],
+  "source": {
+    "author": "Dave Bruns, Exceljet",
+    "url": "https://exceljet.net/functions/subtotal-function",
+    "section": "SUBTOTAL",
+    "statement": "A subtotal in a referenced range is skipped to avoid counting its inputs twice."
+  },
+  "description": "Compare a named function that performs the inner subtotal with the same function declared in the cell.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": "=InnerFn(A1:A2)",
+          "B1": "=SUBTOTAL(9,A1:A3)",
+          "B2": "=SUM(A1:A3)",
+          "D1": "=A1",
+          "D2": "=A2",
+          "D3": "=LAMBDA(vals,SUBTOTAL(9,vals))(D1:D2)",
+          "E1": "=SUBTOTAL(9,D1:D3)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "InnerFn",
+        "refers_to": "=LAMBDA(vals,SUBTOTAL(9,vals))"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",7],
+    ["calculate"],
+    ["calculate-rebuild"],
+    ["set","Grid!A2",-1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

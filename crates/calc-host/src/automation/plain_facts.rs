@@ -74,9 +74,6 @@ const PROPERTIES: &[(&str, &str, Fact, Set)] = &[
     // How the formulas and entries of Lotus 1-2-3 are read.
     ("Worksheet", "TransitionExpEval", Flag(false), Same),
     ("Worksheet", "TransitionFormEntry", Flag(false), Same),
-    ("Worksheet", "PrintedCommentPages", Number(0), Never),
-    ("Sheets", "HPageBreaks", Error(1004), Never),
-    ("Sheets", "VPageBreaks", Error(1004), Never),
     ("Windows", "SyncScrollingSideBySide", Flag(false), Same),
     ("Range", "HasRichDataType", Flag(false), Never),
     ("Range", "LinkedDataTypeState", Number(0), Never),
@@ -100,9 +97,9 @@ const METHODS: &[(&str, &str, Fact)] = &[
     ("Workbook", "AcceptAllChanges", Error(1004)),
     ("Workbook", "EnableConnections", Empty),
     ("Workbook", "CanCheckIn", Flag(false)),
-    ("Workbooks", "CanCheckOut", Flag(false)),
+    ("Workbooks", "CanCheckOut", Error(1004)),
     ("Windows", "BreakSideBySide", Flag(false)),
-    ("Windows", "ResetPositionsSideBySide", Error(1004)),
+    ("Windows", "ResetPositionsSideBySide", Empty),
     ("ListObject", "Refresh", Error(1004)),
     ("ListObject", "UpdateChanges", Error(1004)),
     ("Workbook", "ExclusiveAccess", Error(1004)),
@@ -128,7 +125,11 @@ const LISTS: &[(&str, &str, &str)] = &[
 ];
 
 fn failure(number: i32) -> AutoError {
-    AutoError::excel(number, if number == 440 { "Automation error" } else { "Application-defined or object-defined error" })
+    AutoError::excel(number, match number {
+        440 => "Automation error",
+        450 => "Wrong number of arguments or invalid property assignment",
+        _ => "Application-defined or object-defined error",
+    })
 }
 
 fn answer(fact: Fact) -> Reply {

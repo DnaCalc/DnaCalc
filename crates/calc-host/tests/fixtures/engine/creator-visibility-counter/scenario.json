@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-visibility-counter",
+  "shape": [
+    "visibility"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/functions/subtotal-function",
+    "section": "SUBTOTAL function",
+    "statement": "All subtotal modes skip filtered rows. Codes 101 to 111 also exclude manually hidden rows."
+  },
+  "description": "Count empty text, a true blank, zero, a Boolean and an error. Hide the error before changing the other rows.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "B1": "Value",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "A5": "y",
+          "A6": "x",
+          "B2": "=\"\"",
+          "B3": 0,
+          "B4": true,
+          "B5": "=NA()",
+          "B6": 32,
+          "D1": "=SUBTOTAL(102,B2:B6)",
+          "E1": "=SUBTOTAL(103,B2:B6)",
+          "F1": "=SUBTOTAL(109,B2:B6)",
+          "G1": "=SUBTOTAL(3,B2:B6)",
+          "H1": "=COUNTBLANK(B2:B6)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["clear","Grid!B6"],
+    ["hide-rows","Grid",5,1],
+    ["hide-rows","Grid",2,2],
+    ["set","Grid!B5",19],
+    ["show-rows","Grid",2,4],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

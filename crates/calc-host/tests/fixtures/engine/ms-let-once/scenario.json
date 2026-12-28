@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-let-once",
+  "shape": [
+    "let"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://techcommunity.microsoft.com/blog/excelblog/announcing-let/1233572",
+    "section": "Performance",
+    "statement": "A LET binding can reuse the same computed value multiple times."
+  },
+  "description": "Compare a reused draw, two draws and nested shadowing. Observe Boolean and numeric invariants only.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 7,
+          "B1": "=LET(draw,RAND(),draw-draw)",
+          "B2": "=LET(draw,RAND(),draw=RAND())",
+          "B3": "=LET(val,A1,LET(val,val+1,val)+val)",
+          "B4": "=LET(vec,SEQUENCE(A1),SUM(vec)-SUM(vec))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calculate"],
+    ["set", "Grid!A1", 3],
+    ["set", "Grid!A1", 0],
+    ["set", "Grid!A1", 2],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-header-brackets",
+  "shape": [
+    "header"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-gb/excel/using-structured-references-with-excel-tables",
+    "section": "Structured references",
+    "statement": "Some column names require special escaping when they appear in a structured reference."
+  },
+  "description": "Replace Cost with both square brackets. Read back the generated formula, edit a value and return to the original label.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Item",
+          "B1": "Cost",
+          "C1": "Tax",
+          "A2": "a",
+          "A3": "b",
+          "A4": "c",
+          "B2": 2,
+          "B3": 3,
+          "B4": 4,
+          "C2": 10,
+          "C3": 20,
+          "C4": 30,
+          "E1": "=SUM(Stock[Cost])",
+          "E2": "=Stock[[#Headers],[Cost]]",
+          "E3": "=FORMULATEXT(E1)",
+          "E4": "=SUM(Stock[[Cost]:[Tax]])",
+          "E5": "=SUM(Stock[Tax])",
+          "E6": "=FORMULATEXT(E4)"
+        },
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "A1:C4"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1","Net[USD]"],
+    ["set","Grid!B3",7],
+    ["calculate"],
+    ["set","Grid!B1","Cost"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

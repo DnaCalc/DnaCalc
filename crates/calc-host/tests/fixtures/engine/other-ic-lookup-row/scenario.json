@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ic-lookup-row",
+  "shape": [
+    "ic"
+  ],
+  "source": {
+    "author": "IronCalc issue tracker",
+    "url": "https://github.com/ironcalc/IronCalc/issues/1789",
+    "section": "IronCalc #1789",
+    "statement": "A scalar XLOOKUP can return a whole row or column from a two-dimensional return range."
+  },
+  "description": "Switch between duplicate matches, a scalar fallback and a two-cell row. Compare the spill reader and a direct child reference.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "k",
+          "A2": "m",
+          "A3": "k",
+          "B1": 1,
+          "B2": 2,
+          "B3": 3,
+          "C1": 10,
+          "C2": 20,
+          "C3": 30,
+          "E1": "k",
+          "G1": "=XLOOKUP(E1,A1:A3,B1:C3,-1)",
+          "G3": "=XLOOKUP(E1,A1:A3,B1:C3,-1,0,-1)",
+          "J1": "=SUM(G1#)",
+          "J2": "=H1+H3",
+          "J3": "=SUM(G3#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C3",13],
+    ["set","Grid!E1","z"],
+    ["set","Grid!H1",19],
+    ["set","Grid!E1","m"],
+    ["clear","Grid!H1"],
+    ["set","Grid!E1","k"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

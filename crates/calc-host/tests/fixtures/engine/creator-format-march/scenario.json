@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-format-march",
+  "shape": [
+    "format"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/functions/text-function",
+    "section": "TEXT",
+    "statement": "TEXT converts a number or date to a string using a supplied format code."
+  },
+  "description": "Format the dates around the fictitious leap day of 1900. Check weekday, month initial and a combined time.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "B1": "ddd d mmm yyyy",
+          "C1": "=TEXT(A1,B1)",
+          "D1": "=LEN(C1)",
+          "B2": "yyyy-mm-dd hh:mm",
+          "C2": "=TEXT(A1,B2)",
+          "D2": "=LEN(C2)",
+          "B3": "dddd",
+          "C3": "=TEXT(A1,B3)",
+          "D3": "=LEN(C3)",
+          "B4": "mmmmm",
+          "C4": "=TEXT(A1,B4)",
+          "D4": "=LEN(C4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["set","Grid!A1",59],
+    ["set","Grid!A1",60],
+    ["set","Grid!A1",60.5],
+    ["set","Grid!A1",61],
+    ["set","Grid!A1",62],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

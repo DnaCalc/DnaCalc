@@ -21,7 +21,7 @@ mod addins;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod macro_files;
 mod application_events;
-use calc_host::automation::ApplicationEvent;
+use calc_host::automation::{ApplicationEvent, PrintJob};
 mod ribbon;
 mod referenced;
 mod forms;
@@ -62,6 +62,8 @@ pub struct WorkbookEvents {
     sheet_controls: Vec<(SheetId, String, ControlPlaces)>,
     /// The state from which each control on a sheet was made.
     control_states: Vec<ControlState>,
+    /// The cells of the controls on each sheet's module as they were last told, and what they were read from.
+    followed: std::cell::RefCell<(Option<calc_host::ActiveXCellsState>, Vec<(String, String)>)>,
     /// The event just delivered waits.
     paused: Cell<bool>,
     /// Whether a handler of the click being told has cancelled it so far.
@@ -104,6 +106,8 @@ struct VbaAutomationHost {
     /// Whether the project's macros run at the level Guarded.
     guarded: bool,
     worksheet_controls: BTreeMap<SheetId, Vec<String>>,
+    /// What a macro last gave `Application.Visible`.
+    visible: Cell<bool>,
 }
 
 impl VbaAutomationHost {
@@ -117,6 +121,7 @@ impl VbaAutomationHost {
             alerts_were_on: Cell::new(false),
             guarded,
             worksheet_controls,
+            visible: Cell::new(true),
         }
     }
 }
@@ -136,6 +141,17 @@ impl ApplicationHost for VbaAutomationHost {
     }
     fn set_events_enabled(&self, enabled: bool) {
         self.events_enabled.set(enabled);
+    }
+    fn visible(&self) -> Result<bool, AutoError> {
+        Ok(self.visible.get())
+    }
+    /// The value is kept, and the window stays: a macro that ends early would leave the person without one.
+    fn set_visible(&self, visible: bool) -> Result<(), AutoError> {
+        self.visible.set(visible);
+        Ok(())
+    }
+    fn user_control(&self) -> Result<bool, AutoError> {
+        Ok(true)
     }
     /// The changes to open workbooks are discarded unasked only where the macros have full rights.
     fn quit(&self) -> Result<(), AutoError> {
@@ -306,8 +322,16 @@ impl AutomationHost for VbaAutomationHost {
     }
 
     fn confirm(&self, text: &str, accept: &str, reason: &'static str) -> Option<Result<bool, AutoError>> {
-        Some(match calc_vba::dialog::confirm(text, accept, reason)? {
+        Some(match calc_vba::dialog::confirm(text, accept, reason, None)? {
             Ok(reply) => Ok(matches!(reply, DialogReply::Confirmed)),
+            Err(why) => Err(AutoError::excel(1004, why)),
+        })
+    }
+
+    fn open_address(&self, address: &str) -> Option<Result<(), AutoError>> {
+        let text = format!("A macro in this workbook wants to open this address:\n\n{address}");
+        Some(match calc_vba::dialog::confirm(&text, "Open", "open-address", Some(address))? {
+            Ok(_) => Ok(()),
             Err(why) => Err(AutoError::excel(1004, why)),
         })
     }
@@ -322,8 +346,11 @@ impl AutomationHost for VbaAutomationHost {
         })
     }
 
-    fn print_worksheet(&self, sheet: SheetId, areas: &[GridArea], preview: bool, begin: &mut dyn FnMut() -> bool) -> Option<Result<(), AutoError>> {
-        let served = calc_vba::dialog::serve(|| begin().then_some(DialogQuestion::PrintWorksheet { sheet, areas: areas.to_vec(), preview }))?;
+    fn print_sheets(&self, job: &PrintJob, begin: &mut dyn FnMut() -> bool) -> Option<Result<(), AutoError>> {
+        let served = calc_vba::dialog::serve(|| {
+            let PrintJob { sheets, areas, pages, copies, preview } = job.clone();
+            begin().then_some(DialogQuestion::Print { sheets, areas, pages, copies, preview })
+        })?;
         Some(match served {
             Served::Withdrawn | Served::Reply(DialogReply::Printed | DialogReply::Cancelled) => Ok(()),
             Served::Later => Err(later()),
@@ -609,7 +636,7 @@ fn workbook_members(
     }
     for (name, sheet) in host.vba_document_names().map_err(FileProjectError::Read)? {
         if let Some(sheet) = sheet {
-            let controls = host.loaded().worksheet_active_x_controls(sheet);
+            let controls = host.active_x_controls(sheet);
             members.references.add_worksheet_controls(
                 &name,
                 controls.into_iter().map(|control| (control.name, control.class_id)),
@@ -780,7 +807,6 @@ fn prepare_file_project_selected(
     references.set_shared(shared.is_some());
     referenced::find(placement, grant, &project, name).into_iter().for_each(|other| references.add_project(other));
     let mut form_designs = BTreeMap::new();
-    let mut sheet_designs = Vec::new();
     let mut documents = BTreeMap::new();
     for (name, sheet) in host
         
@@ -838,19 +864,6 @@ fn prepare_file_project_selected(
             };
             if target == ModuleTarget::Form {
                 form_designs.insert(module.name.clone(), forms::design_of(&part.bytes, &module.name, project.code_page()));
-            } else if let ModuleTarget::Worksheet(sheet) = target {
-                let mut controls = host.loaded().worksheet_active_x_controls(sheet);
-                for control in &mut controls {
-                    let kept = control.data_part.as_deref().and_then(|part| host.active_x_state(part));
-                    control.data = kept.map(<[u8]>::to_vec).or(control.data.take());
-                    if let Some(place) = host.active_x_place(sheet, control.id) {
-                        control.anchor = place.anchor.clone().or(control.anchor.take());
-                        control.hidden = place.hidden.unwrap_or(control.hidden);
-                    }
-                }
-                if !controls.is_empty() {
-                    sheet_designs.push(SheetDesign { module: module.name.clone(), sheet, controls });
-                }
             }
             Ok(ModuleSource {
                 name: module.name.clone(),
@@ -859,9 +872,21 @@ fn prepare_file_project_selected(
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    if detached_worksheet {
-        add_replacement_worksheet_modules(host, &documents, &mut modules);
-    }
+    // A sheet that a macro made has no module in the file, but its controls need one, as in Excel, where every sheet has one.
+    let adds_controls = modules.iter().any(|module| adds_controls(&module.source));
+    add_missing_worksheet_modules(host, &documents, &mut modules, |sheet| {
+        detached_worksheet || adds_controls || !host.active_x_controls(sheet).is_empty()
+    });
+    let sheet_designs: Vec<_> = modules
+        .iter()
+        .filter_map(|module| match module.target {
+            ModuleTarget::Worksheet(sheet) => {
+                Some(SheetDesign { module: module.name.clone(), sheet, controls: controls_now(host, sheet) })
+            }
+            _ => None,
+        })
+        .filter(|design| !design.controls.is_empty())
+        .collect();
     if detached_workbook && !modules.iter().any(|module| module.target == ModuleTarget::Workbook) {
         let used: BTreeSet<_> = documents
             .iter()
@@ -897,11 +922,27 @@ fn prepare_file_project_selected(
     .map_err(FileProjectError::Preparation)
 }
 
-/// Excel keeps an orphaned worksheet module's source and binds an empty document to the sheet.
-fn add_replacement_worksheet_modules(
+/// The ActiveX controls of a sheet with the state and the place they have now.
+fn controls_now(host: &HostState, sheet: SheetId) -> Vec<calc_doc::SheetActiveXControl> {
+    let mut controls = host.active_x_controls(sheet);
+    for control in &mut controls {
+        let kept = control.data_part.as_deref().and_then(|part| host.active_x_state(part));
+        control.data = kept.map(<[u8]>::to_vec).or(control.data.take());
+        if let Some(place) = host.active_x_place(sheet, control.id) {
+            control.anchor = place.anchor.clone().or(control.anchor.take());
+            control.hidden = place.hidden.unwrap_or(control.hidden);
+        }
+    }
+    controls
+}
+
+/// Gives each worksheet that `needs` a module and has none an empty one. Excel does so too where it keeps the source of a
+/// worksheet module that lost its sheet.
+fn add_missing_worksheet_modules(
     host: &HostState,
     documents: &BTreeMap<String, (String, Option<SheetId>)>,
     modules: &mut Vec<ModuleSource>,
+    needs: impl Fn(SheetId) -> bool,
 ) {
     let held = modules
         .iter()
@@ -924,6 +965,7 @@ fn add_replacement_worksheet_modules(
         let id = sheet.id();
         if sheet.kind() != calc_doc::model::SheetKind::Worksheet
             || held.contains(&id)
+            || !needs(id)
             || host.loaded().sheet(id).is_some_and(|loaded| {
                 loaded.is_macro_sheet() || loaded.preserved_kind().is_some()
             })
@@ -1092,7 +1134,14 @@ pub fn prepare(
 /// Saved forms by module name.
 type FormDesigns = BTreeMap<String, calcforms::FormDesign>;
 
+/// Whether the text of a module may put controls on sheets (`Sheet1.OLEObjects.Add`).
+fn adds_controls(source: &str) -> bool {
+    let source = source.to_ascii_lowercase();
+    source.contains("oleobjects") && source.contains(".add")
+}
+
 /// The ActiveX controls that the file has on a worksheet, and the name of its module.
+#[derive(Clone)]
 struct SheetDesign {
     module: String,
     sheet: SheetId,
@@ -1111,6 +1160,27 @@ struct ControlState {
     id: u32,
     anchor: Option<calc_doc::model::ChartAnchor>,
     hidden: bool,
+    /// Its cells in the file.
+    cells: calc_doc::SheetActiveXControl,
+}
+
+/// The state of the control `name` that a macro put on `sheet`.
+fn new_control_state(host: &HostState, sheet: SheetId, name: &str) -> Option<ControlState> {
+    let own = |control: &calc_doc::SheetActiveXControl| control.name.eq_ignore_ascii_case(name) && host.active_x_is_new(sheet, control.id);
+    let control = host.active_x_controls(sheet).into_iter().find(own)?;
+    let (_, _, width, height) = host.anchor_rectangle(sheet, control.anchor.as_ref()?);
+    Some(ControlState {
+        sheet,
+        name: control.name.clone(),
+        class: control.class_id.clone()?,
+        part: control.data_part.clone()?,
+        data: Vec::new(),
+        size: (width, height),
+        id: control.id,
+        anchor: control.anchor,
+        hidden: control.hidden,
+        cells: control,
+    })
 }
 
 /// The controls of `design` that CalcForms has, in points from the sheet's corner, and the others.
@@ -1237,6 +1307,15 @@ fn prepare_project_compiled(
     automatic_events: bool,
 ) -> Result<Rc<WorkbookEvents>, String> {
     let file_project = grant.is_some();
+    // A macro can put a control on any sheet that has a module.
+    let adds_controls = modules.iter().any(|module| adds_controls(&module.source));
+    let bare = modules.iter().filter_map(|module| match module.target {
+        ModuleTarget::Worksheet(sheet) if adds_controls && !sheet_designs.iter().any(|design| design.sheet == sheet) => {
+            Some(SheetDesign { module: module.name.clone(), sheet, controls: Vec::new() })
+        }
+        _ => None,
+    });
+    let sheet_designs = &sheet_designs.iter().cloned().chain(bare).collect::<Vec<_>>();
     let on_calcforms: Vec<_> = sheet_designs.iter().map(|design| calcforms_controls(host, design)).collect();
     let control_states = sheet_designs
         .iter()
@@ -1254,11 +1333,18 @@ fn prepare_project_compiled(
                 id: saved.id,
                 anchor: saved.anchor.clone(),
                 hidden: saved.hidden,
+                cells: calc_doc::SheetActiveXControl {
+                    id: saved.id,
+                    linked_cell: saved.linked_cell.clone(),
+                    list_fill_range: saved.list_fill_range.clone(),
+                    ..Default::default()
+                },
             })
         })
         .collect();
     let is_form = |module: &&ModuleSource| module.target == ModuleTarget::Form;
     let calcforms = modules.iter().any(|module| is_form(&module))
+        || adds_controls && !on_calcforms.is_empty()
         || on_calcforms.iter().any(|(own, _)| !own.controls.is_empty());
     // Macros without a form may make one and show it.
     let writes_forms = modules.iter().any(|module| calcforms::writes_forms(&module.source));
@@ -1272,7 +1358,7 @@ fn prepare_project_compiled(
         if !names.is_empty() {
             worksheet_controls.insert(design.sheet, names);
         }
-        if !own.controls.is_empty() {
+        if adds_controls || !own.controls.is_empty() {
             sheet_controls.push((design.sheet, own));
         }
     }
@@ -1351,7 +1437,10 @@ fn prepare_project_compiled(
     let (control_sheets, sheet_controls): (Vec<_>, Vec<_>) = sheet_controls.into_iter().unzip();
     let mut modules = modules;
     if !sheet_controls.is_empty() {
-        modules.push(calcforms::sheet_controls_module(&sheet_controls));
+        modules.push(calcforms::sheet_controls_module(&sheet_controls, adds_controls));
+        if adds_controls {
+            modules.push(calcforms::new_sheets_module()?);
+        }
     }
     modules.extend(calc_vba::stand_in::helper_module(&modules));
     // One WorkbookAutomation instance owns every Excel/Office member call for this project.
@@ -1443,6 +1532,7 @@ fn prepare_project_compiled(
         resumes: Cell::new(false),
         sheet_controls: control_modules,
         control_states,
+        followed: Default::default(),
         paused: Cell::new(false),
         click_cancelled: Cell::new(false),
         waiting_macro: Default::default(),
@@ -1486,8 +1576,12 @@ fn prepare_project_compiled(
 }
 
 impl WorkbookEvents {
-    /// Tell the project one host event, a handler of which may wait for the page.
-    fn delivering<T>(&self, tell: impl FnOnce() -> T) -> T {
+    /// Tell the project one host event, a handler of which may wait for the page. A handler that raises its own
+    /// event again without end (a Change that writes the changed cell) stops here, before the native stack is full.
+    fn delivering<T>(&self, tell: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        let Some(_depth) = command::RunDepth::enter() else {
+            return Err("Out of stack space: the handler raises its own event again without end".into());
+        };
         let (told, paused) = self.project.deliver_event(self.resumes.take(), &self.page, self.max_steps, tell);
         self.paused.set(paused);
         if paused {
@@ -1498,12 +1592,56 @@ impl WorkbookEvents {
     /// Run VBA code on `session`. The controls on the sheets are there before the first of it, and again after
     /// an `End` statement took them away.
     fn lend<T>(&self, session: &mut calc_host::HostSession, call: impl FnOnce() -> T) -> T {
+        let resumes = self.resumes.get();
+        if !resumes {
+            self.see_moved_cells(session.host());
+        }
         self.automation.with_event_session(session, self.file_project, || {
-            if !self.sheet_controls.is_empty() && !self.resumes.get() {
-                self.project.build_sheet_controls();
+            if !resumes {
+                self.build_controls();
             }
             call()
         })
+    }
+    /// Take the cells of the controls as they are now, if rows, columns or code moved them since the last look.
+    /// Whether anything did.
+    fn see_moved_cells(&self, host: &HostState) -> bool {
+        if self.control_states.is_empty() {
+            return false;
+        }
+        let now = Some(host.active_x_cells_state());
+        let mut followed = self.followed.borrow_mut();
+        if followed.0 == now {
+            return false;
+        }
+        let mut told = Vec::new();
+        for (sheet, module, _) in &self.sheet_controls {
+            let mut lines = Vec::new();
+            for made in self.control_states.iter().filter(|made| made.sheet == *sheet) {
+                let [cell, list] = host.active_x_cells(*sheet, &made.cells);
+                let held = |text: &str| !text.is_empty();
+                if held(&cell) || held(&list) || held(&made.cells.linked_cell) || held(&made.cells.list_fill_range) {
+                    lines.push(format!("{}\t{cell}\t{list}", made.name));
+                }
+            }
+            told.push((module.clone(), lines.join("\n")));
+        }
+        *followed = (now, told);
+        true
+    }
+    /// Make the controls that are not there yet, and give them the values of their cells, which they are told first.
+    fn build_controls(&self) {
+        if self.sheet_controls.is_empty() {
+            return;
+        }
+        self.tell_cells();
+        self.project.build_sheet_controls();
+    }
+    fn tell_cells(&self) {
+        let told = self.followed.borrow().1.clone();
+        for (module, cells) in told.iter().filter(|(_, cells)| !cells.is_empty()) {
+            self.project.follow_control_cells(module, cells);
+        }
     }
     /// Tell this project's `Application` variables of an event of its own workbook, after the workbook's handlers.
     fn tell_own_application(
@@ -1868,23 +2006,48 @@ impl WorkbookEventHandler for WorkbookEvents {
             cancel,
         })
     }
+    fn cells_moved(&self, session: &mut calc_host::HostSession) {
+        if self.see_moved_cells(session.host()) {
+            self.automation.with_event_session(session, self.file_project, || self.tell_cells());
+        }
+    }
     fn keep_controls(&self, session: &mut calc_host::HostSession) {
-        for (sheet, module, _) in &self.sheet_controls {
+        self.cells_moved(session);
+        let new_sheets = self.project.new_control_sheets();
+        for (sheet, module) in self.sheet_controls.iter().map(|(sheet, module, _)| (sheet, module)).chain(new_sheets.iter().map(|(sheet, module)| (sheet, module))) {
             let states = self
                 .automation
                 .with_event_session(session, self.file_project, || self.project.sheet_control_states(module));
             for state in states.into_iter().flatten() {
                 let made = |made: &&ControlState| made.sheet == *sheet && made.name.eq_ignore_ascii_case(&state.name);
-                let Some(made) = self.control_states.iter().find(made) else { continue };
-                match calcforms::write_sheet_control(&made.class, &made.data, made.size, &state.properties) {
-                    Ok(Some(data)) => session.set_active_x_state(made.part.clone(), data),
-                    // It is again as it was made, but another state was kept since.
-                    Ok(None) if session.host().active_x_state(&made.part).is_some() => {
-                        session.set_active_x_state(made.part.clone(), made.data.clone());
+                let new;
+                let made = match self.control_states.iter().find(made) {
+                    Some(made) => made,
+                    None => match new_control_state(session.host(), *sheet, &state.name) {
+                        Some(made) => {
+                            new = made;
+                            &new
+                        }
+                        None => continue,
+                    },
+                };
+                if made.data.is_empty() {
+                    // A new control has no state of its own yet.
+                    if let Some(Ok(data)) = calcforms::new_sheet_control(&made.class, made.size) {
+                        let data = calcforms::write_sheet_control(&made.class, &data, made.size, &state.properties).ok().flatten().unwrap_or(data);
+                        session.set_active_x_state(made.part.clone(), data);
                     }
-                    Ok(None) => {}
-                    // A text that is too long for the file: the control keeps the state it has there.
-                    Err(_) => {}
+                } else {
+                    match calcforms::write_sheet_control(&made.class, &made.data, made.size, &state.properties) {
+                        Ok(Some(data)) => session.set_active_x_state(made.part.clone(), data),
+                        // It is again as it was made, but another state was kept since.
+                        Ok(None) if session.host().active_x_state(&made.part).is_some() => {
+                            session.set_active_x_state(made.part.clone(), made.data.clone());
+                        }
+                        Ok(None) => {}
+                        // A text that is too long for the file: the control keeps the state it has there.
+                        Err(_) => {}
+                    }
                 }
                 let kept = session.host().active_x_place(*sheet, made.id).cloned().unwrap_or_default();
                 let place = calc_doc::ActiveXPlace {
@@ -1894,6 +2057,7 @@ impl WorkbookEventHandler for WorkbookEvents {
                         None => kept.anchor.as_ref().and(made.anchor.clone()),
                     },
                     hidden: state.visible().map(|visible| !visible).or(kept.hidden.map(|_| made.hidden)),
+                    ..kept.clone()
                 };
                 if place != kept {
                     session.set_active_x_place(*sheet, made.id, place);

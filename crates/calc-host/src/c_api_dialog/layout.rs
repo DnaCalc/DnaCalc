@@ -174,7 +174,9 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn each_item_stands_where_excel_puts_it() {
-        let boxes = include_str!("excel_places.txt").split("\n= ").skip(1);
+        // Splitting a CRLF before the next box would leave a lone CR as a table row.
+        let places = include_str!("excel_places.txt").replace("\r\n", "\n");
+        let boxes = places.split("\n= ").skip(1);
         let mut wrong = Vec::new();
         for own in boxes {
             let (name, lines) = own.split_once('\n').unwrap();

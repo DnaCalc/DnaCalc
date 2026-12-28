@@ -502,7 +502,7 @@ pub struct EngineState {
     /// The bound nodes whose formulas call a volatile function; every recalculation calculates
     /// them.
     pub(crate) volatile: BTreeSet<NodeId>,
-    /// The anchors of the bound formulas that call SUBTOTAL or AGGREGATE, which those functions
+    /// The anchors of the bound formulas whose own text calls SUBTOTAL or AGGREGATE, which those functions
     /// leave out of the ranges they read.
     pub(crate) subtotal_cells: BTreeSet<CellKey>,
     /// The published spills: each array formula's filled cells, by anchor.
@@ -737,6 +737,17 @@ impl EngineState {
         })
     }
     pub(crate) fn publish_result(&mut self, node: NodeId, at: CellKey, result: FormulaResult) {
+        // A reader kept because the value is the same still read how it came about, which may be otherwise now.
+        let origin = |result: &FormulaResult| {
+            result.stamp().map(|stamp| {
+                let reads = &stamp.reads;
+                (reads.uses_boundary_cache, reads.uses_imported_cache, reads.legacy_boundary)
+            })
+        };
+        let calculated = |before: &&FormulaResult| matches!(before, FormulaResult::Calculated { .. });
+        if self.results.of(node).filter(calculated).is_some_and(|before| origin(before) != origin(&result)) {
+            self.certificate_context = None;
+        }
         let array = self.cached_arrays.remove(at);
         let group = self.result_group(node, at);
         let watch = result.stamp().is_some_and(|stamp| {
@@ -1445,25 +1456,9 @@ impl EngineState {
         // readers are stale too, until the recalculation settles the spill.
         let areas = |node| crate::recalc::invalidation_areas(self, inputs, node);
         let mut pending = self.pending.clone();
-        let progress = crate::read::Progress::new(0);
-        pending.extend(
-            self.nodes()
-                .filter(|node| {
-                    self.results
-                        .of(node.id())
-                        .and_then(FormulaResult::stamp)
-                        .is_some_and(|stamp| {
-                            !crate::contract::certificate_valid(
-                                self,
-                                inputs,
-                                &progress,
-                                stamp,
-                                self.contract.facts,
-                            )
-                        })
-                })
-                .map(|node| node.id()),
-        );
+        let outdated = self.outdated_results(inputs);
+        debug_assert_eq!(outdated, self.outdated_results_of_all(inputs), "the candidates cover every outdated result");
+        pending.extend(outdated);
         let mut cells: Vec<CellKey> = dirty_closure(self, inputs, pending, &areas)
             .members()
             .iter()
@@ -1475,6 +1470,45 @@ impl EngineState {
         cells.extend(self.retired.iter().copied());
         cells.sort();
         Some(cells)
+    }
+
+    /// The formulas whose certificate has to be looked at before their result counts as current: what changed since
+    /// the last look can reach no other. Everything after the workbook's environment or bindings changed.
+    pub(crate) fn certificates_in_doubt(&self, inputs: &ModelRoot) -> BTreeSet<NodeId> {
+        if self.certificate_context != Some((self.contract.environment, self.contract.bindings)) {
+            return self.nodes().map(|node| node.id()).collect();
+        }
+        let mut nodes: BTreeSet<NodeId> = self.certificate_candidates.union(&self.certificate_watch).copied().collect();
+        if !self.contract.facility_roots.is_empty() {
+            let areas = |node| crate::recalc::invalidation_areas(self, inputs, node);
+            nodes.extend(dirty_closure(self, inputs, self.contract.facility_roots.clone(), &areas).members());
+        }
+        nodes
+    }
+
+    /// The formulas whose published result was certified and no longer stands: required again since, or something
+    /// they read has changed.
+    fn outdated_results(&self, inputs: &ModelRoot) -> BTreeSet<NodeId> {
+        let mut nodes = self.certificates_in_doubt(inputs);
+        nodes.extend(&self.contract.demanded);
+        self.outdated_among(inputs, nodes)
+    }
+
+    /// [`Self::outdated_results`] from a look at every formula, to compare with.
+    #[cfg_attr(not(debug_assertions), allow(dead_code))]
+    fn outdated_results_of_all(&self, inputs: &ModelRoot) -> BTreeSet<NodeId> {
+        self.outdated_among(inputs, self.nodes().map(|node| node.id()).collect())
+    }
+
+    fn outdated_among(&self, inputs: &ModelRoot, mut nodes: BTreeSet<NodeId>) -> BTreeSet<NodeId> {
+        let progress = crate::read::Progress::new(0);
+        nodes.retain(|node| {
+            self.node(*node).is_some()
+                && self.results.of(*node).and_then(FormulaResult::stamp).is_some_and(|stamp| {
+                    !crate::contract::certificate_valid(self, inputs, &progress, stamp, self.contract.facts)
+                })
+        });
+        nodes
     }
 
     /// The bound plan of a live node: its compiled plan, shared through the state's plan cache
@@ -1645,7 +1679,7 @@ impl EngineState {
                 }
             }
         }
-        let every = self.by_anchor.values().filter(|_| every);
+        let every = every.then(|| self.by_anchor.values()).into_iter().flatten();
         let from_file: Vec<NodeId> = reached
             .iter()
             .chain(every)
@@ -1750,9 +1784,13 @@ impl EngineState {
         self.random_seed
     }
 
-    /// The cells of `area` whose formula calls SUBTOTAL or AGGREGATE, which those functions leave out.
+    /// The cells of `area` whose formula calls SUBTOTAL or AGGREGATE and those such a formula fills, which those
+    /// functions leave out.
     pub fn subtotal_cells_in(&self, area: calc_value::GridArea) -> Vec<CellKey> {
-        self.subtotal_cells.range(area.first()..=area.last()).copied().filter(|at| area.contains(*at)).collect()
+        let filled = self.spills.meeting(area).into_iter().filter(|spill| self.subtotal_cells.contains(&spill.anchor()));
+        let filled = filled.filter_map(|spill| area.intersection(spill.area())).flat_map(crate::data_table::cells_of);
+        let own = self.subtotal_cells.range(area.first()..=area.last()).copied().filter(|at| area.contains(*at));
+        own.chain(filled).collect()
     }
 
     /// The rows of `area` that hold something and that their sheet hides because it does not list them
@@ -1925,9 +1963,7 @@ impl EngineState {
     pub fn hold_deleted(&mut self, held: &DeletedResults) {
         for (at, result) in &held.results {
             if let Some(node) = self.node_at(*at) {
-                self.results.publish(node, *at, result.clone(), None);
-                // Like any held value it is read by a formula entered later.
-                self.entered.remove(&node);
+                self.show_held(node, *at, result.clone());
                 // What a formula entered here since then filled goes with it.
                 if let Some(spill) = self.spills.remove(*at) {
                     self.released_spills.insert(*at, spill);
@@ -1945,8 +1981,7 @@ impl EngineState {
                 }
             }
         }
-        // Who reads a spill's cells reads its formula now: the readers kept from before no longer hold (dc-v3ikr.52).
-        self.spill_epoch += 1;
+        self.spills_changed();
     }
 
     /// Shows what `held` shows where `to` says its cells went, in the formula cells there that show nothing: cells cut or
@@ -1983,7 +2018,19 @@ impl EngineState {
         let Some(node) = self.node_at(at) else {
             return false;
         };
-        self.results.publish(node, at, result.without_stamp(), None);
+        self.show_held(node, at, result.without_stamp());
+        // The cells an array here filled are no part of the value shown now. Left, a circular reference would keep
+        // them, and a save would find values beside a formula that fills one cell (dc-v3ikr.47).
+        if let Some(spill) = self.spills.remove(at) {
+            self.released_spills.insert(at, spill);
+            self.spills_changed();
+        }
+        self.cached_arrays.remove(at);
+        true
+    }
+
+    fn show_held(&mut self, node: NodeId, at: CellKey, result: FormulaResult) {
+        self.results.publish(node, at, result, None);
         // A clean formula shows a value it did not calculate from here on, so it and its readers are due again.
         if self.pending.insert(node) {
             self.contract.invalidate([node]);
@@ -1992,14 +2039,13 @@ impl EngineState {
         }
         // The shown value is a held cache like any other: a formula entered later reads it (dc-7fpkr).
         self.entered.remove(&node);
-        // The cells an array here filled are no part of the value shown now. Left, a circular reference would keep
-        // them, and a save would find values beside a formula that fills one cell (dc-v3ikr.47).
-        if let Some(spill) = self.spills.remove(at) {
-            self.released_spills.insert(at, spill);
-            self.spill_epoch += 1;
-        }
-        self.cached_arrays.remove(at);
-        true
+    }
+
+    /// Spills were placed or taken away beside a calculation. Who reads a spill's cells reads its formula now: the
+    /// readers kept from before no longer hold (dc-v3ikr.52), and the results of those readers are looked at again.
+    fn spills_changed(&mut self) {
+        self.spill_epoch += 1;
+        self.certificate_context = None;
     }
 
     /// [`EngineState::hold_result`] with a value no calculation gave.
@@ -2028,8 +2074,7 @@ impl EngineState {
         if index.meeting(spill.area()).is_empty() {
             index.insert(spill);
         }
-        // The readers of its cells are its anchor's readers now: those kept from before no longer hold (dc-v3ikr.52).
-        self.spill_epoch += 1;
+        self.spills_changed();
     }
 
     /// Rebase a package extension while retaining unchanged live holdings as stale displays.

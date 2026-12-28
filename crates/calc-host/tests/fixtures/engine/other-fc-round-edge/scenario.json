@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-fc-round-edge",
+  "shape": [
+    "fc"
+  ],
+  "source": {
+    "author": "Frostbyrne",
+    "url": "https://github.com/Frostbyrne/formula-conformance/blob/c98bd3914b787c09f5343bc0058c68c483cf8973/findings/bugs.json",
+    "section": "formula-conformance SC-7",
+    "statement": "Directed rounding can snap a near-integer to its neighbour."
+  },
+  "description": "Approach a positive then negative integer from both sides by a power of two and compare directed and ordinary rounding.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "A2": 32,
+          "B1": "=A1+2^-A2",
+          "B2": "=A1-2^-A2",
+          "C1": "=ROUNDUP(B1,0)",
+          "C2": "=ROUNDUP(B2,0)",
+          "D1": "=ROUNDDOWN(B1,0)",
+          "D2": "=ROUNDDOWN(B2,0)",
+          "E1": "=ROUND(B1,0)",
+          "E2": "=ROUND(B2,0)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",44],
+    ["set","Grid!A2",48],
+    ["set","Grid!A2",50],
+    ["set","Grid!A1",-4],
+    ["set","Grid!A2",44],
+    ["set","Grid!A2",32],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

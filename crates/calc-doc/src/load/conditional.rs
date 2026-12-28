@@ -3,12 +3,12 @@
 //! stop-if-true flag, differential format (`dxfId`), operator and formulas, and a colour scale's,
 //! data bar's or icon set's thresholds (`<cfvo>`) and colours. A data bar's lengths and fill come
 //! from the Excel 2010 extension Excel writes beside it (`x14:dataBar`, found by the rule's
-//! `x14:id`); a rule that only the extension holds (an Excel 2010 rule with no SpreadsheetML 2006
-//! form) is not read. What a rule shows is calc-host's to work out.
+//! `x14:id`); a rule that only the extension holds (one that asks for cells of another sheet, or an
+//! icon set of Excel 2010) is read as an [`ExtensionRule`]. What a rule shows is calc-host's to work out.
 
 use super::{Events, LoadError, MAIN_NAMESPACE, address};
 use crate::xml::{XmlElement, XmlEvent};
-use calc_doc_model::StyleColor;
+use calc_doc_model::{DifferentialFormat, StyleColor, StyleTable};
 use std::collections::BTreeMap;
 
 /// The namespace of Excel 2010's worksheet extensions.
@@ -121,7 +121,7 @@ pub enum BarAxis {
 }
 
 /// An icon set: its name (`3Arrows`, `3TrafficLights1`, ...), thresholds, whether its icons run
-/// in reverse and whether the value is shown.
+/// in reverse, whether the value is shown, and the icons chosen one by one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IconSet {
     /// Name of the built-in icon set.
@@ -132,6 +132,27 @@ pub struct IconSet {
     pub reverse: bool,
     /// Whether the cell value is shown alongside the icon.
     pub show_value: bool,
+    /// The icon of each threshold where the person chose them one by one, each by its set and its place in it from 0;
+    /// [`NO_ICON`] is a set too. Empty for the set's own icons.
+    pub icons: Vec<(String, u8)>,
+}
+
+/// The set that stands for no icon (`No Cell Icon`).
+pub const NO_ICON: &str = "NoIcons";
+
+impl IconSet {
+    /// Whether a file can hold the rule in the worksheet's extension list only.
+    pub(crate) fn is_extension(&self) -> bool {
+        !self.icons.is_empty() || EXTENSION_ICON_SETS.contains(&self.name.as_str())
+    }
+}
+
+/// The icon a file names by `cfIcon`, if there is one.
+fn chosen_icon(element: &XmlElement) -> Option<(String, u8)> {
+    let set = element.attribute("iconSet")?;
+    let at = element.attribute("iconId")?.trim().parse::<u8>().ok()?;
+    let count = if set == NO_ICON { 1 } else { crate::save::icon_count(set)? };
+    (usize::from(at) < count).then(|| (set.to_owned(), at))
 }
 
 /// One rule (`<cfRule>`).
@@ -151,6 +172,9 @@ pub struct ConditionalRule {
     pub stop_if_true: bool,
     /// The differential format the rule applies (the styles part's `dxfs`).
     pub dxf: Option<u32>,
+    /// The differential format the rule itself holds. Only a rule of the worksheet's extension list
+    /// (`x14:cfRule`) has one, in place of `dxf`.
+    pub format: Option<Box<DifferentialFormat>>,
     /// Comparison operator for the rule, if supplied.
     pub operator: Option<String>,
     /// The rule's formulas (`<formula>`), as written: relative to the top-left cell of the
@@ -183,6 +207,28 @@ pub struct ConditionalRule {
 }
 
 impl ConditionalRule {
+    /// The differential format the rule applies, out of the workbook's `styles` or its own.
+    pub fn differential<'a>(&'a self, styles: &'a StyleTable) -> Option<&'a DifferentialFormat> {
+        self.format.as_deref().or_else(|| styles.differential_formats.get(self.dxf? as usize))
+    }
+
+    /// Marks a comparison or a formula rule without the formulas it needs as unread.
+    fn check_formulas(&mut self) {
+        if matches!(self.kind.as_str(), "expression" | "cellIs") {
+            let count = if self.kind == "cellIs"
+                && matches!(self.operator.as_deref(), Some("between" | "notBetween"))
+            {
+                2
+            } else {
+                1
+            };
+            self.unread |= self.formulas.len() != count
+                || self.color_scale.is_some()
+                || self.data_bar.is_some()
+                || self.icon_set.is_some();
+        }
+    }
+
     /// Whether the worksheet's extension list holds something of the rule that the rule itself does not say. Such a rule
     /// stays as the file has it; a data bar brings all of its extension along and is edited like any other rule.
     pub fn has_unheld_extension(&self) -> bool {
@@ -349,7 +395,8 @@ pub(crate) fn read_block(
     }
 }
 
-fn read_rule(events: &mut Events<'_>, element: &XmlElement) -> Result<ConditionalRule, LoadError> {
+/// What the start tag of a rule says. `also` names attributes beyond those of a rule of the worksheet.
+fn rule_start(element: &XmlElement, also: &[&str]) -> ConditionalRule {
     let bad_priority = number::<u32>(element, "priority").is_none_or(|n| n == 0);
     let bad_unsigned = ["dxfId", "rank", "stdDev"]
         .iter()
@@ -367,13 +414,13 @@ fn read_rule(events: &mut Events<'_>, element: &XmlElement) -> Result<Conditiona
             .attribute(key)
             .is_some_and(|v| !matches!(v.trim(), "0" | "1" | "true" | "false"))
     });
-    let mut rule = ConditionalRule {
+    ConditionalRule {
         unread: bad_priority
             || bad_unsigned
             || bad_flags
             || element.attributes.iter().any(|a| {
                 a.name.namespace.is_some()
-                    || !matches!(
+                    || !also.contains(&a.name.local.as_str()) && !matches!(
                         a.name.local.as_str(),
                         "type"
                             | "priority"
@@ -394,6 +441,7 @@ fn read_rule(events: &mut Events<'_>, element: &XmlElement) -> Result<Conditiona
         priority: number(element, "priority").unwrap_or(i64::MAX),
         stop_if_true: flag(element, "stopIfTrue", false),
         dxf: number(element, "dxfId"),
+        format: None,
         operator: element.attribute("operator").map(str::to_owned),
         formulas: Vec::new(),
         text: element.attribute("text").map(str::to_owned),
@@ -408,7 +456,11 @@ fn read_rule(events: &mut Events<'_>, element: &XmlElement) -> Result<Conditiona
         data_bar: None,
         icon_set: None,
         extension_id: None,
-    };
+    }
+}
+
+fn read_rule(events: &mut Events<'_>, element: &XmlElement) -> Result<ConditionalRule, LoadError> {
+    let mut rule = rule_start(element, &[]);
     loop {
         match events.next()? {
             Some(XmlEvent::Start(child)) if child.name.is(MAIN_NAMESPACE, "formula") => {
@@ -419,11 +471,11 @@ fn read_rule(events: &mut Events<'_>, element: &XmlElement) -> Result<Conditiona
                     )));
             }
             Some(XmlEvent::Start(child)) if child.name.is(MAIN_NAMESPACE, "colorScale") => {
-                let (thresholds, colors) = read_scale(events)?;
+                let (thresholds, colors) = read_scale(events, |_| {})?;
                 rule.color_scale = Some(ColorScale { thresholds, colors });
             }
             Some(XmlEvent::Start(child)) if child.name.is(MAIN_NAMESPACE, "dataBar") => {
-                let (thresholds, colors) = read_scale(events)?;
+                let (thresholds, colors) = read_scale(events, |_| {})?;
                 rule.data_bar = Some(DataBar {
                     thresholds,
                     color: colors.into_iter().next().unwrap_or_default(),
@@ -435,7 +487,8 @@ fn read_rule(events: &mut Events<'_>, element: &XmlElement) -> Result<Conditiona
                 });
             }
             Some(XmlEvent::Start(child)) if child.name.is(MAIN_NAMESPACE, "iconSet") => {
-                let (thresholds, _) = read_scale(events)?;
+                let mut icons = Vec::new();
+                let (thresholds, _) = read_scale(events, |child| icons.extend(chosen_icon(child)))?;
                 rule.icon_set = Some(IconSet {
                     name: child
                         .attribute("iconSet")
@@ -444,7 +497,11 @@ fn read_rule(events: &mut Events<'_>, element: &XmlElement) -> Result<Conditiona
                     thresholds,
                     reverse: flag(&child, "reverse", false),
                     show_value: flag(&child, "showValue", true),
+                    icons,
                 });
+            }
+            Some(XmlEvent::Start(child)) if child.name.is(X14_NAMESPACE, "dxf") => {
+                rule.format = Some(Box::new(super::styles::read_differential(events)?));
             }
             Some(XmlEvent::Start(child)) if child.name.is(MAIN_NAMESPACE, "extLst") => {
                 rule.unread = true;
@@ -456,19 +513,7 @@ fn read_rule(events: &mut Events<'_>, element: &XmlElement) -> Result<Conditiona
             }
             Some(XmlEvent::Text(_)) => {}
             Some(XmlEvent::End(_)) => {
-                if matches!(rule.kind.as_str(), "expression" | "cellIs") {
-                    let count = if rule.kind == "cellIs"
-                        && matches!(rule.operator.as_deref(), Some("between" | "notBetween"))
-                    {
-                        2
-                    } else {
-                        1
-                    };
-                    rule.unread |= rule.formulas.len() != count
-                        || rule.color_scale.is_some()
-                        || rule.data_bar.is_some()
-                        || rule.icon_set.is_some();
-                }
+                rule.check_formulas();
                 return Ok(rule);
             }
             None => return Err(events.invalid("the part ends inside cfRule")),
@@ -477,7 +522,7 @@ fn read_rule(events: &mut Events<'_>, element: &XmlElement) -> Result<Conditiona
 }
 
 /// The `<cfvo>` and `<color>` children of a colour scale, data bar or icon set.
-fn read_scale(events: &mut Events<'_>) -> Result<(Vec<Threshold>, Vec<StyleColor>), LoadError> {
+fn read_scale(events: &mut Events<'_>, mut other: impl FnMut(&XmlElement)) -> Result<(Vec<Threshold>, Vec<StyleColor>), LoadError> {
     let (mut thresholds, mut colors) = (Vec::new(), Vec::new());
     loop {
         match events.next()? {
@@ -489,7 +534,10 @@ fn read_scale(events: &mut Events<'_>) -> Result<(Vec<Threshold>, Vec<StyleColor
                 colors.push(color(&child));
                 events.skip()?;
             }
-            Some(XmlEvent::Start(_)) => events.skip()?,
+            Some(XmlEvent::Start(child)) => {
+                other(&child);
+                events.skip()?;
+            }
             Some(XmlEvent::Text(_)) => {}
             Some(XmlEvent::End(_)) => return Ok((thresholds, colors)),
             None => return Err(events.invalid("the part ends inside a conditional format's scale")),
@@ -518,20 +566,54 @@ fn read_rule_extension_id(events: &mut Events<'_>) -> Result<Option<String>, Loa
 /// The icon sets of Excel 2010. A file holds a rule with one of them in the worksheet's extension list only.
 pub(crate) const EXTENSION_ICON_SETS: [&str; 3] = ["3Stars", "3Triangles", "5Boxes"];
 
-/// An icon rule that only the worksheet's extension list holds (`x14:cfRule type="iconSet"`). The model holds it as
-/// a rule of the worksheet like any other, and saving puts it back.
+/// A rule that only the worksheet's extension list holds (`x14:cfRule`): an icon set of Excel 2010, or a condition
+/// that asks for cells of another sheet. The model holds it as a rule of the worksheet like any other, and saving puts
+/// it back.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct ExtensionIcons {
+pub(crate) struct ExtensionRule {
     pub(crate) id: String,
     pub(crate) areas: Vec<(u32, u32, u32, u32)>,
-    pub(crate) priority: i64,
-    pub(crate) stop: bool,
-    pub(crate) icons: IconSet,
+    /// How many `x14:cfRule` elements stand before it.
+    pub(crate) ordinal: usize,
+    pub(crate) rule: ConditionalRule,
 }
 
-impl ExtensionIcons {
+/// The conditions that a rule of the extension list may have. Its formulas stand in it one by one (`xm:f`).
+pub(crate) const CONDITIONS: [&str; 15] = [
+    "expression", "cellIs", "containsText", "notContainsText", "beginsWith", "endsWith", "containsBlanks", "notContainsBlanks",
+    "containsErrors", "notContainsErrors", "timePeriod", "top10", "aboveAverage", "duplicateValues", "uniqueValues",
+];
+
+impl ExtensionRule {
+    /// Reads the condition whose start tag was just read. `None` for one that says more than this version knows.
+    fn read_condition(events: &mut Events<'_>, element: &XmlElement, ordinal: usize) -> Result<Option<Self>, LoadError> {
+        let mut rule = rule_start(element, &["id"]);
+        // A rule without a format keeps its place in the extension list by an empty one.
+        rule.format = Some(Box::default());
+        loop {
+            match events.next()? {
+                Some(XmlEvent::Start(child)) if child.name.is(XM_NAMESPACE, "f") => {
+                    rule.formulas.push(String::from_utf16_lossy(&super::strings::decode(&events.text()?)));
+                }
+                Some(XmlEvent::Start(child)) if child.name.is(X14_NAMESPACE, "dxf") => {
+                    rule.format = Some(Box::new(super::styles::read_differential(events)?));
+                }
+                Some(XmlEvent::Start(_)) => {
+                    rule.unread = true;
+                    events.skip()?;
+                }
+                Some(XmlEvent::Text(_)) => {}
+                Some(XmlEvent::End(_)) => break,
+                None => return Err(events.invalid("the part ends inside cfRule")),
+            }
+        }
+        rule.check_formulas();
+        let id = element.attribute("id").map(str::trim).filter(|id| !id.is_empty());
+        Ok(id.filter(|_| !rule.unread).map(|id| Self { id: id.to_owned(), areas: Vec::new(), ordinal, rule }))
+    }
+
     /// Reads the rule whose start tag was just read. `None` for one that says more than an icon set of this version.
-    fn read(events: &mut Events<'_>, element: &XmlElement) -> Result<Option<Self>, LoadError> {
+    fn read_icons(events: &mut Events<'_>, element: &XmlElement, ordinal: usize) -> Result<Option<Self>, LoadError> {
         let only = |element: &XmlElement, known: &[&str]| {
             element.attributes.iter().all(|a| a.name.namespace.is_none() && known.contains(&a.name.local.as_str()))
         };
@@ -540,10 +622,11 @@ impl ExtensionIcons {
         loop {
             match events.next()? {
                 Some(XmlEvent::Start(set)) if set.name.is(X14_NAMESPACE, "iconSet") => {
+                    let custom = flag(&set, "custom", false);
                     known &= icons.is_none()
                         && only(&set, &["iconSet", "showValue", "reverse", "percent", "custom"])
-                        && !flag(&set, "custom", false);
-                    let mut thresholds = Vec::new();
+                        && !(custom && flag(&set, "reverse", false));
+                    let (mut thresholds, mut chosen) = (Vec::new(), Vec::new());
                     loop {
                         match events.next()? {
                             Some(XmlEvent::Start(at)) if at.name.is(X14_NAMESPACE, "cfvo") => {
@@ -566,6 +649,11 @@ impl ExtensionIcons {
                                 }
                                 thresholds.push(threshold);
                             }
+                            Some(XmlEvent::Start(icon)) if icon.name.is(X14_NAMESPACE, "cfIcon") => {
+                                known &= only(&icon, &["iconSet", "iconId"]);
+                                chosen.extend(chosen_icon(&icon));
+                                events.skip()?;
+                            }
                             Some(XmlEvent::Start(_)) => {
                                 known = false;
                                 events.skip()?;
@@ -575,8 +663,10 @@ impl ExtensionIcons {
                             None => return Err(events.invalid("the part ends inside iconSet")),
                         }
                     }
+                    known &= chosen.len() == if custom { thresholds.len() } else { 0 };
                     icons = Some(IconSet {
-                        name: set.attribute("iconSet").unwrap_or_default().to_owned(),
+                        name: set.attribute("iconSet").unwrap_or("3TrafficLights1").to_owned(),
+                        icons: chosen,
                         thresholds,
                         reverse: flag(&set, "reverse", false),
                         show_value: flag(&set, "showValue", true),
@@ -596,16 +686,13 @@ impl ExtensionIcons {
         Ok(match (id, priority, icons) {
             (Some(id), Some(priority), Some(icons))
                 if known
-                    && EXTENSION_ICON_SETS.contains(&icons.name.as_str())
-                    && icons.name.starts_with(&icons.thresholds.len().to_string()) =>
+                    && icons.is_extension()
+                    && crate::save::icon_count(&icons.name) == Some(icons.thresholds.len()) =>
             {
-                Some(Self {
-                    id: id.to_owned(),
-                    areas: Vec::new(),
-                    priority: priority.into(),
-                    stop: flag(element, "stopIfTrue", false),
-                    icons,
-                })
+                let mut rule = rule_start(element, &["id"]);
+                rule.priority = priority.into();
+                rule.icon_set = Some(icons);
+                Some(Self { id: id.to_owned(), areas: Vec::new(), ordinal, rule })
             }
             _ => None,
         })
@@ -613,41 +700,17 @@ impl ExtensionIcons {
 
     /// The rule as a block of the worksheet.
     pub(crate) fn block(&self) -> ConditionalFormat {
-        ConditionalFormat {
-            unread_container: false,
-            areas: self.areas.clone(),
-            rules: vec![ConditionalRule {
-                unread: false,
-                kind: "iconSet".to_owned(),
-                priority: self.priority,
-                stop_if_true: self.stop,
-                dxf: None,
-                operator: None,
-                formulas: Vec::new(),
-                text: None,
-                rank: None,
-                percent: false,
-                bottom: false,
-                above_average: true,
-                equal_average: false,
-                std_dev: None,
-                time_period: None,
-                color_scale: None,
-                data_bar: None,
-                icon_set: Some(self.icons.clone()),
-                extension_id: None,
-            }],
-        }
+        ConditionalFormat { unread_container: false, areas: self.areas.clone(), rules: vec![self.rule.clone()] }
     }
 }
 
 /// Reads the worksheet's `<extLst>`, whose start tag was just read, for the data bars of Excel
-/// 2010's conditional formats (`x14:cfRule type="dataBar" id`), by id, its icon rules, and its data
-/// validations (`x14:dataValidation`).
+/// 2010's conditional formats (`x14:cfRule type="dataBar" id`), by id, the rules only it
+/// holds, and its data validations (`x14:dataValidation`).
 pub(crate) fn read_extensions(
     events: &mut Events<'_>,
     bars: &mut BTreeMap<String, DataBarExtension>,
-    icons: &mut Vec<ExtensionIcons>,
+    rules: &mut Vec<ExtensionRule>,
     validations: &mut Vec<super::validation::Validation>,
     sparklines: &mut Vec<calc_doc_model::SparklineGroup>,
 ) -> Result<(usize, bool, Option<Vec<(u32, u32, u32, u32)>>), LoadError> {
@@ -660,8 +723,9 @@ pub(crate) fn read_extensions(
     let mut collection_depth = None;
     let mut bar_depth = None;
     let mut unscoped = false;
-    // The icon rules of the block being read, and whether it holds anything else.
-    let (mut block_icons, mut others): (Vec<ExtensionIcons>, bool) = (Vec::new(), false);
+    // The rules of the block being read that only the list holds, and whether it holds anything else.
+    let (mut block_rules, mut others): (Vec<ExtensionRule>, bool) = (Vec::new(), false);
+    let mut ordinal = 0;
     while depth > 0 {
         match events.next()? {
             Some(XmlEvent::Start(element))
@@ -700,11 +764,17 @@ pub(crate) fn read_extensions(
             }
             Some(XmlEvent::Start(element))
                 if element.name.is(X14_NAMESPACE, "cfRule")
-                    && element.attribute("type") == Some("iconSet")
+                    && element.attribute("type").is_some_and(|kind| kind == "iconSet" || CONDITIONS.contains(&kind))
                     && scope.as_ref().is_some_and(|(at, _)| *at == depth) =>
             {
-                match ExtensionIcons::read(events, &element)? {
-                    Some(rule) => block_icons.push(rule),
+                let read = if element.attribute("type") == Some("iconSet") {
+                    ExtensionRule::read_icons(events, &element, ordinal)?
+                } else {
+                    ExtensionRule::read_condition(events, &element, ordinal)?
+                };
+                ordinal += 1;
+                match read {
+                    Some(rule) => block_rules.push(rule),
                     None => {
                         unread += 1;
                         others = true;
@@ -719,6 +789,7 @@ pub(crate) fn read_extensions(
                     unread += 1;
                 }
                 rule_id = element.attribute("id").map(|id| id.trim().to_owned());
+                ordinal += 1;
                 depth += 1;
             }
             Some(XmlEvent::Start(element)) if element.name.is(X14_NAMESPACE, "dataBar") => {
@@ -742,15 +813,15 @@ pub(crate) fn read_extensions(
             }
             Some(XmlEvent::End(_)) => {
                 if scope.as_ref().is_some_and(|(at, _)| *at == depth) {
-                    let alone = !block_icons.is_empty() && !others;
+                    let alone = !block_rules.is_empty() && !others;
                     if let Some((_, Some(areas))) = scope.take() {
-                        icons.extend(block_icons.drain(..).map(|rule| ExtensionIcons { areas: areas.clone(), ..rule }));
+                        rules.extend(block_rules.drain(..).map(|rule| ExtensionRule { areas: areas.clone(), ..rule }));
                         if !alone {
                             conditional = true;
                             ranges.extend(areas);
                         }
                     } else {
-                        unread += block_icons.drain(..).len();
+                        unread += block_rules.drain(..).len();
                         unscoped = true;
                     }
                 }

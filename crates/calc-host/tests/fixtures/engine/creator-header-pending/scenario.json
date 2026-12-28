@@ -1,0 +1,60 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-header-pending",
+  "shape": [
+    "header"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/videos/structured-reference-syntax-examples",
+    "section": "Table headers",
+    "statement": "A structured reference can identify a particular header separately from the data beneath it."
+  },
+  "description": "Trigger the collision in manual mode. Calculate only INDIRECT readers, then calculate the sheet.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Item",
+          "B1": "Cost",
+          "C1": "Tax",
+          "A2": "a",
+          "A3": "b",
+          "A4": "c",
+          "B2": 2,
+          "B3": 3,
+          "B4": 4,
+          "C2": 10,
+          "C3": 20,
+          "C4": 30,
+          "E1": "=SUM(Stock[Cost])",
+          "E2": "=Stock[[#Headers],[Cost]]",
+          "E3": "=FORMULATEXT(E1)",
+          "E4": "=SUM(Stock[[Cost]:[Tax]])",
+          "E5": "=SUM(Stock[Tax])",
+          "E6": "=FORMULATEXT(E4)",
+          "G1": "=SUM(INDIRECT(\"Stock[Tax]\"))",
+          "G2": "=SUM(INDIRECT(\"Stock[Cost]\"))",
+          "G3": "=SUM(INDIRECT(\"Stock[Tax2]\"))",
+          "G4": "=TEXTJOIN(\"/\",FALSE,Stock[#Headers])"
+        },
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "A1:C4"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!B1","Tax"],
+    ["calculate-range","Grid!G1:G4"],
+    ["calculate-sheet","Grid"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

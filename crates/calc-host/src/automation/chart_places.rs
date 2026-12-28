@@ -183,23 +183,29 @@ impl WorkbookAutomation {
         if !self.real_chart(target, |chart| matches!(chart.plots[plot].kind.as_str(), "pieChart" | "doughnutChart" | "ofPieChart"))? || !matches!(along, 1 | 2) {
             return Err(failed());
         }
+        // What stands in a column beside the pie is no slice (Excel 16.0.20729).
+        let split = self.real_chart(target, |chart| chart.plots[plot].settings.get("ofPieType").is_some_and(|kind| kind == "bar") && chart.plots[plot].kind == "ofPieChart")?;
+        if split && self.second_points(target, plot)?.contains(&(*point as usize)) {
+            return Err(AutoError::excel(5, "Invalid procedure call or argument"));
+        }
         let [x, y, hole, radius] = self.part_drawn(target, call, &format!("slice:{series}:{point}"))?;
         let [start, sweep, ..] = self.part_drawn(target, call, &format!("slice-turn:{series}:{point}"))?;
-        // The corners run counterclockwise from the outer one at the start, and between two corners is their middle.
+        // The corners run from the outer one at the end of the slice back to its start, then along the inner side
+        // (Excel 16.0.20729).
         let (turn, reach) = match index {
-            1 => (0., radius),
+            1 => (1., radius),
             2 => (0.5, radius),
-            3 => (1., radius),
-            4 => (1., (radius + hole) / 2.),
+            3 => (0., radius),
+            4 => (0., (radius + hole) / 2.),
             5 => (0., 0.),
-            6 => (0., (radius + hole) / 2.),
-            7 => (1., hole),
+            6 => (1., (radius + hole) / 2.),
+            7 => (0., hole),
             8 => (0.5, hole),
-            9 => (0., hole),
+            9 => (1., hole),
             _ => return Err(failed()),
         };
         let angle = start + turn * sweep;
-        let place = if along == 1 { x + reach * angle.sin() } else { y - reach * angle.cos() };
+        let place = if along == 1 { x + reach * libm::sin(angle) } else { y - reach * libm::cos(angle) };
         Ok(AutoValue::R8((place * PIXEL * 1e6).round() / 1e6))
     }
 

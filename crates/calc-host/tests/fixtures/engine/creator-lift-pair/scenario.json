@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-lift-pair",
+  "shape": [
+    "lift"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/glossary/pairwise-lifting",
+    "section": "Exceljet / Pairwise lifting",
+    "statement": "When two arrays are supplied together, their elements can be paired by position."
+  },
+  "description": "Change a column length across the length of a second column and contrast it with a row vector.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B1": 3,
+          "C1": "=SEQUENCE(A1)",
+          "D1": "=SEQUENCE(B1)",
+          "E1": "=POWER(C1#,D1#)",
+          "G1": "=POWER(C1#,TRANSPOSE(D1#))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",3],
+    ["set","Grid!A1",4],
+    ["set","Grid!B1",1],
+    ["set","Grid!A1",1],
+    ["calculate-rebuild"]
+  ]
+}

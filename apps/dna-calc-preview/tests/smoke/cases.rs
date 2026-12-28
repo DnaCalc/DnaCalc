@@ -8,7 +8,7 @@ const RECOVERY_WORKBOOK_READY: Action = Action::WaitWorkbook(Check::Js(
 ));
 
 /// Where the browser puts text that comes without a key press.
-const CARET_IN_SHEET: &str = "document.activeElement.matches('[data-dnacalc=grid]') && getSelection().rangeCount === 1 && getSelection().anchorNode.parentNode.closest('[data-dnacalc=grid]') !== null";
+const CARET_IN_SHEET: &str = "document.activeElement.matches('[data-dnacalc=grid]') && getSelection().rangeCount === 1 && document.activeElement.contains(getSelection().anchorNode)";
 /// The help card or the completion list of the formula being typed.
 const OPEN_CARD: &str = ".oc-float:popover-open";
 const CLASSIC_VIEWPORT_POINT: &str = r#"
@@ -2751,7 +2751,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("formula-bar"),
         ],
         checks: &[
-            Check::Text("mode", "Ready"),
+            Check::Text("mode", "Edit"),
             Check::Js(
                 "the focused formula bar receives the native Copy shortcut",
                 "document.activeElement.matches('[data-dnacalc=formula-bar]') && document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'c', ctrlKey: true, bubbles: true, cancelable: true}))",
@@ -5834,17 +5834,26 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e009}t\u{e000}"),
             Action::Wait(Check::Rendered("[data-dialog='create-table'][data-dialog-ready='true']", true)),
             Action::Into("[data-field='create-table.range']", "=$A$8:$B$8"),
+            // A name that can't be keeps the dialog open.
+            Action::Wait(Check::Js("it offers the next free name", "/^Table[0-9]+$/.test(document.querySelector('[data-field=\"create-table.name\"]').value)")),
+            Action::Into("[data-field='create-table.name']", "Two words"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("it says why", "document.querySelector('[data-dialog=\"create-table\"]')?.textContent.includes('syntax of this name') || document.body.innerText.includes('syntax of this name')")),
+            Action::Into("[data-field='create-table.name']", "Sales"),
             Action::Click("[data-field='create-table.headers']"),
             Action::Wait(Check::Js("headers off", "__dnaProbe().dialog?.fields['create-table.headers'] === false")),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("dialog")),
             Action::Wait(Check::Text("[data-cell=A8]", "Column1")),
+            Action::Wait(Check::Js("one more workbook edit made the table", "__dnaProbe().stamp.model === window.__before + 1")),
+            Action::Click("[data-cell=D3]"),
+            Action::Keys("grid", "=SUM(Sales)\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D3]", "1")),
         ],
         checks: &[
             Check::Text("[data-cell=B8]", "Column2"),
             Check::Text("[data-cell=A9]", "a"),
             Check::Text("[data-cell=B9]", "1"),
-            Check::Js("one more workbook edit made the table", "__dnaProbe().stamp.model === window.__before + 1"),
         ],
     },
     Case {
@@ -6631,7 +6640,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e008}\u{e015}\u{e000}"),
             Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
             Action::Into("formula-bar", "=A1:A3*2"),
-            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Wait(Check::Text("mode", "Edit")),
             Action::Wait(Check::Js("the selected formula is still a draft", "__dnaProbe().stamp.model === 3")),
             Action::Keys("formula-bar", "\u{e009}\u{e008}\u{e007}\u{e000}"),
             Action::Wait(Check::Text("[data-cell=B1]", "2")),
@@ -6700,7 +6709,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=B2]", "42")),
             Action::Click("[data-cell=C2]"),
             Action::Into("formula-bar", "9"),
-            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Wait(Check::Text("mode", "Edit")),
             Action::Wait(Check::Focused("formula-bar")),
             Action::Wait(Check::Absent("[data-cell=C2] [data-dna-editor] textarea")),
             Action::Keys("formula-bar", "\u{e007}"),
@@ -7037,7 +7046,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the expanded field gains more than one line",
                 "document.querySelector('[data-dnacalc=formula-bar]').getBoundingClientRect().height > collapsedFormulaBarHeight + 20")),
             Action::Into("formula-bar", "=SUM(1,2)"),
-            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Wait(Check::Text("mode", "Edit")),
             Action::Keys("formula-bar", "\u{e009}\u{e008}u\u{e000}"),
             Action::Wait(Check::Attr("[data-command='shell.toggle-formula-bar']", "aria-expanded", "false")),
             Action::Wait(Check::Js("collapsing returns to the original field height",
@@ -7088,7 +7097,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the same height returns without committing the draft",
                 "document.querySelector('[data-dnacalc=formula-bar]').getBoundingClientRect().height === draggedFormulaBarHeight && __dnaProbe().stamp.model === 0"),
             Check::Focused("formula-bar"),
-            Check::Text("mode", "Enter"),
+            Check::Text("mode", "Edit"),
             Check::Value("name-box", "F2"),
             Check::Value("formula-bar", "=SUM(1,2)"),
         ],
@@ -8208,7 +8217,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
-        name: "Classic Ctrl+A selects draft text and the idle Formula Bar text",
+        name: "Classic Ctrl+A selects the text in the cell and in the Formula Bar",
         actions: &[
             Action::Wait(Check::Rendered("[data-cell=B2]", true)),
             Action::Click("[data-cell=B2]"),
@@ -8228,8 +8237,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=B2]", "North")),
             Action::Click("[data-cell=B2]"),
             Action::Click("formula-bar"),
-            Action::Wait(Check::Js("the Formula Bar has focus before a draft starts",
-                "__dnaProbe().mode === 'Ready' && __dnaProbe().draft === null")),
+            Action::Wait(Check::Js("a click in the Formula Bar edits the entry",
+                "__dnaProbe().mode === 'Edit' && document.activeElement.matches('[data-dnacalc=formula-bar]')")),
             Action::KeyChord("\u{e009}", "a"),
             Action::Wait(Check::Js("the whole Formula Bar entry is selected", r#"(() => {
                 const editor = document.querySelector('[data-dnacalc=formula-bar]');
@@ -8437,7 +8446,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-cell=F2]", true)),
             Action::Click("[data-cell=F2]"),
             Action::Into("formula-bar", "=SUM("),
-            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Wait(Check::Text("mode", "Edit")),
             Action::Click("[class~='dna-sheet-corner']"),
             Action::Wait(Check::Value("formula-bar", "=SUM(A:XFD")),
             Action::Wait(Check::Text("mode", "Point")),
@@ -9515,7 +9524,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-cell=F2]", true)),
             Action::Click("[data-cell=F2]"),
             Action::Into("formula-bar", "=SUM("),
-            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Wait(Check::Text("mode", "Edit")),
             Action::Click("[data-cell=A1]"),
             Action::Wait(Check::Value("formula-bar", "=SUM(A1")),
             Action::Wait(Check::Text("mode", "Point")),
@@ -9538,7 +9547,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-cell=F2]", true)),
             Action::Click("[data-cell=F2]"),
             Action::Into("formula-bar", "=SUM("),
-            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Wait(Check::Text("mode", "Edit")),
             Action::Click("[aria-label='Worksheet'] thead tr th:nth-child(2)"),
             Action::Wait(Check::Value("formula-bar", "=SUM(A:A")),
             Action::Wait(Check::Text("mode", "Point")),
@@ -9560,6 +9569,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-cell=F2]", true)),
             Action::Click("[data-cell=F2]"),
             Action::Into("formula-bar", "=SUM("),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Keys("formula-bar", "\u{e032}"),
             Action::Wait(Check::Text("mode", "Enter")),
             Action::Keys("formula-bar", "\u{e014}"),
             Action::Wait(Check::Value("formula-bar", "=SUM(G2")),
@@ -9618,7 +9629,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-cell=F2]", true)),
             Action::Click("[data-cell=F2]"),
             Action::Into("formula-bar", "=SUM("),
-            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Wait(Check::Text("mode", "Edit")),
             Action::Wait(Check::Js("the draft begins at Inputs F2",
                 "__dnaProbe().stamp.model === 0 && (window.pointOrigin = __dnaProbe().active.join(','))")),
             Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
@@ -9652,7 +9663,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-cell=F2]", true)),
             Action::Click("[data-cell=F2]"),
             Action::Into("formula-bar", "=SUM("),
-            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Wait(Check::Text("mode", "Edit")),
             Action::Wait(Check::Js("the draft begins at Inputs F2",
                 "__dnaProbe().stamp.model === 0 && (window.pointOrigin = __dnaProbe().active.join(','))")),
             Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
@@ -9681,7 +9692,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-cell=F2]", true)),
             Action::Click("[data-cell=F2]"),
             Action::Into("formula-bar", "=SUM("),
-            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Wait(Check::Text("mode", "Edit")),
             Action::Keys("formula-bar", "\u{e011}\u{e010}"),
             Action::Wait(Check::Text("mode", "Edit")),
             Action::Keys("formula-bar", "\u{e032}"),
@@ -9709,7 +9720,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-cell=F2]", true)),
             Action::Click("[data-cell=F2]"),
             Action::Into("formula-bar", "=SUM("),
-            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Wait(Check::Text("mode", "Edit")),
             Action::Keys("formula-bar", "\u{e009}\u{e00a}\u{e00f}\u{e000}"),
             Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
             Action::Wait(Check::Text("[data-cell=B1]", "Jan")),
@@ -9809,7 +9820,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-cell=F2]", true)),
             Action::Click("[data-cell=F2]"),
             Action::Into("formula-bar", "=SUM("),
-            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Wait(Check::Text("mode", "Edit")),
             Action::ScrollGrid(90, 54),
             Action::Wait(Check::Js("the home sheet has scrolled in both directions", concat!(
                 "(() => { const grid = document.querySelector('[data-dnacalc=grid]');",
@@ -9826,7 +9837,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 " && __dnaProbe().stamp.model === 0; })()",
             ))),
             Action::Into("formula-bar", "=SUM("),
-            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Wait(Check::Text("mode", "Edit")),
             Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
             Action::Wait(Check::Text("[data-cell=B1]", "Jan")),
             Action::Wait(Check::Text("[data-cell=B2]", "1000")),
@@ -9924,6 +9935,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=B2]", "1000")),
             Action::Click("[data-cell=B2]"),
             Action::Into("formula-bar", "=SUM("),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Keys("formula-bar", "\u{e032}"),
             Action::Wait(Check::Text("mode", "Enter")),
             Action::Keys("formula-bar", "\u{e009}\u{e008}\u{e014}\u{e000}"),
             Action::Wait(Check::Value("formula-bar", "=SUM(B2:C2")),
@@ -10557,7 +10570,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                     return suggestion.closest('[data-cell=B3] [data-dna-editor]') !== null
                         && Math.abs(suggestion.getBoundingClientRect().left
                             - suggestion.previousElementSibling.getBoundingClientRect().right) < 1
-                        && getComputedStyle(suggestion).color !== getComputedStyle(suggestion.previousElementSibling).color;
+                        && getComputedStyle(suggestion).color !== getComputedStyle(suggestion.previousElementSibling).color
+                        && getComputedStyle(suggestion.previousElementSibling).color === getComputedStyle(suggestion.closest('td')).color;
                 })()
             "#)),
             Action::Keys("[data-dna-editor] textarea", "\u{e003}"),
@@ -10894,8 +10908,23 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-command='grid.fill-handle-months']", "aria-disabled", "true")),
             Action::Wait(Check::Attr("[data-command='grid.fill-handle-years']", "aria-disabled", "true")),
             Action::Keys("[data-command='grid.fill-handle-copy']", "\u{e015}\u{e015}\u{e015}\u{e015}"),
-            Action::Wait(Check::Focused("[data-command='grid.fill-handle-linear-trend']")),
-            Action::Keys("[data-command='grid.fill-handle-linear-trend']", "\u{e00c}"),
+            Action::Wait(Check::Focused("[data-command='grid.fill-handle-flash-fill']")),
+            Action::Wait(Check::Attr("[data-command='grid.fill-handle-linear-trend']", "aria-disabled", "true")),
+            Action::Wait(Check::Attr("[data-command='grid.fill-handle-growth-trend']", "aria-disabled", "true")),
+            Action::Wait(Check::Rendered("[data-command='grid.fill-handle-series-dialog']:not([aria-disabled=true])", true)),
+            Action::Keys("[data-command='grid.fill-handle-flash-fill']", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dnacalc=fill-handle-menu]")),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "Apple"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "Apple")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Rendered("[data-cell=B2] [data-dnacalc='fill-handle']", true)),
+            Action::RightDrag("fill-handle", "[data-cell=B5]"),
+            Action::Wait(Check::Focused("[data-command='grid.fill-handle-copy']")),
+            Action::Wait(Check::Attr("[data-command='grid.fill-handle-series']", "aria-disabled", "true")),
+            Action::Wait(Check::Attr("[data-command='grid.fill-handle-series-dialog']", "aria-disabled", "true")),
+            Action::Keys("[data-command='grid.fill-handle-copy']", "\u{e00c}"),
             Action::Wait(Check::Absent("[data-dnacalc=fill-handle-menu]")),
             Action::Click("[data-cell=B2]"),
             Action::Into("formula-bar", "46052"),
@@ -16249,8 +16278,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-dialog='go-to'][data-dialog-ready='true']", true)),
             Action::Wait(Check::Js(
                 "the list starts with where Go To was used from",
-                "document.querySelector(\"[data-field='go-to.list'] option\").value === 'Sheet1!$C$4'",
+                "document.querySelector(\"[data-field='go-to.list'] option\").value === '$C$4'",
             )),
+            Action::Wait(Check::Value("[data-field='go-to.reference']", "C4")),
             Action::Click("[data-field='go-to.special']"),
             Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
             Action::Wait(Check::Count("[data-field='special.select'] input[type='radio']", 15)),
@@ -21777,6 +21807,15 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Ribbon("h", &["TabHome.GroupFont.CellFillColorPicker", "TabHome.GroupFont.CellFillColorPicker.light-green"]),
             Action::Wait(Check::Js("B2 is light green", "getComputedStyle(document.querySelector('[data-cell=B2]')).backgroundColor === 'rgb(146, 208, 80)'")),
             Action::Wait(Check::Absent("[data-dnacalc='ribbon'] [role=menu]")),
+            // Text is typed on the cell's own fill in one colour. A formula has the colours of its parts, on paper.
+            Action::Keys("grid", "Hello World"),
+            Action::Wait(Check::Js("text is typed on the cell's fill", "(() => { const editor = document.querySelector('[data-cell=B2] .oc-editor'); return editor?.querySelector('pre').textContent.trim() === 'Hello World' && editor.querySelectorAll('pre span').length === 1 && getComputedStyle(editor).backgroundColor === 'rgb(146, 208, 80)' && getComputedStyle(editor.querySelector('pre')).color === getComputedStyle(editor.closest('td')).color; })()")),
+            Action::Keys("[data-dna-editor] textarea", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dna-editor]")),
+            Action::Keys("grid", "=A1"),
+            Action::Wait(Check::Js("a formula is typed on paper", "(() => { const editor = document.querySelector('[data-cell=B2] .oc-editor'); return editor?.querySelectorAll('pre span').length === 2 && getComputedStyle(editor).backgroundColor !== 'rgb(146, 208, 80)'; })()")),
+            Action::Keys("[data-dna-editor] textarea", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dna-editor]")),
             Action::Click("[data-cell=C3]"),
             Action::Ribbon("h", &["TabHome.GroupFont.CellFillColorPicker"]),
             Action::Wait(Check::Js("C3 has the last color", "getComputedStyle(document.querySelector('[data-cell=C3]')).backgroundColor === 'rgb(146, 208, 80)'")),
@@ -24979,6 +25018,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                     && Math.abs(at.width * devicePixelRatio - canvas.width) < 0.05
                     && Math.abs(at.height * devicePixelRatio - canvas.height) < 0.05;
             })()")),
+            // The window stands in the middle, so it moves by half of what it grows after its form was drawn.
+            Action::Wait(Check::Js("the form is on whole pixels again once its window has another size", "(() => {
+                const dialog = document.querySelector('[data-dialog=add-ins]'), canvas = dialog.querySelector('canvas');
+                dialog.style.paddingBottom = '20.7px';
+                const at = canvas.getBoundingClientRect(), whole = place => Math.abs(place * devicePixelRatio - Math.round(place * devicePixelRatio)) < 0.05;
+                return dialog.dataset.larger === 'yes' ? whole(at.left) && whole(at.top) : (dialog.dataset.larger = 'yes', false);
+            })()")),
             Action::KeyChord("", "\u{e00c}"),
             Action::Wait(Check::Absent("dialog")),
             Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
@@ -26135,8 +26181,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "2\u{e007}4.5\u{e007}"),
             Action::Click("[data-cell=A1]"),
             Action::Keys("grid", "=DotnetAdd(2,3)\u{e007}=DotnetGreet(\"DNA\")\u{e007}=DotnetKind(B1)\u{e007}=INDEX(DotnetTranspose(B2:C3),2,1)\u{e007}=DotnetHostSum(2,40)\u{e007}=DotnetRefSum(B2:C3)\u{e007}=DotnetThrow()\u{e007}=DotnetLater(21)\u{e007}=A8+1\u{e007}"),
+            // While an entry is still being made, the ribbon takes no command.
+            Action::Wait(Check::Text("[data-cell=A9]", "#NAME?")),
             Action::Wait(Check::Text("[data-cell=A1]", "#NAME?")),
             Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
+            Action::Wait(Check::Rendered("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)", true)),
             Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
             Action::Wait(Check::Attr("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)", "aria-pressed", "true")),
             Action::KeyChord("", "\u{e00c}"),
@@ -26827,7 +26876,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-dialog='processor'][data-dialog-ready='true']", true)),
             Action::Wait(Check::Js("a browser cannot offer its own processor, and AMD is in use", "(() => { \
                 const list = document.querySelector(\"[data-field='processor.as']\"); \
-                return list.value === 'amd' && [...list.options].map(choice => choice.value).join() === 'amd,intel'; })()")),
+                return list.value === 'amd' && [...list.options].map(choice => choice.value).join() === 'amd,intel' && list.options[0].text === 'AMD (default)'; })()")),
             Action::Choose("[data-field='processor.as']", "intel"),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dialog='processor']")),
@@ -27537,7 +27586,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the card stands under the text and inside the window", "(() => {
                 const card = document.querySelector('.oc-float:popover-open').getBoundingClientRect();
                 const cell = document.querySelector('[data-dna-editor] textarea').getBoundingClientRect();
-                return card.top >= cell.bottom && card.top < cell.bottom + 12 && card.left >= 0 && card.right <= innerWidth && card.bottom <= innerHeight;
+                // Its edge may lie on the edge of the cell, which Firefox puts a pixel lower.
+                return card.top >= cell.bottom - 1.5 && card.top < cell.bottom + 12 && card.left >= 0 && card.right <= innerWidth && card.bottom <= innerHeight;
             })()")),
             // A cell that is pointed at leaves the signature only.
             Action::Click("[data-cell=H5]"),
@@ -27700,6 +27750,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Count("[data-slicer]", 2)),
             Action::Click("[data-slicer=Product] [data-slicer-item=Nuts]"),
             Action::WaitWorkbook(Check::Text("[data-cell=B7]", "55")),
+            // The cells can come a moment before the slicer that offers to clear them.
+            Action::Wait(Check::Rendered("[data-slicer=Product] [data-slicer-clear]:not(:disabled)", true)),
             Action::Click("[data-slicer=Product] [data-slicer-clear]"),
             Action::WaitWorkbook(Check::Text("[data-cell=B7]", "20")),
             Action::ContextClick("[data-slicer=Product]", false),
@@ -28639,7 +28691,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Absent("[data-dialog='chart-kind']")),
             // Drop lines, by Format Selection, and a double-click on one shows what they have now.
             Action::Ribbon("chart", &["TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLines", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLines.drop"]),
-            Action::Wait(Check::Js("a line drops from each point", "window.dnaTags('chart-drop-line').length === 6")),
+            Action::Wait(Check::Js("a line drops from the highest point of each week", "window.dnaTags('chart-drop-line').length === 3")),
             Action::Click("[data-ribbon-tab='chart-format']"),
             Action::Choose("[data-node-choices$='ChartElementSelector']", "Drop Lines"),
             Action::Wait(Check::Value("[data-node$='ChartElementSelector']", "Drop Lines")),
@@ -28658,6 +28710,208 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "Classic edits in the formula bar from the place that was clicked, and the arrow keys move the caret there",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Click("[data-cell=C5]"),
+            Action::Keys("grid", "one two\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C5]", "one two")),
+            Action::Click("[data-cell=C5]"),
+            Action::Wait(Check::Value("formula-bar", "one two")),
+            Action::ClickInset("formula-bar", 1),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::KeyChord("", "\u{e014}"),
+            Action::KeyChord("", "\u{e014}"),
+            Action::KeyChord("", "\u{e012}"),
+            Action::KeyChord("", "X"),
+            Action::Wait(Check::Value("formula-bar", "oXne two")),
+            Action::Wait(Check::Value("name-box", "C5")),
+            Action::KeyChord("", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C5]", "oXne two")),
+            // Escape leaves the cell as it was, and a click on another cell enters the text and goes there.
+            Action::Click("[data-cell=C5]"),
+            Action::Wait(Check::Value("formula-bar", "oXne two")),
+            Action::ClickInset("formula-bar", 1),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::KeyChord("", "\u{e017}"),
+            Action::Wait(Check::Value("formula-bar", "Xne two")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::Text("mode", "Ready")),
+            Action::Wait(Check::Text("[data-cell=C5]", "oXne two")),
+            Action::ClickInset("formula-bar", 1),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Click("[data-cell=D9]"),
+            Action::Wait(Check::Value("name-box", "D9")),
+        ],
+        checks: &[Check::Text("mode", "Ready"), Check::Text("[data-cell=C5]", "oXne two"), Check::Text("[data-cell=D9]", "")],
+    },
+    Case {
+        name: "Classic keeps a click behind the keys before it, and gives the grid the keyboard while an entry is on its way",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("name-box", "B2")),
+            // All in one turn of the page, before the editor of the first key is there.
+            Action::Wait(Check::Js("keys, a click and keys in one turn", r#"(() => {
+                const grid = document.querySelector('[data-dnacalc=grid]');
+                const type = text => { for (const key of text) document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); };
+                type('left');
+                const cell = document.querySelector('[data-cell=D4]'), box = cell.getBoundingClientRect();
+                const at = { bubbles: true, cancelable: true, button: 0, buttons: 1, pointerType: 'mouse', pointerId: 1, clientX: box.left + 9, clientY: box.top + 9 };
+                cell.dispatchEvent(new PointerEvent('pointerdown', at));
+                cell.dispatchEvent(new PointerEvent('pointerup', { ...at, buttons: 0 }));
+                cell.dispatchEvent(new MouseEvent('click', { ...at, buttons: 0 }));
+                type('right');
+                return true;
+            })()"#)),
+            Action::Wait(Check::Text("[data-cell=B2]", "left")),
+            Action::Wait(Check::Value("[data-cell=D4] [data-dna-editor] textarea", "right")),
+            Action::Wait(Check::Js("Enter gives the grid the keyboard at once", r#"(() => {
+                if (window.dnaAfterEnter === undefined) {
+                    window.dnaAfterEnter = '';
+                    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+                    queueMicrotask(() => queueMicrotask(() => setTimeout(() => window.dnaAfterEnter = document.activeElement.dataset.dnacalc)));
+                }
+                return window.dnaAfterEnter === 'grid';
+            })()"#)),
+            Action::Wait(Check::Text("[data-cell=D4]", "right")),
+            Action::Wait(Check::Value("name-box", "D5")),
+            // Text composed after F2 goes in at the caret.
+            Action::Click("[data-cell=D4]"),
+            Action::Wait(Check::Value("name-box", "D4")),
+            Action::Typed("\u{e032}\u{e011}", 0),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::InsertText("", "漢"),
+            Action::KeyChord("", "\u{e007}"),
+        ],
+        checks: &[Check::Text("[data-cell=D4]", "漢right"), Check::Text("[data-cell=B2]", "left"), Check::Value("name-box", "D5")],
+    },
+    // Excel 16.0.20729, 27 December 2026 (dc-kiafv).
+    Case {
+        name: "Classic enters typed text on a key that moves on the sheet, and points with Home, End and Page Down in a formula",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Click("[data-cell=C1]"),
+            Action::Keys("grid", "1\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C1]", "1")),
+            Action::Click("[data-cell=C5]"),
+            Action::Typed("abc", 0),
+            Action::Wait(Check::Text("mode", "Enter")),
+            // Delete and Insert do nothing, End enters and stays.
+            Action::Typed("\u{e017}\u{e016}d\u{e010}", 0),
+            Action::Wait(Check::Text("[data-cell=C5]", "abcd")),
+            Action::Wait(Check::Value("name-box", "C5")),
+            Action::Typed("e", 0),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::KeyChord("\u{e009}", "\u{e013}"),
+            Action::Wait(Check::Text("[data-cell=C5]", "e")),
+            Action::Wait(Check::Value("name-box", "C1")),
+            Action::Click("[data-cell=C5]"),
+            Action::Typed("f", 0),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::KeyChord("\u{e008}", "\u{e011}"),
+            Action::Wait(Check::Text("[data-cell=C5]", "f")),
+            Action::Wait(Check::Attr("[data-cell=A5]", "aria-selected", "true")),
+            Action::Wait(Check::Value("name-box", "C5")),
+            Action::Click("[data-cell=C5]"),
+            Action::Typed("=1+\u{e011}", 0),
+            Action::Wait(Check::Value("[data-cell=C5] [data-dna-editor] textarea", "=1+A5")),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::Typed("+\u{e010}\u{e015}", 0),
+            Action::Wait(Check::Value("[data-cell=C5] [data-dna-editor] textarea", "=1+A5+C1048576")),
+            Action::Typed("\u{e00c}", 0),
+            Action::Wait(Check::Text("mode", "Ready")),
+            Action::Typed("=1+\u{e00f}", 0),
+            Action::Wait(Check::Js("Page Down points one page below", "(() => { const cell = /^=1\\+C(\\d+)$/.exec(document.querySelector('[data-dna-editor] textarea')?.value); return cell && +cell[1] > 10 && +cell[1] < 100; })()")),
+            Action::Typed("\u{e00c}", 0),
+            Action::Wait(Check::Text("mode", "Ready")),
+            Action::Typed("g\u{e00f}", 0),
+            Action::Wait(Check::Js("Page Down enters and goes a page down", "/^C(\\d+)$/.exec(document.querySelector('[data-dnacalc=name-box]').value)?.[1] > 10")),
+            Action::KeyChord("\u{e009}", "\u{e011}"),
+            Action::Wait(Check::Value("name-box", "A1")),
+        ],
+        checks: &[Check::Text("[data-cell=C5]", "g"), Check::Text("mode", "Ready"), Check::Absent("[data-dnacalc=refusal]")],
+    },
+    // Excel 16.0.20729, 27 December 2026 (dc-kiafv).
+    Case {
+        name: "Classic enters what is edited and goes to the next sheet on Ctrl+Page Down, and points there for a formula that waits",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Click("[data-cell=C1]"),
+            Action::Keys("grid", "1\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C1]", "1")),
+            Action::Click("[data-cell=C5]"),
+            Action::Keys("grid", "g\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C5]", "g")),
+            Action::Click("new-sheet"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] [aria-current=true]", "Sheet2")),
+            Action::Click("[aria-label='Worksheets'] button:nth-of-type(1)"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] [aria-current=true]", "Sheet1")),
+            Action::Click("[data-cell=C5]"),
+            Action::Typed("\u{e032}", 0),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Typed("h", 0),
+            Action::KeyChord("\u{e009}", "\u{e00f}"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] [aria-current=true]", "Sheet2")),
+            Action::Wait(Check::Text("mode", "Ready")),
+            Action::Typed("i\u{e007}", 0),
+            Action::Wait(Check::Text("[data-cell=A1]", "i")),
+            Action::KeyChord("\u{e009}", "\u{e00e}"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] [aria-current=true]", "Sheet1")),
+            // A whole formula is entered as well. One that waits for a reference goes on, and takes a cell of that sheet.
+            Action::Click("[data-cell=D5]"),
+            Action::Typed("=C1+1\u{e007}", 0),
+            Action::Wait(Check::Text("[data-cell=D5]", "2")),
+            Action::Click("[data-cell=D5]"),
+            Action::Typed("\u{e032}", 0),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::KeyChord("\u{e009}", "\u{e00f}"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] [aria-current=true]", "Sheet2")),
+            Action::Wait(Check::Text("mode", "Ready")),
+            Action::KeyChord("\u{e009}", "\u{e00e}"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] [aria-current=true]", "Sheet1")),
+            Action::Typed("\u{e032}", 0),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Typed("\u{e003}", 0),
+            Action::KeyChord("\u{e009}", "\u{e00f}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "i")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("formula-bar", "=C1+Sheet2!B2")),
+            Action::Typed("\u{e007}", 0),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] [aria-current=true]", "Sheet1")),
+            Action::Wait(Check::Text("[data-cell=D5]", "1")),
+        ],
+        checks: &[Check::Text("[data-cell=C5]", "gh"), Check::Text("mode", "Ready"), Check::Absent("[data-dnacalc=refusal]")],
+    },
+    // dc-p1ef1.21
+    Case {
+        name: "Classic comes back to a sheet that was left right after Ctrl+Home with that cell in view",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Click("new-sheet"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] [aria-current=true]", "Sheet2")),
+            Action::Click("[aria-label='Worksheets'] button:nth-of-type(1)"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] [aria-current=true]", "Sheet1")),
+            Action::Typed("\u{e00f}\u{e00f}\u{e00f}", 0),
+            Action::Wait(Check::Js("the sheet is far down and its place is known", r#"(() => {
+                const below = document.querySelector('[data-dnacalc=grid]').scrollTop > 300 && !document.querySelector('[data-cell=A1]');
+                window.dnaBelow = below ? window.dnaBelow ?? performance.now() : undefined;
+                return below && performance.now() - window.dnaBelow > 600;
+            })()"#)),
+            // In one turn of the page: the key, and then the other sheet.
+            Action::Wait(Check::Js("Ctrl+Home and at once the other sheet", r#"(() => {
+                document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', ctrlKey: true, bubbles: true, cancelable: true }));
+                document.querySelectorAll("[aria-label='Worksheets'] button[data-sheet-tab]")[1].click();
+                return true;
+            })()"#)),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] [aria-current=true]", "Sheet2")),
+            Action::Click("[aria-label='Worksheets'] button:nth-of-type(1)"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] [aria-current=true]", "Sheet1")),
+            Action::Wait(Check::Value("name-box", "A1")),
+        ],
+        checks: &[Check::Rendered("[data-cell=A1]", true)],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -28670,7 +28924,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 733;
+const DIALOG_CASES: usize = 738;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29088,6 +29342,97 @@ const BOUNDARY_SOURCE: &[Action] = &[
         "(window.boundaryBase = __dnaProbe().stamp.model) >= 3",
     )),
 ];
+
+/// Both pages run the same reviewed macro and use the Greet button through the form's accessibility layer.
+pub(crate) const FORMS_GROUP: &[CaseGroup] = &[CaseGroup {
+    name: "forms-code",
+    start: 0,
+    end: 1,
+    core: 1,
+    setup: &[],
+}];
+
+const GREET: &[Action] = &[
+    Action::WriteDownload(
+        "Greeter.xlsm",
+        include_bytes!(
+            "../../../../crates/calc-host-vba/tests/fixtures/calcforms/workbook-greeter.xlsm"
+        ),
+    ),
+    Action::UploadDownloadTo("Greeter.xlsm", "open-file"),
+    Action::Wait(Check::Text("[class~='dna-book-title']", "Greeter.xlsm")),
+    Action::Click("review-file-macro"),
+    Action::Click("[data-dnacalc=macro-levels] button:nth-of-type(2)"),
+    Action::Wait(Check::Attr(
+        "[data-dnacalc=macro-levels] button:nth-of-type(2)",
+        "aria-pressed",
+        "true",
+    )),
+    Action::Into(
+        "[data-dnacalc=macro-card] input",
+        "GreeterEntry.ShowGreeter",
+    ),
+    Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+    Action::Wait(Check::TextContains(
+        "[data-dnacalc=macro-card]",
+        "Public Sub ShowGreeter()",
+    )),
+    Action::Wait(Check::Js(
+        "the worker has made no request for forms.code before the macro runs",
+        r#"(() => {
+        if (!window.codeProbe) {
+            window.codeProbe = new BroadcastChannel("forms.code");
+            codeProbe.onmessage = ({data}) => window[data.phase] = data;
+            codeProbe.postMessage("beforeMacro");
+        }
+        return window.beforeMacro?.requests === 0;
+    })()"#,
+    )),
+    Action::Click("macro-confirm"),
+    Action::Wait(Check::Js(
+        "the greeter has drawn and answers a click",
+        r#"(() => {
+        const greet = document.querySelector('.dnacalc-uf-window [data-control=Greet]');
+        if (!greet) return false;
+        greet.click();
+        return true;
+    })()"#,
+    )),
+    Action::Wait(Check::Text(
+        ".dnacalc-uf-window [data-control=Output]",
+        "Hello, Ada",
+    )),
+    Action::Wait(Check::Js(
+        "one request and a live JIT session with JSPI, no request or JIT code on VM3",
+        r#"(() => {
+        if (!window.afterClick) {
+            codeProbe.postMessage("afterClick");
+            return false;
+        }
+        return afterClick.jspi
+            ? afterClick.requests === 1 && afterClick.made.length > 0
+            : afterClick.requests === 0 && afterClick.made.length === 0 && afterClick.warnings.length === 0;
+    })()"#,
+    )),
+];
+
+pub(crate) const FORMS_USED: &[Case] = &[Case {
+    name: "forms-code-used",
+    actions: GREET,
+    checks: &[Check::Js(
+        "every MSForms procedure came from forms.code",
+        "afterClick.warnings.length === 0 && afterClick.made.every(([, stored]) => stored)",
+    )],
+}];
+
+pub(crate) const FORMS_MISSING: &[Case] = &[Case {
+    name: "forms-code-missing",
+    actions: GREET,
+    checks: &[Check::Js(
+        "only the JIT warns about the missing file and compiles every MSForms procedure",
+        "!afterClick.jspi || (afterClick.warnings.length === 1 && afterClick.warnings[0].includes('forms.code returned HTTP 404') && afterClick.made.every(([, stored]) => !stored))",
+    )],
+}];
 
 pub(crate) const PREVIEW_LATENCY_CASES: &[Case] = &[
     Case {
@@ -33343,4 +33688,9 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("chart-range-drag", 730),
     dialog_single_case("press-selects", 731),
     dialog_single_case("chart-part-formats", 732),
+    dialog_single_case("classic-formula-bar-click", 733),
+    dialog_single_case("classic-click-behind-keys", 734),
+    dialog_single_case("classic-keys-leave-entry", 735),
+    dialog_single_case("classic-keys-to-next-sheet", 736),
+    dialog_single_case("classic-sheet-place-after-key", 737),
 ];

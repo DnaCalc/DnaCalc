@@ -528,7 +528,7 @@ fn understood(addin: AddinSummary, on: bool) -> AddinSummary {
 
 /// `addin` with its own macro security, which the person can change while nothing pins it.
 fn secured(addin: AddinSummary, own: Option<MacroSecurity>, policy: MacroPolicy) -> AddinSummary {
-    let security = policy.pinned().is_none().then(|| AddinSecurity { own, levels: levels(addin.kind) });
+    let security = policy.pinned().is_none().then(|| AddinSecurity { own, levels: levels(addin.kind), default: None });
     AddinSummary { security, ..addin }
 }
 

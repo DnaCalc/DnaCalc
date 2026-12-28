@@ -19,3 +19,7 @@ Dim p, wb: p = ThisWorkbook.Path & "\locked.xlsx": Application.DisplayAlerts = F
 Set wb = Workbooks.Open(p, , , , "secret"): r = r & "/" & wb.HasPassword: wb.Password = "": wb.Save: wb.Close False: Set wb = Workbooks.Open(p): r = r & "/" & wb.HasPassword: wb.Close False
 # f_password_wrong | 1004
 Dim p, wb: p = ThisWorkbook.Path & "\locked2.xlsx": Set wb = Workbooks.Add: wb.SaveAs p, 51, "secret": wb.Close False: On Error Resume Next: Workbooks.Open p, , , , "other": r = Err.Number
+# f_no_com_addins | 0/9/True
+Dim n: r = Application.COMAddIns.Count: On Error Resume Next: Set n = Application.COMAddIns("Some.AddIn"): r = r & "/" & Err.Number: r = r & "/" & Application.UserControl
+# f_visible_is_kept | True/False/True
+r = Application.Visible: Application.Visible = False: r = r & "/" & Application.Visible: Application.Visible = True: r = r & "/" & Application.Visible

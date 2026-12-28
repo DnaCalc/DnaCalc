@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-sheet-clean",
+  "shape": [
+    "sheet"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2024/02/24/sheet-calculate-change/",
+    "section": "Sheet Calculate Change, version 2308",
+    "statement": "Since version 2308 a worksheet calculation clears the dirty flags of cells it calculates."
+  },
+  "description": "Calculate Out before its dirty precedent, repeat, then refresh Mid. Check whether another Out calculation or only full calculation repairs a held value.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Out",
+        "cells": {
+          "A1": "=Mid!B1+1",
+          "B1": "=A1*2"
+        }
+      },
+      {
+        "name": "Mid",
+        "cells": {
+          "A1": 3,
+          "B1": "=A1^2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode", "manual"],
+    ["set", "Mid!A1", 5],
+    ["calculate-sheet", "Out"],
+    ["calculate-sheet", "Out"],
+    ["calculate-sheet", "Mid"],
+    ["calculate-sheet", "Out"],
+    ["calculate"],
+    ["calculate-full"],
+    ["set", "Mid!A1", 9],
+    ["calculate-sheet", "Mid"],
+    ["calculate-sheet", "Out"],
+    ["calc-mode", "automatic"]
+  ]
+}

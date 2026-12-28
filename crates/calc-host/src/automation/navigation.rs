@@ -438,30 +438,31 @@ impl WorkbookAutomation {
         if call.args.len() > 2 || call.arg(0).is_missing() {
             return Err(geometry::bad_count());
         }
+        // Rows stay rows: `Range.Rows(2)` counts one row, and so does what Offset and Resize make of it.
         let range = geometry::item(range, axis, call.arg(0), call.arg(1))?;
-        self.acquire(access, &range, RangeAxis::Cells)
+        self.acquire(access, &range, axis)
     }
     fn range_offset(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.with_range(target, |access, _, range, _| {
+        self.with_range(target, |access, _, range, axis| {
             if call.args.len() > 2 {
                 return Err(geometry::bad_count());
             }
             self.acquire(
                 access,
                 &geometry::offset(range, call.arg(0), call.arg(1))?,
-                RangeAxis::Cells,
+                axis,
             )
         })
     }
     fn range_resize(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.with_range(target, |access, _, range, _| {
+        self.with_range(target, |access, _, range, axis| {
             if call.args.len() > 2 {
                 return Err(geometry::bad_count());
             }
             self.acquire(
                 access,
                 &geometry::resize(range, call.arg(0), call.arg(1))?,
-                RangeAxis::Cells,
+                axis,
             )
         })
     }
@@ -469,18 +470,14 @@ impl WorkbookAutomation {
         self.with_range(target, |access, _, range, _| {
             no_args(call)?;
             let whole = geometry::entire_row(range, call.arg(0), call.arg(1))?;
-            // Of a whole sheet the member's name alone says which is meant (`Cells.EntireColumn.AutoFit`).
-            let axis = if whole_sheet(&whole) { RangeAxis::Rows } else { RangeAxis::Cells };
-            self.acquire(access, &whole, axis)
+            self.acquire(access, &whole, RangeAxis::Rows)
         })
     }
     fn range_entire_column(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_range(target, |access, _, range, _| {
             no_args(call)?;
             let whole = geometry::entire_column(range, call.arg(0), call.arg(1))?;
-            // Of a whole sheet the member's name alone says which is meant (`Cells.EntireColumn.AutoFit`).
-            let axis = if whole_sheet(&whole) { RangeAxis::Columns } else { RangeAxis::Cells };
-            self.acquire(access, &whole, axis)
+            self.acquire(access, &whole, RangeAxis::Columns)
         })
     }
 
@@ -698,7 +695,18 @@ impl WorkbookAutomation {
         let formula = self.formula_argument(value).ok_or_else(geometry::type_mismatch)??;
         let formula = if call.member.name.ends_with("Local") { self.formula_of_region(&formula)? } else { formula };
         if call.member.name.contains("R1C1") && !matches!(value, AutoValue::Object(_)) {
-            return Err(AutoError::not_modelled(format!("{} given as R1C1 text", call.label()), "dc-jiaqa"));
+            // Its relative references are kept from A1, as those of a name that `Names.Add` makes.
+            let formula = self.with_name(target, &call.with(Vec::new()), |_, meta, definition| {
+                let sheet = match definition.scope {
+                    calc_doc_model::NameScope::Sheet(sheet) => Some(sheet),
+                    calc_doc_model::NameScope::Workbook => self.book_active(meta).map(CellKey::sheet).or_else(|| meta.model.sheets().first().map(|sheet| sheet.id())),
+                };
+                sheet.and_then(|sheet| calc_engine::convert_defined_name_r1c1(&meta.model, formula.strip_prefix('=').unwrap_or(&formula), sheet))
+                    .map(|formula| AutoValue::text(&formula))
+                    .ok_or_else(|| AutoError::excel(1004, "Application-defined or object-defined error"))
+            })?;
+            let formula = formula.as_text().unwrap_or_default();
+            return self.change_name(target, call, |definition| definition.formula.clone_from(&formula));
         }
         self.change_name(target, call, |definition| definition.formula.clone_from(&formula))
     }
@@ -814,21 +822,17 @@ impl WorkbookAutomation {
             let at = self.book_active(&meta).ok_or_else(|| {
                 AutoError::not_modelled("Name.RefersToRange without active worksheet", OWNER)
             })?;
-            if meta
-                .model
-                .definitions()
-                .name_table()
-                .lookup(
-                    calc_doc_model::NameScope::Sheet(at.sheet()),
-                    &definition.name,
-                )
-                .is_some()
-            {
-                return Err(AutoError::not_modelled(
-                    "Name.RefersToRange with a worksheet-local shadow",
-                    "dc-hsa5.6",
-                ));
-            }
+            // Read from a sheet on which the name's text means this name and no other of the same text.
+            let names = meta.model.definitions().name_table();
+            let own = |sheet| names.lookup(calc_doc_model::NameScope::Sheet(sheet), &definition.name).is_none();
+            let sheet = match definition.scope {
+                calc_doc_model::NameScope::Sheet(sheet) => Some(sheet),
+                calc_doc_model::NameScope::Workbook if own(at.sheet()) => Some(at.sheet()),
+                calc_doc_model::NameScope::Workbook => meta.model.sheets().iter().map(|sheet| sheet.id()).find(|sheet| own(*sheet)),
+            };
+            let Some(at) = sheet.and_then(|sheet| CellKey::new(sheet, at.row(), at.column()).ok()) else {
+                return Err(AutoError::not_modelled("Name.RefersToRange of a name that every worksheet has too", "dc-hsa5.6"));
+            };
             let result = match &access {
                 Access::Session(session, _) => {
                     session.host().resolve_reference_text(at, &definition.name)
@@ -840,19 +844,22 @@ impl WorkbookAutomation {
                     self.acquire(access, &ReferenceLike::area(area), RangeAxis::Cells)
                 }
                 ReferenceTarget::Invalid => Err(AutoError::excel(1004, "")),
-                _ => Err(AutoError::not_modelled(
-                    "Name.RefersToRange definition form",
-                    "dc-hsa5.6",
-                )),
+                // Several areas, or a formula: its value may be a range. A constant has none.
+                _ => {
+                    let session = Self::session_of(access, call)?;
+                    let refused = |why: String| AutoError::not_modelled(format!("Name.RefersToRange: {why}"), "dc-hsa5.6");
+                    let open = session.host().inspect_formula(at).map_err(|why| refused(why.to_string()))?;
+                    let value = open
+                        .evaluate_reference(&format!("={}", definition.name))
+                        .map_err(|why| refused(crate::inspection_reason(&why).to_string()))?;
+                    match value.as_reference().cloned() {
+                        Some(range) => self.acquire(access, &range, RangeAxis::Cells),
+                        None => Err(AutoError::excel(1004, "")),
+                    }
+                }
             }
         })
     }
-}
-
-fn whole_sheet(range: &ReferenceLike) -> bool {
-    range.areas().first().is_some_and(|area| {
-        area.row_count() == calc_value::MAX_ROWS && area.column_count() == calc_value::MAX_COLUMNS
-    })
 }
 
 /// The names that Excel makes itself, which its files hold with the prefix `_xlnm.` (ECMA-376 18.2.5).

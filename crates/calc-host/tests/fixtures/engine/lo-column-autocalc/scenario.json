@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "lo-column-autocalc",
+  "shape": [
+    "column"
+  ],
+  "source": {
+    "author": "LibreOffice Bugzilla",
+    "url": "https://bugs.documentfoundation.org/show_bug.cgi?id=111428",
+    "section": "Calc #111428",
+    "statement": "Inserting a column interrupted automatic updates."
+  },
+  "description": "Move the precedent then the dependent across column boundaries and edit the moved input.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "B1": "=A1*7",
+          "C1": "=SUM(A1:B1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["insert-cols","Grid",1,1],
+    ["set","Grid!B1",5],
+    ["insert-cols","Grid",3,1],
+    ["set","Grid!B1",8],
+    ["set","Grid!C1",3],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

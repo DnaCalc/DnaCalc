@@ -46,7 +46,7 @@ mod registered_macros;
 pub use registered_macros::{AddinCommands, CallAddin};
 mod scheduled;
 mod send_keys;
-pub use send_keys::SentKey;
+pub use send_keys::{Sent, SentKey};
 pub use calc_object_model::command_bars::{MenuItem as CommandBarMenuItem, PopupMenu as CommandBarPopupMenu};
 pub use books::{
     AppCalculate, BookFactory, BookRunner, BookTarget, ChangedCode, MadeBy, Renewed, Told, HostRuntime, PausableMacro, ReadFile, opener_events_enabled, macro_and_book, set_book_factory,
@@ -107,6 +107,7 @@ mod excel4;
 mod mutation;
 mod navigation;
 mod office_controls;
+pub(crate) use office_controls::RibbonState;
 mod ownership;
 mod header_pictures;
 mod pictures;
@@ -123,7 +124,7 @@ mod print_files;
 mod program;
 pub use program::{ProgramAutomation, ProgramFiles};
 pub use saving::{WorkbookFiles, closing_format};
-pub use print::{WorksheetPrint, with_worksheet_print_output};
+pub use print::PrintJob;
 mod book_facts;
 pub(crate) mod information;
 pub(crate) mod kept;
@@ -142,9 +143,11 @@ mod chart_settings;
 mod chart_shadows;
 mod drawing_facts;
 mod drawing_objects;
+mod active_x;
 mod sheet_controls;
 pub use sheet_controls::PlacedControl;
 pub(crate) mod freeforms;
+mod shape_text;
 pub(crate) mod chart_layouts;
 mod chart_styles;
 mod collections;
@@ -252,6 +255,12 @@ pub trait AutomationHost: ApplicationHost {
         None
     }
 
+    /// Shows the person a web or mail address that a macro wants to open, and opens it when they agree. `None` where
+    /// no page runs the macro. As with a question, the error may be that the answer comes later.
+    fn open_address(&self, _address: &str) -> Option<Result<(), AutoError>> {
+        None
+    }
+
     /// The sizes `Range.AutoFit` gives the rows or columns of `area`, from a page that measures displayed text:
     /// points for a row, characters for a column. `None` when no page runs the macro. As with a question, the error
     /// may be that the answer comes later.
@@ -259,9 +268,9 @@ pub trait AutomationHost: ApplicationHost {
         None
     }
 
-    /// Print or preview a worksheet on the page that runs the macro. `begin` raises BeforePrint and says
+    /// Print or preview sheets, or cells of one, on the page that runs the macro. `begin` raises BeforePrint and says
     /// whether the job goes on. It is called again when a handler of the event waited. `None` when no page runs the macro.
-    fn print_worksheet(&self, _sheet: SheetId, _areas: &[GridArea], _preview: bool, _begin: &mut dyn FnMut() -> bool) -> Option<Result<(), AutoError>> {
+    fn print_sheets(&self, _job: &PrintJob, _begin: &mut dyn FnMut() -> bool) -> Option<Result<(), AutoError>> {
         None
     }
 
@@ -744,6 +753,7 @@ impl WorkbookAutomation {
         Self::register_web_publishing(&mut handlers);
         Self::register_threads(&mut handlers);
         Self::register_drawing_objects(&mut handlers);
+        Self::register_active_x(&mut handlers);
         Self::register_sheet_controls(&mut handlers);
         Self::register_chart_layouts(&mut handlers);
         Self::register_chart_styles(&mut handlers);
@@ -752,6 +762,7 @@ impl WorkbookAutomation {
         Self::register_scenarios(&mut handlers);
         Self::register_slicer_objects(&mut handlers);
         Self::register_freeforms(&mut handlers);
+        Self::register_shape_text(&mut handlers);
         Self::register_shape_links(&mut handlers);
         Self::register_sought_formats(&mut handlers);
         Self::register_object_clipboard(&mut handlers);
@@ -1110,6 +1121,7 @@ impl WorkbookAutomation {
         let identity = session.events_identity();
         // The session's ScreenUpdating is the runtime's cell: one value, whoever sets it.
         session.share_screen_updating(self.runtime().app.screen_updating.clone());
+        session.share_multithreaded(self.runtime().app.multithreaded.clone());
         session.share_table_typing(self.runtime().app.table_typing.clone());
         session.share_default_file_path(self.runtime().app.default_file_path.clone());
         let previous = self.scope.borrow().clone();
@@ -1430,6 +1442,7 @@ impl WorkbookAutomation {
         if call.args.is_empty() || call.args.len() > 2 {
             return Err(geometry::bad_count());
         }
+        let mut axis = RangeAxis::Cells;
         let mut range = self.range_argument(access, meta, call.arg(0), sheet)?;
         if sheet.is_some_and(|sheet| range.sheet() != sheet) {
             return Err(AutoError::excel(1004, ""));
@@ -1463,8 +1476,12 @@ impl WorkbookAutomation {
             )
             .expect("valid endpoints");
             range = ReferenceLike::area(GridArea::new(first, last).expect("same worksheet"));
+            // From one row to another it is the rows between them.
+            if let AutoValue::Object(first) = call.arg(0) {
+                axis = first.range_axis();
+            }
         }
-        self.acquire(access, &range, RangeAxis::Cells)
+        self.acquire(access, &range, axis)
     }
     /// Member-independent access and lifetime validation, shared by workbook handlers.
     fn with_target(
@@ -1986,21 +2003,23 @@ impl WorkbookAutomation {
             }
             // Type defaults to xlExcelLinks (Microsoft's own example calls LinkSources with no argument; mvr1
             // finding 11).
-            if !matches!(
-                call.arg(0),
-                AutoValue::Missing | AutoValue::I2(1) | AutoValue::I4(1) | AutoValue::R4(1.0) | AutoValue::R8(1.0)
-            ) {
-                return Err(AutoError::not_modelled(
-                    "Workbook.LinkSources link type",
-                    OWNER,
-                ));
-            }
             let unavailable = || {
                 AutoError::not_modelled("Workbook.LinkSources external reference", OWNER)
             };
             let definitions = meta.model.definitions();
             if definitions.has_unread_external_books() {
                 return Err(unavailable());
+            }
+            match call.arg(0) {
+                AutoValue::Missing | AutoValue::I2(1) | AutoValue::I4(1) | AutoValue::R4(1.0) | AutoValue::R8(1.0) => {}
+                // xlOLELinks, xlPublishers and xlSubscribers: Empty where the workbook has none. A link to a program is the
+                // only one that is read without a file.
+                kind if geometry::integer(kind).is_ok_and(|kind| matches!(kind, 2 | 5 | 6))
+                    && definitions.external_books().all(|(_, book)| book.target.is_some() || book.absolute_target.is_some()) =>
+                {
+                    return Ok(AutoValue::Empty);
+                }
+                _ => return Err(AutoError::not_modelled("Workbook.LinkSources link type", OWNER)),
             }
 
             let full_name = self.book_full_name(meta);
@@ -2462,6 +2481,9 @@ impl ObjectModel for WorkbookAutomation {
             }) {
                 return refusal;
             }
+            if let Some(answer) = self.ribbon_bar(target, call) {
+                return answer;
+            }
             // An add-in asks this at its start too, when no workbook may be open yet.
             if calc_object_model::command_bars::CommandBars::is_collection(target)
                 && call.member.name.starts_with("Get")
@@ -2511,6 +2533,12 @@ impl ObjectModel for WorkbookAutomation {
                     return Err(geometry::bad_count());
                 }
                 return self.execute_sort_clear(call.lcid);
+            }
+            if calc_object_model::command_bars::CommandBars::is_collection(target)
+                && member == "ExecuteMso"
+                && let Some(answer) = self.office_control(call)
+            {
+                return answer;
             }
             return runtime.command_bars.invoke(self.application(), target, call, Some(workbook));
         }

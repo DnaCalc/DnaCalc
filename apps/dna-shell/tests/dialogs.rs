@@ -720,7 +720,8 @@ fn go_to_moves_the_selection_and_go_to_special_selects_the_cells_of_a_kind() {
     let Some(Kind::List(places, _)) = dialog::state(session).unwrap().field("go-to.list").map(|field| field.kind.clone()) else {
         panic!("the Go to list");
     };
-    assert_eq!(places[0].value, "Sheet1!$A$1");
+    assert_eq!(places[0].value, "$A$1");
+    assert_eq!(dialog::state(session).unwrap().text("go-to.reference"), "A1");
     dialog::press(session, "go-to.special");
     page.settle();
     dialog::poll(session);
@@ -5599,6 +5600,7 @@ fn add_ins_shows_the_programs_list_while_it_is_open() {
         security: windows_compatibility.map(|_| calc_skin::AddinSecurity {
             own: None,
             levels: vec![calc_skin::MacroSecurity::Off, calc_skin::MacroSecurity::Unguarded],
+            default: None,
         }),
     };
     desk.set(listed("windows.xll", Some(false)));
@@ -5623,6 +5625,13 @@ fn add_ins_shows_the_programs_list_while_it_is_open() {
     page.settle();
     assert_eq!(dialog::open(session), None);
     assert_eq!(session.open_watches(), watches);
+
+    // The window says what holds for an add-in without a choice of its own, so the answer names the default.
+    let told = session.watch(query::AddinsOf {});
+    page.settle();
+    let dna_kit::Live::Ready(answer) = session.read(told) else { panic!("the list arrived") };
+    let defaults: Vec<_> = answer.body.addins.iter().map(|addin| addin.security.as_ref().map(|security| security.default)).collect();
+    assert_eq!(defaults, [Some(Some(calc_skin::MacroSecurity::Off)), None]);
 }
 
 /// Native-only: mounts the shell on the real workbook service. "Run a macro" runs a loaded add-in's command by its name,

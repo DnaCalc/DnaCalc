@@ -787,5 +787,113 @@
       "cpuid",
       "xgetbv"
     ]
-  }
+  },
+  "file_exceptions": [
+    {
+      "file": "crates/calc-ffi-functions/src/lib.rs",
+      "allows": [
+        "extern \"system\"",
+        "#[link] attribute"
+      ],
+      "reason": "The C library: other programs call these functions, so it exports them with the system's C convention"
+    },
+    {
+      "file": "crates/calc-ffi-functions/src/page.rs",
+      "allows": [
+        "#[link] attribute"
+      ],
+      "reason": "The C library in a page: it takes the page's own functions from JavaScript"
+    },
+    {
+      "file": "crates/calc-ffi-formulas/src/lib.rs",
+      "allows": [
+        "extern \"system\"",
+        "#[link] attribute"
+      ],
+      "reason": "The C library: other programs call these functions, so it exports them with the system's C convention"
+    },
+    {
+      "file": "crates/calc-hosting-ffi/src/lib.rs",
+      "allows": [
+        "extern \"system\"",
+        "std::fs"
+      ],
+      "reason": "The C library: other programs call these functions, so it exports them with the system's C convention, and it opens and saves workbooks by their path"
+    },
+    {
+      "file": "crates/calc-hosting-ffi/src/com.rs",
+      "allows": [
+        "extern \"system\"",
+        "std::fs"
+      ],
+      "reason": "DnaCalc.Application, the COM class of the C library on Windows"
+    },
+    {
+      "file": "crates/calc-host-vba/src/macro_files.rs",
+      "allows": [
+        "std::fs",
+        "std::os"
+      ],
+      "reason": "The computer's files, for macros in a program; left out of browser builds"
+    },
+    {
+      "file": "crates/calc-skin-host/src/computer_files.rs",
+      "allows": [
+        "std::fs"
+      ],
+      "reason": "The computer's files, for add-ins in a program; left out of browser builds"
+    },
+    {
+      "file": "crates/calc-host/src/c_api_dialog/folders.rs",
+      "allows": [
+        "std::fs",
+        "std::os"
+      ],
+      "reason": "The lists of files and folders in an add-in's dialog box show the folder the program works in"
+    },
+    {
+      "file": "crates/calc-vba/src/runtime/portable_declare.rs",
+      "allows": [
+        "std::fs"
+      ],
+      "reason": "Declare off Windows looks for the shared library that a project names"
+    },
+    {
+      "file": "crates/calc-vba/src/runtime/spreadsheet.rs",
+      "allows": [
+        "extern \"system\""
+      ],
+      "reason": "Gives back a COM reference: Release is called through the object's own table"
+    }
+  ],
+  "package_exceptions": [
+    {
+      "package": "calc-hosting-ffi",
+      "target": "x86_64-pc-windows-msvc",
+      "allows": [
+        "calc-com-host",
+        "calc-platform-desktop",
+        "calc-xll-abi",
+        "calc-xll-host",
+        "windows"
+      ],
+      "reason": "DnaCalc.Application, the COM class of the C library; nothing is built on this package"
+    },
+    {
+      "package": "calc-host-vba",
+      "target": "x86_64-pc-windows-msvc",
+      "allows": [
+        "windows-sys"
+      ],
+      "reason": "macro_files.rs asks Windows where the Documents folder is"
+    },
+    {
+      "package": "calc-ffi-functions",
+      "target": "x86_64-unknown-linux-gnu",
+      "allows": [
+        "libc"
+      ],
+      "reason": "The C library asks the system for the local time, for NOW"
+    }
+  ]
 }

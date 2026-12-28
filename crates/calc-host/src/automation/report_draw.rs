@@ -36,12 +36,9 @@ fn drawing_visible_argument(call: &Call<'_>) -> Result<bool, AutoError> {
         return Ok(*visible);
     }
     match number(value)? {
-        -1.0 => Ok(true),
         0.0 => Ok(false),
-        _ => Err(AutoError::not_modelled(
-            format!("{} with a value other than msoTrue or msoFalse", call.label()),
-            SHAPES,
-        )),
+        value if value == -1.0 || value > 0.0 => Ok(true),
+        _ => Err(AutoError::excel(0x8007_0057_u32 as i32, "The specified value is out of range.")),
     }
 }
 
@@ -77,6 +74,56 @@ fn rgb_to_colour(value: i64) -> Result<ShapeColour, AutoError> {
 fn colour_to_rgb(hex: u32) -> i64 {
     let v = i64::from(hex);
     ((v >> 16) & 0xFF) | (v & 0xFF00) | ((v & 0xFF) << 16)
+}
+
+/// The list that a recorded macro writes as text: `={1,2.5}`, `={"a","b"}` or one number alone.
+fn written_list(text: &str) -> Option<Vec<AutoValue>> {
+    let text = text.trim();
+    let text = text.strip_prefix('=').unwrap_or(text).trim();
+    let number = |text: &str| text.trim().parse::<f64>().ok().filter(|number| number.is_finite()).map(AutoValue::R8);
+    let mut rest = text.strip_prefix('{')?.strip_suffix('}')?;
+    let mut list = Vec::new();
+    loop {
+        rest = rest.trim_start();
+        let after = if let Some(quoted) = rest.strip_prefix('"') {
+            let mut item = String::new();
+            let mut letters = quoted.char_indices().peekable();
+            let end = loop {
+                match letters.next()? {
+                    (at, '"') if letters.peek().is_none_or(|(_, next)| *next != '"') => break at + 1,
+                    (_, '"') => item.push(letters.next()?.1),
+                    (_, letter) => item.push(letter),
+                }
+            };
+            list.push(AutoValue::text(&item));
+            quoted[end..].trim_start()
+        } else {
+            let end = rest.find([',', ';', '\\']).unwrap_or(rest.len());
+            list.push(number(&rest[..end])?);
+            &rest[end..]
+        };
+        if after.is_empty() {
+            return Some(list);
+        }
+        rest = after.strip_prefix([',', ';'])?;
+    }
+}
+
+/// The areas of a reference as text: several stand in brackets with commas between them.
+fn written_areas(text: &str) -> Vec<String> {
+    let text = text.trim().trim_start_matches('=').trim();
+    let Some(inside) = text.strip_prefix('(').and_then(|text| text.strip_suffix(')')) else { return vec![text.to_owned()] };
+    let mut areas = vec![String::new()];
+    let mut quoted = false;
+    for letter in inside.chars() {
+        quoted ^= letter == '\'';
+        if letter == ',' && !quoted {
+            areas.push(String::new());
+        } else {
+            areas.last_mut().expect("one area at least").push(letter);
+        }
+    }
+    areas.iter().map(|area| area.trim().to_owned()).collect()
 }
 
 pub(super) fn literal_series_source(
@@ -572,7 +619,10 @@ impl WorkbookAutomation {
                     "Activate method of Chart class failed",
                 ));
             }
-            self.activate_in_session(session, sheet, "Chart", "Activate")?;
+            // As for a worksheet: a hidden sheet stays where it is.
+            if Self::visible_sheet(session, sheet) {
+                self.activate_in_session(session, sheet, "Chart", "Activate")?;
+            }
             Ok(AutoValue::Empty)
         })
     }
@@ -695,6 +745,8 @@ impl WorkbookAutomation {
             self.invoke_named(target, "ChartType", InvokeKind::Put, &[AutoValue::I4(whole)])?;
             return self.change_chart(target, call, |chart| {
                 chart.plots.iter_mut().for_each(|plot| drop(plot.settings.insert("shape".into(), shape.into())));
+                // Unlike a chart of boxes, one of these is seen in perspective (Excel 16.0.20729).
+                chart.settings.insert("view3D/rAngAx".into(), "0".into());
                 Ok(())
             });
         }
@@ -708,6 +760,13 @@ impl WorkbookAutomation {
                 }
                 Ok(())
             });
+        }
+        if matches!(xl, 68 | 71) && !self.real_chart(target, |chart| chart.looks.titled || chart.title.is_some() || chart.title_formula.is_some())? {
+            // The name of its one series does not become the title, as it does for a pie alone (Excel 16.0.20729).
+            self.change_chart(target, call, |chart| {
+                chart.auto_title_deleted = true;
+                Ok(())
+            })?;
         }
         if let Some((_, kind)) = kinds.iter().find(|(known, _)| *known == xl) {
             return self.design_chart(target, call, &[crate::ChartDesign::Kind((*kind).into())]);
@@ -1233,6 +1292,9 @@ impl WorkbookAutomation {
         let part = Self::chart_token(target)?;
         let (_, sheet, _) = Self::report_key(target)?;
         let arg = call.args.last().ok_or_else(geometry::bad_count)?;
+        let literal = |array: &AutoArray| {
+            self.read_host(target, |session, _, _| literal_series_source(array, values, &session.host().entry_environment()))
+        };
         let (reference, source) = match arg {
             AutoValue::Object(_) => {
                 let range = self.source_range(target, arg, sheet)?;
@@ -1241,16 +1303,27 @@ impl WorkbookAutomation {
                 }
                 (Some(range.areas()[0]), None)
             }
-            AutoValue::Text(text) => (
-                None,
-                Some(ChartSeriesSource::Reference(text.to_string_lossy())),
-            ),
-            AutoValue::Array(array) => {
-                let source = self.read_host(target, |session, _, _| {
-                    literal_series_source(array, values, &session.host().entry_environment())
-                })?;
-                (None, Some(source))
+            AutoValue::Text(text) => {
+                let text = text.to_string_lossy();
+                match written_list(&text) {
+                    Some(mut list) => {
+                        // A text among the values counts as nothing, also one that reads as a number.
+                        for text in list.iter_mut().filter(|item| values && matches!(item, AutoValue::Text(_))) {
+                            *text = AutoValue::R8(0.0);
+                        }
+                        (None, Some(literal(&AutoArray::vector(1, list))?))
+                    }
+                    None => {
+                        let areas = written_areas(&text)
+                            .into_iter()
+                            .map(|area| Ok(self.reference_in_a1(&format!("={area}"))?.trim_start_matches('=').to_owned()))
+                            .collect::<Result<Vec<_>, AutoError>>()?;
+                        let text = if let [area] = areas.as_slice() { format!("={area}") } else { format!("=({})", areas.join(",")) };
+                        (None, Some(ChartSeriesSource::Reference(text)))
+                    }
+                }
             }
+            AutoValue::Array(array) => (None, Some(literal(array)?)),
             _ => {
                 return Err(AutoError::not_modelled(
                     "Series.Values/XValues put of this type",
@@ -1270,6 +1343,14 @@ impl WorkbookAutomation {
                     let qualifier = format!("'{}'!", name.replace('\'', "''"));
                     let cells = geometry::address(&ReferenceLike::area(*area), AddressOptions::default(), None)?;
                     ChartSeriesSource::Reference(format!("{qualifier}{cells}"))
+                }
+                (None, Some(ChartSeriesSource::Reference(text))) => {
+                    let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
+                    let found = |cells: &str| matches!(s.host().resolve_reference_text(origin, cells), crate::ReferenceTarget::Area(_));
+                    if !written_areas(text).iter().all(|cells| found(cells)) {
+                        return Err(AutoError::excel(1004, ""));
+                    }
+                    ChartSeriesSource::Reference(text.clone())
                 }
                 (None, Some(source)) => source.clone(),
                 _ => return Err(geometry::type_mismatch()),
@@ -1409,7 +1490,8 @@ impl WorkbookAutomation {
     }
     /// What `OLEObjects` gives for `shape`.
     pub(super) fn ole_item(shape: &Shape) -> ReportItem {
-        if shape.control.is_some() { ReportItem::PlacedControl(shape.id) } else { ReportItem::OleObject(shape.name.clone()) }
+        let by_number = shape.control.is_some() || shape.made && shape.kept.is_some();
+        if by_number { ReportItem::PlacedControl(shape.id) } else { ReportItem::OleObject(shape.name.clone()) }
     }
     pub(super) fn ole_object<T>(&self, target: &ObjectRef, read: impl Fn(usize, &Shape) -> T) -> Result<T, AutoError> {
         self.read_host(target, |session, sheet, _| {
@@ -1489,6 +1571,7 @@ impl WorkbookAutomation {
                     ReportItem::Shape(id)
                     | ReportItem::TextFrame2(id)
                     | ReportItem::TextRange2(id)
+                    | ReportItem::ShapeTextPart(id, _)
                     | ReportItem::FillFormat(id)
                     | ReportItem::LineFormat(id)
                     | ReportItem::ConnectorFormat(id)
@@ -2046,7 +2129,7 @@ impl WorkbookAutomation {
         }
         let host = session.host();
         let (left, top, width, height) = if let Some(id) = Self::control_id(target) {
-            host.anchor_rectangle(sheet, &Self::control_of(session, sheet, id)?.anchor)
+            host.control_rectangle(sheet, Self::control_of(session, sheet, id)?)
         } else {
             let place = host.object_rectangle(sheet, Self::shape_id_of(target)?);
             return place.ok_or_else(|| AutoError::excel(424, "Object required"));
@@ -2248,6 +2331,9 @@ impl WorkbookAutomation {
     /// "b" typed with vbCr read back as "a" LF "b").
     pub(super) fn range_text(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
+        if let Some(part) = self.part_text(target) {
+            return part;
+        }
         let id = Self::shape_id_of(target)?;
         self.read_host(target, |s, sheet, _| {
             let shape = Self::shape_of(s, sheet, id)?;
@@ -2257,6 +2343,9 @@ impl WorkbookAutomation {
     pub(super) fn range_put_text(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let id = Self::shape_id_of(target)?;
         let text = text_arg(call.args.last().ok_or_else(geometry::bad_count)?)?;
+        if Self::part_of_text(target).is_some() {
+            return self.put_part_text(target, call, &text);
+        }
         self.shape_command(target, call, ShapeChange::Text { id, text })
     }
     fn colour_child(&self, target: &ObjectRef, call: &Call<'_>, line: bool) -> Reply {
@@ -2265,7 +2354,7 @@ impl WorkbookAutomation {
             return self.paint_next(target, call);
         }
         let (workbook, sheet, item) = Self::report_key(target)?;
-        if let ReportItem::ShapeTextColour(_) = item {
+        if let ReportItem::ShapeTextColour(..) = item {
             return Ok(report(workbook, sheet, "ColorFormat", item));
         }
         let id = Self::shape_id_of(target)?;
@@ -2419,6 +2508,8 @@ impl WorkbookAutomation {
                 match (shape.kind, shape.geometry.as_deref()) {
                     (ShapeKind::TextBox, _) => 17,
                     (ShapeKind::Picture, _) if shape.media.as_ref().is_some_and(|media| media.link.is_some()) => 11,
+                    // msoOLEControlObject
+                    (ShapeKind::Picture, _) if shape.kept.as_deref() == Some("ActiveX control") => 12,
                     (ShapeKind::Picture, _) => 13,
                     (ShapeKind::Group, _) => 6,
                     (ShapeKind::Slicer, _) => 25,

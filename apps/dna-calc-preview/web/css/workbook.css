@@ -692,13 +692,16 @@
 /* Format Stale Values is a display setting. Keep the cell's authored underline if it has one. */
 .dna-sheet[data-format-stale="true"] :is(.dna-stale-value, .dna-stale-text) { text-decoration-line: line-through; }
 .dna-sheet[data-format-stale="true"] .dna-stale-value.dna-font-underline { text-decoration-line: underline line-through; }
-/* A row too low for its text shows the lines its vertical alignment holds: the last one at the bottom. */
+/* A row too low for its text shows the lines its vertical alignment holds: the last one at the bottom. A word that is
+   wider than its column goes on in the next line. Chrome does that by itself in the worksheet, because a person can type
+   there; Firefox does not. */
 .dna-sheet .dna-wrapped-text {
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
     line-height: var(--dna-cell-line, inherit);
     white-space: pre-wrap;
+    overflow-wrap: break-word;
     overflow: hidden;
 }
 /* The filter's arrow stands over the end of the header, on its own paper, whatever fill the table's style gives the
@@ -994,12 +997,13 @@
     color: var(--dna-paper);
 }
 /* The entries' border lies outside to the right too, which must not make it scroll sideways. */
-.dna-filter-menu { padding: 0; max-block-size: calc(100vh - 1px); max-inline-size: min(22rem, 100vw - 1px); overflow: hidden auto; }
+.dna-filter-menu { padding: 0; max-block-size: calc(100vh - 1px); max-inline-size: calc(100vw - 1px); overflow: hidden auto; }
 .dna-filter-menu:focus { outline: none; }
 /* The entries bring a border of their own, which lies outside. */
 .dna-filter-menu > .dna-form { margin: -1px; }
 /* The list below them has the ground of the entries. */
-.dna-filter-menu > div > .dna-form { --dna-bg: var(--dna-paper); }
+.dna-filter-list { position: relative; }
+.dna-filter-menu .dna-filter-list > .dna-form { --dna-bg: var(--dna-paper); }
 
 /* The draft's one in-cell editor waits here while its cell is not drawn; its cell's slot adopts it. */
 .dna-editor-park { position: absolute; inset: 0 auto auto 0; inline-size: 0; block-size: 0; overflow: hidden; }
@@ -1023,6 +1027,13 @@
     text-indent: 0;
 }
 .dna-inline-editor .oc-editor { min-height: 0; min-block-size: 100%; border-radius: 0; font: inherit; }
+/* Text and numbers are typed in the cell's own colours, its fill behind them, as in Excel. A cell without a colour of
+   its own has the black its text will have after Enter (ink.rs), also where it shows an error now. A formula has the colours of
+   its parts, which are made for the window's paper. The field itself stays unseen, but its caret has the text's colour. */
+.dna-sheet td:has(> .dna-editor-slot) { color: light-dark(#000000, var(--dna-ink)); }
+.dna-inline-editor .oc-editor[data-plain] { background: var(--dna-sheet-cell-fill, var(--dna-paper)); }
+.dna-inline-editor .oc-editor[data-plain] :is(pre, textarea) { color: inherit; }
+.dna-inline-editor .oc-editor[data-plain] textarea { -webkit-text-fill-color: transparent; caret-color: auto; }
 .dna-inline-editor :is(.oc-editor pre, .oc-editor textarea, .oc-mirror) {
     min-height: 0;
     padding: var(--dna-cell-drop, 0px) var(--dna-gap-1) 0;
@@ -1635,6 +1646,7 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
 /* Zoom and guides are screen aids. Printed dimensions belong to Page Setup. */
 @media screen {
     .dna-print-paper { zoom: var(--preview-zoom, 100%); }
+    .dna-print-again { display: none; }
     .dna-show-margins .dna-print-guides { display: block; position: absolute; inset: 0; z-index: 1; pointer-events: none; }
     .dna-print-guides > div { position: absolute; inset: 0; }
     .dna-guide-sides { border-inline: 1px dashed var(--dna-accent-ink); }

@@ -97,6 +97,9 @@ const VIDEO: &[(&str, &str)] = &[
     ),
 ];
 const PAGES: &str = "docs/site/pages";
+/// The page about the libraries, and the version of the published release `libraries-v<version>` that it links to.
+const LIBRARIES: &str = "docs/site/developers/libraries.md";
+const LIBRARIES_RELEASE: &str = "0.3.0";
 const LAYOUT: &str = "docs/site/layout.json";
 const WITNESS: &str = "crates/calc-func/witness-status.tsv";
 const FUZZ_STATUS: &str = crate::fuzz::smart::table::PATH;
@@ -633,6 +636,58 @@ pub(super) fn build(
     Ok(())
 }
 
+/// Writes a Markdown page of ours with its Markdown edition. `## Title {#id}` gives a section a stable anchor (the
+/// renderer escapes raw HTML): the marker leaves both editions, and the HTML heading gets the id.
+fn write_anchored(
+    output: &Path,
+    layout: &Layout<'_>,
+    file: &str,
+    route: &str,
+    page: &str,
+    finish: impl FnOnce(String) -> String,
+) -> Result<(), String> {
+    if page.contains("{{") {
+        return Err(format!("{file}: unresolved placeholder"));
+    }
+    let title = page
+        .lines()
+        .next()
+        .and_then(|line| line.strip_prefix("# "))
+        .ok_or_else(|| format!("{file} has no title"))?;
+    let mut anchors = Vec::new();
+    let plain = page
+        .lines()
+        .map(|line| {
+            let level = line.bytes().take_while(|&byte| byte == b'#').count();
+            let marked = line.strip_suffix('}').and_then(|line| line.rsplit_once(" {#"));
+            match marked {
+                Some((heading, id)) if level > 1 && heading[level..].starts_with(' ') => {
+                    anchors.push((level, heading[level + 1..].to_owned(), id.to_owned()));
+                    heading
+                }
+                _ => line,
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let route = route.trim_matches('/');
+    let extra = llms::write_edition(output, &format!("/{route}/index.md"), &plain)?;
+    let mut html = markdown(&plain);
+    for (level, title, id) in &anchors {
+        let title = escape(title);
+        let heading = format!("<h{level}>{title}</h{level}>");
+        if !html.contains(&heading) {
+            return Err(format!("{file}: heading {title:?} not rendered"));
+        }
+        html = html.replacen(&heading, &format!(r#"<h{level} id="{id}">{title}</h{level}>"#), 1);
+    }
+    let body = format!(r#"<article class="site-doc">{}</article>"#, finish(html));
+    write_nested(
+        &output.join(route).join("index.html"),
+        layout.page(&format!("/{route}/"), title, &extra, &body).as_bytes(),
+    )
+}
+
 /// The pages around the Formula Explorer (fxi1 picks 16, 17): the CalcFunc page with its Markdown
 /// edition, and the gallery's rooms, generated from `docs/fun/formula-gallery.json`.
 fn build_explorer_pages(
@@ -654,61 +709,35 @@ fn build_explorer_pages(
                 "[`{short}`](https://github.com/DnaCalc/DnaCalc/blob/{commit}/crates/calc-func/src/lib.rs)"
             ),
         );
-    if page.contains("{{") {
-        return Err("docs/site/developers/calcfunc.md: unresolved placeholder".to_owned());
-    }
-    let title = page
-        .lines()
-        .next()
-        .and_then(|line| line.strip_prefix("# "))
-        .ok_or("docs/site/developers/calcfunc.md has no title")?
-        .to_owned();
-    // `## Title {#id}` gives a section a stable anchor (the renderer escapes raw HTML): the
-    // marker leaves both editions, and the HTML heading gets the id.
-    let mut anchors = Vec::new();
-    let page = page
-        .lines()
-        .map(|line| match line.strip_prefix("## ").and_then(|rest| rest.strip_suffix('}')) {
-            Some(rest) => match rest.rsplit_once(" {#") {
-                Some((title, id)) => {
-                    anchors.push((title.to_owned(), id.to_owned()));
-                    format!("## {title}")
-                }
-                None => line.to_owned(),
-            },
-            None => line.to_owned(),
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    let edition = "/developers/calcfunc/index.md";
-    let extra = llms::write_edition(output, edition, &page)?;
-    let mut html = markdown(&page);
-    for (title, id) in &anchors {
-        let heading = format!("<h2>{}</h2>", escape(title));
-        if !html.contains(&heading) {
-            return Err(format!("docs/site/developers/calcfunc.md: heading {title:?} not rendered"));
-        }
-        html = html.replacen(&heading, &format!(r#"<h2 id="{id}">{}</h2>"#, escape(title)), 1);
-    }
     // The example link is code in the Markdown edition and a working link on the page.
     let example = "https://dnacalc.com/onecalc/#f=%3DROUND%282.345%2C2%29";
-    html = html.replacen(
-        &format!("<code>{example}</code>"),
-        &format!(r#"<a href="{example}"><code>{example}</code></a>"#),
-        1,
-    );
-    let body = format!(r#"<article class="site-doc">{html}</article>"#);
-    write_nested(
-        &output.join("developers/calcfunc/index.html"),
-        layout
-            .page("/developers/calcfunc/", &title, &extra, &body)
-            .as_bytes(),
-    )?;
+    write_anchored(output, layout, "docs/site/developers/calcfunc.md", "/developers/calcfunc/", &page, |html| {
+        html.replacen(
+            &format!("<code>{example}</code>"),
+            &format!(r#"<a href="{example}"><code>{example}</code></a>"#),
+            1,
+        )
+    })?;
     index.add(
         Section::Developers,
         "CalcFunc",
         "/developers/calcfunc/",
-        "Excel's functions in your code: formula links, the runner, and libraries for Python, .NET, JavaScript and more. Rust from the repository.",
+        "Excel's functions in your code: formula links, the runner, and Rust from the repository.",
+    );
+
+    // `cargo xtask libraries` runs the examples of this page too.
+    let release = format!("libraries-v{LIBRARIES_RELEASE}");
+    let page = source(root, LIBRARIES)?
+        .replace("{{version}}", LIBRARIES_RELEASE)
+        .replace("{{download}}", &format!("https://github.com/DnaCalc/DnaCalc/releases/download/{release}"))
+        .replace("{{release}}", &format!("https://github.com/DnaCalc/DnaCalc/releases/tag/{release}"))
+        .replace("{{guide}}", &format!("https://github.com/DnaCalc/DnaCalc/blob/{release}/docs/guide/libraries"));
+    write_anchored(output, layout, LIBRARIES, "/libraries/", &page, |html| html)?;
+    index.add(
+        Section::Developers,
+        "Libraries",
+        "/libraries/",
+        "Excel's functions, formulas and workbooks in your own program: which library to use, downloads, and an example for C, Python, C#, PowerShell, JavaScript and VBA.",
     );
 
     let gallery: serde_json::Value = serde_json::from_str(&source(root, GALLERY)?)
@@ -1712,6 +1741,12 @@ mod tests {
                 assert!(!calcfunc.contains("&lt;h2") && !calcfunc.contains("{#"), "no markup shown as text");
                 assert!(calcfunc.contains(r#"<a href="https://dnacalc.com/onecalc/#f=%3DROUND%282.345%2C2%29">"#));
                 assert!(source(&dir, "developers/calcfunc/index.md")?.contains("FUNC.ROUND.json"));
+                assert!(calcfunc.contains(r#"<h2 id="libraries">"#), "the old anchor stays");
+                let libraries = source(&dir, "libraries/index.html")?;
+                for id in ["functions", "formulas", "workbooks", "python", "csharp", "powershell", "javascript", "c", "vba"] {
+                    assert!(libraries.contains(&format!(r##"href="#{id}""##)) && libraries.contains(&format!(r#" id="{id}""#)), "{id}");
+                }
+                assert!(!libraries.contains("{#") && index.contains("https://dnacalc.com/libraries/"));
                 let rooms = source(&dir, "onecalc/gallery/index.html")?;
                 assert!(rooms.contains(r#"href="/onecalc/gallery/hall-of-shame/""#));
                 let room = source(&dir, "onecalc/gallery/recursion/index.html")?;

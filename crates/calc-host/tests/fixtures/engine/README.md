@@ -6,6 +6,11 @@ sheet, switch to manual and calculate, turn iteration on) and compare the whole 
 every step, so an engine error (stale cell, wrong order, missing recalculation, wrong spill
 extent) shows as a difference at the step that caused it.
 
+See [Excel calculation statements and executable cases](STATEMENTS.md) for the
+cases drawn from Charles Williams, Microsoft, spreadsheet implementations'
+issue trackers and mailing lists, GitHub Gists and creator posts. It links each case to
+the statement it probes and explains how to replay the set or take fresh Excel readings.
+
 One command: `cargo xtask scenario` replays every case in DNA Calc against the committed Excel
 readings and prints the counts per case and per step kind. `cargo xtask scenario --case <name>`
 runs one case; `--out <dir>` writes `summary.json` and one `<case>.json` with every difference;
@@ -110,6 +115,7 @@ Each step is a JSON array: the operation, then its arguments. A cell or range is
 | `["fill-down", range]`, `["fill-right", range]` | first row or column fills the rest | range-op |
 | `["copy", from, to]` | copy and paste all | range-op |
 | `["calc-mode", "manual"\|"automatic"]` | | calc-control |
+| `["calculate-row-major", range]` | Excel Range.CalculateRowMajorOrder: each formula of the range once, in reading order, with the values the cells hold. | calc-control |
 | `["calculate"]`, `["calculate-sheet", sheet]`, `["calculate-range", range]`, `["calculate-full"]`, `["calculate-rebuild"]` | | calc-control |
 | `["iteration", true\|false]`, `["max-iterations", n]`, `["max-change", x]` | one application property each (Excel calculates after each put) | iteration |
 | `["data-table", range, row_input, column_input]` | `Range.Table`; an input is a cell or `null` | data-table |
@@ -186,7 +192,8 @@ For each case the job builds `book.xlsx` from the spec when the case has none (s
 raw directory, never anywhere else), opens a copy of it, replays the steps and writes
 `excel.json`. `-Install` copies new `book.xlsx` and `excel.json` files into the case directories.
 `make-scenarios.py` writes the generated cases' `scenario.json` files (all cases but
-`probe-basic`, `random-*`, whose generator is retired, and `fuzz-*`, which come from
+`cw-*`, `ms-*`, `gc-*`, `lo-*`, `gist-*`, `creator-*`, `other-*`,
+`row-major-*`, `lifted-text-*` and `circle-automatic`, which are authored directly, `probe-basic`, `random-*`, whose generator is retired, and `fuzz-*`, which come from
 `cargo xtask workbook-fuzz questions`); a case whose `scenario.json` changed needs a new `excel.json`, and a new
 `book.xlsx` when its `workbook` member changed. `-SaveStates` keeps a copy of the workbook after
 every step for triage; never take readings with it (a save calculates circular cells).

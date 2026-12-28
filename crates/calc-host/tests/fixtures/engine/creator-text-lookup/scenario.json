@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-text-lookup",
+  "shape": [
+    "text"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/formulas/case-sensitive-lookup",
+    "section": "Case-sensitive lookup",
+    "statement": "A lookup over the results of EXACT can distinguish values that an ordinary lookup considers equivalent."
+  },
+  "description": "Search for both spellings of A with a ring, then vary the width. Compare exact matching, default lookup and reverse search.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "A",
+          "A2": "a",
+          "A3": "=UNICHAR(65345)",
+          "A4": "=UNICHAR(65313)",
+          "A5": "=UNICHAR(197)",
+          "A6": "=\"A\"&UNICHAR(778)",
+          "B1": 1,
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "B5": 16,
+          "B6": 32,
+          "C1": "a",
+          "D1": "=XLOOKUP(C1,A1:A6,B1:B6)",
+          "D2": "=XLOOKUP(C1,A1:A6,B1:B6,,0,-1)",
+          "D3": "=INDEX(B1:B6,MATCH(TRUE,EXACT(C1,A1:A6),0))",
+          "D4": "=MATCH(C1,A1:A6,0)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!C1","=UNICHAR(65345)"],
+    ["formula","Grid!C1","=UNICHAR(197)"],
+    ["set","Grid!C1","test"],
+    ["formula","Grid!C1","=\"A\"&UNICHAR(778)"],
+    ["set","Grid!C1","A"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

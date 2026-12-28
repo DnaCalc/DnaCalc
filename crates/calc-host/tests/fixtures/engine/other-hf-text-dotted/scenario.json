@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-hf-text-dotted",
+  "shape": [
+    "hf"
+  ],
+  "source": {
+    "author": "hyperformula issue tracker",
+    "url": "https://github.com/handsontable/hyperformula/issues/58",
+    "section": "hyperformula #58",
+    "statement": "Case sensitivity and wildcard matching affect the comparison operators and searches. EXACT has separate rules."
+  },
+  "description": "Separate dotted and dotless i in both directions. Repeat with the combining dot above.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=UNICHAR(304)",
+          "A2": "=\"i\"",
+          "B1": "=A1=A2",
+          "B2": "=EXACT(A1,A2)",
+          "B3": "=A1<A2",
+          "B4": "=A1>A2",
+          "C1": "=UPPER(A1)",
+          "C2": "=LOWER(A1)",
+          "C3": "=UPPER(A2)",
+          "C4": "=LOWER(A2)",
+          "D1": "=SEARCH(A1,A2)",
+          "D2": "=FIND(A1,A2)",
+          "D3": "=COUNTIF(A1:A2,A2)",
+          "D4": "=XMATCH(A2,A1:A2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A1","=UNICHAR(305)"],
+    ["formula","Grid!A2","=\"I\""],
+    ["formula","Grid!A1","=\"i\"&UNICHAR(775)"],
+    ["formula","Grid!A2","=UNICHAR(304)"],
+    ["formula","Grid!A1","=\"i\""],
+    ["formula","Grid!A2","=\"I\""],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

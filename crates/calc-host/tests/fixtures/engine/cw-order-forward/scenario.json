@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-order-forward",
+  "shape": [
+    "order"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://www.decisionmodels.com/calcsecretsg.htm",
+    "section": "Calculate Selected Range",
+    "statement": "Excel 2007 introduced a separate row-major call for the older traversal order, distinct from dependency-aware Calculate."
+  },
+  "description": "Compare two identical forward chains after one edit. Run ordinary range calculation on the control first. Revisit the other chain until the new value reaches the left edge.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B1": "=C1+1",
+          "C1": "=D1*2",
+          "D1": "=A1*3",
+          "B2": "=C2+1",
+          "C2": "=D2*2",
+          "D2": "=A1*3",
+          "E1": "=B1-B2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode", "manual"],
+    ["set", "Grid!A1", 7],
+    ["calculate-range", "Grid!B2:D2"],
+    ["calculate-row-major", "Grid!B1:D1"],
+    ["calculate-row-major", "Grid!B1:D1"],
+    ["calculate-row-major", "Grid!B1:D1"],
+    ["calculate"],
+    ["set", "Grid!A1", 4],
+    ["calculate-row-major", "Grid!B1:D1"],
+    ["calculate-range", "Grid!B1:D1"],
+    ["calc-mode", "automatic"]
+  ]
+}

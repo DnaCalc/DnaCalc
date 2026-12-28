@@ -358,6 +358,11 @@ impl WorkbookAutomation {
         self.with_range(target, |access, _, range, _| {
             no_args(call)?;
             let area = range.areas()[0];
+            if let Access::Invocation(context) = access
+                && area.cell_count() <= 1_048_576
+            {
+                return texts_while_calculating(&mut **context, area);
+            }
             let cells = Self::session_cells(access, area, "Range.Text")?;
             let Access::Session(session, strict) = access else {
                 unreachable!("session_cells refused");
@@ -517,6 +522,8 @@ impl WorkbookAutomation {
             AutoValue::R8(n) => n.to_string(),
             AutoValue::I4(n) => n.to_string(),
             AutoValue::I2(n) => n.to_string(),
+            AutoValue::R4(n) => n.to_string(),
+            AutoValue::Currency(n) => (*n as f64 / 10_000.0).to_string(),
             AutoValue::Bool(true) => "TRUE".to_owned(),
             AutoValue::Bool(false) => "FALSE".to_owned(),
             _ => {
@@ -581,11 +588,11 @@ impl WorkbookAutomation {
         {
             return Ok(AutoValue::Empty);
         }
-        self.with_linked_files(|| self.mutate_range(target, call, |session, range| {
+        self.with_linked_files(|| self.mutate_locked_areas(target, call, |session, range| {
             if call.args.len() != 1 {
                 return Err(geometry::bad_count());
             }
-            let area = range.areas()[0];
+            let areas = range.areas();
             let region = session.host().entry_environment().profile.filter(|_| call.member.name.ends_with("Local"));
             // A value that is no text has no separators of the region yet.
             let entry_of = |value: &AutoValue| -> Result<String, AutoError> {
@@ -597,41 +604,40 @@ impl WorkbookAutomation {
                     _ => entry,
                 })
             };
+            // The entries that repeat another cell's formula, with that cell.
+            let mut moved = Vec::new();
             let mut entries = match call.arg(0) {
                 AutoValue::Array(a) => {
                     let (rows, columns) = a.grid_size();
                     if u64::from(rows) * u64::from(columns) != a.values.len() as u64 {
-                        return Err(AutoError::not_modelled(
-                            "Range.Formula array of unusual shape",
-                            OWNER,
-                        ));
+                        return Err(geometry::type_mismatch());
                     }
-                    // A 1-D VBA array goes along each row of the range (a column
-                    // range gets its first element in every row). A 2-D array goes element by element and
-                    // the cells it does not reach get #N/A, as an array entered into a larger range does.
-                    let one_dimensional =
-                        matches!(a.shape, calc_object_model::AutoArrayShape::Vector { .. });
-                    let mut entries = Vec::with_capacity(area.cell_count() as usize);
-                    for row in 0..area.row_count() {
-                        for column in 0..area.column_count() {
-                            let at = CellKey::new(
-                                area.sheet(),
-                                area.first().row() + row,
-                                area.first().column() + column,
-                            )
-                            .expect("cell in valid area");
-                            let source = if one_dimensional { 0 } else { row };
-                            let entry = if source < rows && column < columns {
-                                entry_of(&a.values[(source * columns + column) as usize])?
-                            } else {
-                                "#N/A".to_owned()
+                    let one_dimension = matches!(a.shape, calc_object_model::AutoArrayShape::Vector { .. });
+                    let mut entries = Vec::new();
+                    for (index, area) in areas.iter().enumerate() {
+                        for at in calc_func::area_cells(*area) {
+                            let (row, column) = (at.row() - area.first().row(), at.column() - area.first().column());
+                            let entry = match laid(rows, columns, one_dimension, index, row, column) {
+                                Some([(from, across), (down, right)]) => {
+                                    let entry = entry_of(&a.values[(from * columns + across) as usize])?;
+                                    if entry.starts_with('=') && !r1c1 && (down, right) != (row, column) {
+                                        let first = CellKey::new(at.sheet(), area.first().row() + down, area.first().column() + right)
+                                            .map_err(|_| geometry::type_mismatch())?;
+                                        moved.push((entries.len(), first));
+                                    }
+                                    entry
+                                }
+                                None => "#N/A".to_owned(),
                             };
                             entries.push((GridArea::cell(at), entry));
                         }
                     }
                     entries
                 }
-                other => vec![(area, entry_of(other)?)],
+                other => {
+                    let entry = entry_of(other)?;
+                    areas.iter().map(|area| (*area, entry.clone())).collect()
+                }
             };
             if call.member.name.ends_with("Local") {
                 for (_, entry) in &mut entries {
@@ -639,16 +645,41 @@ impl WorkbookAutomation {
                         .ok_or_else(|| AutoError::excel(1004, "Application-defined or object-defined error"))?;
                 }
             }
+            for (index, first) in moved {
+                let (cells, entry) = &mut entries[index];
+                let relative = convert_text(session.host().model(), entry, first, false)?;
+                *entry = convert_text(session.host().model(), &relative, cells.first(), true)?;
+            }
             if r1c1 {
                 for (cells, entry) in &mut entries {
                     if entry.starts_with('=') {
                         *entry = convert_text(session.host().model(), entry, cells.first(), true)?;
                     }
                 }
+            } else if !matches!(call.arg(0), AutoValue::Array(_)) {
+                // One text for several areas is relative to the first cell of the first one.
+                for (cells, entry) in entries.iter_mut().skip(1).filter(|(_, entry)| entry.starts_with('=')) {
+                    let relative = convert_text(session.host().model(), entry, areas[0].first(), false)?;
+                    *entry = convert_text(session.host().model(), &relative, cells.first(), true)?;
+                }
             }
             Ok(SessionCommand::EnterEntries { entries, form, regional: call.member.name.ends_with("Local") })
         }))
     }
+}
+
+/// Which element of an array of `rows` by `columns` the cell at `row` and `column` of area number `area` gets, for
+/// `Range.Value` and `Range.Formula` alike. One row stands in every row and one column in every column; what an
+/// array of more does not reach is `None` (#N/A). From the second area on, a one-row array of two dimensions runs
+/// down the area and a one-column array across it (Excel's answers in fixtures/filters-and-sheets).
+/// Behind it the row and column of the first cell with that element: a formula there moves along to the cells that
+/// repeat it (fixtures/several-areas).
+pub(super) fn laid(rows: u32, columns: u32, one_dimension: bool, area: usize, row: u32, column: u32) -> Option<[(u32, u32); 2]> {
+    let turned = area > 0 && !one_dimension && (rows == 1) != (columns == 1);
+    let (row, column) = if turned { (column, row) } else { (row, column) };
+    let (row, column) = (if rows == 1 { 0 } else { row }, if columns == 1 { 0 } else { column });
+    let first = if turned { (column, row) } else { (row, column) };
+    (row < rows && column < columns).then_some([(row, column), first])
 }
 
 /// `Range.Formula` of a cell, for a worksheet function that runs.
@@ -687,6 +718,29 @@ fn formula_while_calculating(
             Err(why) => Err(AutoError::not_modelled(why, FORMULA_OWNER)),
         },
     }
+}
+
+/// `Range.Text` in a worksheet function: item 53 of GET.CELL for each cell, which the formula then depends on.
+fn texts_while_calculating(context: &mut dyn calc_func::UserFunctionContext, area: GridArea) -> Reply {
+    let mut shared: Option<calc_value::ExcelText> = None;
+    for at in calc_func::area_cells(area) {
+        let cell = ReferenceLike::cell(at);
+        let failed = |why: String| AutoError::not_modelled(format!("Range.Text inside a worksheet function: {why}"), FORMULA_OWNER);
+        context.values_of(&cell).map_err(failed)?;
+        let shown = context
+            .information(calc_xll_values::XLF_GET_CELL, &[CalcValue::number(53.0), CalcValue::reference(cell)], Some(area.sheet()))
+            .map_err(|(_, why)| failed(why))?;
+        let shown = match shown.core_ref() {
+            CoreRef::Text(text) => text.clone(),
+            _ => calc_value::ExcelText::from_utf16_code_units(Vec::new()),
+        };
+        match &shared {
+            Some(first) if *first != shown => return Ok(AutoValue::Null),
+            Some(_) => {}
+            None => shared = Some(shown),
+        }
+    }
+    Ok(shared.map_or_else(|| AutoValue::text(""), AutoValue::Text))
 }
 
 /// Show the authored formula through Excel's array-evaluation readback.

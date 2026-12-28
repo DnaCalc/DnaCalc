@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-name-draw",
+  "shape": [
+    "name"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://www.decisionmodels.com/calcsecretsb.htm",
+    "section": "When names are evaluated",
+    "statement": "Different uses of a defined formula can cause separate evaluations."
+  },
+  "description": "Compare two uses of a random name with a LET binding and a repeated reference to a single cell. Only Boolean relations are compared by value.",
+  "change_only_sheets": [
+    "Draw"
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=TrialDraw=TrialDraw",
+          "A2": "=LET(sample,TrialDraw,sample=sample)",
+          "A3": "=Draw!A1=Draw!A1"
+        }
+      },
+      {
+        "name": "Draw",
+        "cells": {
+          "A1": "=TrialDraw"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "TrialDraw",
+        "refers_to": "=RAND()"
+      }
+    ]
+  },
+  "steps": [
+    ["calculate"],
+    ["calculate"],
+    ["name", "TrialDraw", "=0.375"],
+    ["calculate"],
+    ["name", "TrialDraw", "=RAND()"],
+    ["calculate-full"]
+  ]
+}

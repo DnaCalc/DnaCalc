@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-filter-empty",
+  "shape": [
+    "filter"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/filter-function",
+    "section": "Notes",
+    "statement": "A filter with no matching rows needs a fallback to avoid an empty-array error. An error in its mask propagates."
+  },
+  "description": "Pass through no results, one, several, an error and recovery. Compare omitted fallback with empty text and test the downstream spill.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 11,
+          "A2": 22,
+          "A3": 33,
+          "B1": 0,
+          "B2": 0,
+          "B3": 0,
+          "C1": "=FILTER(A1:A3,B1:B3)",
+          "D1": "=FILTER(A1:A3,B1:B3,\"\")",
+          "E1": "=ROWS(C1#)",
+          "E2": "=COUNTA(D1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!B2", 1],
+    ["set", "Grid!B3", 1],
+    [
+      "set",
+      "Grid!B1",
+      {
+        "e": "#N/A"
+      }
+    ],
+    ["set", "Grid!B1", 0],
+    ["set", "Grid!B2", 0],
+    ["set", "Grid!B3", 0],
+    ["calculate-full"]
+  ]
+}

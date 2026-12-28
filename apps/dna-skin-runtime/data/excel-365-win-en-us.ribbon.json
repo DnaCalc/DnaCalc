@@ -811,6 +811,11 @@
    "command": "classic.merge-center",
    "image": "merge-center"
   },
+  "MinimizeRibbon": {
+   "kind": "toggle",
+   "label": "Collapse the Ribbon",
+   "command": "shell.toggle-ribbon"
+  },
   "NameCreateFromSelection": {
    "kind": "button",
    "command": "classic.create-names"

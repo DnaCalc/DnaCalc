@@ -23,6 +23,21 @@ If you don't know which kind you have, look at the file:
 - **Office Add-in.** A small web application from the Office store or from your company. DNA Calc takes it as a `.zip` file with its
   `manifest.xml`. In the Windows, Linux and Mac apps you can also choose the `manifest.xml` in the add-in's own folder.
 
+## Add-ins that need .NET on Windows
+
+Many add-ins, such as those made with Excel-DNA, are written for .NET, Microsoft's free runtime. Those for .NET Framework 4 work on every
+Windows PC. Those for .NET 6 or later need the [.NET Desktop Runtime](https://dotnet.microsoft.com/download) (x64) of the version they
+were made for. If it is missing, the add-in shows a message that names the version, and does not load.
+
+We recommend Microsoft's installer for the whole PC. Windows Update can then keep .NET up to date, and Excel finds it too. If you may
+not install for the whole PC, a .NET in your own folder (`%LOCALAPPDATA%\Microsoft\dotnet`) also works in DNA Calc. With Microsoft's `dotnet-install`
+script, install both parts: `-Runtime dotnet` and `-Runtime windowsdesktop`. DNA Calc looks for the
+version that the add-in needs on the whole PC first, then in your folder. Excel looks only on the whole PC, so the same add-in may not load
+there.
+
+DNA Calc can run one version of .NET 6 or later at a time, as Excel can. The first add-in you load decides which. If another add-in then needs a
+version that does not go with it, it shows a message and does not load.
+
 ## An XLL add-in on Linux, on a Mac or in the browser
 
 An `.xll` file is a Windows program, so it cannot run on Linux, on a Mac or in a web page. Its source code often can. (On Linux you can also
@@ -95,7 +110,12 @@ Unguarded. While the add-in is not loaded, you choose it in the Add-ins window, 
 
 XLL and COM add-ins have no Guarded level. They are programs that run with all your rights, and DNA Calc cannot hold them back.
 
-**Default** in the list means that you have not chosen. DNA Calc keeps your choice on your computer and never takes it from the add-in's
+The list shows the level of each add-in. **Default (Off)** means that you have not chosen for this add-in and that your default is Off. A level
+on its own, such as **Unguarded**, is your choice for this add-in, and the default does not apply to it. Below the list the window says what
+that means for the add-in you selected. **Change the default…** opens [Macro security](macros.md), where the default for all workbooks and
+add-ins is.
+
+DNA Calc keeps your choice on your computer and never takes it from the add-in's
 file. When the file of an add-in changes, for example because you installed a new version, DNA Calc asks you again before it loads it. It looks
 at the add-in's own file and not at others beside it, except for an Office Add-in, where it looks at all of them. A COM add-in it knows by
 its registered name.

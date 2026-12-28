@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-uf-delete-other",
+  "shape": [
+    "uf"
+  ],
+  "source": {
+    "author": "Univer issue tracker",
+    "url": "https://github.com/dream-num/univer/issues/7305",
+    "section": "Univer #7305",
+    "statement": "Deleting rows on another sheet can move formulas without adjusting their references."
+  },
+  "description": "Delete rows in the second sheet, then change a shifted input. Observe local and cross-sheet references without assuming a particular active sheet.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=Ledger!C4",
+          "B1": "=SUM(Ledger!A4:B4)"
+        }
+      },
+      {
+        "name": "Ledger",
+        "cells": {
+          "A4": 3,
+          "B4": 5,
+          "C4": "=SUM(A4:B4)",
+          "A6": 64,
+          "B6": 32
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["delete-rows","Ledger",1,2],
+    ["set","Ledger!A2",11],
+    ["set","Ledger!B4",256],
+    ["calculate"],
+    ["calculate-rebuild"]
+  ]
+}

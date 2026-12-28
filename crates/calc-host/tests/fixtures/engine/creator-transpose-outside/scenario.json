@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-transpose-outside",
+  "shape": [
+    "transpose"
+  ],
+  "source": {
+    "author": "Journal of Accountancy",
+    "url": "https://www.journalofaccountancy.com/issues/2012/apr/transpositionerrors/",
+    "section": "Transposition errors in Excel",
+    "statement": "Transposing a row of formulas can change its references. Locking both coordinates keeps references fixed."
+  },
+  "description": "Rotate a reference above the worksheet boundary while preserving an absolute control.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "C1": "=A1",
+          "D1": "=$A$1",
+          "H1": "=IFERROR(F1,99)",
+          "H2": "=F2",
+          "H3": "=FORMULATEXT(F1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["paste-transposed","Grid!C1:D1","Grid!F1"],
+    ["set","Grid!A1",7],
+    ["set","Grid!E1",10],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

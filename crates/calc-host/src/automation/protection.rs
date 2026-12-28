@@ -9,8 +9,6 @@ use crate::{Allow, Editor, HostState, ProtectSheet, ProtectedEdit, ProtectionRef
 const OWNER: &str = "dc-9b7zd";
 /// Protecting the workbook's structure.
 const BOOK_OWNER: &str = "dc-x8cb5";
-/// Allow* arguments, and UserInterfaceOnly on a protected sheet (open).
-const ALLOW_OWNER: &str = "dc-ml3k0";
 
 /// Whether the cells of style `style` are locked: the format's own flag, else its cell style's, else locked.
 pub(crate) fn style_locked(host: &HostState, style: u32) -> bool {
@@ -383,11 +381,7 @@ impl WorkbookAutomation {
         let ObjectKey::Worksheet { workbook, .. } = target.key else { return Err(geometry::type_mismatch()) };
         let runtime = self.runtime();
         let was_person_only = runtime.app.person_only.borrow().contains(&(workbook, sheet));
-        let flag = |index: usize, default: bool| match call.arg(index) {
-            AutoValue::Missing | AutoValue::Empty => Ok(default),
-            AutoValue::Bool(b) => Ok(*b),
-            _ => Err(geometry::type_mismatch()),
-        };
+        let flag = |index: usize, default: bool| geometry::flag(call.arg(index), default);
         let protect = ProtectSheet {
             password,
             objects: flag(1, true)?,
@@ -415,12 +409,18 @@ impl WorkbookAutomation {
                     }
                     session.protect_sheet(sheet, &protect).map_err(protection_refusal)?;
                 }
-                // Protecting a sheet that is already protected without a password leaves its protection as it is.
-                Some(held) if protect.user_interface_only && !call.arg(4).is_missing() && !held.user_interface_only => {
-                    return Err(AutoError::not_modelled(
-                        "Worksheet.Protect with UserInterfaceOnly on a sheet already protected",
-                        ALLOW_OWNER,
-                    ));
+                // Protecting a sheet that is already protected without a password leaves its protection as it is, but
+                // not where UserInterfaceOnly is said (Excel's answers in fixtures/filters-and-sheets).
+                Some(held) if !call.arg(4).is_missing() => {
+                    let same = protect.password.is_none()
+                        && (protect.objects, protect.contents, protect.scenarios, protect.allow) == (held.objects, held.contents, held.scenarios, held.allow);
+                    if !same || !protect.user_interface_only && held.user_interface_only {
+                        let protect = ProtectSheet { no_select: held.no_select, ..protect.clone() };
+                        session.protect_sheet(sheet, &protect).map_err(protection_refusal)?;
+                    } else if protect.user_interface_only {
+                        // Workbook_Open procedures protect every sheet of the file so again, because no file keeps this.
+                        session.open_to_programs(sheet);
+                    }
                 }
                 Some(_) => return Ok(AutoValue::Empty),
                 None => session.protect_sheet(sheet, &protect).map_err(protection_refusal)?,
@@ -469,8 +469,7 @@ impl WorkbookAutomation {
         let password = Self::new_password(call.arg(0))?;
         let flag = |index: usize| match call.arg(index) {
             AutoValue::Missing | AutoValue::Empty => Ok(None),
-            AutoValue::Bool(b) => Ok(Some(*b)),
-            _ => Err(geometry::type_mismatch()),
+            value => geometry::boolean(value).map(Some),
         };
         // Windows is read and does nothing, as in Excel.
         let (structure, _) = (flag(1)?, flag(2)?);

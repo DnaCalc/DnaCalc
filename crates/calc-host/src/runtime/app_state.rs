@@ -42,11 +42,45 @@ impl Drop for UndoCallbackScope<'_> {
     }
 }
 
+/// `Application.MultiThreadedCalculation`: Enabled, ThreadMode and the manual ThreadCount.
+#[derive(Clone, Copy)]
+pub(crate) struct MultiThreaded {
+    pub enabled: bool,
+    /// xlThreadModeManual, not xlThreadModeAutomatic.
+    pub manual: bool,
+    pub count: i32,
+}
+
+impl MultiThreaded {
+    fn processors() -> i32 {
+        static PROCESSORS: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+        *PROCESSORS.get_or_init(|| {
+            std::thread::available_parallelism().map_or(1, |n| i32::try_from(n.get()).unwrap_or(i32::MAX))
+        })
+    }
+
+    /// What `ThreadCount` answers: one when it is off, the PC's processors in automatic mode.
+    pub fn thread_count(self) -> i32 {
+        match self {
+            Self { enabled: false, .. } => 1,
+            Self { manual: true, count, .. } => count,
+            _ => Self::processors(),
+        }
+    }
+
+    /// The threads a recalculation uses: never more than the PC has processors, and in automatic mode at most
+    /// eight, since sixteen were no faster than eight on a PC with eight cores (dc-dxm).
+    pub fn calculation_threads(self) -> usize {
+        let most = if self.manual { Self::processors() } else { Self::processors().min(8) };
+        usize::try_from(self.thread_count().min(most)).unwrap_or(1).max(1)
+    }
+}
+
 pub(crate) struct AppState {
     /// `Application.ScreenUpdating`: a flag the application holds; no renderer is attached here.
     pub screen_updating: Rc<Cell<bool>>,
-    /// `Application.MultiThreadedCalculation`: Enabled, ThreadMode (XlThreadMode) and the manual ThreadCount.
-    pub multithreaded: Cell<(bool, i32, i32)>,
+    /// `Application.MultiThreadedCalculation`, for every workbook of the application; sessions share this cell.
+    pub multithreaded: Rc<Cell<MultiThreaded>>,
     /// `Application.EnableEvents`: one switch for every workbook of the application; sessions share this cell.
     pub enable_events: Rc<Cell<bool>>,
     /// `Application.Calculation`: one mode for every workbook of the application (dc-6jt0v); sessions share this cell.
@@ -113,8 +147,9 @@ pub(crate) struct AppState {
     pub code_waits: Cell<bool>,
     /// A page shows the workbooks and presses the keys that macros send.
     pub takes_keys: Cell<bool>,
-    /// The keys that macros sent and no page took yet.
-    pub sent_keys: RefCell<Vec<crate::automation::SentKey>>,
+    pub ribbon: crate::automation::RibbonState,
+    /// The keys and commands that macros sent and no page took yet.
+    pub sent_keys: RefCell<Vec<crate::automation::Sent>>,
     /// What the last member call changed of its arguments.
     pub changed_arguments: RefCell<Vec<(usize, calc_object_model::AutoValue)>>,
     /// The shape or Forms control a program selected (`Shape.Select`), with its workbook and sheet, until cells are selected.
@@ -176,7 +211,7 @@ impl Default for AppState {
     fn default() -> Self {
         Self {
             screen_updating: Rc::new(Cell::new(true)),
-            multithreaded: Cell::new((true, 0, 1)),
+            multithreaded: Rc::new(Cell::new(MultiThreaded { enabled: true, manual: false, count: 1 })),
             enable_events: Rc::new(Cell::new(true)),
             calculation: Rc::default(),
             last_calculation: Cell::default(),
@@ -211,6 +246,7 @@ impl Default for AppState {
             changed_code: RefCell::default(),
             code_waits: Cell::new(false),
             takes_keys: Cell::new(false),
+            ribbon: Default::default(),
             sent_keys: RefCell::default(),
             changed_arguments: RefCell::default(),
             range_ids: RefCell::default(),

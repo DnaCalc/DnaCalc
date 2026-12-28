@@ -416,6 +416,8 @@ pub struct ShapeBody {
     pub bottom_inset: Option<i64>,
     /// `anchor`: `t`, `ctr`, `b` (also `just`, `dist`).
     pub anchor: Option<String>,
+    /// `anchorCtr`: the lines stand together in the middle between the sides, each aligned within their width.
+    pub anchor_centre: bool,
     /// `wrap`: `square` or `none`.
     pub wrap: Option<String>,
     /// `vertOverflow` and `horzOverflow`: `clip`, `overflow`, or `ellipsis` for the first.
@@ -433,17 +435,74 @@ pub struct ShapeBody {
     pub italic: bool,
     pub underline: bool,
     pub colour: Option<ShapeColour>,
-    /// Explicit, individually styled runs in paragraph order; empty when not represented.
+    /// What else the first run states.
+    pub look: RunLook,
+    /// The text in parts with fonts of their own, for each paragraph. Empty when one font serves for all of it.
     pub runs: Vec<Vec<ShapeTextRun>>,
+    /// The file has something in the text that is not kept here: a line break, a field, an effect of letters. Then `runs` is
+    /// empty, and no part of the text can get a font of its own.
+    pub other_parts: bool,
+    /// The indents and distances of each paragraph; one that is not here has none of its own.
+    pub paragraphs: Vec<ParagraphLook>,
     /// The first run's `a:noFill`: the text is there but not drawn (an equation's fallback picture carries it).
     pub text_hidden: bool,
 }
 
-/// A text run whose size, weight, italic state and optional colour are specified.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+/// What a run of text states beside its typeface, size, weight, slant and color (`a:rPr`). `None` is the style's value.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct RunLook {
+    /// The typefaces for East Asian and for complex scripts (`a:ea`, `a:cs`).
+    pub east_asian: Option<String>,
+    pub complex: Option<String>,
+    /// The typeface for symbols (`a:sym`).
+    pub symbol: Option<String>,
+    /// An underline other than a single one (`dbl`, `wavy`, `words`).
+    pub underline: Option<String>,
+    /// `noStrike`, `sngStrike` or `dblStrike`.
+    pub strike: Option<String>,
+    /// `none`, `small` or `all`.
+    pub caps: Option<String>,
+    /// How far the letters stand above their line, in thousandths of a percent of their size.
+    pub baseline: Option<i64>,
+    /// More room between the letters, in hundredths of a point.
+    pub spacing: Option<i64>,
+    /// From which size on letters are kerned, in hundredths of a point.
+    pub kerning: Option<i64>,
+}
+
+/// A distance in a paragraph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TextSpace {
+    /// Thousandths of a percent of a line.
+    Lines(i64),
+    /// Hundredths of a point.
+    Points(i64),
+}
+
+/// What a paragraph states beside its alignment (`a:pPr`). `None` is the style's value. Lengths are in EMU.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ParagraphLook {
+    pub left: Option<i64>,
+    pub right: Option<i64>,
+    /// Of the first line, from the others.
+    pub first: Option<i64>,
+    /// The level of a list, from 0.
+    pub level: Option<i64>,
+    /// From one line to the next.
+    pub within: Option<TextSpace>,
+    pub before: Option<TextSpace>,
+    pub after: Option<TextSpace>,
+    /// `fontAlgn`: `auto`, `t`, `ctr`, `base` or `b`.
+    pub on_line: Option<String>,
+    pub right_to_left: Option<bool>,
+    pub hanging: Option<bool>,
+}
+
+/// A part of a shape's text with a font of its own.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ShapeTextRun {
     pub text: String,
-    /// Explicit Latin typeface, when represented.
+    /// The typeface for Latin letters. One of the theme's is `+mn-lt` or `+mj-lt`.
     pub face: Option<String>,
     /// Hundredths of a point.
     pub size: i64,
@@ -451,25 +510,77 @@ pub struct ShapeTextRun {
     pub italic: bool,
     pub underline: bool,
     pub colour: Option<ShapeColour>,
+    pub look: RunLook,
 }
 
 impl ShapeTextRun {
     pub fn same_style_as(&self, other: &Self) -> bool {
         self.face == other.face && self.size == other.size && self.bold == other.bold && self.italic == other.italic
-            && self.underline == other.underline && self.colour == other.colour
+            && self.underline == other.underline && self.colour == other.colour && self.look == other.look
     }
 }
 
+/// Whether a file can name this typeface.
+fn is_face(face: &str) -> bool {
+    !face.is_empty() && !face.chars().any(|c| c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}'))
+}
+
+/// The size of a shape's text that states none, in hundredths of a point.
+pub const DEFAULT_TEXT_SIZE: i64 = 1100;
+
 impl ShapeBody {
+    /// A run of `text` in the one font of the whole text.
+    pub fn run_of(&self, text: &str) -> ShapeTextRun {
+        ShapeTextRun {
+            text: text.to_owned(), face: self.face.clone(), size: self.size.unwrap_or(DEFAULT_TEXT_SIZE), bold: self.bold,
+            italic: self.italic, underline: self.underline, colour: self.colour.clone(), look: self.look.clone(),
+        }
+    }
+
+    /// Give the text the font of `run`.
+    pub fn take_font(&mut self, run: &ShapeTextRun) {
+        self.face = run.face.clone();
+        if self.size.is_some() || run.size != DEFAULT_TEXT_SIZE {
+            self.size = Some(run.size);
+        }
+        (self.bold, self.italic, self.underline) = (run.bold, run.italic, run.underline);
+        (self.colour, self.look) = (run.colour.clone(), run.look.clone());
+    }
+
+    /// The text of `paragraphs` in its runs, one for a paragraph where one font serves for all.
+    pub fn all_runs(&self, paragraphs: &[String]) -> Vec<Vec<ShapeTextRun>> {
+        match self.rich_runs_for(paragraphs) {
+            Some(runs) => runs.to_vec(),
+            None => paragraphs.iter().map(|text| if text.is_empty() { Vec::new() } else { vec![self.run_of(text)] }).collect(),
+        }
+    }
+
+    /// Take `runs` as the text's: the first gives the font of the whole, and they are kept apart only where they differ.
+    pub fn set_runs(&mut self, mut runs: Vec<Vec<ShapeTextRun>>) {
+        for paragraph in &mut runs {
+            paragraph.retain(|run| !run.text.is_empty());
+            paragraph.dedup_by(|next, run| {
+                let same = next.same_style_as(run);
+                if same {
+                    run.text.push_str(&next.text);
+                }
+                same
+            });
+        }
+        let Some(first) = runs.iter().flatten().next().cloned() else { return };
+        self.take_font(&first);
+        self.runs = if runs.iter().flatten().any(|run| !run.same_style_as(&first)) { runs } else { Vec::new() };
+    }
+
     /// Runs remain usable only while the paragraph and its first-run properties still match.
     pub fn rich_runs_for(&self, paragraphs: &[String]) -> Option<&[Vec<ShapeTextRun>]> {
         let first = self.runs.iter().flatten().next()?;
         if !self.runs.iter().flatten().any(|run| !run.same_style_as(first))
             || self.runs.iter().flatten().any(|run| !(100..=400_000).contains(&run.size))
-            || self.runs.iter().flatten().any(|run| run.face.as_deref().is_some_and(|face|
-                face.is_empty() || face.starts_with('+') || face.chars().any(|c| c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}'))))
-            || paragraphs.len() != self.runs.len() || self.size != Some(first.size) || self.face != first.face
+            || self.runs.iter().flatten().any(|run| run.face.as_deref().is_some_and(|face| !is_face(face)))
+            || paragraphs.len() != self.runs.len() || self.size.unwrap_or(DEFAULT_TEXT_SIZE) != first.size || self.face != first.face
             || self.bold != first.bold || self.italic != first.italic || self.underline != first.underline || self.colour != first.colour
+            || self.look != first.look
             || self.runs.iter().zip(paragraphs).any(|(runs, text)| runs.iter().map(|run| run.text.as_str()).collect::<String>() != *text)
         { return None; }
         Some(&self.runs)
@@ -720,6 +831,9 @@ pub struct FormControl {
     pub id: u32,
     pub name: String,
     pub anchor: ChartAnchor,
+    /// How it follows its cells, as `Shape::edit_as`: moved and sized with them (`None`), moved only (`oneCell`), or neither
+    /// (`absolute`). A file says it with `moveWithCells` and `sizeWithCells`.
+    pub edit_as: Option<String>,
     /// `objectType`: `Button`, `CheckBox`, `Radio`, `List`, `Drop`, `Scroll`, `Spin`, `GBox`, `Label`, `EditBox`, `Dialog`.
     pub kind: String,
     pub caption: Option<String>,
@@ -751,6 +865,8 @@ pub struct FormControl {
     pub locked: bool,
     /// `controlPr disabled`: it can't be used.
     pub disabled: bool,
+    /// The legacy drawing's `o:lock aspectratio`: one side changes with the other.
+    pub lock_aspect: bool,
     /// How the caption is written.
     pub look: ControlLook,
     /// What a list or combo box shows and how much of it can be chosen.

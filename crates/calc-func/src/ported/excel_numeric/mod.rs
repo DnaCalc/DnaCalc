@@ -232,6 +232,38 @@ pub(crate) type Chosen = SoftAmd;
 ))]
 pub(crate) type Chosen = SoftIntel;
 
+/// What answers in the place of [`Chosen`] where the x87 instructions keep 53 bits ([`keeps_64_bits`]): the backend this
+/// build would have on a processor without them.
+#[cfg(any(feature = "x87-amd", not(feature = "x87-intel")))]
+type InPlaceOfTheProcessor = SoftAmd;
+#[cfg(all(feature = "x87-intel", not(feature = "x87-amd")))]
+type InPlaceOfTheProcessor = SoftIntel;
+
+/// Whether the machine's x87 instructions keep the 64 bits Excel's arithmetic needs. An Intel or AMD processor does, and
+/// Rosetta on a Mac. Windows on an ARM processor runs programs for Intel with x87 registers of 53 bits (measured on
+/// GitHub's `windows-11-arm`, 2026-12-28), so there the software x87 answers, as in a program built for ARM. Only Windows is
+/// asked; elsewhere this is a constant.
+#[cfg(all(windows, any(target_arch = "x86", target_arch = "x86_64"), not(feature = "soft-x87")))]
+fn keeps_64_bits() -> bool {
+    use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
+    static KEEPS: AtomicU8 = AtomicU8::new(0);
+    match KEEPS.load(Relaxed) {
+        0 => {
+            // 1 + 2^-60 is a number of 61 bits. In 53 it is 1.
+            let sum = x87::raw::ext_add(&load(1.0), &load(f64::from_bits(0x3c30_0000_0000_0000)), CW);
+            let keeps = sum != load(1.0);
+            KEEPS.store(if keeps { 1 } else { 2 }, Relaxed);
+            keeps
+        }
+        known => known == 1,
+    }
+}
+
+#[cfg(not(all(windows, any(target_arch = "x86", target_arch = "x86_64"), not(feature = "soft-x87"))))]
+const fn keeps_64_bits() -> bool {
+    true
+}
+
 /// The software backend that answers as [`Chosen`] does, for tests that run a chain on the
 /// software x87 beside an entry point: the exact rounding on [`Hard`] (what those tests measure
 /// there is the hardware against the exact rounding), the same vendor model on the Hybrid and
@@ -295,13 +327,20 @@ impl Drop for AnsweringAs {
 
 /// [`Chosen`], with the four answered by the vendor model the running call asks for
 /// ([`AnsweringAs`], dc-vnkxi). The exactly specified operations have the same bits whoever is
-/// asked, so they stay where the build runs them.
+/// asked, so they stay where the build runs them, unless the machine's x87 keeps too few bits
+/// ([`keeps_64_bits`]).
 pub(crate) struct Selected;
+
+macro_rules! of_build {
+    ($op:ident($($arg:expr),*)) => {
+        if keeps_64_bits() { Chosen::$op($($arg),*) } else { InPlaceOfTheProcessor::$op($($arg),*) }
+    };
+}
 
 macro_rules! of_selected {
     ($op:ident($($arg:expr),*)) => {
         match answering() {
-            None => Chosen::$op($($arg),*),
+            None => of_build!($op($($arg),*)),
             Some(ProcessorModel::Intel) => SoftIntel::$op($($arg),*),
             Some(ProcessorModel::Amd) => SoftAmd::$op($($arg),*),
         }
@@ -309,19 +348,19 @@ macro_rules! of_selected {
 }
 
 impl Fpu for Selected {
-    fn add(a: &Ext80, b: &Ext80, cw: u16) -> Ext80 { Chosen::add(a, b, cw) }
-    fn sub(a: &Ext80, b: &Ext80, cw: u16) -> Ext80 { Chosen::sub(a, b, cw) }
-    fn mul(a: &Ext80, b: &Ext80, cw: u16) -> Ext80 { Chosen::mul(a, b, cw) }
-    fn div(a: &Ext80, b: &Ext80, cw: u16) -> Ext80 { Chosen::div(a, b, cw) }
-    fn sqrt(x: &Ext80, cw: u16) -> Ext80 { Chosen::sqrt(x, cw) }
-    fn rndint(x: &Ext80, cw: u16) -> Ext80 { Chosen::rndint(x, cw) }
-    fn scale(x: &Ext80, k: &Ext80, cw: u16) -> Ext80 { Chosen::scale(x, k, cw) }
-    fn prem1_quo(x: &Ext80, modulus: &Ext80, cw: u16) -> (Ext80, u8) { Chosen::prem1_quo(x, modulus, cw) }
+    fn add(a: &Ext80, b: &Ext80, cw: u16) -> Ext80 { of_build!(add(a, b, cw)) }
+    fn sub(a: &Ext80, b: &Ext80, cw: u16) -> Ext80 { of_build!(sub(a, b, cw)) }
+    fn mul(a: &Ext80, b: &Ext80, cw: u16) -> Ext80 { of_build!(mul(a, b, cw)) }
+    fn div(a: &Ext80, b: &Ext80, cw: u16) -> Ext80 { of_build!(div(a, b, cw)) }
+    fn sqrt(x: &Ext80, cw: u16) -> Ext80 { of_build!(sqrt(x, cw)) }
+    fn rndint(x: &Ext80, cw: u16) -> Ext80 { of_build!(rndint(x, cw)) }
+    fn scale(x: &Ext80, k: &Ext80, cw: u16) -> Ext80 { of_build!(scale(x, k, cw)) }
+    fn prem1_quo(x: &Ext80, modulus: &Ext80, cw: u16) -> (Ext80, u8) { of_build!(prem1_quo(x, modulus, cw)) }
     fn f2xm1(x: &Ext80, cw: u16) -> Ext80 { of_selected!(f2xm1(x, cw)) }
     fn fyl2x(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 { of_selected!(fyl2x(y, x, cw)) }
     fn fpatan(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 { of_selected!(fpatan(y, x, cw)) }
     fn tan(x: &Ext80, cw: u16) -> Ext80 { of_selected!(tan(x, cw)) }
-    fn store(x: &Ext80, cw: u16) -> f64 { Chosen::store(x, cw) }
+    fn store(x: &Ext80, cw: u16) -> f64 { of_build!(store(x, cw)) }
 }
 
 /// The backend the entry points run, counted under the `x87-count` feature (dc-xado4).
@@ -332,7 +371,7 @@ pub(crate) type Native = Counting<Selected>;
 
 /// The chosen backend's name, for reports: the operations' side, then who answers the four.
 pub(crate) fn backend_name() -> &'static str {
-    let hard_exact = cfg!(all(any(target_arch = "x86", target_arch = "x86_64"), not(feature = "soft-x87")));
+    let hard_exact = cfg!(all(any(target_arch = "x86", target_arch = "x86_64"), not(feature = "soft-x87"))) && keeps_64_bits();
     let amd = cfg!(feature = "x87-amd");
     let intel = cfg!(feature = "x87-intel") && !amd;
     match (hard_exact, amd, intel) {
@@ -831,7 +870,7 @@ pub(crate) fn excel_x87_add(a: f64, b: f64) -> f64 {
         not(feature = "x87-count")
     ))]
     {
-        x87::add(a, b)
+        if keeps_64_bits() { x87::add(a, b) } else { binary_with::<Native>(Native::add, a, b) }
     }
     #[cfg(not(all(
         any(target_arch = "x86", target_arch = "x86_64"),
@@ -852,7 +891,7 @@ pub(crate) fn excel_x87_sub(a: f64, b: f64) -> f64 {
         not(feature = "x87-count")
     ))]
     {
-        x87::sub(a, b)
+        if keeps_64_bits() { x87::sub(a, b) } else { binary_with::<Native>(Native::sub, a, b) }
     }
     #[cfg(not(all(
         any(target_arch = "x86", target_arch = "x86_64"),
@@ -873,7 +912,7 @@ pub(crate) fn excel_x87_mul(a: f64, b: f64) -> f64 {
         not(feature = "x87-count")
     ))]
     {
-        x87::mul(a, b)
+        if keeps_64_bits() { x87::mul(a, b) } else { binary_with::<Native>(Native::mul, a, b) }
     }
     #[cfg(not(all(
         any(target_arch = "x86", target_arch = "x86_64"),
@@ -947,7 +986,7 @@ pub(crate) fn excel_x87_div(a: f64, b: f64) -> f64 {
         not(feature = "x87-count")
     ))]
     {
-        x87::div(a, b)
+        if keeps_64_bits() { x87::div(a, b) } else { binary_with::<Native>(Native::div, a, b) }
     }
     #[cfg(not(all(
         any(target_arch = "x86", target_arch = "x86_64"),
@@ -969,7 +1008,7 @@ pub(crate) fn excel_x87_recip(x: f64) -> f64 {
         not(feature = "x87-count")
     ))]
     {
-        x87::recip(x)
+        if keeps_64_bits() { x87::recip(x) } else { binary_with::<Native>(Native::div, 1.0, x) }
     }
     #[cfg(not(all(
         any(target_arch = "x86", target_arch = "x86_64"),
@@ -994,7 +1033,7 @@ pub(crate) fn excel_atan(x: f64) -> f64 {
         not(feature = "x87-count")
     ))]
     {
-        if answering().is_some() { atan_with::<Native>(x) } else { x87::atan(x) }
+        if answering().is_some() || !keeps_64_bits() { atan_with::<Native>(x) } else { x87::atan(x) }
     }
     #[cfg(not(all(
         any(target_arch = "x86", target_arch = "x86_64"),
@@ -1024,7 +1063,7 @@ pub(crate) fn excel_atan_reduced(x: f64) -> f64 {
         not(feature = "x87-count")
     ))]
     {
-        if answering().is_some() { atan_reduced_with::<Native>(x) } else { x87::atan_reduced(x) }
+        if answering().is_some() || !keeps_64_bits() { atan_reduced_with::<Native>(x) } else { x87::atan_reduced(x) }
     }
     #[cfg(not(all(
         any(target_arch = "x86", target_arch = "x86_64"),
@@ -1653,6 +1692,9 @@ mod tests {
         }
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         for bits in LN_WITNESSES_EXACT_FYL2X_ROUNDS_THE_OTHER_WAY {
+            if !keeps_64_bits() {
+                break;
+            }
             let x = load(f64::from_bits(bits));
             let hard = Hard::fyl2x(&ext_ln2(), &x, CW);
             let soft = Soft::fyl2x(&ext_ln2(), &x, CW);

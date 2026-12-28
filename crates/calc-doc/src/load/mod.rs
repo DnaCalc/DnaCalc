@@ -70,7 +70,7 @@ pub(crate) mod validation;
 pub use chart::{Chart, ChartAnchor, ChartData, ChartPlot, ChartSeries, DrawingPoint, SheetCharts};
 pub use calc_doc_model::SheetShapes;
 pub use conditional::{
-    BarAxis, BarExtension, ColorScale, ConditionalFormat, ConditionalRule, DataBar, IconSet,
+    BarAxis, BarExtension, ColorScale, ConditionalFormat, ConditionalRule, DataBar, IconSet, NO_ICON,
     Threshold,
 };
 pub use error::{CellError, LoadError};
@@ -227,6 +227,10 @@ pub struct SheetActiveXControl {
     pub linked_cell: String,
     /// The cells its list comes from.
     pub list_fill_range: String,
+    /// Whether it prints with the sheet.
+    pub prints: bool,
+    /// Whether its class is loaded when the workbook opens.
+    pub auto_load: bool,
     pub anchor: Option<ChartAnchor>,
 }
 
@@ -1067,7 +1071,13 @@ impl LoadedWorkbook {
     /// notes and chart series follow the edit and are no part of the answer.
     pub fn unread_sheet_reference(&self, sheet: SheetId, names: &[String]) -> Option<&'static str> {
         let unread_formulas = has_unread_formulas(&self.model, sheet);
-        sheet_names::on_sheet(&self.package, self.sheet(sheet)?, unread_formulas, names)
+        let definitions = self.model.definitions();
+        let rules = definitions.conditional_rules(sheet).iter()
+            .filter(|source| crate::conditional_rule(source).is_ok_and(|rule| !rule.has_unheld_extension()))
+            .flat_map(|source| source.formulas.iter().chain(&source.threshold_formulas));
+        let checks = definitions.validations(sheet).iter().flat_map(|rule| rule.formula1.iter().chain(&rule.formula2));
+        let followed = rules.chain(checks).map(|formula| formula.trim().to_owned()).collect();
+        sheet_names::on_sheet(&self.package, self.sheet(sheet)?, unread_formulas, &followed, names)
     }
 
     /// [`Self::unread_sheet_reference`] for a move of cells: without the links, which keep the address they were given,
@@ -1092,9 +1102,19 @@ impl LoadedWorkbook {
     /// copy made from the model can refuse instead of leaving it out. `None` when there is no such content.
     pub fn sheet_content_outside_model(&self, sheet: SheetId) -> Option<&'static str> {
         const UNREAD: &str = "content that could not be read";
+        const OBJECTS: &str = "embedded objects or controls";
         let part = self.sheet(sheet)?.part().name();
-        for rel in self.package.relationships_of(Some(part)).into_iter().flat_map(|rels| rels.items()) {
+        let links = || self.package.relationships_of(Some(part)).into_iter().flat_map(|rels| rels.items());
+        let count = |kind: &str| links().filter(|rel| rel.kind.rsplit('/').next() == Some(kind)).count();
+        // Controls that were all read go with the sheet: buttons and the like, and ActiveX controls with their pictures.
+        let active = self.worksheet_active_x_controls(sheet).iter().filter(|control| control.data.is_some() && control.anchor.is_some()).count();
+        if count("ctrlProp") != self.model().definitions().controls(sheet).len() || count("control") != active {
+            return Some(OBJECTS);
+        }
+        for rel in links() {
             match rel.kind.rsplit('/').next().unwrap_or("") {
+                "ctrlProp" | "control" => {}
+                "image" if active > 0 => {}
                 // The records behind these are modelled, or are a printer's own settings.
                 "comments" | "threadedComment" | "vmlDrawing" | "hyperlink" | "drawing" | "table"
                 | "printerSettings" | "customProperty" => {}
@@ -1102,7 +1122,7 @@ impl LoadedWorkbook {
                 "slicer" | "timeline" => return Some("slicers or timelines"),
                 "pivotTable" => return Some("PivotTables"),
                 "queryTable" => return Some("query tables"),
-                _ => return Some("embedded objects or controls"),
+                _ => return Some(OBJECTS),
             }
         }
         let Ok(xml) = self.package.read_xml(part) else {
@@ -1112,10 +1132,12 @@ impl LoadedWorkbook {
         loop {
             match reader.next_event() {
                 Ok(Some(crate::xml::XmlEvent::Start(e))) => match e.name.local.as_str() {
-                    "oleObjects" | "controls" => return Some("embedded objects or controls"),
+                    "oleObjects" => return Some(OBJECTS),
                     "picture" => return Some("a background picture"),
                     "customSheetViews" => return Some("custom views"),
-                    "dataConsolidate" => return Some("data consolidation settings"),
+                    // Without attributes and sources it says what a sheet without one has.
+                    "dataConsolidate" if e.attributes.is_empty() => {}
+                    "dataConsolidate" | "dataRefs" => return Some("data consolidation settings"),
                     "webPublishItems" => return Some("web publishing settings"),
                     _ => {}
                 },
@@ -1406,7 +1428,7 @@ impl LoadedWorkbook {
                                     "f" => {
                                         parent == Some("c")
                                             && e.attributes.iter().all(|a| {
-                                                a.name.namespace.is_none()
+                                                a.name.is("http://www.w3.org/XML/1998/namespace", "space") || a.name.namespace.is_none()
                                                     && match (
                                                         e.attribute("t"),
                                                         a.name.local.as_str(),
@@ -1845,8 +1867,7 @@ impl LoadedWorkbook {
 
     /// The refusals a save makes of a sheet's part, judged at edit time (dc-1nbp.12): a row or
     /// column insert or delete of a workbook with a macro sheet (its references cannot be moved)
-    /// or with a chart sheet, dialog sheet or sheet without a part (their parts can refer to any
-    /// sheet), and a cell, array or page-setup edit of a macro sheet or of a preserved sheet.
+    /// or with a sheet without a part (its references are not read), and a cell, array or page-setup edit of a macro sheet or of a preserved sheet.
     /// The same refusals, with the same parts, as `author::plan` returns; an edit that leaves the
     /// refused sheets alone is `Ok`.
     fn check_sheet_save(&self, operations: &[WorkbookOp]) -> Result<(), SaveRefusal> {
@@ -1884,9 +1905,9 @@ impl LoadedWorkbook {
                             part: sheet.part().name().to_owned(),
                         });
                     }
-                    if let Some(sheet) =
-                        self.sheets.iter().find(|sheet| sheet.preserved_kind().is_some())
-                    {
+                    if let Some(sheet) = self.sheets.iter().find(|sheet| {
+                        sheet.preserved_kind().is_some() && !crate::save::structural::follows_other_sheets(sheet)
+                    }) {
                         return Err(SaveRefusal::PreservedSheetChanged {
                             part: sheet.part().name().to_owned(),
                             kind: sheet.preserved_kind().unwrap_or_default(),

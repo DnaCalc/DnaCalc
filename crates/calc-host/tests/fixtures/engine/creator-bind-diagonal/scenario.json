@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-bind-diagonal",
+  "shape": [
+    "bind"
+  ],
+  "source": {
+    "author": "My Online Training Hub",
+    "url": "https://www.myonlinetraininghub.com/relative-named-ranges",
+    "section": "Relative names",
+    "statement": "A relative name resolves against the cell using it. Copying a formula can change the referenced position without changing the name."
+  },
+  "description": "Both coordinates are relative. Copy the reader independently down and right. Only the diagonal target changes.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=Diagonal",
+          "B2": 3,
+          "B3": 4,
+          "C2": 5,
+          "C3": 6,
+          "D1": "=A1+A2+B1"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Diagonal",
+        "refers_to": "=Grid!B2"
+      }
+    ]
+  },
+  "steps": [
+    ["copy","Grid!A1","Grid!B1"],
+    ["copy","Grid!A1","Grid!A2"],
+    ["set","Grid!C2",7],
+    ["set","Grid!B3",11],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

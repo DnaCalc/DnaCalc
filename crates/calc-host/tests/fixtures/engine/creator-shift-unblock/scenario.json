@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-shift-unblock",
+  "shape": [
+    "shift"
+  ],
+  "source": {
+    "author": "Allen Wyatt",
+    "url": "https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html",
+    "section": "Adding Rows without Changing a Cell Reference",
+    "statement": "Inserting at the start of a sum can move even an absolute reference. A string passed to INDIRECT stays unchanged."
+  },
+  "description": "Remove a spill obstruction by shifting it down, then shrink and grow the source across the moved obstruction.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B1": "=SEQUENCE(A1)",
+          "B3": 19,
+          "H1": "=SUM(B1#)",
+          "H2": "=B3",
+          "H3": "=INDIRECT(\"B3\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["insert-cells","Grid!B3","rows"],
+    ["set","Grid!A1",4],
+    ["set","Grid!A1",2],
+    ["delete-cells","Grid!B3","rows"],
+    ["set","Grid!A1",3],
+    ["clear","Grid!B3"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

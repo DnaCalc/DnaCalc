@@ -105,6 +105,34 @@ fn extension_icon(events: &mut Events<'_>) -> Result<Option<FilterCriteria>, Loa
     Ok(found.filter(|_| !unread))
 }
 
+/// The columns of a `sortState` by their value, each with whether from high to low; nothing where it sorts by something
+/// else (a color, a list, case, across columns).
+pub(super) fn sort_state(events: &mut Events<'_>, root: &XmlElement) -> Result<Option<Vec<(u32, bool)>>, LoadError> {
+    let off = |e: &XmlElement, name| matches!(e.attribute(name), None | Some("0" | "false"));
+    let mut keys = Some(Vec::new());
+    if !off(root, "caseSensitive") || !off(root, "columnSort") {
+        keys = None;
+    }
+    loop {
+        match events.next()? {
+            Some(XmlEvent::Start(e)) => {
+                let column = e.attribute("ref").and_then(address::area).filter(|(_, first, _, last)| first == last);
+                let plain = e.name.is(MAIN_NAMESPACE, "sortCondition")
+                    && matches!(e.attribute("sortBy"), None | Some("value"))
+                    && ["customList", "dxfId", "iconSet", "iconId"].iter().all(|name| e.attribute(name).is_none());
+                match (&mut keys, column) {
+                    (Some(keys), Some((_, column, _, _))) if plain => keys.push((column, !off(&e, "descending"))),
+                    _ => keys = None,
+                }
+                events.skip()?;
+            }
+            Some(XmlEvent::End(_)) => return Ok(keys),
+            Some(XmlEvent::Text(_)) => {}
+            None => return Err(events.invalid("the sort order ends unexpectedly")),
+        }
+    }
+}
+
 pub(crate) fn read(
     events: &mut Events<'_>,
     root: &XmlElement,
@@ -137,13 +165,16 @@ pub(crate) fn read(
                     .and_then(|s| s.parse::<u32>().ok())
                     .and_then(|n| c.checked_add(n))
                     .filter(|n| *n <= d);
-                // CT_FilterColumn has optional criteria. Explicit normal button settings
-                // have the same semantics as omitted settings; other button states stay
-                // unread until the authored model and projection can retain them.
-                filter.unsupported |= !known(&e, &["colId", "hiddenButton", "showButton"])
-                    || !matches!(e.attribute("hiddenButton"), None | Some("0" | "false"))
-                    || !matches!(e.attribute("showButton"), None | Some("1" | "true"));
+                filter.unsupported |= !known(&e, &["colId", "hiddenButton", "showButton"]);
+                let hidden = boolean(&e, "hiddenButton", false, &mut filter.unsupported);
+                let shown = boolean(&e, "showButton", true, &mut filter.unsupported);
                 if let Some(col) = col {
+                    if hidden {
+                        filter.hidden_buttons.insert(col);
+                    }
+                    if !shown {
+                        filter.merged_buttons.insert(col);
+                    }
                     filter.unsupported |= !seen_columns.insert(col);
                 }
                 let mut criteria = None;
@@ -410,6 +441,12 @@ pub(crate) fn read(
                     }
                 } else {
                     filter.unsupported = true;
+                }
+            }
+            Some(XmlEvent::Start(e)) if e.name.is(MAIN_NAMESPACE, "sortState") => {
+                match sort_state(events, &e)? {
+                    Some(keys) if keys.iter().all(|(column, _)| (c..=d).contains(column)) => filter.sorted = keys,
+                    _ => filter.unsupported = true,
                 }
             }
             Some(XmlEvent::Start(e)) if e.name.is(MAIN_NAMESPACE, "extLst") => {

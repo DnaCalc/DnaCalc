@@ -670,3 +670,32 @@ fn a_chart_counts_text_among_its_values() {
     assert!(text.contains(points), "{text}");
     assert!(text.contains(r#"<c:pt idx="1"><c:v>150.00%</c:v></c:pt>"#), "{text}");
 }
+
+/// Some versions of Excel write the numbers of axes as negative; such a chart is drawn, edited and saved like any other.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_6__axes_with_negative_numbers_belong_to_their_plot() {
+    let negative = |xml: &str| xml.replace("\"1264925584\"", "\"-87386032\"").replace("\"1264926064\"", "\"-87395280\"");
+    let mut book = open(&package_with_part_from(CHARTS, CHART, negative));
+    let view = chart(&book, CHART);
+    assert!(calc_host::chart::axes_associated(&view), "{:?}", view.plots[0].axis_ids);
+    let axis = view.axes.iter().find(|axis| axis.kind == "valAx").unwrap().id;
+    let (sheet, revision) = (sheet(&book), revision(&book));
+    command(&mut book, WorkbookCommand::ChartAxis {
+        sheet, revision, part: view.part, axis, minimum: None, maximum: Some("100".into()), major_unit: None, reversed: false,
+    });
+    let bytes = saved(&mut book);
+    let text = plain_text(&bytes, CHART);
+    assert!(text.contains("<c:axId val=\"-87395280\"/>") && text.contains("<c:max val=\"100\"/>") && !text.contains("42075"), "{text}");
+    let again = chart(&open(&bytes), CHART);
+    assert_eq!(again.axes.iter().find(|held| held.id == axis).unwrap().maximum.as_deref(), Some("100"));
+}
+
+/// Each paragraph and each break of a title is a line of its own.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_6__the_lines_of_a_title_stay_apart() {
+    let more = "<a:t>Column</a:t></a:r><a:br/><a:r><a:t>by region</a:t></a:r></a:p><a:p><a:r><a:t>in units</a:t></a:r>";
+    let book = open(&with(CHARTS, CHART, "<a:t>Column</a:t></a:r>", more));
+    assert_eq!(chart(&book, CHART).title.as_deref(), Some("Column\nby region\nin units"));
+}

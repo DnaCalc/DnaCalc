@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-cycle-cross-sheet",
+  "shape": [
+    "cycle"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation",
+    "section": "Dependence, Dirty Cells, and Recalculated Cells",
+    "statement": "An iterative calculation can use the previous result to begin the next pass."
+  },
+  "description": "Use a loop that crosses sheets twice. Compare one and three passes, then remove the loop and disable iteration.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "First",
+        "cells": {
+          "A1": 0,
+          "B1": "=IF(A1,Second!B1+1,0)"
+        }
+      },
+      {
+        "name": "Second",
+        "cells": {
+          "B1": "=First!B1/2",
+          "B2": "=B1+First!B1"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.001
+    ]
+  },
+  "steps": [
+    ["set", "First!A1", 1],
+    ["calculate-full"],
+    ["calculate"],
+    ["max-iterations", 3],
+    ["calculate-full"],
+    ["set", "First!A1", 0],
+    ["iteration", false],
+    ["calculate-rebuild"]
+  ]
+}

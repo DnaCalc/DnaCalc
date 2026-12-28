@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gist-scan-cancel",
+  "shape": [
+    "scan"
+  ],
+  "source": {
+    "author": "RackofLambda",
+    "url": "https://gist.github.com/RackofLambda/8c38a707b1194825069bb8a780600ce4",
+    "section": "Scanning rows and columns",
+    "statement": "The order of a two-dimensional scan and the choice of seed affect intermediate results."
+  },
+  "description": "Vary the cancellation point and compare intermediate values from a named function and a LAMBDA with the same SUM call.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 100000000000000,
+          "A2": 0.0625,
+          "A3": -100000000000000,
+          "C1": "=SCAN(0,A1:A3,SUM)",
+          "E1": "=SCAN(0,A1:A3,LAMBDA(u,v,SUM(u,v)))",
+          "G1": "=REDUCE(0,A1:A3,SUM)",
+          "G2": "=SUM(A1:A3)",
+          "G3": "=C3-E3"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",0.125],
+    ["set","Grid!A2",0.015625],
+    ["set","Grid!A2",0.5],
+    ["set","Grid!A2",-0.0625],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

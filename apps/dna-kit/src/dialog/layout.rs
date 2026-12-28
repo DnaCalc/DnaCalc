@@ -287,7 +287,7 @@ fn natural_column(fields: &[&Field], sizes: Sizes<'_>) -> f32 {
         let label = (sizes.text)(&caption(field.label).0);
         if !beside(field, sizes) {
             // Their label stands above them; the other kinds have their text in their own width.
-            let above = matches!(field.kind, Kind::List(..) | Kind::Combo(_) | Kind::Multiline { .. });
+            let above = matches!(field.kind, Kind::Options(_) | Kind::List(..) | Kind::Combo(_) | Kind::Multiline { .. } | Kind::Palette { .. });
             if above { own.max(label.min(WIDEST)) } else { own }
         } else if label <= WIDEST_LABEL && labels > 0. {
             labels + LABEL.0 + own
@@ -365,14 +365,14 @@ fn place(field: &Field, x: f32, mut y: f32, width: f32, labels: f32, sizes: Size
         }
         Kind::List(_, rows) => {
             above(&mut y, out);
-            let high = f32::from(*rows) * LINE + 2. * DOWN;
+            let high = dna_forms::list_height(usize::from(*rows)) as f32;
             out.push(plain(id, Part::List, Rect::new(x, y, width, high)));
             y + high
         }
         Kind::Combo(_) => {
             above(&mut y, out);
             out.push(plain(id, Part::Edit, Rect::new(x, y, own, BOX)));
-            let high = 6. * LINE + 2. * DOWN;
+            let high = dna_forms::list_height(6) as f32;
             out.push(plain(id, Part::ComboList, Rect::new(x, y + BOX, own, high)));
             y + BOX + high
         }
@@ -562,7 +562,7 @@ pub(crate) mod tests {
         true
     }
 
-    fn overlap(a: Rect, b: Rect) -> bool {
+    pub(crate) fn overlap(a: Rect, b: Rect) -> bool {
         a.x + 0.01 < b.right() && b.x + 0.01 < a.right() && a.y + 0.01 < b.bottom() && b.y + 0.01 < a.bottom()
     }
 

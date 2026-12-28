@@ -156,6 +156,18 @@ fn stand_in(object: &ObjectRef) -> Option<ObjectRef> {
     Some(own.object_ref())
 }
 
+/// The value of an object of a project that code gives to a member without `Set`: `Range("A1") = OLEObjects(1).Object`.
+/// `None` for one without a default member.
+pub(crate) fn default_value(object: &ObjectRef, model: &Rc<dyn ObjectModel>) -> Result<Option<Variant>, api::TypedFault> {
+    use calcvba_runtime::RuntimeMemberInvokeKind as K;
+    let class = object.class_descriptor().dispatch_interface();
+    if !class.is_some_and(|class| class.members.iter().any(|own| own.is_default_member && matches!(own.invoke_kind, K::Method | K::PropertyGet))) {
+        return Ok(None);
+    }
+    let mut context = api::TypedContext { remaining_blocks: 0 };
+    StandIn::of(object, model.clone()).call(None, DynamicMemberKind::Get, &mut [], &mut context).map(Some)
+}
+
 struct StandIn {
     object: ObjectRef,
     /// The sheet or workbook that `object`, a module such as `Sheet1`, stands for.

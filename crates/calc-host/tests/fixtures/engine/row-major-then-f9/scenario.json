@@ -1,0 +1,85 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "row-major-then-f9",
+ "shape": [
+  "order"
+ ],
+ "description": "One row-major pass leaves old values; then F9, sheet calculation and an edit elsewhere show what still waits.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A1": 2,
+     "B1": "=C1+1",
+     "C1": "=D1*2",
+     "D1": "=A1*3",
+     "E1": "=B1*10",
+     "G1": 0,
+     "H1": "=G1+1"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "set",
+   "Grid!A1",
+   7
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B1:D1"
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "set",
+   "Grid!A1",
+   4
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B1:D1"
+  ],
+  [
+   "calculate-sheet",
+   "Grid"
+  ],
+  [
+   "set",
+   "Grid!A1",
+   5
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B1:D1"
+  ],
+  [
+   "set",
+   "Grid!G1",
+   3
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "set",
+   "Grid!A1",
+   6
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B1:D1"
+  ],
+  [
+   "calc-mode",
+   "automatic"
+  ]
+ ]
+}

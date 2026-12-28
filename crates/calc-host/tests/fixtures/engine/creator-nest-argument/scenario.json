@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-nest-argument",
+  "shape": [
+    "nest"
+  ],
+  "source": {
+    "author": "Ablebits",
+    "url": "https://www.ablebits.com/office-addins-blog/excel-subtotal-function/",
+    "section": "Nested SUBTOTAL",
+    "statement": "An outer subtotal skips inner subtotals, including those using a different summary function."
+  },
+  "description": "Keep SUBTOTAL in the cell and put only the input range behind a name. This is the converse of naming the calculation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 4,
+          "A3": "=SUBTOTAL(9,Parts)",
+          "B1": "=SUBTOTAL(9,A1:A3)",
+          "B2": "=SUM(A1:A3)",
+          "B3": "=SUBTOTAL(9,A3)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Parts",
+        "refers_to": "=Grid!$A$1:$A$2"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",7],
+    ["set","Grid!A2",-2],
+    ["calculate"],
+    ["set","Grid!A2",8],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

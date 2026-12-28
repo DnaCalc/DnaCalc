@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-cx-binomial",
+  "shape": [
+    "cx"
+  ],
+  "source": {
+    "author": "ClosedXML issue tracker",
+    "url": "https://github.com/ClosedXML/ClosedXML/issues/2920",
+    "section": "ClosedXML #2920",
+    "statement": "A binomial probability can be representable even when the separate combination overflows."
+  },
+  "description": "Cross the central-coefficient overflow region, comparing the probability to the adjacent CDF difference and monitoring COMBIN separately.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1028,
+          "A2": "=INT(A1/2)",
+          "B1": "=BINOM.DIST(A2,A1,0.5,FALSE)",
+          "B2": "=BINOM.DIST(A2,A1,0.5,TRUE)-BINOM.DIST(A2-1,A1,0.5,TRUE)",
+          "B3": "=COMBIN(A1,A2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1029],
+    ["set","Grid!A1",1030],
+    ["set","Grid!A1",1031],
+    ["set","Grid!A1",1100],
+    ["set","Grid!A1",100],
+    ["calculate-rebuild"]
+  ]
+}

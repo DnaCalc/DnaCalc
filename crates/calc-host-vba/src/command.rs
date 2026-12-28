@@ -371,9 +371,13 @@ impl WorkbookEvents {
         if self.automation.is_lent() {
             return None;
         }
-        let (mut drawing, copied) = self
-            .automation
-            .with_event_session(session, self.file_project, || self.project.draw_sheet_controls(module, known))?;
+        let moved = self.see_moved_cells(session.host());
+        let (mut drawing, copied) = self.automation.with_event_session(session, self.file_project, || {
+            if moved {
+                self.build_controls();
+            }
+            self.project.draw_sheet_controls(module, known)
+        })?;
         for control in &mut drawing.controls {
             let place = places.iter().find(|(name, _)| name.eq_ignore_ascii_case(&control.name));
             // The controls keep their places as Single. One without a place in the file was moved before it was made.
@@ -495,7 +499,11 @@ impl WorkbookEvents {
         let documents = module.into_iter().flat_map(|_| self.project.document_procedures());
         let named: Vec<_> = self.project.procedures().into_iter().chain(documents).filter(|procedure| {
             procedure.name.eq_ignore_ascii_case(name)
-                && module.is_none_or(|module| procedure.module.eq_ignore_ascii_case(module))
+                && module.map_or_else(
+                    // What the program itself adds to a project never stands in the way of a macro's bare name.
+                    || !calc_vba::is_added(&procedure.module, &procedure.name),
+                    |module| procedure.module.eq_ignore_ascii_case(module),
+                )
         }).collect();
         let public = named.iter().any(|procedure| procedure.public);
         let mut matches = named.into_iter().filter(|procedure| {
@@ -641,6 +649,17 @@ impl WorkbookEvents {
         answers: Option<&DialogAnswers>,
     ) -> Result<InvocationRecord, String> {
         let host = session.host();
+        if let Some(control) = host.active_x_controls(sheet).into_iter().find(|control| control.id == id) {
+            if let Some((_, module, _)) = self.sheet_controls.iter().find(|(own, ..)| *own == sheet) {
+                return self.press_control(session, sheet, module, &control.name, answers);
+            }
+            // Without a running control its code in the sheet's module runs.
+            let names = host.vba_document_names().map_err(|error| format!("{error:?}"))?;
+            let module = names.into_iter().find(|(_, own)| *own == Some(sheet)).map(|(name, _)| name)
+                .ok_or("The sheet has no module.")?;
+            let request = format!("{module}.{}_Click", control.name);
+            return Ok(self.run_procedure_inner(session, &request, &[], answers, None));
+        }
         let control = host.model().definitions().controls(sheet).iter().find(|control| control.id == id && !control.hidden);
         let (caller, assignment) = match control {
             Some(control) => (control.name.clone(), control.macro_name.clone()),
@@ -650,6 +669,56 @@ impl WorkbookEvents {
         };
         let assignment = assignment.ok_or("The drawing has no assigned macro.")?;
         Ok(self.run_procedure_inner(session, &assignment, &[], answers, Some(&caller)))
+    }
+
+    /// Press the left button in the middle of a running control, and let go. Its events run as at a person's click.
+    fn press_control(
+        &self,
+        session: &mut HostSession,
+        sheet: SheetId,
+        module: &str,
+        name: &str,
+        answers: Option<&DialogAnswers>,
+    ) -> Result<InvocationRecord, String> {
+        let (drawing, _) = self.draw_sheet_controls(session, sheet, None).ok_or("The controls of the sheet don't draw.")?;
+        let [x, y, width, height] = drawing.controls.iter()
+            .find(|own| own.visible && own.name.eq_ignore_ascii_case(name))
+            .ok_or("The control is hidden.")?
+            .place;
+        let entry = ProcedureEntry {
+            module: module.into(),
+            name: format!("{name}_Click"),
+            kind: ProcedureKind::Sub,
+            public: false,
+            parameters: Vec::new(),
+        };
+        if let Some(audit) = &self.audit {
+            let _ = audit.drain();
+        }
+        let _ = session.drain_formula_audit();
+        self.application.alerts_were_on.set(self.automation.runtime().display_alerts());
+        let mut press = || {
+            self.lend(session, || {
+                let place = format!("{}\t{}\t1\t0", (x + width / 2.0).floor(), (y + height / 2.0).floor());
+                let input = |action: &str| self.project.sheet_controls_input_recorded(module, &format!("mouse\t{action}\t{place}"), self.max_steps);
+                let (down, mut denials) = input("mousedown");
+                if down.is_err() {
+                    return (down, denials);
+                }
+                let (up, more) = input("mouseup");
+                denials.extend(more);
+                (up.map(|_| ProcedureResult::Empty), denials)
+            })
+        };
+        let ((result, denials), dialogs) = match answers {
+            Some(answers) => answers.capture(press),
+            None => (press(), vec![]),
+        };
+        let run = FinishedRun { result, denials, missing: calc_vba::events::take_missing(), dialogs };
+        let interactive = answers.is_some_and(|answers| answers.msgbox_handler.is_some() || answers.inputbox_handler.is_some());
+        let record = self.finish_invocation(session, &entry, InvocationKind::ShapeClick, 0, interactive, run);
+        self.invocations.borrow_mut().push(record.clone());
+        Ok(record)
     }
 
     /// The macro of a drawing's or control's assignment and the arguments written after its name.
@@ -919,7 +988,7 @@ fn interned(text: String) -> &'static str {
     })
 }
 
-/// How deep `Application.Run` may nest before it raises VBA's "Out of stack space" (error 28).
+/// How deep `Application.Run` and events that macros raise may nest before VBA's "Out of stack space" (error 28).
 /// Excel's own limit is not measured here (dc-oxh8w.34, RUN-ON-WINDOWS); this keeps the native stack safe.
 const RUN_NESTING_LIMIT: usize = 48;
 
@@ -927,9 +996,9 @@ thread_local! {
     static RUN_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-struct RunDepth;
+pub(crate) struct RunDepth;
 impl RunDepth {
-    fn enter() -> Option<Self> {
+    pub(crate) fn enter() -> Option<Self> {
         RUN_DEPTH.with(|depth| {
             if depth.get() >= RUN_NESTING_LIMIT {
                 None

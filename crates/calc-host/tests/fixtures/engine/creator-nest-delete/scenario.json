@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-nest-delete",
+  "shape": [
+    "nest"
+  ],
+  "source": {
+    "author": "Ablebits",
+    "url": "https://www.ablebits.com/office-addins-blog/excel-subtotal-function/",
+    "section": "Nested SUBTOTAL",
+    "statement": "An outer subtotal skips inner subtotals, including those using a different summary function."
+  },
+  "description": "Delete and restore a name. Distinguish a missing name error from a subtotal that is skipped.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 4,
+          "A3": "=Part",
+          "B1": "=SUBTOTAL(9,A1:A3)",
+          "B2": "=SUM(A1:A3)",
+          "B3": "=SUBTOTAL(9,A3)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Part",
+        "refers_to": "=SUBTOTAL(9,Grid!$A$1:$A$2)"
+      }
+    ]
+  },
+  "steps": [
+    ["delete-name","Part"],
+    ["calculate"],
+    ["name","Part","=SUBTOTAL(9,Grid!$A$1:$A$2)"],
+    ["set","Grid!A2",11],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

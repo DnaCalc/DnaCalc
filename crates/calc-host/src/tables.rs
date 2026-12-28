@@ -137,12 +137,15 @@ pub(crate) mod says {
     pub(crate) const OFF_THE_SHEET: &str = "Microsoft Excel can't insert new cells because it would push non-empty cells off the end of the worksheet. These non-empty cells might appear empty but have blank values, some formatting, or a formula. Delete enough rows or columns to make room for what you want to insert and then try again.";
     pub(crate) const PART_OF_A_PIVOT: &str = "We can't make this change for the selected cells because it will affect a PivotTable. Use the field list to change the report. If you are trying to insert or delete cells, move the PivotTable and try again.";
 
+    /// A sort over merged cells (Microsoft's support page on sorting merged cells).
+    pub(crate) const MERGED_SIZES: &str = "To do this, all the merged cells need to be the same size.";
+
     /// The sentence in `reason`, when Excel refuses with it too.
     pub(crate) fn found_in(reason: &str) -> Option<&'static str> {
         if reason.contains("would push cells that hold an input off the grid") {
             return Some(OFF_THE_SHEET);
         }
-        [MOVES_A_TABLE, FILTERED, NO_DATA, TEARS_A_MERGE, OFF_THE_SHEET, PART_OF_A_PIVOT].into_iter().find(|sentence| reason.contains(sentence))
+        [MOVES_A_TABLE, FILTERED, NO_DATA, TEARS_A_MERGE, OFF_THE_SHEET, PART_OF_A_PIVOT, MERGED_SIZES].into_iter().find(|sentence| reason.contains(sentence))
     }
 }
 
@@ -1591,17 +1594,12 @@ pub(crate) fn prepare(
                                 host, filter, host.styles(), calc_engine::DetachedReadPolicy::DisplayedValues,
                             )?;
                         }
-                        filter.columns = std::mem::take(&mut filter.columns)
-                            .into_iter()
-                            .map(|(col, criteria)| {
-                                let moved = match inserting_column {
-                                    true if col >= column => col + count,
-                                    false if col > after => col - count,
-                                    _ => col,
-                                };
-                                (moved, criteria)
-                            })
-                            .collect();
+                        filter.move_columns(|col| match inserting_column {
+                            true if col >= column => Some(col + count),
+                            false if col > after => Some(col - count),
+                            false if col >= column => None,
+                            _ => Some(col),
+                        });
                     }
                 }
                 TableChange::Resize { area, .. } => {
@@ -2596,6 +2594,7 @@ pub(crate) fn follow_moved(host: &HostState, edits: &mut Vec<CellEdit>, moved: O
         for (index, _) in &headers {
             names[*index] = None;
         }
+        let mut numbered = Vec::new();
         for (index, at) in &headers {
             let others: Vec<String> = names.iter().flatten().cloned().collect();
             let name = match put(edits, *at) {
@@ -2609,9 +2608,21 @@ pub(crate) fn follow_moved(host: &HostState, edits: &mut Vec<CellEdit>, moved: O
             if name != old.columns[*index] && !column_name_allowed(&name) {
                 return Err(refusal("Use a nonempty, unique column name of at most 255 UTF-16 units"));
             }
+            // Of two columns with one name the one on the right gets a number, and what is moved gives way to nothing.
+            let holds = |other: &usize| names[*other].as_ref().is_some_and(|held| calc_value::workbook_names_equal(held, &name));
+            let right = (0..names.len()).find(holds).filter(|other| other > index && !headers.iter().any(|(header, _)| header == other));
+            if let Some(right) = right {
+                let held = names[right].replace(name.clone()).expect("a column with a name");
+                let others: Vec<String> = names.iter().flatten().cloned().collect();
+                names[right] = Some(calc_doc_model::numbered_duplicate(&held, &others));
+                names[*index] = Some(name);
+                numbered.push(right);
+                continue;
+            }
             let taken = others.iter().any(|other| calc_value::workbook_names_equal(other, &name));
             names[*index] = Some(if taken { calc_doc_model::numbered_duplicate(&name, &others) } else { name });
         }
+        headers.extend(cells(old.area.first().row()).filter(|(index, _)| numbered.contains(index)));
         let names: Vec<String> = names.into_iter().flatten().collect();
         let changed: Vec<usize> = (0..names.len()).filter(|index| names[*index] != old.columns[*index]).collect();
         if !changed.is_empty() {

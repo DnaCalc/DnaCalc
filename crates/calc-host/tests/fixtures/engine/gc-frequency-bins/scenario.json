@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gc-frequency-bins",
+  "shape": [
+    "frequency"
+  ],
+  "source": {
+    "author": "GridCraft issue tracker",
+    "url": "https://github.com/storytold/gridcraft/issues/4282",
+    "section": "GridCraft #4282",
+    "statement": "An empty bins range can yield an extra frequency bucket."
+  },
+  "description": "Compare blank bins with zero, empty text, logical, a negative bound and repeated bounds. Watch the spill size and the overflow bucket.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": -2,
+          "A2": 0,
+          "A3": 1,
+          "A4": 3,
+          "D1": "=FREQUENCY(A1:A4,B1:B3)",
+          "E1": "=ROWS(D1#)",
+          "E2": "=SUM(D1#)",
+          "E3": "=INDEX(D1#,E1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",0],
+    ["set","Grid!B1",null],
+    ["formula","Grid!B2","=\"\""],
+    ["set","Grid!B2",false],
+    ["set","Grid!B1",-1],
+    ["set","Grid!B2",1],
+    ["set","Grid!B3",1],
+    ["clear","Grid!B1:B3"],
+    ["calculate-full"]
+  ]
+}

@@ -34,6 +34,11 @@ One folder for each product, `https://dnacalc.com/updates/dna-calc-windows-x64/`
 | `<name>.<sha>.br` | A whole file, packed with Brotli |
 | `<name>.<old sha>-<new sha>.patch` | What makes the new file of an old one |
 
+A DNA Calc built before 28 December 2026 takes at most 100 files. A release with more puts the others in `more`, a second part of the list. Such a
+program passes over it and becomes the new DNA Calc without those files. That one finds that files of its own build are not there,
+and offers them as an update of their own. The files beside the
+program are in the first part, and a folder never comes in part. Names have only letters, digits and `. _ -`, so no folder of the program can have a space.
+
 The names of the last two say what is in them, so they never change once they are there. The list and its signature change
 with each release, the list last. A program that reads the old one of the two and the new other finds that they do not
 belong together, and looks again later.
@@ -89,8 +94,14 @@ Windows does not let go of a program that runs, and several DNA Calcs can run fr
 - The **new** program finishes the update, started from there. That it runs at all is the first proof that it can.
 - It waits until nobody runs from the installation. A DNA Calc that is started just then leaves the name of its file
   and ends; the new one opens it.
+- Then it asks the system itself whether the program still runs from there, as another person of the same computer may have it open,
+  which no lock shows. Windows cannot be left to refuse: Windows Server 2025 exchanges a program that runs.
 - It puts the new files beside the old ones, checks them, and keeps the old ones under a second name. Then it exchanges one file
   after the other, each in one step of the file system, the program itself last. At every moment there is a whole program to start.
+- An editor that came with DNA Calc, in a folder of its own (`DnaKode`), may be open. **Restart now** then asks the person to close it, if the
+  release changes a file of that folder; *When I close DNA Calc* waits for a time when it is closed too.
+- A helper beside the program, such as `calcvba-service.exe`, runs on for up to 15 minutes after its last use. Windows lets a program that runs
+  be renamed: it goes on as `.old`, the new file takes its name, and a later start removes the old one.
 - A file that is in use, by a virus scanner for example, is tried again for 20 seconds. If it stays in use, everything goes back
   and the person reads which file it was.
 - What it is about to do stands in a journal. If the computer goes off in the middle, the next start sees which program is there and

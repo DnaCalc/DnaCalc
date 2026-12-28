@@ -216,6 +216,18 @@ function Invoke-Step($Book, $Step) {
         'type' { $range = Get-StepRange $Book ([string]$Step[1]); Assert-NotPartOfArray $range; $range.Formula = [string]$Step[2] }
         'formula' { $range = Get-StepRange $Book ([string]$Step[1]); Assert-NotPartOfArray $range; $range.Formula2 = [string]$Step[2] }
         'clear' { [void](Get-StepRange $Book ([string]$Step[1])).ClearContents() }
+        { $_ -in 'hide-rows', 'show-rows' } {
+            $first = [int]$Step[2]
+            $last = $first + [int]$Step[3] - 1
+            $rows = $Book.Worksheets.Item([string]$Step[1]).Range("A${first}:A${last}").EntireRow
+            Set-ComProperty $rows 'Hidden' ([bool]($op -eq 'hide-rows'))
+        }
+        'filter' {
+            $range = Get-StepRange $Book ([string]$Step[1])
+            [void]$range.AutoFilter([int]$Step[2], [string]$Step[3])
+        }
+        'filter-again' { [void]$Book.Worksheets.Item([string]$Step[1]).AutoFilter.ApplyFilter() }
+        'filter-off' { $Book.Worksheets.Item([string]$Step[1]).AutoFilterMode = $false }
         'insert-rows' { $first = [int]$Step[2]; $last = $first + [int]$Step[3] - 1; [void]$Book.Worksheets.Item([string]$Step[1]).Range("${first}:${last}").Insert() }
         'delete-rows' { $first = [int]$Step[2]; $last = $first + [int]$Step[3] - 1; [void]$Book.Worksheets.Item([string]$Step[1]).Range("${first}:${last}").Delete() }
         'insert-cols' { $first = [int]$Step[2]; $last = $first + [int]$Step[3] - 1; [void]$Book.Worksheets.Item([string]$Step[1]).Range((Get-ColumnLetters $first) + ':' + (Get-ColumnLetters $last)).Insert() }
@@ -258,6 +270,7 @@ function Invoke-Step($Book, $Step) {
         'calculate' { $excel.Calculate() }
         'calculate-sheet' { $Book.Worksheets.Item([string]$Step[1]).Calculate() }
         'calculate-range' { [void](Get-StepRange $Book ([string]$Step[1])).Calculate() }
+        'calculate-row-major' { [void](Get-StepRange $Book ([string]$Step[1])).CalculateRowMajorOrder() }
         'calculate-full' { $excel.CalculateFull() }
         'calculate-rebuild' { $excel.CalculateFullRebuild() }
         # One property put each: Excel calculates after every one of them.

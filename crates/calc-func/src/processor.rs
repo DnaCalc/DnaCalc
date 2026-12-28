@@ -8,8 +8,9 @@ use crate::value::{NumericMode, ProcessorModel};
 /// between processors only through four x87 instructions, and there mostly in the last bit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Processor {
-    /// This machine's processor where the build can use it, as Excel does, and the AMD model
-    /// elsewhere (a browser, ARM).
+    /// This machine's processor where the build can use it, as Excel does. On a Mac with an Apple
+    /// processor the Intel model, as Excel for Windows gives on Intel (Govert, 2026-12-27), and
+    /// the AMD model elsewhere (a browser, ARM under Linux and Windows).
     #[default]
     Default,
     /// This machine's own processor.
@@ -33,11 +34,16 @@ impl std::fmt::Display for ProcessorUnavailable {
 
 impl std::error::Error for ProcessorUnavailable {}
 
+/// What [`Processor::Default`] is, on a Mac with an Apple processor and elsewhere.
+fn default_mode(apple: bool) -> NumericMode {
+    if apple { NumericMode::Model(ProcessorModel::Intel) } else { NumericMode::Fast }
+}
+
 impl Processor {
     /// The numeric mode that calculates as this choice.
     pub fn numeric_mode(self) -> Result<NumericMode, ProcessorUnavailable> {
         match self {
-            Self::Default => Ok(NumericMode::Fast),
+            Self::Default => Ok(default_mode(cfg!(all(target_os = "macos", target_arch = "aarch64")))),
             Self::This if Self::in_use(&NumericMode::Fast) == Self::This => Ok(NumericMode::Fast),
             Self::This => Err(ProcessorUnavailable),
             Self::Intel => Ok(NumericMode::Model(ProcessorModel::Intel)),
@@ -56,5 +62,17 @@ impl Processor {
                 _ => Self::Amd,
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn an_apple_processor_calculates_as_intel_by_default() {
+        assert_eq!(Processor::in_use(&default_mode(true)), Processor::Intel);
+        assert_eq!(default_mode(false), NumericMode::Fast);
     }
 }

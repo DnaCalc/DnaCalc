@@ -1052,7 +1052,7 @@ const IID_IENUMVARIANT: Guid =
     Guid { data1: 0x20404, data2: 0, data3: 0, data4: [0xC0, 0, 0, 0, 0, 0, 0, 0x46] };
 
 /// An `IEnumVARIANT` over a collection's own `Count` and `Item`, as `enumeration.rs` is for Windows: each item is asked
-/// for when the client comes to it, and a range of several areas gives the cells of each in turn.
+/// for when the client comes to it, and a range of several areas gives the cells, rows or columns of each in turn.
 #[repr(C)]
 struct Items {
     vtable: *const *const c_void,
@@ -1121,7 +1121,10 @@ impl SysvProjection {
             if count > 1 {
                 let mut before = 0.0;
                 for area in 1..=count {
-                    let area = self.ask_object(&areas.1, "Item", Some(area))?;
+                    let mut area = self.ask_object(&areas.1, "Item", Some(area))?;
+                    if let Some(view) = collection.area_view() {
+                        area = self.ask_object(&area.1, view, None)?;
+                    }
                     let cells = self.count(&area.1)?;
                     if f64::from(wanted) <= before + cells {
                         return self.ask(&area.1, "Item", Some((f64::from(wanted) - before) as i32)).map(Some);

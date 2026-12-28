@@ -51,6 +51,14 @@ pub enum Focus {
     Dialog,
 }
 
+/// What a macro sent for the window to do as if the person did it.
+#[derive(Clone)]
+enum Sent {
+    Key(calc_skin::PressedKey),
+    /// The Office identifier of a ribbon command.
+    Command(String),
+}
+
 #[derive(Clone)]
 struct EditorSelection {
     bounds: (usize, usize),
@@ -134,8 +142,9 @@ struct Inner {
     scroll_to: RefCell<Option<Rc<dyn Fn(Key, bool)>>>,
     /// What the last click does by itself, while its macro may wait at a question.
     waiting_click: RefCell<Option<Box<dyn FnOnce()>>>,
+    press: Cell<Press>,
     /// Keys that macros sent and the page has yet to press.
-    sent_keys: RefCell<VecDeque<calc_skin::PressedKey>>,
+    sent_keys: RefCell<VecDeque<Sent>>,
     pressing: Cell<bool>,
     alt_tap: Cell<bool>,
     /// The letter or digit that is held with Alt. It is a command or nothing, never text.
@@ -171,6 +180,16 @@ fn focused_in(selector: &str) -> Option<leptos::web_sys::HtmlElement> {
     element.dyn_into().ok()
 }
 
+/// The mouse button on cells, headings or a sheet tab, as the workbook knows it.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Press {
+    #[default]
+    Up,
+    Down,
+    /// It is up, and the workbook is told once the entry and the selection of the press have gone to it.
+    Released,
+}
+
 #[derive(Default)]
 struct TypeAhead {
     pending: RefCell<VecDeque<AfterEntry>>,
@@ -188,6 +207,8 @@ struct TypeAhead {
     editable: Cell<usize>,
     /// The draft whose editor, or the Formula Bar in its place, has taken the keyboard.
     taken: Cell<Option<Key>>,
+    /// An entry was opened in the Formula Bar, which has yet to take the keyboard.
+    bar: Cell<bool>,
     /// The editor in a cell.
     editor: RefCell<Option<leptos::web_sys::HtmlElement>>,
     /// A menu or list that has opened: the selector of its element.
@@ -320,6 +341,7 @@ impl Session {
                 macro_view: RefCell::new(None),
                 scroll_to: RefCell::new(None),
                 waiting_click: RefCell::new(None),
+                press: Cell::default(),
                 sent_keys: RefCell::default(),
                 pressing: Cell::new(false),
                 alt_tap: Cell::new(false),
@@ -394,6 +416,9 @@ impl Session {
             self.open_entry(&inner, &mut changes);
             self.flush(&inner);
         }
+        if inner.opening.borrow().is_none() && self.peek(|client| client.edit().is_none()) {
+            inner.type_ahead.bar.set(false);
+        }
         let continuation = (changes.seam && self.peek(|client| matches!(client.seam(), Seam::Idle)))
             .then(|| inner.after_commit.borrow_mut().take())
             .flatten();
@@ -441,6 +466,7 @@ impl Session {
             self.follow_macro(request);
         }
         self.replay_type_ahead(&inner);
+        self.tell_release(&inner);
         self.press_sent_keys();
         self.time_change(&inner, changes.committed);
     }
@@ -471,7 +497,7 @@ impl Session {
                     if let Some(element) = menu.or_else(|| self.editor_on_page()) {
                         crate::page_key::press(&element, &key);
                         // The next entry may be in the same cell, with an editor of its own.
-                        if opened || self.cell_draft().is_none() {
+                        if opened || self.peek(|client| client.edit().is_none()) {
                             self.after_the_page();
                         }
                         continue;
@@ -495,7 +521,7 @@ impl Session {
     /// An entry has begun, but its editor is not in the cell yet: the next keys wait for it.
     fn editor_opens(self) -> bool {
         let inner = self.inner();
-        inner.type_ahead.editable.get() > 0
+        inner.type_ahead.bar.get() || inner.type_ahead.editable.get() > 0
             && (inner.opening.borrow().as_ref().is_some_and(|edit| edit.surface == EditSurface::Cell)
                 || self.cell_draft().is_some_and(|at| inner.type_ahead.taken.get() != Some(at)))
     }
@@ -512,6 +538,9 @@ impl Session {
     }
 
     fn editor_on_page(self) -> Option<leptos::web_sys::HtmlElement> {
+        if self.peek(|client| client.edit().is_some_and(|draft| draft.surface == EditSurface::FormulaBar)) {
+            return self.formula_bar_field().map(Into::into);
+        }
         self.cell_draft()?;
         self.inner().type_ahead.editor.borrow().clone().filter(|editor| editor.is_connected())
     }
@@ -548,6 +577,7 @@ impl Session {
     pub fn draft_took_keys(self) {
         let inner = self.inner();
         inner.type_ahead.taken.set(self.cell_draft());
+        inner.type_ahead.bar.set(false);
         self.replay_type_ahead(&inner);
     }
 
@@ -825,7 +855,12 @@ impl Session {
             return;
         }
         if let ViewRequest::PressKeys { keys } = request {
-            self.inner().sent_keys.borrow_mut().extend(keys);
+            self.inner().sent_keys.borrow_mut().extend(keys.into_iter().map(Sent::Key));
+            self.press_sent_keys();
+            return;
+        }
+        if let ViewRequest::RunOfficeCommand { id } = request {
+            self.inner().sent_keys.borrow_mut().push_back(Sent::Command(id));
             self.press_sent_keys();
             return;
         }
@@ -859,9 +894,31 @@ impl Session {
         let dialog = document().query_selector_all("dialog[open]").ok()
             .and_then(|open| (0..open.length()).rev().filter_map(|at| open.item(at)?.dyn_into::<leptos::web_sys::Element>().ok())
                 .find(|dialog| dialog.matches(":modal").unwrap_or(false) || focused_in("dialog[open]").is_some_and(|own| dialog.contains(Some(&own)))));
-        let Some(key) = inner.sent_keys.borrow().front().cloned() else {
+        let Some(sent) = inner.sent_keys.borrow().front().cloned() else {
             inner.pressing.set(false);
             return;
+        };
+        let key = match sent {
+            Sent::Key(key) => key,
+            // A command waits until the person has closed the dialog, as Excel's ribbon does.
+            Sent::Command(_) if dialog.is_some() => {
+                inner.pressing.set(false);
+                return;
+            }
+            Sent::Command(_) if self.peek(|client| !matches!(client.seam(), Seam::Idle)) => {
+                inner.pressing.set(false);
+                return;
+            }
+            Sent::Command(_) if self.awaiting_input() || self.editor_opens() || !inner.type_ahead.pending.borrow().is_empty() => {
+                set_timeout(move || self.press_sent_key(tries + 1), std::time::Duration::from_millis(20));
+                return;
+            }
+            Sent::Command(id) => {
+                inner.sent_keys.borrow_mut().pop_front();
+                self.run_office_command(&id);
+                set_timeout(move || self.press_sent_key(0), std::time::Duration::ZERO);
+                return;
+            }
         };
         let input = KeyInput { key: key.key, ctrl: key.ctrl, alt: key.alt, shift: key.shift, meta: false, alt_graph: false, composing: false };
         let again = move |tries, wait| set_timeout(move || self.press_sent_key(tries), std::time::Duration::from_millis(wait));
@@ -888,6 +945,17 @@ impl Session {
             inner.sent_keys.borrow_mut().pop_front();
             self.key_in_turn(input);
             again(0, 0);
+        }
+    }
+
+    /// Runs the ribbon's command with this Office identifier. A refusal is shown on the Strip.
+    fn run_office_command(self, id: &str) {
+        // `MinimizeRibbon:on` leaves a ribbon that is folded as it is.
+        let (id, state) = id.split_once(':').map_or((id, None), |(id, state)| (id, Some(state == "on")));
+        let profile = dna_skin_runtime::ribbon::RibbonProfile::excel();
+        if let Some((command, args)) = profile.invocation(id) {
+            let args = state.map_or_else(|| args.clone(), |on| serde_json::json!({ "on": on }));
+            let _ = self.run(&Invocation { command: CommandId::from(command), args });
         }
     }
 
@@ -1492,7 +1560,29 @@ impl Session {
     /// Opens the existing entry in the Formula Bar.
     pub fn begin_edit_on_formula_bar(self, at: Key) {
         self.dismiss_key_tips();
+        let shown = self.formula_bar_field().is_some();
+        self.inner().type_ahead.bar.set(shown);
         self.open_edit_at(at, EditSurface::FormulaBar, None);
+        if shown {
+            // Where another field keeps the keyboard, the keys go into the draft without it.
+            set_timeout(move || if self.inner().type_ahead.bar.get() { self.draft_took_keys() }, std::time::Duration::from_millis(500));
+        }
+    }
+
+    /// A click in the Formula Bar edits the entry there, from the caret that the click has placed, as in Excel. A draft that is
+    /// being typed goes to Edit, where the arrow keys move the caret.
+    pub fn formula_bar_clicked(self) {
+        self.after_input(move || {
+            if self.edit().is_some() {
+                self.start_caret_edit();
+            } else if let Some(at) = self.active().filter(|at| !self.entry_refused(*at)) {
+                self.begin_edit_on_formula_bar(at);
+            }
+        });
+    }
+
+    fn formula_bar_field(self) -> Option<leptos::web_sys::HtmlTextAreaElement> {
+        self.local::<crate::formula_bar::FormulaBar>().field.get_untracked().filter(|field| field.is_connected())
     }
 
     /// Opens an entry at the clicked offset when the visible text is the entry itself.
@@ -1515,6 +1605,8 @@ impl Session {
     /// The editor's text changed. With no draft this starts one at the active cell.
     pub fn edit_text(self, text: String) {
         self.dismiss_key_tips();
+        // End waits for an arrow key, and what is typed ends that.
+        self.consume_end_mode();
         self.update(|client| match (client.edit().is_some(), client.active()) {
             (true, _) => client.edit_text(text),
             (false, Some(at)) => {
@@ -1733,6 +1825,37 @@ impl Session {
         });
     }
 
+    /// The mouse button went down on what it selects. The page selects at once, and macros and add-ins hear of the
+    /// outcome when [`Self::press_ended`] is called, as in Excel.
+    pub fn press_began(self) {
+        self.inner().press.set(Press::Down);
+        self.update(|client| {
+            client.press(true);
+            Changes::default()
+        });
+    }
+
+    /// The mouse button is up, wherever that happened.
+    pub fn press_ended(self) {
+        let inner = self.inner();
+        if inner.press.get() == Press::Down {
+            inner.press.set(Press::Released);
+            self.tell_release(&inner);
+        }
+    }
+
+    fn tell_release(self, inner: &Inner) {
+        if inner.press.get() == Press::Released && !self.awaiting_input() && inner.after_commit.borrow().is_none()
+            && inner.type_ahead.pending.borrow().is_empty()
+        {
+            inner.press.set(Press::Up);
+            self.update(|client| {
+                client.press(false);
+                Changes::default()
+            });
+        }
+    }
+
     /// The link of the cell `at` was followed: a macro or an add-in that listens hears of it.
     pub fn link_followed(self, at: Key) {
         if untrack(|| self.summary()).is_some_and(|summary| summary.heard_clicks.links) {
@@ -1811,7 +1934,8 @@ impl Session {
     }
 
     fn defer_action<F: FnOnce() + 'static>(self, run: F) -> Result<(), F> {
-        if !self.awaiting_input() {
+        let queued = !self.inner().type_ahead.pending.borrow().is_empty();
+        if !(self.awaiting_input() || self.editor_opens() || self.awaiting_workbook() && queued) {
             return Err(run);
         }
         self.inner().type_ahead.pending.borrow_mut().push_back(AfterEntry::Action(Box::new(run)));
@@ -1821,7 +1945,25 @@ impl Session {
     /// Keep a click after Enter in input order, even a click back on the draft cell.
     /// The commit's own navigation runs first, then the click, then any queued keys.
     pub fn defer_grid_click(self, select: impl FnOnce() + 'static) -> bool {
-        self.defer_action(select).is_ok()
+        self.awaiting_input() && self.defer_action(select).is_ok()
+    }
+
+    /// Enters what is being typed, and then goes on with `select`, a press on another cell or a heading. It comes after the
+    /// keys before it, also where those have just begun an entry. `pick` is asked first when they have: a formula may take the
+    /// pressed cell as a reference instead.
+    pub fn leave_entry_then(self, pick: impl FnOnce() -> bool + 'static, select: impl FnOnce() + 'static) {
+        let leave = move || {
+            if self.peek(Client::mode).editing() {
+                self.commit_edit_then(select);
+            } else {
+                select();
+            }
+        };
+        if self.awaiting_input() || self.editor_opens() {
+            self.after_input(move || if !(self.peek(Client::mode).editing() && pick()) { leave() });
+        } else {
+            leave();
+        }
     }
 
     /// Run a host request after earlier commands and their frames. Like other
@@ -3236,10 +3378,20 @@ impl Session {
         if component.is_none() && matches!(focus, Focus::Stage | Focus::Editor) && crate::dialog::opening_takes(self, input) {
             return true;
         }
+        // A menu that has the keyboard gets the keys that waited for it a moment later. A new key comes after those.
+        if component.is_some() && !inner.type_ahead.replaying.get() && !inner.type_ahead.pending.borrow().is_empty()
+            && inner.type_ahead.menu.get().and_then(focused_in).is_some()
+            && !matches!(input.key.as_str(), "Alt" | "Control" | "Meta" | "Shift" | "AltGraph" | "CapsLock")
+        {
+            inner.type_ahead.pending.borrow_mut().push_back(AfterEntry::Key(input.clone()));
+            return true;
+        }
         let mut context = self.context();
         context.component = component.map(str::to_owned);
         let bare_alt = input.key == "Alt" && !input.ctrl && !input.shift && !input.meta && !input.alt_graph && !input.composing;
-        if component.is_none() && focus == Focus::Stage && self.editor_opens()
+        let bar_waits = focus == Focus::Editor && inner.type_ahead.bar.get()
+            && (inner.opening.borrow().is_some() || !inner.type_ahead.pending.borrow().is_empty());
+        if component.is_none() && (focus == Focus::Stage && self.editor_opens() || bar_waits)
             && !matches!(input.key.as_str(), "Alt" | "Control" | "Meta" | "Shift" | "AltGraph" | "CapsLock")
         {
             inner.alt_tap.set(false);
@@ -3267,7 +3419,7 @@ impl Session {
             let opens = matches!(&resolution, Resolution::Command(command)
                 if matches!(command.as_str(), crate::files::NEW | crate::files::OPEN) && self.awaiting_workbook());
             // A key like Ctrl+Enter has its command only once the keys before it have begun an entry.
-            let named = matches!(input.key.as_str(), "Enter" | "Tab" | "Escape" | "Backspace" | "Delete" | "Insert" | "Home" | "End"
+            let named = !input.composing && matches!(input.key.as_str(), "Enter" | "Tab" | "Escape" | "Backspace" | "Delete" | "Insert" | "Home" | "End"
                 | "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight" | "F2" | "F4");
             if !opens && (named || matches!(resolution, Resolution::Command(_)) || input.text().is_some()) {
                 // Alt with a key is no Alt alone.
@@ -3409,6 +3561,10 @@ impl Session {
                 true
             }
             InputMode::Enter | InputMode::Edit | InputMode::Point => {
+                if let Some(editor) = self.editor_on_page() {
+                    crate::page_key::insert(&editor, text);
+                    return true;
+                }
                 let Some(mut draft) = self.peek(|client| client.edit()
                     .filter(|draft| draft.at == at && draft.surface == EditSurface::Cell)
                     .map(|draft| draft.text.clone())) else { return false };

@@ -785,13 +785,15 @@ pub(crate) fn own_processor(chosen: calc_skin::Processor) -> calc_func::Processo
 
 fn processor(state: &State) -> calc_skin::ProcessorFacts {
     use calc_func::Processor as Own;
+    let shown = |own| match own {
+        Own::Intel => calc_skin::Processor::Intel,
+        Own::Amd => calc_skin::Processor::Amd,
+        Own::This | Own::Default => calc_skin::Processor::This,
+    };
     calc_skin::ProcessorFacts {
-        in_use: match state.runtime.processor() {
-            Own::Intel => calc_skin::Processor::Intel,
-            Own::Amd => calc_skin::Processor::Amd,
-            Own::This | Own::Default => calc_skin::Processor::This,
-        },
+        in_use: shown(state.runtime.processor()),
         this_available: Own::This.numeric_mode().is_ok(),
+        default: Own::Default.numeric_mode().ok().map(|mode| shown(Own::in_use(&mode))),
     }
 }
 
@@ -1485,14 +1487,14 @@ fn show_cell_with(
                 right_to_left: bar.right_to_left,
             })
         });
-        let icon = look.icon.as_ref().map(|icon| calc_skin::CellIcon {
+        let icon = look.icon.as_ref().filter(|icon| icon.is_drawn()).map(|icon| calc_skin::CellIcon {
             set: icon.set.clone(),
             index: icon.index as u8,
         });
-        (bar.is_some() || icon.is_some()).then(|| {
+        let hides_text = look.bar.as_ref().is_some_and(|bar| !bar.show_value) || look.icon.as_ref().is_some_and(|icon| !icon.show_value);
+        (bar.is_some() || icon.is_some() || hides_text).then(|| {
             Box::new(calc_skin::CellMark {
-                hides_text: look.bar.as_ref().is_some_and(|bar| !bar.show_value)
-                    || look.icon.as_ref().is_some_and(|icon| !icon.show_value),
+                hides_text,
                 bar,
                 icon,
                 sparkline: None,
@@ -2091,7 +2093,10 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         }
         WorkbookQuery::Addins => {
             meter.work(1, 0, 0)?;
-            let addins = state.addins.as_ref().map_or_else(crate::AddinDesk::nothing, |desk| desk.list());
+            let mut addins = state.addins.as_ref().map_or_else(crate::AddinDesk::nothing, |desk| desk.list());
+            for security in addins.addins.iter_mut().filter_map(|addin| addin.security.as_mut()) {
+                security.default = Some(state.macros.policy().default_level());
+            }
             meter.charge_bytes(&addins)?;
             query::AddinsOf::encode(&addins)?
         }
@@ -2916,6 +2921,10 @@ fn geometry_with_plan(
         show_grid_lines: view.and_then(|v| v.show_grid_lines),
         hide_headings: view.as_ref().and_then(|v| v.show_row_col_headers) == Some(false),
         auto_filter_areas: filters.clone().map(|filter| Area::of(filter.area)).collect(),
+        no_filter_arrows: filters.clone().flat_map(|filter| {
+            let Key(slot, generation, row, _) = Key::of(filter.area.first());
+            filter.hidden_buttons.union(&filter.merged_buttons).map(move |&col| Key(slot, generation, row, col))
+        }).collect(),
         filtered_headers: filters.flat_map(|filter| {
             let Key(slot, generation, row, _) = Key::of(filter.area.first());
             filter.columns.keys().map(move |&col| Key(slot, generation, row, col))
@@ -3186,7 +3195,7 @@ fn fit_samples(
                 let width = metrics.width(at.column());
                 if rows { width } else { width.max(usual_width) }
             }),
-            icon: !rows && look.is_some_and(|look| look.icon.is_some()),
+            icon: !rows && look.is_some_and(|look| look.icon.is_some_and(|icon| icon.is_drawn())),
             // Excel's step of indent is nine pixels.
             arrow: if rows { None } else {
                 let indent = host.cell_alignment(at).and_then(|alignment| alignment.indent.as_deref()?.parse::<u32>().ok()).unwrap_or(0);

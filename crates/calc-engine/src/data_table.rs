@@ -6,7 +6,8 @@
 //! that reads an input cell, directly or through other formulas, is evaluated again too, each
 //! once per table cell, through a reader that gives the input cells their substituted values and
 //! those formulas their values under them; every other cell reads as the recalculation stands.
-//! Nothing of it is staged or published but the table cell's own result.
+//! Nothing of it is staged or published but the table cell's own result. A row or column value that
+//! itself reads an input cell is worked out while the values of the table cell before stand.
 //!
 //! Which formulas those are depends on the input cells and not on their values, so the table
 //! cells that substitute the same input cells share one [`Affected`] within a recalculation
@@ -24,7 +25,7 @@ use crate::recalc::{ReadersKey, dirty_closure, live_anchor};
 use crate::result::{Calculation, NotModeled};
 use crate::spill::SpillOutcome;
 use crate::state::{ArrayRole, Binding, EngineState};
-use calc_doc_model::{CellInput, DataTable, ModelRoot};
+use calc_doc_model::{CellInput, DataTable, DataTableInputs, ModelRoot};
 use calc_fml::reference::{CellRun, ReferenceReader, SpillExtent};
 use calc_fml::{
     EvalFault, EvalFrame, EvalScratch, EvaluationObserver, EvaluationReport,
@@ -50,6 +51,8 @@ pub(crate) enum TableOutcome {
         value: CalcValue,
         /// Whether the substitution read a value of another workbook that the file holds.
         external: bool,
+        /// The row and column values of the cells before it that its own follow from.
+        earlier: Vec<Prerequisite>,
     },
     Refused(NotModeled),
     /// A cell the substitution reads has yet to be calculated by this recalculation.
@@ -61,7 +64,7 @@ pub(crate) enum TableOutcome {
 
 /// The formulas that read one of a set of input cells, directly or through others, by their cells
 /// in row-major order within each sheet.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Affected {
     cells: Vec<(CellKey, NodeId)>,
     /// Those that are array formulas, each with the cells its result may fill.
@@ -85,6 +88,9 @@ impl Affected {
                 .members()
                 .iter()
                 .map(|node| (live_anchor(state, *node), *node))
+                // The cells of a table keep their values while another table sets its input cells (Excel
+                // 16.0.20729, engine case creator-trial-linked).
+                .filter(|(at, _)| !is_table_cell(inputs, *at))
                 .collect();
             cells.sort_unstable();
             let arrays = cells.iter().filter_map(|(at, node)| match state.bindings.get(node) {
@@ -270,49 +276,16 @@ pub(crate) fn evaluate_cell(
         return TableOutcome::Refused(refusal("a data table cell outside its table"));
     };
     let uncomputed = Cell::new(None);
-    // The values the input cells are set to, read as the recalculation stands.
-    let mut overrides = BTreeMap::new();
     let external = Cell::new(false);
-    for (input, from) in pairs {
-        let mut value = None;
-        let mut reader = WorkbookReader::new(view, &uncomputed);
-        reader.read_area(
-            calc_fml::ReadRequest::DEPENDENCY,
-            GridArea::cell(from),
-            &mut |run| {
-                value = Some(match run {
-                    CellRun::Values(values) => Some(values[0].clone()),
-                    CellRun::Blank(_) => Some(CalcValue::empty()),
-                    CellRun::Missing(_) => None,
-                });
-                ControlFlow::Continue(())
-            },
-        );
-        external.set(external.get() || reader.read_external_links());
-        if let Some((cell, on)) = uncomputed.get() {
-            return TableOutcome::Waits { on, cell };
-        }
-        match value.flatten() {
-            Some(value) => {
-                overrides.insert(input, value);
-            }
-            None => {
-                return TableOutcome::Refused(refusal(
-                    "a data table whose row or column value is not available",
-                ));
-            }
-        }
-    }
-    // The formulas that read an input cell, directly or through others.
-    let affected = sets.get(state, inputs, &overrides);
-    let what_if = WhatIf {
+    let under = |overrides: BTreeMap<CellKey, CalcValue>, observe| WhatIf {
         state,
         inputs,
         view,
         mode,
         environment,
+        // The formulas that read an input cell, directly or through others.
+        affected: if overrides.is_empty() { Arc::default() } else { sets.get(state, inputs, &overrides) },
         overrides,
-        affected,
         round,
         memo: RefCell::new(BTreeMap::new()),
         depth: Cell::new(0),
@@ -320,40 +293,93 @@ pub(crate) fn evaluate_cell(
         refused: RefCell::new(None),
         uncomputed: &uncomputed,
         external: &external,
-        observe: RefCell::new(observe.map(|(calculation, observer)| TableObserver {
+        observe: RefCell::new(observe),
+    };
+    // Excel sets the input cells for one table cell after the other, and works the next row or column value
+    // out while those of the cell before still stand: with 10 in A1 and `=A1+1` beside each of three rows,
+    // the table sets A1 to 11, 12 and 13 (Excel 16.0.20729, engine cases creator-substitute-*). Only a value
+    // that reads an input cell can tell, so the cells before it matter back to one where none does.
+    let start = {
+        let probe = under(pairs.iter().map(|(input, _)| (*input, CalcValue::empty())).collect(), None);
+        let follows = |cell: &CellKey| {
+            let (_, pairs) = table.what_if(*cell).expect("a cell of the table");
+            pairs.iter().any(|(_, from)| probe.changes(*from))
+        };
+        before(table, at).find(|cell| !follows(cell))
+    };
+    let mut path: Vec<CellKey> = before(table, at).take_while(|cell| Some(*cell) != start).collect();
+    path.extend(start);
+    path.reverse();
+    let mut earlier = Vec::new();
+    let mut overrides = BTreeMap::new();
+    let mut held: Vec<(CellKey, CellKey)> = Vec::new();
+    for cell in &path {
+        let (_, pairs) = table.what_if(*cell).expect("a cell of the table");
+        let last = under(overrides.clone(), None);
+        // Along a row of a table with two input cells the value of the row stays.
+        for (input, from) in pairs.iter().filter(|pair| !held.contains(pair)) {
+            let value = match last.cell(*from) {
+                Err(refused) if uncomputed.get().is_none() => return TableOutcome::Refused(refused),
+                value => value,
+            };
+            if let Some((cell, on)) = uncomputed.get() {
+                return TableOutcome::Waits { on, cell };
+            }
+            let Ok(Some(value)) = value else {
+                return TableOutcome::Refused(refusal("a data table whose row or column value is not available"));
+            };
+            overrides.insert(*input, value);
+            let read = Prerequisite::Cell(*from);
+            if *cell != at && !earlier.contains(&read) {
+                earlier.push(read);
+            }
+        }
+        held = pairs;
+    }
+    let what_if = under(
+        overrides,
+        observe.map(|(calculation, observer)| TableObserver {
             calculation,
             observer,
             formula: state.node_at(formula),
             cell: at,
-        })),
-    };
-    let outcome = match what_if.overrides.get(&formula) {
-        Some(value) => Ok(value.clone()),
-        None => match what_if.affected.at(formula) {
-            Some(node) => what_if.outcome(node).and_then(|outcome| match outcome {
-                SpillOutcome::Scalar(value) => Ok(value),
-                _ => Err(refusal("a data table whose formula's value is an array or a LAMBDA value")),
-            }),
-            None => match what_if.changed_in(GridArea::cell(formula)).pop() {
-                Some((_, Changed::Value(value))) => Ok(value),
-                Some((_, Changed::Blank)) => Ok(CalcValue::empty()),
-                _ => match what_if.base_value(formula) {
-                    Some(value) => Ok(value),
-                    None => Err(refusal("a data table whose formula cell holds no value")),
-                },
-            },
-        },
+        }),
+    );
+    let outcome = match what_if.affected.at(formula).filter(|_| !what_if.overrides.contains_key(&formula)) {
+        Some(node) => what_if.outcome(node).and_then(|outcome| match outcome {
+            SpillOutcome::Scalar(value) => Ok(value),
+            _ => Err(refusal("a data table whose formula's value is an array or a LAMBDA value")),
+        }),
+        None => what_if
+            .cell(formula)
+            .and_then(|value| value.ok_or_else(|| refusal("a data table whose formula cell holds no value"))),
     };
     if let Some((cell, on)) = uncomputed.get() {
         return TableOutcome::Waits { on, cell };
     }
     match outcome {
         Ok(value) if value.is_empty() => {
-            TableOutcome::Value { value: CalcValue::number(0.0), external: external.get() }
+            TableOutcome::Value { value: CalcValue::number(0.0), external: external.get(), earlier }
         }
-        Ok(value) => TableOutcome::Value { value, external: external.get() },
+        Ok(value) => TableOutcome::Value { value, external: external.get(), earlier },
         Err(refused) => TableOutcome::Refused(refused),
     }
+}
+
+/// The cell `at` of `table` and those that Excel works out before it with the same input cells, the last first: down
+/// the column for a column input, along the row for a row input, and row by row for both.
+fn before(table: &DataTable, at: CellKey) -> impl Iterator<Item = CellKey> + use<> {
+    let (area, inputs) = (table.area(), table.inputs());
+    let (rows, columns) = match inputs {
+        DataTableInputs::Row(_) => (at.row()..=at.row(), area.first().column()..=area.last().column()),
+        DataTableInputs::Column(_) => (area.first().row()..=at.row(), at.column()..=at.column()),
+        DataTableInputs::Both { .. } => (area.first().row()..=at.row(), area.first().column()..=area.last().column()),
+    };
+    rows.rev().flat_map(move |row| {
+        columns.clone().rev().filter(move |column| row < at.row() || *column <= at.column()).map(move |column| {
+            CellKey::new(at.sheet(), row, column).expect("a cell of the table")
+        })
+    })
 }
 
 /// One table cell's substitution.
@@ -426,6 +452,28 @@ fn circular() -> NotModeled {
 }
 
 impl WhatIf<'_> {
+    /// Whether the substitution may give the cell `at` another value.
+    fn changes(&self, at: CellKey) -> bool {
+        self.overrides.contains_key(&at)
+            || self.affected.at(at).is_some()
+            || self.affected.may_fill(self.inputs, GridArea::cell(at)).next().is_some()
+    }
+
+    /// The value of the cell `at` under the substitution; `None` when it has none yet.
+    fn cell(&self, at: CellKey) -> Result<Option<CalcValue>, NotModeled> {
+        if let Some(value) = self.overrides.get(&at) {
+            return Ok(Some(value.clone()));
+        }
+        if let Some(node) = self.affected.at(at) {
+            return self.value(node).map(Some);
+        }
+        Ok(match self.changed_in(GridArea::cell(at)).pop() {
+            Some((_, Changed::Value(value))) => Some(value),
+            Some((_, Changed::Blank)) => Some(CalcValue::empty()),
+            _ => self.base_value(at),
+        })
+    }
+
     /// The value of the cell `at` as the recalculation stands, without the substitution.
     fn base_value(&self, at: CellKey) -> Option<CalcValue> {
         let mut value = None;
@@ -678,8 +726,19 @@ impl WhatIf<'_> {
     }
 }
 
+/// The formula that Excel shows in the cells a what-if table fills: `=TABLE(A2,A1)`, `=TABLE(,A1)`
+/// (Excel 16.0.20625, engine case data-table).
+pub fn shown_call(inputs: DataTableInputs) -> String {
+    let name = |cell: CellKey| format!("{}{}", calc_fml::reference::column_letters(cell.column()), cell.row());
+    match inputs {
+        DataTableInputs::Row(row) => format!("=TABLE({},)", name(row)),
+        DataTableInputs::Column(column) => format!("=TABLE(,{})", name(column)),
+        DataTableInputs::Both { row, column } => format!("=TABLE({},{})", name(row), name(column)),
+    }
+}
+
 /// The cells of `area`, row by row.
-fn cells_of(area: GridArea) -> impl Iterator<Item = CellKey> {
+pub(crate) fn cells_of(area: GridArea) -> impl Iterator<Item = CellKey> {
     let (first, last) = (area.first(), area.last());
     (first.row()..=last.row()).flat_map(move |row| {
         (first.column()..=last.column())

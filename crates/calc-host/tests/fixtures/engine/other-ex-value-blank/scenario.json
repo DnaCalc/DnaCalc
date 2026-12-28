@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ex-value-blank",
+  "shape": [
+    "ex"
+  ],
+  "source": {
+    "author": "Excelize issue tracker",
+    "url": "https://github.com/qax-os/excelize/issues/2416",
+    "section": "Excelize #2416",
+    "statement": "A reference to a blank cell can be confused with an empty string in VALUE."
+  },
+  "description": "Change a physically empty cell into empty text, whitespace, zero and a blank again. Observe both TYPE and ISBLANK.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": "=VALUE(A1)",
+          "B2": "=VALUE(\"\")",
+          "B3": "=VALUE(A1&\"\")",
+          "C1": "=TYPE(A1)",
+          "C2": "=ISBLANK(A1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A1","=\"\""],
+    ["set","Grid!A1"," "],
+    ["set","Grid!A1",0],
+    ["clear","Grid!A1"],
+    ["calculate-rebuild"]
+  ]
+}

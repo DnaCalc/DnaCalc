@@ -447,7 +447,7 @@ fn is_dated(host: &HostState, cache: &PivotCache, table: &PivotTable, base: usiz
 /// (45 columns of numbers in Excel 16.0.20729, dc-2y7n7).
 fn usual_step(low: f64, high: f64) -> f64 {
     let span = high - low;
-    if span > 0. { 10f64.powi((span / 3.).log10().floor() as i32) } else { 0.1 }
+    if span > 0. { crate::chart::power_of_ten(libm::log10(span / 3.).floor() as i32) } else { 0.1 }
 }
 
 /// What the ranges of a field are asked to be, with what the records say where nothing is asked.

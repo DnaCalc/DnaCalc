@@ -32,9 +32,11 @@ pub(super) fn method_failed(call: &Call<'_>) -> AutoError {
 }
 
 /// A color that nothing states, as a chart answers it (Excel 16.0.20729).
-const NO_COLOR: i32 = -2;
+pub(super) const NO_COLOR: i32 = -2;
 /// What the keys of legend entries in `Chart::element_text` begin with; the entry's number follows.
 const LEGEND_ENTRY: &str = "legend-entry:";
+/// The automatic color of a legend's entry, where the legend has another.
+const AUTOMATIC_ENTRY: &str = "tx1";
 const AUTOMATIC: i32 = -4105;
 
 fn refused(call: &Call<'_>) -> AutoError {
@@ -85,6 +87,8 @@ struct Shown {
     states_bold: bool,
     /// Something states the color.
     colored: bool,
+    /// A legend's entry was told to have the automatic color.
+    automatic: bool,
 }
 
 /// Whether a color is `RRGGBB` and not one of the theme.
@@ -99,7 +103,8 @@ pub(super) fn color_text(value: &AutoValue) -> Result<String, AutoError> {
 
 /// A color of the default palette by its number, as `RRGGBB`.
 pub(super) fn palette_color(index: i64) -> Option<String> {
-    let color = calc_func::DEFAULT_PALETTE.get(usize::try_from(index - 1).ok()?)?;
+    // After the last of the 56 colors Excel begins again.
+    let color = calc_func::DEFAULT_PALETTE.get(usize::try_from(index - 1).ok()? % calc_func::DEFAULT_PALETTE.len())?;
     Some(color.trim_start_matches('#').to_ascii_uppercase())
 }
 
@@ -298,12 +303,12 @@ impl WorkbookAutomation {
                 });
                 on(class, member, Put, |m, t, c| {
                     let align = match (geometry::integer(one(c)?)?, c.member.name.starts_with('H')) {
-                        (-4108, _) | (-4107 | -4117 | -4130 | -4160, false) => None,
-                        (-4131, true) => Some("l"),
+                        (-4108, _) | (_, false) => None,
+                        (-4131 | 1, true) => Some("l"),
                         (-4152, true) => Some("r"),
                         (-4130, true) => Some("just"),
                         (-4117, true) => Some("dist"),
-                        _ => return Err(failed(c, "ChartTitle")),
+                        _ => return Err(method_failed(c)),
                     };
                     if c.member.name.starts_with('H') { m.put_title_lines(t, c, "algn", align) } else { m.element_shown(t).map(|()| AutoValue::Empty) }
                 });
@@ -317,7 +322,7 @@ impl WorkbookAutomation {
                     -5002 => None,
                     -5003 => Some("0"),
                     -5004 => Some("1"),
-                    _ => return Err(AutoError::excel(440, "Automation error")),
+                    _ => return Err(method_failed(c)),
                 };
                 m.put_title_lines(t, c, "rtl", said)
             });
@@ -414,8 +419,7 @@ impl WorkbookAutomation {
                 chart.legend_hidden.insert(number);
                 chart.element_text.remove(&format!("{LEGEND_ENTRY}{number}"));
                 Ok(())
-            })?;
-            Ok(AutoValue::Bool(true))
+            })
         });
         on("LegendEntry", "Font", Get, |m, t, c| m.element_side(t, c, "Font"));
         on("LegendEntry", "Format", Get, |m, t, c| m.element_side(t, c, "ChartFormat"));
@@ -580,8 +584,8 @@ impl WorkbookAutomation {
                 let ChartElement::Group(own, plot) = *element else { return Some(Err(geometry::type_mismatch())) };
                 no_args(call).and_then(|()| self.element_shown(target)).map(|()| AutoValue::text(&format!("{} {}", group_name(own), plot + 1)))
             }
-            ("DropLines" | "HiLoLines" | "SeriesLines", "Select", Method) => self.element_select(target, call).map(|_| AutoValue::Empty),
-            ("UpBars" | "DownBars", "Select", Method) => self.element_select(target, call),
+            ("DropLines" | "HiLoLines", "Select", Method) => self.element_select(target, call).map(|_| AutoValue::Empty),
+            ("UpBars" | "DownBars" | "SeriesLines", "Select", Method) => self.element_select(target, call),
             ("DropLines", "Delete", Method) => self.delete_group_lines(target, call, "HasDropLines"),
             ("SeriesLines", "Delete", Method) => self.delete_group_lines(target, call, "HasSeriesLines"),
             ("HiLoLines", "Delete", Method) => self.delete_group_lines(target, call, "HasHiLoLines"),
@@ -716,6 +720,21 @@ impl WorkbookAutomation {
         text_arg(&self.invoke_named(&self.application(), "ConvertFormula", Method, &args)?)
     }
 
+    /// A reference to cells as a chart takes it: Excel's recorded macros write `='Data'!R2C1:R9C1`.
+    pub(super) fn reference_in_a1(&self, formula: &str) -> Result<String, AutoError> {
+        let numbered = |cells: &str| {
+            let digits = |text: &str| text.chars().take_while(char::is_ascii_digit).count();
+            let Some(row) = cells.strip_prefix(['R', 'r']) else { return false };
+            let column = &row[digits(row)..];
+            digits(row) > 0 && column.strip_prefix(['C', 'c']).is_some_and(|column| digits(column) > 0)
+        };
+        if !formula.rsplit_once('!').is_some_and(|(_, cells)| numbered(cells)) {
+            return Ok(formula.to_owned());
+        }
+        let args = [AutoValue::text(formula), AutoValue::I4(-4150), AutoValue::I4(1), AutoValue::I4(1)];
+        text_arg(&self.invoke_named(&self.application(), "ConvertFormula", Method, &args)?)
+    }
+
     fn put_title_formula(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.element_shown(target)?;
         let text = text_arg(one(call)?)?;
@@ -777,7 +796,7 @@ impl WorkbookAutomation {
         let element = Self::element_of(target).ok_or_else(geometry::type_mismatch)?;
         self.element_shown(target)?;
         let part = Self::chart_token(target)?;
-        let (key, labels, bold_title) = self.real_chart(target, |chart| {
+        let (key, labels, bold_title, told_automatic) = self.real_chart(target, |chart| {
             let labels = match element {
                 ChartElement::Labels(series) => Self::series_place(chart, series).ok()
                     .and_then(|place| chart.plots.iter().flat_map(|plot| &plot.series).nth(place)?.labels.as_ref().map(|labels| labels.text.clone())),
@@ -787,7 +806,10 @@ impl WorkbookAutomation {
                 ChartElement::Table => chart.data_table.as_ref().map(|table| table.text.clone()),
                 _ => None,
             };
-            (text_key(chart, element), labels, chart.looks.title_bold)
+            let key = text_key(chart, element);
+            let told_automatic = matches!(element, ChartElement::LegendEntry(_))
+                && key.as_ref().and_then(|key| chart.element_text.get(key)?.color.as_deref()) == Some(AUTOMATIC_ENTRY);
+            (key, labels, chart.looks.title_bold, told_automatic)
         })?;
         self.read_host(target, |session, sheet, _| {
             let view = session.host().chart_view_by_part(sheet, &part, true).ok_or_else(|| AutoError::excel(424, "Object required"))?;
@@ -814,6 +836,7 @@ impl WorkbookAutomation {
                 color: font.color.as_ref().and_then(|color| crate::shape_colour::resolve(&super::chart_fills::colour_of(color), theme))
                     .and_then(|color| super::chart_format::bgr(&format!("{:06X}", color.rgb))).unwrap_or(0),
                 colored: font.color.is_some(),
+                automatic: told_automatic,
             })
         })
     }
@@ -833,7 +856,7 @@ impl WorkbookAutomation {
             "Italic" => AutoValue::Bool(font.italic),
             "Name" => AutoValue::text(&font.family),
             "Color" => AutoValue::I4(font.color),
-            "ColorIndex" if !font.colored => AutoValue::I4(AUTOMATIC),
+            "ColorIndex" if !font.colored || font.automatic => AutoValue::I4(AUTOMATIC),
             "ColorIndex" => {
                 let bgr = font.color as u32;
                 AutoValue::I4(super::chart_format::palette_index(&format!("{:02X}{:02X}{:02X}", bgr & 0xFF, (bgr >> 8) & 0xFF, bgr >> 16))?)
@@ -896,6 +919,7 @@ impl WorkbookAutomation {
             }
             "Color" => change.color = Some(Some(color_text(value)?)),
             "ColorIndex" => match geometry::integer(value)? {
+                -4105 if matches!(Self::element_of(target), Some(ChartElement::LegendEntry(_))) => change.color = Some(Some(AUTOMATIC_ENTRY.into())),
                 -4105 => change.color = Some(Some("000000".into())),
                 index => change.color = Some(Some(palette_color(index).ok_or_else(|| failed(call, "Font"))?)),
             },
@@ -926,6 +950,10 @@ impl WorkbookAutomation {
                         return Err(AutoError::not_modelled(format!("{} of a text in several looks", call.label()), OWNER));
                     }
                     change.put(chart.element_text.entry(key).or_default());
+                    // What the legend is told, its entries with a font of their own take too (Excel 16.0.20729).
+                    if element == ChartElement::Legend {
+                        chart.element_text.iter_mut().filter(|(key, _)| key.starts_with(LEGEND_ENTRY)).for_each(|(_, own)| change.put(own));
+                    }
                 }
             }
             Ok(())

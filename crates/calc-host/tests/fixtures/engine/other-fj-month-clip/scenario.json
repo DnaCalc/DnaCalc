@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-fj-month-clip",
+  "shape": [
+    "fj"
+  ],
+  "source": {
+    "author": "Formula.js issue tracker",
+    "url": "https://github.com/formulajs/formulajs/issues/162",
+    "section": "Formula.js #162",
+    "statement": "EDATE can roll past a short target month instead of clipping to its last day."
+  },
+  "description": "Start on January 31 and compare a two-month jump with two one-month jumps. Repeat in leap years and near the Excel 1900 boundary.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2023,
+          "A2": "=DATE(A1,1,31)",
+          "B1": "=EDATE(A2,1)",
+          "B2": "=EDATE(B1,1)",
+          "B3": "=EDATE(A2,2)",
+          "B4": "=EDATE(B1,-1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",2024],
+    ["set","Grid!A1",1900],
+    ["set","Grid!A1",2000],
+    ["set","Grid!A1",2100],
+    ["calculate-full"]
+  ]
+}

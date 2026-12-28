@@ -66,7 +66,7 @@ pub mod sparkline;
 pub mod preset_geometry;
 pub use sparkline::{Sparkline, SparklineGroup};
 pub use drawing::{
-    CrossFilter, CustomGeometry, PivotSlicer, PivotSlicerItem, ShapeEffects, ShapeGlow, ShapeReflection, Slicer, ThemeFormats, DrawingNode, DrawingSource, ControlFont, ControlList, ControlLook, FormControl, GeometryCommand, GeometryPath, GeometryPoint, LineEnd, PictureMedia, ShapePattern, ShapeStyle, ShapeStyleRef, Shape, ShapeBody, ShapeColour, ShapeConnection, ShapeFill, ShapeFit, ShapeGradient, ShapeKind, ShapeLine, ShapeLink, ShapeShadow, ShapePicture, ShapeTextRun, SheetShapes, file_macro,
+    CrossFilter, CustomGeometry, PivotSlicer, PivotSlicerItem, ShapeEffects, ShapeGlow, ShapeReflection, Slicer, ThemeFormats, DrawingNode, DrawingSource, ControlFont, ControlList, ControlLook, FormControl, GeometryCommand, GeometryPath, GeometryPoint, LineEnd, PictureMedia, ShapePattern, ShapeStyle, ShapeStyleRef, Shape, ShapeBody, ShapeColour, ShapeConnection, ShapeFill, ShapeFit, ShapeGradient, ShapeKind, ShapeLine, ShapeLink, ShapeShadow, ShapePicture, ShapeTextRun, SheetShapes, file_macro, DEFAULT_TEXT_SIZE, ParagraphLook, RunLook, TextSpace,
 };
 mod cells;
 mod validation;
@@ -107,7 +107,7 @@ mod sheet;
 mod structural;
 mod table_names;
 pub use table_names::{
-    FreeColumnNames, added_column_name, free_column_name, numbered_duplicate, table_display_name,
+    FreeColumnNames, added_column_name, free_column_name, numbered_duplicate, table_display_name, typed_header,
 };
 mod style;
 mod wire;

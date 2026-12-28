@@ -356,6 +356,9 @@ pub(crate) enum Step {
     CalculateRange {
         range: RangeRef,
     },
+    CalculateRowMajor {
+        range: RangeRef,
+    },
     CalculateFull,
     CalculateRebuild,
     /// Undo and Redo as a user presses them. Only the workbook fuzzer's cases have them: Excel's object model
@@ -437,8 +440,13 @@ pub(crate) fn kind_of(op: &str) -> &'static str {
         "add-sheet" | "delete-sheet" | "rename-sheet" | "move-sheet" => "sheet",
         "name" | "delete-name" | "rename-name" => "name",
         "sort" | "fill-down" | "fill-right" | "copy" => "range-op",
-        "calc-mode" | "calculate" | "calculate-sheet" | "calculate-range" | "calculate-full"
-        | "calculate-rebuild" => "calc-control",
+        "calc-mode"
+        | "calculate"
+        | "calculate-sheet"
+        | "calculate-range"
+        | "calculate-full"
+        | "calculate-rebuild"
+        | "calculate-row-major" => "calc-control",
         "iteration" | "max-iterations" | "max-change" => "iteration",
         "data-table" => "data-table",
         "undo" | "redo" => "history",
@@ -722,6 +730,10 @@ pub(crate) fn read_step(op: &str, args: &[Value]) -> Result<Step, String> {
         "calculate-range" => {
             arity(1)?;
             Step::CalculateRange { range: range(0)? }
+        }
+        "calculate-row-major" => {
+            arity(1)?;
+            Step::CalculateRowMajor { range: range(0)? }
         }
         "calculate-full" => {
             arity(0)?;
@@ -1867,6 +1879,11 @@ pub(crate) fn apply(
             let areas = vec![area_of(session.host(), range)?];
             send(session, SkinIntent::CalculateRange { areas }, drive)
         }
+        // Range.CalculateRowMajorOrder, by the call the object model makes.
+        Step::CalculateRowMajor { range } => {
+            let areas = [area_of(session.host(), range)?];
+            session.calculate_row_major(&areas, |session, receipt| received(session, receipt, drive))
+        }
         // Application.CalculateFull.
         Step::CalculateFull => {
             let (scope, selection) = (CalcScope::Workbook, EvalSelection::ForceAll);
@@ -2046,7 +2063,9 @@ fn iteration_put(host: &HostState, step: &Step) -> Result<IterationSettings, Str
 fn moves_clock(step: &Step, manual: bool, pending: bool, idle: bool) -> bool {
     match step {
         Step::Calculate | Step::CalculateFull | Step::CalculateRebuild => true,
-        Step::CalculateSheet { .. } | Step::CalculateRange { .. } => manual,
+        Step::CalculateSheet { .. }
+        | Step::CalculateRange { .. }
+        | Step::CalculateRowMajor { .. } => manual,
         Step::CalcMode { manual: to_manual } => manual && !to_manual && pending,
         // A wait commits nothing and Excel calculates no volatile formula for it.
         Step::WaitAsync | Step::Wait { .. } => false,
@@ -3506,6 +3525,21 @@ mod tests {
         format!(
             r#"{{"format": "{SCENARIO_FORMAT}", "case": "t", "change_only_sheets": ["Rand"], "steps": {steps}}}"#
         )
+    }
+
+    #[test]
+    fn row_major_calculation_is_a_distinct_range_operation() {
+        let text = scenario_text(r#"[["calculate-row-major","Grid!B1:D2"]]"#);
+        let scenario = parse_scenario(&text).unwrap();
+        let step = &scenario.steps[0];
+        assert_eq!(step.kind, "calc-control");
+        assert_eq!(
+            step.action,
+            Ok(Step::CalculateRowMajor {
+                range: parse_range_ref("Grid!B1:D2").unwrap(),
+            })
+        );
+        assert!(read_step("calculate-row-major", &[]).is_err());
     }
 
     #[test]
@@ -5131,6 +5165,47 @@ mod tests {
             &["A1"],
         );
         assert_eq!(plain[1..], [[number(2.0)], [number(2.0)], [number(2.0)]]);
+    }
+
+    /// Native-only: reads the statement links and Excel observations from disk.
+    #[test]
+    fn statement_cases_have_sources_and_complete_excel_readings() {
+        let root = default_root();
+        for name in case_names(&root).unwrap() {
+            if !matches!(
+                name.split_once('-'),
+                Some(("cw" | "ms" | "gc" | "lo" | "gist" | "creator" | "other", _))
+            ) {
+                continue;
+            }
+            let read = |file: &str| -> Value {
+                let bytes = fs::read(root.join(&name).join(file))
+                    .unwrap_or_else(|why| panic!("{name}/{file}: {why}"));
+                serde_json::from_slice(&bytes).unwrap()
+            };
+            let spec = read("scenario.json");
+            let source = &spec["source"];
+            for key in ["author", "section", "statement", "url"] {
+                assert!(
+                    source[key].as_str().is_some_and(|s| !s.trim().is_empty()),
+                    "{name} lacks source.{key}"
+                );
+            }
+            assert!(
+                source["url"].as_str().unwrap().starts_with("https://"),
+                "{name}"
+            );
+            let excel = read("excel.json");
+            let states = excel["states"].as_array().unwrap();
+            assert_eq!(
+                states.len(),
+                spec["steps"].as_array().unwrap().len() + 1,
+                "{name}"
+            );
+            for state in states {
+                assert!(state["error"].is_null(), "{name}: {state}");
+            }
+        }
     }
 
     /// Native-only: reads the committed engine cases from the file system.

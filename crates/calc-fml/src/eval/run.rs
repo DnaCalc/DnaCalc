@@ -765,7 +765,7 @@ fn evaluate_slice(
         invocation: services.invocation.clone(),
         external_inputs: services.external_inputs,
         rtd_connector: services.rtd_connector,
-        user_view: services.user_view.clone(),
+        user_view: services.user_view,
         reference_handles: services.reference_handles,
         observation_reader: observation_reader.as_ref(),
         reader: &reader,
@@ -893,7 +893,7 @@ struct Run<'a, 'r> {
     name_blocks: Vec<usize>,
     external_inputs: Option<&'a dyn calc_func::RtdCut>,
     rtd_connector: Option<&'a dyn calc_func::RtdConnector>,
-    user_view: Option<calc_func::UserView>,
+    user_view: Option<&'a calc_func::UserView>,
     read_policy: crate::ReadPolicy,
     invocation: Option<calc_func::UserInvocationFrame>,
     reference_handles: Option<&'a dyn calc_func::ReferenceHandles>,
@@ -1495,10 +1495,14 @@ impl Run<'_, '_> {
                         source: _,
                         argc,
                     } => {
+                        let argc = match *argc {
+                            super::FRAME_ARGUMENTS => self.stack.len() - self.block_base,
+                            argc => argc,
+                        };
                         if !self.user_call_slice(
                             name,
                             *binding,
-                            *argc,
+                            argc,
                             instance.plan.blocks[..index]
                                 .iter()
                                 .map(|block| block.len())
@@ -1834,10 +1838,10 @@ impl Run<'_, '_> {
         // Legacy controls confirm the first argument, including beneath
         // SUMPRODUCT and after INDEX; eng13 q01/q03 confirm the second.
         // A one-cell reference still supplies its value.
-        if rejects_multi_cell_reference(target, index)
-            && let CoreRef::Reference(reference) = value.core_ref()
+        if let CoreRef::Reference(reference) = value.core_ref()
             && let [area] = reference.areas()
             && area.cell_count() > 1
+            && rejects_multi_cell_reference(target, index)
         {
             // A call that an array beside it repeats reads the range by turns ([`RangeTurn`]);
             // [`Self::admit_arguments`] refuses it in any other call.
@@ -1847,7 +1851,9 @@ impl Run<'_, '_> {
                 CalcValue::error(WorksheetErrorCode::Value)
             });
         }
-        if calc_catalogue::arguments::bounds_computed_text(target.0.spelling()) {
+        if (long_text(&value) || matches!(value.core_ref(), CoreRef::Array(_)))
+            && calc_catalogue::arguments::bounds_computed_text(target.0.spelling())
+        {
             return self.admit_value(bounded_text(value), admission);
         }
         self.admit_value(value, admission)
@@ -1962,7 +1968,25 @@ impl Run<'_, '_> {
         let mut computed_blank_results = Vec::new();
         let (read_from, dropped_before, mut selectors) =
             self.read_selectors(target, start, argc, admission)?;
+        let mut plain = true;
         for index in 0..argc {
+            // A cell read where one value is taken, as in most calls: [`Self::admit`] gives its value.
+            if let CoreRef::Reference(reference) = self.stack[start + index].core_ref()
+                && selectors.is_empty()
+                && matches!(reference.areas(), [area] if area.cell_count() == 1)
+                && target.0.parameter_class(index) == Some(ParameterClass::Value)
+            {
+                let value = self.reader.value_of(reference)?;
+                if value.is_plain() {
+                    arguments.push(value);
+                    continue;
+                }
+                plain = false;
+                let value = value_box_admitted(target, form, index, value);
+                lifted |= is_lifted(target, form, index, &value);
+                arguments.push(value);
+                continue;
+            }
             let value = self.operand(target, start + index);
             // Dynamic fn2 q212/q213 and Legacy eng13 q05/q06 distinguish a
             // computed Empty in a paired result from a raw blank reference.
@@ -1985,9 +2009,18 @@ impl Run<'_, '_> {
                 }
                 None => self.admit(target, index, value, admission)?,
             };
+            if admitted.is_plain() {
+                arguments.push(admitted);
+                continue;
+            }
+            plain = false;
             let admitted = value_box_admitted(target, form, index, admitted);
             lifted |= is_lifted(target, form, index, &admitted);
             arguments.push(admitted);
+        }
+        // What is left concerns arrays and references.
+        if plain {
+            return Ok((false, computed_blank_results));
         }
         if refused(target, &arguments) {
             for index in 0..arguments.len() {
@@ -2178,6 +2211,15 @@ impl Run<'_, '_> {
         pending: &mut Option<Box<PendingCall>>,
         quantum: usize,
     ) -> Result<bool, EvalFault> {
+        if !lifted
+            && let Some(value) = target.0.of_ordinary_numbers(&arguments, self.numeric, self.float_status)
+        {
+            self.show_call(target, synthetic);
+            self.complete_call(start, retain, &arguments, value);
+            arguments.clear();
+            *self.arguments = arguments;
+            return Ok(true);
+        }
         // A scalar IFS/SWITCH selection returns the chosen result whole. Unused result
         // arrays must not enlarge it (the recorded w090 successor cases).
         let whole_result = (lifted || !computed_blank_results.is_empty())
@@ -2355,6 +2397,10 @@ impl Run<'_, '_> {
         child: &mut Callback,
         quantum: usize,
     ) -> Result<Option<CalcValue>, EvalFault> {
+        // What follows is about references and arrays with elements not read yet.
+        if arguments.iter().all(CalcValue::is_plain) {
+            return self.eager_given(target, arguments, synthetic, scratch, child, quantum);
+        }
         let mut arguments: std::borrow::Cow<'_, [CalcValue]> =
             match self.lazy_reference(target, arguments)? {
                 Some(converted) => std::borrow::Cow::Owned(converted),
@@ -2754,6 +2800,16 @@ impl Run<'_, '_> {
         arguments: &[CalcValue],
         synthetic: bool,
     ) -> Result<CalcValue, EvalFault> {
+        // Every link of an array has the first name of an array of names, whatever the shapes (Excel 16.0.20729,
+        // 27 December 2026, engine case lifted-text-fresh: `=HYPERLINK({"a";"b";"c"},{"c";"d"})` is c|c|c), while
+        // one link gives the array of names.
+        if target.0.spelling() == "HYPERLINK"
+            && let [link, name] = arguments
+            && lifted_array(link).is_some()
+            && let Some(names) = lifted_array(name)
+        {
+            return self.lifted_elements(target, &[link.clone(), first_element(names)], synthetic);
+        }
         let form = self.instance.plan.form;
         let refused = refused(target, arguments);
         let lifted: Vec<usize> = (0..arguments.len())
@@ -3149,7 +3205,7 @@ impl Run<'_, '_> {
             .map(|argument| self.worked(argument))
             .collect::<Result<Vec<_>, _>>()?;
         let value = match &work.run {
-            DeferredRun::Lazy(picked) => self.lazy_element(work.target, &arguments, picked)?,
+            DeferredRun::Lazy { picked, bounds } => self.lazy_element(work.target, &arguments, picked, *bounds)?,
             DeferredRun::Padded(index) => padded(work.target, &arguments, *index),
             DeferredRun::Eager { over_references } => {
                 let week = self.week.filter(|_| runs_in_order(work.target));
@@ -3466,6 +3522,8 @@ impl Run<'_, '_> {
         let mut cells = Vec::with_capacity(lifted_size(shape.rows, shape.cols)?);
         let mut element: Vec<CalcValue> = arguments.to_vec();
         let mut picked: Vec<CalcValue> = Vec::new();
+        let bounds = calc_catalogue::arguments::bounds_lifted_text(target.0.spelling())
+            && arguments.first().is_some_and(|first| lifted_array(first).is_some());
         for row in 0..shape.rows {
             for col in 0..shape.cols {
                 picked.clear();
@@ -3505,10 +3563,10 @@ impl Run<'_, '_> {
                 // `=SUM(IF({1,0,0,0},B2:E2,0))` reads E2, `=INDEX(IF({1,1,1,0},B2:E2,0),1,1)` does
                 // not): one that holds an element not read yet is not worked out.
                 if element.iter().any(|value| value.unread_cell().is_some()) {
-                    cells.push(Deferred::element(target, &element, DeferredRun::Lazy(picked.clone())));
+                    cells.push(Deferred::element(target, &element, DeferredRun::Lazy { picked: picked.clone(), bounds }));
                     continue;
                 }
-                cells.push(self.lazy_element(target, &element, &picked)?);
+                cells.push(self.lazy_element(target, &element, &picked, bounds)?);
             }
         }
         let array = CalcValue::array(CalcArray::new(shape, cells).expect("one result per cell of the shape"));
@@ -3516,15 +3574,22 @@ impl Run<'_, '_> {
     }
 
     /// One element of a lazy entry lifted over arrays ([`Run::lifted_lazy`]); `picked` are the
-    /// references the element took from arrays of references.
+    /// references the element took from arrays of references. `bounds` is whether long text is #VALUE!
+    /// ([`calc_catalogue::arguments::bounds_lifted_text`]).
     #[inline(never)]
     fn lazy_element(
         &mut self,
         target: Target,
         element: &[CalcValue],
         picked: &[CalcValue],
+        bounds: bool,
     ) -> Result<CalcValue, EvalFault> {
-                let value = self.lazy_once(target, element)?;
+                let value = if bounds && element.iter().any(long_text) {
+                    let element: Vec<_> = element.iter().cloned().map(bounded_text).collect();
+                    self.lazy_once(target, &element)?
+                } else {
+                    self.lazy_once(target, element)?
+                };
                 // dc-b1l: an element's result that is a reference it took from an array of
                 // references is #VALUE! (Excel 16.0.20527, Touchstone 2026-11-17, family
                 // reference-arrays: `=SUM(IF({1;1;0},OFFSET(A1,{0;1;2},0),5))` and
@@ -3543,7 +3608,9 @@ impl Run<'_, '_> {
                 // W111 lifted IF/IFERROR/IFNA and Dynamic fn2 q193 CHOOSE selections
                 // materialize selected blanks into zero.
                 // Scalar calls retain their kernels' blank policy (dc-ibp2 controls).
-                Ok(lifted_element(self.lifted_selection(target, value)))
+                let value = lifted_element(self.lifted_selection(target, value));
+                // A reference given whole is read only once it is chosen.
+                Ok(if bounds { bounded_text(value) } else { value })
     }
 
     /// Direct calls retain the same argument/capture frame until their body completes. This frame
@@ -3587,6 +3654,22 @@ impl Run<'_, '_> {
         // `=MAP({-1;-2},LET(f,ABS,f(1,2)))` spills 1, 2).
         let arguments: Vec<CalcValue> = self.stack.drain(start..).collect();
         let callee = self.stack.pop().expect("callee");
+        if let Some(block) = self.instance.plan().registered_call(&callee) {
+            let stack_base = self.stack.len();
+            self.stack.extend(arguments.into_iter().map(read_whole));
+            *pending = Some(Box::new(PendingBlock {
+                block,
+                frame: self.locals.len(),
+                stack_base,
+                cost: 0,
+                cursor: BlockCursor { base: Some(stack_base), ..BlockCursor::default() },
+                name: None,
+                named: false,
+                lambda: None,
+                called: None,
+            }));
+            return Ok(false);
+        }
         Ok(match self.prepare_closure(&callee, arguments)? {
             ClosureCall::Value(value) => {
                 self.stack.push(value);
@@ -3834,7 +3917,7 @@ impl Run<'_, '_> {
             invocation: self.invocation.clone(),
             external_inputs: self.external_inputs,
             rtd_connector: self.rtd_connector,
-            user_view: self.user_view.clone(),
+            user_view: self.user_view,
             reference_handles: self.reference_handles,
             observation_reader: self.observation_reader,
             reader,
@@ -4293,7 +4376,7 @@ enum DeferredRun {
     /// Not at all: an array was too small for the element at this argument ([`padded`]).
     Padded(usize),
     /// [`Run::lazy_element`], with the references the element took from arrays of references.
-    Lazy(Vec<CalcValue>),
+    Lazy { picked: Vec<CalcValue>, bounds: bool },
 }
 
 impl Deferred {
@@ -5232,21 +5315,29 @@ impl PreparedArguments for Evaluated<'_> {
     fn argument(&mut self, index: usize) -> CalcValue {
         self.0[index].clone()
     }
+
+    fn evaluated(&self) -> Option<&[CalcValue]> {
+        Some(self.0)
+    }
+}
+
+/// Whether `value` is a text of more than 255 UTF-16 code units.
+fn long_text(value: &CalcValue) -> bool {
+    matches!(value.core_ref(), CoreRef::Text(text) if text.len_utf16_code_units() > 255)
 }
 
 /// `value`, not read from a cell, with each text over 255 UTF-16 code units in it as #VALUE!
 /// ([`calc_catalogue::arguments::bounds_computed_text`]); a reference is left as it is.
 fn bounded_text(value: CalcValue) -> CalcValue {
-    let long = |value: &CalcValue| matches!(value.core_ref(), CoreRef::Text(text) if text.len_utf16_code_units() > 255);
     match value.core_ref() {
         _ if value.callable_value().is_some() => value,
-        CoreRef::Array(array) if array.iter_row_major().any(long) => {
+        CoreRef::Array(array) if array.iter_row_major().any(long_text) => {
             let cells = array.iter_row_major().map(|cell| {
-                if long(cell) { CalcValue::error(WorksheetErrorCode::Value) } else { cell.clone() }
+                if long_text(cell) { CalcValue::error(WorksheetErrorCode::Value) } else { cell.clone() }
             });
             CalcValue::array(CalcArray::new(array.shape(), cells.collect()).expect("the same shape"))
         }
-        _ if long(&value) => CalcValue::error(WorksheetErrorCode::Value),
+        _ if long_text(&value) => CalcValue::error(WorksheetErrorCode::Value),
         _ => value,
     }
 }
@@ -7143,6 +7234,9 @@ mod tests {
         assert_eq!(evaluated("=0.1+0.2-0.3", blank.clone()), n(0.0));
         assert_eq!(evaluated("=1+1E-15-1", blank.clone()), n(0.0));
         assert_eq!(evaluated("=1E15+1-1E15", blank.clone()), n(1.0));
+        // The body a LAMBDA gives REDUCE or SCAN has a final sum of its own (engine case gist-scan-plus).
+        assert_eq!(evaluated("=REDUCE(0,{1E15,0.125,-1E15},LAMBDA(t,v,t+v))", blank.clone()), n(0.0));
+        assert_eq!(evaluated("=REDUCE(0,{1E15,1,-1E15},LAMBDA(t,v,t+v))", blank.clone()), n(1.0));
         // Below the root operation the result stands.
         assert_eq!(
             evaluated("=1*(0.5-0.4-0.1)", blank.clone()),
@@ -7896,7 +7990,7 @@ impl UserCallContext<'_, '_, '_> {
 
 impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
     fn user_view(&self) -> Option<calc_func::UserView> {
-        self.run.user_view.clone()
+        self.run.user_view.cloned()
     }
     fn information(&mut self, function: i32, operands: &[CalcValue], home: Option<calc_func::value::SheetId>) -> Result<CalcValue, (i32, String)> {
         use calc_func::HostFacts;
@@ -7907,7 +8001,7 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
         // Not a fact that the formula rests on: Excel does not calculate it again when the answer changes, and a function
         // that draws a plot beside its cell would otherwise run again after each step of drawing it.
         let facts = self.run.reader.unrecorded_workbook_facts().ok_or_else(without)?;
-        let view = self.run.user_view.clone();
+        let view = self.run.user_view.cloned();
         let mut waits = false;
         let answer = facts.information(function, operands, home, view, &mut |cell| {
             match calc_func::UserFunctionContext::read_reference(self, &ReferenceLike::cell(cell))? {
@@ -8336,7 +8430,7 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
             invocation: self.frame.clone(),
             external_inputs: self.run.external_inputs,
             rtd_connector: self.run.rtd_connector,
-            user_view: self.run.user_view.clone(),
+            user_view: self.run.user_view,
             reference_handles: self.run.reference_handles,
             observation_reader: self.run.observation_reader,
             function_diagnostics: self.run.function_diagnostics.as_deref_mut(),

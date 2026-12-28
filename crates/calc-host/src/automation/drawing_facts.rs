@@ -315,7 +315,7 @@ fn gone() -> AutoError {
     AutoError::excel(424, "Object required")
 }
 
-fn out_of_range() -> AutoError {
+pub(super) fn out_of_range() -> AutoError {
     AutoError::excel(-2147024809, "The specified value is out of range.")
 }
 
@@ -643,13 +643,23 @@ impl WorkbookAutomation {
         on("Shape", "LockAspectRatio", Get, |m, t, c| {
             no_args(c)?;
             m.read_host(t, |session, sheet, item| {
-                Ok(tri(matches!(item, ReportItem::Shape(id) if Self::shape_of(session, sheet, *id)?.lock_aspect)))
+                Ok(tri(match item {
+                    ReportItem::Shape(id) => Self::shape_of(session, sheet, *id)?.lock_aspect,
+                    ReportItem::FormControl(id) => Self::control_of(session, sheet, *id)?.lock_aspect,
+                    _ => false,
+                }))
             })
         });
         on("Shape", "LockAspectRatio", Put, |m, t, c| {
             let on = truth(one(c)?)?;
             if truth(&m.invoke_named(t, "LockAspectRatio", Get, &[])?)? == on {
                 return Ok(AutoValue::Empty);
+            }
+            if let Drawn::Control(id) = Self::drawn(t)? {
+                return m.change_control(t, c, id, |control| {
+                    control.lock_aspect = on;
+                    Ok(())
+                });
             }
             let id = Self::shape_only(t)?;
             m.shape_command(t, c, ShapeChange::LockAspect { id, on })
@@ -838,6 +848,17 @@ impl WorkbookAutomation {
                 Ok(())
             })
         });
+        on("TextFrame2", "HorizontalAnchor", Get, |m, t, c| {
+            no_args(c)?;
+            m.shape_body(t, |_, body| Ok(AutoValue::I4(if body.anchor_centre { 2 } else { 1 })))
+        });
+        on("TextFrame2", "HorizontalAnchor", Put, |m, t, c| {
+            let centre = match geometry::integer(one(c)?)? { 1 => false, 2 => true, _ => return Err(out_of_range()) };
+            m.change_body(t, c, |_, body| {
+                body.anchor_centre = centre;
+                Ok(())
+            })
+        });
         on("TextFrame2", "WordWrap", Get, |m, t, c| {
             no_args(c)?;
             m.shape_body(t, |_, body| Ok(tri(body.wrap.as_deref() != Some("none"))))
@@ -849,36 +870,10 @@ impl WorkbookAutomation {
                 Ok(())
             })
         });
-        on("TextRange2", "Characters", Get, |m, t, c| {
-            let whole = c.arg(0).is_missing() || geometry::integer(c.arg(0))? <= 1;
-            let length = m.shape_text(t)?.encode_utf16().count() as i64;
-            if !whole || !c.arg(1).is_missing() && geometry::integer(c.arg(1))? < length {
-                return Err(AutoError::not_modelled("TextRange2.Characters of a part of the text", SHAPES));
-            }
-            Ok(AutoValue::Object(t.clone()))
-        });
-        for member in ["Length", "Count"] {
-            on("TextRange2", member, Get, |m, t, c| {
-                no_args(c)?;
-                let length = m.shape_text(t)?.encode_utf16().count() as i32;
-                Ok(AutoValue::I4(if c.member.name == "Length" { length } else { 1 }))
-            });
-        }
         on("TextRange2", "Font", Get, |m, t, c| m.drawing_part(t, c, "Font2"));
         on("TextRange2", "ParagraphFormat", Get, |m, t, c| m.drawing_part(t, c, "ParagraphFormat2"));
         // In a shape Excel has no fields of charts.
         on("TextRange2", "InsertChartField", Method, |_, _, c| Err(AutoError::not_modelled(c.label(), "dc-3zb90")));
-        on("ParagraphFormat2", "Alignment", Get, |m, t, c| {
-            no_args(c)?;
-            m.shape_body(t, |shape, body| Ok(AutoValue::I4(match alignment(shape, body) { "ctr" => 2, "r" => 3, "just" => 4, "dist" => 5, _ => 1 })))
-        });
-        on("ParagraphFormat2", "Alignment", Put, |m, t, c| {
-            let align = match geometry::integer(one(c)?)? { 1 => "l", 2 => "ctr", 3 => "r", 4 => "just", 5 => "dist", _ => return Err(out_of_range()) };
-            m.change_body(t, c, |shape, body| {
-                body.alignment = vec![Some(align.to_owned()); shape.text.as_ref().map_or(1, |text| text.len().max(1))];
-                Ok(())
-            })
-        });
         for member in ["Bold", "Italic", "Size", "Name", "UnderlineStyle"] {
             on("Font2", member, Get, Self::drawing_font_get);
             on("Font2", member, Put, Self::drawing_font_put);
@@ -886,7 +881,7 @@ impl WorkbookAutomation {
         on("Font2", "Fill", Get, |m, t, c| {
             no_args(c)?;
             let (workbook, sheet, _) = Self::report_key(t)?;
-            m.shape_body(t, |shape, _| Ok(report(workbook, sheet, "FillFormat", ReportItem::ShapeTextColour(shape.id))))
+            m.shape_body(t, |shape, _| Ok(report(workbook, sheet, "FillFormat", ReportItem::ShapeTextColour(shape.id, Self::part_of_text(t)))))
         });
 
         // FillFormat and LineFormat.
@@ -1169,6 +1164,9 @@ impl WorkbookAutomation {
             on(collection, "Item", Method, |m, t, c| {
                 let (workbook, sheet, item) = Self::report_key(t)?;
                 let ReportItem::Controls(class) = item else { return Err(gone()) };
+                if let [AutoValue::Array(names)] = c.args.as_slice() {
+                    return m.several_objects(t, names);
+                }
                 let held = m.controls_of_class(t)?;
                 let found = match one(c)? {
                     AutoValue::Text(name) => {
@@ -1368,7 +1366,7 @@ impl WorkbookAutomation {
 
     fn drawn(target: &ObjectRef) -> Result<Drawn, AutoError> {
         Ok(match Self::report_key(target)?.2 {
-            ReportItem::Shape(id) | ReportItem::TextFrame2(id) | ReportItem::TextRange2(id) => Drawn::Shape(id),
+            ReportItem::Shape(id) | ReportItem::TextFrame2(id) | ReportItem::TextRange2(id) | ReportItem::ShapeTextPart(id, _) => Drawn::Shape(id),
             ReportItem::FormControl(id) => Drawn::Control(id),
             ReportItem::ChartShape(part) | ReportItem::ChartObject(part) => Drawn::Chart(part),
             _ => return Err(geometry::type_mismatch()),
@@ -1404,10 +1402,11 @@ impl WorkbookAutomation {
     fn drawing_part(&self, target: &ObjectRef, call: &Call<'_>, interface: &str) -> Reply {
         no_args(call)?;
         let (workbook, sheet, _) = Self::report_key(target)?;
-        let item = match Self::drawn(target)? {
-            Drawn::Shape(id) => ReportItem::Shape(id),
-            Drawn::Control(id) => ReportItem::FormControl(id),
-            Drawn::Chart(_) => return Err(AutoError::not_modelled(call.label(), SHAPES)),
+        let item = match (Self::drawn(target)?, Self::part_of_text(target)) {
+            (Drawn::Shape(id), Some(part)) => ReportItem::ShapeTextPart(id, part),
+            (Drawn::Shape(id), None) => ReportItem::Shape(id),
+            (Drawn::Control(id), _) => ReportItem::FormControl(id),
+            (Drawn::Chart(_), _) => return Err(AutoError::not_modelled(call.label(), SHAPES)),
         };
         self.read_host(target, |session, sheet, _| match &item {
             ReportItem::Shape(id) => Self::shape_of(session, sheet, *id).map(|_| ()),
@@ -1534,7 +1533,10 @@ impl WorkbookAutomation {
                 Ok(placement(&shape.anchor, shape.edit_as.as_deref()))
             }),
             Drawn::Chart(_) => self.real_chart(target, |chart| placement(&chart.anchor, chart.edit_as.as_deref())),
-            Drawn::Control(_) => Err(AutoError::not_modelled(format!("{} of a Forms control", call.label()), SHAPES)),
+            Drawn::Control(id) => self.read_host(target, |session, sheet, _| {
+                let control = Self::control_of(session, sheet, id)?;
+                Ok(placement(&control.anchor, control.edit_as.as_deref()))
+            }),
         }
     }
 
@@ -1548,9 +1550,30 @@ impl WorkbookAutomation {
         let id = match Self::drawn(target)? {
             Drawn::Shape(id) => id,
             Drawn::Chart(_) => return self.place_chart(target, call, edit_as),
-            Drawn::Control(_) => return Err(AutoError::not_modelled(format!("{} of a Forms control", call.label()), SHAPES)),
+            Drawn::Control(id) => return self.place_control(target, call, id, edit_as),
         };
+        // An ActiveX control is kept as the file has it, so only another placement than its own is one we can't give it.
+        let (now, wanted) = (self.drawing_placement(target, &call.with(Vec::new()))?, one(call)?);
+        if matches!(now, AutoValue::I4(now) if geometry::integer(wanted)? == i64::from(now)) {
+            return Ok(AutoValue::Empty);
+        }
         self.shape_command(target, call, ShapeChange::EditAs { id, edit_as })
+    }
+
+    /// How a Forms control follows its cells, from where it is now.
+    fn place_control(&self, target: &ObjectRef, call: &Call<'_>, id: u32, edit_as: Option<String>) -> Reply {
+        let (_, sheet, _) = Self::report_key(target)?;
+        self.drawing_edits(call, |session| {
+            let mut controls = session.host().model().definitions().controls(sheet).to_vec();
+            let control = controls.iter_mut().find(|control| control.id == id).ok_or_else(gone)?;
+            if control.edit_as == edit_as {
+                return Ok(Vec::new());
+            }
+            let (left, top, width, height) = session.host().control_rectangle(sheet, control);
+            control.anchor = control_anchor(session, sheet, [left, top, width, height], edit_as.as_deref())?;
+            control.edit_as.clone_from(&edit_as);
+            Ok(vec![CellEdit::Controls { sheet, controls }])
+        })
     }
 
     /// How a chart follows its cells. One that stands by its first cell gets its second one, where it is now.
@@ -1740,9 +1763,7 @@ impl WorkbookAutomation {
         let (_, sheet, _) = Self::report_key(target)?;
         self.command(call, |session| {
             let shape = Self::shape_of(session, sheet, id)?;
-            if !matches!(shape.kind, ShapeKind::Shape | ShapeKind::TextBox) {
-                return Err(AutoError::excel(-2147024809, "The specified value is out of range."));
-            }
+            Self::holds_text(&shape)?;
             let mut body = shape.body.clone();
             change(&shape, &mut body)?;
             Ok(WorkbookCommand::Shape { sheet, revision: session.host().revision().get(), change: ShapeChange::Body { id, body: Box::new(body) } })
@@ -1777,7 +1798,7 @@ impl WorkbookAutomation {
             Drawn::Control(id) => self.read_host(target, |session, sheet, _| {
                 Ok(AutoValue::text(Self::control_of(session, sheet, id)?.caption.as_deref().unwrap_or_default()))
             }),
-            _ => Ok(AutoValue::text(&self.shape_text(target)?)),
+            _ => self.part_text(target).unwrap_or_else(|| Ok(AutoValue::text(&self.shape_text(target)?))),
         }
     }
 
@@ -1791,6 +1812,7 @@ impl WorkbookAutomation {
                 control.caption = Some(text.clone());
                 Ok(())
             }),
+            _ if Self::part_of_text(target).is_some() => self.put_part_text(target, call, &text.replace("\r\n", "\r").replace('\n', "\r")),
             // A line feed, too, starts a paragraph in the older frame's text.
             _ => self.shape_command(target, call, ShapeChange::Text { id: Self::shape_only(target)?, text: text.replace("\r\n", "\r").replace('\n', "\r") }),
         }
@@ -1804,15 +1826,19 @@ impl WorkbookAutomation {
         let AutoValue::Text(text) = self.drawing_text(target, &call.with(Vec::new()))? else { return Err(gone()) };
         let start = if call.arg(0).is_missing() { 1 } else { geometry::integer(call.arg(0))? };
         let length = text.utf16_code_units().len() as i64;
-        if start > 1 || !call.arg(1).is_missing() && geometry::integer(call.arg(1))? < length {
-            return Err(AutoError::not_modelled(format!("{} of a part of a shape's text", call.label()), SHAPES));
+        let wanted = if call.arg(1).is_missing() { None } else { Some(geometry::integer(call.arg(1))?) };
+        if start > 1 || wanted.is_some_and(|wanted| wanted < length) {
+            if let Drawn::Control(_) = Self::drawn(target)? {
+                return Err(AutoError::not_modelled(format!("{} of a part of a control's text", call.label()), SHAPES));
+            }
+            return self.older_characters(target, Some(start), wanted);
         }
         self.drawing_part(target, &call.with(Vec::new()), "Characters")
     }
 
     /// Whether `Characters` or a `Font` belongs to a drawing object and not to cells.
     pub(super) fn of_drawing(target: &ObjectRef) -> bool {
-        matches!(&target.key, ObjectKey::Report { item: ReportItem::Shape(_) | ReportItem::FormControl(_), .. })
+        matches!(&target.key, ObjectKey::Report { item: ReportItem::Shape(_) | ReportItem::FormControl(_) | ReportItem::ShapeTextPart(..), .. })
     }
 
     /// `Characters` of a drawing object.
@@ -1836,20 +1862,59 @@ impl WorkbookAutomation {
         if let Drawn::Control(id) = Self::drawn(target)? {
             return self.button_font_get(target, call, id);
         }
-        let (default_face, theme) = self.read_host(target, |session, _, _| {
-            Ok((session.host().default_font_name().map(str::to_owned), session.host().theme_colours().to_vec()))
+        let (default_face, theme, heading) = self.read_host(target, |session, _, _| {
+            Ok((session.host().default_font_name().map(str::to_owned), session.host().theme_colours().to_vec(), session.host().theme_typeface(Some("+mj-lt"))))
         })?;
-        self.shape_body(target, |shape, body| Ok(match call.member.name.as_str() {
+        let shown = |face: Option<&str>| match face {
+            Some(face) if face.starts_with("+mj") => heading.clone(),
+            Some(face) if !face.starts_with('+') => face.to_owned(),
+            _ => default_face.clone().unwrap_or_default(),
+        };
+        let fonts = self.text_fonts(target)?;
+        let member = call.member.name.as_str();
+        if two && let Some(value) = super::shape_text::font2_value(&fonts, member, &shown) {
+            return Ok(value);
+        }
+        // Where the parts differ, a typeface has no name, the older font says no and the newer a number for undefined; a
+        // size is that of the first part (Excel 16.0.20729).
+        let differs = fonts.iter().any(|font| match member {
+            "Bold" => font.bold != fonts[0].bold,
+            "Italic" => font.italic != fonts[0].italic,
+            "Name" => font.face != fonts[0].face,
+            "Color" | "ColorIndex" => font.colour != fonts[0].colour,
+            _ => false,
+        });
+        if differs {
+            return Ok(match member {
+                "Name" => AutoValue::text(""),
+                "Color" | "ColorIndex" => AutoValue::I4(i32::MIN),
+                _ if two => AutoValue::I4(-2),
+                _ => AutoValue::Bool(false),
+            });
+        }
+        let all = |on: fn(&calc_doc_model::ShapeTextRun) -> bool| fonts.iter().all(on);
+        let (bold, italic) = (all(|font| font.bold), all(|font| font.italic));
+        self.shape_body(target, |shape, body| {
+          let mut shape = shape.clone();
+          let mut body = body.clone();
+          body.take_font(&fonts[0]);
+          shape.body = body.clone();
+          let (shape, baseline) = (&shape, body.look.baseline.unwrap_or(0));
+          Ok(match member {
             "Bold" if two => tri(body.bold),
             "Italic" if two => tri(body.italic),
-            "UnderlineStyle" => AutoValue::I4(if body.underline { 2 } else { 0 }),
+            "Strikethrough" => AutoValue::Bool(body.look.strike.as_deref().is_some_and(|strike| strike != "noStrike")),
+            "Superscript" => AutoValue::Bool(baseline > 0),
+            "Subscript" => AutoValue::Bool(baseline < 0),
             "Bold" => AutoValue::Bool(body.bold),
             "Italic" => AutoValue::Bool(body.italic),
             "Size" if two => AutoValue::R4(body.size.unwrap_or(1100) as f32 / 100.0),
             "Size" => AutoValue::R8(body.size.unwrap_or(1100) as f64 / 100.0),
-            "Name" => AutoValue::text(body.face.as_deref().filter(|face| !face.starts_with('+')).or(default_face.as_deref()).unwrap_or_default()),
+            "Name" => AutoValue::text(&shown(body.face.as_deref())),
+            // Excel for Windows draws neither of these two in a shape.
+            "OutlineFont" | "Shadow" if !two => AutoValue::Bool(false),
             "Underline" => AutoValue::I4(if body.underline { 2 } else { -4142 }),
-            "FontStyle" => AutoValue::text(match (body.bold, body.italic) {
+            "FontStyle" => AutoValue::text(match (bold, italic) {
                 (true, true) => "Bold Italic",
                 (true, false) => "Bold",
                 (false, true) => "Italic",
@@ -1864,8 +1929,14 @@ impl WorkbookAutomation {
                     AutoValue::I4(swapped(shown.rgb) as i32)
                 }
             },
+            "ColorIndex" => {
+                let shown = crate::shape_colour::resolve(&text_colour(shape), &theme);
+                let shown = shown.ok_or_else(|| AutoError::not_modelled("Font.ColorIndex of a colour no theme gives", SHAPES))?;
+                AutoValue::I4(super::chart_format::palette_index(&format!("{:06X}", shown.rgb & 0xff_ffff))?)
+            }
             _ => return Err(AutoError::not_modelled(format!("{} of a shape's text", call.label()), SHAPES)),
-        }))
+          })
+        })
     }
 
     /// A Forms button's font. The other controls draw their captions in the system's font.
@@ -1892,7 +1963,7 @@ impl WorkbookAutomation {
                 }),
                 "Color" => AutoValue::R8(f64::from(swapped(font.colour))),
                 "ColorIndex" => AutoValue::I4(super::chart_format::palette_index(&format!("{:06X}", font.colour))?),
-                "Superscript" | "Subscript" => AutoValue::Bool(false),
+                "Superscript" | "Subscript" | "OutlineFont" | "Shadow" => AutoValue::Bool(false),
                 _ => return Err(AutoError::not_modelled(format!("{} of a Forms control", call.label()), SHAPES)),
             })
         })
@@ -1938,6 +2009,7 @@ impl WorkbookAutomation {
                     index => super::chart_elements::palette_color(index).and_then(|rgb| u32::from_str_radix(&rgb, 16).ok())
                         .ok_or_else(|| AutoError::excel(1004, "Unable to set the ColorIndex property of the Font class"))?,
                 },
+                "OutlineFont" | "Shadow" | "Superscript" | "Subscript" if !truth(value)? => {}
                 _ => return Err(AutoError::not_modelled(format!("{} of a Forms control", call.label()), SHAPES)),
             }
             Ok(())
@@ -1949,13 +2021,21 @@ impl WorkbookAutomation {
         if let Drawn::Control(id) = Self::drawn(target)? {
             return self.button_font_put(target, call, id, value);
         }
-        self.change_body(target, call, |_, body| {
-            match call.member.name.as_str() {
+        let two = call.label().starts_with("Font2");
+        self.change_fonts(target, call, |body| {
+            let member = call.member.name.as_str();
+            if two && super::shape_text::put_font2(body, member, value)? {
+                return Ok(());
+            }
+            match member {
                 "Bold" => body.bold = truth(value)?,
                 "Italic" => body.italic = truth(value)?,
-                "UnderlineStyle" => body.underline = geometry::integer(value)? != 0,
+                "Strikethrough" => body.look.strike = Some(if truth(value)? { "sngStrike" } else { "noStrike" }.to_owned()),
+                "Superscript" => body.look.baseline = Some(if truth(value)? { 30_000 } else { 0 }),
+                "Subscript" => body.look.baseline = Some(if truth(value)? { -25_000 } else { 0 }),
                 "Underline" => body.underline = match value {
-                    AutoValue::Bool(on) => *on,
+                    // Only the numbers of XlUnderlineStyle (Excel 16.0.20729).
+                    AutoValue::Bool(_) => return Err(AutoError::excel(1004, "Application-defined or object-defined error")),
                     other => match geometry::integer(other)? {
                         -4142 => false,
                         2 => true,
@@ -1967,9 +2047,9 @@ impl WorkbookAutomation {
                     if !(1.0..=4000.0).contains(&points) {
                         return Err(out_of_range());
                     }
-                    body.size = Some((points * 100.0).round() as i64);
+                    body.size = (points * 100.0).round() as i64;
                 }
-                "Name" => body.face = Some(text_arg(value)?),
+                "Name" => body.face = super::shape_text::face(value)?,
                 "FontStyle" => {
                     let style = text_arg(value)?.to_ascii_lowercase();
                     (body.bold, body.italic) = (style.contains("bold"), style.contains("italic"));
@@ -1980,20 +2060,24 @@ impl WorkbookAutomation {
                 }
                 "ColorIndex" => match geometry::integer(value)? {
                     -4105 | -4142 => body.colour = None,
-                    _ => return Err(AutoError::not_modelled("Font.ColorIndex of a shape's text", SHAPES)),
+                    index => {
+                        let colour = super::chart_elements::palette_color(index).and_then(|text| u32::from_str_radix(&text, 16).ok());
+                        body.colour = Some(ShapeColour::Rgb(colour.ok_or_else(out_of_range)?));
+                    }
                 },
+                // The macro recorder writes both as False.
+                "OutlineFont" | "Shadow" if !two && !truth(value)? => {}
                 _ => return Err(AutoError::not_modelled(format!("{} of a shape's text", call.label()), SHAPES)),
             }
-            // The parts of the text no longer differ.
-            body.runs.clear();
             Ok(())
         })
     }
 
     /// `ColorFormat.RGB` of a shape's text.
     pub(super) fn text_colour_member(&self, target: &ObjectRef, call: &Call<'_>) -> Option<Reply> {
-        let ObjectKey::Report { workbook, sheet, item: ReportItem::ShapeTextColour(id) } = &target.key else { return None };
-        let AutoValue::Object(font) = report(*workbook, *sheet, "Font", ReportItem::Shape(*id)) else { return None };
+        let ObjectKey::Report { workbook, sheet, item: ReportItem::ShapeTextColour(id, part) } = &target.key else { return None };
+        let item = part.map_or(ReportItem::Shape(*id), |part| ReportItem::ShapeTextPart(*id, part));
+        let AutoValue::Object(font) = report(*workbook, *sheet, "Font", item) else { return None };
         Some(self.invoke_named(&font, "Color", call.member.invoke, &call.args))
     }
 
@@ -2021,6 +2105,10 @@ impl WorkbookAutomation {
             });
         }
         self.shape_body(target, |shape, body| Ok(AutoValue::I4(if across {
+            let own = |held: &Option<String>| held.as_deref().unwrap_or("l").to_owned();
+            if body.alignment.windows(2).any(|two| own(&two[0]) != own(&two[1])) {
+                return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
+            }
             match alignment(shape, body) { "ctr" => -4108, "r" => -4152, "just" => -4130, "dist" => -4117, _ => -4131 }
         } else {
             match body.anchor.as_deref() { Some("ctr") => -4108, Some("b") => -4107, Some("just") => -4130, Some("dist") => -4117, _ => -4160 }
@@ -2126,10 +2214,15 @@ impl WorkbookAutomation {
         self.drawing_edits(call, |session| {
             let mut controls = session.host().model().definitions().controls(sheet).to_vec();
             let control = controls.iter_mut().find(|control| control.id == id).ok_or_else(gone)?;
-            let (left, top, width, height) = session.host().anchor_rectangle(sheet, &control.anchor);
+            let (left, top, width, height) = session.host().control_rectangle(sheet, control);
             let mut place = [left, top, width, height];
+            // One that keeps its proportions takes its other side along.
+            let (own, other) = (place[side as usize], side as usize ^ 1);
+            if control.lock_aspect && matches!(side, Side::Width | Side::Height) && own > 0.0 {
+                place[other] *= value / own;
+            }
             place[side as usize] = value;
-            control.anchor = control_anchor(session, sheet, place)?;
+            control.anchor = control_anchor(session, sheet, place, control.edit_as.as_deref())?;
             Ok(vec![CellEdit::Controls { sheet, controls }])
         })
     }
@@ -2143,10 +2236,15 @@ impl WorkbookAutomation {
             let definitions = session.host().model().definitions();
             let mut controls = definitions.controls(sheet).to_vec();
             // Each sheet's controls have identities of their own block of 1,024.
+            let host = session.host();
+            let active_x: std::collections::BTreeSet<u32> = host.model().sheets().iter()
+                .flat_map(|entry| host.active_x_controls(entry.id()))
+                .map(|control| control.id / 1024 * 1024)
+                .collect();
             let id = match controls.iter().map(|control| control.id).max() {
                 Some(last) => last + 1,
                 None => (1..).map(|block: u32| block * 1024)
-                    .find(|block| !definitions.all_controls().any(|(_, held)| held.iter().any(|control| control.id / 1024 * 1024 == *block)))
+                    .find(|block| !definitions.all_controls().any(|(_, held)| held.iter().any(|control| control.id / 1024 * 1024 == *block)) && !active_x.contains(block))
                     .expect("a free block") + 1,
             };
             added = Some(id);
@@ -2154,7 +2252,8 @@ impl WorkbookAutomation {
             controls.push(FormControl {
                 id,
                 name: name.clone(),
-                anchor: control_anchor(session, sheet, place)?,
+                anchor: control_anchor(session, sheet, place, Some("oneCell"))?,
+                edit_as: Some("oneCell".into()),
                 kind: kind.to_owned(),
                 caption: matches!(kind, "Button" | "CheckBox" | "Radio" | "GBox" | "Label").then_some(name),
                 hidden: false,
@@ -2173,6 +2272,7 @@ impl WorkbookAutomation {
                 macro_name: None,
                 prints: kind != "Button",
                 locked: true,
+                lock_aspect: false,
                 look: if kind == "Button" {
                     ControlLook {
                         font: Some(plain_font(session.host().default_font_name())),
@@ -2204,7 +2304,7 @@ impl WorkbookAutomation {
     fn control_chosen(&self, target: &ObjectRef) -> Result<Vec<bool>, AutoError> {
         let id = self.control_only(target)?;
         self.read_host(target, |session, sheet, _| {
-            let shown = session.host().displayed_form_controls(sheet).into_iter().find(|shown| shown.view.control.id == id).ok_or_else(gone)?;
+            let shown = session.host().displayed_form_control(sheet, id).ok_or_else(gone)?;
             let list = &shown.view.control.list;
             Ok((0..shown.view.items.len()).map(|at| match list.choice {
                 Some(_) => list.chosen.contains(&(at as u32 + 1)),
@@ -2261,7 +2361,7 @@ impl WorkbookAutomation {
     fn control_items(&self, target: &ObjectRef) -> Result<Vec<String>, AutoError> {
         let id = self.control_only(target)?;
         self.read_host(target, |session, sheet, _| {
-            session.host().form_controls(sheet).into_iter().find(|view| view.control.id == id).map(|view| view.items).ok_or_else(gone)
+            session.host().displayed_form_control(sheet, id).map(|shown| shown.view.items).ok_or_else(gone)
         })
     }
 
@@ -2270,7 +2370,10 @@ impl WorkbookAutomation {
         let id = self.control_only(target)?;
         self.read_host(target, |session, sheet, _| {
             let control = Self::control_of(session, sheet, id)?.clone();
-            let shown = session.host().displayed_form_controls(sheet).into_iter().find(|shown| shown.view.control.id == id);
+            // What the file states of a control needs no cell.
+            let shown = matches!(call.member.name.as_str(), "Value" | "_Default" | "ListIndex" | "ListCount")
+                .then(|| session.host().displayed_form_control(sheet, id))
+                .flatten();
             let list = matches!(control.kind.as_str(), "List" | "Drop");
             let refused = || Self::list_failed(call);
             let whole = |value: i64| AutoValue::I4(i32::try_from(value).unwrap_or(i32::MAX));
@@ -2291,8 +2394,8 @@ impl WorkbookAutomation {
                 "ListIndex" if list && control.list.choice.is_some() => return Err(refused()),
                 "ListIndex" if list => whole(selected),
                 "ListCount" if list => whole(shown.map_or(0, |shown| shown.view.items.len() as i64)),
-                "LinkedCell" => AutoValue::text(control.link.as_deref().unwrap_or_default()),
-                "ListFillRange" if list => AutoValue::text(control.range.as_deref().unwrap_or_default()),
+                "LinkedCell" => AutoValue::text(&control.link.as_deref().map_or_else(String::new, |text| session.host().current_reference(text, sheet))),
+                "ListFillRange" if list => AutoValue::text(&control.range.as_deref().map_or_else(String::new, |text| session.host().current_reference(text, sheet))),
                 "Min" => whole(control.min.unwrap_or(0)),
                 "Max" => whole(control.max.unwrap_or(100)),
                 "SmallChange" => whole(control.increment.unwrap_or(1)),
@@ -2311,17 +2414,26 @@ impl WorkbookAutomation {
         if matches!(member, "Value" | "_Default" | "ListIndex") {
             return self.control_put_value(target, call, id, value);
         }
+        let mut cells = None;
+        if matches!(member, "LinkedCell" | "ListFillRange") {
+            let text = text_arg(value)?.trim_start_matches('=').to_owned();
+            self.read_host(target, |session, sheet, _| {
+                if !text.is_empty() {
+                    cells = Some(session.host().stored_reference(&text, sheet).ok_or_else(|| {
+                        AutoError::not_modelled(format!("{} with cells inserted since the workbook was opened", call.label()), "dc-3zb90")
+                    })?);
+                }
+                Ok(AutoValue::Empty)
+            })?;
+        }
         self.change_control(target, call, id, |control| {
             let ranged = matches!(control.kind.as_str(), "Scroll" | "Spin");
             let list = matches!(control.kind.as_str(), "List" | "Drop");
-            let reference = || -> Result<Option<String>, AutoError> {
-                Ok(Some(text_arg(value)?.trim_start_matches('=').to_owned()).filter(|text| !text.is_empty()))
-            };
             let whole = || geometry::integer(value).and_then(|number| if (0..=30_000).contains(&number) { Ok(Some(number)) } else { Err(refused()) });
             match member {
-                "LinkedCell" if !matches!(control.kind.as_str(), "Button" | "GBox" | "Label") => control.link = reference()?,
+                "LinkedCell" if !matches!(control.kind.as_str(), "Button" | "GBox" | "Label") => control.link = cells.clone(),
                 "ListFillRange" if list => {
-                    control.range = reference()?;
+                    control.range = cells.clone();
                     control.list.items.clear();
                 }
                 "Min" if ranged => control.min = whole()?,
@@ -2345,8 +2457,7 @@ impl WorkbookAutomation {
         self.drawing_edits(call, |session| {
             let host = session.host();
             let kind = Self::control_of(session, sheet, id)?.kind.clone();
-            let hidden = || AutoError::not_modelled(format!("{} of a hidden control", call.label()), SHAPES);
-            let shown = host.displayed_form_controls(sheet).into_iter().find(|shown| shown.view.control.id == id).ok_or_else(hidden)?;
+            let shown = host.displayed_form_control(sheet, id).ok_or_else(gone)?;
             let used = match kind.as_str() {
                 "CheckBox" | "Radio" => {
                     let on = match asked { 1 | -1 => true, 0 | -4146 => false, _ => return Err(out_of_range()) };
@@ -2359,8 +2470,9 @@ impl WorkbookAutomation {
                     ControlUse::Press
                 }
                 "List" | "Drop" => {
-                    let item = u32::try_from(asked).ok().filter(|item| (1..=shown.view.items.len()).contains(&(*item as usize)));
-                    ControlUse::Choose(item.ok_or_else(|| AutoError::not_modelled(format!("{} with no item of that number", call.label()), SHAPES))?)
+                    // 0 takes the choice away.
+                    let item = u32::try_from(asked).ok().filter(|item| *item as usize <= shown.view.items.len());
+                    ControlUse::Choose(item.ok_or_else(|| Self::list_failed(call))?)
                 }
                 "Scroll" => ControlUse::Value(asked),
                 "Spin" if shown.link.is_none() => {
@@ -2373,7 +2485,7 @@ impl WorkbookAutomation {
                 _ => return Err(AutoError::not_modelled(call.label(), SHAPES)),
             };
             // A locked cell of a protected sheet stays as it is, without an error.
-            let mut edits = host.use_form_control(sheet, id, used).ok_or_else(gone)?;
+            let mut edits = host.set_form_control(sheet, id, used).ok_or_else(gone)?;
             edits.retain(|edit| !matches!(edit, CellEdit::Set { at, .. } if self.guard_locked(session, &ReferenceLike::cell(*at)).is_err()));
             Ok(edits)
         })
@@ -2384,12 +2496,14 @@ fn collection_name(class: ControlClass) -> &'static str {
     COLLECTIONS.iter().find(|(_, held)| *held == class).map_or("Buttons", |(name, _)| name)
 }
 
-fn control_anchor(session: &HostSession, sheet: SheetId, [left, top, width, height]: [f64; 4]) -> Result<ChartAnchor, AutoError> {
+/// The anchor that the file states for a control in this place: rows and columns of this session move it there.
+fn control_anchor(session: &HostSession, sheet: SheetId, [left, top, width, height]: [f64; 4], edit_as: Option<&str>) -> Result<ChartAnchor, AutoError> {
     if ![left, top, width, height].into_iter().all(|side| side.is_finite() && (0.0..=1.0e7).contains(&side)) {
         return Err(out_of_range());
     }
     let host = session.host();
-    Ok(ChartAnchor::TwoCell { from: host.point_at(sheet, left, top), to: host.point_at(sheet, left + width, top + height) })
+    let now = ChartAnchor::TwoCell { from: host.point_at(sheet, left, top), to: host.point_at(sheet, left + width, top + height) };
+    Ok(host.stored_anchor(sheet, &now, edit_as).unwrap_or(now))
 }
 
 /// The alignment of the first paragraph.

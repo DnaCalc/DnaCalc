@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-empty-address",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/2686",
+    "section": "EPPlus #2686",
+    "statement": "INDIRECT can return a reference to empty cells, and FALSE selects R1C1 addressing."
+  },
+  "description": "Swap an empty three-row address for one cell, an invalid address and back. Test reference identity separately from content.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "B2:B4",
+          "D1": "=ISREF(INDIRECT(A1))",
+          "D2": "=SUM(ROW(INDIRECT(A1)))",
+          "D3": "=ROWS(INDIRECT(A1))",
+          "D4": "=COUNTBLANK(INDIRECT(A1))",
+          "D5": "=SUM(INDIRECT(A1))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B3",5],
+    ["set","Grid!A1","B4"],
+    ["set","Grid!A1","A0"],
+    ["set","Grid!A1","B2:B4"],
+    ["clear","Grid!B3"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

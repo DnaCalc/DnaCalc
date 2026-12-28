@@ -568,6 +568,7 @@ impl CfRuleSpec {
             // Excel's dialog offers Stop If True for none of the three graphic kinds.
             stop_if_true: self.stop && !matches!(self.kind.as_str(), "colorScale" | "dataBar" | "iconSet"),
             dxf: None,
+            format: None,
             operator: None,
             formulas: Vec::new(),
             text: None,
@@ -730,6 +731,7 @@ impl CfRuleSpec {
                     thresholds,
                     reverse: self.reverse,
                     show_value: true,
+                    icons: Vec::new(),
                 });
             }
             other => return Err(format!("{other} is not a rule kind")),
@@ -946,8 +948,8 @@ impl CfRuleSpec {
                             .zip(&set.thresholds)
                             .all(|(a, b)| a.kind == b.kind && a.value == b.value && a.gte == b.gte)
                 });
-                if !same || !set.show_value {
-                    return refuse("with thresholds or a hidden value the panel does not offer");
+                if !same || !set.show_value || !set.icons.is_empty() {
+                    return refuse("with thresholds, icons or a hidden value the panel does not offer");
                 }
                 spec.icon_set = set.name.clone();
                 spec.reverse = set.reverse;

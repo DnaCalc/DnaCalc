@@ -152,6 +152,10 @@ impl RtdServerSource for ComServers {
         // Read exact mappings. CLSIDFromProgID may create OLE1 mappings for unknown names.
         let clsid = registry_string(HKEY_CLASSES_ROOT, &format!("{progid}\\CLSID"), None)
             .ok_or(REGDB_E_CLASSNOTREG.0)?;
+        #[cfg(feature = "xll")]
+        if let Some(library) = registry_string(HKEY_CLASSES_ROOT, &format!("CLSID\\{clsid}\\InprocServer32"), None) {
+            calc_xll_host::prepare_com_library(std::path::Path::new(&library));
+        }
         let wide: Vec<_> = clsid.encode_utf16().chain(Some(0)).collect();
         let clsid = unsafe { CLSIDFromString(PCWSTR(wide.as_ptr())) }.map_err(|e| e.code().0)?;
         let _screen = AddinScreen::addin();
@@ -711,5 +715,27 @@ mod tests {
             sink.UpdateNotify().ok().unwrap();
         }
         assert!(!notices.is_dirty());
+    }
+
+    /// `DNACALC_DOTNET_SERVER`: the ProgID of a registered RTD server with a `.comhost.dll`, `=`, the text file into which it
+    /// writes the place of its .NET, `=`, and a part of the folder that has to be. Set LOCALAPPDATA as for
+    /// calc-xll-host's `excel_dna_add_ins_get_their_net`.
+    #[cfg(feature = "xll")]
+    #[test]
+    #[ignore = "needs a registered .NET server and .NET"]
+    fn a_net_rtd_server_gets_its_net() {
+        let asked = std::env::var("DNACALC_DOTNET_SERVER").expect("a server");
+        let [progid, place, folder] = asked.split('=').collect::<Vec<_>>()[..] else { panic!("progid=file=folder") };
+        let _ = std::fs::remove_file(place);
+        let _apartment = crate::tests::Apartment::new();
+        let made = ComServers.create(progid).map(std::mem::forget);
+        assert_eq!(made.map_err(|code| format!("{code:#x}")), Ok(()));
+        let place = std::fs::read_to_string(place).unwrap();
+        println!("{place}");
+        assert!(place.contains(folder), "{place}");
+        // .NET doesn't leave a process in order.
+        use std::io::Write;
+        std::io::stdout().flush().unwrap();
+        calc_xll_host::end_process(0);
     }
 }

@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-offset-name",
+  "shape": [
+    "offset"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/offset-function",
+    "section": "Description and height",
+    "statement": "OFFSET can return a reference whose height comes from another expression."
+  },
+  "description": "A defined range uses COUNTA as its height. Make a gap, append beyond it, fill the gap, clear everything and restore one cell.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 5,
+          "A2": 10,
+          "A3": 15,
+          "C1": "=SUM(LiveBlock)",
+          "C2": "=ROWS(LiveBlock)",
+          "C3": "=IFERROR(INDEX(LiveBlock,C2),-1)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "LiveBlock",
+        "refers_to": "=OFFSET(Grid!$A$1,0,0,COUNTA(Grid!$A$1:$A$6),1)"
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!A2", null],
+    ["set", "Grid!A4", 40],
+    ["set", "Grid!A2", 20],
+    ["calc-mode", "manual"],
+    ["clear", "Grid!A1:A4"],
+    ["calculate"],
+    ["set", "Grid!A1", 9],
+    ["calc-mode", "automatic"],
+    ["calculate-rebuild"]
+  ]
+}

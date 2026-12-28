@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-blank-types",
+  "shape": [
+    "blank"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/countblank-function",
+    "section": "Remarks",
+    "statement": "COUNTBLANK counts a formula returning empty text but excludes numeric zero."
+  },
+  "description": "Follow a blank through zero, empty text, whitespace, error and clear. Compare ISBLANK, COUNTA, COUNTIF and a direct link.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": "=\"\"",
+          "A3": 0,
+          "B1": "=COUNTBLANK(A1:A3)",
+          "B2": "=COUNTA(A1:A3)",
+          "B3": "=ISBLANK(A1)",
+          "B4": "=COUNTIF(A1:A3,\"\")",
+          "C1": "=A1",
+          "C2": "=COUNTBLANK(C1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!A1", 0],
+    ["formula", "Grid!A1", "=\"\""],
+    ["set", "Grid!A1", " "],
+    [
+      "set",
+      "Grid!A1",
+      {
+        "e": "#N/A"
+      }
+    ],
+    ["set", "Grid!A1", null],
+    ["calculate-full"]
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-linest-rank",
+  "shape": [
+    "linest"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/linest-function",
+    "section": "Remarks on collinearity",
+    "statement": "LINEST may remove redundant predictors and adjust the degrees of freedom."
+  },
+  "description": "Start with proportional columns. Perturb one row by a tiny and then a large amount, restore it, and compare the entire statistics spill including errors.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "A4": 4,
+          "A5": 5,
+          "B1": 2,
+          "B2": 4,
+          "B3": 6,
+          "B4": 8,
+          "B5": 10,
+          "C1": 3,
+          "C2": 3,
+          "C3": 6,
+          "C4": 8,
+          "C5": 9,
+          "E1": "=LINEST(C1:C5,A1:B5,TRUE,TRUE)",
+          "I1": "=INDEX(E1#,4,2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula", "Grid!B3", "=6+2^-45"],
+    ["set", "Grid!B3", 7],
+    ["set", "Grid!B3", 6],
+    ["calculate-full"]
+  ]
+}

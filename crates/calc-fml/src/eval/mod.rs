@@ -104,6 +104,9 @@ pub struct CompiledPlan {
     indirect_spill_anchor: bool,
     name_bindings: Box<[crate::reference::NameBindingProof]>,
     callable_bindings: Box<[crate::CallableBindingProof]>,
+    /// The C API add-ins' functions that the formula names bare: the register ID and the block that calls the function
+    /// with what its frame holds ([`FRAME_ARGUMENTS`]).
+    registered: Box<[(u64, usize)]>,
     /// The blocks `[first, end)` of each defined name's body, a nested name's inside its user's.
     name_ranges: Box<[(usize, usize)]>,
     /// The source span of each node that pushes a value, by the instruction that completes it,
@@ -299,6 +302,15 @@ impl CompiledPlan {
     /// Returns the callable namespace probes retained when compiling the plan.
     pub fn callable_bindings(&self) -> &[crate::CallableBindingProof] {
         &self.callable_bindings
+    }
+
+    /// The block that calls the add-in's function whose register ID `callee` is.
+    fn registered_call(&self, callee: &CalcValue) -> Option<usize> {
+        if self.registered.is_empty() || callee.callable_value().is_some() {
+            return None;
+        }
+        let number = callee.as_number()?;
+        self.registered.iter().find(|(id, _)| *id as f64 == number).map(|(_, block)| *block)
     }
     /// Returns the defined-name namespace probes retained when compiling the plan.
     pub fn name_bindings(&self) -> &[crate::reference::NameBindingProof] {
@@ -573,6 +585,20 @@ impl CompiledPlan {
                 Instruction::Call { target, .. } | Instruction::LazyCall { target, .. } => {
                     Some(target.0)
                 }
+                _ => None,
+            })
+    }
+
+    /// The calls of [`Self::calls`] that the formula's own text writes, in a LET or LAMBDA too, and not
+    /// those of a defined name it uses.
+    pub fn own_calls(&self) -> impl Iterator<Item = FunctionCallTarget<'static>> + '_ {
+        self.blocks
+            .iter()
+            .enumerate()
+            .filter(|(block, _)| !self.name_ranges.iter().any(|(from, to)| (*from..*to).contains(block)))
+            .flat_map(|(_, instructions)| instructions)
+            .filter_map(|instruction| match instruction {
+                Instruction::Call { target, .. } | Instruction::LazyCall { target, .. } => Some(target.0),
                 _ => None,
             })
     }
@@ -931,6 +957,9 @@ enum Admission {
     Refuse,
 }
 
+/// The count of a [`Instruction::UserCall`] that takes every value of its block's own stack: a call through a value.
+const FRAME_ARGUMENTS: usize = usize::MAX;
+
 /// One step of a plan.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Instruction {
@@ -1282,7 +1311,8 @@ impl PlanCache {
 pub struct FormulaInstance {
     plan: Arc<CompiledPlan>,
     anchor: FormulaAnchor,
-    areas: Box<[Result<GridArea, PlacementError>]>,
+    /// Shared by the evaluations under way, each of which holds the instance it runs.
+    areas: Arc<[Result<GridArea, PlacementError>]>,
 }
 
 impl FormulaInstance {

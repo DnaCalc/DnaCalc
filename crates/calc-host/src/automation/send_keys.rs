@@ -15,6 +15,14 @@ pub struct SentKey {
     pub shift: bool,
 }
 
+/// What a macro asks the page to do as if the person did it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Sent {
+    Key(SentKey),
+    /// The ribbon's command with this Office identifier (`CommandBars.ExecuteMso`).
+    Command(String),
+}
+
 /// Named keys: Excel's name, and the browser's.
 const NAMED: &[(&str, &str)] = &[
     ("BACKSPACE", "Backspace"), ("BS", "Backspace"), ("BKSP", "Backspace"), ("BREAK", "Pause"), ("CAPSLOCK", "CapsLock"),
@@ -112,12 +120,21 @@ impl HostRuntime {
         }
         // The lights of the keyboard are the person's.
         let keys = keys.into_iter().filter(|key| !matches!(key.key.as_str(), "NumLock" | "CapsLock" | "ScrollLock"));
-        self.app.sent_keys.borrow_mut().extend(keys);
+        self.app.sent_keys.borrow_mut().extend(keys.map(Sent::Key));
         Ok(())
     }
 
-    /// The keys that macros sent since the last call.
-    pub fn take_sent_keys(&self) -> Vec<SentKey> {
+    /// Asks the page for the ribbon's command with this Office identifier; `false` where no page shows the workbooks.
+    pub(super) fn send_command(&self, id: &str) -> bool {
+        let shown = self.app.takes_keys.get();
+        if shown {
+            self.app.sent_keys.borrow_mut().push(Sent::Command(id.to_owned()));
+        }
+        shown
+    }
+
+    /// The keys and commands that macros sent since the last call.
+    pub fn take_sent_keys(&self) -> Vec<Sent> {
         std::mem::take(&mut *self.app.sent_keys.borrow_mut())
     }
 

@@ -10,6 +10,8 @@ pub use calcvba_host::{Backend, JitDecline};
 /// The way from a page's event into VBA that lets a macro on the JIT wait for the page.
 #[cfg(all(feature = "browser-jit", target_arch = "wasm32"))]
 pub use calcvba_host::wasm_code::coroutine::enter as enter_from_page;
+#[cfg(all(feature = "browser-jit", target_arch = "wasm32"))]
+pub use runtime::set_forms_code_source;
 pub mod calcforms;
 mod context;
 pub mod data_object;
@@ -21,6 +23,9 @@ mod msforms_constants;
 pub mod events;
 pub mod files;
 pub mod forms;
+#[cfg(target_os = "wasi")]
+#[path = "../forms_writer.rs"]
+pub mod forms_writer;
 mod invocation_model;
 pub mod office;
 pub mod policy;
@@ -170,13 +175,20 @@ pub fn load_module_in(
     profile: Profile,
 ) -> Result<UserFunctions, String> {
     let module = Module::load_spreadsheet(context, name, source).map_err(|e| e.to_string())?;
-    Ok(prepare_project(module, max_steps, backend, profile, None)?.functions)
+    Ok(prepare_project(
+        module,
+        max_steps,
+        backend.unwrap_or_else(default_backend),
+        profile,
+        None,
+    )?
+    .functions)
 }
 
 fn prepare_project(
     module: Module,
     max_steps: u64,
-    backend: Option<Backend>,
+    backend: Backend,
     profile: Profile,
     model: Option<Rc<dyn calc_object_model::ObjectModel>>,
 ) -> Result<events::LoadedProject, String> {
@@ -211,13 +223,9 @@ fn prepare_project(
             .map(|f| (f.name.clone(), f.qualified_name.clone(), NEEDS_A_WORKBOOK)),
     );
     let values_only = profile == Profile::ValuesOnly;
-    let backend = backend.unwrap_or_else(default_backend);
     let session = prepare_module(module, backend, model, values_only).map_err(|e| e.to_string())?;
     let session = Rc::new(session);
-    let sheets = Rc::new(RefCell::new(Sheets(
-        Vec::new(),
-        profile == Profile::ValuesOnly,
-    )));
+    let sheets = Rc::new(RefCell::new(Sheets { values_only: profile == Profile::ValuesOnly, ..Sheets::default() }));
     let mut functions = UserFunctions::new();
     for (index, metadata) in metadata.into_iter().enumerate() {
         if needs_workbook(&metadata) || is_added(&metadata.module, &metadata.name) {
@@ -1062,23 +1070,26 @@ mod tests {
     }
 }
 
+/// The references handed to VBA, each once, found by its place in the list or by what it is: every call that
+/// is given a Range looks for it here.
 #[derive(Default)]
-/// The references a call has handed to VBA, and whether the host is values-only.
-struct Sheets(Vec<calc_func::StoredReference>, bool);
+struct Sheets {
+    held: Vec<calc_func::StoredReference>,
+    places: std::collections::HashMap<calc_func::StoredReference, u64>,
+    /// Whether the host is values-only.
+    values_only: bool,
+}
 impl Sheets {
     fn insert(&mut self, reference: calc_func::StoredReference) -> Range {
-        let id = self
-            .0
-            .iter()
-            .position(|held| *held == reference)
-            .unwrap_or_else(|| {
-                self.0.push(reference);
-                self.0.len() - 1
-            });
-        Range { id: id as u64 }
+        let next = self.held.len() as u64;
+        let id = *self.places.entry(reference).or_insert_with_key(|reference| {
+            self.held.push(reference.clone());
+            next
+        });
+        Range { id }
     }
     fn get(&self, range: Range) -> Result<calc_func::StoredReference, runtime::ContextError> {
-        self.0
+        self.held
             .get(
                 usize::try_from(range.id).map_err(|_| {
                     runtime::ContextError::Vba(424, "invalid Range identity".into())
@@ -1273,7 +1284,7 @@ impl SpreadsheetContext for ContextBridge<'_> {
             .unwrap_or_else(|_| format!("reentrant worksheet capability refusal ({owner})"))
     }
     fn caller(&self) -> Option<Range> {
-        if self.sheets.borrow().1 {
+        if self.sheets.borrow().values_only {
             // A values-only host has no calling cell to give: Application.Caller is refused.
             runtime::spreadsheet::record_capability_refusal(NEEDS_A_WORKBOOK);
             return None;

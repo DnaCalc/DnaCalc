@@ -149,7 +149,7 @@ pub use load::{
     BarAxis, BarExtension, CalcMode, CellError, Chart, ChartAnchor, ChartData, ChartPlot,
     ChartSeries, ColorScale, ColumnSpan, ConditionalFormat, ConditionalRule, CustomProperty,
     DataBar, DateSystem, DisplayObjects, DocumentProperties, theme_file, DrawingPoint, EditRange,
-    FORMULA_MAX_UTF16_CODE_UNITS, FileProtection, FormulaRecord, IconSet, LayoutWarning, LoadError,
+    FORMULA_MAX_UTF16_CODE_UNITS, FileProtection, FormulaRecord, IconSet, NO_ICON, LayoutWarning, LoadError,
     LoadRepair, LoadedSheet, LoadedWorkbook, PropertiesError, PropertiesOfFile, PropertyKind, ReviewLink, ReviewNote,
     RowFormat, SharedFormula, SheetActiveXControl, SheetCharts, SheetGeometry, SheetReview,
     SheetView, SheetViewMode, SheetZooms, TextQueryTable, Threshold, Validation, load,
@@ -182,6 +182,7 @@ pub use session::{
 pub use source::{MemorySource, PackageRead, PackageWrite, SinkError, SourceError};
 pub use vba::{VBA_PROJECT_CONTENT_TYPE, VbaProjectPart, VbaReadError, VbaReadPolicy};
 pub use vba_write::{
+    document_project,
     SourceModule, SourceModuleKind, SourceRibbon, VbaWriteError, compress_vba_stream,
     source_vba_package, source_vba_package_for_sheets, source_vba_package_with_ribbon,
     write_vba_project,

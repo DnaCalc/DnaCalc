@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-hf-text-composed",
+  "shape": [
+    "hf"
+  ],
+  "source": {
+    "author": "hyperformula issue tracker",
+    "url": "https://github.com/handsontable/hyperformula/issues/58",
+    "section": "hyperformula #58",
+    "statement": "Case sensitivity and wildcard matching affect the comparison operators and searches. EXACT has separate rules."
+  },
+  "description": "Compare composed accents with combining sequences, separating equivalent spellings with an ASCII edit so the capture records both changes.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=UNICHAR(233)",
+          "A2": "=\"e\"&UNICHAR(769)",
+          "B1": "=A1=A2",
+          "B2": "=EXACT(A1,A2)",
+          "B3": "=A1<A2",
+          "B4": "=A1>A2",
+          "C1": "=UPPER(A1)",
+          "C2": "=LOWER(A1)",
+          "C3": "=UPPER(A2)",
+          "C4": "=LOWER(A2)",
+          "D1": "=SEARCH(A1,A2)",
+          "D2": "=FIND(A1,A2)",
+          "D3": "=COUNTIF(A1:A2,A2)",
+          "D4": "=XMATCH(A2,A1:A2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A1","=UNICHAR(201)"],
+    ["formula","Grid!A2","=\"e\"&UNICHAR(769)"],
+    ["formula","Grid!A1","=UNICHAR(197)"],
+    ["formula","Grid!A2","=\"A\"&UNICHAR(778)"],
+    ["set","Grid!A1","test"],
+    ["formula","Grid!A1","=UNICHAR(8491)"],
+    ["set","Grid!A2","test"],
+    ["formula","Grid!A2","=UNICHAR(197)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

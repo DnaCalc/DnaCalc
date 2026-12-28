@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "lo-integer",
+  "shape": [
+    "integer"
+  ],
+  "source": {
+    "author": "LibreOffice Bugzilla",
+    "url": "https://bugs.documentfoundation.org/show_bug.cgi?id=73410",
+    "section": "Calc #73410",
+    "statement": "Rounding functions can perturb large exact integers."
+  },
+  "description": "Generate the integer inside Excel and measure each rounding delta. Change the exponent and the sign.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 50,
+          "A2": 1,
+          "A3": "=(2^A1+1)*A2",
+          "B1": "=ROUNDDOWN(A3,0)-A3",
+          "B2": "=ROUNDUP(A3,0)-A3",
+          "B3": "=TRUNC(A3)-A3",
+          "B4": "=INT(A3)-A3",
+          "B5": "=EVEN(A3)-A3",
+          "B6": "=ODD(A3)-A3"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",49],
+    ["set","Grid!A1",52],
+    ["set","Grid!A2",-1],
+    ["set","Grid!A1",50],
+    ["calculate-rebuild"]
+  ]
+}

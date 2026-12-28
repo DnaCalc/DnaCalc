@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dirty-type",
+  "shape": [
+    "dirty"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation",
+    "section": "Dependence, Dirty Cells, and Recalculated Cells",
+    "statement": "Changes to data mark both direct and transitive dependents for recalculation."
+  },
+  "description": "Move through number, logical, formula text, error, blank and number again. Check reference type, arithmetic coercion and aggregate semantics at each transition.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B1": "=A1",
+          "B2": "=TYPE(A1)",
+          "B3": "=ISBLANK(A1)",
+          "C1": "=TYPE(B1)",
+          "C2": "=SUM(B1)",
+          "C3": "=B1+0",
+          "D1": "=IFERROR(C3,C1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!A1", true],
+    ["formula", "Grid!A1", "=\"1\""],
+    [
+      "set",
+      "Grid!A1",
+      {
+        "e": "#N/A"
+      }
+    ],
+    ["set", "Grid!A1", null],
+    ["set", "Grid!A1", 0],
+    ["calculate-full"]
+  ]
+}

@@ -490,6 +490,7 @@ fn functions_with_the_old_operand_types_answer_as_in_excel() {
     for (row, value) in [(1, "1"), (2, "2"), (4, "text"), (70000, "6")] {
         enter(&mut session, row, 1, value);
     }
+    enter(&mut session, 1, 3, "=LAMBDA(x,x)");
     let cases = [
         ("Seen(1.5)", "num 1.5"),
         ("Seen(\"\u{e9}t\u{e9}\")", "str 3 e9"),
@@ -519,6 +520,36 @@ fn functions_with_the_old_operand_types_answer_as_in_excel() {
         ("ERROR.TYPE(Back(7))", "6"),
         ("ERROR.TYPE(Back(9))", "6"),
         ("Change(5)", "77"),
+        // An argument the function doesn't expect (16.0.20729).
+        ("Any(LAMBDA(x,x))", "err 15"),
+        ("Any(SUM)", "err 15"),
+        ("Any(HSTACK(1,LAMBDA(x,x)))", "last err 15"),
+        ("Seen(LAMBDA(x,x))", "err 15"),
+        ("Any(C1)", "err 15"),
+        ("Seen(C1)", "err 15"),
+        ("ERROR.TYPE(Real(LAMBDA(x,x)))", "3"),
+        ("Whole(0.5)", "int 1"),
+        ("Whole(-0.5)", "int 0"),
+        ("Whole(-1.5)", "int -2"),
+        ("Whole(-2147483648.9)", "int -2147483648"),
+        ("ERROR.TYPE(Whole(-2147483649))", "6"),
+        ("ERROR.TYPE(Whole(2147483647.5))", "6"),
+        ("Half(\"2.7\")", "short 3"),
+        ("ERROR.TYPE(Half(32767.5))", "6"),
+        ("Bare(-0.5)", "ushort 1"),
+        ("Bare(-32769)", "ushort 32769"),
+        ("ERROR.TYPE(Bare(65535.5))", "6"),
+        ("ERROR.TYPE(Strange(1))", "6"),
+        // A function called through a value.
+        ("LET(g,Real,g(4))", "double 4"),
+        ("LET(g,Real,h,g,h())", "double 0"),
+        ("LAMBDA(f,f(4))(Real)", "double 4"),
+        ("LET(g,Real+0,g(4))", "double 4"),
+        ("INDEX(MAP({1,2},LAMBDA(n,LET(g,Real,g(n)))),2)", "double 2"),
+        ("LET(g,SeenRef,g(A1))", "sref 0-0 0-0"),
+        ("ERROR.TYPE(LET(g,Real,g(1,2)))", "3"),
+        ("ERROR.TYPE(LET(g,5,g(4)))", "3"),
+        ("ERROR.TYPE(INDEX(MAP({1,2},Real),1))", "3"),
     ];
     for (row, (formula, _)) in (1..).zip(cases) {
         enter(&mut session, row, 5, &format!("=\"\"&{formula}"));

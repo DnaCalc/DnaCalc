@@ -458,8 +458,13 @@ makes or opens.
   pages as printing does and is installed by `dnacalc` and the desktop app, which bring the fonts of the computer. In a
   browser the member is refused, as is XPS. The active sheet brings the sheets selected with it. Formulas that still show
   their file's saved values have to be calculated first, as for printing.
-- `PrintOut` and `PrintPreview` of a workbook, a window or selected sheets print when one of the sheets has something on it;
-  several sheets in one job are refused.
+- `PrintOut` and `PrintPreview` of a workbook, a window or selected sheets print the sheets that have something on them as one
+  job, in the order of their tabs, with page numbers that count on (`Service::PrintSheets`). From and To are places in the
+  whole job, and several copies follow one after another, whatever Collate says. Of a range, several
+  copies or only some pages are refused (dc-eqdas).
+- `FollowHyperlink` and `Hyperlink.Follow` with a web or mail address show the person the whole address, and the page opens
+  it when they agree (`Alert.opens`). The macro goes on either way. Other files than workbooks are refused.
+- `Application.Visible` keeps its value and the window stays. `COMAddIns` is empty where the program hosts no COM add-ins.
 - Custom lists that a program adds belong to the application until it ends. `AutoFill` and sorting use them. The lists of the
   page's own dialog are another store, so neither shows the other's.
 - `AutoRecover`, `ErrorCheckingOptions` and `RTD.ThrottleInterval` keep what they are given and do nothing with it.
@@ -842,6 +847,9 @@ them. Text with a line feed that a macro enters turns `WrapText` on.
 - `DisplayFormat` gives what a rule gives the cell, else the cell's own (`shown.rs`, key `ShownFormat`). Its borders are refused
   where a rule may reach the cells.
 - `Range.PrintOut` and `PrintPreview` ask the page for the cells (`Service::Print`, `Service::Preview`), as Print Selection does.
+- A condition that asks for cells of another sheet, or a text rule with a cell in it, stands only in the worksheet's
+  extension list (`x14:cfRule`), with its format inside. It is a rule like any other here (`ConditionalRule::format`), and a
+  save puts it back there. Given another format, it becomes a rule of the worksheet. (27 Dec 2026)
 
 ## 10zb. Gradient fills of cells (dc-3zb90)
 
@@ -1331,25 +1339,33 @@ Excel's 103 answers are in `fixtures/chart-lines` of calc-host-vba; all are equa
 
 ### 10zzf. Letters of legend entries, small members of charts, windows and cells (27 Dec 2026)
 
-Written from Microsoft's documentation and earlier answers. The questions are in `fixtures/chart-texts`; Excel has not answered them yet.
+Excel 16.0.20729 answered the 174 questions of `fixtures/chart-texts` on 27 December; `known.txt` has the lines that still differ.
 
 - **`LegendEntry.Font` and `Format`**: each entry's letters are in `c:legendEntry/c:txPr`, saved and drawn. `Left`, `Top`, `Width` and
   `Height` of an entry and of its key come from the drawing, so they need a page or an installed drawing of charts.
-- **`Interior.ColorIndex` and `Pattern`** of a chart's parts, `ChartArea.ClearFormats` and `ClearContents`, `PlotArea.ClearFormats`.
+  A font set on the whole legend reaches the entries that have one of their own too. The automatic color of an entry stays automatic (`tx1`).
+- **`Interior.ColorIndex` and `Pattern`** of a chart's parts: `Pattern = xlNone` hides the color and keeps it (`Color` −2, `Pattern` still 1),
+  `ColorIndex = xlNone` takes it away, and after color 56 the palette begins again. Not taken over: the interior of a series of lines, which
+  Excel reads without ever showing it, and the automatic color of one point of a series that has a color of its own.
+- **`ChartArea.ClearFormats`** clears the chart area alone, `ChartArea.Clear` everything (what it leaves in Excel is not known). The others answer Empty.
 - **`Window.DisplayRightToLeft`** is kept and saved, but sheets are still drawn from left to right.
-- **`Range.AutoComplete`, `PageSetup.PrintNotes`, `Pane.PointsToScreenPixelsX/Y`, `Window.ScrollIntoView`, `Shape.Vertices`.**
+- **`Range.AutoComplete`, `PageSetup.PrintNotes`, `Pane.PointsToScreenPixelsX/Y`, `Window.ScrollIntoView`, `Shape.Vertices`.** `Vertices` is an array of
+  Single, for VBA and for COM clients: any result whose values are all Single is one.
 
 ### 10zzg. Labels that show the text of cells (27 Dec 2026)
 
-The questions are in `fixtures/chart-labels`; Excel has not answered them yet. The form of the file follows [MS-ODRAWXML].
+Excel 16.0.20729 answered the questions of `fixtures/chart-labels` on 27 December. Its labels keep the old text of a cell until the chart is
+drawn again; ours follow at once, and these lines are in `known.txt`. The form of the file follows [MS-ODRAWXML].
 
 - **The cells** of a series' labels are `ChartSeries.label_cells` (`c15:datalabelsRange`), a source of the chart like its values: they follow
   inserted rows, renamed sheets and copies. `ChartLabels.cells` says whether labels show them (`c15:showDataLabelsRange`). A label shows
-  the text as its cell shows it, before the series' name, the category and the value. `ChartLabels` also has `legend_key` and `bubble_size`.
-- **`TextRange2.InsertChartField`** of all labels with `msoChartFieldRange` and a formula sets the cells; with another field it switches that
-  part on. Of one label it adds a field (`a:fld`) to the label's own text, which the model keeps as `[VALUE]` and the like, with their places in
+  the text as its cell shows it, before the series' name, the category and the value. An empty cell leaves an empty place, a cell beyond the range none. `ChartLabels` also has `legend_key` and `bubble_size`.
+- **`TextRange2.InsertChartField`** of all labels with `msoChartFieldRange` and a formula sets the cells, and with another field changes
+  nothing. A text that names no cells is taken and leaves none. Of one label it adds a field (`a:fld`) to the label's own text, where the first one
+  takes the place of what the label showed. A field that the chart has nothing for shows its name, `[PERCENTAGE]`. The model keeps fields as `[VALUE]` and the like, with their places in
   `ChartLabels.fields`. A field counts as one letter for `Position`. A shape's text refuses it.
-- **`HorizontalAlignment`, `VerticalAlignment` and `ReadingOrder`** of labels and titles are read, set and saved.
+- **`HorizontalAlignment`, `VerticalAlignment` and `ReadingOrder`** of labels and titles are read, set and saved. `VerticalAlignment` takes any number and stays centered.
+- **Between the parts** stands a comma, and a new line where a slice shows its name and its share without its value (`ChartLabels::between`).
 - **`DataLabels` of a series whose labels show nothing** still takes settings, and a setting that shows something brings the labels back (Excel).
 - **A data table** added by a macro to a chart of the older look has no letters or lines of its own (Excel: 10 points, black, gray lines).
 - Excel's 6,889 answers of 26 December about the parts of all kinds of charts (`fixtures/chart-parts`) were compared again: 5,650 are equal
@@ -1357,14 +1373,227 @@ The questions are in `fixtures/chart-labels`; Excel has not answered them yet. T
 
 ### 10zzh. Pies with a second plot, surfaces and pillars of other shapes (27 Dec 2026)
 
-The questions are in `fixtures/chart-kinds`; Excel has not answered them yet.
+Excel 16.0.20729 answered the 743 questions of `fixtures/chart-kinds` on 27 December; `known.txt` has the few lines that still differ.
 
 - **`ChartType`** makes and names pie of pie (68), bar of pie (71), the four surfaces (83 to 86) and cylinders, cones and pyramids (92 to 112).
   Bubbles in space (87) and stock charts with volumes (90, 91) are still refused. `space.rs` of calc-doc writes the first ones from a flat chart.
 - **A pie with a second plot** is drawn as two pies, or a pie and a column, with the lines between them. `ChartView`'s `second` says which
   slices stand there, by `ChartGroup.SplitType` and `SplitValue`. `Point.SecondaryPlot` moves one, which makes the split a custom one
-  (`custSplit`). ASSUMED: without a setting a third of the points, rounded up, stands there; the gap is `GapWidth` percent of the second radius.
+  (`custSplit`). Without a setting a third of the points, rounded up, stands there. A new `SplitType`
+  begins with the points that stand there now, with values below 1 or with shares below 10 percent. `Points` counts "Other" as one more.
+- **Where the slices stand** follows from Excel's 24 answers for sizes and gaps (`a_pie_and_its_second_plot_stand_as_in_excel` in calc-chart-render):
+  with the radius r, the gap is `GapWidth` percent of r between two pies and half of that before a column, whose width is `SecondPlotSize` percent of r.
+  The height of the area limits the first pie only. ASSUMED: how a column of more than 100% shares the height with the pie, known for 150% alone.
 - **A surface seen from above** is drawn as a flat grid. Cylinders, cones and pyramids are kept and saved, but drawn as the other pillars are.
+
+### 10zzi. Controls on a sheet: their cells and what else the sheet knows (27 Dec 2026)
+
+`OLEObject.LinkedCell`, `ListFillRange`, `PrintObject` and `AutoLoad` can be read and set, and a save writes them
+(`controlPr` in the worksheet). `Placement` is read from the file; another placement than the file's is refused.
+The same members, `TopLeftCell`, `BottomRightCell`, `BringToFront`, `SendToBack` and `Activate` are also members of the
+control itself (`CheckBox1.LinkedCell`), as in Excel: CalcForms asks the sheet for them (`SheetMember` in its
+`SheetControls.vba`). On a UserForm the same call gives error 438.
+
+- A linked cell follows inserted and deleted rows and columns at once, also in the middle of a macro. The controls are
+  told where their cells are before they read or write one (`WorkbookEvents::build_controls`), else a CheckBox whose cell
+  just moved away writes False into the empty cell that is there now.
+- A reference written without `$` moves as the same cell would, not as a relative reference in a name.
+- Excel's answers (124, 27 December 2026): `=h2` is kept as H2 and `'Data'!A1` as Data!A1. What names no cells, R1C1 text,
+  a leading blank and, for a list, several areas leave the control without cells, and no error says so. A command button,
+  label, image or frame has neither member and answers error 440, as does the list of a control other than a combo box or
+  list box. When the row of the cell is deleted, `LinkedCell` is `#REF!`. `OLEObjects.PrintObject` can be set but not
+  read. A placement other than 1 to 3 is error 1004.
+- `OLEObjects("Flag").Object.LinkedCell` is error 438 in Excel, since `Object` is the control without the sheet's
+  members. Here it still answers.
+- Not there: another placement, and `TopLeftCell` after code moved the control (it answers for the place in the file).
+
+### 10zzj. A part of a shape's text (27 Dec 2026)
+
+`TextRange2.Characters`, `Paragraphs`, `Runs` and `Item` give a part of a shape's text, as does the older
+`TextFrame.Characters(Start, Length)`. A part has its own `Font`, `ParagraphFormat` and `Text`; `InsertAfter`,
+`InsertBefore`, `Delete` and `TrimText` change it (`automation/shape_text.rs`).
+
+- The model keeps a text as runs for each paragraph (`ShapeBody::runs`), with what each states beside its typeface, size and
+  color in `RunLook`, and what a paragraph states in `ParagraphLook`. Runs that look alike are joined.
+- A font set for the whole text changes that one setting in every run; before, all runs became alike.
+- A typeface of the theme (`+mn-lt`) stays one in the file.
+- A save writes a changed part from the run that stood there in the file, so that what the model doesn't keep (the
+  language) stays. A text with line breaks, fields or effects of letters in it (`ShapeBody::other_parts`) has one font
+  for a macro: a part of it is refused.
+- Raised and lowered letters are drawn at two thirds of their size, small capitals at 80%. A double or wavy underline is
+  drawn as a single line.
+- Not there: `Lines`, `Words`, `Sentences`, `Find`, `Replace`, `ChangeCase`, bullets, tab stops, `BoundLeft` and its like.
+- Excel's answers (217, 27 December 2026; `tests/fixtures/shape-text`, two differ): a part whose letters differ answers -2 for
+  bold and italic, -2147483648 for a color and the kerning, "" for a typeface, and the first letter's value for the rest. The
+  older `Font` answers False, the first size and "Regular". `Paragraphs(1).Text` has the line's end, which is CR; a line
+  feed stays inside a paragraph, but the older frame makes a CR of it. The older `Characters(3)` runs to the end of the text.
+  An index of zero or past the end is an error; -1 is taken as left out.
+- `IndentLevel` moves `LeftIndent` by 36 points for each level, and a new `LineRuleWithin` and its like set the distance to 0.
+
+### 10zzk. Filters of real workbooks, whole worksheets and deleted controls (27 Dec 2026)
+
+Found by running the macros of public workbooks.
+
+- A filter remembers the order its list was sorted in (`AutoFilter::sorted`, the `sortState` within `autoFilter`), the
+  arrows that `VisibleDropDown:=False` hides (`hiddenButton`) and the headers merged with the one before (`showButton`).
+  Such a filter could not be changed before; about a quarter of the sheet filters in a set of public workbooks are so. A
+  sort by color, by an own list or with case still leaves the filter as the file has it.
+- A filter may begin over merged cells: a merged cell has its value in its first row, its other rows are blank.
+- `SubField` of `Range.AutoFilter` is refused.
+- `Cells.Copy` takes the columns under no cell as columns, with their formats, so that columns formatted up to the sheet's
+  edge don't make the copy too large. The heights of rows go with a whole worksheet too.
+- `Delete` of an ActiveX control (`Shape`, `OLEObject`) takes it out of the worksheet, the drawings and the package. An
+  embedded object is still refused. A binary workbook with a deleted control is saved as .xlsx or .xlsm only.
+- `Name.RefersToRange` of a workbook's name is that name's range also while the active worksheet has a name of the same
+  text, and a worksheet's name answers from its own worksheet.
+- `CommandBars.ExecuteMso` asks the page that shows the workbook for the ribbon's command (`ViewRequest::RunOfficeCommand`).
+  It runs in turn with the keys of `SendKeys`, once the macro has ended or asks something, for the 427 controls that the
+  ribbon's profile gives a command. Guarded macros run none but `MinimizeRibbon`. Without a page it is not available.
+  `GetLabelMso` gives the caption from Microsoft's published list. What Excel answers is in 10zzn.
+- `Worksheet.CircleInvalid` and `ClearCircles` go the same way, for the worksheet that is shown.
+- `Worksheet.Protect UserInterfaceOnly:=True` on a protected sheet without a password sets the protection anew: no file keeps
+  that setting, so `Workbook_Open` procedures do this to every sheet.
+- `Window.ScrollRow = 1` with frozen rows goes to the first row after them, and `ScrollColumn` likewise.
+- `Workbook.RefreshAll` with PivotTables and no connection refreshes each pivot cache.
+- `Series.Values` and `XValues` take a list as text (`={1,2.5}`, `={"a","b"}`) or one number, as recorded macros write.
+- A sort over merged cells of several sizes fails with Excel's sentence from Microsoft's support page.
+- `TextFrame2.HorizontalAnchor` (`anchorCtr`) puts the lines of a text together in the middle, each aligned within their
+  width.
+- Excel's answers to these are in 10zzn.
+
+### 10zzl. New controls on a sheet, copying them, several areas (dc-m2mm5)
+
+- `OLEObjects.Add` by a macro takes the eleven classes of the Forms library that CalcForms draws on a sheet
+  (`Forms.CheckBox.1`, in any case; without `.1` Excel inserts nothing), at any macro level. A file, an icon and every other class are
+  refused. For an add-in the member still makes the control of its own (`SheetControlHost`).
+- The workbook keeps the control in `ActiveXChanges::added` (calc-doc) and its place as a drawing object with
+  `kept = "ActiveX control"`; its name is the drawing object's. The running control is made in the project that holds the
+  sheet's module (`CalcFormsHostAddControl`). A sheet that the macro has just made or copied has no module in the running
+  project: its controls run in a module of their own (`CalcFormsNewSheets`) until the macro has ended.
+- The macro uses the control at once through `OLEObject.Object`. The sheet's module gets a variable and events for it when
+  the macros start anew, which they do once the macro has ended; variables of modules lose their values then.
+- A save writes the ActiveX part with the control's state, the `controls` of the worksheet and the shape in the legacy
+  drawing, but no picture: Excel draws the control when it runs. A binary workbook with a new control is saved as .xlsx or
+  .xlsm only.
+- A sheet that holds Forms buttons or ActiveX controls is copied with them. The copy of an ActiveX control has the state that
+  the running control has at that moment, its own parts in the file and an identifier in a block of 1,024 of the new sheet,
+  as Excel numbers them. The code of the sheet is copied as before, so its event procedures belong to the new controls.
+- `Hidden`, `ColumnWidth`, `RowHeight` and `AutoFit` work on each area of a range with several.
+- Without a place a control stands at the active cell, in its class's own size, on whole pixels (Excel 16.0.20729). Its other
+  first properties differ from Excel's in places still, such as the font, which Excel takes from the workbook's.
+
+### 10zzm. Gaps that public macro workbooks showed (dc-3zb90)
+
+- The macros behind buttons of 635 public workbooks ran at the guarded level; each point below stopped at least one of them.
+- `Range.Find` and `Range.Text` work in a worksheet function. Find takes its candidates from the cells the workbook holds and
+  reads each one, so the formula depends on them; `Text` is item 53 of `GET.CELL`. A search for a format stays refused there.
+- Text that enters a formula through `Range.Value` is calculated at once in manual calculation, as a typed one is. A formula
+  able to return an array stays refused by `Range.Value`.
+- An array larger than its one area is cut, a smaller one leaves `#N/A`, and one dimension goes along each row.
+- `Range.Value` knows the class of cells with the system's date and time formats, conditional sections, era letters and
+  `General` among other text: the first section decides, whatever its condition, and an era letter alone is no date.
+- `Name.RefersToRange` evaluates a name of several areas or with a formula; a constant gives error 1004.
+- Value 0 of a list or drop-down control is no choice; a number above its items gives the control's own error 1004.
+- `Application.StatusBar` takes True, numbers and Empty.
+- Rows or columns that hold the first cell of a conditional format can be deleted, by a person too: the formulas become those
+  of the first cell that stays, as those of data validation do.
+- Whole rows and columns inserted with `xlFormatFromRightOrBelow` take the formats, not the sizes, of what follows them.
+- Validation rules in a file's extension list, such as a list on another sheet, follow shifted, sorted, copied and
+  cleared cells, and can be changed. A rule whose settings changed is written among the sheet's own rules.
+
+### 10zzn. Excel's answers on filters, sheets, rows and ribbon commands (27 Dec 2026)
+
+Excel 16.0.20729 under en-ZA. The questions and answers are fixtures of calc-host-vba: filters-and-sheets, rows-and-columns
+and ribbon-commands. What still differs is in each `known.txt`.
+
+- `Rows` and `Columns` stay rows and columns through `Item`, `Rows("2:3")`, `Offset`, `Resize`, `EntireRow` and
+  `DataBodyRange.Rows`: `Count` and `For Each` go by them. `Cells`, `Areas(n)`, `Selection`, a name, `Union` and `Intersect`
+  give cells. `Range(a.Rows(1), a.Rows(3))` counts rows. `Rows.Item(1, 2)` is error 1004. Of several areas `Count` has those of
+  the first and `For Each` those of all. The same goes for `For Each` of add-ins and outside programs.
+- `For Each` makes the cells of a range one at a time, so a loop over a whole column that ends early is quick.
+- One formula given to a whole range by `Value` is relative to the first cell, as with `Formula`. Formulas by `Value` enter
+  with implicit intersection.
+- An array of one row repeats down its range, one of one column across; what is beyond a larger one is `#N/A`.
+- `Protect UserInterfaceOnly:=True` on a protected sheet without a password applies all its arguments anew.
+- `Shape.Visible` takes any positive number and -1 as true, and refuses other negative ones.
+- A whole worksheet copied takes sizes, outline levels and the standard width along, and can be pasted only from A1.
+- `VisibleDropDown:=False` without a field is error 1004. A hidden arrow stays hidden until the field gets a condition without it.
+- `CommandBars.ExecuteMso`: names go by their case. Bold, italic, wrapping, alignment, copy, cut, the ways of pasting,
+  gridlines, headings and calculation are done when it returns. Other commands go to the page as before. Tabs and groups give
+  error 5, pasting with nothing copied fails. These commands use other members, so a Guarded macro may run them.
+- `GetPressedMso` of what is no toggle is error 5. `Undo` and `Redo` are off in a macro.
+- `CommandBars("Ribbon")` is found by its name only. Its height is 178, 78 folded and 21 hidden; `Width` is always 1424 here.
+  DNA Calc doesn't know whether a person folded the ribbon before the macro: `MinimizeRibbon` sets the page's ribbon to what
+  the macro has made of it. `HideRibbon` and `SHOW.TOOLBAR` hide it for the macro only.
+- A series may take several ranges in brackets, `=(Data!R2C1:R3C1,Data!R5C1:R6C1)`.
+- Not done: `GetImageMso`.
+
+### 10zzo. Loops over ranges, repeated array formulas and controls through their shapes (dc-3zb90)
+
+Excel's answers of 27 December 2026 (16.0.20729) are the fixture `several-areas` of `calc-host-vba`; its `known.txt` has what
+still differs, which is `CallByName` with an empty name.
+
+- `For Each` over a range asks at each step how far the range reaches now: rows that the loop deletes shorten it, inserted ones
+  lengthen it, and it ends quietly when the whole range is gone.
+- An array of formulas given to a larger range repeats, and a formula that stands again is relative to the first cell it stood in.
+- A `Change` handler that writes its own cell without end stops in Excel after 45 calls with error 28, "Out of stack space".
+  DNA Calc stops after 48, the same count that `Application.Run` has. Excel's own number depends on its stack.
+- `Shape.Left`, `Top`, `Width`, `Height` and `Visible` of an ActiveX control are those of the running control, as through its
+  `OLEObject`. The shape gives Singles and `msoTrue`.
+- `Range.Find`, `Replace` and `AutoFilter` read the cell that is given to them as what to look for.
+- `NumberFormat = 0` sets the format "0".
+- `BuiltinDocumentProperties` also has "Content type", "Content status", "Language" and "Document version". Only the status can
+  be set. Excel hasn't been asked yet how it counts these four.
+- `dnacalc run --click` presses an ActiveX control in its middle, so all of its mouse events run, not only `Click`.
+- Excel keeps a validation or formatting rule that asks for another sheet in the worksheet's extension list. Such a rule
+  follows that sheet's new name and its removal in the saved file too, so it no longer stands in the way of `Name`,
+  `Delete` and `Copy`. A sparkline and a rule with parts that are only kept still do.
+- A bare macro name behind a button means the workbook's own procedure, also when it is called `Load` like one that the
+  forms bring along.
+- `Range.Value` reads formats such as `_ * #,##0_ ;_ * \-#,##0_ ;_ @_ `, which end in a space or have a currency sign after a
+  backslash. They give a number, no currency.
+- `Workbook.LinkSources` for DDE and OLE links gives Empty in a workbook that has none.
+- `CheckBoxes(Array("a", "b"))`, and the same for the other old collections and `DrawingObjects`, gives these objects as one, by
+  name or number. A name that isn't there fails the whole call. Excel hasn't been asked yet what class it gives.
+- A Forms control follows its cells as the file's `moveWithCells` and `sizeWithCells` say, on the screen, in print and for
+  `Top` and `Height`, when rows are inserted, deleted or sized. `Shape.Placement` reads and sets it. A new control moves with
+  its cells and keeps its size (`xlMove`), as the files of Excel say.
+- `horizontalDpi` and `verticalDpi` may be 0 in a page setup, as in one workbook of six.
+- Excel 2007 says only in the sheet's legacy drawing where an ActiveX control or an embedded object stands, what it looks
+  like, whether it prints and which cells go with it. Such controls work and are saved there. `AutoLoad` has no place in
+  that file, and a save that would need it is refused.
+- A copy down to the last row of the sheet takes the cells that are used. Rows that are only hidden or of another height
+  don't count for it.
+- `Top`, `Left`, `Height` and `TopLeftCell` of a shape, picture or control of the file go by its cells once rows or columns
+  were inserted, deleted or sized, and also where the file's own transform names another place than its cells. Still open:
+  the `Top` of a running ActiveX control after rows went in above it, and the place that is saved of one that code moved
+  before they did.
+
+### 10zzp. Shapes beside controls and whole rows (dc-3zb90, dc-m2mm5)
+
+Excel hasn't been asked about these yet, except where it is said.
+
+- A worksheet without a module in the file gets an empty one when the project adds controls or the sheet has ActiveX controls.
+- `Range("A1") = OLEObjects(1).Object` stores the control's value: an object of the project gives its default member.
+- `Left`, `Top`, `Width`, `Height` and `Visible` of several shapes at once also work with an ActiveX control among them.
+- `LockAspectRatio` of a Forms control is `o:lock aspectratio` in the legacy drawing; when it is on, the other side goes along.
+  That of an ActiveX control's shape is still refused, and so is `ScaleWidth`.
+- `ZOrder` leaves controls and embedded documents alone that stand only in the legacy drawing.
+- A new Forms button can be saved on a sheet that has ActiveX controls of the file.
+- Copied whole rows are written to the last column that any worksheet uses. Past it each row has one format, so rows pasted on
+  hundreds of rows no longer count as millions of cells.
+- An empty `dataConsolidate` element in the file doesn't stop a copy of the worksheet.
+- A built-in cell style is found by its English name and by the name the file gives it (`Styles("Normal")` where the file says
+  "Standard"). `Name` answers the English one, and the file keeps its own when it is saved.
+- `ActiveWindow.SelectedSheets.HPageBreaks` and `VPageBreaks` are those of the active sheet; on any other `Sheets` they are error 450.
+- `True` where a number is wanted is -1, and a number where a Boolean is wanted counts as `True` unless it is 0
+  (`Selection.Subtotal ... SummaryBelowData:=True` of the macro recorder, `Close 0`, `Protect , 1, 1`).
+- `Font.OutlineFont` and `Font.Shadow` of a shape's text or a button take `False`, as the macro recorder writes them. `True` is refused.
+- `Activate` of a hidden sheet does nothing and gives no error. `Select` of one is error 1004.
+- A worksheet takes up to 65,536 conditional rules and as many validation rules.
+- `IconCriterion.Icon` chooses an icon for one threshold, `xlIconNoCellIcon` for none. The other thresholds keep the icons they
+  show, and `ReverseOrder` is `False` from then on. A new `IconSet` puts its own icons back. Files keep such a rule in the
+  worksheet's extension list (`custom="1"` and `x14:cfIcon`); it is shown, filtered by, saved and copied with its sheet.
 
 ## 11. Open items
 
@@ -1383,8 +1612,6 @@ The questions are in `fixtures/chart-kinds`; Excel has not answered them yet.
   writes use the observer's and VBA event host's scoped session loan.
 - Session WorksheetFunction calls supply numeric mode, environment and reference reads; unavailable
   catalogue services (for example SUBTOTAL exclusion facts) remain typed refusals.
-- Workbook.Names currently supports global names only. A collection containing sheet-local names,
-  or a held global RefersToRange shadowed by a local name, refuses explicitly (dc-hsa5.6).
 - Review findings of 2026-11-14, repaired by lane om-e with regression controls: one recursive
   result/event cleanup releases every acquisition not owned by a wrapper; borrowed client objects
   release at call end; Invoke positional arguments occupy slots 0..k-1; EXCEPINFO sets wCode=0 and

@@ -1,0 +1,34 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-lifting-width",
+  "shape": [
+    "lifting"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2023/01/06/short-circuiting-in-array-formulas/",
+    "section": "255 character limit in Lifting",
+    "statement": "The former limit of 255 characters on array IF results has been removed."
+  },
+  "description": "Cross 255 characters and the worksheet text limit. Compare spilled strings and lengths including errors.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 255,
+          "B1": "=IF({1;0;1},REPT(\"x\",A1),\"y\")",
+          "C1": "=LEN(B1#)",
+          "D1": "=LEN(CHOOSE({1;2},REPT(\"z\",A1),\"\"))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!A1", 256],
+    ["set", "Grid!A1", 257],
+    ["set", "Grid!A1", 32768],
+    ["set", "Grid!A1", 0],
+    ["calculate-full"]
+  ]
+}

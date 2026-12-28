@@ -50,7 +50,7 @@ fn from_frame(change: &mut ShapeChange) {
     use ShapeChange as C;
     let inward = |at: &mut crate::shapes::Points| *at = crate::shapes::Points::new(at.get() + INSET);
     match change {
-        C::Add { left, top, .. } | C::AddFreeform { left, top, .. } | C::AddPicture { left, top, .. } | C::AddControl { left, top, .. } => [left, top].map(inward),
+        C::Add { left, top, .. } | C::AddFreeform { left, top, .. } | C::AddPicture { left, top, .. } | C::AddControl { left, top, .. } | C::AddActiveX { left, top, .. } => [left, top].map(inward),
         C::Place { left, top, .. } => [left, top].map(|at| at.as_mut().map_or((), inward)),
         _ => [(), ()],
     };
@@ -146,12 +146,12 @@ impl HostState {
 fn ids(change: &mut ShapeChange) -> Vec<&mut u32> {
     use ShapeChange as C;
     match change {
-        C::Add { .. } | C::AddFreeform { .. } | C::AddSlicer { .. } | C::AddPicture { .. } | C::AddControl { .. } | C::Paste { .. } | C::InChart { .. } => Vec::new(),
+        C::Add { .. } | C::AddFreeform { .. } | C::AddSlicer { .. } | C::AddPicture { .. } | C::AddControl { .. } | C::AddActiveX { .. } | C::Paste { .. } | C::InChart { .. } => Vec::new(),
         C::Group { ids } => ids.iter_mut().collect(),
         C::Connect { id, shape, .. } => vec![id, shape],
         C::TextLink { id, .. } | C::Delete { id } | C::FillPicture { id, .. } | C::Name { id, .. } | C::Visibility { id, .. } | C::Description { id, .. }
         | C::Title { id, .. } | C::LockAspect { id, .. } | C::Decorative { id, .. } | C::BlackWhite { id, .. } | C::Shadow { id, .. } | C::Crop { id, .. } | C::Place { id, .. }
-        | C::Text { id, .. } | C::Macro { id, .. } | C::Body { id, .. } | C::Link { id, .. } | C::Follows { id, .. }
+        | C::Text { id, .. } | C::TextParts { id, .. } | C::Macro { id, .. } | C::Body { id, .. } | C::Link { id, .. } | C::Follows { id, .. }
         | C::EditAs { id, .. } | C::Adjust { id, .. } | C::Fill { id, .. } | C::Look { id, .. } | C::Effects { id, .. } | C::Line { id, .. } | C::Rotate { id, .. }
         | C::Duplicate { id, .. } | C::Nudge { id, .. } | C::Flip { id, .. } | C::Order { id, .. } | C::Ungroup { id } | C::Slicer { id, .. }
         | C::Disconnect { id, .. } | C::Reroute { id } | C::Preset { id, .. } | C::Reshape { id, .. } => vec![id],

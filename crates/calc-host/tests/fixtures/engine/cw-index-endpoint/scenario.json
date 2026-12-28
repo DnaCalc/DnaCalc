@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-index-endpoint",
+  "shape": [
+    "index"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://www.decisionmodels.com/calcsecretsi.htm",
+    "section": "Volatile only at Workbook Open",
+    "statement": "INDEX can supply the second endpoint of a range and affect recalculation at open."
+  },
+  "description": "Move the endpoint, edit inside and outside, then use zero and invalid indices. Check reference extent and value after reopening and rebuilding.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": 4,
+          "A4": 5,
+          "B1": 2,
+          "C1": "=SUM(A1:INDEX(A1:A4,B1))",
+          "C2": "=ROWS(A1:INDEX(A1:A4,B1))",
+          "C3": "=INDEX(A1:A4,B1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!A4", 31],
+    ["set", "Grid!B1", 4],
+    ["set", "Grid!A4", -3],
+    ["set", "Grid!B1", 1],
+    ["set", "Grid!B1", 0],
+    ["set", "Grid!B1", 5],
+    ["set", "Grid!B1", 3],
+    ["calculate-rebuild"]
+  ]
+}

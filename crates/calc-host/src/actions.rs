@@ -2254,7 +2254,7 @@ fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEd
             if styles
                 .cell_styles
                 .iter()
-                .any(|s| s.name.to_lowercase() == name.to_lowercase())
+                .any(|s| s.is_named(&name))
                 || calc_doc::cell_styles::unused_cell_styles(&styles).any(|unused| unused.eq_ignore_ascii_case(&name))
             {
                 return Err("A style with this name already exists".into());
@@ -2315,6 +2315,7 @@ fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEd
             styles.cell_style_formats.push(base);
             styles.cell_styles.push(calc_doc_model::CellStyle {
                 name,
+                local_name: None,
                 xf_id,
                 builtin_id: None,
                 custom_builtin: false,
@@ -2471,7 +2472,7 @@ pub(crate) fn conditional_edits(
             if parsed.has_unheld_extension() {
                 return Err("Editing extension-backed rules is unavailable; the imported rule is preserved (dc-971p)".into());
             }
-            replaced = Some((held.priority, held.stop, parsed.dxf));
+            replaced = Some((held.priority, held.stop, parsed.dxf, parsed.format));
             (*change, false)
         }
         change => (change, false),
@@ -2550,13 +2551,20 @@ pub(crate) fn conditional_edits(
         }
         _ => None,
     };
-    if let Some((mut source, (priority, stop, dxf))) = added.clone().zip(replaced) {
-        if let (ConditionalChange::Condition { .. }, Some(dxf)) = (&change, dxf) {
-            source = calc_doc::conditional_with_dxf(&source, dxf)?;
+    if let Some((mut source, (priority, stop, dxf, format))) = added.clone().zip(replaced) {
+        if let ConditionalChange::Condition { .. } = &change {
+            if let Some(dxf) = dxf {
+                source = calc_doc::conditional_with_dxf(&source, dxf)?;
+                staged_styles = None;
+            } else if let Some(format) = format {
+                let mut styles = (**host.styles()).clone();
+                source = calc_doc::conditional_with_dxf(&source, styles.differential_formats.len() as u32)?;
+                styles.differential_formats.push(*format);
+                staged_styles = Some(styles);
+            }
         }
         (source.priority, source.stop, source.authored) = (priority, stop, true);
         rules[index.expect("a rule was found there") as usize] = source;
-        staged_styles = None;
     } else if let Some(mut source) = added {
         source.priority = rules
             .iter()
@@ -3146,7 +3154,7 @@ fn sort_rows(
         return Err(unavailable("rows with a picture, shape or control in them"));
     }
     if host.current_areas(area.sheet(), &places.settings).iter().filter_map(|range| range.intersection(data)).any(|part| part.row_count() != data.row_count()) {
-        return Err(unavailable("a part of a range with validation rules or sparklines"));
+        return Err(unavailable("a part of a range with sparklines or data bars"));
     }
     if host.axis_edits.iter().any(|e| e.sheet() == area.sheet())
         && host
@@ -3164,17 +3172,6 @@ fn sort_rows(
     {
         return Err(unavailable(
             "notes after row or column edits; save and reopen first",
-        ));
-    }
-    if host.axis_edits.iter().any(|e| e.sheet() == area.sheet())
-        && !host
-            .model()
-            .definitions()
-            .conditional_rules(area.sheet())
-            .is_empty()
-    {
-        return Err(unavailable(
-            "conditional formatting after row or column edits; save and reopen first",
         ));
     }
     let review = host.sheet_review(area.sheet());
@@ -3316,6 +3313,18 @@ fn sort_rows(
         }
         if tables != host.model().definitions().tables() {
             edits.push(CellEdit::Tables(tables));
+        }
+        // The filter of a sheet remembers a sort of its own list too.
+        if let Some(filter) = host.model().definitions().auto_filter(data.sheet())
+            && !filter.unsupported
+            && data.last() == filter.area.last()
+            && (data.first().row(), data.first().column()) == (filter.area.first().row() + 1, filter.area.first().column())
+        {
+            let mut now = filter.clone();
+            now.sorted = keys.iter().filter(|_| plain).map(|key| (key.column, key.descending)).collect();
+            if now != *filter {
+                edits.push(CellEdit::AutoFilter { sheet: data.sheet(), filter: Some(now) });
+            }
         }
     }
     Ok((edits, rows))
@@ -3639,13 +3648,11 @@ fn check_sorted_merges(host: &HostState, data: GridArea, keys: &[SortKey]) -> Re
             || (area.first().column() - start) % width != 0
             || !anchors.insert(area.first())
         {
-            return Err(
-                "Sorting requires identically sized merged cells that fill the range".into(),
-            );
+            return Err(crate::tables::says::MERGED_SIZES.into());
         }
     }
     if anchors.len() as u64 * u64::from(width) * u64::from(height) != data.cell_count() {
-        return Err("Sorting requires identically sized merged cells that fill the range".into());
+        return Err(crate::tables::says::MERGED_SIZES.into());
     }
     if keys.iter().any(|key| (key.column - start) % width != 0) {
         return Err(

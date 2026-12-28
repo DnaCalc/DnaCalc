@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-lifting-legacy",
+  "shape": [
+    "lifting"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2023/01/06/short-circuiting-in-array-formulas/",
+    "section": "Lifting and the former text length limit",
+    "statement": "Array selection can reuse a scalar branch value. Williams reports that the older IF text length limit was fixed."
+  },
+  "description": "Compare legacy FormulaArray entry and dynamic array entry at the same text boundary, using separate IF and CHOOSE columns. Change both selector and length.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 255,
+          "A2": 1,
+          "B1": "=IF({1;0},REPT(\"x\",A1),\"y\")",
+          "C1": "=CHOOSE({1;2},REPT(\"x\",A1),\"y\")",
+          "F1": "=IF(A2,REPT(\"x\",A1),\"y\")"
+        },
+        "arrays": [
+          [
+            "D1:D2",
+            "=IF({1;0},REPT(\"x\",A1),\"y\")"
+          ],
+          [
+            "E1:E2",
+            "=CHOOSE({1;2},REPT(\"x\",A1),\"y\")"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!A1", 256],
+    ["set", "Grid!A2", 0],
+    ["set", "Grid!A1", 257],
+    ["set", "Grid!A1", 255],
+    ["calculate-rebuild"]
+  ]
+}

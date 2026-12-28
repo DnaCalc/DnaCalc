@@ -13,11 +13,12 @@ use std::fmt;
 use std::sync::Arc;
 
 /// What a host is opened with besides the package.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostOptions {
     /// The numeric mode every calculation of the workbook runs under, for as long as it is open.
     /// [`calc_func::Processor::numeric_mode`] gives the one that calculates as a processor's maker.
     /// A saved file does not hold it, and values read from a file stand until they are recalculated.
+    /// By default that of [`calc_func::Processor::Default`].
     pub numeric: NumericMode,
     /// The version of Excel whose answers the workbook's functions give, for as long as it is open. A saved
     /// file does not hold it either.
@@ -40,6 +41,21 @@ pub struct HostOptions {
     pub locale: Option<FormatProfile>,
     /// Pad the hour of built-in date-time format 22, independently of the short date.
     pub time_leading_zero: bool,
+}
+
+impl Default for HostOptions {
+    fn default() -> Self {
+        HostOptions {
+            numeric: calc_func::Processor::Default.numeric_mode().expect("the default is there on every machine"),
+            excel_version: Default::default(),
+            formula_cell_budget: None,
+            calc_mode: None,
+            calculate_before_save: None,
+            precision_as_displayed: None,
+            locale: None,
+            time_leading_zero: false,
+        }
+    }
 }
 
 impl HostOptions {
@@ -184,6 +200,49 @@ impl LaterProperties {
     }
 }
 
+/// The engine's state with the cells whose results are out of date, once a reader has asked for them: a macro reads one
+/// cell after the other while nothing changes. Everything that may change the state forgets them.
+#[derive(Debug)]
+pub(crate) struct HeldEngine {
+    state: EngineState,
+    stale: std::sync::OnceLock<Arc<[CellKey]>>,
+}
+
+impl From<EngineState> for HeldEngine {
+    fn from(state: EngineState) -> Self {
+        Self { state, stale: std::sync::OnceLock::new() }
+    }
+}
+
+impl std::ops::Deref for HeldEngine {
+    type Target = EngineState;
+    fn deref(&self) -> &EngineState {
+        &self.state
+    }
+}
+
+impl std::ops::DerefMut for HeldEngine {
+    fn deref_mut(&mut self) -> &mut EngineState {
+        self.stale.take();
+        &mut self.state
+    }
+}
+
+impl HeldEngine {
+    /// [`EngineState::stale`], worked out once for each state.
+    pub(crate) fn stale_cells(&self, model: &ModelRoot) -> Option<Arc<[CellKey]>> {
+        if model.revision() != self.state.revision() {
+            return None;
+        }
+        if let Some(stale) = self.stale.get() {
+            debug_assert_eq!(Some(&**stale), self.state.stale(model).as_deref(), "the state changed unnoticed");
+            return Some(stale.clone());
+        }
+        let stale: Arc<[CellKey]> = self.state.stale(model)?.into();
+        Some(self.stale.get_or_init(|| stale).clone())
+    }
+}
+
 /// One open workbook: the workbook calc-doc loaded from a package (which keeps the package for a
 /// later save), the current authored revision of its model, and the engine state at that
 /// revision. The host is the one owner that changes either: [`crate::dispatch`] commits an edit
@@ -201,7 +260,7 @@ pub struct HostState {
     /// one, which is `model`.
     pub(crate) loaded: LoadedWorkbook,
     pub(crate) model: Arc<ModelRoot>,
-    pub(crate) engine: EngineState,
+    pub(crate) engine: HeldEngine,
     pub(crate) options: HostOptions,
     /// Regional meanings of undeclared built-ins; authored style records retain their IDs.
     pub(crate) builtin_formats: std::collections::BTreeMap<u32, String>,
@@ -345,6 +404,11 @@ pub struct HostState {
     pub(crate) vba_project: Option<Arc<[u8]>>,
     /// The ActiveX controls that changed since the file was opened.
     pub(crate) active_x: Arc<calc_doc::ActiveXChanges>,
+}
+
+/// What a control that is in no file yet keeps goes by this name until the save. No part of a file has such a name.
+pub(crate) fn new_active_x_part(sheet: SheetId, id: u32) -> String {
+    format!("new control {id} of {sheet:?}")
 }
 
 pub(crate) fn next_command_scope() -> u64 {
@@ -833,7 +897,7 @@ impl HostState {
             sheet_identities,
             loaded,
             model,
-            engine,
+            engine: engine.into(),
             builtin_formats: crate::format::builtin_formats(&options),
             options,
             work: None,
@@ -1020,9 +1084,70 @@ impl HostState {
         self.active_x.states.get(part).map(Vec::as_slice)
     }
 
+    /// The ActiveX controls that `sheet` holds, as the file has them, and those that a macro made; a deleted one is not among them.
+    pub fn active_x_controls(&self, sheet: SheetId) -> Vec<calc_doc::SheetActiveXControl> {
+        let mut controls = self.loaded.worksheet_active_x_controls(sheet);
+        let stands = |shapes: &[calc_doc_model::Shape], id: u32| shapes.iter().any(|shape| shape.id == id);
+        // A file may name a control without an object in its drawing; only one that had an object can lose it.
+        let opened = self.loaded.model().definitions().shapes(sheet);
+        controls.retain(|control| stands(self.shapes(sheet), control.id) || !stands(opened, control.id));
+        for (_, control) in self.active_x.added.iter().filter(|(own, _)| *own == sheet) {
+            if let Some(shape) = self.shapes(sheet).iter().find(|shape| shape.id == control.id) {
+                controls.push(calc_doc::SheetActiveXControl { name: shape.name.clone(), ..control.clone() });
+            }
+        }
+        controls
+    }
+
+    /// Whether a macro put the ActiveX control `id` on `sheet` since the file was opened.
+    pub fn active_x_is_new(&self, sheet: SheetId, id: u32) -> bool {
+        self.active_x.added.iter().any(|(own, control)| *own == sheet && control.id == id)
+    }
+
     /// Where the save puts the ActiveX control `id` of `sheet`, as far as that changed since the file was opened.
     pub fn active_x_place(&self, sheet: SheetId, id: u32) -> Option<&calc_doc::ActiveXPlace> {
         self.active_x.places.get(&(sheet, id))
+    }
+
+    /// The cell that keeps the value of the ActiveX control `saved` of `sheet`, and the cells of its list, as they are now.
+    pub fn active_x_cells(&self, sheet: SheetId, saved: &calc_doc::SheetActiveXControl) -> [String; 2] {
+        let place = self.active_x_place(sheet, saved.id);
+        let now = |set: Option<&String>, file: &str| match (set, place) {
+            (Some(set), Some(place)) => fixed_reference(set, |set| self.reference_since(place.edits, set, sheet)),
+            _ if file.is_empty() => String::new(),
+            _ => fixed_reference(file, |file| self.current_reference(file, sheet)),
+        };
+        [
+            now(place.and_then(|place| place.linked_cell.as_ref()), &saved.linked_cell),
+            now(place.and_then(|place| place.list_fill_range.as_ref()), &saved.list_fill_range),
+        ]
+    }
+
+    /// Equal as long as [`Self::active_x_cells`] gives the same: the rows and columns inserted or deleted, and what code
+    /// changed of the controls.
+    pub fn active_x_cells_state(&self) -> ActiveXCellsState {
+        ActiveXCellsState { edits: self.axis_edits.len(), last: self.axis_edits.last().copied(), changes: self.active_x.clone() }
+    }
+
+    /// How many rows and columns were inserted or deleted since the file was opened, each edit counted once.
+    pub fn axis_edit_count(&self) -> usize {
+        self.axis_edits.len()
+    }
+
+    /// The changed ActiveX controls with their cells as they are now.
+    pub(crate) fn active_x_to_save(&self) -> Arc<calc_doc::ActiveXChanges> {
+        let mut active_x = self.active_x.clone();
+        let moved = |place: &calc_doc::ActiveXPlace| {
+            place.edits < self.axis_edits.len() && (place.linked_cell.is_some() || place.list_fill_range.is_some())
+        };
+        if active_x.places.values().any(moved) {
+            for ((sheet, _), place) in &mut Arc::make_mut(&mut active_x).places {
+                for held in [&mut place.linked_cell, &mut place.list_fill_range].into_iter().flatten() {
+                    *held = fixed_reference(held, |held| self.reference_since(place.edits, held, *sheet));
+                }
+            }
+        }
+        active_x
     }
 
     /// The workbook's VBA project part as it now stands, an opaque blob for CalcVBA to read: the
@@ -1138,7 +1263,8 @@ impl HostState {
     /// Answers as `version` of Excel from the next recalculation on. The caller has every formula calculated.
     pub(crate) fn set_excel_version(&mut self, version: calc_func::ExcelVersion) {
         self.options.excel_version = version;
-        self.engine.set_environment(Some(self.entry_environment()));
+        let environment = Some(self.entry_environment());
+        self.engine.set_environment(environment);
     }
 
     /// What `read` makes of the cells as `region` shows their values.
@@ -1152,7 +1278,8 @@ impl HostState {
     /// Reads and shows numbers and dates in `region` from now on. The caller has every formula calculated.
     pub(crate) fn set_region(&mut self, region: crate::FormatProfile) {
         self.options.locale = Some(region);
-        self.engine.set_environment(Some(self.entry_environment()));
+        let environment = Some(self.entry_environment());
+        self.engine.set_environment(environment);
     }
 
     /// Sets the clock NOW and TODAY read, as a 1900-system serial date and time. The evaluator
@@ -1402,8 +1529,14 @@ impl HostState {
     /// [`Self::used_area`] and what the sheet's formatting reaches ([`crate::facts::FormattedExtent`]).
     /// The views keep [`Self::used_area`].
     pub fn used_extent(&self, sheet: SheetId) -> Option<GridArea> {
+        self.extent_used(sheet, true, true)
+    }
+
+    /// [`Self::used_extent`], in which the formats of whole columns count only with `whole_columns`, and the heights and
+    /// hiding of rows only with `heights`.
+    pub(crate) fn extent_used(&self, sheet: SheetId, whole_columns: bool, heights: bool) -> Option<GridArea> {
         let formatted =
-            crate::facts::formatted_extent(&self.model, self.loaded.sheet(sheet), &self.axis_edits, sheet);
+            crate::facts::extent_of_formats(&self.model, self.loaded.sheet(sheet), &self.axis_edits, sheet, whole_columns, heights);
         let held = self.used_area(sheet);
         if held.is_none() && formatted == crate::facts::FormattedExtent::default() {
             return None;
@@ -1948,7 +2081,8 @@ impl HostState {
     /// Counts the workbook's dates from 1904 or from 1900. No formula is calculated for it.
     pub(crate) fn set_date1904(&mut self, on: bool) {
         std::sync::Arc::make_mut(&mut self.settings).attributes.insert("date1904", on.then(|| "1".to_owned()));
-        self.engine.set_environment_from_now_on(self.entry_environment());
+        let environment = self.entry_environment();
+        self.engine.set_environment_from_now_on(environment);
     }
 
     /// Whether the workbook counts its dates from 1904 (`workbookPr`'s `date1904`): as set since opening, else as the
@@ -2229,5 +2363,38 @@ impl HostState {
 impl Drop for HostState {
     fn drop(&mut self) {
         self.references.close();
+    }
+}
+
+/// See [`HostState::active_x_cells_state`].
+#[derive(Clone, Debug)]
+pub struct ActiveXCellsState {
+    edits: usize,
+    last: Option<calc_doc_model::AxisEdit>,
+    changes: Arc<calc_doc::ActiveXChanges>,
+}
+
+impl PartialEq for ActiveXCellsState {
+    fn eq(&self, other: &Self) -> bool {
+        (self.edits, self.last) == (other.edits, other.last) && Arc::ptr_eq(&self.changes, &other.changes)
+    }
+}
+
+/// What `moved` makes of a cell or range that a control is linked to. `C4` means that very cell there, not one relative to
+/// another cell as in a name, so it is moved as `$C$4`; it stays written as it was.
+fn fixed_reference(text: &str, moved: impl Fn(&str) -> String) -> String {
+    let start = text.rfind('!').map_or(0, |at| at + 1);
+    let corner = |corner: &str| {
+        let letters = corner.bytes().take_while(u8::is_ascii_alphabetic).count();
+        let (column, row) = corner.split_at(letters);
+        ((1..=3).contains(&letters) && !row.is_empty() && row.bytes().all(|byte| byte.is_ascii_digit())).then(|| format!("${column}${row}"))
+    };
+    match text[start..].split(':').map(corner).collect::<Option<Vec<_>>>() {
+        Some(corners) => {
+            let now = moved(&format!("{}{}", &text[..start], corners.join(":")));
+            let start = now.rfind('!').map_or(0, |at| at + 1);
+            format!("{}{}", &now[..start], now[start..].replace('$', ""))
+        }
+        None => moved(text),
     }
 }

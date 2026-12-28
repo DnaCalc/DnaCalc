@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-format-condition",
+  "shape": [
+    "format"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/articles/custom-number-formats",
+    "section": "Custom formats",
+    "statement": "A format can choose sections with conditions, change scale and control the position of digits."
+  },
+  "description": "Probe both sides of a format threshold and a negative section that supplies its own sign.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": -1.01,
+          "B1": "[>=1]\"up \"0.0;[<=-1]\"down \"0.0;\"mid \"0.0",
+          "C1": "=TEXT(A1,B1)",
+          "D1": "=LEN(C1)",
+          "B2": "[<0](0.0);[=0]\"nil\";0.0",
+          "C2": "=TEXT(A1,B2)",
+          "D2": "=LEN(C2)",
+          "B3": "[<1]0.0%;0.00",
+          "C3": "=TEXT(A1,B3)",
+          "D3": "=LEN(C3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",-1],
+    ["set","Grid!A1",-0.99],
+    ["set","Grid!A1",0],
+    ["set","Grid!A1",0.99],
+    ["set","Grid!A1",1],
+    ["set","Grid!A1",1.01],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

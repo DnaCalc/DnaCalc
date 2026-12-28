@@ -1,0 +1,52 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-bind-lambda",
+  "shape": [
+    "bind"
+  ],
+  "source": {
+    "author": "My Online Training Hub",
+    "url": "https://www.myonlinetraininghub.com/relative-named-ranges",
+    "section": "Relative names",
+    "statement": "A relative name resolves against the cell using it. Copying a formula can change the referenced position without changing the name."
+  },
+  "description": "Pass the relative reference through a named function. Compare a direct reference to the name and one resolved inside the function.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 5,
+          "A3": 11,
+          "A4": 17,
+          "B1": "=InRow",
+          "B2": "=InRow",
+          "B3": "=InRow",
+          "C1": "=SUM(B1:B3)",
+          "D1": "=RowCharge(3)",
+          "D2": "=RowCharge(3)",
+          "D3": "=RowCharge(3)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "InRow",
+        "refers_to": "=Grid!$A1"
+      },
+      {
+        "name": "RowCharge",
+        "refers_to": "=LAMBDA(factor,InRow*factor)"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",8],
+    ["set","Grid!A1",1],
+    ["set","Grid!A3",6],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -119,6 +119,12 @@ impl LoadedProject {
     pub fn build_sheet_controls(&self) {
         crate::calcforms::build_sheet_controls(self.session.form_session());
     }
+    /// Where the cells of the controls on the sheet of `module` are now: a line for each control with its name, its linked
+    /// cell and the cells of its list, separated by tabs. Before [`Self::build_sheet_controls`], so that no control writes
+    /// to the cell that was its own. The workbook's session must be lent.
+    pub fn follow_control_cells(&self, module: &str, cells: &str) {
+        crate::calcforms::follow_cells(self.session.form_session(), module, cells);
+    }
     /// The controls on the sheet of `module` as they are now, after `known`, their last drawing, and the text
     /// that a Ctrl+C in one of them took. Their cells are read, so the workbook's session must be lent.
     pub fn draw_sheet_controls(
@@ -127,6 +133,11 @@ impl LoadedProject {
         known: Option<&crate::calcforms::SheetDrawing>,
     ) -> Option<(crate::calcforms::SheetDrawing, Option<String>)> {
         crate::calcforms::draw_sheet(self.session.form_session(), module, known)
+    }
+    /// The sheets that macros of the project made and put controls on since it started, with the names that
+    /// [`Self::sheet_control_states`] knows them by.
+    pub fn new_control_sheets(&self) -> Vec<(calc_func::value::SheetId, String)> {
+        crate::calcforms::new_control_sheets(self.session.form_session())
     }
     /// What the controls on the sheet of `module` have for the file, or `None` where they were never made. Their
     /// cells are read, so the workbook's session must be lent.
@@ -587,7 +598,8 @@ fn load_project_impl(
     {
         return Err("VBA project exceeds its source/module limits (dc-hsa5.12)".into());
     }
-    let module = Module::load_event_project(context, modules, references, private_worksheet_lookup, events, debug)
+    let backend = backend.unwrap_or_else(crate::default_backend);
+    let module = Module::load_event_project(context, modules, references, private_worksheet_lookup, events, debug, backend)
         .map_err(|e| {
             if references.unavailable.is_empty() {
                 format!("document project (dc-hsa5.12): {e}")

@@ -17,6 +17,7 @@
 //! formats, trendlines, error bars, data labels, and the darker and
 //! lighter accents Excel uses past the sixth series.
 
+use calc_value::SameBits as _;
 use crate::state::HostState;
 use calc_doc::{ChartAnchor, ChartData, DrawingPoint};
 pub use calc_doc_model::{ChartEdge, ChartTextStyle};
@@ -204,7 +205,7 @@ impl ShadowView {
             },
             ShapeColour::Scheme(_) => return None,
         };
-        let (down, right) = (shadow.direction as f64 / 60_000.).to_radians().sin_cos();
+        let (down, right) = libm::sincos((shadow.direction as f64 / 60_000.).to_radians());
         let distance = shadow.distance as f64 / 9525.;
         Some(Self { offset: (right * distance, down * distance), blur: shadow.blur as f64 / 9525., color: format!("{rgb:06X}"), opacity })
     }
@@ -1324,7 +1325,7 @@ impl HostState {
     pub(crate) fn shape_text_link(&self, sheet: SheetId, shape: &calc_doc_model::Shape) -> Option<String> {
         let link = shape.text_link.as_ref()?;
         let still = shape.made || self.axis_edits.is_empty();
-        Some(if still { link.clone() } else { self.moved_reference(self.model(), link, sheet) })
+        Some(if still { link.clone() } else { self.moved_reference(self.model(), link, sheet, 0) })
     }
 
     /// The shape as it shows: with the text of the cell it is linked to and the fill and shadow its style takes from the
@@ -1586,21 +1587,26 @@ impl HostState {
         let mut chart = chart.clone();
         // The model's text names the sheets as they are called now, with those added since the file was opened.
         for formula in chart.formulas_mut() {
-            *formula = self.moved_reference(self.model(), formula, sheet);
+            *formula = self.moved_reference(self.model(), formula, sheet, 0);
         }
         std::borrow::Cow::Owned(chart)
     }
 
     /// A reference the file wrote on `sheet`, rewritten through the session's row and column inserts and deletes.
     pub(crate) fn current_reference(&self, formula: &str, sheet: SheetId) -> String {
-        self.moved_reference(self.loaded.model(), formula, sheet)
+        self.moved_reference(self.loaded.model(), formula, sheet, 0)
+    }
+
+    /// A reference that was written on `sheet` when `edits` rows and columns had been inserted or deleted, as it is now.
+    pub(crate) fn reference_since(&self, edits: usize, formula: &str, sheet: SheetId) -> String {
+        self.moved_reference(self.model(), formula, sheet, edits)
     }
 
     /// [`Self::current_reference`] of a text that names the sheets as they are in `names`.
-    fn moved_reference(&self, names: &calc_doc_model::ModelRoot, formula: &str, sheet: SheetId) -> String {
+    fn moved_reference(&self, names: &calc_doc_model::ModelRoot, formula: &str, sheet: SheetId, from: usize) -> String {
         use calc_doc_model::{FormulaRewriter, NameScope, StructuralChange};
         let mut current = formula.to_owned();
-        for edit in &self.axis_edits {
+        for edit in self.axis_edits.iter().skip(from) {
             if let Some(next) = calc_engine::ReferenceRewriter.name(
                 names,
                 &current,
@@ -2387,6 +2393,25 @@ fn valid_series_text(text: &str) -> bool {
         })
 }
 
+/// 10 to a whole power, as the nearest binary number: `powi` and the system's `pow` may miss it by a last bit.
+pub(crate) fn power_of_ten(power: i32) -> f64 {
+    format!("1e{power}").parse().unwrap_or(f64::NAN)
+}
+
+/// A whole power of the base of a logarithmic axis.
+fn power_of(base: f64, power: i32) -> f64 {
+    if base == 10.0 { power_of_ten(power) } else { libm::pow(base, f64::from(power)) }
+}
+
+/// The whole powers of `base` at or below `value` and at or above it. The quotient of two logarithms alone can fall
+/// short: ln(1000) / ln(10) is below 3.
+fn powers_around(value: f64, base: f64) -> (f64, f64) {
+    let near = (libm::log(value) / libm::log(base)).floor() as i32;
+    let below = [near + 1, near].into_iter().find(|k| power_of(base, *k) <= value).unwrap_or(near - 1);
+    let low = power_of(base, below);
+    (low, if low == value { low } else { power_of(base, below + 1) })
+}
+
 /// Return automatic linear bounds and major tick spacing as `(minimum, maximum, step)`.
 pub fn axis(low: f64, high: f64) -> (f64, f64, f64) {
     let (mut low, mut high) = (low.min(0.0), high.max(0.0));
@@ -2395,7 +2420,7 @@ pub fn axis(low: f64, high: f64) -> (f64, f64, f64) {
         high = low + 1.0;
     }
     let raw = (high - low) / 8.0;
-    let power = 10f64.powf(raw.log10().floor());
+    let power = power_of_ten(libm::log10(raw).floor() as i32);
     let step = [1.0, 2.0, 5.0, 10.0]
         .iter()
         .map(|m| m * power)
@@ -2506,12 +2531,12 @@ pub fn fitted_axis(low: f64, high: f64, fit: AxisFit) -> (f64, f64, f64) {
     }
     // The unit as m x 10^e, so that bounds are whole multiples written as m*n/10^-e (98.4, not 492*0.2).
     let raw = (top - bottom) / fit.intervals.max(1.0);
-    let mut exponent = raw.log10().floor() as i32;
+    let mut exponent = libm::log10(raw).floor() as i32;
     let unit = |m: f64, e: i32| {
         if e < 0 {
-            m / 10f64.powi(-e)
+            m / power_of_ten(-e)
         } else {
-            m * 10f64.powi(e)
+            m * power_of_ten(e)
         }
     };
     let mut factor = 10.0;
@@ -2631,7 +2656,7 @@ pub fn fitted_scale(
         automatic_step
     } else {
         let raw = span / fit.map_or(8., |f| f.intervals.max(1.));
-        let power = 10f64.powf(raw.log10().floor());
+        let power = power_of_ten(libm::log10(raw).floor() as i32);
         [1., 2., 5., 10.]
             .into_iter()
             .map(|m| m * power)
@@ -2657,7 +2682,7 @@ impl ChartScale {
             if value <= 0. || !value.is_finite() {
                 return None;
             }
-            (value.ln(), self.minimum.ln(), self.maximum.ln())
+            (libm::log(value), libm::log(self.minimum), libm::log(self.maximum))
         } else {
             (value, self.minimum, self.maximum)
         };
@@ -2668,12 +2693,12 @@ impl ChartScale {
     /// Return major tick values in ascending numeric order.
     pub fn ticks(self) -> Vec<f64> {
         if let Some(base) = self.log_base {
-            let log = base.ln();
-            let first = (self.minimum.ln() / log - 1e-12).ceil() as i32;
-            let last = (self.maximum.ln() / log + 1e-12).floor() as i32;
+            let log = libm::log(base);
+            let first = (libm::log(self.minimum) / log - 1e-12).ceil() as i32;
+            let last = (libm::log(self.maximum) / log + 1e-12).floor() as i32;
             let values = (first..=last)
                 .take(1001)
-                .map(|k| base.powi(k))
+                .map(|k| power_of(base, k))
                 .filter(|v| {
                     v.is_finite()
                         && *v > 0.
@@ -2689,6 +2714,8 @@ impl ChartScale {
         } else {
             (0..=(((self.maximum - self.minimum) / self.step + 1e-9).floor() as usize).min(1000))
                 .map(|k| self.minimum + k as f64 * self.step)
+                // -0.6 and three steps of 0.2 miss zero by the last bit.
+                .map(|tick| if tick.abs() < self.step * 1e-9 { 0. } else { tick })
                 .collect()
         }
     }
@@ -2719,9 +2746,9 @@ fn logarithmic_scale(
     };
     let minimum = bound(axis.minimum.as_deref())?;
     let maximum = bound(axis.maximum.as_deref())?;
-    let log = base.ln();
-    let auto_min = base.powf((low.ln() / log).floor());
-    let auto_max = base.powf((high.ln() / log).ceil());
+    let log = libm::log(base);
+    let auto_min = powers_around(low, base).0;
+    let auto_max = powers_around(high, base).1;
     let mut min = minimum.unwrap_or(if auto_min > 0. && auto_min.is_finite() {
         auto_min
     } else {
@@ -2738,7 +2765,7 @@ fn logarithmic_scale(
     if minimum.is_none() && min >= max {
         min = max / base;
     }
-    let intervals = (max.ln() - min.ln()) / log;
+    let intervals = (libm::log(max) - libm::log(min)) / log;
     if !min.is_finite()
         || min <= 0.
         || !max.is_finite()
@@ -2812,9 +2839,9 @@ pub fn error_extents(e: &calc_doc_model::ChartErrorBars, values: &[Option<f64>])
     let present: Vec<f64> = values.iter().flatten().copied().filter(|v| v.is_finite()).collect();
     let n = present.len() as f64;
     let mean = present.iter().sum::<f64>() / n.max(1.0);
-    let deviation = if n > 1.0 { (present.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1.0)).sqrt() } else { 0.0 };
+    let deviation = if n > 1.0 { (present.iter().map(|v| (v - mean).whole_power(2)).sum::<f64>() / (n - 1.0)).sqrt() } else { 0.0 };
     // Measured in Excel (dw2 Windows item 8): the deviations from the mean, not the raw values.
-    let standard_error = if n > 1.0 { (present.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n * (n - 1.0))).sqrt() } else { 0.0 };
+    let standard_error = if n > 1.0 { (present.iter().map(|v| (v - mean).whole_power(2)).sum::<f64>() / (n * (n - 1.0))).sqrt() } else { 0.0 };
     let custom = |cache: Option<&Vec<Option<String>>>| -> Option<Vec<Option<f64>>> {
         cache.map(|c| c.iter().map(|p| p.as_deref().and_then(|t| t.trim().parse::<f64>().ok()).filter(|v| v.is_finite())).collect())
     };
@@ -3711,6 +3738,16 @@ fn range_data(
     single: bool,
 ) -> Result<ChartData, String> {
     let text = text.trim().trim_start_matches('=').trim();
+    // Several ranges in brackets are one source, read one after the other.
+    let areas = if text.starts_with('(') && !single { host.chart_areas(text, origin) } else { Vec::new() };
+    if areas.len() > 1 {
+        let lines = areas.iter().all(|area| area.row_count() == 1 || area.column_count() == 1);
+        if !lines || areas.iter().map(|area| area.cell_count()).sum::<u64>() > crate::validation::LIST_LIMIT as u64 {
+            return Err("Each range of a chart must be one row or column, together at most 32,767 cells (dc-zjsg)".into());
+        }
+        let texts = areas.iter().map(|area| reference_text(host, *area)).collect::<Option<Vec<_>>>().ok_or("The source worksheet is unavailable")?;
+        return Ok(ChartData { formula: Some(format!("({})", texts.join(","))), cache: Vec::new(), numeric });
+    }
     let crate::ReferenceTarget::Area(area) = host.resolve_reference_text(origin, text) else {
         return Err(
             "Use a single worksheet cell or a one-row or one-column A1 range (dc-zjsg)".into(),
@@ -5430,14 +5467,14 @@ pub fn histogram_bins(values: &[f64], binning: Option<&calc_doc_model::Binning>)
     let width = width.unwrap_or_else(|| {
         let mean = v.iter().sum::<f64>() / n;
         let s = if v.len() > 1 {
-            (v.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.0)).sqrt()
+            (v.iter().map(|x| (x - mean).whole_power(2)).sum::<f64>() / (n - 1.0)).sqrt()
         } else {
             0.0
         };
-        let w = 3.5 * s / n.cbrt();
+        let w = 3.5 * s / libm::cbrt(n);
         // Its first two digits, rounded: 16.54 is 17 and 4.919 is 4.9. Values without a spread get 5 (Excel 16.0.20625,
         // dc-zjsg.6).
-        let unit = 10f64.powf(w.log10().floor() - 1.0);
+        let unit = power_of_ten((libm::log10(w).floor() as i32).saturating_sub(1));
         if w > 0.0 { (w / unit).round() * unit } else { 5.0 }
     });
     let bins =
@@ -5488,6 +5525,32 @@ pub fn histogram_bins(values: &[f64], binning: Option<&calc_doc_model::Binning>)
         });
     }
     out
+}
+
+#[cfg(test)]
+mod power_tests {
+    use super::{axis, power_of_ten, powers_around};
+
+    /// The quotient of two logarithms puts 1000 below 10^3, and a system's own functions differ in such last bits.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_mnq7u__a_whole_power_is_its_own_bound_on_every_system() {
+        for base in [2.0f64, 3.0, 5.0, 10.0, 16.0] {
+            let mut exact = base;
+            while exact * base < 9e15 {
+                assert_eq!(powers_around(exact, base), (exact, exact), "{exact} by {base}");
+                assert_eq!(powers_around(exact.next_down(), base), (exact / base, exact), "below {exact} by {base}");
+                assert_eq!(powers_around(exact.next_up(), base), (exact, exact * base), "above {exact} by {base}");
+                exact *= base;
+            }
+        }
+        for power in -300..=300 {
+            let ten = power_of_ten(power);
+            assert_eq!(libm::log10(ten), f64::from(power));
+            assert_eq!(ten, format!("1e{power}").parse::<f64>().unwrap());
+        }
+        assert_eq!(axis(0.0, 8000.0), (0.0, 9000.0, 1000.0));
+    }
 }
 
 #[cfg(test)]

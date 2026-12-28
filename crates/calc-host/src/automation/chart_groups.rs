@@ -182,6 +182,7 @@ impl WorkbookAutomation {
         });
         on("ChartGroup", "Overlap", Get, |m, t, c| m.group_number(t, c, |plot| Some(match plot.kind.as_str() {
             "barChart" => plot.bar_overlap,
+            "bar3DChart" if matches!(plot.grouping.as_deref(), Some("stacked" | "percentStacked")) => 100,
             "pieChart" | "doughnutChart" | "ofPieChart" | "bar3DChart" | "surfaceChart" | "surface3DChart" => 0,
             _ => 100,
         })));
@@ -287,6 +288,7 @@ impl WorkbookAutomation {
         on("Series", "ChartType", Put, Self::series_put_type);
         on("Series", "Name", Put, |m, t, c| {
             let name = m.plain_text(one(c)?)?;
+            let name = if name.starts_with('=') { m.reference_in_a1(&name)? } else { name };
             m.series_source(t, c, Some(name), None, None)
         });
         on("Series", "Formula", Put, |m, t, c| {

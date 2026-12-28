@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "lo-decimal",
+  "shape": [
+    "decimal"
+  ],
+  "source": {
+    "author": "LibreOffice Bugzilla",
+    "url": "https://bugs.documentfoundation.org/show_bug.cgi?id=165389",
+    "section": "Calc #165389",
+    "statement": "Subtracting decimal amounts left a visible small residual."
+  },
+  "description": "Compare direct subtraction, SUM, ROUND and a scaled integer control on either side of zero.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 281.66,
+          "A2": 273.96,
+          "B1": "=A1-A2",
+          "B2": "=SUM(A1,-A2)",
+          "B3": "=ROUND(B1,2)",
+          "B4": "=(B1-B3)*1E14",
+          "B5": "=(ROUND(A1*100,0)-ROUND(A2*100,0))/100"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",273.96],
+    ["set","Grid!A1",266.26],
+    ["set","Grid!A1",281.66],
+    ["calculate-full"]
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "lo-accumulator",
+  "shape": [
+    "accumulator"
+  ],
+  "source": {
+    "author": "LibreOffice Bugzilla",
+    "url": "https://bugs.documentfoundation.org/show_bug.cgi?id=117049",
+    "section": "Calc #117049",
+    "statement": "With one iteration an input pulse was counted twice."
+  },
+  "description": "Pulse once, turn off the input, then increase the iteration cap under manual calculation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "B1": "=B1+A1",
+          "C1": "=B1*2"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      1000000
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",100],
+    ["set","Grid!A1",0],
+    ["calculate"],
+    ["calc-mode","manual"],
+    ["max-iterations",2],
+    ["set","Grid!A1",3],
+    ["calculate"],
+    ["set","Grid!A1",0],
+    ["calc-mode","automatic"],
+    ["calculate-rebuild"]
+  ]
+}

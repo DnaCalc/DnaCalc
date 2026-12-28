@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-hf-text-ligature",
+  "shape": [
+    "hf"
+  ],
+  "source": {
+    "author": "hyperformula issue tracker",
+    "url": "https://github.com/handsontable/hyperformula/issues/58",
+    "section": "hyperformula #58",
+    "statement": "Case sensitivity and wildcard matching affect the comparison operators and searches. EXACT has separate rules."
+  },
+  "description": "Test whether a one-character ligature is equal to, or found inside, its expanded spelling.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=UNICHAR(223)",
+          "A2": "=\"SS\"",
+          "B1": "=A1=A2",
+          "B2": "=EXACT(A1,A2)",
+          "B3": "=A1<A2",
+          "B4": "=A1>A2",
+          "C1": "=UPPER(A1)",
+          "C2": "=LOWER(A1)",
+          "C3": "=UPPER(A2)",
+          "C4": "=LOWER(A2)",
+          "D1": "=SEARCH(A1,A2)",
+          "D2": "=FIND(A1,A2)",
+          "D3": "=COUNTIF(A1:A2,A2)",
+          "D4": "=XMATCH(A2,A1:A2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A1","=UNICHAR(7838)"],
+    ["formula","Grid!A2","=UNICHAR(223)"],
+    ["formula","Grid!A1","=UNICHAR(64257)"],
+    ["formula","Grid!A2","=\"fi\""],
+    ["formula","Grid!A1","=UNICHAR(230)"],
+    ["formula","Grid!A2","=\"ae\""],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

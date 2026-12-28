@@ -39,12 +39,49 @@ impl CaptureCpu {
 
 /// Whether the build runs the processor's own x87 (`Hard`, the default on x86_64); otherwise a
 /// vendor model answers the four (mirrors `excel_numeric::Chosen`).
-const HARDWARE: bool = cfg!(all(
-    target_arch = "x86_64",
-    not(feature = "soft-x87"),
-    not(feature = "x87-amd"),
-    not(feature = "x87-intel")
-));
+fn hardware() -> bool {
+    cfg!(all(
+        target_arch = "x86_64",
+        not(feature = "soft-x87"),
+        not(feature = "x87-amd"),
+        not(feature = "x87-intel")
+    )) && keeps_64_bits()
+}
+
+/// Mirrors `excel_numeric::keeps_64_bits`: Windows on an ARM processor runs a program for Intel with x87 registers of 53
+/// bits, and calc-func then answers in software.
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn keeps_64_bits() -> bool {
+    let (small, mut left) = (f64::from_bits(0x3c30_0000_0000_0000), 0.0_f64);
+    let (mut before, word) = (0_u16, 0x037f_u16);
+    // SAFETY: works out 1 + 2^-60 - 1 with 64 bits asked for, leaves the x87 stack empty and puts the control word back.
+    unsafe {
+        core::arch::asm!(
+            "fnstcw word ptr [{before}]",
+            "fldcw word ptr [{word}]",
+            "fld1",
+            "fadd qword ptr [{small}]",
+            "fld1",
+            "fsubp st(1), st",
+            "fstp qword ptr [{left}]",
+            "fnclex",
+            "fldcw word ptr [{before}]",
+            before = in(reg) &raw mut before,
+            word = in(reg) &raw const word,
+            small = in(reg) &raw const small,
+            left = in(reg) &raw mut left,
+            out("st(0)") _, out("st(1)") _, out("st(2)") _, out("st(3)") _,
+            out("st(4)") _, out("st(5)") _, out("st(6)") _, out("st(7)") _,
+            options(nostack)
+        );
+    }
+    left == small
+}
+
+#[cfg(not(all(windows, target_arch = "x86_64")))]
+const fn keeps_64_bits() -> bool {
+    true
+}
 
 #[cfg(target_arch = "x86_64")]
 fn cpuid_vendor() -> [u8; 12] {
@@ -63,7 +100,7 @@ fn cpuid_vendor() -> [u8; 12] {
 /// and `soft-x87` default). docs/design/x87-in-calc-func.md, "Backends".
 pub fn answering_vendor() -> [u8; 12] {
     #[cfg(target_arch = "x86_64")]
-    if HARDWARE {
+    if hardware() {
         return cpuid_vendor();
     }
     if cfg!(all(feature = "x87-intel", not(feature = "x87-amd"))) {
@@ -79,13 +116,17 @@ pub fn answers_as_intel() -> bool {
 }
 
 /// Whether a vendor's software model (soft87.rs, `intel` and `amd`) gives that vendor's measured
-/// result on the rows listed here through `instruction`. The others are still the exact value
-/// rounded once, so their rows expect `software_bits` on a model build. When a model learns a
+/// result on the rows listed here through `instruction`. Other rows expect
+/// `software_bits` on a model build. When a model learns a
 /// listed row, its entry changes here with it (the test
 /// `x87_cpu_expects_what_the_chosen_backend_answers` fails until it does).
 fn model_reproduces(vendor: &str, instruction: &str) -> bool {
     // Both FYL2X models match their vendor on all 13 listed LN rows (dc-gj1cr.5).
-    matches!((vendor, instruction), ("GenuineIntel" | "AuthenticAMD", "FYL2X"))
+    // Intel FPTAN also gives the recorded Intel COS store (dc-gj1cr.7).
+    matches!(
+        (vendor, instruction),
+        ("GenuineIntel" | "AuthenticAMD", "FYL2X") | ("GenuineIntel", "FPTAN")
+    )
 }
 
 pub struct Measurement {
@@ -291,7 +332,7 @@ impl Row {
     pub fn expected_bits(&self) -> u64 {
         let vendor = answering_vendor();
         let vendor = core::str::from_utf8(&vendor).expect("CPUID vendor is not ASCII");
-        if HARDWARE || model_reproduces(vendor, self.instruction()) {
+        if hardware() || model_reproduces(vendor, self.instruction()) {
             self.for_vendor(vendor).bits
         } else {
             self.software_bits

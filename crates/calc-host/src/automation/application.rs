@@ -3,7 +3,7 @@ use super::*;
 use crate::SessionCommand;
 use crate::facts::EXCEL_OPERATING_SYSTEM;
 use calc_object_model::{FileDialog, file_types};
-use crate::runtime::app_state::CancelKey;
+use crate::runtime::app_state::{CancelKey, MultiThreaded};
 
 /// The calculation engine version the captures record (`calcId`).
 const EXCEL_CALCULATION_VERSION: i32 = crate::state::CALCULATION_ENGINE as i32;
@@ -712,7 +712,7 @@ impl WorkbookAutomation {
 
     fn get_mtc_enabled(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         excel_no_args(call)?;
-        Ok(AutoValue::Bool(self.runtime().app.multithreaded.get().0))
+        Ok(AutoValue::Bool(self.runtime().app.multithreaded.get().enabled))
     }
 
     fn put_mtc_enabled(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -720,9 +720,9 @@ impl WorkbookAutomation {
             if call.args.len() != 1 {
                 return Err(excel_error());
             }
-            let (_, mode, count) = self.runtime().app.multithreaded.get();
-            self.runtime().app.multithreaded
-                .set((geometry::boolean(call.arg(0))?, mode, count));
+            let enabled = geometry::boolean(call.arg(0))?;
+            let held = &self.runtime().app.multithreaded;
+            held.set(MultiThreaded { enabled, ..held.get() });
             Ok(AutoValue::Empty)
         })
     }
@@ -730,7 +730,7 @@ impl WorkbookAutomation {
     /// xlThreadModeAutomatic (0) or xlThreadModeManual (1).
     fn get_mtc_mode(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         excel_no_args(call)?;
-        Ok(AutoValue::I4(self.runtime().app.multithreaded.get().1))
+        Ok(AutoValue::I4(i32::from(self.runtime().app.multithreaded.get().manual)))
     }
 
     fn put_mtc_mode(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -738,13 +738,13 @@ impl WorkbookAutomation {
             if call.args.len() != 1 {
                 return Err(excel_error());
             }
-            let mode = match geometry::integer(call.arg(0)) {
-                Ok(mode @ (0 | 1)) => mode as i32,
+            let manual = match geometry::integer(call.arg(0)) {
+                Ok(mode @ (0 | 1)) => mode == 1,
                 _ => return Err(AutoError::excel(1004, "Unable to set the ThreadMode property of the MultiThreadedCalculation class")),
             };
             // Selecting either thread mode re-enables multithreaded calculation (ww36).
-            let (_, _, count) = self.runtime().app.multithreaded.get();
-            self.runtime().app.multithreaded.set((true, mode, count));
+            let held = &self.runtime().app.multithreaded;
+            held.set(MultiThreaded { enabled: true, manual, ..held.get() });
             Ok(AutoValue::Empty)
         })
     }
@@ -753,15 +753,7 @@ impl WorkbookAutomation {
     /// count and manual mode reports the configured count.
     fn get_mtc_count(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         excel_no_args(call)?;
-        let (enabled, mode, count) = self.runtime().app.multithreaded.get();
-        if !enabled {
-            return Ok(AutoValue::I4(1));
-        }
-        if mode == 0 {
-            let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
-            return Ok(AutoValue::I4(i32::try_from(processors).unwrap_or(i32::MAX)));
-        }
-        Ok(AutoValue::I4(count))
+        Ok(AutoValue::I4(self.runtime().app.multithreaded.get().thread_count()))
     }
 
     /// Setting a valid count selects manual thread mode (ww36).
@@ -775,7 +767,7 @@ impl WorkbookAutomation {
                 Ok(_) => return Err(AutoError::Status(0x8007_0057_u32 as i32)),
                 Err(_) => return Err(AutoError::excel(1004, "Unable to set the ThreadCount property of the MultiThreadedCalculation class")),
             };
-            self.runtime().app.multithreaded.set((true, 1, count));
+            self.runtime().app.multithreaded.set(MultiThreaded { enabled: true, manual: true, count });
             Ok(AutoValue::Empty)
         })
     }
@@ -923,8 +915,21 @@ impl WorkbookAutomation {
             return Err(geometry::bad_count());
         }
         let text = match call.arg(0) {
-            AutoValue::Text(_) => call.arg(0).as_text(),
-            AutoValue::Bool(false) => None,
+            // An empty text gives the bar back to the program, as False does (Excel's answers).
+            AutoValue::Text(_) => call.arg(0).as_text().filter(|text| !text.is_empty()),
+            AutoValue::Bool(false) | AutoValue::Empty | AutoValue::Null => None,
+            AutoValue::Bool(true) => AutoValue::text("TRUE").as_text(),
+            AutoValue::Date(date) => {
+                let region = self.metadata()?.formats.profile
+                    .unwrap_or_else(|| calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs));
+                let code = region.short_date_pattern.to_ascii_lowercase();
+                let shown = calc_func::cell_text(&region, calc_func::locale::DateSystem::System1900, &calc_value::CalcValue::number(*date), &code)
+                    .map_err(|_| geometry::type_mismatch())?;
+                AutoValue::text(&shown).as_text()
+            }
+            number @ (AutoValue::I2(_) | AutoValue::I4(_) | AutoValue::R4(_) | AutoValue::R8(_) | AutoValue::Currency(_)) => {
+                AutoValue::text(&Self::entry_of(number)?).as_text()
+            }
             _ => {
                 return Err(AutoError::not_modelled(
                     "Application.StatusBar coercion",

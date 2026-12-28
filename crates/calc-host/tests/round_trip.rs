@@ -14431,9 +14431,9 @@ fn dc_971p_64__sorts_a_range_tiled_by_uniform_horizontal_merges() {
     };
     let revision = book.host().revision();
     for (first, last, column, reason) in [
-        ("B1", "D2", 3, "identically sized"),
-        ("A1", "C2", 3, "identically sized"),
-        ("A1", "E2", 3, "identically sized"),
+        ("B1", "D2", 3, "the same size"),
+        ("A1", "C2", 3, "the same size"),
+        ("A1", "E2", 3, "the same size"),
         ("A1", "D2", 4, "covered column"),
     ] {
         let refused = sort(&mut book, first, last, column);
@@ -19437,6 +19437,65 @@ fn dc_e5t02_8__a_collapsed_mark_without_a_group_stops_no_row_edit_and_custom_vie
     ] {
         assert!(xml.contains(text), "missing {text}: {xml}");
     }
+}
+
+/// An empty consolidation is no reason to refuse a copy of the worksheet; one with ranges is (dc-3zb90).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3zb90__an_empty_consolidation_goes_with_a_copied_sheet() {
+    for (element, copied) in [("<dataConsolidate/>", true), (r#"<dataConsolidate><dataRefs count="1"><dataRef ref="A1" sheet="Sheet1"/></dataRefs></dataConsolidate>"#, false)] {
+        let bytes = package_with_part_from(&calc_host::blank_package(), "xl/worksheets/sheet1.xml", |xml| {
+            xml.replace("<sheetData/>", &format!("<sheetData/>{element}"))
+        });
+        let book = session(&bytes);
+        let sheet = book.host().sheets()[0].id();
+        assert_eq!(book.host().loaded().sheet_content_outside_model(sheet).is_none(), copied, "{element}");
+    }
+}
+
+/// A list from another sheet stands in the file's extension list. It follows shifted and sorted cells as any other does.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3zb90__validation_rules_of_the_extension_list_follow_shifted_and_sorted_cells() {
+    let bytes = package_with_part_from(
+        &calc_host::blank_package(),
+        "xl/worksheets/sheet1.xml",
+        |xml| {
+            xml.replace(
+                "<sheetData/>",
+                concat!(
+                    r#"<sheetData><row r="1"><c r="C1"><v>3</v></c></row><row r="7"><c r="E7"><f xml:space="preserve"> 1+1</f><v>2</v></c></row>"#,
+                    r#"<row r="8"><c r="E8"><v>1</v></c></row></sheetData>"#,
+                    r#"<extLst><ext uri="{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main">"#,
+                    r#"<x14:dataValidations count="1" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">"#,
+                    r#"<x14:dataValidation type="list"><x14:formula1><xm:f>$C$1:$C$2</xm:f></x14:formula1><xm:sqref>E8:F8</xm:sqref></x14:dataValidation>"#,
+                    r#"</x14:dataValidations></ext></extLst>"#,
+                ),
+            )
+        },
+    );
+    let mut book = session(&bytes);
+    let s = book.host().sheets()[0].id();
+    let area = |top, left, bottom, right| GridArea::new(CellKey::new(s, top, left).unwrap(), CellKey::new(s, bottom, right).unwrap()).unwrap();
+    let saved = |book: &mut HostSession| {
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        session(&saved);
+        part_text(&saved, "xl/worksheets/sheet1.xml")
+    };
+    let shift = calc_host::WorkbookCommand::ShiftCells { area: area(5, 5, 5, 6), down: true, insert: true, from_after: false };
+    let done = book.dispatch(SkinIntent::Command(shift));
+    assert!(done.accepted(), "{done:?}");
+    assert!(saved(&mut book).contains("<xm:sqref>E9:F9</xm:sqref>"));
+    let sort = calc_host::WorkbookCommand::SortRows {
+        area: area(8, 5, 9, 6),
+        keys: vec![calc_host::SortKey { column: 5, descending: false }],
+        header: false,
+        revision: book.host().revision().get(),
+    };
+    let done = book.dispatch(SkinIntent::Command(sort));
+    assert!(done.accepted(), "{done:?}");
+    assert!(saved(&mut book).contains("<xm:sqref>E8:F8</xm:sqref>"));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -27528,12 +27587,14 @@ fn dc_971p_38__pointwise_conditional_formats_follow_rows_priorities_and_history(
     };
     check(book.host());
     let rules = book.host().model().definitions().conditional_rules(s);
-    assert_eq!(rules.len(), 5);
+    // The rule on one row goes with it, the one on every sorted row stays as it is.
+    assert_eq!(rules.len(), 2);
     assert_eq!(rules[0].formulas, ["$B4>0"]);
+    assert_eq!(rules[1], before[1]);
     assert!(rules[0].stop);
     assert_eq!(
         rules.iter().map(|r| r.priority).collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5]
+        vec![1, 2]
     );
     assert!(book.dispatch(SkinIntent::Undo).accepted());
     assert_eq!(
@@ -27572,8 +27633,7 @@ fn dc_971p_38__pointwise_conditional_formats_follow_rows_priorities_and_history(
         .accepted()
     );
     let revision = book.host().revision();
-    let depth = book.history_depth();
-    let refused = book.dispatch(SkinIntent::Command(W::SortRows {
+    let sorted = book.dispatch(SkinIntent::Command(W::SortRows {
         area: GridArea::new(at(s, "A2"), at(s, "C5")).unwrap(),
         keys: vec![calc_host::SortKey {
             column: 1,
@@ -27582,14 +27642,12 @@ fn dc_971p_38__pointwise_conditional_formats_follow_rows_priorities_and_history(
         header: true,
         revision: revision.get(),
     }));
-    assert!(!refused.accepted());
-    assert_eq!(book.host().revision(), revision);
-    assert_eq!(book.history_depth(), depth);
+    assert!(sorted.accepted(), "{sorted:?}");
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_38__conditional_sort_refuses_lossy_rebasing_unbound_references_and_invalid_rules() {
+fn dc_971p_38__conditional_sort_refuses_lossy_rebasing_and_partial_ranking_and_keeps_rules_on_every_row() {
     for source in [
         r#"<conditionalFormatting sqref="C3 A1 C5"><cfRule type="expression" priority="1"><formula>A1</formula></cfRule></conditionalFormatting>"#,
         r#"<conditionalFormatting sqref="C3:C4"><cfRule type="cellIs" operator="sideways" priority="1"><formula>1</formula></cfRule></conditionalFormatting>"#,
@@ -27631,16 +27689,17 @@ fn dc_971p_38__conditional_sort_refuses_lossy_rebasing_unbound_references_and_in
             header: false,
             revision: revision.get(),
         }));
-        assert!(!receipt.accepted(), "{source}: {receipt:?}");
-        assert_eq!(book.host().revision(), revision);
-        assert_eq!(book.history_depth(), depth);
+        let every_row = source.contains("\"C3:C4\"");
+        assert_eq!(receipt.accepted(), every_row, "{source}: {receipt:?}");
+        assert_eq!(book.host().revision() == revision, !every_row);
+        assert_eq!(book.history_depth() == depth, !every_row);
         assert_eq!(
             book.host().model().definitions().conditional_rules(s),
             rules
         );
         assert_eq!(
             book.host().model().cell(at(s, "C3")),
-            Some(&calc_host::interpret_entry("30").unwrap().unwrap())
+            Some(&calc_host::interpret_entry(if every_row { "10" } else { "30" }).unwrap().unwrap())
         );
     }
 }
@@ -27702,13 +27761,13 @@ fn dc_971p_38__partial_column_sort_retains_outside_conditional_origins() {
         );
     }
     let rules = book.host().model().definitions().conditional_rules(s);
-    assert_eq!(rules.len(), 3);
-    assert_eq!(rules[0].formulas, ["C2>0"]);
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0].formulas, ["B2>0"]);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_38__conditional_rule_fragment_limit_refuses_before_row_changes() {
+fn dc_971p_38__many_conditional_rules_stay_as_they_are_on_every_sorted_row() {
     let rules = (1..=513)
         .map(|p| {
             format!("<cfRule type=\"expression\" priority=\"{p}\"><formula>1=1</formula></cfRule>")
@@ -27733,7 +27792,6 @@ fn dc_971p_38__conditional_rule_fragment_limit_refuses_before_row_changes() {
         enter(&mut book, at(s, address), text);
     }
     let revision = book.host().revision();
-    let depth = book.history_depth();
     let before = book
         .host()
         .model()
@@ -27750,17 +27808,9 @@ fn dc_971p_38__conditional_rule_fragment_limit_refuses_before_row_changes() {
         header: true,
         revision: revision.get(),
     }));
-    assert!(!receipt.accepted(), "{receipt:?}");
-    assert_eq!(book.host().revision(), revision);
-    assert_eq!(book.history_depth(), depth);
-    assert_eq!(
-        book.host().model().definitions().conditional_rules(s),
-        before
-    );
-    assert_eq!(
-        book.host().model().cell(at(s, "B2")),
-        Some(&calc_host::interpret_entry("20").unwrap().unwrap())
-    );
+    assert!(receipt.accepted(), "{receipt:?}");
+    assert_eq!(book.host().model().definitions().conditional_rules(s), before);
+    assert_eq!(book.host().model().cell(at(s, "B2")), Some(&calc_host::interpret_entry("10").unwrap().unwrap()));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -27879,7 +27929,7 @@ fn dc_971p_38__text_blank_and_error_conditions_sort_through_stored_formulas() {
                 "{kind}"
             );
             let rules = host.model().definitions().conditional_rules(s);
-            assert_eq!(rules.len(), 2);
+            assert_eq!(rules.len(), 1);
             assert!(rules.iter().all(|r| r.stop));
             for rule in rules {
                 let parsed = calc_doc::conditional_rule(rule).unwrap();
@@ -27967,7 +28017,8 @@ fn dc_971p_38__invalid_pointwise_condition_fields_refuse_atomically() {
             .conditional_rules(s)
             .to_vec();
         let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::SortRows {
-            area: GridArea::new(at(s, "A2"), at(s, "B3")).unwrap(),
+            // One row more than the rule has: it would have to follow its rows.
+            area: GridArea::new(at(s, "A2"), at(s, "B4")).unwrap(),
             keys: vec![calc_host::SortKey {
                 column: 1,
                 descending: false,
@@ -28815,7 +28866,7 @@ fn dc_971p_38__calendar_condition_formulas_keep_periods_clock_provenance_and_row
                 ProjectedValue::Calculated { .. }
             ));
             let rules = host.model().definitions().conditional_rules(s);
-            assert_eq!(rules.len(), 2);
+            assert_eq!(rules.len(), 1);
             for rule in rules {
                 let parsed = calc_doc::conditional_rule(rule).unwrap();
                 assert_eq!(parsed.kind, "timePeriod");
@@ -28894,7 +28945,8 @@ fn dc_971p_38__invalid_calendar_condition_fields_refuse_without_changing_rows() 
                 .to_vec(),
         );
         let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::SortRows {
-            area: GridArea::new(at(s, "A2"), at(s, "B3")).unwrap(),
+            // One row more than the rule has: it would have to follow its rows.
+            area: GridArea::new(at(s, "A2"), at(s, "B4")).unwrap(),
             keys: vec![calc_host::SortKey {
                 column: 1,
                 descending: false,
@@ -29133,7 +29185,7 @@ fn check_pointwise_colour_filter_history_and_reopen(book: &mut HostSession, cloc
     assert!(reopened.dispatch(SkinIntent::Recalculate).accepted());
     let r = reopened.host().sheets()[0].id();
     let rules = reopened.host().model().definitions().conditional_rules(r);
-    assert_eq!(rules.len(), 2);
+    assert_eq!(rules.len(), 1);
     assert!(
         rules
             .iter()
@@ -34045,16 +34097,18 @@ fn dc_971p_37__default_button_columns_and_unread_metadata_keep_one_filter_route(
     let mut bytes = Vec::new();
     base.save(&SavePolicy::default(), &mut bytes).unwrap();
     let supported = r#"<filterColumn colId="0" hiddenButton="false" showButton="1"/><filterColumn colId="1" hiddenButton="0" showButton="true"><customFilters and="false"><customFilter operator="greaterThan" val="5"/></customFilters></filterColumn>"#;
+    // A hidden arrow, a merged header and the last sort order, as Excel writes them.
+    let remembered = r#"<filterColumn colId="0" hiddenButton="1"/><filterColumn colId="1" showButton="0"><customFilters and="false"><customFilter operator="greaterThan" val="5"/></customFilters></filterColumn><sortState ref="A2:B4"><sortCondition descending="1" ref="B1:B4"/><sortCondition ref="A1:A4"/></sortState>"#;
     let malformed = [
         r#"<filterColumn colId="0"><filters blank="invalid"><filter val="First"/></filters></filterColumn>"#,
         r#"<filterColumn colId="1"><customFilters and="invalid"><customFilter val="9"/></customFilters></filterColumn>"#,
-        r#"<filterColumn colId="0" hiddenButton="1"/>"#,
-        r#"<filterColumn colId="0" showButton="0"/>"#,
+        r#"<filterColumn colId="0" hiddenButton="maybe"/>"#,
+        r#"<sortState ref="A2:B4"><sortCondition sortBy="cellColor" ref="B1:B4" dxfId="0"/></sortState>"#,
         r#"<filterColumn colId="0"/><filterColumn colId="0"/>"#,
         r#"<filterColumn colId="0" vendor="keep"/>"#,
     ];
     for (supported, body) in
-        std::iter::once((true, supported)).chain(malformed.into_iter().map(|s| (false, s)))
+        [(true, supported), (true, remembered)].into_iter().chain(malformed.into_iter().map(|s| (false, s)))
     {
         let source = format!(
             r#"<autoFilter xmlns:xr="http://schemas.microsoft.com/office/spreadsheetml/2014/revision" xr:uid="{{01234567-89AB-CDEF-0123-456789ABCDEF}}" ref="A1:B4">{body}</autoFilter>"#
@@ -34143,6 +34197,16 @@ fn dc_971p_37__default_button_columns_and_unread_metadata_keep_one_filter_route(
             part_text(&saved, "xl/worksheets/sheet1.xml")
                 .contains("01234567-89AB-CDEF-0123-456789ABCDEF")
         );
+        if body == remembered {
+            let written = part_text(&saved, "xl/worksheets/sheet1.xml");
+            for part in [
+                r#"<filterColumn colId="0" hiddenButton="1"/>"#,
+                r#"<filterColumn colId="1" showButton="0">"#,
+                r#"<sortState ref="A2:B4"><sortCondition descending="1" ref="B1:B4"/><sortCondition ref="A1:A4"/></sortState>"#,
+            ] {
+                assert!(written.contains(part), "{part} in {written}");
+            }
+        }
         let mut reopened = session(&saved);
         let t = reopened.host().sheets()[0].id();
         assert!(reopened.dispatch(SkinIntent::Recalculate).accepted());
@@ -34152,6 +34216,21 @@ fn dc_971p_37__default_button_columns_and_unread_metadata_keep_one_filter_route(
                 .as_number(),
             Some(0.)
         );
+        if body == remembered {
+            // `VisibleDropDown` goes with a condition, in one step; a header without its arrow has no list.
+            assert_eq!(calc_host::filter_header_area(reopened.host(), at(t, "A1")), None);
+            let area = GridArea::new(at(t, "A1"), at(t, "B4")).unwrap();
+            let change = |shown| F::WithButton {
+                column: 1,
+                shown,
+                change: Box::new(F::EnableColumn { area, column: 1, criteria: None }),
+            };
+            for shown in [true, false] {
+                let revision = reopened.host().revision().get();
+                assert!(reopened.dispatch(SkinIntent::Command(W::AutoFilter { sheet: t, revision, change: change(shown) })).accepted());
+                assert_eq!(calc_host::filter_header_area(reopened.host(), at(t, "A1")).is_some(), shown);
+            }
+        }
         let revision = reopened.host().revision().get();
         assert!(
             reopened
@@ -34693,6 +34772,56 @@ fn dc_971p__a_sheet_is_renamed_unless_unread_content_names_it() {
     let refused = outcome(&named, rename()).unwrap_err();
     assert!(refused.contains("a consolidation on the sheet 'Sheet1' names it"), "{refused}");
     assert!(outcome(&named, calc_host::SheetChange::Remove).is_err());
+}
+
+/// Excel keeps a rule that asks for another sheet in the extension list. It follows that sheet's new name and its removal,
+/// in the file as in the workbook; a sparkline still keeps its sheet.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3zb90__rules_of_the_extension_list_follow_a_sheets_name_and_removal() {
+    let mut book = session(&calc_host::blank_package());
+    let add = calc_host::WorkbookCommand::Sheet { sheet: None, change: calc_host::SheetChange::Add { name: "My list".into() } };
+    let receipt = book.dispatch(SkinIntent::Command(add));
+    assert!(receipt.accepted(), "{receipt:?}");
+    let two = saved_bytes(&mut book);
+    let with = |sparkline: &str| {
+        package_with_part_from(&two, "xl/worksheets/sheet1.xml", |xml| {
+            let lists = concat!(
+                r#"<extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main">"#,
+                r#"<x14:conditionalFormattings><x14:conditionalFormatting xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">"#,
+                r#"<x14:cfRule type="expression" priority="1" id="{11111111-2222-4333-8444-555555555555}"><xm:f>A1&gt;'My list'!$A$1</xm:f>"#,
+                r#"<x14:dxf><font><b/></font></x14:dxf></x14:cfRule><xm:sqref>A1:A3</xm:sqref></x14:conditionalFormatting></x14:conditionalFormattings></ext>"#,
+                r#"<ext uri="{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main">"#,
+                r#"<x14:dataValidations count="1" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">"#,
+                r#"<x14:dataValidation type="list" allowBlank="1"><x14:formula1><xm:f>'My list'!$A$1:$A$3</xm:f></x14:formula1><xm:sqref>B1</xm:sqref></x14:dataValidation>"#,
+                r#"</x14:dataValidations></ext>"#,
+            );
+            assert!(xml.contains("</worksheet>") && !xml.contains("<extLst>"), "{xml}");
+            xml.replace("</worksheet>", &format!("{lists}{sparkline}</extLst></worksheet>"))
+        })
+    };
+    let changed = |bytes: &[u8], change| {
+        let mut book = session(bytes);
+        let sheet = book.host().sheets()[1].id();
+        let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Sheet { sheet: Some(sheet), change }));
+        receipt.accepted().then(|| {
+            let saved = saved_bytes(&mut book);
+            session(&saved);
+            part_text(&saved, "xl/worksheets/sheet1.xml")
+        }).ok_or_else(|| format!("{:?}", receipt.error))
+    };
+    let rename = || calc_host::SheetChange::Rename { name: "Plan".into() };
+    let xml = changed(&with(""), rename()).unwrap();
+    assert!(xml.contains("Plan!$A$1</xm:f>") && xml.contains("Plan!$A$1:$A$3</xm:f>") && !xml.contains("My list"), "{xml}");
+    let xml = changed(&with(""), calc_host::SheetChange::Remove).unwrap();
+    assert!(xml.matches("#REF!").count() >= 2 && !xml.contains("My list"), "{xml}");
+    let sparkline = concat!(
+        r#"<ext uri="{05C60535-1F16-4fd2-B633-F4F36F0B64E0}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main">"#,
+        r#"<x14:sparklineGroups xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:sparklineGroup><x14:sparklines><x14:sparkline>"#,
+        r#"<xm:f>'My list'!A1:A3</xm:f><xm:sqref>C1</xm:sqref></x14:sparkline></x14:sparklines></x14:sparklineGroup></x14:sparklineGroups></ext>"#,
+    );
+    let refused = changed(&with(sparkline), rename()).unwrap_err();
+    assert!(refused.contains("a rule or a sparkline on the sheet 'Sheet1' names it"), "{refused}");
 }
 
 /// Some programs write a sheet's AutoFilter range with `$`, which Excel's own files don't have.

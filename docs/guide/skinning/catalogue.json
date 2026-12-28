@@ -1026,7 +1026,7 @@
     {"args":{"type":"string"},"does":"Shows another open workbook in the window. The argument is the workbook's identity, which the menu View, Switch Windows gives.","enabled_when":"block:grid && block:grid && mode:ready","id":"shell.switch-window","label":"Switch Windows"},
     {"args":{"type":"string"},"does":"Shows or hides one bar of the view on show: a toolbar by its id, or formula-bar, status-bar or ribbon. A hidden bar is back in a new window.","id":"shell.toggle-bar","label":"Show or hide a bar of this view"},
     {"args":null,"chords":[{"chord":"Ctrl+Shift+U","layer":"shell"}],"does":"Makes the formula bar tall, or one line again.","id":"shell.toggle-formula-bar","label":"Expand or collapse the Formula Bar"},
-    {"args":null,"chords":[{"chord":"Ctrl+F1","layer":"shell","when":"!editing"}],"does":"Folds the ribbon to its tabs, or shows it whole again.","enabled_when":"!editing","id":"shell.toggle-ribbon","label":"Collapse or expand the Ribbon"},
+    {"args":null,"chords":[{"chord":"Ctrl+F1","layer":"shell","when":"!editing"}],"does":"Folds the ribbon to its tabs, or shows it whole again.","enabled_when":"!editing","id":"shell.toggle-ribbon","idMso":["MinimizeRibbon"],"label":"Collapse or expand the Ribbon"},
     {"args":null,"does":"Closes every DNA Calc window, asking about unsaved changes, installs the update that is ready and opens the workbooks again.","id":"shell.update-now","label":"Install the update now"},
     {"args":null,"does":"Has the update that is ready installed when the last DNA Calc closes, or no longer.","id":"shell.update-when-closed","label":"Install the update when DNA Calc closes, or not"},
     {"args":null,"does":"Shows or hides the line about updates above the sheet: the version, what is new, and the choices to install it.","id":"shell.updates","label":"Updates of DNA Calc"},
@@ -1070,7 +1070,7 @@
     {"args":null,"does":"Moves the focus between the view on the stage and the one beside it.","id":"view.other","label":"Go to the other view"},
     {"args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"does":"Puts the view with the given id on the stage. This is how a custom view is shown.","id":"view.show","label":"Show a view"}
   ],
-  "contract": "1.108",
+  "contract": "1.114",
   "examples": [
     {"file":"examples/calm-review.dnaskin.json","schema":"dna.skin/1"},
     {"file":"examples/classic-and-app.dnaarrangement.json","schema":"dna.arrangement/1"},

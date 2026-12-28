@@ -238,6 +238,12 @@ impl WorkbookAutomation {
             Item::TextFrame2(id) | Item::FillFormat(id) | Item::LineFormat(id) | Item::ConnectorFormat(id) | Item::Adjustments(id) => {
                 ("Shape", Item::Shape(*id))
             }
+            Item::ShapeTextPart(id, _) => match class {
+                "TextRange2" => ("TextFrame2", Item::TextFrame2(*id)),
+                "Font" => ("Characters", item.clone()),
+                "Characters" => (self.read_host(target, |session, sheet, _| Self::drawing_class(session, sheet, &Item::Shape(*id)))?, Item::Shape(*id)),
+                _ => ("TextRange2", item.clone()),
+            },
             Item::TextRange2(id) => ("TextFrame2", Item::TextFrame2(*id)),
             Item::ColorFormat(id, false) => ("FillFormat", Item::FillFormat(*id)),
             Item::ColorFormat(id, true) => ("LineFormat", Item::LineFormat(*id)),
@@ -250,8 +256,8 @@ impl WorkbookAutomation {
                 ShapeLook::Stop(_) => ("GradientStops", Item::ShapeLook(*id, ShapeLook::Stops)),
                 ShapeLook::StopColour(at) => ("GradientStop", Item::ShapeLook(*id, ShapeLook::Stop(*at))),
             },
-            Item::ShapeTextColour(id) => match class {
-                "FillFormat" => ("Font2", Item::Shape(*id)),
+            Item::ShapeTextColour(id, part) => match class {
+                "FillFormat" => ("Font2", part.map_or(Item::Shape(*id), |part| Item::ShapeTextPart(*id, part))),
                 _ => ("FillFormat", item.clone()),
             },
 

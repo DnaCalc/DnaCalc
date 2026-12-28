@@ -8,6 +8,7 @@
 //! changed where Excel measurement required it. The licence text is in
 //! `deploy/notices/ported.txt`. The rest of the file is our own work.
 
+use calc_value::SameBits as _;
 use crate::locale::{
     DateSystem as WorkbookDateSystem, excel_serial_from_ymd, ymd_from_excel_serial,
 };
@@ -163,7 +164,7 @@ fn day_count_non_negative(
     end: i64,
     basis: DayCountBasis,
 ) -> Result<f64, OddBondEvalError> {
-    Ok(day_count(start, end, basis)?.max(0.0))
+    Ok(day_count(start, end, basis)?.larger(0.0))
 }
 /// The days of a quasi-coupon period of ODDLPRICE and ODDLYIELD, at least 0: on US 30/360 both
 /// dates' February month ends count as the 30th (the length of the period, where an accrual count
@@ -177,7 +178,7 @@ fn quasi_period_days(
         DayCountBasis::Us30_360 => days360_us_both(start, end)?,
         _ => day_count(start, end, basis)?,
     };
-    Ok(result.max(0.0))
+    Ok(result.larger(0.0))
 }
 
 fn ymd(serial: i64) -> Result<(i64, i64, i64), OddBondEvalError> {

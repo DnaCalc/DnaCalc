@@ -250,6 +250,8 @@ struct State {
     macro_results: Vec<waiting_macro::MacroResult>,
     /// Clicks whose macro waited and has ended, by the connection that told of them.
     ended_clicks: Vec<(u64, ViewRequest)>,
+    /// The connection whose mouse button is down on what it selects, and the workbook it is in.
+    pressed: Option<(u64, Rc<RefCell<HostSession>>)>,
     /// The files macros wrote where a page granted a name to save under, for that page.
     written_files: Vec<file_grants::Written>,
 }
@@ -868,6 +870,7 @@ impl SkinHost {
                 waiting_macro: None,
                 macro_results: Vec::new(),
                 ended_clicks: Vec::new(),
+                pressed: None,
                 written_files: Vec::new(),
             })),
         })
@@ -2485,9 +2488,22 @@ impl WorkbookPort for Connection {
         let mut events: Vec<_> = if held { Vec::new() } else { local.macro_views.drain(..).map(Event::MacroView).collect() };
         // A macro that waits at a prompt or has ended leaves its keys to the page; nothing is drawn for them.
         if state.runtime.has_sent_keys() && self.presses_keys() {
-            let keys = state.runtime.take_sent_keys().into_iter()
-                .map(|calc_host::automation::SentKey { key, ctrl, alt, shift }| calc_skin::PressedKey { key, ctrl, alt, shift });
-            events.push(Event::MacroView(ViewRequest::PressKeys { keys: keys.collect() }));
+            use calc_host::automation::{Sent, SentKey};
+            let runs_commands = self.agreement.borrow().as_ref().is_some_and(|agreed| agreed.minor >= 111);
+            for sent in state.runtime.take_sent_keys() {
+                match sent {
+                    Sent::Key(SentKey { key, ctrl, alt, shift }) => {
+                        let key = calc_skin::PressedKey { key, ctrl, alt, shift };
+                        if let Some(Event::MacroView(ViewRequest::PressKeys { keys })) = events.last_mut() {
+                            keys.push(key);
+                        } else {
+                            events.push(Event::MacroView(ViewRequest::PressKeys { keys: vec![key] }));
+                        }
+                    }
+                    Sent::Command(id) if runs_commands => events.push(Event::MacroView(ViewRequest::RunOfficeCommand { id })),
+                    Sent::Command(_) => {}
+                }
+            }
         }
         let prior = local.last_stamp;
         let selection_changed = local.last_selection != state.selection_seq;
@@ -2944,7 +2960,7 @@ impl Connection {
         if !session.screen_updating() && !local.macro_ended && local.last_stamp.is_some() {
             return state.feed.has_pending() || local.last_status != Some(state.status_seq);
         }
-        if state.feed.has_pending() || local.macro_ended || !local.macro_views.is_empty() || state.runtime.has_sent_keys() && self.presses_keys() || state.should_show().is_some() {
+        if state.feed.has_pending() || local.macro_ended || !local.macro_views.is_empty() || state.runtime.has_sent_keys() && self.presses_keys() || state.should_show().is_some() || state.links_behind() {
             return true;
         }
         let Some(last) = local.last_stamp else { return false };
@@ -3313,6 +3329,13 @@ impl Connection {
                 let goes_on = state.tell_click(areas, right)?;
                 self.local.borrow_mut().macro_ended = true;
                 WorkbookReply::Clicked { goes_on }
+            }
+            WorkbookRequest::Press { down } => {
+                if !matches!(self.origin, Origin::User { .. }) {
+                    return Err(Refusal::PolicyRefused);
+                }
+                self.host.borrow_mut().press(self.id, down);
+                WorkbookReply::Accepted
             }
             WorkbookRequest::TellLinkFollowed { workbook, at } => {
                 if !matches!(self.origin, Origin::User { .. }) {

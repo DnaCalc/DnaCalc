@@ -116,8 +116,10 @@
     });
   }
   // A window in the middle of another easily stands on half a pixel, and the browser then blurs what is in it.
-  // So each canvas moves to the nearest whole one. That is once a frame, when everything has its place.
-  var moved = 0;
+  // So each canvas moves to the nearest whole one. That is once a frame, when everything has its place, and again
+  // when its window gets another size after that: a window in the middle then stands elsewhere.
+  // A browser counts places in 1/64 of a CSS pixel and cuts off what is finer, so an offset is a number of those.
+  var moved = 0, STEPS = 64;
   function align() {
     moved = 0;
     var ratio = window.devicePixelRatio || 1;
@@ -127,7 +129,7 @@
     });
     function put(canvas, side, at) {
       var own = at - (parseFloat(canvas.style[side]) || 0), wanted = Math.round(own * ratio) / ratio - own;
-      var now = Math.abs(wanted) * ratio < 0.02 ? "0px" : wanted.toFixed(4) + "px";
+      var now = Math.round(wanted * STEPS) / STEPS + "px";
       if (canvas.style[side] !== now) { canvas.style[side] = now; }
     }
     places.forEach(function (place) {
@@ -137,9 +139,16 @@
   }
   function alignSoon() { if (!moved && onPage.size) { moved = requestAnimationFrame(align); } }
   window.addEventListener("resize", alignSoon);
+  var resized = new ResizeObserver(alignSoon);
+  // The page's own room too: a scroll bar takes some of it and tells no one.
+  resized.observe(document.documentElement);
   function keepSharp(canvas, redraw) {
     Array.from(onPage.keys()).forEach(function (other) { if (!other.isConnected) { onPage.delete(other); } });
-    if (!onPage.has(canvas)) { canvas.style.position = "relative"; }
+    if (!onPage.has(canvas)) {
+      canvas.style.position = "relative";
+      var around = canvas.closest("dialog");
+      if (around) { resized.observe(around, { box: "border-box" }); }
+    }
     onPage.set(canvas, redraw);
     alignSoon();
     if (!watched) {

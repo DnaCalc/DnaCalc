@@ -1178,11 +1178,28 @@ pub(crate) struct Progress {
     footprints: crate::spill::Footprints,
     /// The versions of areas already walked, which every change below keeps true.
     pub(crate) spans: crate::span_memo::SpanMemo,
+    /// Under what every step so far ran, while no staged result has been replaced, taken back or
+    /// scheduled again and none fills cells beside its own ([`Progress::settled`]).
+    settled: Settled,
+    /// The staged results that read more than cells, or read one before it was calculated: while
+    /// [`Self::settled`], only their proofs are looked at again.
+    unproved: Vec<NodeId>,
     observations: Mutex<ObservationSnapshots>,
     /// The lines its exact lookups have searched.
     pub(crate) lines: crate::lines::Lines,
     /// What happened to each node since [`Progress::keep_journal`], for the segment index.
     journal: Option<Vec<(NodeId, Standing)>>,
+}
+
+/// Whether what the staged results read still stands as they read it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Settled {
+    /// No step has run and nothing is staged yet.
+    #[default]
+    Unread,
+    Under(crate::span_memo::SpanView),
+    /// Something happened after which each read is looked at again.
+    No,
 }
 
 /// One change the journal of a [`Progress`] holds.
@@ -1208,6 +1225,8 @@ impl Progress {
             scheduled: 0,
             footprints: crate::spill::Footprints::default(),
             spans: crate::span_memo::SpanMemo::default(),
+            settled: Settled::Unread,
+            unproved: Vec::new(),
             observations: Mutex::default(),
             lines: Default::default(),
             journal: None,
@@ -1239,6 +1258,7 @@ impl Progress {
         }
         if self.status(node) != SCHEDULED {
             self.spans.clear();
+            self.unsettle();
         }
         self.status.insert(node.slot(), SCHEDULED);
         self.note(node, Standing::Open);
@@ -1261,10 +1281,44 @@ impl Progress {
     pub(crate) fn set_footprint(&mut self, node: NodeId, filled: Option<GridArea>) {
         if self.footprints.remove(node).is_some() {
             self.spans.clear();
+            self.unsettle();
         }
         if let Some(area) = filled {
+            self.settled = Settled::No;
             self.spans.drop_meeting(area);
             self.footprints.insert(node, area);
+        }
+    }
+
+    /// Whether each area a staged result read without waiting still has the versions it read. By the
+    /// rules that keep an area walked once ([`crate::span_memo`]) a scheduled formula's first result
+    /// touches no such area, so nothing did as long as nothing else happened; `view` tells that the
+    /// state and the requirements are those every step ran under.
+    pub(crate) fn settled(&self, view: crate::span_memo::SpanView) -> bool {
+        self.settled == Settled::Under(view)
+    }
+    /// The staged results whose proofs may have failed since they were staged, in slot order: all of
+    /// them unless [`Self::settled`] under `view`.
+    pub(crate) fn unproved(&self, view: crate::span_memo::SpanView) -> Vec<NodeId> {
+        if !self.settled(view) {
+            return self.staged_results().map(|(node, _)| node).collect();
+        }
+        let mut nodes = self.unproved.clone();
+        nodes.sort_unstable_by_key(|node| node.slot());
+        nodes
+    }
+    /// Each step says under what it reads: the state may change between two.
+    pub(crate) fn settle_under(&mut self, view: crate::span_memo::SpanView) {
+        self.settled = match self.settled {
+            Settled::Unread => Settled::Under(view),
+            Settled::Under(held) if held == view => self.settled,
+            _ => Settled::No,
+        };
+    }
+    /// A formula is scheduled or taken out, which nothing could have read before the first step.
+    fn unsettle(&mut self) {
+        if self.settled != Settled::Unread {
+            self.settled = Settled::No;
         }
     }
 
@@ -1276,6 +1330,14 @@ impl Progress {
         // A waiting formula's first result changes no area held: none holds a waiting formula.
         if self.status(node) != SCHEDULED {
             self.spans.clear();
+            self.settled = Settled::No;
+        }
+        // A result staged before the first step was read under something else.
+        if self.settled == Settled::Unread {
+            self.settled = Settled::No;
+        }
+        if result.stamp().is_some_and(|stamp| !stamp.reads.stands_while_settled()) {
+            self.unproved.push(node);
         }
         self.staged.insert(node.slot(), (node, result));
         self.status.insert(node.slot(), EVALUATED);
@@ -1289,6 +1351,7 @@ impl Progress {
             self.scheduled -= 1;
         }
         self.spans.clear();
+        self.unsettle();
         self.status.remove(node.slot());
         self.staged.remove(node.slot());
         self.footprints.remove(node);
@@ -1574,7 +1637,15 @@ impl<'a> WorkbookReader<'a> {
         self
     }
 
-    /// Where the sums of whole ranges are kept, for a reader that reads them as every other does: not
+    /// Whether this evaluation's reads did nothing more than give values, without which none is kept.
+    fn only_gave_values(&self) -> bool {
+        let effects = self.swap_effects(ReadEffects::default());
+        let clean = effects == ReadEffects::default();
+        self.swap_effects(effects);
+        clean
+    }
+
+    /// Where the sums and the cells of whole ranges are kept, for a reader that reads them as every other does: not
     /// one that reads its own spill's cells its own way, nor in an iterating cycle, whose values change as it
     /// goes, nor over a link's cells, which are read with their own effects.
     fn sums(&self, area: GridArea) -> Option<&'a crate::lines::Lines> {
@@ -2245,6 +2316,12 @@ impl<'a> WorkbookReader<'a> {
     }
 }
 
+/// The first cell of the legacy array formula (Ctrl+Shift+Enter) that fills `cell`.
+fn legacy_array(definitions: &calc_doc_model::Definitions, cell: CellKey) -> Option<CellKey> {
+    let array = definitions.array_containing(cell)?;
+    (array.kind() == calc_doc_model::ArrayKind::Legacy).then(|| array.anchor())
+}
+
 /// One cell that holds an input or a formula node, as [`WorkbookReader::single`] reads it.
 enum Single<'a> {
     Formula(&'a CalcValue),
@@ -2775,19 +2852,32 @@ impl ReferenceReader for WorkbookReader<'_> {
         Some(kept)
     }
 
-    /// Kept unless this evaluation's reads did more than give values.
     fn keep_sum(&mut self, area: GridArea, sum: calc_fml::reference::AreaSum) {
-        let Some(lines) = self.sums(area) else { return };
-        let effects = self.swap_effects(ReadEffects::default());
-        let clean = effects == ReadEffects::default();
-        self.swap_effects(effects);
-        if clean {
+        if let Some(lines) = self.sums(area).filter(|_| self.only_gave_values()) {
             lines.keep_sum(area, sum);
         }
     }
 
+    fn shared_cells(&mut self, _: calc_fml::ReadRequest, area: GridArea) -> Option<calc_fml::reference::AreaCells> {
+        let kept = self.sums(area)?.cells(area)?;
+        #[cfg(feature = "growth-counts")]
+        crate::work_count::visit(1);
+        crate::work_count::add(|work| work.shared_cells += 1);
+        Some(kept)
+    }
+
+    fn wants_cells(&mut self, area: GridArea) -> bool {
+        self.sums(area).is_some_and(|lines| lines.wants_cells(area))
+    }
+
+    fn keep_cells(&mut self, area: GridArea, cells: calc_fml::reference::AreaCells) {
+        if let Some(lines) = self.sums(area).filter(|_| self.only_gave_values()) {
+            lines.keep_cells(area, cells);
+        }
+    }
+
     /// What SUBTOTAL and AGGREGATE leave out of `area`: the cells whose bound formula calls
-    /// SUBTOTAL or AGGREGATE, and the rows the snapshot holds hidden, by hand or by a filter
+    /// SUBTOTAL or AGGREGATE and those it fills, and the rows the snapshot holds hidden, by hand or by a filter
     /// ([`calc_doc_model::Definitions::hidden_rows`]); a row the snapshot does not list is visible.
     fn subtotal_exclusions(&mut self, area: GridArea) -> Option<SubtotalExclusions> {
         let view = self.view;
@@ -2801,6 +2891,16 @@ impl ReferenceReader for WorkbookReader<'_> {
                 .collect(),
             ..SubtotalExclusions::default()
         };
+        // The cells that such a formula fills are left out as its own cell is: under `=BYROW(A2:A4,
+        // LAMBDA(r,SUBTOTAL(9,r)))` in B1, `=SUBTOTAL(9,B2:B3)` is 0 (Excel 16.0.20729, engine case
+        // creator-nest-spill).
+        let filled = view.spills.meeting(area).into_iter().chain(view.state.spills.meeting(area));
+        for spill in filled.filter(|spill| view.state.subtotal_cells.contains(&spill.anchor())) {
+            let part = area.intersection(spill.area()).into_iter().flat_map(crate::data_table::cells_of);
+            exclusions.nested_subtotals.extend(part.filter(|at| {
+                matches!(view.spill_at_any(*at), Ok(Some(filling)) if filling.anchor() == spill.anchor())
+            }));
+        }
         for (row, why) in view.inputs.definitions().hidden_rows(
             area.sheet(),
             area.first().row(),
@@ -3001,38 +3101,42 @@ impl HostFacts for WorkbookReader<'_> {
         self.external_sheet(sheet).is_some()
     }
 
+    /// Every cell of a legacy array formula holds it, and every cell that a what-if table fills holds its
+    /// `=TABLE(..)`, where of a spill the first cell alone holds the formula (Excel 16.0.20729, engine cases
+    /// creator-detect-*).
     fn is_formula(&mut self, cell: CellKey) -> Option<bool> {
-        Some(matches!(
-            self.view.inputs.cell(cell),
-            Some(CellInput::Formula(_))
-        ))
+        let definitions = self.view.inputs.definitions();
+        Some(
+            matches!(self.view.inputs.cell(cell), Some(CellInput::Formula(_)))
+                || legacy_array(definitions, cell).is_some()
+                || definitions.data_table_containing(cell).is_some(),
+        )
     }
 
-    /// The worksheet spelling of the formula. FORMULATEXT returns #N/A for an absent formula
+    /// The worksheet spelling of the formula, in braces for a legacy array formula and a what-if table
+    /// ([`Self::is_formula`]). FORMULATEXT returns #N/A for an absent formula
     /// or display text that exceeds the limit (dc-62krk). User-defined calls with `_xludf.`
     /// still require a model of their worksheet spelling.
     fn formula_text(&mut self, cell: CellKey) -> Option<Option<String>> {
-        match self.view.inputs.cell(cell) {
-            Some(CellInput::Formula(text)) => {
-                let legacy = text.form() == calc_doc_model::FormulaForm::Legacy;
-                let text = String::from_utf16(text.text().utf16_code_units()).ok()?;
-                if text
-                    .to_ascii_lowercase()
-                    .contains(calc_catalogue::USER_DEFINED_FUNCTION_PREFIX)
-                {
-                    return None;
-                }
-                let tables = self.view.inputs.definitions().tables();
-                let own = tables.iter().find(|table| table.area.contains(cell));
-                let own = own.map(|table| table.display_name.as_str());
-                let bindings = &self.view.state.callables;
-                let loaded = |name: &str| bindings.bind(None, &format!("_xll.{name}")).is_some();
-                let text = format!("={text}");
-                let text = calc_fml::assist::shown_add_in_calls(&text, &loaded).unwrap_or(text);
-                Some(calc_fml::assist::worksheet_formula_display(&text, legacy, own))
-            }
-            _ => Some(None),
+        let definitions = self.view.inputs.definitions();
+        let array = legacy_array(definitions, cell);
+        let Some(CellInput::Formula(text)) = self.view.inputs.cell(array.unwrap_or(cell)) else {
+            let table = definitions.data_table_containing(cell);
+            return Some(table.map(|table| format!("{{{}}}", crate::data_table::shown_call(table.inputs()))));
+        };
+        let legacy = array.is_none() && text.form() == calc_doc_model::FormulaForm::Legacy;
+        let text = String::from_utf16(text.text().utf16_code_units()).ok()?;
+        if text.to_ascii_lowercase().contains(calc_catalogue::USER_DEFINED_FUNCTION_PREFIX) {
+            return None;
         }
+        let own = definitions.tables().iter().find(|table| table.area.contains(cell));
+        let own = own.map(|table| table.display_name.as_str());
+        let bindings = &self.view.state.callables;
+        let loaded = |name: &str| bindings.bind(None, &format!("_xll.{name}")).is_some();
+        let text = format!("={text}");
+        let text = calc_fml::assist::shown_add_in_calls(&text, &loaded).unwrap_or(text);
+        let shown = calc_fml::assist::worksheet_formula_display(&text, legacy, own);
+        Some(if array.is_some() { shown.map(|shown| format!("{{{shown}}}")) } else { shown })
     }
 
     fn sheet_index(&mut self, sheet: SheetId) -> Option<u32> {

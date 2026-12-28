@@ -138,8 +138,8 @@ pub(super) fn shadow_fact(member: &str, shadow: Option<&ShapeShadow>) -> AutoVal
         "Visible" => tri(shadow.is_some()),
         // msoShadowMixed: none of the old numbered ones.
         "Type" => AutoValue::I4(-2),
-        "OffsetX" => AutoValue::R4((distance * angle.cos()) as f32),
-        "OffsetY" => AutoValue::R4((distance * angle.sin()) as f32),
+        "OffsetX" => AutoValue::R4((distance * libm::cos(angle)) as f32),
+        "OffsetY" => AutoValue::R4((distance * libm::sin(angle)) as f32),
         "Blur" => AutoValue::R4((held.blur as f64 / EMU) as f32),
         "Size" => AutoValue::R4((held.scale.0 as f64 / 1000.0) as f32),
         "Transparency" => AutoValue::R4(shadow.map_or(super::shape_styles::UNSET, |shadow| transparency(&shadow.colour) as f32)),
@@ -166,10 +166,10 @@ pub(super) fn changed_shadow(call: &Call<'_>, held: Option<ShapeShadow>) -> Resu
     match name {
         "OffsetX" | "OffsetY" => {
             let angle = (shadow.direction as f64 / 60_000.0).to_radians();
-            let (mut x, mut y) = (shadow.distance as f64 * angle.cos(), shadow.distance as f64 * angle.sin());
+            let (mut x, mut y) = (shadow.distance as f64 * libm::cos(angle), shadow.distance as f64 * libm::sin(angle));
             *(if name == "OffsetX" { &mut x } else { &mut y }) = value * EMU;
-            shadow.distance = x.hypot(y).round() as i64;
-            shadow.direction = (y.atan2(x).to_degrees() * 60_000.0).round().rem_euclid(21_600_000.0) as i64;
+            shadow.distance = libm::hypot(x, y).round() as i64;
+            shadow.direction = (libm::atan2(y, x).to_degrees() * 60_000.0).round().rem_euclid(21_600_000.0) as i64;
         }
         "Blur" if (0.0..=100.0).contains(&value) => shadow.blur = (value * EMU).round() as i64,
         "Size" if (0.0..=200.0).contains(&value) => shadow.scale = ((value * 1000.0).round() as i64, (value * 1000.0).round() as i64),
@@ -824,7 +824,7 @@ impl WorkbookAutomation {
     /// The shape whose look `target` is; what a chart draws has other handlers.
     pub(super) fn look_id(target: &ObjectRef) -> Result<u32, AutoError> {
         match &target.key {
-            ObjectKey::Report { item: ReportItem::ShapeTextColour(id), .. } => Ok(*id),
+            ObjectKey::Report { item: ReportItem::ShapeTextColour(id, _), .. } => Ok(*id),
             _ => Self::shape_id_of(target).map_err(|_| AutoError::not_modelled("This member of the look of a chart", LOOKS)),
         }
     }
@@ -842,7 +842,7 @@ impl WorkbookAutomation {
     pub(super) fn look_part(&self, target: &ObjectRef, call: &Call<'_>, class: &str, part: ShapeLook) -> Reply {
         no_args(call)?;
         let id = Self::look_id(target)?;
-        if matches!(target.key, ObjectKey::Report { item: ReportItem::ShapeTextColour(_), .. }) {
+        if matches!(target.key, ObjectKey::Report { item: ReportItem::ShapeTextColour(..), .. }) {
             return Err(AutoError::not_modelled(format!("{} of a text", call.label()), LOOKS));
         }
         self.look_read(target, |_| Ok(()))?;
@@ -912,7 +912,14 @@ impl WorkbookAutomation {
                 self.look_read(target, |shape| Ok(shape.effects.glow.as_ref().map_or(ShapeColour::Rgb(0), |glow| glow.colour.clone())))
             }
             ReportItem::ShapeLook(_, ShapeLook::StopColour(at)) => self.look_read(target, |shape| Ok(stop(shape, *at)?.1.clone())),
-            ReportItem::ShapeTextColour(_) => self.look_read(target, |shape| Ok(text_colour(shape))),
+            ReportItem::ShapeTextColour(..) => {
+                let fonts = self.text_fonts(target)?;
+                self.look_read(target, |shape| {
+                    let mut shape = shape.clone();
+                    shape.body.colour = fonts[0].colour.clone();
+                    Ok(text_colour(&shape))
+                })
+            }
             _ => Err(AutoError::not_modelled("This member of the colour of a chart", LOOKS)),
         }
     }
@@ -963,11 +970,11 @@ impl WorkbookAutomation {
                 held.stops.get_mut(*at as usize - 1).ok_or_else(out_of_range)?.1 = colour;
                 fill(ShapeFill::Gradient(held))
             }
-            ReportItem::ShapeTextColour(_) => {
-                let mut body = shape.body;
-                body.colour = Some(colour);
-                body.runs.clear();
-                ShapeChange::Body { id, body: Box::new(body) }
+            ReportItem::ShapeTextColour(..) => {
+                return self.change_fonts(target, call, |font| {
+                    font.colour = Some(colour.clone());
+                    Ok(())
+                });
             }
             _ => return Err(AutoError::not_modelled("This member of the colour of a chart", LOOKS)),
         };

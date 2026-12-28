@@ -130,12 +130,12 @@ fn from_hsl(h: f64, s: f64, l: f64) -> Channels {
 }
 
 fn decode(c: f64) -> f64 {
-    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    if c <= 0.04045 { c / 12.92 } else { libm::pow((c + 0.055) / 1.055, 2.4) }
 }
 
 fn encode(linear: f64) -> f64 {
     let c = linear.clamp(0.0, 1.0);
-    if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
+    if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * libm::pow(c, 1.0 / 2.4) - 0.055 }
 }
 
 /// `rgb` after `modifiers` (name, `val`), in order. Only the outcome is rounded to

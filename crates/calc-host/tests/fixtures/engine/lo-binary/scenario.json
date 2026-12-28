@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "lo-binary",
+  "shape": [
+    "binary"
+  ],
+  "source": {
+    "author": "LibreOffice Bugzilla",
+    "url": "https://bugs.documentfoundation.org/show_bug.cgi?id=174265",
+    "section": "Calc #174265",
+    "statement": "Binary search can change when the sorted vector is multiplied by one."
+  },
+  "description": "Compare reference and value vectors at exact, between-key and out-of-range queries, then introduce a duplicate.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 3,
+          "A3": 5,
+          "A4": 7,
+          "A5": 9,
+          "B1": 5,
+          "C1": "=XMATCH(B1,A1:A5,-1,2)",
+          "D1": "=XMATCH(B1,A1:A5*1,-1,2)",
+          "E1": "=XLOOKUP(B1,A1:A5,A1:A5,,1,2)",
+          "F1": "=XLOOKUP(B1,1*A1:A5,A1:A5,,1,2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",4],
+    ["set","Grid!B1",0],
+    ["set","Grid!B1",10],
+    ["set","Grid!B1",5],
+    ["set","Grid!A4",5],
+    ["calculate-rebuild"]
+  ]
+}

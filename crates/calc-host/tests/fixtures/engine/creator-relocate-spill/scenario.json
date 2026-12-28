@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-relocate-spill",
+  "shape": [
+    "relocate"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas",
+    "section": "Move a formula and keep references from changing",
+    "statement": "Cutting a formula to a different position preserves its references."
+  },
+  "description": "Relocate a spill anchor alone. Compare a spill reference with two individual child addresses through growth and shrinkage.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B1": "=SEQUENCE(A1)",
+          "H1": "=SUM(B1#)",
+          "H2": "=B2",
+          "H3": "=E3",
+          "H4": "=FORMULATEXT(H1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["cut","Grid!B1","Grid!E2"],
+    ["set","Grid!A1",4],
+    ["set","Grid!A1",1],
+    ["set","Grid!B2",11],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

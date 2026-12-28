@@ -38,24 +38,6 @@
    "cases": 38
   },
   {
-   "id": "fieldvalue-of-an-error",
-   "decision": "version",
-   "functions": [
-    "FIELDVALUE"
-   ],
-   "bead": "",
-   "decided": "2026-12-27",
-   "reader": "Given an error, Excel 2611 and earlier answer #FIELD!; from version 2612 Excel passes the error on. DNA Calc does what the chosen version does, and the newest is the default.",
-   "why": "excel_version.rs, Change::FieldValueError. The recorded workbook cells are from the older version.",
-   "match": [
-    {
-     "source": "workbook",
-     "formula": "*FIELDVALUE(*"
-    }
-   ],
-   "cases": 3
-  },
-  {
    "id": "info-of-this-session",
    "decision": "varies",
    "functions": [

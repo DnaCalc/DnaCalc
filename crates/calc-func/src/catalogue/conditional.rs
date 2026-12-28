@@ -62,10 +62,10 @@
 //! rounds under the call's numeric mode, so under Exact, which has no implementation, a call that
 //! reaches one is refused with ExactUnavailable. The extremes choose without rounding.
 
-use super::aggregate::{read_reference, reader};
+use super::aggregate::{read_reference_by, reader};
 use super::comparison::{self, Want};
 use super::wildcard::{self, Pattern};
-use crate::call::{EvalServices, FunctionFault, KeptRange};
+use crate::call::{EvalServices, FunctionFault, HeldCells, KeptRange};
 use crate::coerce;
 use crate::kernel::{Exit, Site, Step};
 use crate::value::CalcArray;
@@ -74,6 +74,7 @@ use crate::value::{
     WorksheetErrorCode,
 };
 use std::cmp::Ordering;
+use std::sync::Arc;
 
 /// The longest criterion text, operator and escapes included, in UTF-16 code units: a longer one
 /// is #VALUE! (a 255-character criterion from a cell or a concatenation is read, 256 is #VALUE!).
@@ -417,6 +418,11 @@ impl Range {
         Range { index, area, width: area.column_count() }
     }
 
+    /// Whether its cells' offsets count in the area's own columns.
+    fn is_whole(self) -> bool {
+        self.width == self.area.column_count()
+    }
+
     fn shape(self) -> (u32, u32) {
         (self.area.row_count(), self.area.column_count())
     }
@@ -597,7 +603,8 @@ impl Plan {
     ) -> Step<Vec<Verdicts>> {
         let mut all = Vec::with_capacity(self.conditions.len());
         for (range, criterion) in &self.conditions {
-            all.push(verdicts(site, services, *range, criterion, None)?);
+            let read = verdicts(site, services, *range, criterion, &all, None)?;
+            all.push(read);
         }
         Ok(all)
     }
@@ -618,20 +625,15 @@ impl Plan {
         for (range, criterion) in &self.conditions {
             let keep = used.is_none() && range.area == target.area;
             let mut kept = Vec::new();
-            conditions.push(verdicts(
-                site,
-                services,
-                *range,
-                criterion,
-                keep.then_some(&mut kept),
-            )?);
+            let read = verdicts(site, services, *range, criterion, &conditions, keep.then_some(&mut kept))?;
+            conditions.push(read);
             if keep {
                 used = Some(kept);
             }
         }
         let used = match used {
             Some(used) => used,
-            None => target_cells(site, services, target)?,
+            None => target_cells(site, services, target, &conditions)?,
         };
         self.observe(site, services, &conditions)?;
         let mut cursors = vec![0usize; conditions.len()];
@@ -734,54 +736,73 @@ fn offset(area: GridArea, width: u32, key: CellKey) -> u64 {
     u64::from(key.row() - first.row()) * u64::from(width) + u64::from(key.column() - first.column())
 }
 
-/// Reads `range` through the cell reader, calling `visit` with the offset and value of each cell
-/// visited with a value, in increasing offset order. A reader that visits a cell outside the area
-/// or out of row-major order cannot supply it.
+/// The cells of `range` as an earlier read of all of it gave them: one for another criterion of this call
+/// ([`EvalServices::kept_ranges`]), or one of another call that left them with the reader.
+fn held_cells(services: &mut EvalServices<'_>, range: Range) -> Option<Arc<HeldCells>> {
+    if range.area.cell_count() < 2 {
+        return None;
+    }
+    let same = |known: &&KeptRange| known.area == range.area && known.width == range.width;
+    if let Some(known) = services.kept_ranges.iter().flatten().find(same) {
+        return Some(known.held.clone());
+    }
+    let held = services.cells().filter(|_| range.is_whole())?.shared_cells(range.area)?;
+    if let Some(kept) = &mut services.kept_ranges {
+        kept.push(KeptRange { area: range.area, width: range.width, held: held.clone() });
+    }
+    Some(held)
+}
+
+/// Reads `range` through the cell reader, which has no earlier read of it ([`held_cells`]), calling `visit`
+/// with the offset and value of each cell visited with a value, in increasing offset order. A reader that
+/// visits a cell outside the area or out of row-major order cannot supply it. What was read is kept where
+/// another criterion or another call will ask for it again. With `ready` the caller can do without the cells
+/// that can't be given yet ([`CellReader::read_ready_area`](crate::call::CellReader::read_ready_area)).
 fn read_range(
     site: &Site<'_>,
     services: &mut EvalServices<'_>,
     range: Range,
+    ready: bool,
     visit: &mut dyn FnMut(u64, &CalcValue) -> Step<()>,
 ) -> Step<()> {
-    // A call for each of several criteria reads the same cells for each: they are read once.
-    if range.area.cell_count() > 1
-        && let Some(mut kept) = services.kept_ranges.take()
-    {
-        let known = kept.iter().position(|known| known.area == range.area && known.width == range.width);
-        let step = match known {
-            Some(known) => kept[known].held.iter().try_for_each(|(at, value)| visit(*at, value)),
-            None => {
-                let mut held = Vec::new();
-                let step = read_range_cells(site, services, range, &mut |at, value| {
-                    held.push((at, value.clone()));
-                    visit(at, value)
-                });
-                if step.is_ok() {
-                    kept.push(KeptRange { area: range.area, width: range.width, held, first_alike: Vec::new() });
-                }
-                step
-            }
-        };
-        services.kept_ranges = Some(kept);
-        return step;
+    let shares = range.area.cell_count() > 1
+        && range.is_whole()
+        && services.cells().is_some_and(|cells| cells.wants_cells(range.area));
+    let again = range.area.cell_count() > 1 && services.kept_ranges.is_some();
+    if !shares && !again {
+        return read_range_cells(site, services, range, ready, visit);
     }
-    read_range_cells(site, services, range, visit)
+    let mut held = Vec::new();
+    read_range_cells(site, services, range, ready, &mut |at, value| {
+        held.push((at, value.clone()));
+        visit(at, value)
+    })?;
+    let held = Arc::new(HeldCells::new(held));
+    if shares && let Some(cells) = services.cells() {
+        cells.keep_cells(range.area, held.clone());
+    }
+    if let Some(kept) = &mut services.kept_ranges {
+        kept.push(KeptRange { area: range.area, width: range.width, held });
+    }
+    Ok(())
 }
 
 fn read_range_cells(
     site: &Site<'_>,
     services: &mut EvalServices<'_>,
     range: Range,
+    ready: bool,
     visit: &mut dyn FnMut(u64, &CalcValue) -> Step<()>,
 ) -> Step<()> {
     let cells = reader(site, services, range.index)?;
     let reference = ReferenceLike::area(range.area);
     let mut last: Option<u64> = None;
-    read_reference(
+    read_reference_by(
         site,
         cells,
         &reference,
         range.index,
+        ready,
         &mut |area, key, value| {
             if matches!(value.core_ref(), CoreRef::Empty | CoreRef::Missing) {
                 return Ok(());
@@ -800,7 +821,7 @@ fn read_range_cells(
 }
 
 /// For each of `cells` the index of the first that a criterion cannot tell from it.
-fn first_alike(cells: &[(u64, CalcValue)]) -> Vec<usize> {
+pub(crate) fn first_alike(cells: &[(u64, CalcValue)]) -> Vec<usize> {
     #[derive(PartialEq, Eq, Hash)]
     enum Same<'a> {
         Number(u64, bool),
@@ -826,46 +847,55 @@ fn first_alike(cells: &[(u64, CalcValue)]) -> Vec<usize> {
 }
 
 /// Reads a criteria range into its verdicts under `criterion`; with `kept`, also keeps the cells
-/// a target uses, when the target is this range.
+/// a target uses, when the target is this range. When a cell of it is not worked out yet, only the rows
+/// that the criteria `before` it leave open are read ([`open_cells`]).
 fn verdicts(
     site: &Site<'_>,
     services: &mut EvalServices<'_>,
     range: Range,
     criterion: &Criterion,
+    before: &[Verdicts],
     mut kept: Option<&mut Vec<(u64, Used)>>,
 ) -> Step<Verdicts> {
     let mut held: Vec<(u64, Match)> = Vec::new();
-    // Of the cells read for an earlier criterion, those that hold the same value are tested once.
-    if kept.is_none()
-        && let Some(known) = services
-            .kept_ranges
-            .as_mut()
-            .and_then(|ranges| ranges.iter_mut().find(|known| known.area == range.area && known.width == range.width))
-    {
-        if known.first_alike.is_empty() {
-            known.first_alike = first_alike(&known.held);
-        }
-        held.reserve_exact(known.held.len());
-        for (index, ((at, value), &first)) in known.held.iter().zip(&known.first_alike).enumerate() {
-            let verdict =
-                if first < index { held[first].1 } else { criterion.verdict(site, range.index, value)? };
-            held.push((*at, verdict));
-        }
-        return Ok(Verdicts {
-            index: range.index,
-            held,
-            blank: criterion.verdict(site, range.index, &CalcValue::empty())?,
-        });
-    }
-    read_range(site, services, range, &mut |at, value| {
-        held.push((at, criterion.verdict(site, range.index, value)?));
-        if let Some(kept) = kept.as_deref_mut()
+    let keep = |kept: Option<&mut Vec<(u64, Used)>>, value: &CalcValue, at: u64| -> Step<()> {
+        if let Some(kept) = kept
             && let Some(cell) = used(site, range.index, value)?
         {
             kept.push((at, cell));
         }
         Ok(())
-    })?;
+    };
+    // Of the cells of an earlier read, those that hold the same value are tested once.
+    if let Some(known) = held_cells(services, range) {
+        held.reserve_exact(known.cells().len());
+        for (index, ((at, value), &first)) in known.cells().iter().zip(known.first_alike()).enumerate() {
+            let verdict =
+                if first < index { held[first].1 } else { criterion.verdict(site, range.index, value)? };
+            held.push((*at, verdict));
+            keep(kept.as_deref_mut(), value, *at)?;
+        }
+    } else {
+        let take = |at: u64, value: &CalcValue, held: &mut Vec<(u64, Match)>, kept: Option<&mut Vec<(u64, Used)>>| {
+            held.push((at, criterion.verdict(site, range.index, value)?));
+            keep(kept, value, at)
+        };
+        let read = read_range(site, services, range, !before.is_empty(), &mut |at, value| {
+            take(at, value, &mut held, kept.as_deref_mut())
+        });
+        match read {
+            Err(Exit::Fault(FunctionFault::ReferenceUnreadable { .. })) if !before.is_empty() => {
+                held.clear();
+                if let Some(kept) = kept.as_deref_mut() {
+                    kept.clear();
+                }
+                open_cells(site, services, range, before, &mut |at, value| {
+                    take(at, value, &mut held, kept.as_deref_mut())
+                })?;
+            }
+            read => read?,
+        }
+    }
     Ok(Verdicts {
         index: range.index,
         held,
@@ -875,20 +905,124 @@ fn verdicts(
 
 /// Reads the target range: the cells a matched row would use, by offset. A target cut at the
 /// sheet's last column counts its offsets in the criteria range's columns ([`Range::width`]), so
-/// each cell keeps its place among the criteria cells.
+/// each cell keeps its place among the criteria cells. When one of them is not worked out yet, only the
+/// rows that `conditions` leave open are read ([`open_cells`]).
 fn target_cells(
     site: &Site<'_>,
     services: &mut EvalServices<'_>,
     target: Range,
+    conditions: &[Verdicts],
 ) -> Step<Vec<(u64, Used)>> {
     let mut kept = Vec::new();
-    read_range(site, services, target, &mut |at, value| {
+    let keep = |kept: &mut Vec<(u64, Used)>, at: u64, value: &CalcValue| -> Step<()> {
         if let Some(cell) = used(site, target.index, value)? {
             kept.push((at, cell));
         }
         Ok(())
-    })?;
+    };
+    if let Some(held) = held_cells(services, target) {
+        held.cells().iter().try_for_each(|(at, value)| keep(&mut kept, *at, value))?;
+        return Ok(kept);
+    }
+    match read_range(site, services, target, true, &mut |at, value| keep(&mut kept, at, value)) {
+        Err(Exit::Fault(FunctionFault::ReferenceUnreadable { .. })) => {
+            kept.clear();
+            open_cells(site, services, target, conditions, &mut |at, value| keep(&mut kept, at, value))?;
+        }
+        read => read?,
+    }
     Ok(kept)
+}
+
+/// Reads of `range` only the rows that none of `conditions` rules out, calling `visit` with the offset in
+/// the whole range and the value. Excel reads no other cell of a target, so a conditional sum whose range
+/// holds its own cell in a row it leaves out is on no circular reference: `=SUMIF(A1:A3,"in",B1:B3)` in B3
+/// beside A3 "out" follows B1 and B2, and SUMIFS, AVERAGEIF and AVERAGEIFS alike (Excel 16.0.20729, engine
+/// cases other-ep-excluded-*, other-ep-conditional-* and other-ep-multi-*). Of a criteria range it reads
+/// what the criteria before it leave open: `=COUNTIFS(A1:D1,"y",A2:D2,"<>")` in A2 under "n" follows its
+/// edits, and with the pairs the other way round it is circular (other-ep-count-self-first and -last). A
+/// cell that is left open and not worked out yet is unreadable here too: the call waits for it, or is circular.
+fn open_cells(
+    site: &Site<'_>,
+    services: &mut EvalServices<'_>,
+    range: Range,
+    conditions: &[Verdicts],
+    visit: &mut dyn FnMut(u64, &CalcValue) -> Step<()>,
+) -> Step<()> {
+    for (from, to) in open_rows(conditions, u64::from(range.area.row_count()) * u64::from(range.width)) {
+        for area in areas_between(range, from, to) {
+            let first = offset(range.area, range.width, area.first());
+            read_range_cells(site, services, Range { area, ..range }, false, &mut |at, value| visit(first + at, value))?;
+        }
+    }
+    Ok(())
+}
+
+/// The offsets below `size` that no criterion rules out, as runs from one offset up to another. Between
+/// the cells the criteria ranges hold every row is blank and has one verdict.
+fn open_rows(conditions: &[Verdicts], size: u64) -> Vec<(u64, u64)> {
+    let mut held: Vec<u64> = conditions.iter().flat_map(|range| range.held.iter().map(|(at, _)| *at)).collect();
+    held.sort_unstable();
+    held.dedup();
+    let blanks_open = conditions.iter().all(|range| range.blank != Match::No);
+    let mut runs: Vec<(u64, u64)> = Vec::new();
+    let mut add = |from: u64, to: u64| match runs.last_mut() {
+        _ if from >= to => {}
+        Some(last) if last.1 == from => last.1 = to,
+        _ => runs.push((from, to)),
+    };
+    let mut cursors = vec![0usize; conditions.len()];
+    let mut next = 0;
+    for at in held {
+        if blanks_open {
+            add(next, at);
+        }
+        if !matches!(row(conditions, &mut cursors, at), Row::No) {
+            add(at, at + 1);
+        }
+        next = at + 1;
+    }
+    if blanks_open {
+        add(next, size);
+    }
+    runs
+}
+
+/// The cells of `target` at the offsets from `from` up to `to`, as at most three areas in row-major order.
+fn areas_between(target: Range, from: u64, to: u64) -> Vec<GridArea> {
+    let width = u64::from(target.width);
+    let place = |at: u64| ((at / width) as u32, (at % width) as u32);
+    let ((top, left), (bottom, right)) = (place(from), place(to - 1));
+    let full = target.width - 1;
+    let parts = if top == bottom {
+        vec![(top, bottom, left, right)]
+    } else {
+        // A part of the first row, the whole rows, and a part of the last.
+        let (head, tail) = (u32::from(left > 0), u32::from(right < full));
+        let mut parts = Vec::with_capacity(3);
+        if head > 0 {
+            parts.push((top, top, left, full));
+        }
+        if top + head + tail <= bottom {
+            parts.push((top + head, bottom - tail, 0, full));
+        }
+        if tail > 0 {
+            parts.push((bottom, bottom, 0, right));
+        }
+        parts
+    };
+    let (rows, columns) = target.shape();
+    let first = target.area.first();
+    parts
+        .into_iter()
+        .filter(|&(top, _, left, _)| top < rows && left < columns)
+        .map(|(top, bottom, left, right)| {
+            let key = |row: u32, column: u32| {
+                CellKey::new(first.sheet(), first.row() + row, first.column() + column).expect("a cell of the target")
+            };
+            GridArea::new(key(top, left), key(bottom.min(rows - 1), right.min(columns - 1))).expect("an area of the target")
+        })
+        .collect()
 }
 
 /// What a target cell gives a matched row: a number, an error, or nothing (text, logicals and
@@ -1073,6 +1207,7 @@ fn criterion(
                 site,
                 services,
                 Range::of(index, *area),
+                false,
                 &mut |_, value| {
                     found = value.clone();
                     Ok(())
@@ -1407,6 +1542,8 @@ fn equality(op: Op, equal: Match) -> Match {
 
 #[cfg(test)]
 mod excel_criteria_tests {
+    use super::{Range, areas_between};
+    use crate::FunctionFault;
     use crate::call::{CellReader, PreparedArguments, Unreadable};
     use crate::value::{CalcValue, CellKey, ExcelText, GridArea, IdAllocator, NumericMode, ReferenceLike, SheetId, WorksheetErrorCode};
     use crate::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
@@ -1574,6 +1711,93 @@ mod excel_criteria_tests {
                 assert_eq!(together.get(row, 0), Some(&call(criterion.clone()).0), "{name} {criterion:?}");
             }
             assert_eq!(reads.len(), ranges, "{name} read {reads:?}");
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_run_of_offsets_is_its_part_rows_and_its_whole_rows() {
+        let sheet = IdAllocator::<SheetId>::new().issue().unwrap();
+        let key = |row, column| CellKey::new(sheet, row, column).unwrap();
+        // Three columns and four rows from B2; the criteria range has `width` columns.
+        let parts = |width, from, to| {
+            let target = Range { index: 2, area: GridArea::new(key(2, 2), key(5, 4)).unwrap(), width };
+            areas_between(target, from, to)
+                .iter()
+                .map(|area| (area.first().row(), area.first().column(), area.last().row(), area.last().column()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(parts(3, 0, 12), [(2, 2, 5, 4)]);
+        assert_eq!(parts(3, 4, 5), [(3, 3, 3, 3)]);
+        assert_eq!(parts(3, 1, 5), [(2, 3, 2, 4), (3, 2, 3, 3)]);
+        assert_eq!(parts(3, 2, 10), [(2, 4, 2, 4), (3, 2, 4, 4), (5, 2, 5, 2)]);
+        assert_eq!(parts(3, 3, 9), [(3, 2, 4, 4)]);
+        // Of a target cut at the sheet's last column the offsets past its own columns are left out.
+        assert_eq!(parts(5, 3, 7), [(3, 2, 3, 3)]);
+    }
+
+    /// A sheet that can't give the cells still being worked out.
+    struct Working(Sheet, Vec<CellKey>);
+    impl CellReader for Working {
+        fn read_area(
+            &mut self,
+            area: GridArea,
+            visit: &mut dyn FnMut(CellKey, &CalcValue) -> ControlFlow<()>,
+        ) -> Result<(), Unreadable> {
+            if self.1.iter().any(|key| area.contains(*key)) {
+                return Err(Unreadable);
+            }
+            self.0.read_area(area, visit)
+        }
+        fn subtotal_exclusions(&mut self, _: GridArea) -> Option<crate::call::SubtotalExclusions> {
+            None
+        }
+    }
+
+    /// See [`open_cells`].
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_target_cell_that_is_left_out_need_not_be_worked_out() {
+        let sheet = IdAllocator::<SheetId>::new().issue().unwrap();
+        let at = |row: u32, column: u32| CellKey::new(sheet, row, column).unwrap();
+        let range = |column: u32| {
+            CalcValue::reference(ReferenceLike::area(GridArea::new(at(1, column), at(6, column)).unwrap()))
+        };
+        // A: in, in, out, blank, in, blank. B holds 1, 2, 4, 8, 16, 32, and B3 or B6 is being worked out.
+        let mut cells = Vec::new();
+        for (row, name) in [Some("in"), Some("in"), Some("out"), None, Some("in"), None].into_iter().enumerate() {
+            let row = row as u32 + 1;
+            cells.extend(name.map(|name| (at(row, 1), text(name))));
+            cells.push((at(row, 2), CalcValue::number(f64::from(1u32 << (row - 1)))));
+        }
+        let run = |name: &str, given: Vec<CalcValue>, working: &[u32]| {
+            let mut reader = Working(Sheet(cells.clone()), working.iter().map(|row| at(*row, 2)).collect());
+            invoke(
+                catalogue().resolve_surface(Notation::Call, name).unwrap(),
+                &mut Given(given),
+                &mut EvalServices::with_cells(&NumericMode::Fast, &mut reader),
+                &mut FunctionCallScratch::new(),
+            )
+        };
+        let sumif = |criterion: &str, working: &[u32]| run("SUMIF", vec![range(1), text(criterion), range(2)], working);
+        let n = |x: f64| Ok(CalcValue::number(x));
+        assert_eq!(sumif("in", &[3]), n(19.0));
+        assert_eq!(sumif("in", &[3, 4, 6]), n(19.0));
+        assert_eq!(sumif("<>in", &[1, 2, 5]), n(44.0));
+        assert_eq!(sumif("=", &[3]), n(40.0));
+        assert_eq!(run("SUMIFS", vec![range(2), range(1), text("in")], &[3]), n(19.0));
+        assert_eq!(run("AVERAGEIFS", vec![range(2), range(1), text("in")], &[6]), n(19.0 / 3.0));
+        // Of a range that is tested, the criteria before it decide what is read.
+        let first = vec![range(1), text("in"), range(2), text(">1")];
+        let last = vec![range(2), text(">1"), range(1), text("in")];
+        assert_eq!(run("COUNTIFS", first.clone(), &[3]), n(2.0));
+        assert_eq!(run("SUMIFS", [vec![range(2)], first.clone()].concat(), &[3, 4]), n(18.0));
+        // A selected cell is waited for, and the range that is tested first is read whole.
+        for waits in [run("COUNTIFS", first, &[2]), run("COUNTIFS", last, &[3])] {
+            assert!(matches!(waits, Err(FunctionFault::ReferenceUnreadable { .. })), "{waits:?}");
+        }
+        for waits in [sumif("out", &[3]), sumif("<>in", &[6]), run("SUMIF", vec![range(2), text(">0")], &[3])] {
+            assert!(matches!(waits, Err(FunctionFault::ReferenceUnreadable { .. })), "{waits:?}");
         }
     }
 }

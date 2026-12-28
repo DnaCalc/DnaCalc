@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gist-scan-place",
+  "shape": [
+    "scan"
+  ],
+  "source": {
+    "author": "RackofLambda",
+    "url": "https://gist.github.com/RackofLambda/8c38a707b1194825069bb8a780600ce4",
+    "section": "Scanning rows and columns",
+    "statement": "The order of a two-dimensional scan and the choice of seed affect intermediate results."
+  },
+  "description": "Encode visit order as digits. Edit just the second column, then clear the first value.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B1": 2,
+          "A2": 3,
+          "B2": 4,
+          "D1": "=SCAN(0,A1:B2,LAMBDA(acc,v,10*acc+v))",
+          "G1": "=TRANSPOSE(SCAN(0,TRANSPOSE(A1:B2),LAMBDA(acc,v,10*acc+v)))",
+          "J1": "=REDUCE(0,A1:B2,LAMBDA(acc,v,10*acc+v))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",8],
+    ["clear","Grid!A1"],
+    ["set","Grid!A2",0],
+    ["set","Grid!A1",9],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

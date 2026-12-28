@@ -90,10 +90,10 @@ fn error_1004() -> AutoError {
 }
 
 /// The texts of the notes or of the threaded comments of a sheet, by cell. `None` for a search in the cells themselves.
-fn comment_texts(host: &crate::HostState, sheet: SheetId, look_in: i64) -> Option<BTreeMap<CellKey, Vec<String>>> {
+fn comment_texts(model: &calc_doc_model::ModelRoot, sheet: SheetId, look_in: i64) -> Option<BTreeMap<CellKey, Vec<String>>> {
     let threads = match look_in { XL_NOTES => false, XL_THREADS => true, _ => return None };
     let mut texts: BTreeMap<CellKey, Vec<String>> = BTreeMap::new();
-    for note in host.model().definitions().review_notes(sheet) {
+    for note in model.definitions().review_notes(sheet) {
         if !note.compatibility && note.source.as_ref().is_some_and(|source| source.threaded()) == threads {
             texts.entry(note.at).or_default().push(note.text.clone());
         }
@@ -132,13 +132,7 @@ impl WorkbookAutomation {
                 Ok(default)
             }
         };
-        let flag = |index: usize| -> Result<bool, AutoError> {
-            match call.arg(index) {
-                AutoValue::Missing | AutoValue::Empty => Ok(false),
-                AutoValue::Bool(value) => Ok(*value),
-                _ => Err(geometry::type_mismatch()),
-            }
-        };
+        let flag = |index: usize| geometry::flag(call.arg(index), false);
         let what = match call.arg(0) {
             AutoValue::Missing | AutoValue::Empty => return Err(error_1004()),
             other => Self::entry_of(other)?,
@@ -185,7 +179,13 @@ impl WorkbookAutomation {
             return Err(geometry::bad_count());
         }
         let state = self.runtime().app.find.borrow().clone();
-        if state.what.is_none() {
+        // In a worksheet function Excel's Find finds, and what comes next is Nothing.
+        let mut in_function = false;
+        self.with_target(target, |access, _| {
+            in_function = matches!(access, Access::Invocation(_));
+            Ok(AutoValue::Empty)
+        })?;
+        if in_function || state.what.is_none() {
             return Ok(AutoValue::Empty);
         }
         self.find_from(target, call.arg(0), &state, previous)
@@ -252,7 +252,8 @@ impl WorkbookAutomation {
         let what = state.what.clone().unwrap_or_default();
         let any = what.is_empty() && state.format;
         let mut hits = Vec::new();
-        self.with_range(target, |access, _, range, _| {
+        let mut unread = Vec::new();
+        self.with_range(target, |access, meta, range, _| {
             // One area after another.
             let areas = range.areas();
             let sheet = areas[0].sheet();
@@ -267,13 +268,7 @@ impl WorkbookAutomation {
                         },
                     ..
                 }) => {
-                    let Access::Session(session, _) = access else {
-                        return Err(AutoError::not_modelled(
-                            "Range.Find inside a worksheet invocation",
-                            OWNER,
-                        ));
-                    };
-                    let cell = self.resolve(&mut Access::Session(session, false), held)?;
+                    let cell = self.resolve(access, held)?;
                     let inside = cell.area_count() == 1
                         && cell.areas()[0].cell_count() == 1
                         && areas.iter().any(|area| area.contains(cell.areas()[0].first()));
@@ -284,13 +279,14 @@ impl WorkbookAutomation {
                 }
                 _ => return Err(geometry::type_mismatch()),
             };
-            let Access::Session(session, _) = access else {
-                return Err(AutoError::not_modelled(
-                    "Range.Find inside a worksheet invocation",
-                    OWNER,
-                ));
+            // A worksheet function reads each cell as its other members do, so that the formula depends on it.
+            let host = match access {
+                Access::Session(session, _) => Some(session.host()),
+                Access::Invocation(_) if any => {
+                    return Err(AutoError::not_modelled("Range.Find of a format inside a worksheet function", OWNER));
+                }
+                Access::Invocation(_) => None,
             };
-            let host = session.host();
             let key = |area: usize, at: CellKey| {
                 if state.order == XL_BY_ROWS {
                     (area, at.row(), at.column())
@@ -298,22 +294,21 @@ impl WorkbookAutomation {
                     (area, at.column(), at.row())
                 }
             };
-            let comments = (!any).then(|| comment_texts(host, sheet, state.look_in)).flatten();
+            let comments = (!any).then(|| comment_texts(&meta.model, sheet, state.look_in)).flatten();
             // The occupied cells of the range, in search order.
             let mut cells: BTreeSet<(usize, u32, u32)> = BTreeSet::new();
             let mut candidates: Vec<GridArea> = Vec::new();
-            if any {
-                candidates.extend(host.used_extent(sheet));
-            } else if let Some(comments) = &comments {
+            if let Some(comments) = &comments {
                 candidates.extend(comments.keys().map(|at| GridArea::cell(*at)));
-            } else if state.look_in == XL_FORMULAS {
-                candidates.extend(
-                    host.input_cells(sheet)
-                        .into_iter()
-                        .map(GridArea::cell),
-                );
             } else {
-                candidates.extend(host.occupied_areas(sheet));
+                match host {
+                    None => candidates.extend(meta.model.sheet_cells(sheet).into_iter().flatten().map(|(at, _)| GridArea::cell(at))),
+                    Some(host) if any => candidates.extend(host.used_extent(sheet)),
+                    Some(host) if state.look_in == XL_FORMULAS => {
+                        candidates.extend(host.input_cells(sheet).into_iter().map(GridArea::cell));
+                    }
+                    Some(host) => candidates.extend(host.occupied_areas(sheet)),
+                }
             }
             let mut count = 0u64;
             for (number, part) in areas.iter().enumerate().flat_map(|(number, area)| {
@@ -365,6 +360,13 @@ impl WorkbookAutomation {
                 hits = found.take(if every { usize::MAX } else { 1 }).collect();
                 return Ok(AutoValue::Empty);
             }
+            let Some(host) = host else {
+                for &k in &order {
+                    let at = to_cell(k);
+                    unread.push((at, self.acquire(access, &ReferenceLike::area(GridArea::cell(at)), RangeAxis::Cells)?));
+                }
+                return Ok(AutoValue::Empty);
+            };
             let projected = crate::project(
                 host,
                 &ProjectionRequest {
@@ -399,6 +401,18 @@ impl WorkbookAutomation {
             }
             Ok(AutoValue::Empty)
         })?;
+        let member = if state.look_in == XL_FORMULAS { "Formula" } else { "Text" };
+        for (at, cell) in unread {
+            let AutoValue::Object(cell) = cell else { continue };
+            let text = self.invoke_named(&cell, member, InvokeKind::Get, &[])?;
+            let text = text.as_text().unwrap_or_default();
+            if !text.is_empty() && crate::search::matches(&text, &what, state.match_case, state.look_at == XL_WHOLE, true) {
+                hits.push(at);
+                if !every {
+                    break;
+                }
+            }
+        }
         Ok(hits)
     }
 }

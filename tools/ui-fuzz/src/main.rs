@@ -1,6 +1,9 @@
 //! `cargo xtask ui-fuzz`: random things a person does in a view, sent to the workbook host as messages, and the
 //! rules every view keeps checked after each (docs/design/front-end/UI_RULES.md). No page and no Excel is needed.
 
+#[cfg(target_arch = "wasm32")]
+compile_error!("ui-fuzz is native-only: it reads and writes files");
+
 mod make;
 mod rules;
 mod state;

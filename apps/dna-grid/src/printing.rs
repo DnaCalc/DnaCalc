@@ -19,7 +19,7 @@ use dna_kit::dialogs::page_setup::{
 use dna_kit::services::{self, ServiceKind};
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 mod controls;
@@ -51,6 +51,8 @@ struct Preview {
     show_margins: RwSignal<bool>,
     selection: RwSignal<Vec<calc_skin::grid::Area>>,
     document: RwSignal<Option<(Stamp, Arc<WorksheetPrint>, Scope)>>,
+    /// The sheets a macro prints together with that document, after it.
+    others: RwSignal<Vec<Arc<WorksheetPrint>>>,
     /// The macro waiting for the shown document.
     job: RwSignal<Option<Job>>,
     /// New pages are on their way. The last ones stay on the screen meanwhile, and nothing can be printed or changed.
@@ -73,12 +75,51 @@ type Shown = (Stamp, Arc<WorksheetPrint>, Scope);
 struct Job {
     id: SurfaceId,
     preview: bool,
+    /// The first and the last page it asks for.
+    pages: (Option<u32>, Option<u32>),
+    copies: u32,
+}
+
+/// Where a sheet's pages stand among all pages that print together.
+#[derive(Clone, Copy)]
+struct JobPlace {
+    before: usize,
+    total: usize,
+}
+
+impl JobPlace {
+    fn alone(doc: &WorksheetPrint) -> Self {
+        Self { before: 0, total: doc.plan.page_count() }
+    }
+
+    /// The number on the sheet's page at `index`. Sheets printed together count on, unless a sheet names its first page.
+    fn number(self, doc: &WorksheetPrint, index: usize) -> u32 {
+        let own = doc.plan.page_number(index);
+        if doc.settings.flag("pageSetup", "useFirstPageNumber", false) { own } else { own + self.before as u32 }
+    }
+}
+
+/// The sheets that print together, each with its place.
+fn placed<'a>(first: &'a WorksheetPrint, others: &'a [Arc<WorksheetPrint>]) -> impl Iterator<Item = (JobPlace, &'a WorksheetPrint)> {
+    let total = first.plan.page_count() + others.iter().map(|doc| doc.plan.page_count()).sum::<usize>();
+    let mut before = 0;
+    std::iter::once(first).chain(others.iter().map(Arc::as_ref)).map(move |doc| {
+        let place = JobPlace { before, total };
+        before += doc.plan.page_count();
+        (place, doc)
+    })
 }
 
 impl Preview {
     /// Whether the pages on the screen are those of the workbook as the window shows it.
     fn is_current(self, session: Session) -> bool {
         !self.renewing.get() && self.document.with(|document| document.as_ref().is_some_and(|(stamp, ..)| session.stamp() == Some(*stamp)))
+    }
+
+    /// How many pages the shown sheets have together.
+    fn count(self) -> usize {
+        let first = self.shown.with(|shown| shown.as_ref().map_or(0, |(_, doc, _)| doc.plan.page_count()));
+        first + self.others.with(|others| others.iter().map(|doc| doc.plan.page_count()).sum::<usize>())
     }
 
     /// The pages to print.
@@ -111,6 +152,7 @@ impl Preview {
     /// Take the document away and tell the macro waiting for it.
     fn finish(self, session: Session, outcome: ServiceOutcome) {
         self.document.try_set(None);
+        self.others.try_set(Vec::new());
         self.renewing.try_set(false);
         if let Some(job) = self.job.try_update(Option::take).flatten() {
             services::answer(session, job.id, SurfaceAnswer::Service(outcome));
@@ -123,6 +165,13 @@ fn serve_macros(session: Session, preview: Preview) {
         let refuse = move |reason| services::answer(session, id, SurfaceAnswer::Refused(reason));
         let (sheet, areas, only_preview) = match service {
             Service::PrintSheet { sheet, preview, .. } => (Some(sheet), Vec::new(), preview),
+            Service::PrintSheets { sheets, from, to, copies, preview: only_preview, .. } => {
+                preview.begin();
+                preview.document.set(None);
+                preview.generation.update(|value| *value = value.wrapping_add(1));
+                let job = Job { id, preview: only_preview, pages: (from, to), copies };
+                return next_sheet(session, preview, job, sheets.into_iter().collect(), Vec::new(), None);
+            }
             Service::Print { areas, copies: 1, .. } => (areas.first().map(|area| Sheet(area.0.0, area.0.1)), areas, false),
             Service::Preview { areas, .. } => (areas.first().map(|area| Sheet(area.0.0, area.0.1)), areas, true),
             _ => return refuse(Refusal::NotModelled { owner: "dc-rti9g".into(), what: "Printing several copies".into() }),
@@ -132,21 +181,15 @@ fn serve_macros(session: Session, preview: Preview) {
         };
         preview.begin();
         preview.document.set(None);
+        preview.others.set(Vec::new());
         preview.generation.update(|value| *value = value.wrapping_add(1));
         let cells = areas.clone();
         let complete = move |result: Result<calc_skin::Answer<WorksheetPrint>, Refusal>| {
-            let checked = result.and_then(|answer| {
-                if answer.coverage != Coverage::Complete {
-                    return Err(Refusal::Invalid { reason: "The print preview is incomplete.".into() });
-                }
-                check(&answer.body)?;
-                Ok(answer)
-            });
-            match checked {
+            match result.and_then(whole) {
                 Ok(answer) => {
                     let scope = if cells.is_empty() { Scope::Sheet } else { Scope::Selection };
                     preview.selection.set(cells);
-                    preview.job.set(Some(Job { id, preview: only_preview }));
+                    preview.job.set(Some(Job { id, preview: only_preview, pages: (None, None), copies: 1 }));
                     preview.document.set(Some((answer.stamp, Arc::new(answer.body), scope)));
                 }
                 Err(reason) => refuse(reason),
@@ -157,6 +200,49 @@ fn serve_macros(session: Session, preview: Preview) {
         } else {
             session.ask_once_with_budget(query::PrintSelectionOf { sheet, areas }, BUDGET, complete);
         }
+    });
+}
+
+/// The answer, when the page can print all of it.
+fn whole(answer: calc_skin::Answer<WorksheetPrint>) -> Result<calc_skin::Answer<WorksheetPrint>, Refusal> {
+    if answer.coverage != Coverage::Complete {
+        return Err(Refusal::Invalid { reason: "The print preview is incomplete.".into() });
+    }
+    check(&answer.body)?;
+    Ok(answer)
+}
+
+/// Ask for the pages of the sheets one after another, and show them all once the last one is there.
+fn next_sheet(
+    session: Session, preview: Preview, job: Job, mut waiting: VecDeque<Sheet>, mut ready: Vec<Arc<WorksheetPrint>>, stamp: Option<Stamp>,
+) {
+    let answer = move |answer| services::answer(session, job.id, answer);
+    let Some(sheet) = waiting.pop_front() else {
+        let (Some(stamp), false) = (stamp, ready.is_empty()) else {
+            return answer(SurfaceAnswer::Refused(Refusal::Invalid { reason: "There is nothing to print.".into() }));
+        };
+        let first = ready.remove(0);
+        let total = first.plan.page_count() + ready.iter().map(|doc| doc.plan.page_count()).sum::<usize>();
+        if job.pages.0.is_some_and(|from| from as usize > total) {
+            return answer(SurfaceAnswer::Service(ServiceOutcome::Printed { pages: 0 }));
+        }
+        if total.saturating_mul(job.copies as usize) > MAX_PRINT_PAGES {
+            let what = format!("Printing {} copies of {total} pages", job.copies);
+            return answer(SurfaceAnswer::Refused(Refusal::NotModelled { owner: "dc-eqdas".into(), what }));
+        }
+        preview.selection.set(Vec::new());
+        preview.job.set(Some(job));
+        preview.others.set(ready);
+        preview.document.set(Some((stamp, first, Scope::Sheet)));
+        return;
+    };
+    session.ask_once_with_budget(query::PrintPreviewOf { sheet }, BUDGET, move |result| match result.and_then(whole) {
+        Ok(page) if stamp.is_none_or(|stamp| stamp == page.stamp) => {
+            ready.push(Arc::new(page.body));
+            next_sheet(session, preview, job, waiting, ready, Some(page.stamp));
+        }
+        Ok(_) => answer(SurfaceAnswer::Refused(Refusal::Invalid { reason: "The workbook changed before it could print.".into() })),
+        Err(reason) => answer(SurfaceAnswer::Refused(reason)),
     });
 }
 
@@ -190,7 +276,7 @@ fn check(document: &WorksheetPrint) -> Result<(), Refusal> {
     }
     for i in 0..document.plan.page_count() {
         for footer in [false, true] {
-            runs(document, i, footer, "", "").map_err(|what| Refusal::NotModelled { owner: "dc-971p.57".into(), what })?;
+            runs(document, JobPlace::alone(document), i, footer, "", "").map_err(|what| Refusal::NotModelled { owner: "dc-971p.57".into(), what })?;
         }
     }
     Ok(())
@@ -234,6 +320,7 @@ fn open_at(session: Session, scope: Scope, stamp: Stamp) -> Result<(), String> {
     // Discard the previous pages and bounds before switching scope. Never
     // leave the old Print button live if the new request fails or is pending.
     preview.document.set(None);
+    preview.others.set(Vec::new());
     let selected = (scope == Scope::Selection).then(|| super::selected_areas(session));
     if selected.as_ref().is_some_and(Vec::is_empty) {
         preview.renewing.set(false);
@@ -431,13 +518,13 @@ pub fn set_print_headers(session: Session, fields: [&str; 6], first: bool, even:
         if value.encode_utf16().count() > 255 {
             return Err(format!("{label} must be 255 characters or fewer, including field codes."));
         }
-        header_runs(value, &header_context(&doc, 0, "", ""))?;
+        header_runs(value, &header_context(&doc, JobPlace::alone(&doc), 0, "", ""))?;
         *slot = Some(value.to_owned());
         next.headers.insert(key.into(), value.to_owned());
     }
     // A flag change can expose an imported field that was previously inactive.
     for index in 0..doc.plan.page_count().min(3) {
-        let context = header_context(&doc, index, "", "");
+        let context = header_context(&doc, JobPlace::alone(&doc), index, "", "");
         for footer in [false, true] {
             header_runs(page_header(&next, index, context.page, footer), &context)?;
         }
@@ -762,7 +849,8 @@ pub fn cancel(session: Session) -> bool {
     preview
         .generation
         .update(|value| *value = value.wrapping_add(1));
-    let pages = preview.document.try_with_untracked(|shown| shown.as_ref().map(|(_, doc, _)| doc.plan.page_count())).flatten();
+    let pages = preview.document.try_with_untracked(|shown| shown.as_ref().map(|(_, doc, _)| doc.plan.page_count())).flatten()
+        .map(|first| first + preview.others.try_with_untracked(|others| others.iter().map(|doc| doc.plan.page_count()).sum()).unwrap_or(0));
     let closed = match preview.job.try_get_untracked().flatten() {
         Some(Job { preview: true, .. }) => ServiceOutcome::Previewed { pages: pages.unwrap_or(0) as u32 },
         _ => ServiceOutcome::Cancelled,
@@ -772,10 +860,10 @@ pub fn cancel(session: Session) -> bool {
     pages.is_some() || renewing
 }
 
-fn header_context<'a>(doc: &'a WorksheetPrint, index: usize, date: &'a str, time: &'a str) -> HeaderContext<'a> {
+fn header_context<'a>(doc: &'a WorksheetPrint, place: JobPlace, index: usize, date: &'a str, time: &'a str) -> HeaderContext<'a> {
     HeaderContext {
-        page: doc.plan.page_number(index),
-        pages: doc.plan.page_count(),
+        page: place.number(doc, index),
+        pages: place.total,
         sheet: &doc.sheet,
         book: &doc.book,
         path: &doc.path,
@@ -787,12 +875,13 @@ fn header_context<'a>(doc: &'a WorksheetPrint, index: usize, date: &'a str, time
 
 fn runs(
     doc: &WorksheetPrint,
+    place: JobPlace,
     index: usize,
     footer: bool,
     date: &str,
     time: &str,
 ) -> Result<[Vec<HeaderRun>; 3], String> {
-    let context = header_context(doc, index, date, time);
+    let context = header_context(doc, place, index, date, time);
     header_runs(page_header(&doc.settings, index, context.page, footer), &context)
 }
 
@@ -819,6 +908,7 @@ fn header_color(color: String, monochrome: bool) -> String {
 
 fn header(
     doc: &WorksheetPrint,
+    place: JobPlace,
     index: usize,
     footer: bool,
     date: &str,
@@ -838,7 +928,7 @@ fn header(
         [67.2; 2]
     };
     let monochrome = doc.settings.flag("pageSetup", "blackAndWhite", false);
-    let sections = runs(doc,index,footer,date,time).expect("validated before publishing preview")
+    let sections = runs(doc,place,index,footer,date,time).expect("validated before publishing preview")
         .into_iter().enumerate().map(|(at, section)| {
             let text = section.into_iter().map(|run| {
                 if run.picture {
@@ -1188,7 +1278,8 @@ fn region(
 // Use the application's linked stylesheet, as in the desktop print frame. The
 // preview's page policy does not allow an inline stylesheet. Restore the sheet
 // when this preview is replaced, closed or unmounted.
-fn paper_rule(width: f64, height: f64) -> Option<()> {
+/// Give the printed pages called `name`, or all without a name of their own, their paper.
+fn paper_rule(name: &str, width: f64, height: f64) -> Option<()> {
     use leptos::wasm_bindgen::JsCast;
     let sheet = || {
         document()
@@ -1202,7 +1293,7 @@ fn paper_rule(width: f64, height: f64) -> Option<()> {
     };
     let index = sheet()?
         .insert_rule(&format!(
-            "@page {{ size: {width}px {height}px; margin: 0 }}"
+            "@page {name} {{ size: {width}px {height}px; margin: 0 }}"
         ))
         .ok()?;
     on_cleanup(move || {
@@ -1266,13 +1357,16 @@ pub fn mount(session: Session) -> impl IntoView {
         }
         let known = preview.shown.with_untracked(|shown| shown.as_ref().is_some_and(|(_, now, _)| Arc::ptr_eq(now, &doc)));
         if !known {
-            preview.entered.set(BTreeMap::new());
+            let (from, to) = preview.job.get_untracked().map_or((None, None), |job| job.pages);
+            let total = doc.plan.page_count() + preview.others.with_untracked(|others| others.iter().map(|doc| doc.plan.page_count()).sum::<usize>());
+            let asked = [("print-from", from), ("print-to", to.map(|to| to.min(total as u32)))];
+            preview.entered.set(asked.into_iter().filter_map(|(id, page)| Some((id.to_owned(), page?.to_string()))).collect());
             preview.errors.set(BTreeMap::new());
             preview.shown.set(Some((stamp, doc, scope)));
         }
     });
     let open = Memo::new(move |_| preview.shown.with(Option::is_some) && (preview.renewing.get() || preview.is_current(session)));
-    let count = move || preview.shown.with_untracked(|shown| shown.as_ref().map_or(0, |(_, doc, _)| doc.plan.page_count()));
+    let count = move || untrack(|| preview.count());
     let print = move || {
         if !untrack(|| preview.is_ready(session, count())) {
             return;
@@ -1292,7 +1386,7 @@ pub fn mount(session: Session) -> impl IntoView {
     Effect::new(move |asked: Option<Option<SurfaceId>>| {
         let asked = asked.flatten();
         let job = preview.job.get().filter(|job| !job.preview)?;
-        let count = preview.shown.with(|shown| shown.as_ref().map(|(_, doc, _)| doc.plan.page_count()))?;
+        let count = preview.shown.with(Option::is_some).then(|| preview.count())?;
         if asked != Some(job.id) && preview.is_ready(session, count) {
             request_animation_frame(move || set_timeout(print, std::time::Duration::ZERO));
             return Some(job.id);
@@ -1320,9 +1414,25 @@ pub fn mount(session: Session) -> impl IntoView {
     }
 }
 
-fn pages(session: Session, preview: Preview, doc: &Arc<WorksheetPrint>) -> AnyView {
+fn pages(session: Session, preview: Preview, first: &WorksheetPrint) -> AnyView {
+    let others = preview.others.get_untracked();
+    let images = (RwSignal::new(0usize), RwSignal::new(false));
+    // The screen shows the first copy, the printer takes them all.
+    let copies = preview.job.get_untracked().map_or(1, |job| job.copies);
+    let all = (0..copies).flat_map(|copy| placed(first, &others).enumerate().map(move |(at, (place, doc))| {
+        sheet_pages(session, preview, doc, at, place, copy > 0, images)
+    })).collect_view();
+    preview.images.set(Some(images));
+    all.into_any()
+}
+
+/// The pages of the sheet that stands at `at` among those that print together.
+fn sheet_pages(
+    session: Session, preview: Preview, doc: &WorksheetPrint, at: usize, place: JobPlace, again: bool, (pending, failed): (RwSignal<usize>, RwSignal<bool>),
+) -> AnyView {
     let plan = &doc.plan;
-    if paper_rule(plan.paper_width, plan.paper_height).is_none() {
+    let paper = if at == 0 { String::new() } else { format!("dna-sheet-{at}") };
+    if paper_rule(&paper, plan.paper_width, plan.paper_height).is_none() {
         session.refuse(Refusal::Invalid {
             reason: "The browser could not apply the print paper size.".into(),
         });
@@ -1347,8 +1457,7 @@ fn pages(session: Session, preview: Preview, doc: &Arc<WorksheetPrint>) -> AnyVi
         .as_string()
         .unwrap_or_default();
     let count = plan.page_count();
-    let pages = Memo::new(move |_| preview.range(count));
-    let (pending, failed) = (RwSignal::new(0usize), RwSignal::new(false));
+    let pages = Memo::new(move |_| preview.range(place.total));
     let [left, right, top, bottom, header_top, footer_bottom] = plan.margins;
     let mut texts = doc.notes.iter().zip(&doc.note_marks);
     // The labels of every notes page are as wide as the widest one on the sheet.
@@ -1374,13 +1483,14 @@ fn pages(session: Session, preview: Preview, doc: &Arc<WorksheetPrint>) -> AnyVi
             view! { <div class="dna-print-body" style:left=px(plan.margins[0])
                 style:top=px(plan.margins[2])>{notes}</div> }.into_any()
         };
-        view! { <article class="dna-print-paper" data-print-page=plan.page_number(index)
-            hidden=move || !pages.get().is_some_and(|range| range.contains(&(index + 1)))
+        view! { <article class="dna-print-paper" class:dna-print-again=again data-print-page=place.number(doc, index)
+            style:page=(at > 0).then(|| paper.clone())
+            hidden=move || !pages.get().is_some_and(|range| range.contains(&(place.before + index + 1)))
             style:width=px(plan.paper_width) style:height=px(plan.paper_height)
             class:dna-print-monochrome=doc.settings.flag("pageSetup","blackAndWhite",false)>
             // Both lie under the cells: a picture in a header may fill the page.
-            {header(doc,index,false,&date,&time,pending,failed)}
-            {header(doc,index,true,&date,&time,pending,failed)}
+            {header(doc,place,index,false,&date,&time,pending,failed)}
+            {header(doc,place,index,true,&date,&time,pending,failed)}
             // Margins are measured from the paper edges, independently
             // of sheet scale, centering and the size of the printed area.
             <div class="dna-print-guides" aria-hidden="true">
@@ -1391,7 +1501,6 @@ fn pages(session: Session, preview: Preview, doc: &Arc<WorksheetPrint>) -> AnyVi
             {body}
         </article> }
     }).collect_view();
-    preview.images.set(Some((pending, failed)));
     sheets.into_any()
 }
 

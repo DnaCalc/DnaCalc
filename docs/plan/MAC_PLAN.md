@@ -293,11 +293,11 @@ of Intel's ([design](../design/x87-in-calc-func.md)). On an M processor:
 
 | The setting `processor` | Calculates as | On an M processor |
 |---|---|---|
-| Default | AMD, because the Excel we compare with runs on AMD | the software AMD model |
+| Default | on x86 the machine's own processor, elsewhere AMD, and on an Apple processor Intel (Govert, 27 December 2026) | the software Intel model |
 | AMD, Intel | that maker's processor | the software model, as on every other machine |
 | This | the machine's own x87 | refused: there is none |
 
-So Default, AMD and Intel must each give **the same bits on the Mac as on Linux and Windows**. That is question 1.
+So AMD and Intel must each give **the same bits on the Mac as on Linux and Windows**. That is question 1.
 Questions 2 and 3 use the Mac to learn something new:
 
 | | Question | Needs Excel for Mac |
@@ -314,13 +314,59 @@ Measured on 2026-12-24 on an **emulated** ARM processor (Linux, `qemu-aarch64`),
 |---|---|
 | The tests of `calc-func`, with Excel's recorded answers | all pass: 936 and 1,323, one left out on every machine |
 | 52,409 questions the fuzzer chose on 480 functions, each as Default, AMD and Intel | the same bits in all three |
-| The 222 questions where Intel and AMD differ | ARM gives AMD's answer to 222 as Default and as AMD; as Intel it gives Intel's to 221, as x86-64 does |
+| The 222 questions where Intel and AMD differ | ARM gives AMD's answer to 222 as Default and as AMD; as Intel it gave Intel's to 221, as x86-64 did then. x86-64 gives all 222 since 2026-12-27, and ARM has not been asked again |
 | The type check of all this for `aarch64-apple-darwin`, the fuzzer and its tools included | passes |
 
 So the rules of ARM arithmetic are not the problem. An emulator is not an M processor, though, and Linux is not macOS: Apple's compiler
 settings, linker and libraries, and the speed, are what the Mac has to show.
 
-Untried: everything on a real M processor, Rosetta, and Excel for Mac. Nobody here has seen a last bit of Excel for Mac.
+Measured on 2026-12-26 on a **real** M processor (M3 Ultra, macOS 27.3, Excel for Mac 16.118.1; reported in
+[issue 6](https://github.com/DnaCalc/DnaCalc/issues/6), not repeated by us):
+
+| | Result |
+|---|---|
+| 51,882 questions, the ARM build against the Intel build under Rosetta | as AMD and as Intel the same bits in all. As Default 133 differ in the last bits: there the Intel build uses Rosetta's x87 and the ARM build our AMD model |
+| Excel for Mac, `tools/arm-batch` | rounds **once**, 224 of 224, native and under Rosetta. So it is the program, not the processor |
+| Excel for Mac, SIN, COS, TAN, LN, EXP, ATAN | the bits of Apple's mathematics library, 281 of 281, both native (its ARM half) and under Rosetta (its x86-64 half) |
+| Excel for Mac, ASIN, ACOS, ACOTH | not Apple's `asin`, `acos`, `atanh(1/x)`: 44 of 66 agree native. Explained since: they are Excel for Windows' own formulas, each step rounded once, with Apple's `atan` and `log` ([APPLE-LIBRARY.md](../../tools/mac-numerics/APPLE-LIBRARY.md)) |
+| Large arguments of COS and TAN, 25 questions | Excel for Windows is further from the true value, by up to 3e-11 of it: its answers are those of a reduction with pi of 64 bits (checked here with 300 bits). Excel for Mac has Apple's |
+
+| The same questions as AMD and as Intel on an Intel processor (Linux, family 6 model 207), against the M3's answers | the same bits in all 51,882, both ways |
+
+All 133 are among the 222 questions chosen because Intel and AMD differ there; on the other 51,660 nothing differs. On the 222
+Rosetta gives our Intel model's answer 132 times, AMD's 89 times and neither once. The tester's counts were made again from the files.
+
+Excel for Mac's answers, with their values, and 1,698 questions to ask it next, most of them statistical and financial, are in
+[tools/mac-batch](../../tools/mac-batch/README.md).
+
+Measured on 2026-12-28 by us, on GitHub's machines (the workflow `mac-numerics`, [tools/mac-numerics](../../tools/mac-numerics/README.md)):
+macOS 15 and 26 on an M processor and under Rosetta, macOS 26 on an Intel Mac, Linux and Windows on x86-64 and on ARM.
+
+| | Result |
+|---|---|
+| 100,000 questions to 62 functions, each as Intel and as AMD; 23 million plain operations; number text; dates in 23 calendars | the same bits on all of them |
+| Two operations Rust leaves open | they differed and are repaired: ARM gives the other one of 0 and -0 as the larger, and whole powers on Windows are the C runtime's `pow`. `calc_value::SameBits` answers for both |
+| Sines, logarithms and powers of the system's library | they stood in the Persian calendar, a depreciation, chart axes, trendlines, shapes and an old password check; repaired. A test of `xtask` keeps them out |
+| Questions the fuzzer chose for every function | 207,739 questions, each as Intel and as AMD: the same bits on Linux and Windows, on ARM (Linux), on an M processor (macOS 15), under Rosetta and on an Intel Mac. As Default both Macs give Intel's answers, and so does a Windows machine with an Intel processor; Linux gives AMD's (222 questions of each of the four files differ between the two) |
+| The tests of `calc-value` and `calc-func` | pass on Linux and Windows, x86-64 and ARM, on the Intel Mac and under Rosetta. On an M processor they pass on macOS 15 (GitHub) and on the M3 Ultra above |
+| Excel's 4,981,510 recorded answers, as AMD | the same matches and the same differences on Linux x86-64 and ARM |
+| The Windows build for Intel on a Windows ARM machine | it gave other last bits (5,460 cells of 3.4 million), because x87 keeps 53 bits there. Repaired: it now calculates in software, as an ARM build does ([x87-in-calc-func.md](../design/x87-in-calc-func.md)). Since then 0 of the 3.4 million differ |
+| Our Intel model against a real Intel Mac and a new Xeon | 0 of 4,194,304 answers differ, on each |
+| Apple's library | [APPLE-LIBRARY.md](../../tools/mac-numerics/APPLE-LIBRARY.md) |
+
+**The cost.** Nanoseconds for one call of a function through CalcFunc, all x87 arithmetic in software as on ARM, measured on an
+Intel server (2.1 GHz, 27 December 2026), not on a Mac. "Native" is an estimate: a call that does no arithmetic, and
+the machine's library function (6 to 12 ns). To measure
+it on a Mac: `cargo run --release -p calc-func --example processor-speed`.
+
+| | LN | EXP | SIN | COS | TAN | ATAN | PMT | NORM.S.DIST | BINOM.DIST | SUM of three |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Intel | 960 | 1,417 | 1,729 | 1,711 | 1,576 | 2,130 | 2,713 | 2,531 | 9,431 | the same |
+| AMD | 625 | 554 | 681 | 663 | 531 | 754 | 1,816 | 1,978 | 7,434 | the same |
+| Native, estimated | 180 | 180 | 185 | 185 | 190 | 185 | not known | not known | not known | not known |
+
+So 100,000 cells of LN or TAN take 0.1 to 0.2 seconds as Intel, and about 0.02 as native. Sums, products and lookups do not
+reach the four instructions and cost the same as Intel and as AMD.
 
 ### One Mac holds several witnesses
 
@@ -472,10 +518,11 @@ VBA's own `Exp`, `Sin` and `Log` have their own code in the CalcVBA repository. 
 1. Who has the Mac, and whether an agent may use its screen.
 2. The Apple Developer Program membership (a yearly fee) and the name on it. Only for giving the program to others.
 3. **An Excel for Mac, signed in to Microsoft 365**, on that Mac, for steps 4 to 6 and 9 of section 4. The other steps do without it.
-4. **Whether DNA Calc should also offer Excel for Mac's own last bits**, as a third setting beside AMD and Intel. Decide it after step 4 of section 4,
-   which shows whether there is a difference at all. For it: a Mac user sees the same digits in both programs. Against it: the reference is
+4. **Whether DNA Calc should also offer Excel for Mac's own last bits**, as a third setting beside AMD and Intel. Decided for now (Govert, 27 December 2026):
+   not at this stage, and the option stays open. A credible one needs far more tests on Macs. On a Mac we emulate Excel for Windows on Intel by default, or on AMD.
+   Meanwhile Excel for Mac's own answers are collected in `tools/mac-batch`. For it: a Mac user sees the same digits in both programs. Against it: the reference is
    Excel for Windows, with no Mac flavour for now (policy, rule 6), and it means a second set of recorded answers for every
-   function. Until then the Mac calculates as AMD, as the browser does.
+   function.
 5. Publishing. Nothing goes on a website, a release page or Homebrew without the owner's yes.
 
 Already decided ([MACOS_POLICY.md](../design/MACOS_POLICY.md), section 7): the Mac behaves as Excel for Windows; Apple
@@ -536,5 +583,7 @@ Add a line for each step you did: date, macOS version, Mac model, commit, what y
 | 2026-12-26 | step 4 | Mac with M3 Ultra, macOS 27.3 | a5d8dbbf5, with changes | two workbooks, each in its own window: File, New; closing the newer one; Quit with a change asks, Cancel keeps both, Don't Save ends the program |
 | 2026-12-26 | step 5 | Mac with M3 Ultra, macOS 27.3 | a5d8dbbf5, with changes | 1 to 4 written, in a pull request of its own. Not tried: a double-click in Finder, trackpad, two screens, input methods |
 | 2026-12-26 | step 7 | Mac with M3 Ultra, macOS 27.3 | a5d8dbbf5, with changes | `deploy/mac/package.sh`, in a pull request of its own, makes the program and a disk image of 83 MB, with the local signature. That build starts and quits; the one of the day before, from bc1ca910d, also calculated, ran the form of step 4 and saved. Not tried: any other Mac |
+| 2026-12-26 | section 4, steps 2 and 3 | Mac with M3 Ultra, macOS 27.3 | 6d376b280 | AMD and Intel: 51,882 of 51,882 the same as under Rosetta; Default: 133 differ in the last bits. Rosetta takes about 1.8 times the processor time of ARM (issue 6) |
+| 2026-12-26 | section 4, steps 4 to 6 | the same, Excel for Mac 16.118.1 | 6d376b280 | Excel for Mac rounds once and has Apple's elementary functions, native and under Rosetta (issue 6) |
 
 The project's own work item is dc-17spk.23. Commit messages of its own people begin with it; yours need not.

@@ -263,10 +263,10 @@ fn explicit_shape_text_runs_survive_save_and_reopen() {
     shape.body.colour = Some(ShapeColour::Rgb(0xff0000));
     shape.body.underline = true;
     shape.body.runs = vec![vec![
-        ShapeTextRun { text: "A&".into(), face: None, size: 1200, bold: true, italic: false, underline: true, colour: Some(ShapeColour::Rgb(0xff0000)) },
-        ShapeTextRun { text: "B".into(), face: Some("A&B\"C".into()), size: 1000, bold: false, italic: true, underline: false, colour: None },
+        ShapeTextRun { text: "A&".into(), face: None, size: 1200, bold: true, italic: false, underline: true, colour: Some(ShapeColour::Rgb(0xff0000)), look: Default::default() },
+        ShapeTextRun { text: "B".into(), face: Some("A&B\"C".into()), size: 1000, bold: false, italic: true, underline: false, colour: None, look: Default::default() },
     ], vec![
-        ShapeTextRun { text: "C".into(), face: None, size: 1000, bold: false, italic: true, underline: false, colour: None },
+        ShapeTextRun { text: "C".into(), face: None, size: 1000, bold: false, italic: true, underline: false, colour: None, look: Default::default() },
     ]];
     shapes.push(shape.clone());
     let model = edited(&loaded, vec![WorkbookOp::SetShapes { sheet, shapes }]);
@@ -283,6 +283,60 @@ fn explicit_shape_text_runs_survive_save_and_reopen() {
     changed = saved_shape.clone();
     changed.body.face = Some("Changed".into());
     assert!(changed.body.rich_runs_for(changed.text.as_ref().unwrap()).is_none());
+}
+
+/// What letters and paragraphs of a shape state is saved, also where the file has the shape already, and a new text there.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn looks_of_letters_and_paragraphs_survive_save_and_reopen() {
+    use calc_doc::model::{ParagraphLook, RunLook, TextSpace};
+    let look = RunLook {
+        east_asian: Some("+mn-ea".into()), complex: Some("Tahoma".into()), symbol: Some("Wingdings".into()), underline: Some("dbl".into()), strike: Some("sngStrike".into()),
+        caps: Some("small".into()), baseline: Some(-25_000), spacing: Some(-150), kerning: Some(1200),
+    };
+    let set = |shape: &mut Shape, runs: Vec<Vec<(&str, RunLook)>>| {
+        let of = |(text, look): (&str, RunLook)| ShapeTextRun { text: text.into(), face: Some("+mn-lt".into()), look, ..shape.body.run_of("") };
+        let runs: Vec<Vec<ShapeTextRun>> = runs.into_iter().map(|runs| runs.into_iter().map(of).collect()).collect();
+        shape.text = Some(runs.iter().map(|runs| runs.iter().map(|run| run.text.as_str()).collect()).collect());
+        shape.body.set_runs(runs);
+    };
+    let save = |loaded: &calc_doc::LoadedWorkbook, shape: &Shape| {
+        let sheet = first_sheet(loaded);
+        let mut shapes = loaded.model().definitions().shapes(sheet).to_vec();
+        shapes.retain(|held| held.id != shape.id);
+        shapes.push(shape.clone());
+        let model = edited(loaded, vec![WorkbookOp::SetShapes { sheet, shapes }]);
+        let again = load(&save_model(loaded, &model).0);
+        let read = again.sheets()[0].shapes().shapes.iter().find(|held| held.name == shape.name).unwrap().clone();
+        assert_eq!((&read.text, &read.body), (&shape.text, &shape.body));
+        (again, read)
+    };
+    let mut shape = new_shape(22);
+    shape.name = "Looks".into();
+    set(&mut shape, vec![vec![("one ", RunLook::default()), ("two", look.clone())], vec![], vec![("three", RunLook::default())]]);
+    (shape.body.size, shape.body.anchor) = (Some(1100), Some("t".into()));
+    (shape.body.vertical_overflow, shape.body.horizontal_overflow) = (Some("clip".into()), Some("clip".into()));
+    shape.body.alignment = vec![Some("ctr".into()), Some("l".into()), Some("r".into())];
+    shape.body.paragraphs = vec![
+        ParagraphLook { left: Some(12_700), first: Some(-6_350), within: Some(TextSpace::Lines(150_000)), after: Some(TextSpace::Points(600)), ..Default::default() },
+        ParagraphLook::default(),
+        ParagraphLook { level: Some(2), right: Some(25_400), on_line: Some("ctr".into()), right_to_left: Some(true), hanging: Some(false), ..Default::default() },
+    ];
+    let (loaded, mut shape) = save(&load(WORKBOOK), &shape);
+    // Another part, with the same text.
+    set(&mut shape, vec![vec![("on", look.clone()), ("e two", RunLook::default())], vec![], vec![("three", look.clone())]]);
+    shape.body.paragraphs[0].after = None;
+    shape.body.paragraphs[1].before = Some(TextSpace::Points(300));
+    let (loaded, mut shape) = save(&loaded, &shape);
+    // Another text.
+    set(&mut shape, vec![vec![("new ", RunLook::default()), ("words", look)]]);
+    shape.body.alignment.truncate(1);
+    shape.body.paragraphs.truncate(1);
+    let (loaded, mut shape) = save(&loaded, &shape);
+    // One font for all.
+    set(&mut shape, vec![vec![("new words", RunLook::default())]]);
+    shape.body.paragraphs.clear();
+    save(&loaded, &shape);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -598,6 +652,13 @@ fn dc_zjsg_2__shapes_paint_workbook() {
         )
         .unwrap();
     }
+    // Lines that stand together in the middle of the shape stay so.
+    let mut centred = paint_shapes();
+    let held = centred.iter_mut().filter(|shape| shape.text.is_some()).map(|shape| shape.body.anchor_centre = true).count();
+    let (kept, _) = save_model(&base, &edited(&base, vec![WorkbookOp::SetShapes { sheet, shapes: centred }]));
+    let kept = load(&kept);
+    assert!(held > 0);
+    assert_eq!(kept.sheets()[0].shapes().shapes.iter().filter(|shape| shape.body.anchor_centre).count(), held);
     // The committed workbook is that save: it reads back as the shapes made, with their text bodies.
     let committed = load(SHAPES_PAINT);
     let read = committed.sheets()[0].shapes();
@@ -1357,6 +1418,32 @@ fn dc_zjsg_9__equations_ink_smartart_and_ole_objects_are_kept_and_drawn_from_the
     assert!(ole_bin.starts_with(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]), "not CFBF: {:?}", &ole_bin[..ole_bin.len().min(8)]);
 }
 
+/// Excel 2007 says only in the legacy drawing where an embedded object or an ActiveX control stands and what it looks like.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn objects_of_an_excel_2007_file_stand_where_its_legacy_drawing_says() {
+    for (bytes, properties) in [(KEPT_OBJECTS, "objectPr"), (ACTIVEX_CONTROLS, "controlPr")] {
+        let sheet = String::from_utf8(part(bytes, "xl/worksheets/sheet1.xml").unwrap()).unwrap();
+        let start = format!("<{properties}");
+        let mut rest = sheet.split(start.as_str());
+        let first = rest.next().unwrap().to_owned();
+        let old = rest.fold(first, |kept, own| kept + own.split_once(&format!("</{properties}>")).unwrap().1);
+        assert_ne!(old, sheet);
+        let old = with_part(bytes, "xl/worksheets/sheet1.xml", old.as_bytes());
+        let look = |bytes: &[u8]| -> Vec<_> {
+            let loaded = load(bytes);
+            let kept = loaded.sheets()[0].shapes().shapes.iter().filter(|shape| matches!(shape.kept.as_deref(), Some("OLE object" | "ActiveX control")));
+            kept.map(|own| {
+                let image = own.media.as_ref().unwrap().image.as_ref().map(|image| image.part.clone());
+                (own.id, own.name.clone(), own.anchor, own.edit_as.clone(), own.description.clone(), image)
+            }).collect()
+        };
+        assert_eq!(look(&old).len(), 1);
+        assert_eq!(look(&old), look(bytes));
+        assert_eq!(load(&save_untouched(&old)).sheets()[0].shapes().shapes, load(&old).sheets()[0].shapes().shapes);
+    }
+}
+
 // dc-zjsg.8 (dz1): activex-controls.xlsx (make-form-controls.py, second output) holds one ActiveX command button and
 // no DrawingML part, only the legacy drawing: the control reads as a kept picture of its `controlPr` image at its
 // anchor, and an untouched save keeps the sheet, the ActiveX parts and the image as stored.
@@ -1472,6 +1559,7 @@ fn scroll_bar() -> calc_doc::model::FormControl {
             from: DrawingPoint { column: 4, column_offset: 0, row: 3, row_offset: 0 },
             to: DrawingPoint { column: 5, column_offset: 0, row: 12, row_offset: 0 },
         },
+        edit_as: None,
         kind: "Scroll".into(),
         caption: None,
         hidden: false,
@@ -1491,6 +1579,7 @@ fn scroll_bar() -> calc_doc::model::FormControl {
         prints: true,
         locked: true,
         disabled: false,
+        lock_aspect: false,
         look: Default::default(),
         list: Default::default(),
     }
@@ -1527,6 +1616,7 @@ fn plain_control(id: u32, kind: &str, from: (u32, u32), to: (u32, u32)) -> calc_
         id,
         name: format!("{kind} {}", id - 1024),
         anchor: two_cell(from, to),
+        edit_as: None,
         kind: kind.into(),
         caption: None,
         hidden: false,
@@ -1546,6 +1636,7 @@ fn plain_control(id: u32, kind: &str, from: (u32, u32), to: (u32, u32)) -> calc_
         prints: true,
         locked: true,
         disabled: false,
+        lock_aspect: false,
         look: Default::default(),
         list: Default::default(),
     }

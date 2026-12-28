@@ -10,7 +10,7 @@
 use crate::descriptor;
 use calc_object_model::{
     AutoArray, AutoArrayShape, AutoError, AutoValue, Call, Descriptor, InterfaceId, InvokeKind, Member,
-    ObjectModel, ObjectRef, ParamFlag,
+    ObjectKey, ObjectModel, ObjectRef, ParamFlag, ReportItem,
     descriptor::{TypeKind, TypeRef},
 };
 use calc_func::value::ExcelText;
@@ -25,7 +25,7 @@ use calcvba_host_api::{
 use calcvba_hal::HostServices;
 use calcvba_runtime::{
     ObjectRef as VbaObjectRef, ObjectRefExt, VarType, Variant,
-    safe_array::{SafeArray, SafeArrayBound},
+    safe_array::{SafeArray, SafeArrayBound, VT_R4_VALUE},
 };
 use std::{
     cell::{Cell, RefCell},
@@ -269,6 +269,11 @@ pub(crate) fn unwrap_model_object(reference: &VbaObjectRef) -> Option<Rc<ModelOb
     host.payload()?
         .downcast_ref::<ModelPayload>()
         .map(|p| p.0.clone())
+}
+
+/// The object of the model that a value is.
+fn own_object(value: &Variant) -> Option<Rc<ModelObject>> {
+    unwrap_model_object(&value.as_object_ref()?)
 }
 
 pub(crate) fn unwrap_host_document(reference: &VbaObjectRef) -> Option<HostObject> {
@@ -693,7 +698,9 @@ pub(crate) fn auto_to_variant(
                     SafeArrayBound { count: columns, lower: lower.1 },
                 ],
             };
-            let safe = SafeArray::from_shape_and_variants(bounds, cells)
+            // Numbers that are all Single make an array of Single, as `Shape.Vertices` answers.
+            let single = arr.values.iter().all(|value| matches!(value, AutoValue::R4(_)));
+            let safe = if single { SafeArray::from_typed_variants_nd(bounds, VT_R4_VALUE, cells) } else { SafeArray::from_shape_and_variants(bounds, cells) }
                 .map_err(|_| AutoError::not_modelled("SafeArray allocation", "dc-piw0"))?;
             Variant::from_safearray(safe)
         }
@@ -814,6 +821,20 @@ fn returns_object(member: &Member) -> bool {
     matches!(result, TypeRef::Pointer(interface) if matches!(*interface, TypeRef::Named(_)))
 }
 
+/// `msoOLEControlObject`, the type of a shape that holds an ActiveX control.
+const ACTIVE_X: i32 = 12;
+
+/// What a running control answers for its shape.
+const PLACE_MEMBERS: [&str; 5] = ["Left", "Top", "Width", "Height", "Visible"];
+
+/// What an `OLEObject` answers, as its `Shape` gives it: sides as Singles, and `msoTrue` for True.
+fn of_shape(value: &Variant) -> Variant {
+    if let Some(shown) = value.as_bool() {
+        return Variant::from_i32(if shown { -1 } else { 0 });
+    }
+    value.as_f64().map_or_else(|| value.clone(), |side| Variant::from_f32(side as f32))
+}
+
 /// The properties that keep an object given to them without `Set`: a series stays linked to the cells, and an icon
 /// format takes the set.
 fn takes_object(interface: InterfaceId, member: &Member) -> bool {
@@ -825,6 +846,17 @@ fn takes_object(interface: InterfaceId, member: &Member) -> bool {
     }
 }
 
+/// The arguments that read the cell given to them: `Find(What:=Range("A1"))` looks for what A1 holds.
+fn reads_value(interface: InterfaceId, member: &Member, argument: &str) -> bool {
+    Descriptor::get().ty(interface).name == "Range"
+        && match member.name.as_str() {
+            "Find" | "Replace" => matches!(argument, "What" | "Replacement"),
+            "AutoFilter" => matches!(argument, "Field" | "Criteria1" | "Criteria2"),
+            "GoalSeek" => argument == "Goal",
+            _ => false,
+        }
+}
+
 impl ModelObject {
     fn invoke_member(
         &self,
@@ -833,25 +865,88 @@ impl ModelObject {
         names: &[Option<&str>],
     ) -> Result<Variant, api::TypedFault> {
         check_lease(self.lease)?;
-        if let Some(answer) = crate::calcforms::ole_member(self.model.identity_space(), &self.object.key, member, values) {
-            return answer.map_err(|(number, description)| fault(number, description));
+        let space = self.model.identity_space();
+        let control = self.control_key(member);
+        let key = control.as_ref().unwrap_or(&self.object.key);
+        if let Some(answer) = crate::calcforms::ole_member(space, key, member, values) {
+            let through_shape = matches!(self.object.key, ObjectKey::Report { item: ReportItem::Shape(_), .. });
+            return answer.map(|value| if through_shape { of_shape(&value) } else { value }).map_err(|(number, description)| fault(number, description));
         }
-        let with_records;
-        let values = if crate::recordset::is_copy(member) {
+        if let Some(answer) = self.each_shape(space, member, values, names) {
+            return answer;
+        }
+        let new_control = self.sheet_for_new_control(space, key, member)?;
+        let value = self.ask_model(member, &self.given_values(member, values, names)?, names)?;
+        self.follow_control(space, key, control.as_ref(), new_control.as_ref(), member, &value)?;
+        Ok(value)
+    }
+
+    /// The worksheet that takes the control which `OLEObjects.Add` or `Shapes.AddOLEObject` makes; `None` for every other member.
+    fn sheet_for_new_control(&self, space: usize, key: &ObjectKey, member: &Member) -> Result<Option<ObjectKey>, api::TypedFault> {
+        let ObjectKey::Report { workbook, sheet, item } = key else { return Ok(None) };
+        if !matches!((item, member.name.as_str()), (ReportItem::OleObjects, "Add") | (ReportItem::Shapes, "AddOLEObject")) {
+            return Ok(None);
+        }
+        let sheet = ObjectKey::Worksheet { workbook: *workbook, sheet: *sheet };
+        if !crate::calcforms::takes_controls(space, &sheet, || self.own_value("Parent")) {
+            let refusal = AutoError::not_modelled("OLEObjects.Add on a sheet without a module of its own", "dc-m2mm5");
+            return Err(map_auto_error(&*self.model, refusal));
+        }
+        Ok(Some(sheet))
+    }
+
+    /// The values of a call as the member takes them: the records of a recordset, and the value of an object that is
+    /// assigned without `Set`.
+    fn given_values<'v>(
+        &self,
+        member: &Member,
+        values: &'v [Variant],
+        names: &[Option<&str>],
+    ) -> Result<std::borrow::Cow<'v, [Variant]>, api::TypedFault> {
+        if crate::recordset::is_copy(member) {
             let outside = outside_of(&self.model);
-            with_records = crate::recordset::with_records(values, names, outside.as_deref())
-                .map_err(|(number, description)| fault(number, description))?;
-            &with_records
-        } else if member.invoke == InvokeKind::Put
+            return crate::recordset::with_records(values, names, outside.as_deref())
+                .map(Into::into)
+                .map_err(|(number, description)| fault(number, description));
+        }
+        if member.invoke == InvokeKind::Put
             && !takes_object(self.object.interface, member)
             && let Some((value, given)) = values.split_last()
             && let Some(plain) = self.plain_value(value)?
         {
-            with_records = given.iter().cloned().chain([plain]).collect();
-            &with_records
-        } else {
-            values
+            return Ok(given.iter().cloned().chain([plain]).collect::<Vec<_>>().into());
+        }
+        if matches!(member.name.as_str(), "Find" | "Replace" | "AutoFilter" | "GoalSeek") && values.iter().any(|value| value.as_object_ref().is_some()) {
+            return self.read_values(member, values, names).map(Into::into);
+        }
+        Ok(values.into())
+    }
+
+    /// The call itself. `Application.Run` nests here once for each macro that runs another, so what is only needed
+    /// before or after the call stands in functions of its own: their stack is free again while the macro runs.
+    fn ask_model(&self, member: &Member, values: &[Variant], names: &[Option<&str>]) -> Result<Variant, api::TypedFault> {
+        let (args, handed) = self.arguments_for(member, values, names)?;
+        let call = Call {
+            interface: self.object.interface,
+            member,
+            args,
+            lcid: 0,
         };
+        let invoke = || self.model.invoke_with_observation(&self.object, &call);
+        let (result, returned) = match handed {
+            Some(given) => crate::run_values::calling(given, invoke),
+            None => (invoke(), None),
+        };
+        self.answer_of(member, result, returned)
+    }
+
+    /// The arguments of a call for the object model, and for `Application.Run` the values that its macro gets.
+    fn arguments_for<'v>(
+        &self,
+        member: &Member,
+        values: &'v [Variant],
+        names: &[Option<&str>],
+    ) -> Result<(Vec<AutoValue>, Option<&'v [Variant]>), api::TypedFault> {
         // The macro that `Application.Run` starts gets the values themselves, also those the object model has no form for.
         let handed = match values {
             [name, given @ ..] if member.name == "Run" && d_is_application(self.object.interface) && names.iter().all(Option::is_none) => {
@@ -865,26 +960,26 @@ impl ModelObject {
             None => bind_arguments(member, values, names),
         };
         let args = args.map_err(|err| map_auto_error(&*self.model, err))?;
-        let call = Call {
-            interface: self.object.interface,
-            member,
-            args,
-            lcid: 0,
-        };
-        // What the macro said of its own error comes back from Application.Run, whatever its number.
-        let runs = call.member.name == "Run";
-        let told = |err| match err {
-            AutoError::Excel { number, description } if runs && !description.is_empty() => api::TypedFault { description, ..fault(number, "") },
+        Ok((args, handed.map(|(_, given)| given)))
+    }
+
+    /// The value of a call that the object model answered with `result`; `returned` is what a macro gave back itself.
+    fn answer_of(
+        &self,
+        member: &Member,
+        result: Result<(AutoValue, Option<std::num::NonZeroU32>), AutoError>,
+        returned: Option<Variant>,
+    ) -> Result<Variant, api::TypedFault> {
+        let (result, observation) = result.map_err(|err| match err {
+            // What the macro said of its own error comes back from Application.Run, whatever its number.
+            AutoError::Excel { number, description } if member.name == "Run" && !description.is_empty() => {
+                api::TypedFault { description, ..fault(number, "") }
+            }
             err => map_auto_error(&*self.model, err),
-        };
-        let invoke = || self.model.invoke_with_observation(&self.object, &call).map_err(told);
-        let (result, observation) = match handed {
-            Some((_, given)) => match crate::run_values::calling(given, invoke) {
-                (Ok(_), Some(returned)) => return Ok(returned),
-                (result, _) => result?,
-            },
-            None => invoke()?,
-        };
+        })?;
+        if let Some(returned) = returned {
+            return Ok(returned);
+        }
         let mut value = if matches!(result, AutoValue::Empty) && returns_object(member) {
             Variant::nothing()
         } else {
@@ -894,6 +989,109 @@ impl ModelObject {
             value.set_observation_tag(tag);
         }
         Ok(value)
+    }
+
+    /// Let the running controls follow a call that made, renamed or linked one of them. `value` is what the call gave.
+    fn follow_control(
+        &self,
+        space: usize,
+        key: &ObjectKey,
+        control: Option<&ObjectKey>,
+        new_control: Option<&ObjectKey>,
+        member: &Member,
+        value: &Variant,
+    ) -> Result<(), api::TypedFault> {
+        if member.invoke == InvokeKind::Put && matches!(member.name.as_str(), "LinkedCell" | "ListFillRange") {
+            // The control works with the cells as the workbook keeps them from now on.
+            let kept = self.named(Some(member.name.as_str()), InvokeKind::Get).map(|read| self.invoke_member(read, &[], &[]));
+            if let Some(Ok(kept)) = kept {
+                crate::calcforms::put_ole_cells(space, key, &member.name, kept);
+            }
+        }
+        if let Some(sheet) = new_control
+            && !own_object(value).and_then(|made| {
+                // Of a shape its control.
+                if member.name == "Add" { Some(made) } else { own_object(&own_object(&made.own_value("OLEFormat")?)?.own_value("Object")?) }
+            }).is_some_and(|made| made.run_control(sheet))
+        {
+            return Err(fault(1004, "Cannot insert object."));
+        }
+        if member.invoke == InvokeKind::Put
+            && member.name == "Name"
+            && let Some(ObjectKey::Report { workbook, sheet, item: ReportItem::OleObject(before) }) = control
+            && let Some(name) = self.text_of("Name")
+        {
+            crate::calcforms::rename_sheet_control(space, &ObjectKey::Worksheet { workbook: *workbook, sheet: *sheet }, before, &name);
+        }
+        Ok(())
+    }
+
+    /// The place, size and visibility of several shapes with an ActiveX control among them: each shape is asked by itself,
+    /// because the running control answers for its own.
+    fn each_shape(&self, space: usize, member: &Member, values: &[Variant], names: &[Option<&str>]) -> Option<Result<Variant, api::TypedFault>> {
+        let ObjectKey::Report { workbook, sheet, item: ReportItem::ShapeRange(items) } = &self.object.key else { return None };
+        if !PLACE_MEMBERS.contains(&member.name.as_str()) || member.invoke == InvokeKind::Get && items.len() > 1 {
+            return None;
+        }
+        if !crate::calcforms::has_controls(space, &ObjectKey::Worksheet { workbook: *workbook, sheet: *sheet }) {
+            return None;
+        }
+        let item = self.named(Some("Item"), InvokeKind::Method)?;
+        let shapes: Option<Vec<_>> = (1..=items.len() as i32)
+            .map(|at| own_object(&self.ask_model(item, &[Variant::from_i32(at)], &[None]).ok()?))
+            .collect();
+        let shapes = shapes?;
+        if !shapes.iter().any(|shape| shape.own_value("Type").and_then(|kind| kind.as_i32()) == Some(ACTIVE_X)) {
+            return None;
+        }
+        let mut last = Variant::empty();
+        for shape in shapes {
+            match shape.invoke_member(shape.named(Some(member.name.as_str()), member.invoke)?, values, names) {
+                Ok(value) => last = value,
+                fault => return Some(fault),
+            }
+        }
+        Some(Ok(last))
+    }
+
+    /// The object by its name, as the running controls know it, where it is one that code put on the sheet.
+    fn control_key(&self, member: &Member) -> Option<ObjectKey> {
+        let ObjectKey::Report { workbook, sheet, item } = &self.object.key else { return None };
+        match item {
+            ReportItem::PlacedControl(_) => {}
+            // The place, size and visibility of an ActiveX control through its shape.
+            ReportItem::Shape(_) if PLACE_MEMBERS.contains(&member.name.as_str()) => {
+                let of = ObjectKey::Worksheet { workbook: *workbook, sheet: *sheet };
+                if !crate::calcforms::has_controls(self.model.identity_space(), &of) || self.own_value("Type")?.as_i32() != Some(ACTIVE_X) {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+        if member.name == "Name" && member.invoke == InvokeKind::Get {
+            return None;
+        }
+        Some(ObjectKey::Report { workbook: *workbook, sheet: *sheet, item: ReportItem::OleObject(self.text_of("Name")?) })
+    }
+
+    fn own_value(&self, member: &str) -> Option<Variant> {
+        self.invoke_member(self.named(Some(member), InvokeKind::Get)?, &[], &[]).ok()
+    }
+
+    fn text_of(&self, member: &str) -> Option<String> {
+        Some(self.own_value(member)?.as_bstr()?.to_string())
+    }
+
+    /// Make the running control of this `OLEObject`, which a macro has just put on `sheet`.
+    fn run_control(&self, sheet: &ObjectKey) -> bool {
+        let side = |member: &str| match variant_to_auto(&self.own_value(member)?) {
+            Ok(AutoValue::R8(points)) => Some(points),
+            _ => None,
+        };
+        let place = || Some([side("Left")?, side("Top")?, side("Width")?, side("Height")?]);
+        let (Some(class), Some(name), Some(place)) = (self.text_of("progID"), self.text_of("Name"), place()) else { return false };
+        let sheet_name = self.own_value("Parent").and_then(|parent| own_object(&parent)?.text_of("Name")).unwrap_or_default();
+        crate::calcforms::add_sheet_control(self.model.identity_space(), sheet, &sheet_name, &class, &name, place)
     }
 
     /// Gives the caller's arguments the values that the call left in them.
@@ -1119,6 +1317,17 @@ impl ModelObject {
 
     /// The value of an object that stands to the right of an assignment without `Set`: its default member's, as Excel
     /// reads it from the object it is passed. `None` for another value and an object without one.
+    /// The arguments of a call, with the value of each object where the member wants one ([`reads_value`]).
+    fn read_values(&self, member: &Member, values: &[Variant], names: &[Option<&str>]) -> Result<Vec<Variant>, api::TypedFault> {
+        let own: Vec<_> = member.arguments().map(|own| own.name.as_deref().unwrap_or_default()).collect();
+        values.iter().enumerate().map(|(at, value)| {
+            let argument = names.get(at).copied().flatten().or_else(|| own.get(at).copied()).unwrap_or_default();
+            let argument = own.iter().find(|name| name.eq_ignore_ascii_case(argument)).copied().unwrap_or_default();
+            let plain = if reads_value(self.object.interface, member, argument) { self.plain_value(value)? } else { None };
+            Ok(plain.unwrap_or_else(|| value.clone()))
+        }).collect()
+    }
+
     fn plain_value(&self, value: &Variant) -> Result<Option<Variant>, api::TypedFault> {
         let Some(object) = value.as_object_ref() else { return Ok(None) };
         if let Some(own) = unwrap_model_object(&object) {
@@ -1129,6 +1338,9 @@ impl ModelObject {
         }
         if calcvba_lib::objects::is_object(&object) {
             return Ok(calcvba_lib::objects::dispatch(&object, "", calcvba_bundle::ProjectMemberKind::PropertyGet, &[], &[]).ok());
+        }
+        if object.is_project_instance() {
+            return crate::stand_in::default_value(&object, &self.model);
         }
         Ok(outside_of(&self.model).and_then(|outside| {
             use calcvba_com::call::{ComCallKind, ComMember};
@@ -1158,7 +1370,8 @@ impl ModelObject {
         self.invoke_member(member, &[], &[]).map(Some)
     }
 
-    fn enumerate_items(&self) -> Result<Vec<Variant>, api::TypedFault> {
+    /// What `For Each` goes through in a Range: its areas, or their rows or columns.
+    fn range_parts(&self) -> Result<Option<Vec<Rc<ModelObject>>>, api::TypedFault> {
         check_lease(self.lease)?;
         let d = Descriptor::get();
         // For Range, iterate cells in each area in area order (matches Excel, OBJECT_MODEL.md §9).
@@ -1189,20 +1402,30 @@ impl ModelObject {
                 of: None,
             });
             let area_count = areas_obj.collection_count()?;
-            let mut items = Vec::new();
+            // A range of rows or columns (`Range.Rows`) gives those, of every area.
+            if area_count == 1 {
+                let own = self.self_weak.upgrade().ok_or_else(|| fault(424, "Object required"))?;
+                return Ok(Some(vec![own]));
+            }
+            let view = self.object.area_view().and_then(|view| d.member(self.object.interface, view, InvokeKind::Get));
+            let mut areas = Vec::new();
             for a in 1..=area_count {
                 let area_var = areas_obj.collection_item(a)?;
                 let Some(area_ref) = area_var.as_object_ref().and_then(|r| unwrap_model_object(&r))
                 else {
                     return Err(fault(438, "Areas.Item did not return Range"));
                 };
-                let cell_count = area_ref.collection_count()?;
-                for c in 1..=cell_count {
-                    items.push(area_ref.collection_item(c)?);
-                }
+                let viewed = view.map(|view| area_ref.invoke_member(view, &[], &[])).transpose()?;
+                let area_ref = viewed.and_then(|viewed| viewed.as_object_ref()).and_then(|r| unwrap_model_object(&r)).unwrap_or(area_ref);
+                areas.push(area_ref);
             }
-            return Ok(items);
+            return Ok(Some(areas));
         }
+        Ok(None)
+    }
+
+    fn enumerate_items(&self) -> Result<Vec<Variant>, api::TypedFault> {
+        let d = Descriptor::get();
         let count = self.collection_count()?;
         let mut items = Vec::with_capacity(count as usize);
         // The axes of a chart have no numbers of their own: a kind, and the group of series they belong to.
@@ -1383,6 +1606,23 @@ impl HostObjectServices for ModelObject {
     fn enumerator(&self, context: &mut api::TypedContext) -> Result<HostEnumerator, i32> {
         if let Some(own) = self.here() {
             return own.enumerator(context);
+        }
+        // The cells of a range are made one at a time: a loop over a whole column often ends early.
+        if let Some(parts) = api::with_native_call(context, || self.range_parts()).map_err(|fault| fault.publish(context))? {
+            let mut parts = parts.into_iter();
+            let (mut part, mut at) = (parts.next(), 0);
+            return Ok(HostEnumerator::new(move |context| {
+                // The loop goes as far as the range reaches now: its code may have deleted or inserted cells.
+                while let Some(range) = &part
+                    && api::with_native_call(context, || range.collection_count()).map_or(true, |count| at >= count)
+                {
+                    (part, at) = (parts.next(), 0);
+                }
+                let Some(range) = &part else { return Ok(None) };
+                at += 1;
+                let item = api::with_native_call(context, || range.collection_item(at)).map_err(|fault| fault.publish(context))?;
+                Ok(Some(api::Value::Variant(item)))
+            }));
         }
         let items = api::with_native_call(context, || self.enumerate_items())
             .map_err(|fault| fault.publish(context))?;

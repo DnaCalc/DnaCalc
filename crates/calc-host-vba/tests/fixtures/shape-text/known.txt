@@ -1,0 +1,2 @@
+Font.Name = 	taken, then String Aptos Narrow
+after Name:	Bold=Long 0; Italic=Long 0; Size=Single 10.55; Name=String Aptos Narrow; NameAscii=String Aptos Narrow; NameFarEast=String MS Gothic; NameComplexScript=String Tahoma; NameOther=String Verdana; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 2000; Kerning=Single 0; RGB=0

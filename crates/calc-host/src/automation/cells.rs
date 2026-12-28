@@ -75,16 +75,13 @@ impl WorkbookAutomation {
                     OWNER,
                 ));
             }
-            let named = range.areas()[0];
-            let from = super::clipboard::copied_part(session, named);
-            let place = to.areas()[0];
-            let to = super::clipboard::pasted_part("Copy", named, from, place)?;
+            // Whole columns and rows are taken as such: only the used cells are written, and their widths go along.
+            let from = range.areas()[0];
+            let to = super::clipboard::pasted_part("Copy", from, from, to.areas()[0])?;
             self.guard_area(session, Self::written_area(from, to, false))?;
             if cut {
                 self.guard_locked(session, &range)?;
             }
-            // References follow the whole columns that were cut.
-            let (from, to) = if cut { (named, place) } else { (from, to) };
             Ok(SessionCommand::Copy { from, to, cut })
         })?;
         Ok(AutoValue::Bool(true))
@@ -239,12 +236,6 @@ impl WorkbookAutomation {
                     })
             };
             // The whole sheet is every row: deleting it clears every cell and adjusts references as Excel does.
-            if (whole_rows || whole_columns) && from_after {
-                return Err(AutoError::not_modelled(
-                    "Range.Insert CopyOrigin xlFormatFromRightOrBelow on whole rows or columns",
-                    OWNER,
-                ));
-            }
             if whole_rows {
                 return axis_edit(Axis::Rows, first.row(), area.row_count());
             }
@@ -291,10 +282,33 @@ impl WorkbookAutomation {
             }
             why => why,
         })?;
-        if let (Some(clip), Some(room)) = (clip, room.get()) {
+        if let (Some(clip), Some(room)) = (&clip, room.get()) {
             self.fill_room(target, call, clip, room)?;
+        } else if let Some(room) = room.get().filter(|room| from_after && (whole_rows(*room) || whole_columns(*room))) {
+            self.formats_from_after(target, call, room)?;
         }
         Ok(AutoValue::Bool(true))
+    }
+
+    /// Whole rows or columns inserted with `xlFormatFromRightOrBelow` take the formats of the one that now follows them.
+    fn formats_from_after(&self, target: &ObjectRef, call: &Call<'_>, room: GridArea) -> Result<(), AutoError> {
+        let last = room.last();
+        let next = if whole_rows(room) {
+            (last.row() < MAX_ROWS).then(|| (CellKey::new(room.sheet(), last.row() + 1, 1), CellKey::new(room.sheet(), last.row() + 1, MAX_COLUMNS)))
+        } else {
+            (last.column() < MAX_COLUMNS).then(|| (CellKey::new(room.sheet(), 1, last.column() + 1), CellKey::new(room.sheet(), MAX_ROWS, last.column() + 1)))
+        };
+        let Some((Ok(from), Ok(to))) = next else { return Ok(()) };
+        let source = GridArea::new(from, to).map_err(|_| AutoError::excel(1004, "Insert method of Range class failed"))?;
+        self.mutate(target, call, |session, _| {
+            let failed = |why: String| AutoError::excel(1004, format!("Insert method of Range class failed: {why}"));
+            let snapshot = crate::CopySnapshot::capture(session.host(), source).map_err(|why| failed(why.to_string()))?;
+            let source = crate::PasteSource::Snapshot { snapshot: &snapshot, cut: false };
+            crate::prepare_paste(session.host(), source, room, crate::PasteMode::Formats)
+                .map(|plan| SessionCommand::Command(WorkbookCommand::Paste(plan)))
+                .map_err(failed)
+        })?;
+        Ok(())
     }
 
     /// The areas of a range that has several, the last ones on the sheet first, so that no change moves one that is still
@@ -394,7 +408,7 @@ impl WorkbookAutomation {
     }
 
     /// Puts the marked cells into the room made for them. The rows or columns of a Cut leave their old place.
-    fn fill_room(&self, target: &ObjectRef, call: &Call<'_>, clip: InsertedClip, room: GridArea) -> Result<(), AutoError> {
+    fn fill_room(&self, target: &ObjectRef, call: &Call<'_>, clip: &InsertedClip, room: GridArea) -> Result<(), AutoError> {
         if !clip.cut {
             self.mutate(target, call, |session, _| {
                 self.guard_area(session, room)?;
@@ -534,11 +548,7 @@ impl WorkbookAutomation {
         if method != 1 {
             return refuse("by stroke count");
         }
-        let case_sensitive = match call.arg(9) {
-            AutoValue::Missing | AutoValue::Empty => false,
-            AutoValue::Bool(value) => *value,
-            _ => return Err(geometry::type_mismatch()),
-        };
+        let case_sensitive = geometry::flag(call.arg(9), false)?;
         let mut keys = Vec::new();
         let mut texts_as_numbers = Vec::new();
         for (key, order, option) in [(0usize, 1usize, 12usize), (2, 4, 13), (5, 6, 14)] {

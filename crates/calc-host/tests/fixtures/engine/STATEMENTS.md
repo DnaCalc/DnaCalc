@@ -1,0 +1,1631 @@
+# Excel calculation statements and executable cases
+
+## Summary
+
+The suite contains **577 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+
+**Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
+build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
+
+The [48 cases on names and conditional counts](#names-and-conditional-counts)
+expose two differences. Excel includes a named subtotal in an outer total
+where DNA Calc excludes it. In a conditional count that covers its own cell,
+Excel responds to edits when the first criterion excludes that cell.
+
+The [64 cases from
+ten more spreadsheet implementations](#other-spreadsheet-implementations)
+exposed a calculation difference even when the formula's own row is never
+selected. In [the shortest comparison](other-ep-excluded-sumif/scenario.json),
+Excel updates a total from 6 to 9. DNA Calc keeps 6 through a full rebuild.
+
+The [86 tracker, Gist and creator workbooks](#deep-behaviour-tests) exposed 35 formula mismatches in
+six cases. The most useful numerical example is [a three-term running sum](gist-scan-plus/scenario.json).
+In SCAN and REDUCE, Excel returned zero where DNA Calc returned 0.125.
+Both engines returned zero for the same additions in separate worksheet cells.
+Three of the six cases show disagreements about overlapping spills and their readers.
+
+Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
+The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
+[Run all 577 or select a group](#run-from-the-repository-root).
+
+## Where the differences stand
+
+This snapshot covers the first 429 workbooks on 28 December 2026. Only the cases under "Open" differed in that run. See [further experiments](#further-experiments) for subsequent batches.
+`summary.json` holds the counts.
+
+| Repaired | Rule in Excel | Workbooks |
+|---|---|---|
+| Conditional functions over their own cell | The target is read only in the rows the criteria select, and a criteria range only in the rows the criteria before it leave open. A formula in a row that is left out is on no circular reference. | `other-ep-excluded-*`, `other-ep-conditional-*`, `other-ep-multi-*`, `other-ep-count-self-*`, `other-ep-criterion-self-*`, `other-ep-exclude-*` |
+| Nested subtotals | SUBTOTAL and AGGREGATE leave out a cell whose own text calls one of them, in a LAMBDA or an untaken branch too, and the cells it spills into. They count a cell that gets its subtotal from a defined name. | `creator-subtotal-*`, `creator-nest-*`, `creator-aggregate-name` |
+| Sums near zero in SCAN and REDUCE | The last addition or subtraction of a LAMBDA's body is adjusted near zero, as a formula's is. LET's result is not. | `gist-scan-*`, `gist-cancel-*` |
+| Names for a range across sheets | As an argument the name is what the range itself is, `=SUM(RegionData)` as `=SUM(North:South!B2)`. | `creator-span-*` |
+| Two table columns with one heading | The column on the right gets the number, also when the heading was typed over the left one. | `creator-header-*` |
+| Which cells hold a formula | Every cell of an old array formula and every cell that a what-if table fills does: ISFORMULA is TRUE and FORMULATEXT gives the text in braces. Of a spill only the first cell does. | `creator-detect-*`, `creator-cse-whole`, `creator-cse-row-order` |
+| What-if tables whose trial values read the input cell | A row or column value is worked out while the values of the table cell before stand: down the rows for a column input, across the columns for a row input, row by row for both. | `creator-substitute-*`, `creator-trial-trial-formula` |
+| What-if tables beside others, and Range.Calculate | While one table sets its input cells, the cells of another keep their values. Range.Calculate leaves the cells of a table as they are. | `creator-trial-*` |
+| Two spills that cross in an opened file | The second is not on a circular reference with the first. | `gc-unblock-shrink` |
+| Formula text of EDATE and EOMONTH | A range given to a function that refuses ranges is shown without `@`. | `creator-lift-edate`, `creator-lift-eomonth` |
+
+| Open | What Excel does | Workbooks |
+|---|---|---|
+| A range that holds its own formula | `=A1:C5` in B3 is a numeric 0 and does not spill. Other shapes do spill, so the rule needs more readings. | `gc-self-overlap` |
+| A reader below a spill that reads its own cells | It keeps #SPILL! after the block is cleared. | `gc-fill-crossing` |
+| Range.Calculate on part of a circular chain | With iteration on, the cell is worked out from the values that the cells outside the range hold. | `other-ic-range-*`, `other-ic-interest-partial` |
+| An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
+
+## Further experiments
+
+### Row visibility and recalculation
+
+Across 78 new workbooks and 680 states, **37 workbooks differed** between Excel and DNA Calc at `a881cec2d`. Of 4,131 formula readings, 3,600 matched and 531 differed. None were refused. One discrepancy can affect several cells and persist over many steps. A second Excel session for each batch reproduced 431 states across the 37 differing cases and 13 controls.
+
+| Experiments | Workbooks | With differences | Formula readings that differed |
+|---|---:|---:|---:|
+| [Manual hiding, filters and aggregate options](#hidden-rows-and-filtered-rows) | 23 | 3 | 22 |
+| [Repeating a filter or a hide operation](#repeating-a-filter-or-a-hide-operation) | 12 | 5 | 88 |
+| [Helpers and dynamic arrays](#visibility-through-helper-formulas) | 10 | 2 | 38 |
+| [Spill references and explicit ranges](#a-hidden-spill-child-and-two-addresses-for-the-same-range) | 12 | 10 | 82 |
+| [Recalculation outside the selected rows](#which-visibility-commands-trigger-another-calculation) | 12 | 10 | 201 |
+| [Matching filter keys](#matching-filter-keys) | 9 | 7 | 100 |
+
+Start with [one circular cell](cw-rowpass-count/scenario.json) to observe calculation passes, [a spill and its rectangle](creator-spillhide-rebuild/scenario.json) to isolate when a result becomes stale, and [hiding before filtering](creator-visibility-mixed/scenario.json) for the difference between manual and filtered visibility.
+
+### Matching filter keys
+
+The amounts are 2, 4, 8, 16 and 32 in row order. Each subtotal uniquely identifies which rows Excel and DNA Calc included. These observations apply to the AutoFilter criteria passed by the test script.
+
+- [Blanks](creator-filterkey-blanks/scenario.json). The blank filter gives 14 in Excel and 2 in DNA Calc. Excel includes the missing key, the empty formula result and the ordinary space. Neither includes the nonbreaking space or zero.
+- [Numbers stored as text](creator-filterkey-numeric/scenario.json). Filtering for `=2` gives 54 versus 62. The extra 8 comes from text `02`. In Excel, `<>2` then gives 44, so equality and inequality do not split this mixed column into complementary sets.
+- [Error values and labels](creator-filterkey-error/scenario.json). For `=#N/A` Excel includes the error and the text with that spelling, giving 6. DNA Calc gives 2.
+- [Spaces](creator-filterkey-spaces/scenario.json). For `=a` Excel gives 30 and DNA Calc gives 6. Excel includes leading and trailing ordinary spaces in this example.
+
+```text
+cargo xtask scenario --case creator-filterkey-blanks --case creator-filterkey-numeric --case creator-filterkey-error --out target/filter-keys
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 9 workbooks and 78 states. Of 608 formula readings, 508 matched and 100 differed. A fresh Excel session reproduced all 78 states in 9 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Ablebits / Filter blank and non-blank cells](https://www.ablebits.com/office-addins-blog/excel-filter-add-use-remove/) | [creator-filterkey-blanks](creator-filterkey-blanks/scenario.json) | Select blanks and non-blanks among a missing key, an empty formula result, two kinds of space and a numeric zero. | 15 | 0 |
+| [Ablebits / Filter blank and non-blank cells](https://www.ablebits.com/office-addins-blog/excel-filter-add-use-remove/) | [creator-filterkey-boolean](creator-filterkey-boolean/scenario.json) | Filter a logical constant, logical formula, text TRUE, number one and false. Compare equality and negation. | 5 | 0 |
+| [Ablebits / Filter blank and non-blank cells](https://www.ablebits.com/office-addins-blog/excel-filter-add-use-remove/) | [creator-filterkey-error](creator-filterkey-error/scenario.json) | Filter actual errors alongside text with the same spelling. Replace an error with its text while filtered. | 20 | 0 |
+| [Ablebits / Filter data with wildcards](https://www.ablebits.com/office-addins-blog/excel-wildcard-find-replace-filter-formulas/) | [creator-filterkey-literal](creator-filterkey-literal/scenario.json) | Compare literal question mark, asterisk and tilde with single-character and unrestricted patterns. | 0 | 0 |
+| [Ablebits / Filter blank and non-blank cells](https://www.ablebits.com/office-addins-blog/excel-filter-add-use-remove/) | [creator-filterkey-numeric](creator-filterkey-numeric/scenario.json) | Compare a number and its text representations with leading zeroes and formula results. Try equality, inequalities and a pattern. | 5 | 0 |
+| [Ablebits / Filter data with wildcards](https://www.ablebits.com/office-addins-blog/excel-wildcard-find-replace-filter-formulas/) | [creator-filterkey-spaces](creator-filterkey-spaces/scenario.json) | Test equality with a leading or trailing space and compare the results with a text wildcard. | 25 | 0 |
+| [Ablebits / Filter blank and non-blank cells](https://www.ablebits.com/office-addins-blog/excel-filter-add-use-remove/) | [creator-filterkey-switch](creator-filterkey-switch/scenario.json) | Keep a blank criterion active while a formula changes from empty text to a word and back. Reapply after each change. | 20 | 0 |
+| [Ablebits / Filter data with wildcards](https://www.ablebits.com/office-addins-blog/excel-wildcard-find-replace-filter-formulas/) | [creator-filterkey-wild-number](creator-filterkey-wild-number/scenario.json) | Test one-character and prefix patterns on stored numbers and text digits. Invert the prefix pattern. | 0 | 0 |
+| [Ablebits / Filter blank and non-blank cells](https://www.ablebits.com/office-addins-blog/excel-filter-add-use-remove/) | [creator-filterkey-zero](creator-filterkey-zero/scenario.json) | Filter by zero and by blanks. Compare a genuine zero with an empty key, a text zero, false and a zero-length formula result. | 10 | 0 |
+
+### Which visibility commands trigger another calculation?
+
+[One cell is enough](cw-rowpass-count/scenario.json). Set the iteration limit to one and enter `=A3+1` in A3. Compare changes from the saved opening state. Nothing else in this workbook depends on row visibility.
+
+| Command | Excel A3 | DNA Calc A3 |
+|---|---:|---:|
+| Open | 5 | 5 |
+| Hide row 3 | 6 | 6 |
+| Hide again | 7 | 6 |
+| Hide a third time | 8 | 6 |
+| Show row 3 | 9 | 7 |
+| Show again | 9 | 7 |
+| Calculate | 10 | 8 |
+| Full calculation | 11 | 9 |
+| Rebuild | 12 | 10 |
+
+In this [Excel recording](cw-rowpass-count/excel.json), repeating Hide advances the counter and repeating Show leaves it alone. The gap persists because subsequent calculations advance both engines by the same amount. A [converging formula](cw-rowpass-direct/scenario.json) also gives different values.
+
+The effect reaches beyond the selected rows. Repeatedly hiding [an unused row](cw-rowpass-empty/scenario.json) or [a row on another sheet](cw-rowpass-sheet/scenario.json) changes the iterative formulas on Grid. The two manual calculation controls match throughout. This narrows the discrepancy to when calculation runs in these examples.
+
+```text
+cargo xtask scenario --case cw-rowpass-count --case cw-rowpass-sheet --case cw-rowpass-manual --out target/visibility-passes
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 12 workbooks and 105 states. Of 369 formula readings, 168 matched and 201 differed. A fresh Excel session reproduced all 105 states in 12 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-again](cw-rowpass-again/scenario.json) | Reapply a filter with no edits, then after changing a filtered value without changing its group. All iterative cells lie outside the filter columns. | 28 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-all](cw-rowpass-all/scenario.json) | Choose a numeric filter that accepts every value twice. Reapply it and then remove it. | 24 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-block](cw-rowpass-block/scenario.json) | Repeat a two-row hide and then hide a partially overlapping block. Show a subset twice. | 28 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-count](cw-rowpass-count/scenario.json) | Repeat a hide operation with a nonconverging counter as the sole formula. Each iteration adds exactly one. | 7 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-direct](cw-rowpass-direct/scenario.json) | Change visibility with neither a subtotal nor a dependent of the iterative formula. Observe the circular cell itself. | 6 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-empty](cw-rowpass-empty/scenario.json) | Hide and show an unused row well below the used range twice. No visibility functions are present. | 24 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-equivalent](cw-rowpass-equivalent/scenario.json) | Switch between two different filter criteria that leave the same rows visible, then reapply and remove the filter. | 20 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-manual](cw-rowpass-manual/scenario.json) | Issue repeated hide and show commands in manual mode. Calculate once for each pair of commands. | 0 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-manual-filter](cw-rowpass-manual-filter/scenario.json) | Apply and reapply the same criterion in manual mode. Calculate before and after removing the filter. | 0 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-other](cw-rowpass-other/scenario.json) | Filter a second sheet containing only constants. Repeat the filter and reapply it while reading first-sheet iterations. | 24 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-sheet](cw-rowpass-sheet/scenario.json) | Hide a row on a second sheet containing only constants. The first sheet holds all iterative formulas. | 24 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-visible](cw-rowpass-visible/scenario.json) | Start by showing an already visible populated row twice, then hide it twice and show it again. | 16 | 0 |
+
+### A hidden spill child and two addresses for the same range
+
+[Five consecutive numbers](creator-spillhide-rebuild/scenario.json) isolate a difference in when the two totals update. B2 contains `=SEQUENCE(C1)` with C1 set to 5. Hiding row 6 hides the 5. The [Excel recording](creator-spillhide-rebuild/excel.json) shows the following results.
+
+| Step | Excel SUBTOTAL(109,B2#) | Excel SUBTOTAL(109,B2:B6) | DNA Calc for both |
+|---|---:|---:|---:|
+| Open | 15 | 15 | 15 |
+| Hide row 6 | 15 | 10 | 10 |
+| Calculate | 15 | 10 | 10 |
+| Calculate full | 10 | 10 | 10 |
+| Rebuild | 10 | 10 | 10 |
+
+The corresponding AGGREGATE maximum is 5 versus 4 until full calculation. Even [calculating the reader directly](creator-spillhide-range/scenario.json) leaves the discrepancy in Excel. [Clearing a blocked spill while hidden](creator-spillhide-blocked/scenario.json) reverses the direction on reveal. Excel keeps 10 while DNA Calc returns 15. The [control without spill operators](creator-spillhide-nohash/scenario.json) agrees throughout.
+
+```text
+cargo xtask scenario --case creator-spillhide-rebuild --case creator-spillhide-blocked --case creator-spillhide-nohash --out target/hidden-child
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 12 workbooks and 99 states. Of 643 formula readings, 561 matched and 82 differed. A fresh Excel session reproduced all 99 states in 12 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-anchor](creator-spillhide-anchor/scenario.json) | Hide the anchor first. Hide two more children and show the anchor while its children remain hidden. | 6 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-blocked](creator-spillhide-blocked/scenario.json) | Start with the spill blocked. Hide the blocking row, clear the obstruction while hidden, then reveal it. | 3 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-filter](creator-spillhide-filter/scenario.json) | Filter the adjacent group column so only children are excluded. Reapply, remove and switch to manual hiding of the same rows. | 6 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-indirect](creator-spillhide-indirect/scenario.json) | Compare INDIRECT, INDEX and OFFSET references reaching the same child whose visibility changes. | 10 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-input](creator-spillhide-input/scenario.json) | Hide a spill child, edit the original source at the matching position, then restore visibility. Compare the source subtotal too. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-manual](creator-spillhide-manual/scenario.json) | Hide a child in manual mode, calculate the rectangle, then the spill reference. Show the child and calculate normally. | 6 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-matrix](creator-spillhide-matrix/scenario.json) | Hide a row of a rectangular spill. Compare the spill sum with an explicit two-column region. | 4 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-name](creator-spillhide-name/scenario.json) | Compare a name for the spill and a name for the fixed rectangle with their direct counterparts. | 14 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-nohash](creator-spillhide-nohash/scenario.json) | Compare only explicit ranges and a single child reference, without any spill operators in the readers. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-range](creator-spillhide-range/scenario.json) | Calculate the downstream difference, the spill reader and the child range separately after hiding a child. | 18 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-rebuild](creator-spillhide-rebuild/scenario.json) | Hide only a child and leave it hidden through ordinary calculation, full calculation and rebuild. | 6 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-resize](creator-spillhide-resize/scenario.json) | Shrink the spill past a hidden child and grow back across it. Then change only the hidden state. | 9 | 0 |
+
+### Visibility through helper formulas
+
+[One subtotal per row](creator-vismask-helper/scenario.json) and [MAP over INDEX references](creator-vismask-index/scenario.json) both expose the same difference after hiding a row and then applying a filter. In the helper version at step 2, Excel's C4 is 1 and DNA Calc's is 0. The FILTER result starts with 2 in both engines, but its second element is 8 versus 32. A comparison of the top left value alone would miss the disagreement. Excel returns three elements totalling 42 and DNA Calc two totalling 34. The MAP version also gives those counts and totals.
+
+The other eight cases match, including [a table column](creator-vismask-table/scenario.json) and [a named LAMBDA](creator-vismask-lambda/scenario.json).
+
+```text
+cargo xtask scenario --case creator-vismask-helper --case creator-vismask-index --out target/visibility-helpers
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 10 workbooks and 91 states. Of 469 formula readings, 431 matched and 38 differed. A fresh Excel session reproduced all 36 states in 4 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-blank](creator-vismask-blank/scenario.json) | Use an empty string, true blank and zero as visibility probes. Compare a mask based on labels with one based on amounts. | 0 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-byrow](creator-vismask-byrow/scenario.json) | Compare BYROW over the original cells and over a calculated array with a reference selected by INDEX. | 0 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-helper](creator-vismask-helper/scenario.json) | Use one helper per row to drive a FILTER spill and a sum. Compare helper values, spill length and a single direct subtotal. | 22 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-index](creator-vismask-index/scenario.json) | Use MAP with INDEX on row numbers. Compare the mask spill with a direct count and weighted sum. | 16 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-indirect](creator-vismask-indirect/scenario.json) | Compare a direct row with INDIRECT and OFFSET before and after an address change. Hide the old and new target separately. | 0 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-lambda](creator-vismask-lambda/scenario.json) | Pass a single cell to a named LAMBDA and a local LET. Compare direct SUBTOTAL and an explicitly computed argument. | 0 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-manual](creator-vismask-manual/scenario.json) | Change the visibility mask in manual mode. Calculate the consumer first, then the spill anchor, then the consumer again. | 0 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-offset](creator-vismask-offset/scenario.json) | Use a vector of single-row OFFSET references to build a visibility mask. Compare a conditional count, a weighted sum and ordinary COUNTIF. | 0 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-relative](creator-vismask-relative/scenario.json) | Use a caller-relative name in one-cell subtotals. Copy down and compare the helper column with an explicit reference. | 0 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-table](creator-vismask-table/scenario.json) | Hide table members while comparing a structured reference and the same cells in ordinary address notation. | 0 | 0 |
+
+### Repeating a filter or a hide operation
+
+Charles Williams describes recalculation after repeated filter selections and changes to row visibility. These tests use one iteration per calculation and four circular formulas that each halve their distance from 100. They expose an extra pass even if the visible rows do not change.
+
+- At step 2 of [applying the same filter twice](cw-rowcalc-same/scenario.json), C2, C3 and C4 inside the list and C7 outside it are all 99.21875 in Excel and 98.4375 in DNA Calc. [Hiding an already hidden row](cw-rowcalc-hide/scenario.json) gives the same split. The [ordinary calculation control](cw-rowcalc-control/scenario.json) matches throughout.
+- [Filtering for blanks](cw-rowcalc-empty/scenario.json) includes both an empty string from a formula and an empty cell in Excel. DNA Calc counts only the latter toward the subtotal, giving 4 instead of 6. After editing that cell and reapplying, the totals are 2 versus 0.
+- [Showing a filtered row by hand](cw-rowcalc-unhide/scenario.json) makes both subtotal codes return 46 in Excel while DNA Calc still reports 42. Reapplying the filter restores agreement.
+
+```text
+cargo xtask scenario --case cw-rowcalc-control --case cw-rowcalc-same --case cw-rowcalc-hide --out target/repeated-filter
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 12 workbooks and 103 states. Of 741 formula readings, 653 matched and 88 differed. A fresh Excel session reproduced all 62 states in 7 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-bounds](cw-rowcalc-bounds/scenario.json) | Combine criteria on two fields, replace one criterion, then edit a key and reapply. | 0 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-control](cw-rowcalc-control/scenario.json) | Perform only ordinary calculation passes on the same single-step iterative formulas used by the filter and hide tests. | 0 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-empty](cw-rowcalc-empty/scenario.json) | Filter for empty then nonempty fields. Compare a missing key, empty text, zero and a Boolean. | 12 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-formula-key](cw-rowcalc-formula-key/scenario.json) | Filter a computed column, edit a precedent to reverse two decisions and compare ordinary calculation with explicitly reapplying the filter. | 0 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-hide](cw-rowcalc-hide/scenario.json) | Repeat hide and show on the same row. Observe the selected iterative cell, its neighbours and an outside control. | 35 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-manual](cw-rowcalc-manual/scenario.json) | Filter in manual mode. Calculate an ordinary SUM and then only the visibility-sensitive subtotal before clearing the filter. | 0 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-none](cw-rowcalc-none/scenario.json) | Exclude all data. Compare counts, errors and a dependent IFERROR on restoring a single matching row. | 0 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-outside](cw-rowcalc-outside/scenario.json) | Place the subtotal inputs outside the AutoFilter columns but on the same rows. Keep one input beneath the filter range. | 0 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-same](cw-rowcalc-same/scenario.json) | Repeat the identical filter, reapply it, then clear it. Use single-step iterative formulas inside and outside the range to expose recalculation. | 30 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-swap](cw-rowcalc-swap/scenario.json) | Switch from one group to another with an extra manually hidden row. Check the effect of removing the filter. | 8 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-unhide](cw-rowcalc-unhide/scenario.json) | Manually show a filtered-out row, reapply, show all rows and then remove the filter. Compare 9 and 109 throughout. | 3 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-wildcard](cw-rowcalc-wildcard/scenario.json) | Filter with a wildcard, escape it for a literal match and invert the condition. Compare the subtotal and a separate COUNTIF. | 0 | 0 |
+
+### Hidden rows and filtered rows
+
+The Excel test script now performs the same visibility steps as the DNA runner. `hide-rows` and `show-rows` take a sheet, a one-based first row and a count. `filter` takes a range including its header, a one-based field and a condition. `filter-again` reapplies the sheet filter and `filter-off` removes it. The comparisons below measure formula results after each operation. They do not compare the row flags directly.
+
+- [Hide before filtering](creator-visibility-mixed/scenario.json). Row 4 contributes 8. Hiding it and then applying a filter that accepts it gives 42 in Excel and 34 in DNA Calc for `SUBTOTAL(109,B2:B6)`. Reapplying and removing the filter exposes further differences.
+- [Filter before hiding](creator-hiddenagg-filtered/scenario.json). Hiding a matching row under an active filter changes even `SUBTOTAL(9,B2:B6)` to 34 in Excel. DNA Calc keeps 42. After the filter is removed, Excel gives 69 and DNA Calc gives 61 for the four odd AGGREGATE options.
+- [Hide the last spill child](creator-hiddenagg-spill/scenario.json). At step 1, `SUBTOTAL(109,B2#)` still reads 15 in Excel and reads 10 in DNA Calc. The largest value via `B2#` reads 5 versus 4. The same ranking over `B2:B6` agrees. Hiding the anchor next brings the results together.
+
+The [eleven pairs of SUBTOTAL codes](creator-visibility-pairs/scenario.json) agree through hiding all rows and restoring a single row. The [eight AGGREGATE options](creator-hiddenagg-matrix/scenario.json) also agree when a hidden error is repaired.
+
+```text
+cargo xtask scenario --case creator-visibility-mixed --case creator-hiddenagg-filtered --case creator-hiddenagg-spill --out target/row-visibility
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 23 workbooks and 204 states. Of 1,301 formula readings, 1,279 matched and 22 differed. A fresh Excel session reproduced all 51 states in 6 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-areas](creator-hiddenagg-areas/scenario.json) | Use separate ranges, overlapping arguments and a union. Hide shared and unshared observations separately. | 0 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-average](creator-hiddenagg-average/scenario.json) | Compare all AVERAGE options when only a nested result remains visible, then when no input is visible. | 0 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-coerce](creator-hiddenagg-coerce/scenario.json) | Pass the same numbers directly, through arithmetic, through INDEX and through a reference operator to LARGE. | 0 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-filtered](creator-hiddenagg-filtered/scenario.json) | Run all SUM options on a filtered list. Apply a manual hide to a surviving row and compare before and after removing the filter. | 7 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-indirect](creator-hiddenagg-indirect/scenario.json) | Compare name, INDIRECT and OFFSET references with a direct reference to the hidden row. | 0 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-manual](creator-hiddenagg-manual/scenario.json) | Calculate the outer reader, then only one of two totals in manual mode. Recalculate the sheet after revealing a row. | 0 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-matrix](creator-hiddenagg-matrix/scenario.json) | Test all eight options for SUM. Hide the error, a subtotal containing it and an aggregate in turn. Repair the error while hidden. | 0 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-options](creator-hiddenagg-options/scenario.json) | Change the option cell while a nested result, a number and an error are hidden. Restore the error on its own. | 0 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-rank](creator-hiddenagg-rank/scenario.json) | Compare all eight options for second largest with errors and nested totals. Hide and restore them individually. | 0 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-spill](creator-hiddenagg-spill/scenario.json) | Compare a spill reference with its rectangle and an array generated inside LARGE. Hide a child, then the anchor and resize. | 2 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-statistics](creator-hiddenagg-statistics/scenario.json) | Compare median, inclusive percentile and exclusive quartile when hidden observations change the interpolation points. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-blocks](creator-visibility-blocks/scenario.json) | Hide overlapping blocks, show just the middle, edit the remaining hidden number and reveal it. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-counter](creator-visibility-counter/scenario.json) | Count empty text, a true blank, zero, a Boolean and an error. Hide the error before changing the other rows. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-filter](creator-visibility-filter/scenario.json) | Filter two rows out, edit their values and change a group while the filter is active. Reapply the same filter before removing it. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-function](creator-visibility-function/scenario.json) | Switch a live function code between manual-hide policies without unhiding the input. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-horizontal](creator-visibility-horizontal/scenario.json) | Hide the only row in a horizontal subtotal. Compare two single cells, a horizontal range and separate arguments. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-manual](creator-visibility-manual/scenario.json) | In manual mode calculate the downstream difference before the visibility-sensitive total. Reverse the process on reveal. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-manual-input](creator-visibility-manual-input/scenario.json) | Edit a visible input in manual mode, hide an unrelated row and then hide the edited input before calculating. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-mixed](creator-visibility-mixed/scenario.json) | Use manual hiding before a filter, while the filter is active and after removing it. | 13 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-multi](creator-visibility-multi/scenario.json) | Compare separate and overlapping range arguments, an intersection and a union while rows disappear. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-pairs](creator-visibility-pairs/scenario.json) | Run all eleven pairs of SUBTOTAL codes over identical rows. Hide every value and restore one row before the rest. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-self](creator-visibility-self/scenario.json) | Hide the subtotal formula itself, then hide the source and reveal the formula first. Watch an external dependent. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-sheet](creator-visibility-sheet/scenario.json) | Hide equal row numbers on the reader and source sheets separately. Compare the same total evaluated on both sheets. | 0 | 0 |
+
+### Calculation after edits and circular spills
+
+Across these six batches, 29 of 70 new workbooks differed in a replay of 645 states. Of 2,698 formula readings, 2,390 matched, 274 returned different values and 34 were refused. Repeated readings of one difference can count many times. All 29 differing workbooks and 14 controls reproduced in fresh Excel sessions. The results below also cover [moving formulas](#moving-formulas-before-recalculation) and [name scope](#which-name-does-an-edit-change).
+
+### When a spill reads its own output
+
+These 25 follow-ups to [GridCraft #3401](https://github.com/storytold/gridcraft/issues/3401) separate the position of the anchor from the history of the formula. The original report motivated the experiments. The results here come from the new workbooks.
+
+- **Enter a formula inside its source.** In [the smallest horizontal case](gc-footprint-row/scenario.json), put 11 in A1 and enter `=A1:C1` in B1. Excel returns numeric zero with no children. DNA Calc returns 11 and spills. All 16 variations gave zero with no spill in Excel, including a vertical range, corners, edge positions, INDEX and OFFSET. The difference survives a rebuild and disappears when the source moves clear.
+- **Let only children overlap.** With [B3 reading C1:E5](gc-fringe-east/scenario.json), Excel records a spill but both `IFERROR` readers of `B3#` return their fallback of -1. After C1 changes from 11 to 21, B3 stays at 11 in Excel and becomes 21 in DNA Calc. In the [non-overlapping control](gc-fringe-separate/scenario.json), both update.
+- **Switch an existing spill to a circular source.** At step 2, [replacing the formula](gc-fringe-warm-direct/excel.json) clears the children and sets B3 to zero in Excel. Even then its reader H3 still shows 7. [Switching an IF branch](gc-fringe-warm-if/excel.json) instead retains B3 at 7 and C4 at 13 through the rebuild at step 5. DNA Calc then has 19 and 0. CHOOSE, INDIRECT and OFFSET reproduce the retained values.
+
+The spill comparisons also flag 1,270 different child readings. Keep these separate from the formula totals.
+
+```text
+cargo xtask scenario --case gc-footprint-row --case gc-fringe-east --case gc-fringe-warm-direct --case gc-fringe-warm-if --out target/spill-history
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 25 workbooks and 292 states. Of 615 formula readings, 377 matched and 238 differed. A fresh Excel session reproduced all 292 states in 25 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-arithmetic](gc-footprint-arithmetic/scenario.json) | Test the same centre with arithmetic on the source. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-bottom](gc-footprint-bottom/scenario.json) | Test a three by three square, bottom edge. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-centre](gc-footprint-centre/scenario.json) | Test a three by three square, centre. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-clean](gc-footprint-clean/scenario.json) | Test a three by five range, centre with no child readers. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-column](gc-footprint-column/scenario.json) | Test one column, middle row. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-corner](gc-footprint-corner/scenario.json) | Test a two by two square, bottom right. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-far](gc-footprint-far/scenario.json) | Test a three by five range, fourth row. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-index](gc-footprint-index/scenario.json) | Test the same centre with INDEX returning the whole range. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-left](gc-footprint-left/scenario.json) | Test a three by three square, left edge. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-near](gc-footprint-near/scenario.json) | Test a three by five range, second row. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-offset](gc-footprint-offset/scenario.json) | Test the same centre with OFFSET returning the whole range. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-readers](gc-footprint-readers/scenario.json) | Test a three by five range, centre with child readers. Change the first source cell from number to text, rebuild, then remove the overlap. | 21 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-right](gc-footprint-right/scenario.json) | Test a three by three square, right edge. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-row](gc-footprint-row/scenario.json) | Test one row, middle column. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-seed](gc-footprint-seed/scenario.json) | Test the reported three by eight shape, fifth row. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-top](gc-footprint-top/scenario.json) | Test a three by three square, top edge. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-fringe-diagonal](gc-fringe-diagonal/scenario.json) | Anchor B3 stays outside the source and the source starts one row down and one column to the right. Watch the spill size, child and sum after editing a non-overlapping input. | 14 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-fringe-east](gc-fringe-east/scenario.json) | Anchor B3 stays outside the source and the source starts one column to the right. Watch the spill size, child and sum after editing a non-overlapping input. | 14 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-fringe-separate](gc-fringe-separate/scenario.json) | Anchor B3 stays outside the source and the source starts just beyond the output. Watch the spill size, child and sum after editing a non-overlapping input. | 0 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-fringe-south](gc-fringe-south/scenario.json) | Anchor B3 stays outside the source and the source starts one row below. Watch the spill size, child and sum after editing a non-overlapping input. | 14 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-fringe-warm-choose](gc-fringe-warm-choose/scenario.json) | Start with a populated spill, switch to a source containing its anchor via CHOOSE, then switch back twice. | 15 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-fringe-warm-direct](gc-fringe-warm-direct/scenario.json) | Start with a populated spill, switch to a source containing its anchor via formula replacement, then switch back twice. | 10 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-fringe-warm-if](gc-fringe-warm-if/scenario.json) | Start with a populated spill, switch to a source containing its anchor via IF, then switch back twice. | 15 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-fringe-warm-indirect](gc-fringe-warm-indirect/scenario.json) | Start with a populated spill, switch to a source containing its anchor via INDIRECT, then switch back twice. | 15 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-fringe-warm-offset](gc-fringe-warm-offset/scenario.json) | Start with a populated spill, switch to a source containing its anchor via OFFSET, then switch back twice. | 15 | 0 |
+
+### Moving formulas before recalculation
+
+Three batches cover 11 cuts, 12 special pastes and 10 shifts of individual cells or strips. Four workbooks differ.
+
+- [Transposing a dirty chain](creator-transpose-manual/scenario.json) in manual mode leaves F2 and F3 at 4 and 8 in Excel. DNA Calc already has 8 and 16. Calculating F3 alone preserves the difference. Calculating both cells removes it. In the [partial Paste Values control](creator-freeze-partial/excel.json), both engines freeze 18 from a recalculated cell and 11 from its stale dependent.
+- Moving one member of an iterative pair changes the low bits. Immediately after [cutting B1 to E2](creator-relocate-cycle/scenario.json), Excel gives C1 as 2.666666030883789 and DNA Calc gives 2.66650390625. [Inserting a cell above B1](creator-shift-cycle/scenario.json) also separates the results. In both cases the difference survives another input edit and disappears when the loop is broken.
+- [Inserting above a spill](creator-shift-anchor/scenario.json) succeeds in Excel. DNA Calc refuses the first shift and leaves 30 readings unavailable. All 30 follow from this one operation.
+
+```text
+cargo xtask scenario --case creator-transpose-manual --case creator-relocate-cycle --case creator-shift-cycle --case creator-shift-anchor --out target/moved-formulas
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 33 workbooks and 261 states. Of 1,546 formula readings, 1,500 matched and 16 differed. DNA Calc refused 30 readings. A fresh Excel session reproduced all 54 states in 6 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Exceljet / How to convert formulas to values](https://exceljet.net/videos/how-to-convert-formulas-to-values) | [creator-freeze-binary](creator-freeze-binary/scenario.json) | Freeze an intermediate between representable decimals. Subtract the live result and magnify the residual before editing the input. | 0 | 0 |
+| [Exceljet / How to convert formulas to values](https://exceljet.net/videos/how-to-convert-formulas-to-values) | [creator-freeze-child](creator-freeze-child/scenario.json) | Freeze only spill children and then shrink the source until all copied children disappear. | 0 | 0 |
+| [Exceljet / How to convert formulas to values](https://exceljet.net/videos/how-to-convert-formulas-to-values) | [creator-freeze-dirty](creator-freeze-dirty/scenario.json) | Paste a dirty two-stage chain as values before calculation and repeat after calculation. | 0 | 0 |
+| [Exceljet / How to convert formulas to values](https://exceljet.net/videos/how-to-convert-formulas-to-values) | [creator-freeze-in-place](creator-freeze-in-place/scenario.json) | Replace both dirty formulas with their own values in place. Check that later input edits leave them frozen. | 0 | 0 |
+| [Exceljet / How to convert formulas to values](https://exceljet.net/videos/how-to-convert-formulas-to-values) | [creator-freeze-overwrite](creator-freeze-overwrite/scenario.json) | Freeze a result over a formula with a different precedent and check both dependency paths. | 0 | 0 |
+| [Exceljet / How to convert formulas to values](https://exceljet.net/videos/how-to-convert-formulas-to-values) | [creator-freeze-partial](creator-freeze-partial/scenario.json) | Calculate just the first link before freezing both links. Compare the pasted pair with the live chain. | 0 | 0 |
+| [Exceljet / How to convert formulas to values](https://exceljet.net/videos/how-to-convert-formulas-to-values) | [creator-freeze-types](creator-freeze-types/scenario.json) | Freeze empty text, an actual blank, an error and a Boolean over existing numbers. Test their types after clearing the source. | 0 | 0 |
+| [Exceljet / Move a formula and keep references from changing](https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas) | [creator-relocate-cycle](creator-relocate-cycle/scenario.json) | Move one member of a converging circular pair. Read the consumer before breaking and restoring the loop. | 6 | 0 |
+| [Exceljet / Move a formula and keep references from changing](https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas) | [creator-relocate-dirty](creator-relocate-dirty/scenario.json) | Move a dirty intermediate in manual mode. Calculate its consumer first, then the moved cell. | 0 | 0 |
+| [Exceljet / Move a formula and keep references from changing](https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas) | [creator-relocate-indirect](creator-relocate-indirect/scenario.json) | Separate a direct reader from a string address and an OFFSET reader after a move. | 0 | 0 |
+| [Exceljet / Move a formula and keep references from changing](https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas) | [creator-relocate-interior](creator-relocate-interior/scenario.json) | Move the middle of a range with its formula. Compare a fixed rectangle, a single reference and a union. | 0 | 0 |
+| [Exceljet / Move a formula and keep references from changing](https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas) | [creator-relocate-mixed](creator-relocate-mixed/scenario.json) | Move a formula together with only one of its mixed, absolute and relative inputs. | 0 | 0 |
+| [Exceljet / Move a formula and keep references from changing](https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas) | [creator-relocate-name](creator-relocate-name/scenario.json) | Cut the whole area behind a name, then cut just one member back. | 0 | 0 |
+| [Exceljet / Move a formula and keep references from changing](https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas) | [creator-relocate-overlap](creator-relocate-overlap/scenario.json) | Slide a chain right by one cell. Compare a reader of the entire block with readers of subsets. | 0 | 0 |
+| [Exceljet / Move a formula and keep references from changing](https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas) | [creator-relocate-overwrite](creator-relocate-overwrite/scenario.json) | Overwrite another formula with a live intermediate and edit the two upstream branches separately. | 0 | 0 |
+| [Exceljet / Move a formula and keep references from changing](https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas) | [creator-relocate-sheet-block](creator-relocate-sheet-block/scenario.json) | Move the input and its formula to a different sheet while leaving a downstream reader behind. | 0 | 0 |
+| [Exceljet / Move a formula and keep references from changing](https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas) | [creator-relocate-sheet-link](creator-relocate-sheet-link/scenario.json) | Move just the formula to another sheet with a conflicting input, then calculate the source sheet first. | 0 | 0 |
+| [Exceljet / Move a formula and keep references from changing](https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas) | [creator-relocate-spill](creator-relocate-spill/scenario.json) | Relocate a spill anchor alone. Compare a spill reference with two individual child addresses through growth and shrinkage. | 0 | 0 |
+| [Allen Wyatt / Adding Rows without Changing a Cell Reference](https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html) | [creator-shift-anchor](creator-shift-anchor/scenario.json) | Insert above a spill anchor, then contract the spill and delete the gap. Contrast the anchor, an old child and an address string. | 0 | 30 |
+| [Allen Wyatt / Adding Rows without Changing a Cell Reference](https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html) | [creator-shift-cycle](creator-shift-cycle/scenario.json) | Insert into one column of a two-cell circular pair, break the loop, then shift back and restore it. | 6 | 0 |
+| [Allen Wyatt / Adding Rows without Changing a Cell Reference](https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html) | [creator-shift-dirty](creator-shift-dirty/scenario.json) | Shift a stale formula away from its input in manual mode. Calculate the downstream reader before the relocated intermediate. | 0 | 0 |
+| [Allen Wyatt / Adding Rows without Changing a Cell Reference](https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html) | [creator-shift-hole](creator-shift-hole/scenario.json) | Delete a single interior cell upward and reinsert it. Compare a rectangle with a reference to the lost cell. | 0 | 0 |
+| [Allen Wyatt / Adding Rows without Changing a Cell Reference](https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html) | [creator-shift-intersection](creator-shift-intersection/scenario.json) | Compare the intersection of two areas with an explicit reference to their common cell after a narrow insertion. | 0 | 0 |
+| [Allen Wyatt / Adding Rows without Changing a Cell Reference](https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html) | [creator-shift-leading](creator-shift-leading/scenario.json) | Insert at a locked endpoint in just one column. Compare the full rectangle, the column and an indirect endpoint. | 0 | 0 |
+| [Allen Wyatt / Adding Rows without Changing a Cell Reference](https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html) | [creator-shift-name](creator-shift-name/scenario.json) | Insert inside a named column and delete the original first member. Compare a range name and a fixed-size OFFSET. | 0 | 0 |
+| [Allen Wyatt / Adding Rows without Changing a Cell Reference](https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html) | [creator-shift-sideways](creator-shift-sideways/scenario.json) | Shift part of a row to the right and then left. Check a horizontal range and a column crossing the shift. | 0 | 0 |
+| [Allen Wyatt / Adding Rows without Changing a Cell Reference](https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html) | [creator-shift-strip](creator-shift-strip/scenario.json) | Insert a strip across two of three columns. Compare a fully covered subrange with the larger sum. | 0 | 0 |
+| [Allen Wyatt / Adding Rows without Changing a Cell Reference](https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html) | [creator-shift-unblock](creator-shift-unblock/scenario.json) | Remove a spill obstruction by shifting it down, then shrink and grow the source across the moved obstruction. | 0 | 0 |
+| [Journal of Accountancy / Transposition errors in Excel](https://www.journalofaccountancy.com/issues/2012/apr/transpositionerrors/) | [creator-transpose-chain](creator-transpose-chain/scenario.json) | Rotate a block with two dependent columns into a stack of dependent rows. Edit the original and the copy independently. | 0 | 0 |
+| [Journal of Accountancy / Transposition errors in Excel](https://www.journalofaccountancy.com/issues/2012/apr/transpositionerrors/) | [creator-transpose-locks](creator-transpose-locks/scenario.json) | Compare the four combinations of row and column locks after transposing a formula row. Read each rewritten formula. | 0 | 0 |
+| [Journal of Accountancy / Transposition errors in Excel](https://www.journalofaccountancy.com/issues/2012/apr/transpositionerrors/) | [creator-transpose-manual](creator-transpose-manual/scenario.json) | Transpose a dirty chain in manual mode. Calculate the last copied cell before the first. | 4 | 0 |
+| [Journal of Accountancy / Transposition errors in Excel](https://www.journalofaccountancy.com/issues/2012/apr/transpositionerrors/) | [creator-transpose-outside](creator-transpose-outside/scenario.json) | Rotate a reference above the worksheet boundary while preserving an absolute control. | 0 | 0 |
+| [Journal of Accountancy / Transposition errors in Excel](https://www.journalofaccountancy.com/issues/2012/apr/transpositionerrors/) | [creator-transpose-sheet](creator-transpose-sheet/scenario.json) | Transpose a local and an explicitly qualified reference to a sheet with different inputs. | 0 | 0 |
+
+### Which name does an edit change?
+
+[Two prices](creator-bind-shadow/scenario.json) gives the workbook and Out sheet separate definitions of `UnitPrice`. Both engines agree until step 3, when an unqualified name edit assigns `=Grid!$A$1*3`. Excel's Grid and Out readers return 8 and 24. DNA Calc returns 24 and 11. After a further input edit and rebuild, the pairs are 6 and 18 versus 18 and 11. See the [Excel recording](creator-bind-shadow/excel.json). The difference is in which readers change, even though the formula text stays the same. This observation is specific to the runner's name edit in this workbook.
+
+All eleven controls match, including [a caller-relative running total](creator-bind-prefix/scenario.json) and [a sheet rename with the same competing definitions](creator-bind-rename-sheet/scenario.json).
+
+```text
+cargo xtask scenario --case creator-bind-shadow --out target/price-scope
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 12 workbooks and 92 states. Of 537 formula readings, 513 matched and 20 differed. DNA Calc refused 4 readings. A fresh Excel session reproduced all 92 states in 12 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-chained](creator-bind-chained/scenario.json) | Use a relative name inside a second named calculation. Retarget the first name without rewriting its readers. | 0 | 0 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-column](creator-bind-column/scenario.json) | Use fixed row and relative column in a name. Copy across, fill again, then change the middle source. | 0 | 0 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-diagonal](creator-bind-diagonal/scenario.json) | Both coordinates are relative. Copy the reader independently down and right. Only the diagonal target changes. | 0 | 0 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-insert](creator-bind-insert/scenario.json) | Insert a row through the readers, copy a reader into the gap, then delete the row above it. | 0 | 0 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-lambda](creator-bind-lambda/scenario.json) | Pass the relative reference through a named function. Compare a direct reference to the name and one resolved inside the function. | 0 | 0 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-manual](creator-bind-manual/scenario.json) | Replace a relative name by an absolute one and restore it in manual mode. Calculate one reader before its neighbours. | 0 | 0 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-offset](creator-bind-offset/scenario.json) | The named reference is one row below the caller. Compare copied readers with their explicit addresses. | 0 | 0 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-prefix](creator-bind-prefix/scenario.json) | Keep the first endpoint fixed and vary the last row with the caller. Compare a running total and the size of the named range. | 0 | 0 |
+| [Ablebits / Scope of a name](https://www.ablebits.com/office-addins-blog/excel-named-range/) | [creator-bind-rename-sheet](creator-bind-rename-sheet/scenario.json) | Rename a sheet whose local price hides the global name. Check the formula text in the referring sheet. | 0 | 0 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-row](creator-bind-row/scenario.json) | Give three readers the same formula. Edit each source row separately and observe which readers move. | 0 | 0 |
+| [Ablebits / Scope of a name](https://www.ablebits.com/office-addins-blog/excel-named-range/) | [creator-bind-shadow](creator-bind-shadow/scenario.json) | Define both a global price and a sheet-local price. Compare explicit, unqualified and indirect lookups on two sheets. | 20 | 4 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-spill](creator-bind-spill/scenario.json) | Compare one dynamic array using a relative name to individual formulas in three rows. Change only the anchor input. | 0 | 0 |
+
+### Calculation model findings from 54 workbooks
+
+Thirty workbooks expose a difference. In 28, at least one calculated
+result mismatches. In five, DNA Calc cannot evaluate at least one formula.
+Three workbooks exhibit both. The counts below cover 485 states, including
+repeated readings of the same cell. All 30 affected workbooks reproduced
+their recorded states in a second Excel session.
+
+| Experiment | Workbooks | Affected | Formula readings | Matched | Mismatched | Refused |
+|---|---:|---:|---:|---:|---:|---:|
+| [What-if tables](#what-if-tables-and-partial-calculation) | 14 | 7 | 1,674 | 1,577 | 69 | 28 |
+| [Cross-sheet calculation](#which-sheet-owns-the-pending-calculation) | 12 | 0 | 1,063 | 1,063 | 0 | 0 |
+| [Legacy array dependencies](#when-one-array-result-feeds-the-next) | 7 | 6 | 515 | 321 | 36 | 158 |
+| [Order of trial inputs](#trial-inputs-that-depend-on-the-substituted-cell) | 12 | 11 | 1,136 | 733 | 403 | 0 |
+| [Detecting formulas](#which-cells-contain-formulas) | 9 | 6 | 591 | 414 | 177 | 0 |
+| **Total** | **54** | **30** | **4,979** | **4,108** | **685** | **186** |
+
+### Which cells contain formulas?
+
+Enter `=A1:A3*10` in B1:B3 as a legacy array, then repeat in a second
+workbook as a dynamic formula in B1. Both engines return 20, 30 and 40
+in both workbooks. The following queries distinguish them.
+
+| Query at open | [Excel legacy array](creator-detect-legacy/excel.json) | DNA Calc legacy array | [Dynamic spill](creator-detect-spill/excel.json), both engines |
+|---|---|---|---|
+| `ISFORMULA(B2)` | TRUE | FALSE | FALSE |
+| `FORMULATEXT(B1)` | `{=A1:A3*10}` | `=A1:A3*10` | `=A1:A3*10` |
+| `FORMULATEXT(B2)` | `{=A1:A3*10}` | #N/A | #N/A |
+| `SUMPRODUCT(--ISFORMULA(B1:B3))` | 3 | 1 | 1 |
+
+[Clearing the array and entering the same expression as a spill](creator-detect-clear/scenario.json)
+restores agreement. A [what-if table](creator-detect-table/excel.json)
+shows a similar distinction. For a table result Excel reports TRUE and
+`{=TABLE(,D5)}`, whereas DNA Calc reports FALSE and #N/A.
+These are values returned by functions. The recorded formula texts of the
+workbooks themselves match. The [rectangular array](creator-detect-rectangle/scenario.json)
+also yields 18 differing spill child readings, counted separately.
+
+```powershell
+cargo xtask scenario --case creator-detect-legacy --case creator-detect-spill --case creator-detect-table --out target/detect-formulas
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 9 workbooks and 60 states. Of 591 formula readings, 414 matched and 177 differed. A fresh Excel session reproduced all 60 states in 9 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Exceljet / FORMULATEXT](https://exceljet.net/functions/formulatext-function) | [creator-detect-address](creator-detect-address/scenario.json) | Pass the middle member through INDEX, OFFSET, a name and INDIRECT. Shift the requested row to the anchor and back. | 39 | 0 |
+| [Exceljet / Counting formulas](https://exceljet.net/formulas/count-cells-that-contain-formulas) | [creator-detect-clear](creator-detect-clear/scenario.json) | Remove the entire legacy array and enter the same expression as a spill. Compare the count before and after, then switch to a single value. | 6 | 0 |
+| [Exceljet / FORMULATEXT](https://exceljet.net/functions/formulatext-function) | [creator-detect-error](creator-detect-error/scenario.json) | Extend a two-value result into a third cell. Test whether the padding error is still identified as a formula. | 36 | 0 |
+| [Exceljet / ISFORMULA](https://exceljet.net/functions/isformula-function) | [creator-detect-individual](creator-detect-individual/scenario.json) | Fill the output with three separate formulas. Replace just the middle one by an equal constant, then restore its formula. | 0 | 0 |
+| [Exceljet / ISFORMULA](https://exceljet.net/functions/isformula-function) | [creator-detect-legacy](creator-detect-legacy/scenario.json) | Ask the same two questions of each member of a three-cell legacy array. Compare their sum with the count of formula cells. | 36 | 0 |
+| [Exceljet / Counting formulas](https://exceljet.net/formulas/count-cells-that-contain-formulas) | [creator-detect-rectangle](creator-detect-rectangle/scenario.json) | Count a two-by-two array by row and column. Read the lower-right formula and expose the entire ISFORMULA result as an array. | 30 | 0 |
+| [Exceljet / ISFORMULA](https://exceljet.net/functions/isformula-function) | [creator-detect-resize](creator-detect-resize/scenario.json) | Shrink and regrow a dynamic result. Leave the individual observers in place as their target cells alternate between empty and populated. | 0 | 0 |
+| [Exceljet / ISFORMULA](https://exceljet.net/functions/isformula-function) | [creator-detect-spill](creator-detect-spill/scenario.json) | Use the same expression as a dynamic spill instead of a fixed array. Keep all six individual checks unchanged. | 0 | 0 |
+| [Exceljet / FORMULATEXT](https://exceljet.net/functions/formulatext-function) | [creator-detect-table](creator-detect-table/scenario.json) | Test the result cells of a what-if data table, then compare a literal input with a formula producing the same trial value. | 30 | 0 |
+
+### Trial inputs that depend on the substituted cell
+
+Eleven of twelve workbooks differ. In the [smallest comparison](creator-substitute-step/scenario.json),
+A1 starts at 10. Each trial cell C2:C4 contains `=A1+1`. D1 echoes A1,
+and E1 multiplies it by ten. Although the three trial cells all display
+11 after calculation, the [recorded results](creator-substitute-step/excel.json)
+show a different progression down column D.
+
+| Trial list | Excel D2:D4 | DNA Calc D2:D4 |
+|---|---|---|
+| [Three increments](creator-substitute-step/scenario.json) | 11, 12, 13 | 11, 11, 11 |
+| [Constant in the middle](creator-substitute-reset/scenario.json) | 11, 50, 51 | 11, 50, 11 |
+| [Division by zero in the middle](creator-substitute-errors/scenario.json) | 11, #DIV/0!, #DIV/0! | 11, #DIV/0!, 11 |
+| [Separate starting cell](creator-substitute-snapshot/scenario.json) | 11, 11, 11 | 11, 11, 11 |
+
+The results are consistent with Excel evaluating the next trial while
+the previous substitution is still in effect. In the matching control
+all three trial formulas instead read a separate cell holding 10.
+
+The [two-input test](creator-substitute-grid/excel.json) makes the order
+visible. The top row repeatedly adds one to A1, initially 10. The left
+column repeatedly adds one to A2, initially 2. The model returns
+`100*A1+A2`. At open, DNA Calc returns 1103 in all nine positions.
+Excel returns the following grid.
+
+| Row | D | E | F |
+|---|---:|---:|---:|
+| 2 | 1103 | 1203 | 1303 |
+| 3 | 1404 | 1504 | 1604 |
+| 4 | 1705 | 1805 | 1905 |
+
+The hundreds increase at every position, including the start of the next
+row. The units increase once per row. The [row-only](creator-substitute-row-axis/scenario.json)
+and [column-only](creator-substitute-column-axis/scenario.json) cases
+separate those effects.
+
+```powershell
+cargo xtask scenario --case creator-substitute-step --case creator-substitute-reset --case creator-substitute-snapshot --case creator-substitute-grid --out target/trial-order
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 12 workbooks and 78 states. Of 1,136 formula readings, 733 matched and 403 differed. A fresh Excel session reproduced all 78 states in 12 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-column-axis](creator-substitute-column-axis/scenario.json) | Only the left trial column depends on its input. Check whether its progression restarts between columns. | 42 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-cross-axis](creator-substitute-cross-axis/scenario.json) | Read the opposite input for both trial axes. Identify whether changes to one input affect the next combination. | 54 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-errors](creator-substitute-errors/scenario.json) | Introduce a division error in the middle trial and test recovery in the following row. Replace the error with a constant. | 18 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-grid](creator-substitute-grid/scenario.json) | Encode both substituted inputs in one number. Make both axes read their own input and follow all nine results. | 54 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-horizontal](creator-substitute-horizontal/scenario.json) | Transpose the repeated increment trials. Check whether a later column sees the preceding trial or the original input. | 30 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-indirect](creator-substitute-indirect/scenario.json) | Make each trial depend on the input through an intermediate cell. Compare the restored intermediate with all three echoes. | 30 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-offset](creator-substitute-offset/scenario.json) | Resolve each trial input with OFFSET. Vary a separate increment without touching the original input. | 35 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-reset](creator-substitute-reset/scenario.json) | Separate two computed trial rows with a constant. This distinguishes the original input from the immediately preceding substitution. | 23 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-reverse](creator-substitute-reverse/scenario.json) | Give each row a different transformation. Swap the outer transformations and keep the middle row fixed. | 33 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-row-axis](creator-substitute-row-axis/scenario.json) | Only the top trial row depends on the input. Compare the first and last columns across three fixed row keys. | 54 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-snapshot](creator-substitute-snapshot/scenario.json) | Use a separate cell equal to the starting input. Compare identical trial formulas that never read the substituted cell. | 0 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-step](creator-substitute-step/scenario.json) | Repeat the same input-plus-one expression in all three trial cells. Echo the substituted input and its multiple. | 30 | 0 |
+
+### When one array result feeds the next
+
+In [the forward sequence](creator-cse-sequence/scenario.json), B1 is 10 and
+A2 through A5 hold 1, 2, 4 and 8. Enter `=B1:B4+A2:A5` as a single legacy
+Ctrl+Shift+Enter formula in B2:B5. With iteration off, Excel returns
+**11, 13, 17, 25**, matching the separate formulas in column C.
+DNA Calc reports missing inputs. The [reverse sequence](creator-cse-sequence-reverse/excel.json)
+also works in Excel. DNA Calc refuses it as circular. Microsoft describes
+this behaviour as [CSE breakup](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-vs-legacy-cse-array-formulas).
+The [two-seed case](creator-cse-lag-two/scenario.json) makes two independent
+sequences within a single array.
+
+There is a separate difference even for an array with no such dependency.
+In [the whole-array case](creator-cse-whole/excel.json), B1:B4 contains one
+legacy formula and both engines sum its results to 140 at open. Excel says
+`ISFORMULA(B3)` is TRUE. DNA Calc says FALSE. The same difference appears
+in the [row-major case](creator-cse-row-order/scenario.json).
+
+Seven additional trials asked Range.Calculate to calculate only part of a
+legacy array. Excel rejected those requests. They are excluded from these
+counts and fixtures because the runner requires successful Excel steps.
+
+```powershell
+cargo xtask scenario --case creator-cse-sequence --case creator-cse-sequence-reverse --case creator-cse-whole --out target/legacy-sequences
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 7 workbooks and 64 states. Of 515 formula readings, 321 matched and 36 differed. DNA Calc refused 158 readings. A fresh Excel session reproduced all 64 states in 7 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Peter Bartholomew / Sequence calculations](https://eusprig.org/wp-content/uploads/Bartholomew-EuSpRIG-2019.pdf#page=7) | [creator-cse-lag-two](creator-cse-lag-two/scenario.json) | Read two rows back to produce two independent sequences inside a single legacy array. Edit just one seed. | 0 | 42 |
+| [Charles Williams / RangeCalc](https://decisionmodels.com/downloads.htm) | [creator-cse-row-order](creator-cse-row-order/scenario.json) | Use row-major calculation on an entire array and then the individual cells that read it. | 10 | 0 |
+| [Peter Bartholomew / Sequence calculations](https://eusprig.org/wp-content/uploads/Bartholomew-EuSpRIG-2019.pdf#page=7) | [creator-cse-sequence](creator-cse-sequence/scenario.json) | Compare an array reading the preceding row of its own output with an explicit four-cell chain. Change an interior increment and the seed. | 7 | 40 |
+| [Peter Bartholomew / Sequence calculations](https://eusprig.org/wp-content/uploads/Bartholomew-EuSpRIG-2019.pdf#page=7) | [creator-cse-sequence-manual](creator-cse-sequence-manual/scenario.json) | Change a seed in manual mode. Calculate the whole array first, then the separate chain and its readers. | 7 | 48 |
+| [Peter Bartholomew / Sequence calculations](https://eusprig.org/wp-content/uploads/Bartholomew-EuSpRIG-2019.pdf#page=7) | [creator-cse-sequence-reverse](creator-cse-sequence-reverse/scenario.json) | Use the next output row as a precedent. Compare the explicit calculation in reverse order. | 1 | 28 |
+| [Charles Williams / RangeCalc](https://decisionmodels.com/downloads.htm) | [creator-cse-whole](creator-cse-whole/scenario.json) | Change the first and last inputs. Calculate B1:B4 and then only the readers, before calculating the full block. | 11 | 0 |
+| [gridcraft #1636](https://github.com/storytold/gridcraft/issues/1636) | [other-gc-intersect-entry](other-gc-intersect-entry/scenario.json) | Enter identical text using Formula and Formula2, then switch which column uses implicit intersection. | 0 | 0 |
+
+### Which sheet owns the pending calculation?
+
+All 12 workbooks agree, including 379 readings where DNA Calc kept a
+previous value. These are controls for local and cross-sheet calculation
+in manual mode. [Calculating the readers first](creator-hold-new-child/scenario.json)
+tests whether a not-yet-populated address becomes a dependency after a
+remote spill grows. A [branch switch](creator-hold-switch/scenario.json)
+compares INDEX, IF, INDIRECT and OFFSET against the same stale inputs.
+A [same-value edit](creator-hold-same-number/scenario.json) replaces a
+formula without changing its result, then changes only its new precedent.
+
+```powershell
+cargo xtask scenario --case creator-hold-new-child --case creator-hold-switch --case creator-hold-same-number --out target/sheet-holds
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 12 workbooks and 166 states. Of 1,063 formula readings, 1,063 matched and 0 differed. A fresh Excel session reproduced all 29 states in 2 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Different formula readings |
+|---|---|---|---:|
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-child-only](creator-hold-child-only/scenario.json) | Calculate only the reader of the future child, then only the producer. Edit the start value before a second pass. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-edit-text](creator-hold-edit-text/scenario.json) | Read a changed formula as both text and value after a precedent edit. Force the model formula and the remote reader in different orders. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-named-branch](creator-hold-named-branch/scenario.json) | Retarget a workbook name while the new precedent is dirty. Compare direct, named and name-as-text readers with a model-side calculation. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-new-child](creator-hold-new-child/scenario.json) | Calculate readers before the spill grows and again after it shrinks. Compare a future child, the spill operator and a fixed range. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-other-sheet-block](creator-hold-other-sheet-block/scenario.json) | Grow a spill into a constant, calculate its observers and then clear the obstacle. Check a second sheet calculation after recovery. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-partial-chain](creator-hold-partial-chain/scenario.json) | Refresh only the head of a backwards chain after its readers have calculated, then refresh the tail and compare readers. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-reader-name](creator-hold-reader-name/scenario.json) | Read a remote spill through a defined name and through the direct reference after both sheets have been calculated separately. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-reader-spill](creator-hold-reader-spill/scenario.json) | Pass the remote spill through a second spill that reverses its order. Compare a reader of the final child with a direct SUM. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-reverse](creator-hold-reverse/scenario.json) | Read a remote chain after a single backwards row-major pass. Compare two sheet calculations with an ordinary calculation. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-same-number](creator-hold-same-number/scenario.json) | Replace a formula with a different expression producing the same number. Change the second input and calculate only the new precedent. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-switch](creator-hold-switch/scenario.json) | Switch to a dirty branch on the remote sheet. Contrast INDEX, IF, INDIRECT and OFFSET when the readers are calculated first. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-switch-range](creator-hold-switch-range/scenario.json) | Replace the target cell formula while only one reader is current. Compare the result of a single-cell calculation with the sheet result. | 0 |
+
+### What-if tables and partial calculation
+
+The [one-cell test](creator-trial-one-cell/scenario.json) starts with a table
+of `input * 10 + 1`. In manual mode change the multiplier from 10 to 6.
+Ask Excel to calculate D3, the result for input 2. At step 3 Excel still
+shows 21 and DNA Calc shows 13. At step 5, after calculating the entire
+table body, the [Excel readings](creator-trial-one-cell/excel.json) are
+11, 21 and 41. DNA Calc gives 7, 13 and 25. An ordinary calculation
+brings the two back into agreement. [Changing a trial value](creator-trial-one-output/scenario.json)
+instead of the multiplier also exposes the difference.
+
+A second discrepancy occurs [before any edits](creator-trial-trial-formula/excel.json).
+A1 is 3 and the trial list is calculated from A1 minus one, A1 itself
+and A1 plus one. A second output echoes the substituted input. It shows
+2, 2, 3 in Excel and 2, 3, 4 in DNA Calc. The first output sums to 73
+versus 93. The [computed input control](creator-trial-input-formula/scenario.json)
+puts a formula in the input cell and constants in the list. It matches.
+
+Six workbooks have mismatched results. A seventh, the
+[linked tables case](creator-trial-linked/scenario.json), records 28 refusals
+because a substitution reaches another table. Those are counted separately
+from disagreements about a calculated value.
+
+```powershell
+cargo xtask scenario --case creator-trial-one-cell --case creator-trial-trial-formula --case creator-trial-input-formula --out target/table-trials
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 14 workbooks and 117 states. Of 1,674 formula readings, 1,577 matched and 69 differed. DNA Calc refused 28 readings. A fresh Excel session reproduced all 79 states in 9 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-array](creator-trial-array/scenario.json) | Vary the length of a dynamic array. Compare its sum and terminal element during trials and the restored spill after changes. | 0 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-blank-source](creator-trial-blank-source/scenario.json) | Start with a genuinely blank model input. Distinguish restoring a blank from leaving zero after the trial. | 0 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-header](creator-trial-header/scenario.json) | Change the output definition while everything is manual. Compare recalculating the header with calculating the range including headers. | 3 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-indirect](creator-trial-indirect/scenario.json) | Use a trial number to build a different INDIRECT address for each result. Edit a cell read only under substitution. | 0 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-input-formula](creator-trial-input-formula/scenario.json) | Use a computed input instead of a constant. Update its precedent and check that the real formula survives the substitutions. | 0 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-input-kind](creator-trial-input-kind/scenario.json) | Pass an empty cell, text, a logical value and a formula returning empty text. Record the type as a second output. | 0 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-linked](creator-trial-linked/scenario.json) | Make another table read an earlier table result. Only the second table substitutes the multiplier. Check both after an edit and rebuild. | 0 | 28 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-one-cell](creator-trial-one-cell/scenario.json) | Change the model multiplier in manual mode. Calculate one output, then one complete trial row and finally the entire result area. | 11 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-one-output](creator-trial-one-output/scenario.json) | Change a trial value and calculate one result column at a time. The second output echoes the trial input. | 7 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-only-results](creator-trial-only-results/scenario.json) | Calculate the table body while its two headers and the model are stale. Observe the real input and a dependent outside the table. | 9 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-selector](creator-trial-selector/scenario.json) | Select a different precedent in each trial, edit the currently inactive one, then switch the real branch. | 0 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-spill-element](creator-trial-spill-element/scenario.json) | Read the third child position of a spill that exists only on some trials. Also read its length from a separate header. | 0 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-trial-formula](creator-trial-trial-formula/scenario.json) | Derive each trial value from the original input. Check that changing the original does not keep the previous trial list. | 30 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-two-models](creator-trial-two-models/scenario.json) | Give two separate tables the same input. Calculate the first body alone, then the second. Compare totals after a sheet calculation. | 9 | 0 |
+
+### Findings from 57 workbooks
+
+Two new differences appeared in 11 workbooks. The other 46 are controls.
+Across 464 workbook states, 3,471 of 3,746 formula readings matched. All
+11 workbooks with differences reproduced in fresh Excel sessions. Each
+reading counts once per cell and state, so the 275 differences include
+repeated results and dependent cells.
+
+| Experiment | Workbooks | Workbooks with differences | Formula readings | Different formula readings |
+|---|---:|---:|---:|---:|
+| [Named references across worksheets](#named-references-across-worksheets) | 12 | 3 | 574 | 39 |
+| [Duplicate table headings](#duplicate-table-headings) | 21 | 8 | 1,183 | 236 |
+| [Text comparisons](#text-comparisons-and-number-formats) | 12 | 0 | 1,207 | 0 |
+| [Number formats](#text-comparisons-and-number-formats) | 12 | 0 | 782 | 0 |
+
+### Text comparisons and number formats
+
+The [combining character](other-hf-text-composed/scenario.json) and
+[invisible character](other-hf-text-invisible/scenario.json) tests compare
+equality, ordering, EXACT, case changes, searches and counts. Some edits
+pass through a distinct ASCII value. The Excel recorder can omit a change
+between different Unicode spellings when comparing adjacent states, even
+though the full state digests differ. The intermediate edit makes both
+spellings observable. Only recordings that passed the digest check are here.
+
+The [fraction](creator-format-denominator/scenario.json) and
+[elapsed time](creator-format-elapsed/scenario.json) tests check both
+the output of TEXT and its length. The [language case](creator-format-locale/excel.json)
+uses English, German and French formats for the same date serial. These
+tests compare values returned by formulas. They do not measure how the
+worksheet renders a cell at a particular column width.
+
+```powershell
+cargo xtask scenario --case other-hf-text-composed --case creator-text-mask --case creator-format-denominator --case creator-format-locale --out target/text-and-formats
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 24 workbooks and 219 states. Of 1,989 formula readings, 1,989 matched and 0 differed. A fresh Excel session reproduced all 72 states in 7 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Different formula readings |
+|---|---|---|---:|
+| [Exceljet / TEXT](https://exceljet.net/functions/text-function) | [creator-format-clock](creator-format-clock/scenario.json) | Compare 12-hour tokens with elapsed hours, and distinguish minute from month tokens in one string. | 0 |
+| [Excel Off The Grid / Fraction display](https://exceloffthegrid.com/how-to-display-fractions-in-excel/) | [creator-format-closest](creator-format-closest/scenario.json) | Change the number of available denominator digits. Include an exact half and small positive and negative values. | 0 |
+| [Exceljet / Custom formats](https://exceljet.net/articles/custom-number-formats) | [creator-format-condition](creator-format-condition/scenario.json) | Probe both sides of a format threshold and a negative section that supplies its own sign. | 0 |
+| [Excel Off The Grid / Fraction display](https://exceloffthegrid.com/how-to-display-fractions-in-excel/) | [creator-format-denominator](creator-format-denominator/scenario.json) | Compare reduced and fixed denominators. Cross a half unit in sixteenths and carry a rounded fraction into the whole part. | 0 |
+| [Exceljet / TEXT](https://exceljet.net/functions/text-function) | [creator-format-elapsed](creator-format-elapsed/scenario.json) | Compare elapsed and clock time around midnight. Include a negative duration and fractions of a second. | 0 |
+| [Exceljet / Custom formats](https://exceljet.net/articles/custom-number-formats) | [creator-format-exponent](creator-format-exponent/scenario.json) | Compare scientific and engineering exponents when rounding crosses a power of ten. | 0 |
+| [Exceljet / TEXT](https://exceljet.net/functions/text-function) | [creator-format-general](creator-format-general/scenario.json) | Compare General conversion against explicit decimal and scientific patterns at tiny and large magnitudes. | 0 |
+| [Exceljet / TEXT](https://exceljet.net/functions/text-function) | [creator-format-locale](creator-format-locale/scenario.json) | Request language-specific month and weekday names on the same underlying serial. Compare with an unqualified format. | 0 |
+| [Exceljet / TEXT](https://exceljet.net/functions/text-function) | [creator-format-march](creator-format-march/scenario.json) | Format the dates around the fictitious leap day of 1900. Check weekday, month initial and a combined time. | 0 |
+| [Exceljet / TEXT](https://exceljet.net/functions/text-function) | [creator-format-padding](creator-format-padding/scenario.json) | Measure spaces produced by optional digit positions, a width placeholder and a fill character. | 0 |
+| [Exceljet / Custom formats](https://exceljet.net/articles/custom-number-formats) | [creator-format-scaled](creator-format-scaled/scenario.json) | Round across thousand and million boundaries with scaling commas, grouping and literal suffixes. | 0 |
+| [Exceljet / Custom formats](https://exceljet.net/articles/custom-number-formats) | [creator-format-sign](creator-format-sign/scenario.json) | Select a positive, negative or zero section before and after a nonzero number rounds to zero. | 0 |
+| [Exceljet / CLEAN](https://exceljet.net/functions/clean-function) | [creator-text-clean](creator-text-clean/scenario.json) | Insert one control or space character between two words. Compare CLEAN, TRIM, EXACT and the lengths. | 0 |
+| [Exceljet / Case-sensitive counts](https://exceljet.net/formulas/count-cells-equal-to-case-sensitive) | [creator-text-count](creator-text-count/scenario.json) | Identify the matched rows by summing powers of two. Compare ordinary equality, COUNTIF and EXACT. | 0 |
+| [Exceljet / Case-sensitive lookup](https://exceljet.net/formulas/case-sensitive-lookup) | [creator-text-lookup](creator-text-lookup/scenario.json) | Search for both spellings of A with a ring, then vary the width. Compare exact matching, default lookup and reverse search. | 0 |
+| [Exceljet / COUNTIF wildcards](https://exceljet.net/functions/countif-function) | [creator-text-mask](creator-text-mask/scenario.json) | Count question marks against a supplementary character, a variation selector, a combining accent and a skin tone modifier. | 0 |
+| [Exceljet / Case-sensitive lookup](https://exceljet.net/formulas/case-sensitive-lookup) | [creator-text-sort](creator-text-sort/scenario.json) | Sort paired identifiers by their displayed key. Read back the original row numbers and compare the first matching key. | 0 |
+| [Exceljet / COUNTIF wildcards](https://exceljet.net/functions/countif-function) | [creator-text-tilde](creator-text-tilde/scenario.json) | Compare a trailing tilde with an escaped tilde before a wildcard. Match both a literal star and an ordinary letter. | 0 |
+| [hyperformula #58](https://github.com/handsontable/hyperformula/issues/58) | [other-hf-text-composed](other-hf-text-composed/scenario.json) | Compare composed accents with combining sequences, separating equivalent spellings with an ASCII edit so the capture records both changes. | 0 |
+| [hyperformula #58](https://github.com/handsontable/hyperformula/issues/58) | [other-hf-text-dotted](other-hf-text-dotted/scenario.json) | Separate dotted and dotless i in both directions. Repeat with the combining dot above. | 0 |
+| [hyperformula #58](https://github.com/handsontable/hyperformula/issues/58) | [other-hf-text-invisible](other-hf-text-invisible/scenario.json) | Insert a soft hyphen, zero-width space, word joiner or nonbreaking space into one side of an equality. | 0 |
+| [hyperformula #58](https://github.com/handsontable/hyperformula/issues/58) | [other-hf-text-ligature](other-hf-text-ligature/scenario.json) | Test whether a one-character ligature is equal to, or found inside, its expanded spelling. | 0 |
+| [hyperformula #58](https://github.com/handsontable/hyperformula/issues/58) | [other-hf-text-sigma](other-hf-text-sigma/scenario.json) | Test final and medial sigma in isolation and at the end of a word. Compare the normalised text with the original inputs. | 0 |
+| [hyperformula #58](https://github.com/handsontable/hyperformula/issues/58) | [other-hf-text-width](other-hf-text-width/scenario.json) | Compare full-width letters and digits to ASCII, then half-width and full-width katakana. | 0 |
+
+### Duplicate table headings
+
+Eight workbooks differ. The [earlier column case](creator-header-earlier/scenario.json)
+starts with headings Item, Cost and Tax. The Cost values sum to 9 and
+the Tax values to 60. Rename Cost to Tax. Excel assigns the suffix to
+the column on the right. DNA Calc assigns it to the column just edited.
+
+| After the rename | Excel | DNA Calc |
+|---|---|---|
+| B1 and C1 | Tax, Tax2 | Tax2, Tax |
+| Original Cost formula after rewriting | `=SUM(Stock[Tax])` | `=SUM(Stock[Tax2])` |
+| Value of that formula | 9 | 9 |
+| `=SUM(INDIRECT("Stock[Tax]"))` | 9 | 60 |
+| `=SUM(INDIRECT("Stock[Tax2]"))` | 60 | 9 |
+
+The [Excel readings](creator-header-earlier/excel.json) show why comparing
+only the original sums misses this. The direct formulas follow the same data,
+but the text lookups select opposite columns. The [reverse edit](creator-header-later/scenario.json)
+matches. There are also 94 differences in constants and 163 in formula text,
+counted separately from formula results.
+
+```powershell
+cargo xtask scenario --case creator-header-earlier --case creator-header-later --case creator-header-suffix --out target/duplicate-headings
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 21 workbooks and 155 states. Of 1,183 formula readings, 947 matched and 236 differed. A fresh Excel session reproduced all 73 states in 10 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Different formula readings |
+|---|---|---|---:|
+| [Microsoft / Structured references](https://support.microsoft.com/en-gb/excel/using-structured-references-with-excel-tables) | [creator-header-at](creator-header-at/scenario.json) | Replace Cost with a leading at sign. Read back the generated formula, edit a value and return to the original label. | 0 |
+| [Microsoft / Structured references](https://support.microsoft.com/en-gb/excel/using-structured-references-with-excel-tables) | [creator-header-brackets](creator-header-brackets/scenario.json) | Replace Cost with both square brackets. Read back the generated formula, edit a value and return to the original label. | 0 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-case](creator-header-case/scenario.json) | Change only case, then try the same spelling in another column. Compare the formula spelling with the header value. | 0 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-casefold](creator-header-casefold/scenario.json) | Create a collision with a different spelling of the same label. Compare the retained case and the suffix. | 36 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-clear](creator-header-clear/scenario.json) | Clear a header, type a replacement and clear it again. Check automatic header generation and formulas reading that column. | 0 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-duplicate](creator-header-duplicate/scenario.json) | Reuse a neighbouring header, then reuse the old name on a different column. Track both column totals and the generated label. | 21 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-earlier](creator-header-earlier/scenario.json) | Give B the heading already held by C. Compare direct references with text lookups of the old and new labels. | 36 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-escape](creator-header-escape/scenario.json) | Use a heading with a reserved character twice. Compare formula spelling with the new header names. | 30 |
+| [Microsoft / Structured references](https://support.microsoft.com/en-gb/excel/using-structured-references-with-excel-tables) | [creator-header-keyword](creator-header-keyword/scenario.json) | Replace Cost with the reserved data selector. Read back the generated formula, edit a value and return to the original label. | 0 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-later](creator-header-later/scenario.json) | Reverse the direction. Give C the existing B heading and follow both columns by address and text. | 0 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-manual](creator-header-manual/scenario.json) | Rename while calculation is manual. Compare formula text and value after recalculating only the readers. | 0 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-nonadjacent](creator-header-nonadjacent/scenario.json) | Reuse the last heading in the first column with one unrelated column in between. | 24 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-occupied](creator-header-occupied/scenario.json) | Create duplicate names successively from right to left, then free the original heading and reuse it. | 32 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-pending](creator-header-pending/scenario.json) | Trigger the collision in manual mode. Calculate only INDIRECT readers, then calculate the sheet. | 27 |
+| [Microsoft / Structured references](https://support.microsoft.com/en-gb/excel/using-structured-references-with-excel-tables) | [creator-header-pound](creator-header-pound/scenario.json) | Replace Cost with a leading number sign. Read back the generated formula, edit a value and return to the original label. | 0 |
+| [Microsoft / Structured references](https://support.microsoft.com/en-gb/excel/using-structured-references-with-excel-tables) | [creator-header-quote](creator-header-quote/scenario.json) | Replace Cost with an apostrophe. Read back the generated formula, edit a value and return to the original label. | 0 |
+| [Microsoft / Structured references](https://support.microsoft.com/en-gb/excel/using-structured-references-with-excel-tables) | [creator-header-range](creator-header-range/scenario.json) | Replace Cost with a colon inside the column label. Read back the generated formula, edit a value and return to the original label. | 0 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-shrink](creator-header-shrink/scenario.json) | Remove the final column from the table and expand over it again. Observe whether the former endpoint returns. | 0 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-sort](creator-header-sort/scenario.json) | Sort the data, rename one column to include a space, then reverse the ordering. Track both a spill of the headers and a computed sort key. | 0 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-span](creator-header-span/scenario.json) | Insert a column inside a two-column reference and populate its new header and data, then delete the first endpoint. | 0 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-suffix](creator-header-suffix/scenario.json) | A third column already uses Tax2 when the first duplicate appears. Identify which column receives the next suffix. | 30 |
+
+### Named references across worksheets
+
+The three cases using a defined name differ. In the
+[named span](creator-span-named/scenario.json), North, East and South
+hold 1, 2 and 4 in B2. Both engines return 7 for `SUM(North:South!B2)`.
+Define RegionData as `=North:South!$B$2`. Excel returns 7, 3 and 3 for
+SUM, SHEETS and COUNT of RegionData. DNA Calc returns `#REF!`, `#REF!`
+and 0. Moving West into the span raises Excel's sum to 15.
+
+[Changing the name](creator-span-retarget/excel.json) to a reference
+to East alone restores agreement. Widening it to East through West
+brings back the difference. [Deleting sheets](creator-span-contract/excel.json)
+until only North remains also restores agreement. The other nine cases
+match, including row edits on individual sheets and reusing a sheet name.
+
+```powershell
+cargo xtask scenario --case creator-span-named --case creator-span-retarget --case creator-span-contract --out target/named-spans
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 12 workbooks and 90 states. Of 574 formula readings, 535 matched and 39 differed. A fresh Excel session reproduced all 90 states in 12 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Different formula readings |
+|---|---|---|---:|
+| [Exceljet / Sum across worksheets](https://exceljet.net/formulas/sum-across-multiple-worksheets) | [creator-span-columns](creator-span-columns/scenario.json) | Delete the referenced column on an interior sheet, then restore the column and reuse the same address. | 0 |
+| [Exceljet / SHEETS](https://exceljet.net/functions/sheets-function) | [creator-span-contract](creator-span-contract/scenario.json) | Reduce a named and literal span to a single sheet, then insert a new neighbour. | 6 |
+| [Exceljet / SHEETS](https://exceljet.net/functions/sheets-function) | [creator-span-insert](creator-span-insert/scenario.json) | Insert a new member and fill it. Add another sheet before the span and delete the first insertion. | 0 |
+| [Exceljet / SHEETS](https://exceljet.net/functions/sheets-function) | [creator-span-manual](creator-span-manual/scenario.json) | Change only sheet positions in manual mode. Recalculate the summary sheet, then the entire workbook. | 0 |
+| [Exceljet / SHEETS](https://exceljet.net/functions/sheets-function) | [creator-span-named](creator-span-named/scenario.json) | Compare a defined span and a literal span as the membership changes and the original left endpoint is removed. | 15 |
+| [Exceljet / SHEETS](https://exceljet.net/functions/sheets-function) | [creator-span-position](creator-span-position/scenario.json) | Move a sheet in and another out. Compare the numeric span with both the sheet count and the position of the last member. | 0 |
+| [Exceljet / Sum across worksheets](https://exceljet.net/formulas/sum-across-multiple-worksheets) | [creator-span-quoted](creator-span-quoted/scenario.json) | Rename both endpoints with spaces or an apostrophe. Read the rewritten formula directly, then reverse the changes. | 0 |
+| [Exceljet / SHEETS](https://exceljet.net/functions/sheets-function) | [creator-span-recreate](creator-span-recreate/scenario.json) | Rename the endpoint and reuse its old name for a different worksheet. Compare SHEET with a literal and with a reference. | 0 |
+| [Exceljet / SHEETS](https://exceljet.net/functions/sheets-function) | [creator-span-retarget](creator-span-retarget/scenario.json) | Replace a named span by a single sheet, then widen it. Delete a sheet only in the wider span. | 18 |
+| [Exceljet / Sum across worksheets](https://exceljet.net/formulas/sum-across-multiple-worksheets) | [creator-span-rows-first](creator-span-rows-first/scenario.json) | Insert a row on North only. Compare one 3-D cell, a two-row span and explicit per-sheet references after filling the gap. | 0 |
+| [Exceljet / Sum across worksheets](https://exceljet.net/formulas/sum-across-multiple-worksheets) | [creator-span-rows-interior](creator-span-rows-interior/scenario.json) | Insert a row on East only. Compare one 3-D cell, a two-row span and explicit per-sheet references after filling the gap. | 0 |
+| [Exceljet / Sum across worksheets](https://exceljet.net/formulas/sum-across-multiple-worksheets) | [creator-span-rows-last](creator-span-rows-last/scenario.json) | Insert a row on South only. Compare one 3-D cell, a two-row span and explicit per-sheet references after filling the gap. | 0 |
+
+### Four rounds on conditional formulas and cycles
+
+Across these four rounds, 38 of 56 workbooks differed. The comparison
+covered 505 states and 2,246 formula readings. There were 565 differing
+formula readings and 58 differing spill child readings. Repeated states
+and dependent cells count separately. No formula was refused.
+
+| Experiment | Workbooks | Workbooks with differences | Different formula readings | Different spill children |
+|---|---:|---:|---:|---:|
+| [Calculating part of a cycle](#calculating-part-of-a-cycle) | 10 | 7 | 133 | 0 |
+| [Cancellation and interest](#cancellation-inside-scan-and-reduce) | 18 | 5 | 82 | 40 |
+| [Subtotals](#subtotals-inside-names-and-spills) | 14 | 12 | 177 | 18 |
+| [Excluded rows](#excluded-rows-and-indirect-dependencies) | 14 | 14 | 173 | 0 |
+
+### Calculating part of a cycle
+
+The [interest example](other-ic-interest-partial/scenario.json) reduces to
+two integers. Set A1 to 0, B1 to `=IF(A1,B2+1,0)`, B2 to `=B1+1` and C1
+to `=B1+B2`. Allow one iteration. Switch to manual calculation and set A1
+to 1. B1 and B2 still hold 0 and 1. Now vary only the range and method
+of calculation. Each row below starts from the same initial state.
+
+| Three requests, followed by calculating C1 | Excel B1, B2, C1 | DNA Calc B1, B2, C1 |
+|---|---|---|
+| [Calculate B1, then B2, then B1](other-ic-range-alternate/excel.json) | 4, 3, 7 | 0, 1, 1 |
+| [Calculate B1:B2 three times](other-ic-range-combined/excel.json) | 0, 1, 1 | 0, 1, 1 |
+| [Three row-major passes over B1:B2](other-ic-range-row-major/excel.json) | 6, 7, 13 | 6, 7, 13 |
+
+The first difference is already present on the first request for B1.
+Excel returns 2 using the existing B2 value of 1. DNA Calc keeps 0.
+The [convergent loop](other-ic-range-convergent/scenario.json) shows
+the same first difference with a limit of 20 iterations.
+
+```powershell
+cargo xtask scenario --case other-ic-range-alternate --case other-ic-range-combined --case other-ic-range-row-major --out target/cycle-ranges
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 10 workbooks and 116 states. Of 361 formula readings, 228 matched and 133 differed. A fresh Excel session reproduced all 116 states in 10 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Different formula readings |
+|---|---|---|---:|
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-range-alternate](other-ic-range-alternate/scenario.json) | Reduce the balance loop to alternating integer increments. Calculate one member at a time and finally its sum. | 20 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-range-combined](other-ic-range-combined/scenario.json) | Calculate both members together three times. Use the same seed and observer as in the alternating case. | 0 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-range-convergent](other-ic-range-convergent/scenario.json) | Allow up to 20 iterations in a converging loop. Test whether calculating just one member still uses its current partner. | 11 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-range-horizontal](other-ic-range-horizontal/scenario.json) | Place the members side by side and switch the direction of the first dependency. | 20 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-range-observer](other-ic-range-observer/scenario.json) | Include a reader in the calculated range, leaving the other member outside. Calculate the second member, then the reader by itself. | 23 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-range-open](other-ic-range-open/scenario.json) | Use the same pair of calculations with no feedback. Change the seed after calculating only the first cell. | 0 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-range-repeat](other-ic-range-repeat/scenario.json) | Recalculate the same member twice without changing its partner, then update the partner and try again. | 20 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-range-reset](other-ic-range-reset/scenario.json) | Break the loop after calculating one member, re-establish the initial values and repeat the first calculation. | 5 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-range-row-major](other-ic-range-row-major/scenario.json) | Compare three row-major passes with ordinary range calculation. | 0 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-range-three](other-ic-range-three/scenario.json) | Follow two edges before returning to the first cell. Read the sum after each pass through the three-cell cycle. | 34 |
+
+### Cancellation inside SCAN and REDUCE
+
+Five workbooks differ. Four isolate how the callback handles cancellation.
+In [the four-term example](gist-cancel-tail/scenario.json), start with
+`10^15`, add `0.125`, subtract the initial amount, then add `4`.
+The last addition makes the difference visible at the end of the range.
+At open the input cells and the separate worksheet additions agree.
+
+| Callback | Excel third SCAN value | DNA Calc third SCAN value | Excel final REDUCE | DNA Calc final REDUCE |
+|---|---:|---:|---:|---:|
+| [`u+v`](gist-cancel-tail/excel.json) | 0 | 0.125 | 4 | 4.125 |
+| [`(u+v)*1`](gist-cancel-wrapped/excel.json) | 0.125 | 0.125 | 4.125 | 4.125 |
+| [`LET(tmp,u+v,tmp)`](gist-cancel-let/excel.json) | 0.125 | 0.125 | 4.125 | 4.125 |
+| [`SUM(u,v)`](gist-cancel-sum/excel.json) | 0 | 0 | 4 | 4 |
+
+The final binary64 values are `4010000000000000` and `4010800000000000`
+for 4 and 4.125 respectively. These examples distinguish the effect of
+the expression surrounding the addition from the order of the inputs.
+
+The [interest calculation](other-ic-interest-partial/scenario.json)
+reveals a separate difference. With manual calculation and one iteration
+allowed, calculate the charge in B2 and then just the balance in B1.
+At steps 4 and 5 Excel has 125 in B1 and DNA Calc has 100. An ordinary
+calculation at step 6 restores agreement. The 40 differing spill child
+readings in this batch come from the cancellation tests.
+
+```powershell
+cargo xtask scenario --case gist-cancel-tail --case gist-cancel-wrapped --case gist-cancel-sum --case other-ic-interest-partial --out target/cancellation-and-interest
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 18 workbooks and 157 states. Of 1,006 formula readings, 924 matched and 82 differed. A fresh Excel session reproduced all 157 states in 18 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Different formula readings |
+|---|---|---|---:|
+| [mcerignoni / SCAN accumulation](https://gist.github.com/mcerignoni/ddc47b7dedb542c7e7fcb8906ac56ff5) | [gist-cancel-branch](gist-cancel-branch/scenario.json) | Return the running sum through the selected branch of IF. | 0 |
+| [mcerignoni / SCAN accumulation](https://gist.github.com/mcerignoni/ddc47b7dedb542c7e7fcb8906ac56ff5) | [gist-cancel-error](gist-cancel-error/scenario.json) | Return the running sum through IFERROR. None of the inputs is an error. | 0 |
+| [mcerignoni / SCAN accumulation](https://gist.github.com/mcerignoni/ddc47b7dedb542c7e7fcb8906ac56ff5) | [gist-cancel-let](gist-cancel-let/scenario.json) | Bind the sum to a local name before returning it. | 0 |
+| [mcerignoni / SCAN accumulation](https://gist.github.com/mcerignoni/ddc47b7dedb542c7e7fcb8906ac56ff5) | [gist-cancel-named](gist-cancel-named/scenario.json) | Use a named two-argument LAMBDA as the callback, then change its definition to SUM with identical arguments. | 20 |
+| [mcerignoni / SCAN accumulation](https://gist.github.com/mcerignoni/ddc47b7dedb542c7e7fcb8906ac56ff5) | [gist-cancel-reseed](gist-cancel-reseed/scenario.json) | Use the large opening balance as the seed. Supply the cancelling term as a formula in the range, then remove and re-enter it. | 28 |
+| [mcerignoni / SCAN accumulation](https://gist.github.com/mcerignoni/ddc47b7dedb542c7e7fcb8906ac56ff5) | [gist-cancel-subtract](gist-cancel-subtract/scenario.json) | Express addition as subtraction of a negated input. | 16 |
+| [mcerignoni / SCAN accumulation](https://gist.github.com/mcerignoni/ddc47b7dedb542c7e7fcb8906ac56ff5) | [gist-cancel-sum](gist-cancel-sum/scenario.json) | Use a two-argument SUM inside both functions as a control for ordinary addition. | 0 |
+| [mcerignoni / SCAN accumulation](https://gist.github.com/mcerignoni/ddc47b7dedb542c7e7fcb8906ac56ff5) | [gist-cancel-tail](gist-cancel-tail/scenario.json) | Continue adding after cancellation and read the intermediate spill child independently. | 16 |
+| [mcerignoni / SCAN accumulation](https://gist.github.com/mcerignoni/ddc47b7dedb542c7e7fcb8906ac56ff5) | [gist-cancel-wrapped](gist-cancel-wrapped/scenario.json) | Put an identity multiplication outside the addition to distinguish the final expression from an intermediate operation. | 0 |
+| [CHatmaker / Average balance interest](https://gist.github.com/CHatmaker/472f65269519a0937b03f741e9271334) | [gist-interest-name](gist-interest-name/scenario.json) | Express the interest through a workbook name that reads the closing balance. Compare the named and explicit charge. | 0 |
+| [CHatmaker / Average balance interest](https://gist.github.com/CHatmaker/472f65269519a0937b03f741e9271334) | [gist-interest-round](gist-interest-round/scenario.json) | Round the charge to cents within the loop and compare the residual after changing the rate. | 0 |
+| [CHatmaker / Average balance interest](https://gist.github.com/CHatmaker/472f65269519a0937b03f741e9271334) | [gist-interest-single](gist-interest-single/scenario.json) | Collapse interest and closing balance into one formula. Use a separate formula to observe the implied charge. | 0 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-interest-control](other-ic-interest-control/scenario.json) | Allow convergence with a small tolerance. Compare the closing balance and two residuals against the single iteration case. | 0 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-interest-limit](other-ic-interest-limit/scenario.json) | Change the iteration limit while a loop is active, then reopen the seed branch and close it again. | 0 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-interest-once](other-ic-interest-once/scenario.json) | Close a seeded two-cell loop. Allow one iteration and observe the reported interest and the residual after each calculation. | 0 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-interest-partial](other-ic-interest-partial/scenario.json) | Calculate interest alone, then the balance and finally the entire loop under manual calculation. | 2 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-interest-reverse](other-ic-interest-reverse/scenario.json) | Put the interest above the balance, reversing cell order without changing the equations. | 0 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-interest-threshold](other-ic-interest-threshold/scenario.json) | Set the change threshold just at an exact first adjustment, then move to either side and reset the seed. | 0 |
+
+### Subtotals inside names and spills
+
+Twelve workbooks differ. The two matching controls put a name on the
+[input range](creator-nest-argument/scenario.json) or
+[a reference to a subtotal cell](creator-nest-reference/scenario.json).
+Naming the calculation itself changes the result. In the
+[single-cell case](creator-nest-single/excel.json) Excel returns 6 for
+the outer subtotal and DNA Calc returns 0.
+
+The [spill case](creator-nest-spill/scenario.json) reverses the direction
+of the difference. BYROW returns the three subtotals 2, 4 and 8. An outer
+`SUBTOTAL(9,B2:B3)` reads only the spill children. Excel returns 0 and
+DNA Calc returns 12. The full range and the spill reference give the same
+discrepancy. Replacing the producer with a plain reference restores agreement.
+
+The [FILTER case](creator-nest-filter/excel.json) starts with 3 rows in
+Excel and 2 in DNA Calc. The first value is 2 in both. Checking just that
+value would miss the change in shape. There are 18 differing spill child
+readings across this batch, counted separately from formula readings.
+
+```powershell
+cargo xtask scenario --case creator-nest-single --case creator-nest-spill --case creator-nest-filter --out target/subtotal-boundaries
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `54fcf9c37` were compared across 14 workbooks and 102 states. Of 452 formula readings, 275 matched and 177 differed. A fresh Excel session reproduced all 102 states in 14 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Different formula readings |
+|---|---|---|---:|
+| [Exceljet / AGGREGATE options](https://exceljet.net/functions/aggregate-function) | [creator-nest-agg-only](creator-nest-agg-only/scenario.json) | Wrap the inner AGGREGATE in a name and compare it with SUM. Switch outer options between excluding and including nested results. | 6 |
+| [Exceljet / AGGREGATE options](https://exceljet.net/functions/aggregate-function) | [creator-nest-agg-ranking](creator-nest-agg-ranking/scenario.json) | Use a named subtotal as the largest observation. Compare ranking a reference with ranking a computed array. | 12 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-argument](creator-nest-argument/scenario.json) | Keep SUBTOTAL in the cell and put only the input range behind a name. This is the converse of naming the calculation. | 0 |
+| [Excel Off The Grid / BYROW with SUBTOTAL](https://exceloffthegrid.com/slicers-with-pivotby/) | [creator-nest-byrow](creator-nest-byrow/scenario.json) | Pass a name and a direct subtotal through BYROW. Change one to a plain value, then exchange their positions. | 20 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-dead-branch](creator-nest-dead-branch/scenario.json) | A name containing a subtotal is in an unchosen branch. Toggle the branch while keeping the result constant. | 14 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-delete](creator-nest-delete/scenario.json) | Delete and restore a name. Distinguish a missing name error from a subtotal that is skipped. | 10 |
+| [Excel Off The Grid / BYROW with SUBTOTAL](https://exceloffthegrid.com/slicers-with-pivotby/) | [creator-nest-filter](creator-nest-filter/scenario.json) | Use BYROW to generate a FILTER mask. Watch both the selected values and the resulting spill extent. | 21 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-function-cell](creator-nest-function-cell/scenario.json) | Select the inner function by cell. Switch between maximum, count, product and average while the name stays fixed. | 16 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-manual](creator-nest-manual/scenario.json) | Calculate a dependent first, then its named source and finally both in manual mode. | 18 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-move](creator-nest-move/scenario.json) | Insert and delete rows through the named input, keeping the outer subtotal below the range. | 7 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-reference](creator-nest-reference/scenario.json) | Name a reference to a separate subtotal cell. Compare a direct cell alias and a named alias. | 0 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-single](creator-nest-single/scenario.json) | Read only the named subtotal through SUBTOTAL and SUM. Change the outer function without changing the input. | 7 |
+| [Excel Off The Grid / BYROW with SUBTOTAL](https://exceloffthegrid.com/slicers-with-pivotby/) | [creator-nest-spill](creator-nest-spill/scenario.json) | Spill a single BYROW formula that calls SUBTOTAL down three rows and measure the anchor and its children separately. | 18 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-variance](creator-nest-variance/scenario.json) | Compare sample and population moments with a named inner subtotal. Include a direct STDEV control. | 28 |
+
+### Excluded rows and indirect dependencies
+
+All 14 workbooks differ. In the [indirect cycle](other-ep-exclude-transitive/scenario.json),
+E1 sums three selected values. The excluded B1 is `=E1+10`. Change B4 from
+2 to 11. Excel updates E1 from 15 to 24 and B1 from 25 to 34. DNA Calc
+keeps 15 and 25. The [Excel readings](other-ep-exclude-transitive/excel.json)
+show the changes at step 1. The sum itself sits outside the ranges it reads.
+
+The result range can also be entirely separate. In the
+[second criterion test](other-ep-criterion-self-sumifs/scenario.json),
+SUMIFS reads values from column E and lives in B1. An earlier criterion
+always excludes row 1. After B4 changes from 2 to 7, Excel gives 110
+and DNA Calc keeps 50. The shorter control gives 110 in both.
+
+```powershell
+cargo xtask scenario --case other-ep-exclude-transitive --case other-ep-criterion-self-sumifs --out target/excluded-rows
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `54fcf9c37` were compared across 14 workbooks and 130 states. Of 427 formula readings, 254 matched and 173 differed. A fresh Excel session reproduced all 130 states in 14 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Different formula readings |
+|---|---|---|---:|
+| [EPPlus #2118](https://github.com/EPPlusSoftware/EPPlus/issues/2118) | [other-ep-count-self-manual](other-ep-count-self-manual/scenario.json) | Calculate the formula, then its readers and then the sheet after an edit in manual mode. | 7 |
+| [EPPlus #2118](https://github.com/EPPlusSoftware/EPPlus/issues/2118) | [other-ep-count-self-number](other-ep-count-self-number/scenario.json) | Use a numeric threshold and a vertical range to remove empty strings and horizontal layout from the example. | 16 |
+| [EPPlus #2118](https://github.com/EPPlusSoftware/EPPlus/issues/2118) | [other-ep-count-self-third](other-ep-count-self-third/scenario.json) | Move the self-containing test into third place. Separate a preceding always-true test from the excluding test. | 12 |
+| [EPPlus #2118](https://github.com/EPPlusSoftware/EPPlus/issues/2118) | [other-ep-criterion-self-averageifs](other-ep-criterion-self-averageifs/scenario.json) | Put AVERAGEIFS inside a later criterion range while keeping the numeric result range separate. The first criterion always excludes the formula. | 14 |
+| [EPPlus #2118](https://github.com/EPPlusSoftware/EPPlus/issues/2118) | [other-ep-criterion-self-sumifs](other-ep-criterion-self-sumifs/scenario.json) | Put SUMIFS inside a later criterion range while keeping the numeric result range separate. The first criterion always excludes the formula. | 14 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-anchor](other-ep-exclude-anchor/scenario.json) | Give SUMIF only the top left result cell. Its implied range includes the formula itself. Compare the bounded result. | 16 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-grid](other-ep-exclude-grid/scenario.json) | Place SUMIF in a corner of a two-dimensional result range. Only the first position is excluded. | 6 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-indirect](other-ep-exclude-indirect/scenario.json) | Resolve the result range at calculation time. Switch from a separate zero to the formula row and back without selecting the row. | 4 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-insert](other-ep-exclude-insert/scenario.json) | Insert and later delete a qualifying row inside the potential cycle. Compare the shorter range as both addresses move. | 10 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-maxifs](other-ep-exclude-maxifs/scenario.json) | Extend the exclusion test to MAXIFS. Change both extremes, then exclude all rows and restore one. D1 omits the formula row. | 10 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-minifs](other-ep-exclude-minifs/scenario.json) | Extend the exclusion test to MINIFS. Change both extremes, then exclude all rows and restore one. D1 omits the formula row. | 18 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-named](other-ep-exclude-named/scenario.json) | Pass the result range through a defined name. Keep the criterion range explicit. | 16 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-range](other-ep-exclude-range/scenario.json) | Compare a targeted calculation with ordinary calculation and row order. Edit the same precedent again before returning to automatic mode. | 6 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-transitive](other-ep-exclude-transitive/scenario.json) | Put a reader of the total in the excluded row. The sum lives outside the range but the two cells form a potential cycle. | 24 |
+
+## Names and conditional counts
+
+The [48 workbooks from 20 sources](#sources-for-the-48-new-workbooks) cover
+413 states. Excel for Windows 16.0.20729.20116 (en-ZA) supplied the readings.
+DNA Calc built from `54fcf9c37` matched 1,972 of 2,059 formula observations.
+The **87 differences** are repeated readings across seven workbooks.
+All 1,621 constants, 2,059 formula texts and 604 spill children matched.
+There were no refusals. Reopening the seven workbooks and two controls
+in a new Excel session reproduced all 66 states exactly.
+
+| Source group | Workbooks | States | Formula observations | Matched | Different |
+|---|---:|---:|---:|---:|---:|
+| Engine reports and conformance examples | 28 | 261 | 1,303 | 1,293 | 10 |
+| Creator posts | 13 | 99 | 549 | 472 | 77 |
+| Gists | 7 | 53 | 207 | 207 | 0 |
+
+### A name changes what SUBTOTAL counts
+
+[Dave Bruns on SUBTOTAL](https://exceljet.net/functions/subtotal-function)
+explains how Excel avoids counting a subtotal twice. The question here is
+whether the outer formula treats a name the same way as a direct call.
+
+Put 2 and 3 in A1 and A2. In both workbooks B1 is `=SUBTOTAL(9,A1:A3)`
+and B2 is `=SUM(A1:A3)`. A3 evaluates to 5 in each. Only the way A3
+computes it changes.
+
+| A3 | Excel B1 | DNA Calc B1 | B2 in both |
+|---|---:|---:|---:|
+| [Direct call](creator-subtotal-direct/scenario.json) `=SUBTOTAL(9,A1:A2)` | 5 | 5 | 10 |
+| [Name](creator-subtotal-name/scenario.json) `=InnerTotal`, defined as `=SUBTOTAL(9,Grid!$A$1:$A$2)` | 10 | 5 | 10 |
+
+The [named case](creator-subtotal-name/excel.json) starts with binary64
+`4024000000000000` in Excel and `4014000000000000` in DNA Calc. After
+changing A1 to 7 and rebuilding, B1 is 20 versus 10. The direct control
+matches through both rebuilds. The same distinction appears with a
+[named LAMBDA](creator-subtotal-lambda/scenario.json), an
+[alias](creator-subtotal-alias/scenario.json) and
+[AGGREGATE options 0 and 2](creator-aggregate-name/scenario.json).
+Option 4 includes the inner value on both sides.
+
+### COUNTIFS and the order of criteria
+
+[EPPlus #2118](https://github.com/EPPlusSoftware/EPPlus/issues/2118)
+suggested putting a count inside its own range. With iteration off, A2 is
+`=COUNTIFS(A1:D1,"y",A2:D2,"<>")`. A1 stays `n` so the first criterion
+excludes the formula's column. B3 counts only columns B through D.
+
+In the [case with the excluding criterion first](other-ep-count-self-first/excel.json), A2 starts
+at 2 on both sides. Change D1 from `n` to `y`. Excel returns 3 and DNA Calc
+retains 2. B3 returns 3 in both. At the final rebuild Excel returns 1 in A2
+and DNA Calc still holds 2. The dependent A3 also differs at five states.
+
+[Reversing the criteria](other-ep-count-self-last/excel.json) changes Excel's
+own behaviour. A2 starts at 1 and stays there across the edits in both engines,
+even while B3 changes. The agreement here depends on which pair comes first.
+
+Replay both comparisons from the repository root.
+
+```powershell
+cargo xtask scenario --case creator-subtotal-name --case creator-subtotal-direct --case other-ep-count-self-first --case other-ep-count-self-last --out target/names-and-counts
+```
+
+## Other spreadsheet implementations
+
+The [47 source links](#other-implementation-sources) cover EPPlus, HyperFormula,
+IronCalc, ClosedXML, Excelize, Apache POI, Formula.js, Pycel, Python's
+`formulas` package and Univer. We wrote our own small workbooks based on the
+reported behaviours. The results compare DNA Calc with Excel for Windows.
+They do not measure these third-party implementations.
+
+### A conditional sum that includes its own address
+
+Start with [EPPlus #1687](https://github.com/EPPlusSoftware/EPPlus/issues/1687)
+and [the Excel readings](other-ep-excluded-sumif/excel.json). Iteration is off.
+
+| Row | A | B | C | D |
+|---|---|---|---|---|
+| 1 | in | 2 | `=B3+10` | `=SUMIF(A1:A2,"in",B1:B2)` |
+| 2 | in | 4 | | |
+| 3 | out | `=SUMIF(A1:A3,"in",B1:B3)` | | |
+
+Both totals start at 6. Replace B1 with 5. A3 stays `out` for the entire
+test, so B3 is never a selected input. Excel returns 9 in B3 and 19 in C1.
+DNA Calc returns 6 and 16. D1 returns 9 in both. B3 remains different after
+ordinary calculation, full calculation and dependency rebuild. At state 1
+the B3 binary64 values are `4022000000000000` and `4018000000000000`.
+
+| Excel readings | Failed formula observations | What changes |
+|---|---:|---|
+| [SUMIF](other-ep-excluded-sumif/excel.json), [SUMIFS](other-ep-excluded-sumifs/excel.json), [AVERAGEIF](other-ep-excluded-average/excel.json) | 48 | The formula row stays excluded. The first edit changes the average from 3 to 4.5 in Excel. DNA Calc keeps 3. |
+| [Enter after opening](other-ep-excluded-entry/excel.json) | 8 | B3 starts blank. When the formula is entered Excel returns 6 and DNA Calc returns 0. Shortening both ranges by one row restores agreement. |
+| [Toggle SUMIF](other-ep-conditional-sumif/excel.json), [toggle SUMIFS](other-ep-conditional-sumifs/excel.json) | 32 | The mismatch starts before the row is selected. After excluding it again Excel returns 13 and DNA Calc retains 6. |
+| [Two criteria in SUMIFS](other-ep-multi-sum/excel.json) and [AVERAGEIFS](other-ep-multi-average/excel.json) | 24 | One of the two tests always excludes the formula row. Reversing their order gives the same discrepancy. Both engines agree on the two-row control. |
+
+The [short range](other-ep-excluded-short/scenario.json), [IF guard](other-ep-conditional-guard/scenario.json)
+and [COUNTIFS](other-ep-multi-count/scenario.json) controls agree. These
+observations narrow the problem to how conditional aggregates handle potential
+self-references. They do not establish which internal calculation step is responsible.
+
+### Results for the additional 64 workbooks
+
+On 2026-12-27, Excel for Windows 16.0.20729.20116 (en-ZA) recorded 468 states.
+The DNA Calc scenario runner built from `13ca3626a` matched **1,662 of 1,774**
+formula observations, including 23 held values. The 112 mismatches above
+include repeated readings and dependent cells across eight workbooks. There
+were no refusals or missing states. All 2,009 constant observations, 1,774
+formula texts and 70 spill children matched. All 12 workbooks reopened in a
+fresh Excel session, including the eight with discrepancies, reproduced
+their recorded states exactly.
+
+The [RAND case](other-pf-random-reuse/scenario.json) compares Boolean
+relationships between draws. Independent draws could coincide by chance.
+The [formula replacement case](other-uf-replace-reader/scenario.json) checks
+sequential edits in manual mode. It does not simulate concurrent callbacks.
+
+To reproduce the difference alongside the short-range control, run
+
+```powershell
+cargo xtask scenario --case other-ep-excluded-sumif --case other-ep-excluded-short --case other-ep-excluded-entry --out target/conditional-sum
+```
+
+## Williams and Microsoft
+
+DNA Calc matches Excel on all 2,414 formula observations of the 64 Williams and Microsoft cases, and on
+all 2,133 of the 15 workbooks that followed from them. The first run, on
+27 December 2026, matched 2,387 (98.88%). It exposed two differences, both
+repaired the same day:
+
+- **Row-major recalculation (7 mismatches).** In manual mode, Excel uses
+  the old value of a cell that comes later in the range. DNA Calc calculated that
+  precedent first. See [the forward chain](cw-order-forward/scenario.json)
+  at step 4 and [the two-row block](ms-order-block/scenario.json) at step 3.
+- **Long text in CHOOSE (20 mismatches).** With an array selector, Excel
+  returns `#VALUE!` at 256 and 257 characters, while DNA Calc returned the text.
+  Both agree at 255. [The boundary test](cw-lifting-width/scenario.json),
+  [legacy and dynamic arrays](cw-lifting-legacy/scenario.json) and
+  [the scalar and IF controls](ms-choose-text/scenario.json) isolate the difference.
+
+See [what the first run found](#what-the-first-run-found), [the questions that
+followed](#questions-that-followed) and the
+[full index of tests and sources](#index-of-statements). To replay just
+the five workbooks that differed, run this from the repository root.
+
+```powershell
+cargo xtask scenario --case cw-order-forward --case ms-order-block --case cw-lifting-width --case cw-lifting-legacy --case ms-choose-text --out target/statement-differences
+```
+
+### Sources
+
+These 64 cases join the [engine corpus](README.md). They cover 33 sources. Each
+`scenario.json` pairs a paraphrased statement and a link with a workbook, the
+reason for the chosen inputs, and a sequence of operations. The expected values
+come from Excel for Windows. A historical statement is a reason to try a case.
+Excel's recorded behavior on the identified build determines the comparison.
+
+Start with Charles Williams's [Decision Models](https://www.decisionmodels.com/)
+and [Excel and UDF Performance Stuff](https://fastexcel.wordpress.com/). For the
+historical comparison see Microsoft's [Excel 2003 Calculate reference](https://learn.microsoft.com/en-us/previous-versions/office/developer/office-2003/aa223802%28v%3Doffice.11%29)
+and [notes on changes made in Excel 2003](https://learn.microsoft.com/en-us/office/troubleshoot/excel/statistical-functions-rsq).
+The [Excel team's dynamic arrays post](https://techcommunity.microsoft.com/blog/excelblog/preview-of-dynamic-arrays-in-excel/252944)
+extends the same questions to references that change shape.
+
+## Run from the repository root
+
+```powershell
+# Replay all 577 cases against saved Excel readings.
+pwsh -File tools/excel-session/statement-cases.ps1
+
+# Replay the 129 cases from other implementations and conformance reports.
+pwsh -File tools/excel-session/statement-cases.ps1 -Group other
+
+# Replay all 489 cases from reports, mailing lists, Gists and creator posts.
+pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
+
+# For one source group, choose gc, lo, gist, creator, other, cw or ms.
+pwsh -File tools/excel-session/statement-cases.ps1 -Group gist
+
+# Reopen the same workbooks in a private Excel for Windows session, take new
+# readings and replay them. The checked-in readings stay intact.
+pwsh -File tools/excel-session/statement-cases.ps1 -FreshExcel
+
+# The native runner can replay a single case without PowerShell or Excel.
+cargo xtask scenario --case cw-order-forward --out target/order
+```
+
+The script prints a new directory under `target/statements`. Look in
+`comparison/summary.json` for totals and `comparison/<case>.json` for each difference,
+including the state, operation, address, Excel and DNA values, and provenance.
+With `-FreshExcel`, the matching source, workbook and new observations are in
+`cases/<case>/`. Inspect `raw/scenario-job.json` for capture errors.
+If a local EXCatalog add-in blocks COM with its custom UI runtime error,
+add `-DismissCatalogError` to the fresh run. This closes only that startup
+notice in the newly launched test process and records the action in
+`session/events.jsonl`. No add-in or security settings change.
+
+The default command reports differences and fails on an incomplete run. Add
+`-Strict` to fail on any reported difference, including formula text, sheet
+order, constants and spill cells. This currently exits nonzero. For the
+existing regression check use `cargo test -p workbook-cases`. It checks the
+registered per-case counts and hashes and the completeness of these readings.
+It permits improvements. A new difference can offset a repaired one in the
+same case, so use the full difference reports to check a repair.
+
+## Deep behaviour tests
+
+The 86 workbooks draw on 19 GridCraft reports, 23 LibreOffice Calc reports,
+seven Gists and ten articles. They are small examples written for this suite.
+An open or closed report suggests an experiment. Only Excel for Windows supplies
+the expected results. We did not run the other engines or use third-party workbooks.
+These cases test visible behaviour and do not reproduce every condition of the
+reports, such as a particular Calc threading configuration or the order of
+calls inside Excel. For Gists about evaluation, the recorded answers establish
+which errors and values reach cells.
+
+### What to compare
+
+- [A split cycle](lo-loop-split/scenario.json), [a single path](lo-loop-single/scenario.json)
+  and [a range sum](lo-loop-range/scenario.json) solve the same equation.
+  Check E2 against the positive root in F2 and the residual in G2 after
+  changing the input and changing it back. The workbook's iteration tolerance
+  controls when calculation stops. Comparison still uses every bit.
+- [Early](gc-vanish-early/scenario.json), [late](gc-vanish-late/scenario.json)
+  and [manual](gc-vanish-manual/scenario.json) readers use INDIRECT to read a
+  spill child. Watch the reader after that child disappears. The
+  [long chain](gc-chain-long/scenario.json) also tests whether a change
+  reaches a reader twelve spills away.
+- [Omitted arguments](gist-omitted-slot/scenario.json) distinguish a missing
+  position, a reference to a blank and an empty string. [Forwarding](gist-omitted-forward/scenario.json)
+  passes the argument through another function or a LET binding.
+- [SUMIFS over a spill](creator-sumifs-spill/scenario.json) and
+  [over an array in memory](creator-sumifs-memory/scenario.json) compare
+  ranges with arrays holding the same records. Excel rejected CHOOSECOLS
+  directly in the range slots during entry. The runnable probe uses LET to
+  pass the columns and checks reference identity separately.
+
+### New results
+
+On 2026-12-27 we recorded Excel for Windows 16.0.20729.20116, Current Channel,
+en-ZA. We reopened 20 of the workbooks in fresh Excel processes, including
+all eight with value or formula-text differences. Their recorded states
+repeated exactly. DNA Calc at `13ca3626a` opened the same saved workbooks.
+Each row counts a formula once per
+observed state, including the open at state 0. A spill with an incorrect child
+counts as a mismatch at its anchor even if the top-left values agree.
+
+| Source | Books | States | Formula observations | Matched | Failed | Differing spill cells | Differing formula texts |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| [GridCraft](#gridcraft-reports) | 24 | 222 | 1,071 | 1,061 | 10 | 85 | 0 |
+| [LibreOffice](#libreoffice-calc-reports) | 26 | 182 | 1,290 | 1,290 | 0 | 0 | 0 |
+| [Gists](#github-gists) | 19 | 127 | 518 | 493 | 25 | 10 | 0 |
+| [Creator posts](#creator-posts) | 17 | 109 | 453 | 453 | 0 | 0 | 14 |
+| Total | 86 | 640 | 3,332 | 3,297 | 35 | 95 | 14 |
+
+All 1,908 constant observations matched. There were 53 held matches, no
+refusals and no missing states. Spill counts overlap the formula counts.
+Repeated failures in one workbook can have the same cause.
+
+| Excel readings | States | What to inspect |
+|---|---|---|
+| [SCAN with addition](gist-scan-plus/excel.json) and [subtraction](gist-scan-minus/excel.json) | 0, 2, 3, 6 | B3, D1 and E1. Between 10¹⁵ and −10¹⁵, insert 0.125, 0.25, 0.5 or 0.1. Excel returns zero. DNA Calc retains 0.125, 0.25, 0.5 or 0.125 respectively. The engines agree with 1 and 2. They also agree on the worksheet recurrence in C1:C3 and the [SUM control](gist-scan-sum/excel.json). |
+| [Two-dimensional SCAN](gist-scan-direction/excel.json) | 0 | Excel returns 0 and 0.2 at D2:E2. DNA Calc returns 0.125 and 0.325. The transposed control agrees. |
+| [Spill into its own source](gc-self-overlap/excel.json) | 1–6 | B3 references A1:C5. Excel shows numeric zero without spill children. DNA Calc shows the text `start` and 14 children. The difference persists through rebuild and disappears when the source shrinks to A1:C2. |
+| [Competing spills](gc-unblock-shrink/excel.json) | 3 | After D1 returns from 2 to 4, Excel shows `#SPILL!` in B1 and F3 and removes B2. DNA Calc retains the two-cell spill with 1 and 2 and its sum of 3. |
+| [Fill across a spill](gc-fill-crossing/excel.json) | 4, 5 | After clearing B4, Excel's G2 reader of E3 still shows `#SPILL!` and DNA Calc shows zero. A normal calculation leaves the difference visible. |
+| [EDATE](creator-lift-edate/excel.json) and [EOMONTH](creator-lift-eomonth/excel.json) | 0–6 | Formula text only. DNA Calc renders the first argument of C1 as `@A1:A3` and Excel shows `A1:A3`. The values agree, including the unary-plus controls. |
+
+For a small reproduction of the numeric result, run
+
+```powershell
+cargo xtask scenario --case gist-scan-plus --case gist-scan-minus --case gist-scan-sum --out target/scan
+```
+
+In `target/scan/gist-scan-plus.json`, compare the state 0 readings for D1
+(REDUCE). The Excel bits are `0000000000000000` and the DNA Calc bits are
+`3fc0000000000000`. B1 is also flagged because of its child B3.
+
+## What the first run found
+
+The two runs on 2026-12-27 used Excel for Windows 16.0.20729.20116, Current
+Channel, en-ZA, and DNA Calc at `21b0eb35b` with the scenario changes here.
+Excel accepted every step. The second run reopened all 64 books in a fresh
+Excel process. All 64 comparison reports and the summary matched byte for
+byte. Counts below are for one run. State 0 is the open. The first operation
+in `steps` produces state 1.
+
+| Cases | Workbooks | States | Formula cells across states | Matched | Failed | Held matches |
+|---|---:|---:|---:|---:|---:|---:|
+| Williams | 26 | 234 | 897 | 884 | 13 | 143 |
+| Microsoft | 38 | 303 | 1,517 | 1,503 | 14 | 134 |
+| Total | 64 | 537 | 2,414 | 2,387 (98.88%) | 27 | 277 |
+
+Seven comparisons differed after row-major calculation. The other 20
+involved long text in array CHOOSE. There were no refusals or missing readings.
+The 1,534 constant comparisons, 2,414 formula texts and 272 spill children all
+matched. Counts include repeated observations of the same defect and its
+downstream consequences. The suite was selected for edge cases, so its match
+rate does not estimate the rate in ordinary workbooks.
+
+| Case and Excel evidence | States | Cells | First difference |
+|---|---|---|---|
+| [cw-order-forward](cw-order-forward/excel.json) | 4, 5, 9 | B1, C1 at 4 and 9, B1 at 5 | In manual mode, after changing A1 from 2 to 7, one row-major pass produces 13, 12, 21 in B1:D1. DNA Calc already had 43, 42, 21. Subsequent passes converge. |
+| [ms-order-block](ms-order-block/excel.json) | 3 | B1, C2 | In a two-row rectangle Excel reads the old B2 in B1 and the new B2 in C2. Excel returns 21 and 111. DNA Calc returned 91 and 181. |
+| [cw-lifting-width](cw-lifting-width/excel.json) | 1, 2 | D1 | At 256 and 257 characters Excel returns #VALUE! for LEN over array CHOOSE. DNA Calc returned the length. |
+| [cw-lifting-legacy](cw-lifting-legacy/excel.json) | 1–3 | C1, E1 | Dynamic and legacy array CHOOSE both show the error in Excel. DNA Calc returned text. Both IF controls return text. |
+| [ms-choose-text](ms-choose-text/excel.json) | 2–4 | D1, E1, G1, H1 | Both referenced text and inline REPT show the split. The scalar CHOOSE control and 255-character case agree. A full calculation retains the difference. |
+
+The [Microsoft method description](https://learn.microsoft.com/en-us/office/vba/api/excel.range.calculaterowmajororder)
+and [Williams's range notes](https://www.decisionmodels.com/calcsecretsg.htm) distinguish row order from
+dependency order. The Excel job calls the specified method. In DNA Calc,
+[`HostSession::calculate_row_major`](../../../../../crates/calc-host/src/row_major.rs)
+calculates a range that way, for the object model and for the scenario runner.
+
+## Questions that followed
+
+The two differences left open where each rule ends. Fifteen more workbooks asked
+Excel (the same build, en-ZA), in three rounds. The last round put fresh
+questions after the rules were written down.
+
+| Cases | What Excel answered |
+|---|---|
+| [row-major-then-f9](row-major-then-f9/scenario.json), [row-major-outside](row-major-outside/scenario.json), [row-major-dynamic](row-major-dynamic/scenario.json), [row-major-text-tables](row-major-text-tables/scenario.json) | Each formula runs once, in reading order, on the values the cells hold, also with spills and INDIRECT. The cells still wait for F9 afterwards. |
+| [row-major-circle](row-major-circle/scenario.json), [row-major-circle-off](row-major-circle-off/scenario.json), [row-major-circle-passes](row-major-circle-passes/scenario.json), [row-major-circle-fresh](row-major-circle-fresh/scenario.json) | The same holds for circular formulas, with iteration on or off and whatever the maximum number of iterations. `=D1+1` in D1 goes up by 1 for each call. Range.Calculate leaves the circle as it is. |
+| [circle-automatic](circle-automatic/scenario.json) | Under automatic calculation both range methods do what F9 does: every circle of the workbook goes on, wherever the range lies. DNA Calc reported a failure here. |
+| [lifted-text-choose](lifted-text-choose/scenario.json), [lifted-text-others](lifted-text-others/scenario.json), [lifted-text-arrays](lifted-text-arrays/scenario.json), [lifted-text-errors](lifted-text-errors/scenario.json), [lifted-text-readers](lifted-text-readers/scenario.json), [lifted-text-fresh](lifted-text-fresh/scenario.json) | IFERROR and IFNA have the limit of 255 too when their first argument is an array: longer text counts as `#VALUE!`. ERROR.TYPE has it always. IF, IFS, SWITCH and the other functions asked have none. HYPERLINK gives every link of an array the first of its names. |
+
+What no workbook here can show: how often a function is called, which needs a
+function that counts, and what conditional formats do during a range calculation.
+
+## Reading the evidence
+
+- Numeric results are encoded as 16 hex digits of binary64 from Excel Value2.
+  DNA Calc compares the bits directly. No decimal rounding or tolerance is
+  applied. Error codes, logical values, text and spill boundaries matter too.
+  In `ms-fp-residue` the three inputs differ by one unit in the last place
+  (the spacing between adjacent representable numbers) around 0.3.
+- The original set includes 43 observations on the `Draw` sheets of `cw-name-draw` and
+  `cw-volatile-chain` that compare type and whether the value changed. The engines
+  have independent random streams. The other 2,371 formula observations use
+  the regular exact comparison. Randomness also appears inside formulas that
+  return exact Boolean relations, such as whether a branch reused a draw.
+  Independent draws could coincide by chance.
+- Held matches are values calculated earlier by DNA Calc and retained under
+  manual mode. A saved Excel cache cannot earn a match. The replay checks
+  workbook states after operations. It cannot prove a particular count of
+  function invocations, scheduling order or dirty flags when the visible
+  states are identical. For example, `cw-sumif-tail` tests whether an edit
+  outside the written sum range changes the result.
+- These cases are authored directly. To change one, edit its source and steps
+  together, build the changed workbook in a new scratch folder with only its
+  scenario, and follow [Taking the Excel readings](README.md#taking-the-excel-readings).
+  A fresh comparison reuses the saved book, so use a new build for changed
+  workbook definitions. Keep observed failures visible when reviewing the
+  [recorded summary](summary.json).
+
+## Index of statements
+
+### Charles Williams
+
+| Case | Statement to probe | Source section |
+|---|---|---|
+| [cw-branch-cycle](cw-branch-cycle/scenario.json) | IF and CHOOSE can skip unused expressions while IFS and SWITCH can evaluate them. | [Scalar IF, CHOOSE, IFS and SWITCH](https://fastexcel.wordpress.com/2023/01/03/short-circuiting-excel-formulas-if-choose-ifs-and-switch/) |
+| [cw-branch-errors](cw-branch-errors/scenario.json) | An unused scalar IF or CHOOSE alternative can be skipped. | [Scalar short-circuiting](https://fastexcel.wordpress.com/2023/01/03/short-circuiting-excel-formulas-if-choose-ifs-and-switch/) |
+| [cw-branch-logic](cw-branch-logic/scenario.json) | AND and OR can still evaluate later arguments after the logical result appears settled. | [IF(), CHOOSE(), AND(), OR()](https://www.decisionmodels.com/calcsecretsi.htm) |
+| [cw-chain-rewire](cw-chain-rewire/scenario.json) | A formula may need a precedent that lies later in the current calculation sequence. | [Forward References](https://www.decisionmodels.com/calcsecretsc.htm) |
+| [cw-cycle-multiple](cw-cycle-multiple/scenario.json) | The largest change in an iteration can govern convergence. | [Why circular references are slow to calculate](https://fastexcel.wordpress.com/2015/09/14/excel-circular-references-calculation-detection-control-and-removal/) |
+| [cw-cycle-order](cw-cycle-order/scenario.json) | Williams describes row-wise updates of unresolved cells during iteration. | [Why circular references are slow to calculate](https://fastexcel.wordpress.com/2015/09/14/excel-circular-references-calculation-detection-control-and-removal/) |
+| [cw-cycle-step](cw-cycle-step/scenario.json) | A switch can open a loop, and a one-iteration limit lets F9 advance it step by step. | [Controlling Circular References](https://fastexcel.wordpress.com/2015/09/14/excel-circular-references-calculation-detection-control-and-removal/) |
+| [cw-cycle-threshold](cw-cycle-threshold/scenario.json) | Iteration ends at a maximum pass count or when the largest update is less than the change threshold. | [Why circular references are slow to calculate](https://fastexcel.wordpress.com/2015/09/14/excel-circular-references-calculation-detection-control-and-removal/) |
+| [cw-index-areas](cw-index-areas/scenario.json) | The fourth INDEX argument can select one of several areas on a sheet. | [The Reference form of INDEX](https://fastexcel.wordpress.com/2016/04/25/indirect-excels-most-evil-function/) |
+| [cw-index-endpoint](cw-index-endpoint/scenario.json) | INDEX can supply the second endpoint of a range and affect recalculation at open. | [Volatile only at Workbook Open](https://www.decisionmodels.com/calcsecretsi.htm) |
+| [cw-indirect-structure](cw-indirect-structure/scenario.json) | A text address in INDIRECT does not follow structural changes like a direct reference. | [Structural changes](https://fastexcel.wordpress.com/2016/04/25/indirect-excels-most-evil-function/) |
+| [cw-lifting-legacy](cw-lifting-legacy/scenario.json) | Array selection can reuse a scalar branch value. Williams reports that the older IF text length limit was fixed. | [Lifting and the former text length limit](https://fastexcel.wordpress.com/2023/01/06/short-circuiting-in-array-formulas/) |
+| [cw-lifting-once](cw-lifting-once/scenario.json) | An array IF evaluates a scalar branch once and reuses the result for the relevant elements. | [Lifting](https://fastexcel.wordpress.com/2023/01/06/short-circuiting-in-array-formulas/) |
+| [cw-lifting-width](cw-lifting-width/scenario.json) | The former limit of 255 characters on array IF results has been removed. | [255 character limit in Lifting](https://fastexcel.wordpress.com/2023/01/06/short-circuiting-in-array-formulas/) |
+| [cw-lookup-gap](cw-lookup-gap/scenario.json) | Approximate VLOOKUP can return a smaller key when an exact key is missing. | [The magic solution](https://fastexcel.wordpress.com/2012/03/29/vlookup-tricks-why-2-vlookups-are-better-than-1-vlookup/) |
+| [cw-match-mixed](cw-match-mixed/scenario.json) | MATCH can distinguish numeric keys from numeric text in approximate searches. | [Mixed Numbers and Textual Numbers](https://fastexcel.wordpress.com/2011/09/18/does-match-handle-mixed-alphabetic-and-numeric-data-when-sorted/) |
+| [cw-name-draw](cw-name-draw/scenario.json) | Different uses of a defined formula can cause separate evaluations. | [When names are evaluated](https://www.decisionmodels.com/calcsecretsb.htm) |
+| [cw-name-retarget](cw-name-retarget/scenario.json) | A change to a name can make formulas using it need recalculation. | [Formula evaluation circumstances](https://www.decisionmodels.com/calcsecretsb.htm) |
+| [cw-order-forward](cw-order-forward/scenario.json) | Excel 2007 introduced a separate row-major call for the older traversal order, distinct from dependency-aware Calculate. | [Calculate Selected Range](https://www.decisionmodels.com/calcsecretsg.htm) |
+| [cw-range-forward](cw-range-forward/scenario.json) | Range.Calculate resolves dependencies inside the selection and leaves outside dependents alone. | [Calculate Selected Range](https://www.decisionmodels.com/calcsecretsg.htm) |
+| [cw-range-stale](cw-range-stale/scenario.json) | A range calculation is local to the selected cells. | [Calculate Selected Range](https://www.decisionmodels.com/calcsecretsg.htm) |
+| [cw-sheet-clean](cw-sheet-clean/scenario.json) | Since version 2308 a worksheet calculation clears the dirty flags of cells it calculates. | [Sheet Calculate Change, version 2308](https://fastexcel.wordpress.com/2024/02/24/sheet-calculate-change/) |
+| [cw-sheet-roundtrip](cw-sheet-roundtrip/scenario.json) | Sheet calculation can read uncalculated values on other sheets and leave its own external dependents stale. | [Calculate Worksheet, Manual Mode](https://www.decisionmodels.com/calcsecretsg.htm) |
+| [cw-sumif-rectangle](cw-sumif-rectangle/scenario.json) | SUMIF aligns the summed area to the criteria dimensions starting at the first sum cell. | [Excel’s Volatile Functions, SUMIF](https://www.decisionmodels.com/calcsecretsi.htm) |
+| [cw-sumif-tail](cw-sumif-tail/scenario.json) | With a short sum_range, SUMIF still reads a rectangle as large as the criteria range. Williams reports different volatility for the two spellings. | [Excel’s Volatile Functions, SUMIF](https://www.decisionmodels.com/calcsecretsi.htm) |
+| [cw-volatile-chain](cw-volatile-chain/scenario.json) | Direct dependents of a volatile formula recalculate on each recalculation. | [Dependents of Volatile functions](https://www.decisionmodels.com/calcsecretsi.htm) |
+
+### Microsoft
+
+| Case | Statement to probe | Source section |
+|---|---|---|
+| [ms-3d-membership](ms-3d-membership/scenario.json) | Sheets added within a 3-D span contribute to its aggregation. Moving them outside removes them. | [Insert or copy, move and delete sheets](https://support.microsoft.com/en-us/excel/create-a-3-d-reference-to-the-same-cell-range-on-multiple-worksheets) |
+| [ms-3d-reverse](ms-3d-reverse/scenario.json) | Passing the opposite end of a 3-D interval can replace one endpoint with an interior sheet. | [Move an endpoint](https://support.microsoft.com/en-us/excel/create-a-3-d-reference-to-the-same-cell-range-on-multiple-worksheets) |
+| [ms-aggregate-options](ms-aggregate-options/scenario.json) | Both options skip errors, but only option 2 also skips nested subtotals and aggregates. | [Options 2 and 6](https://support.microsoft.com/en-us/excel/functions/aggregate-function) |
+| [ms-blank-types](ms-blank-types/scenario.json) | COUNTBLANK counts a formula returning empty text but excludes numeric zero. | [Remarks](https://support.microsoft.com/en-us/excel/functions/countblank-function) |
+| [ms-choose-text](ms-choose-text/scenario.json) | An array index changes how CHOOSE evaluates its alternatives. | [Remarks, array selector](https://support.microsoft.com/en-us/excel/functions/choose-function) |
+| [ms-cycle-break](ms-cycle-break/scenario.json) | A dependency that leads back to the formula is circular, including through another cell. | [Dependence, Dirty Cells, and Recalculated Cells](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) |
+| [ms-cycle-cross-sheet](ms-cycle-cross-sheet/scenario.json) | An iterative calculation can use the previous result to begin the next pass. | [Dependence, Dirty Cells, and Recalculated Cells](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) |
+| [ms-datatable-column](ms-datatable-column/scenario.json) | A one-variable data table substitutes each listed input into the calculation. | [Calculation Modes, Commands, Selective Recalculation, and Data Tables](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) |
+| [ms-datatable-grid](ms-datatable-grid/scenario.json) | A two-variable data table varies both inputs while producing one result grid. | [Calculation Modes, Commands, Selective Recalculation, and Data Tables](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) |
+| [ms-date-1900](ms-date-1900/scenario.json) | Excel retains a fictitious leap day in 1900 and its weekday calculations before March differ from the Gregorian calendar. | [More Information](https://learn.microsoft.com/en-us/office/troubleshoot/excel/wrongly-assumes-1900-is-leap-year) |
+| [ms-dirty-branch](ms-dirty-branch/scenario.json) | The dependency chain must accommodate newly required precedents. | [Dependence, Dirty Cells, and Recalculated Cells](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) |
+| [ms-dirty-manual](ms-dirty-manual/scenario.json) | Excel tracks changes to dependencies even in manual mode. | [Calculation process](https://learn.microsoft.com/en-us/office/vba/excel/concepts/excel-performance/excel-improving-calculation-performance) |
+| [ms-dirty-same](ms-dirty-same/scenario.json) | Dependents can recalculate even when the intermediate value stays the same. | [Smart recalculation](https://learn.microsoft.com/en-us/office/vba/excel/concepts/excel-performance/excel-improving-calculation-performance) |
+| [ms-dirty-type](ms-dirty-type/scenario.json) | Changes to data mark both direct and transitive dependents for recalculation. | [Dependence, Dirty Cells, and Recalculated Cells](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) |
+| [ms-filter-empty](ms-filter-empty/scenario.json) | A filter with no matching rows needs a fallback to avoid an empty-array error. An error in its mask propagates. | [Notes](https://support.microsoft.com/en-us/excel/functions/filter-function) |
+| [ms-fp-entry](ms-fp-entry/scenario.json) | Excel limits significant digits for decimal input. | [Precision](https://learn.microsoft.com/en-us/office/troubleshoot/excel/floating-point-arithmetic-inaccurate-result) |
+| [ms-fp-overflow](ms-fp-overflow/scenario.json) | An out-of-range positive result can produce a numeric error. | [Maximum/Minimum Limitations](https://learn.microsoft.com/en-us/office/troubleshoot/excel/floating-point-arithmetic-inaccurate-result) |
+| [ms-fp-residue](ms-fp-residue/scenario.json) | Excel can compensate for near cancellation in addition and subtraction. | [Example when a value reaches zero](https://learn.microsoft.com/en-us/office/troubleshoot/excel/floating-point-arithmetic-inaccurate-result) |
+| [ms-fp-ties](ms-fp-ties/scenario.json) | A small addend can disappear when added to a much larger value. | [Precision](https://learn.microsoft.com/en-us/office/troubleshoot/excel/floating-point-arithmetic-inaccurate-result) |
+| [ms-fp-underflow](ms-fp-underflow/scenario.json) | Excel does not store subnormal values and reports a result below its range as zero. | [Maximum/Minimum Limitations](https://learn.microsoft.com/en-us/office/troubleshoot/excel/floating-point-arithmetic-inaccurate-result) |
+| [ms-intersection-reference](ms-intersection-reference/scenario.json) | The @ operator selects an aligned cell from a range but the upper left element from a value array. | [What is implicit intersection?](https://support.microsoft.com/en-us/excel/implicit-intersection-operator) |
+| [ms-let-once](ms-let-once/scenario.json) | A LET binding can reuse the same computed value multiple times. | [Performance](https://techcommunity.microsoft.com/blog/excelblog/announcing-let/1233572) |
+| [ms-linest-rank](ms-linest-rank/scenario.json) | LINEST may remove redundant predictors and adjust the degrees of freedom. | [Remarks on collinearity](https://support.microsoft.com/en-us/excel/functions/linest-function) |
+| [ms-offset-name](ms-offset-name/scenario.json) | OFFSET can return a reference whose height comes from another expression. | [Description and height](https://support.microsoft.com/en-us/excel/functions/offset-function) |
+| [ms-offset-window](ms-offset-window/scenario.json) | OFFSET produces a movable reference and rejects coordinates outside the grid. | [Remarks](https://support.microsoft.com/en-us/excel/functions/offset-function) |
+| [ms-operator-power](ms-operator-power/scenario.json) | Negation and percent bind before exponentiation, and operators at the same level associate left to right. | [Operator precedence](https://support.microsoft.com/en-us/excel/calculation-operators-and-precedence-in-excel) |
+| [ms-operator-reference](ms-operator-reference/scenario.json) | Excel evaluates reference operators before arithmetic. | [Reference operators](https://support.microsoft.com/en-us/excel/calculation-operators-and-precedence-in-excel) |
+| [ms-order-block](ms-order-block/scenario.json) | CalculateRowMajorOrder traverses a rectangle in reading order, as older versions of Excel did for range calculation. | [Remarks](https://learn.microsoft.com/en-us/office/vba/api/excel.range.calculaterowmajororder) |
+| [ms-product-coercion](ms-product-coercion/scenario.json) | SUMPRODUCT treats non-numeric array entries as zero and expects equal dimensions. | [Remarks](https://support.microsoft.com/en-us/excel/functions/sumproduct-function) |
+| [ms-rsq-2003](ms-rsq-2003/scenario.json) | Excel 2003 changed the statistical algorithm to reduce numerical instability under large translations. | [Results in Excel 2003 and later versions](https://learn.microsoft.com/en-us/office/troubleshoot/excel/statistical-functions-rsq) |
+| [ms-scope-2003](ms-scope-2003/scenario.json) | Calculate can target the application, a worksheet or a range. | [Excel 2003 VBA Language Reference, Calculate Method](https://learn.microsoft.com/en-us/previous-versions/office/developer/office-2003/aa223802%28v%3Doffice.11%29) |
+| [ms-spill-groups](ms-spill-groups/scenario.json) | A SUMIF using spilled criteria can grow when a new unique key appears. | [Referencing the spill range using A1# notation](https://techcommunity.microsoft.com/blog/excelblog/preview-of-dynamic-arrays-in-excel/252944) |
+| [ms-spill-obstacle](ms-spill-obstacle/scenario.json) | A blocked spill shows an error and can expand after the obstruction is removed. | [Spilling](https://techcommunity.microsoft.com/blog/excelblog/preview-of-dynamic-arrays-in-excel/252944) |
+| [ms-spill-resize](ms-spill-resize/scenario.json) | A spill reference follows changes in the size of its source array. | [Referencing the spill range using A1# notation](https://techcommunity.microsoft.com/blog/excelblog/preview-of-dynamic-arrays-in-excel/252944) |
+| [ms-subtotal-nested](ms-subtotal-nested/scenario.json) | SUBTOTAL excludes nested subtotals from a reference. | [Remarks](https://support.microsoft.com/en-us/excel/functions/subtotal-function) |
+| [ms-sum-delete](ms-sum-delete/scenario.json) | Deleting a cell inside a SUM range can shrink the reference whereas explicit addition can retain a broken reference. | [Problems after deleting rows or columns](https://support.microsoft.com/en-us/excel/functions/sum-function) |
+| [ms-table-resize](ms-table-resize/scenario.json) | Structured references follow changes in the data area of a table. | [Structured reference syntax](https://support.microsoft.com/en-us/excel/using-structured-references-with-excel-tables) |
+| [ms-variance-2003](ms-variance-2003/scenario.json) | Excel 2003 also revised variance and standard deviation calculations to reduce cancellation. | [Conclusions, VAR and STDEV](https://learn.microsoft.com/en-us/office/troubleshoot/excel/statistical-functions-rsq) |
+
+## Deep behaviour index
+
+Each scenario includes the workbook definition, the sequence of operations
+and the purpose of its controls. Open the adjacent `excel.json` for readings.
+
+### GridCraft reports
+
+| Source | Scenario | What prompted the test |
+|---|---|---|
+| [GridCraft #2320](https://github.com/storytold/gridcraft/issues/2320) | [gc-chain-long](gc-chain-long/scenario.json) | A chain that reads only spill children can settle too early if propagation stops after a fixed number of passes. |
+| [GridCraft #2320](https://github.com/storytold/gridcraft/issues/2320) | [gc-chain-short](gc-chain-short/scenario.json) | A chain that reads only spill children can settle too early if propagation stops after a fixed number of passes. |
+| [GridCraft #964](https://github.com/storytold/gridcraft/issues/964) | [gc-contest-horizontal](gc-contest-horizontal/scenario.json) | The first of two intersecting spills may lose ownership of their shared cells on a full calculation. |
+| [GridCraft #1190](https://github.com/storytold/gridcraft/issues/1190) | [gc-contest-vertical](gc-contest-vertical/scenario.json) | The first of two intersecting spills may lose ownership of their shared cells on a full calculation. |
+| [GridCraft #5232](https://github.com/storytold/gridcraft/issues/5232) | [gc-contest-volatile](gc-contest-volatile/scenario.json) | Readers of the blocked anchor of overlapping volatile arrays can see its proposed value instead of an error. |
+| [GridCraft #4470](https://github.com/storytold/gridcraft/issues/4470) | [gc-cycle-direct](gc-cycle-direct/scenario.json) | A spill can depend on a future child through direct lookup. Recalculation may change the resulting values. |
+| [GridCraft #5234](https://github.com/storytold/gridcraft/issues/5234) | [gc-cycle-indirect](gc-cycle-indirect/scenario.json) | A spill can depend on a future child through indirect lookup. Recalculation may change the resulting values. |
+| [GridCraft #5234](https://github.com/storytold/gridcraft/issues/5234) | [gc-cycle-let](gc-cycle-let/scenario.json) | A spill can depend on a future child through let lookup. Recalculation may change the resulting values. |
+| [GridCraft #5234](https://github.com/storytold/gridcraft/issues/5234) | [gc-cycle-name](gc-cycle-name/scenario.json) | A spill can depend on a future child through name lookup. Recalculation may change the resulting values. |
+| [GridCraft #139](https://github.com/storytold/gridcraft/issues/139) | [gc-distance-64](gc-distance-64/scenario.json) | Clearing an obstruction 65 rows from the anchor may behave differently from clearing one 64 rows away. |
+| [GridCraft #139](https://github.com/storytold/gridcraft/issues/139) | [gc-distance-65](gc-distance-65/scenario.json) | Clearing an obstruction 65 rows from the anchor may behave differently from clearing one 64 rows away. |
+| [GridCraft #2480](https://github.com/storytold/gridcraft/issues/2480) | [gc-fill-crossing](gc-fill-crossing/scenario.json) | Filling formulas next to a transposed spill can leave the filled copies inconsistent with full calculation. |
+| [GridCraft #4282](https://github.com/storytold/gridcraft/issues/4282) | [gc-frequency-bins](gc-frequency-bins/scenario.json) | An empty bins range can yield an extra frequency bucket. |
+| [GridCraft #3952](https://github.com/storytold/gridcraft/issues/3952) | [gc-hash-errors](gc-hash-errors/scenario.json) | A spill reference may lose the original error at its anchor. |
+| [GridCraft #1491](https://github.com/storytold/gridcraft/issues/1491) | [gc-hash-singleton](gc-hash-singleton/scenario.json) | A dynamic result with one matching row can still be addressed with the hash operator. |
+| [GridCraft #4999](https://github.com/storytold/gridcraft/issues/4999) | [gc-name-held](gc-name-held/scenario.json) | A name retargeted in manual mode has both a dependency change and a held value to observe. |
+| [GridCraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-self-overlap](gc-self-overlap/scenario.json) | A reference spilling back onto its input can change a child from numeric zero to text after full calculation. |
+| [GridCraft #4088](https://github.com/storytold/gridcraft/issues/4088) | [gc-stack-error](gc-stack-error/scenario.json) | A one-cell error reference and a direct error expression can behave differently as a stacking argument. |
+| [GridCraft #133](https://github.com/storytold/gridcraft/issues/133) | [gc-structure-move](gc-structure-move/scenario.json) | Moving or deleting an anchor can leave obsolete spill children in the grid. |
+| [GridCraft #2335](https://github.com/storytold/gridcraft/issues/2335) | [gc-table-singleton](gc-table-singleton/scenario.json) | A calculated table column can accept a dynamic formula that returns only one value. |
+| [GridCraft #2340](https://github.com/storytold/gridcraft/issues/2340) | [gc-unblock-shrink](gc-unblock-shrink/scenario.json) | An array blocked by a spill may stay blocked when the other array is removed. |
+| [GridCraft #5294](https://github.com/storytold/gridcraft/issues/5294) | [gc-vanish-early](gc-vanish-early/scenario.json) | A text-based reference can retain a value after the spill that supplied it has shrunk. |
+| [GridCraft #4469](https://github.com/storytold/gridcraft/issues/4469) | [gc-vanish-late](gc-vanish-late/scenario.json) | A text-based reference can retain a value after the spill that supplied it has shrunk. |
+| [GridCraft #4469](https://github.com/storytold/gridcraft/issues/4469) | [gc-vanish-manual](gc-vanish-manual/scenario.json) | INDIRECT readers may miss invalidation when a spill goes away. |
+
+### LibreOffice Calc reports
+
+| Source | Scenario | What prompted the test |
+|---|---|---|
+| [Calc #117049](https://bugs.documentfoundation.org/show_bug.cgi?id=117049) | [lo-accumulator](lo-accumulator/scenario.json) | With one iteration an input pulse was counted twice. |
+| [Calc #137927](https://bugs.documentfoundation.org/show_bug.cgi?id=137927) | [lo-angle](lo-angle/scenario.json) | An angle change failed to propagate through RADIANS to TAN. |
+| [Calc #174265](https://bugs.documentfoundation.org/show_bug.cgi?id=174265) | [lo-binary](lo-binary/scenario.json) | Binary search can change when the sorted vector is multiplied by one. |
+| [Calc #102851](https://bugs.documentfoundation.org/show_bug.cgi?id=102851) | [lo-break-ledger](lo-break-ledger/scenario.json) | Replacing one running balance formula with a number affected downstream formulas. |
+| [Calc #111428](https://bugs.documentfoundation.org/show_bug.cgi?id=111428) | [lo-column-autocalc](lo-column-autocalc/scenario.json) | Inserting a column interrupted automatic updates. |
+| [Calc #137465](https://bugs.documentfoundation.org/show_bug.cgi?id=137465) | [lo-coupon](lo-coupon/scenario.json) | YIELD switches calculation in the last coupon period. |
+| [Calc #105044](https://bugs.documentfoundation.org/show_bug.cgi?id=105044) | [lo-criteria](lo-criteria/scenario.json) | SUMIF with a not-equal text criterion may treat blanks differently from an explicit empty criterion. |
+| [Calc #149071](https://bugs.documentfoundation.org/show_bug.cgi?id=149071) | [lo-criteria-sheet](lo-criteria-sheet/scenario.json) | Cross-sheet SUMIFS totals were lost when just one amount changed. |
+| [Calc #165389](https://bugs.documentfoundation.org/show_bug.cgi?id=165389) | [lo-decimal](lo-decimal/scenario.json) | Subtracting decimal amounts left a visible small residual. |
+| [Calc #172813](https://bugs.documentfoundation.org/show_bug.cgi?id=172813) | [lo-deleted-end](lo-deleted-end/scenario.json) | Deleting the last referenced row raised a reference error in a date difference. |
+| [Calc #170925](https://bugs.documentfoundation.org/show_bug.cgi?id=170925) | [lo-insert-ledger](lo-insert-ledger/scenario.json) | Inserting a transaction can leave the next balance pointing past the new row. |
+| [Calc #73410](https://bugs.documentfoundation.org/show_bug.cgi?id=73410) | [lo-integer](lo-integer/scenario.json) | Rounding functions can perturb large exact integers. |
+| [Calc #93328](https://bugs.documentfoundation.org/show_bug.cgi?id=93328) | [lo-loop-edit](lo-loop-edit/scenario.json) | Editing one formula in a circular chain can leave errors throughout the loop. |
+| [Calc #174111](https://bugs.documentfoundation.org/show_bug.cgi?id=174111) | [lo-loop-range](lo-loop-range/scenario.json) | A feedback loop with two paths can retain one stale contribution after an edit. |
+| [Calc #174111](https://bugs.documentfoundation.org/show_bug.cgi?id=174111) | [lo-loop-single](lo-loop-single/scenario.json) | A feedback loop with two paths can retain one stale contribution after an edit. |
+| [Calc #174111](https://bugs.documentfoundation.org/show_bug.cgi?id=174111) | [lo-loop-split](lo-loop-split/scenario.json) | A feedback loop with two paths can retain one stale contribution after an edit. |
+| [Calc #172989](https://bugs.documentfoundation.org/show_bug.cgi?id=172989) | [lo-manual-arrays](lo-manual-arrays/scenario.json) | Array formulas were reported to update with automatic calculation disabled. |
+| [Calc #147669](https://bugs.documentfoundation.org/show_bug.cgi?id=147669) | [lo-match-type](lo-match-type/scenario.json) | A number stored as text gave different exact MATCH results for constants and ranges. |
+| [Calc #167439](https://bugs.documentfoundation.org/show_bug.cgi?id=167439) | [lo-match-wildcard](lo-match-wildcard/scenario.json) | Inline and referenced lookup vectors behaved differently in wildcard tests. |
+| [Calc #100637](https://bugs.documentfoundation.org/show_bug.cgi?id=100637) | [lo-nested-if](lo-nested-if/scenario.json) | A scalar condition inside an array IF led to a different result. |
+| [Calc #97529](https://bugs.documentfoundation.org/show_bug.cgi?id=97529) | [lo-omitted](lo-omitted/scenario.json) | A trailing argument separator changes sample standard deviation. |
+| [Calc #120660](https://bugs.documentfoundation.org/show_bug.cgi?id=120660) | [lo-paste-4](lo-paste-4/scenario.json) | Copying only the inputs of a row gave different recalculation from copying its total too. |
+| [Calc #120660](https://bugs.documentfoundation.org/show_bug.cgi?id=120660) | [lo-paste-5](lo-paste-5/scenario.json) | Copying only the inputs of a row gave different recalculation from copying its total too. |
+| [Calc #104711](https://bugs.documentfoundation.org/show_bug.cgi?id=104711) | [lo-relative-end](lo-relative-end/scenario.json) | A relative name used as a range endpoint should follow a total row when a new row is inserted above it. |
+| [Calc #174266](https://bugs.documentfoundation.org/show_bug.cgi?id=174266) | [lo-row-recurrence](lo-row-recurrence/scenario.json) | A forward recurrence with a same-row MIN range gave a bad result during load. |
+| [Calc #166203](https://bugs.documentfoundation.org/show_bug.cgi?id=166203) | [lo-sum-holes](lo-sum-holes/scenario.json) | A blank replaced by zero changed the low bits of a mixed-sign sum. |
+
+### GitHub Gists
+
+| Source | Scenario | What prompted the test |
+|---|---|---|
+| [jravier / Deferred arguments](https://gist.github.com/jravier/d4474baa11d4439f9962767ccee2933a) | [gist-branch-defer](gist-branch-defer/scenario.json) | A zero-argument LAMBDA can delay producing a value. |
+| [jravier / Conditional evaluation](https://gist.github.com/jravier/d4474baa11d4439f9962767ccee2933a) | [gist-branch-error](gist-branch-error/scenario.json) | IF, IFS and SWITCH have different evaluation strategies. |
+| [jravier / AND and OR](https://gist.github.com/jravier/d4474baa11d4439f9962767ccee2933a) | [gist-branch-logical](gist-branch-logical/scenario.json) | A decisive first logical argument need not suppress an error in a later argument. |
+| [teleksterling / IfOmitted](https://gist.github.com/teleksterling/b1e7e130d0cfa5d110fbf1f9c959eb5c) | [gist-omitted-forward](gist-omitted-forward/scenario.json) | A helper LAMBDA can implement defaults for an omitted argument. |
+| [teleksterling / IfOmitted](https://gist.github.com/teleksterling/b1e7e130d0cfa5d110fbf1f9c959eb5c) | [gist-omitted-slot](gist-omitted-slot/scenario.json) | A missing argument can be detected independently from its fallback. |
+| [snth / Recursive closures](https://gist.github.com/snth/03a3622f5eaab58fb120520cf3d0e91e) | [gist-recur-capture](gist-recur-capture/scenario.json) | Inline recursion uses a function value passed as an argument. |
+| [snth / Passing a function to itself](https://gist.github.com/snth/03a3622f5eaab58fb120520cf3d0e91e) | [gist-recur-inline](gist-recur-inline/scenario.json) | A recursive function can receive itself as an explicit argument. |
+| [snth / Passing a function to itself](https://gist.github.com/snth/03a3622f5eaab58fb120520cf3d0e91e) | [gist-recur-named](gist-recur-named/scenario.json) | A recursive function can receive itself as an explicit argument. |
+| [over40dev / Recursive text cleaning](https://gist.github.com/over40dev/eaea8298d2491bf5f0bd438198bec117) | [gist-replace-chain](gist-replace-chain/scenario.json) | An empty entry can terminate repeated substitutions using a table. |
+| [licht1stein / Row lookup](https://gist.github.com/licht1stein/75212f44da8197d52f7aed76ea04c1d6) | [gist-row-search](gist-row-search/scenario.json) | BYROW can run an independent search in each row. |
+| [licht1stein / Running totals](https://gist.github.com/licht1stein/75212f44da8197d52f7aed76ea04c1d6) | [gist-scan-direction](gist-scan-direction/scenario.json) | A running total depends on the order of the input array. |
+| [licht1stein / Running totals](https://gist.github.com/licht1stein/75212f44da8197d52f7aed76ea04c1d6) | [gist-scan-gap](gist-scan-gap/scenario.json) | SCAN retains intermediate totals as a running array. |
+| [licht1stein / Running totals](https://gist.github.com/licht1stein/75212f44da8197d52f7aed76ea04c1d6) | [gist-scan-minus](gist-scan-minus/scenario.json) | A running total exposes intermediate results of an accumulation. |
+| [licht1stein / Running totals](https://gist.github.com/licht1stein/75212f44da8197d52f7aed76ea04c1d6) | [gist-scan-plus](gist-scan-plus/scenario.json) | A running total exposes intermediate results of an accumulation. |
+| [licht1stein / Running totals](https://gist.github.com/licht1stein/75212f44da8197d52f7aed76ea04c1d6) | [gist-scan-sum](gist-scan-sum/scenario.json) | A running total exposes intermediate results of an accumulation. |
+| [pbartxl / Deferred arrays of combinations](https://gist.github.com/pbartxl/0253416c8b83f4235ce381ca5bc711d9) | [gist-thunk-make](gist-thunk-make/scenario.json) | An array of zero-argument functions can hold results of unequal size until one is called. |
+| [pbartxl / Deferred arrays of combinations](https://gist.github.com/pbartxl/0253416c8b83f4235ce381ca5bc711d9) | [gist-thunk-map](gist-thunk-map/scenario.json) | An array of zero-argument functions can hold results of unequal size until one is called. |
+| [pbartxl / Deferred arrays of combinations](https://gist.github.com/pbartxl/0253416c8b83f4235ce381ca5bc711d9) | [gist-thunk-wrap](gist-thunk-wrap/scenario.json) | A function can wrap an already computed array in a zero-argument function for later selection. |
+| [lfrobert / Cleaning nonbreaking spaces](https://gist.github.com/lfrobert/d088f64a3748af421f0364016cd385f0) | [gist-whitespace](gist-whitespace/scenario.json) | Substituting a normal space before trimming changes how nonbreaking spaces collapse. |
+
+### Creator posts
+
+| Source | Scenario | What prompted the test |
+|---|---|---|
+| [Mark Proctor / Using range functions in Excel](https://www.icaew.com/technical/technology/excel-community/excel-community-articles/2025/using-range-functions-in-excel) | [creator-endpoint-index](creator-endpoint-index/scenario.json) | A function returning a reference can form one end of a range. |
+| [Mark Proctor / Using range functions in Excel](https://www.icaew.com/technical/technology/excel-community/excel-community-articles/2025/using-range-functions-in-excel) | [creator-endpoint-indirect](creator-endpoint-indirect/scenario.json) | A function returning a reference can form one end of a range. |
+| [Mark Proctor / Using range functions in Excel](https://www.icaew.com/technical/technology/excel-community/excel-community-articles/2025/using-range-functions-in-excel) | [creator-endpoint-offset](creator-endpoint-offset/scenario.json) | A function returning a reference can form one end of a range. |
+| [Excel Off The Grid / Intersection operator](https://exceloffthegrid.com/cell-ranges-basic-things-99-users-dont-know/) | [creator-intersect-spill](creator-intersect-spill/scenario.json) | A space between references selects their common cells. |
+| [Dave Bruns / Why some Excel functions won’t spill](https://exceljet.net/articles/why-some-excel-functions-wont-spill) | [creator-lift-edate](creator-lift-edate/scenario.json) | A unary plus can make EDATE spill where a range alone returns an error. |
+| [Dave Bruns / Why some Excel functions won’t spill](https://exceljet.net/articles/why-some-excel-functions-wont-spill) | [creator-lift-eomonth](creator-lift-eomonth/scenario.json) | A unary plus can make EOMONTH spill where a range alone returns an error. |
+| [Exceljet / Pairwise lifting](https://exceljet.net/glossary/pairwise-lifting) | [creator-lift-pair](creator-lift-pair/scenario.json) | When two arrays are supplied together, their elements can be paired by position. |
+| [Dave Bruns / Running balance](https://exceljet.net/formulas/running-balance-with-debits-and-credits) | [creator-scan-balance](creator-scan-balance/scenario.json) | SCAN can take SUM as a function or use a two-argument LAMBDA to accumulate changes. |
+| [Dave Bruns / Split comma-separated values](https://exceljet.net/formulas/split-comma-separated-values-to-multiple-columns) | [creator-split-ragged](creator-split-ragged/scenario.json) | Applying TEXTSPLIT across a range and stacking individual splits can give different results. |
+| [Excel Off The Grid / SUMIFS with arrays](https://exceloffthegrid.com/sumifs-with-arrays/) | [creator-sumifs-memory](creator-sumifs-memory/scenario.json) | INDEX applied to an in-memory stack may lose the range required by SUMIFS. |
+| [Excel Off The Grid / SUMIFS with arrays](https://exceloffthegrid.com/sumifs-with-arrays/) | [creator-sumifs-spill](creator-sumifs-spill/scenario.json) | INDEX can return a range from a spill where CHOOSECOLS returns values. |
+| [My Online Training Hub / TOCOL](https://www.myonlinetraininghub.com/excel-functions/excel-tocol-function) | [creator-tocol-columns](creator-tocol-columns/scenario.json) | TOCOL can skip blanks and errors and scan by row or by column. |
+| [My Online Training Hub / TOCOL](https://www.myonlinetraininghub.com/excel-functions/excel-tocol-function) | [creator-tocol-rows](creator-tocol-rows/scenario.json) | TOCOL can skip blanks and errors and scan by row or by column. |
+| [Dave Bruns / TRIMRANGE](https://exceljet.net/functions/trimrange-function) | [creator-trim-edges](creator-trim-edges/scenario.json) | Outer empty rows and columns can be trimmed independently. |
+| [Dave Bruns / TRIMRANGE](https://exceljet.net/functions/trimrange-function) | [creator-trim-ref](creator-trim-ref/scenario.json) | Trimming can express a dynamic reference as the occupied region changes. |
+| [Excel Off The Grid / Union operator](https://exceloffthegrid.com/cell-ranges-basic-things-99-users-dont-know/) | [creator-union-overlap](creator-union-overlap/scenario.json) | A comma inside an extra pair of parentheses joins references into one argument. |
+| [Excel Off The Grid / Advanced dynamic array techniques](https://exceloffthegrid.com/advanced-dynamic-array-formula-techniques/) | [creator-unique-totals](creator-unique-totals/scenario.json) | Distinct keys can drive per-key totals through a spill reference or inside one formula. |
+
+## Other implementation sources
+
+The source links describe the reported behaviour. Each scenario describes the
+independent workbook and the changes made to it. The adjacent `excel.json`
+contains the Excel readings, beginning with state 0 at open.
+
+| Report | Scenario | What prompted the test |
+|---|---|---|
+| [ClosedXML #2920](https://github.com/ClosedXML/ClosedXML/issues/2920) | [other-cx-binomial](other-cx-binomial/scenario.json) | A binomial probability can be representable even when the separate combination overflows. |
+| [ClosedXML #2866](https://github.com/ClosedXML/ClosedXML/issues/2866) | [other-cx-delete-first](other-cx-delete-first/scenario.json) | A named range may incorrectly include the preceding row when its first row is deleted. |
+| [ClosedXML #2920](https://github.com/ClosedXML/ClosedXML/issues/2920) | [other-cx-leap-year](other-cx-leap-year/scenario.json) | Actual/actual YEARFRAC and US 30/360 can differ at leap-year and February endpoints. |
+| [ClosedXML #2757](https://github.com/ClosedXML/ClosedXML/issues/2757) | [other-cx-name-shift](other-cx-name-shift/scenario.json) | Names below an inserted or deleted row may continue pointing at the original addresses. |
+| [ClosedXML #2920](https://github.com/ClosedXML/ClosedXML/issues/2920) | [other-cx-search](other-cx-search/scenario.json) | A star inside a SEARCH pattern may accidentally require a match up to the end of the input. |
+| [ClosedXML #2920](https://github.com/ClosedXML/ClosedXML/issues/2920) | [other-cx-text-limit](other-cx-text-limit/scenario.json) | A plain numeric format can be affected by the maximum date serial. |
+| [EPPlus #2679](https://github.com/EPPlusSoftware/EPPlus/issues/2679) | [other-ep-blank-pair](other-ep-blank-pair/scenario.json) | MAXIFS and MINIFS may pair values with the wrong criteria when one column contains gaps. |
+| [EPPlus #1687](https://github.com/EPPlusSoftware/EPPlus/issues/1687) | [other-ep-conditional-guard](other-ep-conditional-guard/scenario.json) | An apparent circular reference may depend on whether a condition actually selects the self-referencing cell. |
+| [EPPlus #1687](https://github.com/EPPlusSoftware/EPPlus/issues/1687) | [other-ep-conditional-sumif](other-ep-conditional-sumif/scenario.json) | An apparent circular reference may depend on whether a condition actually selects the self-referencing cell. |
+| [EPPlus #1687](https://github.com/EPPlusSoftware/EPPlus/issues/1687) | [other-ep-conditional-sumifs](other-ep-conditional-sumifs/scenario.json) | An apparent circular reference may depend on whether a condition actually selects the self-referencing cell. |
+| [EPPlus #2684](https://github.com/EPPlusSoftware/EPPlus/issues/2684) | [other-ep-direct-coercion](other-ep-direct-coercion/scenario.json) | Logical values, numeric text and omitted arguments may contribute differently as references and as direct arguments. |
+| [EPPlus #1687](https://github.com/EPPlusSoftware/EPPlus/issues/1687) | [other-ep-excluded-average](other-ep-excluded-average/scenario.json) | A conditional aggregate can include its own cell in the result range without selecting that row. |
+| [EPPlus #1687](https://github.com/EPPlusSoftware/EPPlus/issues/1687) | [other-ep-excluded-entry](other-ep-excluded-entry/scenario.json) | A candidate cycle in SUMIF may depend on the selected rows. |
+| [EPPlus #1687](https://github.com/EPPlusSoftware/EPPlus/issues/1687) | [other-ep-excluded-short](other-ep-excluded-short/scenario.json) | A conditional aggregate can include its own cell in the result range without selecting that row. |
+| [EPPlus #1687](https://github.com/EPPlusSoftware/EPPlus/issues/1687) | [other-ep-excluded-sumif](other-ep-excluded-sumif/scenario.json) | A conditional aggregate can include its own cell in the result range without selecting that row. |
+| [EPPlus #1687](https://github.com/EPPlusSoftware/EPPlus/issues/1687) | [other-ep-excluded-sumifs](other-ep-excluded-sumifs/scenario.json) | A conditional aggregate can include its own cell in the result range without selecting that row. |
+| [EPPlus #2683](https://github.com/EPPlusSoftware/EPPlus/issues/2683) | [other-ep-index-zero](other-ep-index-zero/scenario.json) | With a zero index on one axis, an invalid position on the other can read outside the specified array. |
+| [EPPlus #2329](https://github.com/EPPlusSoftware/EPPlus/issues/2329) | [other-ep-lambda-link](other-ep-lambda-link/scenario.json) | A dependent of a LAMBDA expression can produce an unexpected result when evaluated again. |
+| [EPPlus #2459](https://github.com/EPPlusSoftware/EPPlus/issues/2459) | [other-ep-multi-average](other-ep-multi-average/scenario.json) | Multiple criteria ranges can produce an incorrect dependency chain or apparent circular reference. |
+| [EPPlus #2459](https://github.com/EPPlusSoftware/EPPlus/issues/2459) | [other-ep-multi-count](other-ep-multi-count/scenario.json) | A conditional count with more than one criteria range may fail to update all its dependencies. |
+| [EPPlus #2459](https://github.com/EPPlusSoftware/EPPlus/issues/2459) | [other-ep-multi-sum](other-ep-multi-sum/scenario.json) | Multiple criteria ranges can produce an incorrect dependency chain or apparent circular reference. |
+| [EPPlus #2490](https://github.com/EPPlusSoftware/EPPlus/issues/2490) | [other-ep-name-left](other-ep-name-left/scenario.json) | A name on the left of a comparison against a range may be read before its formula target. |
+| [EPPlus #2700](https://github.com/EPPlusSoftware/EPPlus/issues/2700) | [other-ep-percent](other-ep-percent/scenario.json) | A postfix percent sign on a range may bind to the endpoint instead of the range. |
+| [EPPlus #2680](https://github.com/EPPlusSoftware/EPPlus/issues/2680) | [other-ep-round-multiple](other-ep-round-multiple/scenario.json) | A decimal significance can yield a rounded value that is not the expected multiple. |
+| [EPPlus #2674](https://github.com/EPPlusSoftware/EPPlus/issues/2674) | [other-ep-signed-criteria](other-ep-signed-criteria/scenario.json) | A comparison against a negative number or a decimal without a leading zero may silently miss matches. |
+| [EPPlus #2685](https://github.com/EPPlusSoftware/EPPlus/issues/2685) | [other-ep-singleton](other-ep-singleton/scenario.json) | A one-cell reference may behave differently from an explicit one-cell range in matrix and lookup functions. |
+| [Excelize #2574](https://github.com/qax-os/excelize/issues/2574) | [other-ex-digit-id](other-ex-digit-id/scenario.json) | Digit-only text identifiers can disappear from SUMIFS results. |
+| [Excelize #2556](https://github.com/qax-os/excelize/issues/2556) | [other-ex-inverse-tail](other-ex-inverse-tail/scenario.json) | Inverse chi-square and gamma functions can produce inaccurate values for large shape parameters. |
+| [Excelize #2590](https://github.com/qax-os/excelize/issues/2590) | [other-ex-mixed-criteria](other-ex-mixed-criteria/scenario.json) | An ordered number criterion can unexpectedly include logical or text values. |
+| [Excelize #2564](https://github.com/qax-os/excelize/issues/2564) | [other-ex-round-zero](other-ex-round-zero/scenario.json) | FLOOR and CEILING can disagree about the sign or zero value of the significance. |
+| [Excelize #2597](https://github.com/qax-os/excelize/issues/2597) | [other-ex-sample-gaps](other-ex-sample-gaps/scenario.json) | F.TEST and Z.TEST can count empty cells as zero observations. |
+| [Excelize #2554](https://github.com/qax-os/excelize/issues/2554) | [other-ex-unicode](other-ex-unicode/scenario.json) | UNICHAR can erroneously reject all code points above the start of the surrogate range. |
+| [Excelize #2416](https://github.com/qax-os/excelize/issues/2416) | [other-ex-value-blank](other-ex-value-blank/scenario.json) | A reference to a blank cell can be confused with an empty string in VALUE. |
+| [Formula.js #162](https://github.com/formulajs/formulajs/issues/162) | [other-fj-month-clip](other-fj-month-clip/scenario.json) | EDATE can roll past a short target month instead of clipping to its last day. |
+| [Formula.js #228](https://github.com/formulajs/formulajs/issues/228) | [other-fj-negative-half](other-fj-negative-half/scenario.json) | Negative half values may round toward zero. |
+| [Formula.js #269](https://github.com/formulajs/formulajs/issues/269) | [other-fj-signed-mod](other-fj-signed-mod/scenario.json) | A negative number or divisor can produce a remainder with the wrong sign, including at exact multiples. |
+| [HyperFormula #1963](https://github.com/handsontable/hyperformula/issues/1963) | [other-hf-annuity](other-hf-annuity/scenario.json) | RATE can converge to a root close to minus one for advance payments and zero future value. |
+| [HyperFormula #1744](https://github.com/handsontable/hyperformula/issues/1744) | [other-hf-formula-held](other-hf-formula-held/scenario.json) | FORMULATEXT may miss a formula edit. |
+| [HyperFormula #1744](https://github.com/handsontable/hyperformula/issues/1744) | [other-hf-formula-text](other-hf-formula-text/scenario.json) | A FORMULATEXT reader can stay stale after its target formula changes. |
+| [HyperFormula #1746](https://github.com/handsontable/hyperformula/issues/1746) | [other-hf-half](other-hf-half/scenario.json) | A quotient just below a half can compare as a half yet round down. |
+| [HyperFormula #1958](https://github.com/handsontable/hyperformula/issues/1958) | [other-hf-mixed-ends](other-hf-mixed-ends/scenario.json) | ROWS and COLUMNS can give the wrong extent when an absolute endpoint is mixed with a relative endpoint. |
+| [HyperFormula #1501](https://github.com/handsontable/hyperformula/issues/1501) | [other-hf-named-init](other-hf-named-init/scenario.json) | An initialized named expression can respond to a first write but miss a replacement. |
+| [IronCalc #2040](https://github.com/ironcalc/IronCalc/issues/2040) | [other-ic-indirect-name](other-ic-indirect-name/scenario.json) | INDIRECT can resolve a cell address but fail on the name of the same range. |
+| [IronCalc #1834](https://github.com/ironcalc/IronCalc/issues/1834) | [other-ic-name-column](other-ic-name-column/scenario.json) | A column insertion can split a direct reference from an equivalent named reference. |
+| [IronCalc #1888](https://github.com/ironcalc/IronCalc/issues/1888) | [other-ic-range-delete](other-ic-range-delete/scenario.json) | Deleting one endpoint of a range can break the reference instead of shrinking it. |
+| [IronCalc #1818](https://github.com/ironcalc/IronCalc/issues/1818) | [other-ic-short-sum](other-ic-short-sum/scenario.json) | SUMIF and AVERAGEIF can read beyond the written end of a short result range. |
+| [IronCalc #1981](https://github.com/ironcalc/IronCalc/issues/1981) | [other-ic-sum-pairs](other-ic-sum-pairs/scenario.json) | A missing or text member can change whether a pair contributes to a squared sum. |
+| [IronCalc #1818](https://github.com/ironcalc/IronCalc/issues/1818) | [other-ic-tail](other-ic-tail/scenario.json) | Trailing blanks can change the answer of an approximate lookup. |
+| [formulas #182](https://github.com/vinci1it2000/formulas/issues/182) | [other-pf-index-left](other-pf-index-left/scenario.json) | An INDEX reference on the left of the colon can start the range at the wrong cell. |
+| [formulas #188](https://github.com/vinci1it2000/formulas/issues/188) | [other-pf-random-reuse](other-pf-random-reuse/scenario.json) | Separate RAND calls can incorrectly share a result. |
+| [Apache POI / Bug 65059 / criteria arrays](https://www.mail-archive.com/dev%40poi.apache.org/msg45578.html) | [other-poi-array-criteria](other-poi-array-criteria/scenario.json) | A criteria range can ask for a whole array of answers, including inside another aggregation. |
+| [Apache POI / Bug 65059 / criteria arrays](https://www.mail-archive.com/dev%40poi.apache.org/msg45578.html) | [other-poi-array-grid](other-poi-array-grid/scenario.json) | An array in a criterion slot can produce multiple conditional results. |
+| [Apache POI / Element-wise IF in SUMPRODUCT](https://www.mail-archive.com/dev%40poi.apache.org/msg45575.html) | [other-poi-array-if](other-poi-array-if/scenario.json) | An IF feeding SUMPRODUCT can be evaluated once instead of per element. |
+| [Apache POI / Bug 69878 / COUNTIF punctuation](https://www.mail-archive.com/dev%40poi.apache.org/msg43244.html) | [other-poi-pattern](other-poi-pattern/scenario.json) | A literal plus or backslash can change how a COUNTIF pattern is interpreted. |
+| [Apache POI / Unary minus and powers](https://www.mail-archive.com/dev%40poi.apache.org/msg45450.html) | [other-poi-power](other-poi-power/scenario.json) | Negation binds before exponentiation and negative bases require care with fractional powers. |
+| [Pycel #148](https://github.com/dgorissen/pycel/issues/148) | [other-py-gaps](other-py-gaps/scenario.json) | Text MATCH in approximate mode can return a different position when blank keys separate sorted values. |
+| [Pycel #105](https://github.com/dgorissen/pycel/issues/105) | [other-py-negate](other-py-negate/scenario.json) | Consecutive unary operators may bind in the wrong order. |
+| [Pycel #111](https://github.com/dgorissen/pycel/issues/111) | [other-py-year-end](other-py-year-end/scenario.json) | US 30/360 can assign an incorrect fraction at a year-end boundary. |
+| [Univer #7305](https://github.com/dream-num/univer/issues/7305) | [other-uf-delete-other](other-uf-delete-other/scenario.json) | Deleting rows on another sheet can move formulas without adjusting their references. |
+| [Univer #7566](https://github.com/dream-num/univer/issues/7566) | [other-uf-offset-left](other-uf-offset-left/scenario.json) | A negative OFFSET height or width can extend backwards from the anchor. |
+| [Univer #7566](https://github.com/dream-num/univer/issues/7566) | [other-uf-offset-up](other-uf-offset-up/scenario.json) | A negative OFFSET height or width can extend backwards from the anchor. |
+| [Univer #8186](https://github.com/dream-num/univer/issues/8186) | [other-uf-replace-reader](other-uf-replace-reader/scenario.json) | A replaced reference formula can receive an old result. |
+| [Univer #8576](https://github.com/dream-num/univer/issues/8576) | [other-uf-tiny-erf](other-uf-tiny-erf/scenario.json) | ERF can lose most significant digits for very small inputs. |
+| [Univer #8576](https://github.com/dream-num/univer/issues/8576) | [other-uf-tiny-round](other-uf-tiny-round/scenario.json) | Very small nonzero values can be treated as zero by ROUNDUP and CEILING. |
+
+## Sources for the 48 new workbooks
+
+The source is the starting point for each experiment. The last column counts
+formula values that differed across all states, including downstream cells.
+
+| Source | Workbook | Experiment | Differences |
+|---|---|---|---:|
+| [Dave Bruns, Exceljet / AGGREGATE options](https://exceljet.net/functions/aggregate-function) | [creator-aggregate-array](creator-aggregate-array/scenario.json) | Contrast an intact reference with a calculated array and a spill containing the same values. Change which item is largest. | 0 |
+| [Dave Bruns, Exceljet / AGGREGATE options](https://exceljet.net/functions/aggregate-function) | [creator-aggregate-name](creator-aggregate-name/scenario.json) | Compare outer AGGREGATE options with a named inner SUBTOTAL. Change only the inner expression to an AGGREGATE. | 21 |
+| [Dave Bruns, Exceljet / AGGREGATE options](https://exceljet.net/functions/aggregate-function) | [creator-aggregate-nested](creator-aggregate-nested/scenario.json) | Toggle an inner aggregate between option sets and introduce an error. Check both the nested result and each outer option. | 0 |
+| [Dave Bruns, Exceljet / XLOOKUP and empty results](https://exceljet.net/formulas/xlookup-return-blank-if-blank) | [creator-lookup-empty](creator-lookup-empty/scenario.json) | Replace a true blank with zero, empty text and FALSE. Compare type tests before and after binding the lookup. | 0 |
+| [Dave Bruns, Exceljet / Nested XLOOKUP](https://exceljet.net/formulas/xlookup-rearrange-columns) | [creator-lookup-permute](creator-lookup-permute/scenario.json) | Reverse and duplicate requested headers, miss a header, then change the selected row. | 0 |
+| [Dave Bruns, Exceljet / SUBTOTAL](https://exceljet.net/functions/subtotal-function) | [creator-subtotal-alias](creator-subtotal-alias/scenario.json) | Reach the nested subtotal through two names and a wrapper. Compare a counted range and several subtotal functions. | 28 |
+| [Dave Bruns, Exceljet / SUBTOTAL](https://exceljet.net/functions/subtotal-function) | [creator-subtotal-direct](creator-subtotal-direct/scenario.json) | Use the identical inner expression directly in the cell. Keep inputs, readers and all operations identical to the named case. | 0 |
+| [Dave Bruns, Exceljet / SUBTOTAL](https://exceljet.net/functions/subtotal-function) | [creator-subtotal-lambda](creator-subtotal-lambda/scenario.json) | Compare a named function that performs the inner subtotal with the same function declared in the cell. | 7 |
+| [Dave Bruns, Exceljet / SUBTOTAL](https://exceljet.net/functions/subtotal-function) | [creator-subtotal-name](creator-subtotal-name/scenario.json) | Keep just one name and one outer subtotal. Hold the name in place across edits and rebuilds. SUM is the control. | 7 |
+| [Dave Bruns, Exceljet / SUBTOTAL](https://exceljet.net/functions/subtotal-function) | [creator-subtotal-reader](creator-subtotal-reader/scenario.json) | Compare a direct inner subtotal with an alias, a formula returning its value and a name that computes the same subtotal. | 9 |
+| [Dave Bruns, Exceljet / SUBTOTAL](https://exceljet.net/functions/subtotal-function) | [creator-subtotal-replace](creator-subtotal-replace/scenario.json) | Change only the inner function, leaving its value unchanged. A total that tracks values alone can stay stale. | 0 |
+| [Dave Bruns, Exceljet / SUBTOTAL](https://exceljet.net/functions/subtotal-function) | [creator-subtotal-retarget](creator-subtotal-retarget/scenario.json) | Change only the name definition between SUM and SUBTOTAL, with identical arguments and values. | 5 |
+| [Dave Bruns, Exceljet / SUBTOTAL](https://exceljet.net/functions/subtotal-function) | [creator-subtotal-wrapped](creator-subtotal-wrapped/scenario.json) | Wrap the inner subtotal in arithmetic, an inactive branch, IFERROR and LET. Every inner result equals five. | 0 |
+| [squeuei / Cartesian product](https://gist.github.com/squeuei/6fa8ef4ce2783ea7ada4c0a21f0fd394) | [gist-cross-order](gist-cross-order/scenario.json) | Compare row and column order with blanks and an error in one vector. | 0 |
+| [squeuei / Cartesian product](https://gist.github.com/squeuei/6fa8ef4ce2783ea7ada4c0a21f0fd394) | [gist-cross-split](gist-cross-split/scenario.json) | Stack split pairs from a Cartesian product. Add and remove a delimiter within a key to change the width and padding. | 0 |
+| [RackofLambda / Scanning rows and columns](https://gist.github.com/RackofLambda/8c38a707b1194825069bb8a780600ce4) | [gist-scan-cancel](gist-scan-cancel/scenario.json) | Vary the cancellation point and compare intermediate values from a named function and a LAMBDA with the same SUM call. | 0 |
+| [RackofLambda / Scanning rows and columns](https://gist.github.com/RackofLambda/8c38a707b1194825069bb8a780600ce4) | [gist-scan-no-seed](gist-scan-no-seed/scenario.json) | Use multiplication to distinguish a missing seed from zero and one. Compare a blank, a formula returning empty text and zero. | 0 |
+| [RackofLambda / Scanning rows and columns](https://gist.github.com/RackofLambda/8c38a707b1194825069bb8a780600ce4) | [gist-scan-place](gist-scan-place/scenario.json) | Encode visit order as digits. Edit just the second column, then clear the first value. | 0 |
+| [ncalm / Fibonacci-like sequences](https://gist.github.com/ncalm/a57db4074fdf318d49f2bfb9b5ca78ee) | [gist-stack-block](gist-stack-block/scenario.json) | Expand into a blocker, edit a seed while blocked and clear the obstacle. Follow both the last term and the total. | 0 |
+| [ncalm / Fibonacci-like sequences](https://gist.github.com/ncalm/a57db4074fdf318d49f2bfb9b5ca78ee) | [gist-stack-recurrence](gist-stack-recurrence/scenario.json) | Reduce the step count to zero and restore it. Check that a failed sequence releases the former spill children. | 0 |
+| [ClosedXML #1741](https://github.com/ClosedXML/ClosedXML/issues/1741) | [other-cx-count-header](other-cx-count-header/scenario.json) | Replace the header with text digits, a logical value and a number. Compare a whole column with a bounded range. | 0 |
+| [EPPlus #2118](https://github.com/EPPlusSoftware/EPPlus/issues/2118) | [other-ep-count-self-first](other-ep-count-self-first/scenario.json) | Put the excluding criterion first. Include a formula returning empty text, then edit a matched and an unmatched column. | 10 |
+| [EPPlus #2118](https://github.com/EPPlusSoftware/EPPlus/issues/2118) | [other-ep-count-self-last](other-ep-count-self-last/scenario.json) | Put the excluding criterion last. Include a formula returning empty text, then edit a matched and an unmatched column. | 0 |
+| [EPPlus #2686](https://github.com/EPPlusSoftware/EPPlus/issues/2686) | [other-ep-empty-address](other-ep-empty-address/scenario.json) | Swap an empty three-row address for one cell, an invalid address and back. Test reference identity separately from content. | 0 |
+| [EPPlus #2686](https://github.com/EPPlusSoftware/EPPlus/issues/2686) | [other-ep-indirect-spill](other-ep-indirect-spill/scenario.json) | Change a reference between a plain range, a spill and its anchor, then shrink the source and remove its formula. | 0 |
+| [EPPlus #2643](https://github.com/EPPlusSoftware/EPPlus/issues/2643) | [other-ep-large-integer](other-ep-large-integer/scenario.json) | Compare an entered number and a literal in an array with the same integer part. Test both signs and half steps. | 0 |
+| [EPPlus #2606](https://github.com/EPPlusSoftware/EPPlus/issues/2606) | [other-ep-name-scope](other-ep-name-scope/scenario.json) | Change a shared argument, calculate the caller sheet first, and compare both evaluation orders with an inline expression. | 0 |
+| [EPPlus #2101](https://github.com/EPPlusSoftware/EPPlus/issues/2101) | [other-ep-range-expand](other-ep-range-expand/scenario.json) | Edit an indirect precedent of the implicit third cell. Change its formula, then select a different row. | 0 |
+| [EPPlus #2101](https://github.com/EPPlusSoftware/EPPlus/issues/2101) | [other-ep-range-partial](other-ep-range-partial/scenario.json) | Calculate the short and long SUMIFs together with their precedents, then in row order to expose when each result becomes current. | 0 |
+| [EPPlus #2686](https://github.com/EPPlusSoftware/EPPlus/issues/2686) | [other-ep-relative-address](other-ep-relative-address/scenario.json) | Move a relative R1C1 formula by copying it and check both the current target and a second calculation in manual mode. | 0 |
+| [EPPlus #2358](https://github.com/EPPlusSoftware/EPPlus/issues/2358) | [other-ep-spill-branch](other-ep-spill-branch/scenario.json) | One edit switches IF branches and resizes both an upstream and a downstream spill. Read a child that disappears. | 0 |
+| [EPPlus #2358](https://github.com/EPPlusSoftware/EPPlus/issues/2358) | [other-ep-spill-branch-manual](other-ep-spill-branch-manual/scenario.json) | Calculate the branch before the producer, then calculate both and observe the dependent array. | 0 |
+| [EPPlus #2234](https://github.com/EPPlusSoftware/EPPlus/issues/2234) | [other-ep-spill-child-range](other-ep-spill-child-range/scenario.json) | Select only a future spill child for range calculation. Repeat after it becomes a child, and after reducing the height. | 0 |
+| [EPPlus #2234](https://github.com/EPPlusSoftware/EPPlus/issues/2234) | [other-ep-spill-row-major](other-ep-spill-row-major/scenario.json) | Calculate only the producer, then one reader and finally their sum. Compare growth with shrinkage under manual calculation. | 0 |
+| [EPPlus #2341](https://github.com/EPPlusSoftware/EPPlus/issues/2341) | [other-ep-spill-two-hop](other-ep-spill-two-hop/scenario.json) | Make the new child of one spill control the size of a second spill. Compare direct, indirect and spill readers of its tail. | 0 |
+| [EPPlus #2643](https://github.com/EPPlusSoftware/EPPlus/issues/2643) | [other-ep-step-neighbor](other-ep-step-neighbor/scenario.json) | Perturb a decimal multiple by powers of two. Test both signs of the offset and compare the MATH variants. | 0 |
+| [Frostbyrne / formula-conformance HF-4](https://github.com/Frostbyrne/formula-conformance/blob/c98bd3914b787c09f5343bc0058c68c483cf8973/findings/bugs.json) | [other-fc-fraction](other-fc-fraction/scenario.json) | Bind the same fractional argument to a start position, decimal places and a month offset, including negative values. | 0 |
+| [Frostbyrne / formula-conformance SC-7](https://github.com/Frostbyrne/formula-conformance/blob/c98bd3914b787c09f5343bc0058c68c483cf8973/findings/bugs.json) | [other-fc-round-edge](other-fc-round-edge/scenario.json) | Approach a positive then negative integer from both sides by a power of two and compare directed and ordinary rounding. | 0 |
+| [Frostbyrne / formula-conformance IC-1](https://github.com/Frostbyrne/formula-conformance/blob/c98bd3914b787c09f5343bc0058c68c483cf8973/findings/bugs.json) | [other-fc-shift-variance](other-fc-shift-variance/scenario.json) | Shift an asymmetric sample by an exact power of two and compare with the unshifted calculation at each scale. | 0 |
+| [Frostbyrne / formula-conformance IC-6](https://github.com/Frostbyrne/formula-conformance/blob/c98bd3914b787c09f5343bc0058c68c483cf8973/findings/bugs.json) | [other-fc-tiny-rate](other-fc-tiny-rate/scenario.json) | Step down through the spacing of doubles near one, then change sign. Compare payments at the beginning and the end of the period. | 0 |
+| [hyperformula #1029](https://github.com/handsontable/hyperformula/issues/1029) | [other-hf-logical-key](other-hf-logical-key/scenario.json) | Use powers of two to reveal exactly which logical, numeric or text criteria matched. | 0 |
+| [hyperformula #1029](https://github.com/handsontable/hyperformula/issues/1029) | [other-hf-logical-spill](other-hf-logical-spill/scenario.json) | Compare array criteria evaluated directly, through a spill and by MAP. Change the type of just one key. | 0 |
+| [IronCalc #1789](https://github.com/ironcalc/IronCalc/issues/1789) | [other-ic-lookup-column](other-ic-lookup-column/scenario.json) | Transpose the search direction. Edit only the returned second row, clear the chosen key and recover. | 0 |
+| [IronCalc #1789](https://github.com/ironcalc/IronCalc/issues/1789) | [other-ic-lookup-endpoint](other-ic-lookup-endpoint/scenario.json) | Use a returned row as a range endpoint and compare a direct SUM with a SUM through the spill. | 0 |
+| [IronCalc #1789](https://github.com/ironcalc/IronCalc/issues/1789) | [other-ic-lookup-row](other-ic-lookup-row/scenario.json) | Switch between duplicate matches, a scalar fallback and a two-cell row. Compare the spill reader and a direct child reference. | 0 |
+| [PhpSpreadsheet #707](https://github.com/PHPOffice/PhpSpreadsheet/issues/707) | [other-php-average-anchor](other-php-average-anchor/scenario.json) | Use a single-cell average range beside a full-size control. Change a selected cell outside the explicit address, then an excluded cell. | 0 |
+| [PhpSpreadsheet #707](https://github.com/PHPOffice/PhpSpreadsheet/issues/707) | [other-php-average-manual](other-php-average-manual/scenario.json) | After an out-of-range edit compare ordinary calculation with a targeted recalculation of the two averages. | 0 |
+| [PhpSpreadsheet #707](https://github.com/PHPOffice/PhpSpreadsheet/issues/707) | [other-php-average-shift](other-php-average-shift/scenario.json) | Insert a row inside the criteria and data ranges, populate it, then delete a different entry. | 0 |

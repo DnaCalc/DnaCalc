@@ -1,4 +1,5 @@
 //! What a trendline is fitted to: its coefficients, the curve, R² and the equation beside the line (dc-zjsg.6, dc-3zb90).
+use calc_value::SameBits as _;
 use calc_doc_model::ChartTrendline;
 
 /// A trendline fitted to its points. A moving average is not one of these.
@@ -30,7 +31,7 @@ fn least_squares(xs: &[f64], ys: &[f64], degree: usize, held: Option<f64>) -> Op
     let mut a = vec![vec![0.0f64; size + 1]; size];
     for (&x, &y) in xs.iter().zip(ys) {
         let y = y - held.unwrap_or(0.0);
-        let powers: Vec<f64> = (first..=degree).map(|k| x.powi(k as i32)).collect();
+        let powers: Vec<f64> = (first..=degree).map(|k| x.whole_power(k as i32)).collect();
         for r in 0..size {
             for c in 0..size {
                 a[r][c] += powers[r] * powers[c];
@@ -66,7 +67,7 @@ fn figure(value: f64) -> String {
     if value == 0.0 {
         return "0".into();
     }
-    let size = value.abs().log10().floor() as i32;
+    let size = libm::log10(value.abs()).floor() as i32;
     if !(-4..=5).contains(&size) {
         let text = format!("{value:.0E}");
         let (digits, power) = text.split_once('E').unwrap_or((&text, "0"));
@@ -83,11 +84,11 @@ impl Fitted {
     pub fn new(line: &ChartTrendline, points: &[(f64, f64)]) -> Option<Self> {
         let held = line.intercept.as_deref().and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite());
         let (xs, ys): (Vec<f64>, Vec<f64>) = points.iter().copied().filter(|(x, y)| x.is_finite() && y.is_finite()).unzip();
-        let logs = |values: &[f64]| values.iter().map(|v| (*v > 0.0).then(|| v.ln())).collect::<Option<Vec<f64>>>();
+        let logs = |values: &[f64]| values.iter().map(|v| (*v > 0.0).then(|| libm::log(*v))).collect::<Option<Vec<f64>>>();
         let (kind, degree, xs, ys, held) = match line.kind.as_str() {
             "linear" | "" => (Kind::Poly, 1, xs, ys, held),
             "poly" => (Kind::Poly, line.order.unwrap_or(2).clamp(2, 6) as usize, xs, ys, held),
-            "exp" => (Kind::Exp, 1, xs, logs(&ys)?, held.filter(|h| *h > 0.0).map(f64::ln)),
+            "exp" => (Kind::Exp, 1, xs, logs(&ys)?, held.filter(|h| *h > 0.0).map(libm::log)),
             "log" => (Kind::Log, 1, logs(&xs)?, ys, None),
             "power" => (Kind::Power, 1, logs(&xs)?, logs(&ys)?, None),
             _ => return None,
@@ -95,18 +96,18 @@ impl Fitted {
         let coefficients = least_squares(&xs, &ys, degree, held)?;
         let mean = if held.is_some() { 0.0 } else { ys.iter().sum::<f64>() / ys.len() as f64 };
         let of = |x: f64| coefficients.iter().rev().fold(0.0, |sum, c| sum * x + c);
-        let (left, whole) = xs.iter().zip(&ys).fold((0.0, 0.0), |(left, whole), (x, y)| (left + (y - of(*x)).powi(2), whole + (y - mean).powi(2)));
+        let (left, whole) = xs.iter().zip(&ys).fold((0.0, 0.0), |(left, whole), (x, y)| (left + (y - of(*x)).whole_power(2), whole + (y - mean).whole_power(2)));
         let r_squared = if whole == 0.0 { 1.0 } else { 1.0 - left / whole };
         Some(Self { kind, coefficients, r_squared, held: held.is_some() })
     }
 
     pub fn at(&self, x: f64) -> f64 {
-        let of = |x: f64| self.coefficients.iter().enumerate().map(|(k, c)| c * x.powi(k as i32)).sum::<f64>();
+        let of = |x: f64| self.coefficients.iter().enumerate().map(|(k, c)| c * x.whole_power(k as i32)).sum::<f64>();
         match self.kind {
             Kind::Poly => of(x),
-            Kind::Exp => of(x).exp(),
-            Kind::Log => of(x.ln()),
-            Kind::Power => of(x.ln()).exp(),
+            Kind::Exp => libm::exp(of(x)),
+            Kind::Log => of(libm::log(x)),
+            Kind::Power => libm::exp(of(libm::log(x))),
         }
     }
 
@@ -131,11 +132,11 @@ impl Fitted {
         let c = &self.coefficients;
         match self.kind {
             Kind::Exp => {
-                pieces.push((format!("{}e", factor(c[0].exp())), false));
+                pieces.push((format!("{}e", factor(libm::exp(c[0]))), false));
                 pieces.push((format!("{}{}x", own(c[1]), factor(c[1])), true));
             }
             Kind::Power => {
-                pieces.push((format!("{}x", factor(c[0].exp())), false));
+                pieces.push((format!("{}x", factor(libm::exp(c[0]))), false));
                 pieces.push((figure(c[1]), true));
             }
             Kind::Poly | Kind::Log => {

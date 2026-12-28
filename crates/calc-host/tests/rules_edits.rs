@@ -358,16 +358,18 @@ fn dc_971p_40__a_sort_leaves_the_rows_that_a_sheet_hides_by_default() {
     holds(&mut book, |book| shown(book, "A1 A2 A3"), "2 - 1", "1 - 2");
 }
 
-/// The first cell of a rule is lost when an earlier change of the same step moved it under a deleted row.
+/// A rule stays when an earlier change of the same step moved its first cell under a deleted row.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn dc_971p_40__two_changes_of_rows_do_not_lose_the_first_cell_of_a_rule() {
     let mut book = book(&pair("B2 D5", "$A2=7"));
     put(&mut book, &[("A5", "7"), ("D5", "1")]);
     let edits = [(AxisChange::Insert, 1), (AxisChange::Delete, 3)].map(|(change, row)| axis(&book, Axis::Rows, change, row)).to_vec();
-    assert!(!book.dispatch(SkinIntent::Edit { edits }).accepted());
-    assert_eq!(rules(&book, "D5"), "syes");
-    // The row that the first cell has left can go.
+    edit(&mut book, edits);
+    holds(&mut book, |book| rules(book, "D5"), "syes", "syes");
+    // The row that the first cell has left can go as well.
+    let mut book = self::book(&pair("B2 D5", "$A2=7"));
+    put(&mut book, &[("A5", "7"), ("D5", "1")]);
     let edits = [(AxisChange::Insert, 1), (AxisChange::Delete, 2)].map(|(change, row)| axis(&book, Axis::Rows, change, row)).to_vec();
     edit(&mut book, edits);
     holds(&mut book, |book| rules(book, "D5"), "syes", "syes");
@@ -597,4 +599,101 @@ fn dc_3zb90__a_changed_validation_of_the_file_is_saved_as_changed() {
     assert_eq!((held(&book).error_title.as_deref(), held(&book).ime_mode, held(&book).formula2.as_deref()), (Some("New"), None, Some("9")));
     change(&mut book, &|rule| (rule.operator, rule.formula2) = ("greaterThan".into(), None));
     assert_eq!((held(&book).operator.as_str(), held(&book).formula1.as_deref(), held(&book).formula2), ("greaterThan", Some("1"), None));
+}
+
+/// Conditions that ask for cells of another sheet, which Excel writes in the worksheet's extension list only.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_3zb90__a_condition_on_another_sheet_is_shown_kept_and_edited() {
+    let mut two = book("");
+    edit(&mut two, vec![CellEdit::Sheet(calc_doc_model::SheetEdit::Insert {
+        key: calc_doc_model::SheetKey::new(2),
+        name: calc_doc_model::SheetName::new(calc_value::ExcelText::from_interop_assignment("Other")).unwrap(),
+        position: std::num::NonZeroU32::new(2).unwrap(),
+    })]);
+    let rules = r#"<extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:conditionalFormattings>
+<x14:conditionalFormatting xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:cfRule type="expression" priority="2" id="{00000001-0000-0000-0000-000000000001}"><xm:f>A1=Other!$A$1</xm:f><x14:dxf><font><b/></font><fill><patternFill><bgColor rgb="FF00B050"/></patternFill></fill></x14:dxf></x14:cfRule><x14:cfRule type="cellIs" priority="1" stopIfTrue="1" operator="between" id="{00000001-0000-0000-0000-000000000002}"><xm:f>Other!$B$1</xm:f><xm:f>Other!$B$2</xm:f><x14:dxf><fill><patternFill><bgColor rgb="FFFF0000"/></patternFill></fill><border><left style="thin"><color auto="1"/></left></border></x14:dxf></x14:cfRule><xm:sqref>A1:A4</xm:sqref></x14:conditionalFormatting>
+<x14:conditionalFormatting xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:cfRule type="containsText" priority="3" operator="containsText" id="{00000001-0000-0000-0000-000000000003}"><xm:f>NOT(ISERROR(SEARCH(Other!$C$1,B1)))</xm:f><xm:f>Other!$C$1</xm:f><x14:dxf><font><color rgb="FF0000FF"/></font></x14:dxf></x14:cfRule><xm:sqref>B1:B4</xm:sqref></x14:conditionalFormatting>
+</x14:conditionalFormattings></ext></extLst>"#;
+    let mut book = opened(&package_with_part_from(&saved(&mut two), SHEET, |xml| xml.replace("</worksheet>", &format!("{rules}</worksheet>"))));
+    let other = book.host().sheets()[1].id();
+    for (column, row, text) in [(1, 1, "7"), (2, 1, "20"), (2, 2, "30"), (3, 1, "oak")] {
+        go(&mut book, SkinIntent::EnterCell { at: CellKey::new(other, row, column).unwrap(), text: text.into() });
+    }
+    put(&mut book, &[("A1", "7"), ("A2", "8"), ("A3", "25"), ("B2", "an oak"), ("B3", "a fir")]);
+    // For each cell its fill, or its font color, or that it is bold.
+    let look = |book: &HostSession, sheet: usize, cells: &str| {
+        let host = book.host();
+        let formats = host.conditional_formats(host.sheets()[sheet].id());
+        let text = cells.split(' ').map(|cell| {
+            let own = at(book, cell);
+            let at = CellKey::new(host.sheets()[sheet].id(), own.row(), own.column()).unwrap();
+            formats.look(host, at).map_or("-".into(), |look| {
+                let color = look.fill.or(look.font_color).map(|color| format!("{color:?}")).unwrap_or_default();
+                let digits: String = color.chars().filter(char::is_ascii_digit).collect();
+                format!("{digits}{}", if look.bold == Some(true) { "b" } else { "" })
+            })
+        }).collect::<Vec<_>>().join(" ");
+        assert_eq!(formats.refused(), 0);
+        text
+    };
+    let first = look(&book, 0, "A1 A2 A3 A4 B1 B2 B3");
+    let shown: Vec<&str> = first.split(' ').collect();
+    assert!(shown[0].ends_with('b') && !shown[2].ends_with('b'), "{first}");
+    assert_eq!((shown[1], shown[3], shown[4], shown[6]), ("-", "-", "-", "-"), "{first}");
+    assert!(shown[2] != "-" && shown[5] != "-", "{first}");
+    assert_eq!(look(&again(&mut book), 0, "A1 A2 A3 A4 B1 B2 B3"), first);
+    // Saved as they came: in the extension list, each with its own format.
+    let xml = |book: &mut HostSession, part: &str| super::round_trip::part_text(&saved(book), part);
+    let kept = |text: &str| (text.matches("<x14:cfRule ").count(), text.matches("<x14:dxf").count(), text.matches("<cfRule ").count());
+    assert!(xml(&mut book, SHEET).contains(rules.split('\n').nth(1).unwrap()));
+
+    // A row above moves the cells and the rules.
+    let row = axis(&book, Axis::Rows, AxisChange::Insert, 1);
+    edit(&mut book, vec![row]);
+    assert_eq!(look(&book, 0, "A2 A3 A4 A5 B2 B3 B4"), first);
+    let text = xml(&mut book, SHEET);
+    assert_eq!(kept(&text), (3, 3, 0), "{text}");
+    assert!(text.contains("<xm:f>A2=Other!$A$1</xm:f>") && text.contains("<xm:sqref>A2:A5</xm:sqref>"), "{text}");
+    assert_eq!(look(&again(&mut book), 0, "A2 A3 A4 A5 B2 B3 B4"), first);
+
+    // A copy of the sheet has them too.
+    let copy = book.prepare_sheet_copy(sheet(&book), None).unwrap();
+    edit(&mut book, copy.edits().to_vec());
+    book.finish_sheet_copy(&copy);
+    assert_eq!(look(&book, 2, "A2 A3 A4 A5 B2 B3 B4"), first);
+    let mut opened_again = again(&mut book);
+    assert_eq!(look(&opened_again, 2, "A2 A3 A4 A5 B2 B3 B4"), first);
+    let styles = |book: &mut HostSession| xml(book, "xl/styles.xml").matches("<dxf>").count();
+    assert_eq!(styles(&mut opened_again), 0);
+
+    // A new format is one of the workbook's, and the rule goes into the worksheet with it.
+    let green = DifferentialFormat { font: Some(Font { bold: true, ..Font::default() }), ..DifferentialFormat::default() };
+    conditional(&mut book, Some(2), ConditionalChange::Format { dxf: Box::new(green) });
+    assert_eq!(look(&book, 0, "B3 B4"), "b -");
+    let text = xml(&mut book, SHEET);
+    assert_eq!(kept(&text), (2, 2, 1), "{text}");
+    assert_eq!(look(&again(&mut book), 0, "A2 A3 A4 B3 B4"), format!("{} {} {} b -", shown[0], shown[1], shown[2]));
+    conditional(&mut book, Some(0), ConditionalChange::Remove);
+    assert_eq!(kept(&xml(&mut book, SHEET)), (1, 1, 1));
+}
+
+/// Formats go onto cells that a condition on another sheet covers already: Excel writes that rule in the worksheet's
+/// extension list only.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_3zb90__formats_are_pasted_where_a_condition_reads_another_sheet() {
+    let mut two = book("");
+    edit(&mut two, vec![CellEdit::Sheet(calc_doc_model::SheetEdit::Insert {
+        key: calc_doc_model::SheetKey::new(2),
+        name: calc_doc_model::SheetName::new(calc_value::ExcelText::from_interop_assignment("Other")).unwrap(),
+        position: std::num::NonZeroU32::new(2).unwrap(),
+    })]);
+    let rules = r#"<extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:conditionalFormattings><x14:conditionalFormatting xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:cfRule type="expression" priority="89" id="{00000001-0000-0000-0000-000000000001}"><xm:f>AND(A1&lt;&gt;"", ISNA(MATCH(A1, Other!$B$1:$B$3, 0)))</xm:f><x14:dxf><fill><patternFill><bgColor rgb="FFFF0000"/></patternFill></fill></x14:dxf></x14:cfRule><xm:sqref>A1 A4:A1048576</xm:sqref></x14:conditionalFormatting></x14:conditionalFormattings></ext></extLst>"#;
+    let mut book = opened(&package_with_part_from(&saved(&mut two), SHEET, |xml| xml.replace("</worksheet>", &format!("{rules}</worksheet>"))));
+    let snapshot = CopySnapshot::capture(book.host(), area(&book, "A1", "C1")).unwrap();
+    let edits = snapshot.edits(book.host(), area(&book, "A4", "C400"), PasteMode::Formats, false, None).unwrap();
+    edit(&mut book, edits);
+    let xml = super::round_trip::part_text(&saved(&mut book), SHEET);
+    assert!(xml.contains("A4") && xml.contains("Other!$B$1:$B$3"), "{xml}");
 }

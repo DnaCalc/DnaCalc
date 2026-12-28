@@ -7,7 +7,7 @@
 
 use crate::{CellEdit, HostState};
 use calc_doc_model::{
-    ChartAnchor, DrawingPoint, Shape, ShapeConnection, ShapeFill, ShapeFit, ShapeKind, ShapeLine,
+    ChartAnchor, DrawingPoint, Shape, ShapeConnection, ShapeFill, ShapeFit, ShapeKind, ShapeLine, TextSpace,
 };
 use calc_value::SheetId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -47,6 +47,15 @@ pub enum ShapeChange {
         part: String,
         /// The object, its place in points from the chart's corner.
         change: Box<ShapeChange>,
+    },
+    /// The text of one shape with its paragraphs, and its body, whose runs say how the parts of that text look.
+    TextParts {
+        /// The shape's identity.
+        id: u32,
+        /// Each paragraph's text.
+        paragraphs: Vec<String>,
+        /// How the text looks and where it stands.
+        body: Box<calc_doc_model::ShapeBody>,
     },
     /// The shape shows the text of the cell `link` (`Sheet1!$A$1`); `None` leaves it the text it has.
     TextLink {
@@ -110,6 +119,16 @@ pub enum ShapeChange {
     /// control over it.
     AddControl {
         class: String,
+        name: String,
+        left: Points,
+        top: Points,
+        width: Points,
+        height: Points,
+    },
+    /// The place of a control of the Forms library that a macro puts on the sheet ([`HostState::active_x_controls`]), as the
+    /// file will keep it.
+    AddActiveX {
+        id: u32,
         name: String,
         left: Points,
         top: Points,
@@ -572,10 +591,14 @@ pub(crate) fn macro_of_book(name: &mut Option<String>, book: Option<&str>) {
 pub(crate) fn for_sheet_copy(host: &HostState, sheet: SheetId) -> Result<Vec<Shape>, String> {
     let mut shapes = Frame::new(host, sheet).current(host, host.shapes(sheet));
     for shape in &mut shapes {
-        if shape.kept.is_some() || contains_kept(shape) || shape.kind == ShapeKind::Slicer {
-            return Err(refusal("An equation, ink, SmartArt, OLE or ActiveX object or a slicer cannot be copied yet"));
+        // What the file has of an ActiveX control goes apart ([`crate::SheetCopy`]).
+        let control = shape.kept.as_deref() == Some("ActiveX control");
+        if shape.kept.is_some() && !control || contains_kept(shape) || shape.kind == ShapeKind::Slicer {
+            return Err(refusal("An equation, ink, SmartArt, OLE object or a slicer cannot be copied yet"));
         }
-        stored_elsewhere(host, sheet, shape, true)?;
+        if !control {
+            stored_elsewhere(host, sheet, shape, true)?;
+        }
         shape.made = true;
     }
     Ok(shapes)
@@ -776,6 +799,31 @@ impl HostState {
 
     /// Records the identities that exist now and the loaded file did not have: the counters of the
     /// session (called after every committed change).
+    /// The identity of a new ActiveX control on `sheet`. Excel numbers these in blocks of 1,024, of which a sheet's legacy
+    /// drawing names its own.
+    pub(crate) fn next_active_x_id(&self, sheet: SheetId) -> u32 {
+        let mut used = std::collections::BTreeSet::new();
+        for (own, control) in &self.active_x.added {
+            used.insert((*own == sheet, control.id));
+        }
+        for entry in self.model().sheets() {
+            let own = entry.id();
+            let stored = self.loaded().model().definitions().shapes(own);
+            used.extend(self.shapes(own).iter().chain(stored).map(|shape| (own == sheet, shape.id)));
+            used.extend(self.loaded().worksheet_active_x_controls(own).iter().map(|control| (own == sheet, control.id)));
+        }
+        used.extend(self.model().definitions().all_controls().flat_map(|(_, held)| held.iter().map(|control| (false, control.id))));
+        let block = |id: u32| id / 1024;
+        let last = self.active_x.added.iter().filter(|(own, _)| *own == sheet).map(|(_, control)| control.id).max();
+        let next = last.and_then(|last| {
+            let next = used.iter().filter(|(own, id)| *own && block(*id) == block(last)).map(|(_, id)| id + 1).max()?;
+            (block(next) == block(last)).then_some(next)
+        });
+        // The first blocks are those of the notes that the save numbers itself.
+        let above = used.iter().map(|(_, id)| block(*id)).max().unwrap_or(0).max(self.model().sheets().len() as u32);
+        next.unwrap_or((above + 1) * 1024 + 1)
+    }
+
     pub(crate) fn note_issued_ids(&mut self) {
         let mut issued = std::mem::take(&mut self.issued);
         for sheet in self.sheets().iter().map(|s| s.id()) {
@@ -1046,6 +1094,18 @@ impl HostState {
         (x, y)
     }
 
+    /// Where a form control of the sheet is now, in points.
+    pub fn control_rectangle(&self, sheet: SheetId, control: &calc_doc_model::FormControl) -> (f64, f64, f64, f64) {
+        let anchor = self.current_anchor(sheet, &control.anchor, control.edit_as.as_deref(), false);
+        self.anchor_rectangle(sheet, anchor.as_ref().unwrap_or(&control.anchor))
+    }
+
+    /// The anchor that this session's inserted and deleted rows and columns move to `anchor`; `None` where a corner lies in
+    /// inserted cells.
+    pub(crate) fn stored_anchor(&self, sheet: SheetId, anchor: &ChartAnchor, edit_as: Option<&str>) -> Option<ChartAnchor> {
+        Frame::new(self, sheet).map_anchor(anchor, edit_as, true)
+    }
+
     /// Return the anchor rectangle as left, top, width and height in points.
     ///
     /// Cell-based anchors use the sheet’s current column widths and row heights.
@@ -1123,10 +1183,30 @@ impl HostState {
         })
     }
 
+    /// Whether `shape` is one of the file, and neither code nor the rows and columns down to it changed its place since.
+    fn stands_as_in_the_file(&self, sheet: SheetId, shape: &Shape) -> bool {
+        if shape.made || self.axis_edits.iter().any(|edit| edit.sheet() == sheet) {
+            return false;
+        }
+        let file = self.loaded().model().definitions();
+        let (ChartAnchor::TwoCell { from: last, .. } | ChartAnchor::OneCell { from: last, .. }) = &shape.anchor else { return true };
+        let last = if let ChartAnchor::TwoCell { to, .. } = &shape.anchor { to } else { last };
+        let (now, then) = (self.model().definitions().axis_layouts(), file.axis_layouts());
+        let same_cells = |axis, last: u32| {
+            let upto = |(index, _): &(u32, calc_doc_model::AxisFormat)| *index <= last + 1;
+            now.bands(sheet, axis).take_while(upto).eq(then.bands(sheet, axis).take_while(upto))
+        };
+        file.shapes(sheet).iter().any(|own| own.id == shape.id && own.anchor == shape.anchor)
+            && now.default_row_height(sheet) == then.default_row_height(sheet)
+            && now.default_column_width(sheet) == then.default_column_width(sheet)
+            && same_cells(calc_doc_model::Axis::Rows, last.row)
+            && same_cells(calc_doc_model::Axis::Columns, last.column)
+    }
+
     /// Return the shape rectangle as left, top, width and height in points.
     ///
-    /// Cell-based shapes use their stored transform. Absolute shapes use their anchor, and so does a shape of this session
-    /// that has moved with its cells.
+    /// Cell-based shapes use their stored transform as long as it says the same place as their cells. Absolute shapes use
+    /// their anchor.
     pub fn shape_rectangle(&self, sheet: SheetId, shape: &Shape) -> (f64, f64, f64, f64) {
         match shape.anchor {
             ChartAnchor::TwoCell { .. } | ChartAnchor::OneCell { .. } => {
@@ -1136,11 +1216,16 @@ impl HostState {
                     shape.extent.0 as f64 / EMU_PER_POINT,
                     shape.extent.1 as f64 / EMU_PER_POINT,
                 );
-                let on_cells = self.anchor_rectangle(sheet, &shape.anchor);
+                let now = if shape.made { None } else { self.current_anchor(sheet, &shape.anchor, shape.edit_as.as_deref(), false) };
+                let on_cells = self.anchor_rectangle(sheet, now.as_ref().unwrap_or(&shape.anchor));
                 let on_cells = if quarter(shape.rotation) { swapped(on_cells) } else { on_cells };
-                let same = |a: f64, b: f64| (a - b).abs() < 0.01;
-                if !shape.made
-                    || same(stated.0, on_cells.0) && same(stated.1, on_cells.1) && same(stated.2, on_cells.2) && same(stated.3, on_cells.3)
+                // A file's transform can differ from its cells by what this screen makes of the widths. Further off it is
+                // from before rows or columns went in above: Excel goes by the cells.
+                let of_file = self.stands_as_in_the_file(sheet, shape);
+                let (down, across) = if of_file { (1.5, 0.03) } else { (0.01, 0.0) };
+                let near = |a: f64, b: f64, share: f64| (a - b).abs() < down + share * b.abs();
+                if near(stated.0, on_cells.0, across) && near(stated.2, on_cells.2, across)
+                    && near(stated.1, on_cells.1, 0.0) && near(stated.3, on_cells.3, 0.0)
                 {
                     stated
                 } else {
@@ -1193,7 +1278,7 @@ fn site_point(shape: &Shape, rect: (f64, f64, f64, f64), site: u32) -> Option<(f
     let (l, t, w, h) = rect;
     let (cx, cy) = (l + w / 2.0, t + h / 2.0);
     let (x, y) = (l + fx * w - cx, t + fy * h - cy);
-    let (sin, cos) = (shape.rotation as f64 / 60_000.0).to_radians().sin_cos();
+    let (sin, cos) = libm::sincos((shape.rotation as f64 / 60_000.0).to_radians());
     Some((cx + x * cos - y * sin, cy + x * sin + y * cos))
 }
 
@@ -1263,7 +1348,7 @@ fn reroute_connectors(
 
 /// `v` turned clockwise (on the page, y down) by `rotation` 60,000ths of a degree.
 fn turned(v: (f64, f64), rotation: i64) -> (f64, f64) {
-    let (sin, cos) = (rotation as f64 / 60_000.0).to_radians().sin_cos();
+    let (sin, cos) = libm::sincos((rotation as f64 / 60_000.0).to_radians());
     (v.0 * cos - v.1 * sin, v.0 * sin + v.1 * cos)
 }
 
@@ -1621,6 +1706,16 @@ fn elbow_route_any(
     None
 }
 
+/// A new text looks like the first run and the first paragraph of the one before.
+fn one_font(shape: &mut Shape) {
+    let count = shape.text.as_ref().map_or(1, |text| text.len().max(1));
+    let body = &mut shape.body;
+    body.runs.clear();
+    body.other_parts = false;
+    body.alignment = body.alignment.first().map_or_else(Vec::new, |first| vec![first.clone(); count]);
+    body.paragraphs = body.paragraphs.first().map_or_else(Vec::new, |first| vec![first.clone(); count]);
+}
+
 /// The object of that identity, in a group or by itself.
 fn anywhere(shapes: &mut [Shape], id: u32) -> Result<&mut Shape, String> {
     fn within(shapes: &mut [Shape], id: u32) -> Option<&mut Shape> {
@@ -1788,8 +1883,13 @@ pub(crate) fn changed(
     let finite = |v: f64| v.is_finite() && (-1.0e7..=1.0e7).contains(&v);
     // The shape whose text or text settings change.
     let worded = match &change {
-        ShapeChange::Text { id, .. } | ShapeChange::TextLink { id, .. } | ShapeChange::Body { id, .. } => Some(*id),
+        ShapeChange::Text { id, .. } | ShapeChange::TextParts { id, .. } | ShapeChange::TextLink { id, .. } | ShapeChange::Body { id, .. } => Some(*id),
         _ => None,
+    };
+    let (class, active_x) = match &change {
+        ShapeChange::AddControl { class, .. } => (Some(class.clone()), None),
+        ShapeChange::AddActiveX { id, .. } => (None, Some(*id)),
+        _ => (None, None),
     };
     match change {
         ShapeChange::AddFreeform { geometry, left, top, width, height, name } => {
@@ -1877,17 +1977,19 @@ pub(crate) fn changed(
             set_place(host, sheet, &mut shape, false, place);
             shapes.push(shape);
         }
-        ShapeChange::AddControl { class, name, left, top, width, height } => {
+        ShapeChange::AddControl { name, left, top, width, height, .. } | ShapeChange::AddActiveX { name, left, top, width, height, .. } => {
             let place = [left, top, width, height].map(Points::get);
             let [x, y, w, h] = place;
             if !place.into_iter().all(finite) || x < 0.0 || y < 0.0 || w <= 0.0 || h <= 0.0 {
                 return Err(refusal("Use a position and size on the worksheet"));
             }
             let anchor = ChartAnchor::TwoCell { from: host.point_at(sheet, x, y), to: host.point_at(sheet, x + w, y + h) };
-            let mut shape = picture(next_id(), name, anchor, place, "image/png".into(), std::sync::Arc::from(WHITE));
+            let id = active_x.unwrap_or_else(next_id);
+            let mut shape = picture(id, name, anchor, place, "image/png".into(), std::sync::Arc::from(WHITE));
             shape.edit_as = Some("oneCell".into());
             shape.lock_aspect = false;
-            shape.control = Some(class);
+            shape.control = class;
+            shape.kept = active_x.map(|_| "ActiveX control".into());
             shapes.push(shape);
         }
         ShapeChange::AddPicture {
@@ -1930,7 +2032,11 @@ pub(crate) fn changed(
             shapes.push(shape);
         }
         ShapeChange::Delete { id } => {
-            let index = find_editable(&shapes, id)?;
+            // An ActiveX control goes with what the worksheet says of it.
+            let index = match shapes.iter().position(|shape| shape.id == id && shape.kept.as_deref() == Some("ActiveX control")) {
+                Some(index) => index,
+                None => find_editable(&shapes, id)?,
+            };
             shapes.remove(index);
             // A connector glued to the deleted shape stays where it is, unglued (Excel).
             for s in &mut shapes {
@@ -1942,7 +2048,12 @@ pub(crate) fn changed(
             }
         }
         ShapeChange::Name { id, name } => {
-            let shape = anywhere(&mut shapes, id)?;
+            // Only a control that the file doesn't hold yet has its name from the drawing object alone.
+            let made = host.active_x_is_new(sheet, id).then(|| shapes.iter().position(|shape| shape.id == id)).flatten();
+            let shape = match made {
+                Some(index) => &mut shapes[index],
+                None => anywhere(&mut shapes, id)?,
+            };
             if name.is_empty() || name.chars().count() > 255 {
                 return Err(refusal("Use a shape name of 1 to 255 characters"));
             }
@@ -2033,6 +2144,16 @@ pub(crate) fn changed(
             if text.is_empty() {
                 shape.text = None;
             }
+            one_font(shape);
+        }
+        ShapeChange::TextParts { id, paragraphs, body } => {
+            let shape = anywhere(&mut shapes, id)?;
+            if !matches!(shape.kind, ShapeKind::Shape | ShapeKind::TextBox) {
+                return Err(refusal("Only a shape or text box holds text"));
+            }
+            shape.text_link = None;
+            shape.text = paragraphs.iter().any(|text| !text.is_empty()).then_some(paragraphs);
+            shape.body = *body;
         }
         ShapeChange::TextLink { id, link } => {
             let shape = anywhere(&mut shapes, id)?;
@@ -2043,6 +2164,7 @@ pub(crate) fn changed(
             shape.text_link = link;
             let shown = host.shown_shape(sheet, shape).text.clone();
             shape.text = shown;
+            one_font(shape);
         }
         ShapeChange::Macro { id, name } => {
             anywhere(&mut shapes, id)?.macro_name = name;
@@ -2378,7 +2500,7 @@ pub(crate) fn changed(
             let mut best: Option<(f64, ShapeConnection, ShapeConnection)> = None;
             for (one, start) in &from {
                 for (other, end) in &to {
-                    let far = (start.0 - end.0).hypot(start.1 - end.1);
+                    let far = libm::hypot(start.0 - end.0, start.1 - end.1);
                     if best.as_ref().is_none_or(|(least, ..)| far < least - 1e-6) {
                         best = Some((far, *one, *other));
                     }
@@ -2492,12 +2614,21 @@ fn text_extent(host: &HostState, shape: &Shape, width: f64) -> (f64, f64) {
         let face = host.theme_typeface(body.face.as_deref());
         let (letters, line) = face_measures(&face);
         let scale = letters * LONGER * if body.bold { 1.03 } else { 1. };
-        let lines = crate::print_plan::lines_within(text, room / scale, size);
+        let own = body.paragraphs.get(at).cloned().unwrap_or_default();
+        let points = |length: Option<i64>| length.unwrap_or(0) as f64 / EMU;
+        let beside = points(own.left) + points(own.right);
+        let lines = crate::print_plan::lines_within(text, (room - beside).max(1.) / scale, size);
         for one in &lines {
             let length: f64 = one.chars().map(|c| crate::print_plan::character_width(c, size)).sum();
-            widest = widest.max(length * scale);
+            widest = widest.max(length * scale + beside);
         }
-        high += line * LONGER * size * lines.len().max(1) as f64;
+        let line = line * LONGER * size;
+        let space = |space: Option<TextSpace>, usual: f64| match space {
+            Some(TextSpace::Lines(share)) => share as f64 / 100_000. * line,
+            Some(TextSpace::Points(points)) => points as f64 / 100.,
+            None => usual,
+        };
+        high += space(own.within, line) * lines.len().max(1) as f64 + space(own.before, 0.) + space(own.after, 0.);
     }
     let wide = if wraps { width } else { (widest + sides + 0.14) / across };
     (wide, (high + ends + 0.07) / down)
@@ -2901,6 +3032,20 @@ pub(crate) fn kept_sizes(host: &HostState, sheet: SheetId, edits: &[CellEdit]) -
         if charts_any && host.loaded().check_chart_set(sheet, &charts).is_ok() {
             out.push(CellEdit::Charts { sheet, charts });
         }
+    }
+    let mut controls = host.model().definitions().controls(sheet).to_vec();
+    let mut moved = false;
+    for control in &mut controls {
+        let edit_as = control.edit_as.clone();
+        if let Some(kept) = frame.map_anchor(&control.anchor, edit_as.as_deref(), false).and_then(|now| keep(&now, edit_as.as_deref()))
+            && let Some(stored) = frame.map_anchor(&kept, edit_as.as_deref(), true)
+        {
+            control.anchor = stored;
+            moved = true;
+        }
+    }
+    if moved {
+        out.push(CellEdit::Controls { sheet, controls });
     }
     out
 }

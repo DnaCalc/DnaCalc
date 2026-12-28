@@ -99,6 +99,25 @@ fn dc_2y7n7__many_whole_rows_and_the_whole_sheet_are_copied() {
     let whole = GridArea::full_sheet(sheet(&book));
     let snapshot = CopySnapshot::capture(book.host(), whole).unwrap();
     assert_eq!(snapshot.target(whole).unwrap(), block(&book, (1, 1), (200, 3)));
+
+    // Colored columns up to the edge go as columns, and a colored row crosses them.
+    let (far, last) = (columns(&book, 9_000, 16_380), columns(&book, 16_381, LAST_COLUMN));
+    color(&mut book, far, "#ff0000");
+    color(&mut book, last, "#00ff00");
+    let row = block(&book, (7, 1), (7, LAST_COLUMN));
+    color(&mut book, row, "#0000ff");
+    go(&mut book, SkinIntent::Edit { edits: vec![CellEdit::Sheet(calc_doc_model::SheetEdit::Insert {
+        key: calc_doc_model::SheetKey::new(2),
+        name: calc_doc_model::SheetName::new(calc_value::ExcelText::from_interop_assignment("Copy")).unwrap(),
+        position: std::num::NonZeroU32::new(2).unwrap(),
+    })] });
+    let copy = book.host().sheets().last().unwrap().id();
+    assert_ne!(copy, whole.sheet());
+    paste(&mut book, &[whole], GridArea::full_sheet(copy), false, PasteMode::All).unwrap();
+    for (row, column) in [(1, 1), (7, 1), (7, 9_000), (7, LAST_COLUMN), (100, 8_999), (100, 9_000), (500_000, 16_380), (500_000, 16_381), (LAST_ROW, LAST_COLUMN)] {
+        let style = |sheet| book.host().cell_style(CellKey::new(sheet, row, column).unwrap());
+        assert_eq!(style(copy), style(whole.sheet()), "{row} {column}");
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -225,4 +244,21 @@ fn dc_2y7n7_2__a_copy_among_many_is_the_copy_alone() {
         assert_eq!(many, alone, "{formula}");
         assert!(many.iter().all(|cell| cell.2.is_some()), "{formula}");
     }
+}
+
+/// Ctrl+Shift+Down under a list goes to the last row, and what is copied so holds only the used cells, also when the rows
+/// at the end of a sheet are hidden.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3zb90__a_block_down_to_hidden_last_rows_is_copied() {
+    let mut book = book();
+    put(&mut book, &[(1, 1, "3"), (2, 2, "=A1*2"), (9, 8, "old")]);
+    let sheet = sheet(&book);
+    go(&mut book, SkinIntent::Command(WorkbookCommand::AxisFormat {
+        sheet, rows: true, first: LAST_ROW - 3, count: 4, size_bits: None, hidden: Some(true),
+    }));
+    let from = block(&book, (1, 1), (LAST_ROW, 5));
+    let to = block(&book, (1, 7), (1, 7));
+    paste(&mut book, &[from], to, false, PasteMode::All).unwrap();
+    assert_eq!(shown(&book, &[(1, 7), (2, 8), (9, 8)]), "3 6 -");
 }

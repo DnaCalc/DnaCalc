@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-bind-prefix",
+  "shape": [
+    "bind"
+  ],
+  "source": {
+    "author": "My Online Training Hub",
+    "url": "https://www.myonlinetraininghub.com/relative-named-ranges",
+    "section": "Relative names",
+    "statement": "A relative name resolves against the cell using it. Copying a formula can change the referenced position without changing the name."
+  },
+  "description": "Keep the first endpoint fixed and vary the last row with the caller. Compare a running total and the size of the named range.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 5,
+          "A3": 11,
+          "A4": 17,
+          "B1": "=SUM(SoFar)",
+          "C1": "=ROWS(SoFar)",
+          "D1": "=SUM($A$1:A1)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "SoFar",
+        "refers_to": "=Grid!$A$1:$A1"
+      }
+    ]
+  },
+  "steps": [
+    ["fill-down","Grid!B1:D4"],
+    ["set","Grid!A3",13],
+    ["set","Grid!A1",8],
+    ["clear","Grid!A2"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
