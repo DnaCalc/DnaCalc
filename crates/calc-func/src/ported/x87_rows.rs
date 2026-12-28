@@ -6,6 +6,7 @@
 //! unit in the last place, or a number is out of the range in which the errors are exact, those few
 //! numbers are calculated again one by one as [`super::excel_numeric`] does.
 
+use super::excel_numeric::sure::{LEAST, product_error, rounds_once, sum_error};
 use super::excel_numeric::{excel_x87_add, excel_x87_sub};
 use super::real_policy::excel_stored_mul;
 
@@ -56,14 +57,12 @@ fn add_multiple_by<const FUSED: bool>(
         let mut sure = true;
         for at in 0..CHUNK {
             let product = factor * numbers[at];
-            let error = if FUSED { factor.mul_add(numbers[at], -product) } else { product_error(factor, numbers[at], product) };
+            let error = product_error::<FUSED>(factor, numbers[at], product);
             // Below this the error of a product may itself be rounded; a product with 0 is exact.
             let zero = (factor == 0.0) | (numbers[at] == 0.0);
             sure &= rounds_once(product, error) & ((product.abs() > LEAST) | zero);
             let sum = held[at] + product;
-            let taken = sum - held[at];
-            let error = (held[at] - (sum - taken)) + (product - taken);
-            sure &= rounds_once(sum, error);
+            sure &= rounds_once(sum, sum_error(held[at], product, sum));
             sums[at] = sum;
         }
         if sure {
@@ -84,34 +83,6 @@ fn add_multiple_by<const FUSED: bool>(
         }
     }
     Some(())
-}
-
-/// 2^-900 and 2^900: between them the error of a product is a binary64 number.
-const LEAST: f64 = f64::from_bits(123 << 52);
-const MOST: f64 = f64::from_bits(1923 << 52);
-
-/// Whether `result`, whose exact value is `result + error`, is what rounding to 64 bits first gives too. `false`
-/// also for some results that are, and for one that is no number or very large.
-#[inline(always)]
-fn rounds_once(result: f64, error: f64) -> bool {
-    /// Just under half a unit in the last place of a number from 1 to 2: 2^-53 * (1 - 2^-10).
-    const NEAR_HALF: f64 = f64::from_bits(((1023 - 54) << 52) | (0x3ff << 43));
-    let power = f64::from_bits(result.to_bits() & (0x7ff << 52));
-    let error = error.abs();
-    // Under a power of two the numbers are twice as close.
-    (result.abs() < MOST) & (error <= power * NEAR_HALF) & ((result.abs() != power) | (error <= power * (NEAR_HALF * 0.5)))
-}
-
-/// The exact `a * b - product` without a fused operation (Dekker).
-#[inline(always)]
-fn product_error(a: f64, b: f64, product: f64) -> f64 {
-    let split = |x: f64| {
-        let wide = x * 134_217_729.0;
-        let high = wide - (wide - x);
-        (high, x - high)
-    };
-    let ((a1, a2), (b1, b2)) = (split(a), split(b));
-    ((a1 * b1 - product) + a1 * b2 + a2 * b1) + a2 * b2
 }
 
 #[cfg(test)]

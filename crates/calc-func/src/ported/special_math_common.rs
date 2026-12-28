@@ -100,11 +100,8 @@ fn gratio_complement(v: f64) -> f64 {
 }
 
 fn gratio_integer_sum(a: usize, x: f64) -> f64 {
-    use crate::ported::excel_numeric::{excel_exp, excel_x87_add, excel_x87_mul};
-    let mut polynomial = f64::from_bits(GRATIO_RECIP_FACTORIAL[a - 1]);
-    for &coefficient in GRATIO_RECIP_FACTORIAL[..a - 1].iter().rev() {
-        polynomial = excel_x87_add(excel_x87_mul(polynomial, x), f64::from_bits(coefficient));
-    }
+    use crate::ported::excel_numeric::{excel_exp, excel_stored_horner, excel_x87_mul};
+    let polynomial = excel_stored_horner(x, GRATIO_RECIP_FACTORIAL[..a].iter().copied().map(f64::from_bits));
     excel_x87_mul(excel_exp(-x), polynomial)
 }
 
@@ -113,24 +110,21 @@ fn gratio_integer_sum(a: usize, x: f64) -> f64 {
 /// added to `ERFC.PRECISE(sqrt(x))` (65/65 0-ULP on cb7 frozen holdout, 60/60 0-ULP on nx6 holdout).
 fn gratio_half_integer_sum(ii: usize, x: f64) -> f64 {
     use crate::ported::excel_numeric::{
-        excel_exp, excel_log, excel_x87_add, excel_x87_mul, excel_x87_sub,
+        excel_exp, excel_log, excel_stored_horner, excel_x87_add, excel_x87_mul, excel_x87_sub,
     };
     // The x87 root, stored (6 of 6 separating CHIDIST rows at odd degrees, Excel 16.0.20625).
     let root = crate::ported::excel_numeric::excel_sqrt_staged(x);
     let e0 = crate::ported::normal_dist_common::erfc_upper(root);
     let ex = excel_exp(excel_x87_sub(-x, excel_x87_mul(0.5, excel_log(x))));
     let t = excel_x87_mul(ex, GRATIO_INV_RTPI);
-    let mut polynomial = f64::from_bits(GRATIO_HALF_RECIP[ii - 1]);
-    for &coefficient in GRATIO_HALF_RECIP[..ii - 1].iter().rev() {
-        polynomial = excel_x87_add(excel_x87_mul(polynomial, x), f64::from_bits(coefficient));
-    }
+    let polynomial = excel_stored_horner(x, GRATIO_HALF_RECIP[..ii].iter().copied().map(f64::from_bits));
     excel_x87_add(e0, excel_x87_mul(t, excel_x87_mul(x, polynomial)))
 }
 
 /// gam1.f: computation of 1/gamma(a+1) - 1 for -0.5 <= a <= 1.5, with stored PC64
 /// `excel_x87_*` Horner and rational ops (cb11 / dc-j9k.67).
 fn gratio_gam1(a: f64) -> f64 {
-    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
+    use crate::ported::excel_numeric::{excel_stored_horner, excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
     const P: [f64; 7] = [
         0.577215664901533e+00,
         -0.409078193005776e+00,
@@ -169,14 +163,8 @@ fn gratio_gam1(a: f64) -> f64 {
         return 0.0;
     }
     if t > 0.0 {
-        let mut top = P[6];
-        for &coeff in P[..6].iter().rev() {
-            top = excel_x87_add(excel_x87_mul(top, t), coeff);
-        }
-        let mut bot = Q[4];
-        for &coeff in Q[..4].iter().rev() {
-            bot = excel_x87_add(excel_x87_mul(bot, t), coeff);
-        }
+        let top = excel_stored_horner(t, P.iter().copied());
+        let bot = excel_stored_horner(t, Q.iter().copied());
         // Excel 16.0.20625 (cx7, dc-7me49 / dc-j9k.5; frozen out-of-sample 4/120 -> 120/120):
         // in the two 0 < a < 1 arms (where 1.0 is not added or subtracted from top / bot),
         // C's left-to-right `*` and `/` evaluate `(a * top) / bot` (0 < a < 0.5) and
@@ -192,10 +180,7 @@ fn gratio_gam1(a: f64) -> f64 {
             excel_x87_div(excel_x87_mul(a, top), bot)
         }
     } else {
-        let mut top = R[8];
-        for &coeff in R[..8].iter().rev() {
-            top = excel_x87_add(excel_x87_mul(top, t), coeff);
-        }
+        let top = excel_stored_horner(t, R.iter().copied());
         let bot = excel_x87_add(
             excel_x87_mul(excel_x87_add(excel_x87_mul(S2, t), S1), t),
             1.0,
