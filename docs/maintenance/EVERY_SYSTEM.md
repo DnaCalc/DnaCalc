@@ -25,6 +25,7 @@ kept in this repository. It says whether DNA Calc is the same everywhere.
 | `program` | The page in Chrome, Firefox and Safari, the window on Windows, the package for the Mac, the published Windows installer |
 | `mac-numerics` | The last bits of the functions on the Mac, a program of its own |
 | `dotnet-for-add-ins` | Which .NET add-ins get on a Windows machine without .NET |
+| `visual-studio` | Visual Studio 2026 or 2022 opens an Excel-DNA project, starts the published DNA Calc with F5 and stops in the add-in |
 | `ci` | The old check of every push. It stays switched off |
 
 `every-system` runs every night at 02:40 in Johannesburg with the parts `tests` and `values`. The newest result is its latest run:
