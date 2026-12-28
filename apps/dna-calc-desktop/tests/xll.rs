@@ -311,12 +311,12 @@ fn engine_teardown_enters_only_xl_auto_close() {
     );
 }
 
-/// Native-only: preparation failures in cooperative native routes remain counted refusals through IFERROR.
+/// Native-only: a registration that DNA Calc cannot answer stays a counted refusal through IFERROR, on both lanes.
 #[test]
 fn cooperative_native_abi_refusals_cannot_be_swallowed() {
     for formula in [
-        "=IFERROR(MyPoolUnsupportedAbi(),123)",
-        "=IFERROR(MyAsyncUnsupportedAbi(1),123)",
+        "=IFERROR(MyUnsupportedAbi(1),123)",
+        "=IFERROR(MyPoolUnsupportedAbi(1),123)",
     ] {
         let fixture = new_fixture();
         let result = fixture
