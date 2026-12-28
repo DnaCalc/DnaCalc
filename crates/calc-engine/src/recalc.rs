@@ -11020,11 +11020,12 @@ mod closure_tests {
 
     /// dc-h25d7.6: n running totals, down a column or along a row, hold some entries for each, not one
     /// for every cell of every total, which is n * n / 2; an edit in the middle reaches those after it.
+    /// dc-f4ueu.6: and so do the totals of what is left, `A5:A$400`, where it reaches those before it.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn a_closure_of_running_totals_grows_with_their_number() {
         const ROWS: u32 = 400;
-        for down in [true, false] {
+        for (down, left_over) in [(true, false), (false, false), (true, true), (false, true)] {
             let mut ids: IdAllocator<SheetId> = IdAllocator::new();
             let sheet = ids.issue().unwrap();
             let mut operations = Vec::new();
@@ -11034,7 +11035,12 @@ mod closure_tests {
                     let last = letter((column - 1) % 26);
                     if column > 26 { format!("{}{last}", letter((column - 27) / 26)) } else { last.to_string() }
                 };
-                let total = if down { format!("SUM(A$1:A{row})") } else { format!("SUM($A1:{}1)", letters(row)) };
+                let total = match (down, left_over) {
+                    (true, false) => format!("SUM(A$1:A{row})"),
+                    (false, false) => format!("SUM($A1:{}1)", letters(row)),
+                    (true, true) => format!("SUM(A{row}:A${ROWS})"),
+                    (false, true) => format!("SUM({}1:${}1)", letters(row), letters(ROWS)),
+                };
                 for (line, text) in [(1, format!("{row}*2")), (2, total)] {
                     let (row, column) = if down { (row, line) } else { (line, row) };
                     operations.push(set(sheet, row, column, formula(&text)));
@@ -11051,14 +11057,14 @@ mod closure_tests {
             assert_eq!(done, RecalcProgress::Complete);
             finish(&mut state, &root, work).unwrap();
             let at = |row, column| if down { CellKey::new(sheet, row, column) } else { CellKey::new(sheet, column, row) }.unwrap();
-            assert_eq!(state.result(at(ROWS, 2)).unwrap().calculated().unwrap().0.as_number(), Some(f64::from(ROWS * (ROWS + 1))));
+            assert_eq!(state.result(at(if left_over { 1 } else { ROWS }, 2)).unwrap().calculated().unwrap().0.as_number(), Some(f64::from(ROWS * (ROWS + 1))));
             let areas = |node| published_areas(&state, &root, node);
             let closure = |roots: &BTreeSet<NodeId>| bounded_closure(&state, &root, roots, None, &areas, None, None).unwrap();
             let every = closure(&state.by_anchor.values().copied().collect());
             // A cell is in at most one group of each height of block, of which these rows take at most five.
             assert!(every.entry_count() < 7 * ROWS as usize, "{} entries", every.entry_count());
             let middle = closure(&BTreeSet::from([state.by_anchor[&at(240, 1)]]));
-            assert_eq!(middle.members().len(), 1 + (ROWS - 240 + 1) as usize);
+            assert_eq!(middle.members().len(), 1 + if left_over { 240 } else { ROWS - 240 + 1 } as usize);
         }
     }
 

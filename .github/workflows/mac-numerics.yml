@@ -10,7 +10,7 @@ on:
         options: [probe, tests, vba, answers, bank, hunt]
         default: probe
       argument:
-        description: "probe: answers a function; answers: seeds; hunt: minutes"
+        description: "probe: answers a function; answers: seeds; hunt: minutes; emulated: that job alone"
         default: ""
 permissions:
   contents: read
@@ -22,7 +22,7 @@ env:
   CARGO_INCREMENTAL: "0"
 jobs:
   machine:
-    if: contains(fromJSON('["probe", "tests", "vba", "bank"]'), inputs.part)
+    if: inputs.argument != 'emulated' && contains(fromJSON('["probe", "tests", "vba", "bank"]'), inputs.part)
     name: ${{ inputs.part }} ${{ matrix.system }}
     strategy:
       fail-fast: false
@@ -50,7 +50,7 @@ jobs:
           path: target/mac-numerics
           retention-days: 30
   rosetta:
-    if: contains(fromJSON('["tests", "hunt"]'), inputs.part)
+    if: inputs.argument != 'emulated' && contains(fromJSON('["tests", "hunt"]'), inputs.part)
     name: ${{ inputs.part }} under Rosetta
     runs-on: macos-15
     timeout-minutes: 350

@@ -19,7 +19,12 @@ What the libraries of macOS, Windows and Linux answer, and what Excel for Mac do
 
 The engine is not built for Windows on ARM (CalcVBA's JIT needs corosensei, which does not know it), so there only `probe` and
 `tests` run. People with such a machine use the Intel build. The job "emulated on ARM" tests that one (`probe`, `tests`, `vba`),
-because x87 has 53 bits there and DNA Calc must not use it.
+because x87 has 53 bits there and DNA Calc must not use it. The argument `emulated` runs that job alone.
+
+Windows' own C runtime (`ucrtbase`) also answers otherwise there. Of the questions with which our tests hold our copies of its
+functions against it, it gives other bits to 349,767 of 12 million for ATAN2 and HYPOT, 107,948 of 14 million for SIN and COS,
+77,599 of 10 million for SINH and COSH, 4,355 of 16 million for LOG, LOG10 and EXP and 226 of 800,000 for POW. DNA Calc carries the functions of the runtime on Intel and AMD, so its answers do
+not change. An Excel that uses the runtime of such a machine may well give other last bits; nobody has measured that yet.
 
 When `own-same.tsv` differs in a line, `machine-probe block NAME` writes that block's questions and answers on both machines.
 
