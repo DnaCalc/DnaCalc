@@ -40,10 +40,18 @@ The parts of `every-system`, several with commas:
   cases; the workbooks with Excel's answers; the models of the test bed through the library and the object model; printed pages; macros.
   A program built once writes each answer as a line, and the lines must be the same as those of `linux-x64`. Try one topic here with
   `cargo xtask systems values --only fuzzer --out <dir>`.
-- `libraries`: the packages of the newest library release (`RELEASE` in the workflow), installed as a person would, with the samples and
+- `libraries`: the packages of a library release, installed as a person would, with the samples and
   guide pages of that release.
 
 The parts of `program` are `browsers`, `window`, `mac` and `installer`. Its input `suite` chooses the `core` cases or the `full` ones.
+
+The part `libraries` tries the packages of a release, `inputs[source]`. To try packages before they are released, give a commit and
+let it make them first:
+
+```sh
+gh api -X POST repos/DnaCalc/DnaCalc/actions/workflows/every-system.yml/dispatches -f ref=master -f 'inputs[parts]=libraries' \
+  -f 'inputs[source]=<commit>' -f 'inputs[build]=true'
+```
 
 The job "the systems compared" has the result: how many tests passed on each system, and each test that failed with the systems it
 failed on. A test that failed once and then passed alone is listed under "now and then". `failures.md` in the files of each job has the reasons.
