@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-settings-row-major",
+  "shape": [
+    "settings"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://decisionmodels.com/calcsecretse.htm",
+    "section": "Controlling Excel calculation",
+    "statement": "Calculation mode, iteration, maximum iterations and maximum change are Excel calculation settings. Manual mode permits explicit calculation requests."
+  },
+  "description": "Compare row-major and ordinary range calculation over the same counter and its leftward dependent.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "H1": "=H1+1",
+          "G1": "=H1+5"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["calculate-row-major","Grid!G1:H1"],
+    ["calculate-range","Grid!G1:H1"],
+    ["calculate-row-major","Grid!G1:H1"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

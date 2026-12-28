@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **638 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **650 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 638 or select a group](#run-from-the-repository-root).
+[Run all 650 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -54,6 +54,33 @@ This snapshot covers the first 429 workbooks on 28 December 2026. Only the cases
 | An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
 
 ## Further experiments
+
+### Setting automatic mode while already automatic
+
+[This workbook](cw-settings-automatic/scenario.json) consists of one counter, `=H1+1`, with iteration enabled and the limit set to one. In the [Excel recording](cw-settings-automatic/excel.json) assigning automatic mode twice advances H1 from 5 to 6 and then 7. DNA Calc stays at 5. An ordinary calculation advances both. Two more assignments increase the gap to four and it remains four after rebuild.
+
+[Switching modes](cw-settings-toggle/scenario.json) isolates the repeated assignment. The two manual assignments and the first switch back to automatic agree. The next automatic assignment gives 7 in Excel versus 6 in DNA Calc. In contrast, [repeating the iteration flag](cw-settings-enable/scenario.json) advances both engines. The maximum iteration and maximum change cases also match.
+
+```text
+cargo xtask scenario --case cw-settings-automatic --case cw-settings-toggle --case cw-settings-enable --out target/automatic-again
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 12 workbooks and 102 states. Of 169 formula readings, 157 matched and 12 differed. A fresh Excel session reproduced all 40 states in 5 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / Controlling Excel calculation](https://decisionmodels.com/calcsecretse.htm) | [cw-settings-automatic](cw-settings-automatic/scenario.json) | Assign automatic mode when already automatic, calculate explicitly, then assign automatic twice again. | 7 | 0 |
+| [Charles Williams / Controlling Excel calculation](https://decisionmodels.com/calcsecretse.htm) | [cw-settings-chain](cw-settings-chain/scenario.json) | Watch the counter and a two-stage reader chain when the iteration limit changes. Repeat the same setting and then calculate normally. | 0 | 0 |
+| [Charles Williams / Controlling Excel calculation](https://decisionmodels.com/calcsecretse.htm) | [cw-settings-enable](cw-settings-enable/scenario.json) | Set iteration on three times without changing the limit. Compare the counter after each property write. | 0 | 0 |
+| [Charles Williams / Controlling Excel calculation](https://decisionmodels.com/calcsecretse.htm) | [cw-settings-full](cw-settings-full/scenario.json) | Alternate ordinary, full and dependency-rebuilding calculations without intervening edits. Observe the counter and an external dependent. | 0 | 0 |
+| [Charles Williams / Controlling Excel calculation](https://decisionmodels.com/calcsecretse.htm) | [cw-settings-limit](cw-settings-limit/scenario.json) | Write the same iteration limit twice. Raise it to three, repeat and lower it to one. | 0 | 0 |
+| [Charles Williams / Controlling Excel calculation](https://decisionmodels.com/calcsecretse.htm) | [cw-settings-manual](cw-settings-manual/scenario.json) | Change the maximum iteration count and maximum change while in manual mode. Explicitly calculate before switching back. | 0 | 0 |
+| [Charles Williams / Controlling Excel calculation](https://decisionmodels.com/calcsecretse.htm) | [cw-settings-manual-range](cw-settings-manual-range/scenario.json) | In manual mode calculate a constant, the counter, an independent formula and a reader. Then ask for the entire sheet. | 0 | 0 |
+| [Charles Williams / Controlling Excel calculation](https://decisionmodels.com/calcsecretse.htm) | [cw-settings-mixed](cw-settings-mixed/scenario.json) | Combine different calculation settings with a second, converging loop. Compare the fixed-size increment and the halved residual. | 0 | 0 |
+| [Charles Williams / Controlling Excel calculation](https://decisionmodels.com/calcsecretse.htm) | [cw-settings-other](cw-settings-other/scenario.json) | Calculate a sheet with constants only twice and then a sheet containing a circular counter. Compare manual and automatic modes. | 0 | 0 |
+| [Charles Williams / Controlling Excel calculation](https://decisionmodels.com/calcsecretse.htm) | [cw-settings-row-major](cw-settings-row-major/scenario.json) | Compare row-major and ordinary range calculation over the same counter and its leftward dependent. | 0 | 0 |
+| [Charles Williams / Controlling Excel calculation](https://decisionmodels.com/calcsecretse.htm) | [cw-settings-threshold](cw-settings-threshold/scenario.json) | Change and repeat the convergence threshold below a unit increment. The one-step counter cannot converge at any of these thresholds. | 0 | 0 |
+| [Charles Williams / Controlling Excel calculation](https://decisionmodels.com/calcsecretse.htm) | [cw-settings-toggle](cw-settings-toggle/scenario.json) | Set manual mode twice, return to automatic twice and then toggle without intervening data edits. | 5 | 0 |
 
 ### Which sorts advance the counter?
 
@@ -1277,7 +1304,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 638 cases against saved Excel readings.
+# Replay all 650 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 129 cases from other implementations and conformance reports.
