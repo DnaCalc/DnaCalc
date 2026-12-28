@@ -1484,13 +1484,14 @@ impl HostState {
     /// [`Self::used_area`] and what the sheet's formatting reaches ([`crate::facts::FormattedExtent`]).
     /// The views keep [`Self::used_area`].
     pub fn used_extent(&self, sheet: SheetId) -> Option<GridArea> {
-        self.extent_used(sheet, true)
+        self.extent_used(sheet, true, true)
     }
 
-    /// [`Self::used_extent`], in which the formats of whole columns count only with `whole_columns`.
-    pub(crate) fn extent_used(&self, sheet: SheetId, whole_columns: bool) -> Option<GridArea> {
+    /// [`Self::used_extent`], in which the formats of whole columns count only with `whole_columns`, and the heights and
+    /// hiding of rows only with `heights`.
+    pub(crate) fn extent_used(&self, sheet: SheetId, whole_columns: bool, heights: bool) -> Option<GridArea> {
         let formatted =
-            crate::facts::extent_of_formats(&self.model, self.loaded.sheet(sheet), &self.axis_edits, sheet, whole_columns);
+            crate::facts::extent_of_formats(&self.model, self.loaded.sheet(sheet), &self.axis_edits, sheet, whole_columns, heights);
         let held = self.used_area(sheet);
         if held.is_none() && formatted == crate::facts::FormattedExtent::default() {
             return None;
