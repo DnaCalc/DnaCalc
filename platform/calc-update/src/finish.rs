@@ -200,6 +200,7 @@ pub fn in_the_way(place: &Place, release: &Release) -> Option<String> {
 }
 
 /// Whether a program runs from this file: the system then lets nobody write to it.
+/// macOS does not refuse, so updates for Macs need another way to ask here.
 fn runs(program: &Path) -> bool {
     let opened = fs::OpenOptions::new().write(true).open(program);
     opened.is_err_and(|why| why.kind() == io::ErrorKind::ExecutableFileBusy || cfg!(windows) && why.raw_os_error() == Some(32))

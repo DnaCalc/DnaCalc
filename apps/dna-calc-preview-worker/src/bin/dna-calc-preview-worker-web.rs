@@ -127,9 +127,10 @@ mod worker {
         js_sys::Reflect::get(&js_sys::global(), &name.into()).unwrap_or(JsValue::UNDEFINED)
     }
 
-    /// Whether a browser lets this Worker stop and wait.
+    /// Whether a browser lets this Worker stop and wait. WebKit on Linux calls the page isolated and still gives a
+    /// Worker no memory to share.
     fn isolated() -> bool {
-        global("crossOriginIsolated").as_bool() == Some(true)
+        global("crossOriginIsolated").as_bool() == Some(true) && !global("SharedArrayBuffer").is_undefined()
     }
 
     /// Take add-ins that run code where the page can: each runs in a Worker of its own and a calculation waits

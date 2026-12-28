@@ -16,21 +16,25 @@
 #   may, and in return it reaches nothing: no network, no other file of the site.
 # - office-frame.html shows an add-in's task pane in a frame of a page. It runs the add-in's scripts under the same
 #   terms, and the sandbox gives it an origin of its own, so it does not reach the page around it.
+#   That other origin is also why its Cross-Origin-Resource-Policy is another one: with "same-origin" Firefox leaves
+#   the pane empty.
 # - No HSTS until 30 days after a clean apex cutover (docs/plan/PUBLISHING_PLAN.md).
 (dnacalc_headers) {
 	header {
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "no-referrer"
-		Cross-Origin-Resource-Policy "same-origin"
 		Cross-Origin-Opener-Policy "same-origin"
 		Cross-Origin-Embedder-Policy "require-corp"
 		-Server
 	}
 	@site not path */browser_worker.js */office-frame.html
+	header @site Cross-Origin-Resource-Policy "same-origin"
 	header @site Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 	@addin path */browser_worker.js
+	header @addin Cross-Origin-Resource-Policy "same-origin"
 	header @addin Content-Security-Policy "default-src 'none'; script-src 'unsafe-eval' blob:"
 	@pane path */office-frame.html
+	header @pane Cross-Origin-Resource-Policy "cross-origin"
 	header @pane Content-Security-Policy "sandbox allow-scripts allow-forms; default-src 'none'; form-action 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; style-src 'unsafe-inline' blob:; img-src blob: data:; font-src blob: data:; media-src blob: data:; frame-ancestors 'self'"
 	# Outside /assets/ a browser and a proxy ask again each time, and a proxy passes the bytes on unchanged.
 	@pages not path /assets/*

@@ -15,6 +15,7 @@ pub mod nightly;
 pub mod prune;
 pub mod refusal_owners;
 pub mod rust_source;
+mod stuck;
 pub mod systems;
 #[cfg(test)]
 mod system_mathematics;
