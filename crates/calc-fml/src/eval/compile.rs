@@ -3053,6 +3053,24 @@ mod tests {
         )
     }
 
+    /// Which formulas single cells that hold numbers are enough for ([`CompiledPlan::over_numbers`]).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn formulas_over_numbers_are_known() {
+        for formula in [
+            "=A1", "=A1*2", "=A1-B1-C1", "=MAX(0,A1+B2-C3)", "=IF(A1>500,A1-500,0)", "=IF(A1,IF(B1<2,1,2),C1)", "=A1>B1",
+            "=ROUND(A1*1.15,2)", "=-A1%", "=A1*NORM.S.DIST(D1,TRUE)-EXP(-B1*C1)", "=A1^2",
+        ] {
+            assert!(compiled(formula).unwrap().over_numbers(), "{formula}");
+        }
+        for formula in [
+            "=5", "=A1&B1", "=SUM(A1:A3)", "=IF(A1>1,\"x\",2)", "=IF(A1>1,2)", "=IF(A1>1,B1>2,1)", "=(A1>B1)+1", "=TRUE",
+            "=ROUND(A1,TRUE)", "=RAND()", "=A1+NOW()", "=LET(x,A1,x+1)", "=COUNT(A1)", "=IFERROR(A1/B1,0)",
+        ] {
+            assert!(!compiled(formula).unwrap().over_numbers(), "{formula}");
+        }
+    }
+
     /// Excel 16.0.20625 (sweep280 dist r15, ARRCONST and ARRCONST2, 70 formulas through the
     /// shared service) refuses at entry an array constant with no element after its `{` or after a
     /// separator, a trailing `,` or `;` included, and takes spaces around an element.

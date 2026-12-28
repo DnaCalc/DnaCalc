@@ -168,12 +168,13 @@ pub(crate) fn decimal(x: f64) -> ExactDecimal {
     if x == 0.0 || x.is_subnormal() {
         return ExactDecimal::read(0.0);
     }
-    let (digits, exponent, _) = first_precision(x.abs());
-    ExactDecimal {
-        negative: x < 0.0,
-        coefficient: Natural::from_u64(ascii(&digits).parse().expect("at most 15 digits")),
-        exponent: exponent - digits.len() as i32 + 1,
+    let (mut coefficient, leading, _) = first_fifteen(x.abs().to_bits());
+    let mut exponent = leading - (SIGNIFICANT_DIGITS as i32 - 1);
+    while coefficient != 0 && coefficient.is_multiple_of(10) {
+        coefficient /= 10;
+        exponent += 1;
     }
+    ExactDecimal { negative: x < 0.0, coefficient: Natural::from_u64(coefficient), exponent }
 }
 
 /// The text of an Excel-qualified exponent-field-2047 overflow number (dc-j9k.57).
@@ -320,7 +321,7 @@ fn mul_pc64(a_sig: u64, a_pow: i32, b_sig: u64, b_pow: i32) -> (u64, i32) {
 
 /// Low-nibble-first x87 PC=64 scaling by `10^shift10` (`|shift10| <= 309`).
 #[inline]
-fn scale_nibble_pc64(mut sig: u64, mut pow: i32, shift10: i32) -> (u64, i32) {
+pub(crate) fn scale_nibble_pc64(mut sig: u64, mut pow: i32, shift10: i32) -> (u64, i32) {
     let tab = if shift10 < 0 { &NEG_POW10 } else { &POS_POW10 };
     let mag = shift10.unsigned_abs();
     let d0 = (mag & 0xf) as usize;
@@ -345,10 +346,26 @@ fn first_precision(x: f64) -> (Vec<u8>, i32, FixedPointStep) {
     first_precision_bits(x.to_bits())
 }
 
+/// The digits of [`first_fifteen`] without the trailing zeros.
 fn first_precision_bits(bits: u64) -> (Vec<u8>, i32, FixedPointStep) {
+    let (mut val, e_out, step) = first_fifteen(bits);
+    let mut buf = [0u8; SIGNIFICANT_DIGITS];
+    for i in (0..SIGNIFICANT_DIGITS).rev() {
+        buf[i] = b'0' + (val % 10) as u8;
+        val /= 10;
+    }
+    let mut len = SIGNIFICANT_DIGITS;
+    while len > 1 && buf[len - 1] == b'0' {
+        len -= 1;
+    }
+    (buf[..len].to_vec(), e_out, step)
+}
+
+/// The first fifteen digits of the number of these bits, as a number, and the decimal exponent of the first.
+fn first_fifteen(bits: u64) -> (u64, i32, FixedPointStep) {
     let exp2 = (((bits >> 52) & 0x7ff) as i32) - 1023;
     let m53 = (bits & ((1u64 << 52) - 1)) | (1u64 << 52);
-    let (mut val, e_out, step) = if (0..16).contains(&exp2) {
+    if (0..16).contains(&exp2) {
         let mut w = (m53 >> (52 - exp2)) as u32;
         let mut f = m53.wrapping_shl((12 + exp2) as u32);
         let digits_u32 = |n: u32| {
@@ -459,17 +476,7 @@ fn first_precision_bits(bits: u64) -> (Vec<u8>, i32, FixedPointStep) {
             }
             (acc, p - 1 - z, step)
         }
-    };
-    let mut buf = [0u8; SIGNIFICANT_DIGITS];
-    for i in (0..SIGNIFICANT_DIGITS).rev() {
-        buf[i] = b'0' + (val % 10) as u8;
-        val /= 10;
     }
-    let mut len = SIGNIFICANT_DIGITS;
-    while len > 1 && buf[len - 1] == b'0' {
-        len -= 1;
-    }
-    (buf[..len].to_vec(), e_out, step)
 }
 
 /// The text of the rounded digits `(digits, exponent)` of a magnitude, `-` first when `negative`.
