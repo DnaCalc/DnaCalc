@@ -284,6 +284,11 @@ impl Bindings {
         }
     }
 
+    /// How many formulas fill a spill.
+    pub(crate) fn spill_count(&self) -> usize {
+        self.spill_slots.len()
+    }
+
     pub(crate) fn spill_iter(&self) -> impl Iterator<Item = (&NodeId, &Binding)> {
         self.spill_slots.iter().map(|slot| {
             let (node, binding) = self.slots[*slot as usize]

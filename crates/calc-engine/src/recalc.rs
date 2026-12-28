@@ -115,9 +115,19 @@ use std::hash::BuildHasherDefault;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
-/// How many waves one recalculation runs before it refuses the formulas whose spills have not
-/// settled.
-const MAX_WAVES: u32 = 32;
+/// How many waves one recalculation runs at least before it refuses the formulas whose spills have not
+/// settled ([`wave_limit`]).
+const FEWEST_WAVES: u32 = 32;
+
+/// How many waves one recalculation runs before it refuses the formulas whose spills have not settled. Where each
+/// spill reads the second cell of the next, each takes a wave to grow (Excel has no such limit, engine cases
+/// gc-wave-*). Waves that only repeat are not run ([`skip_repeats`]).
+fn wave_limit(state: &EngineState) -> u32 {
+    /// A long chain calculates each formula as often as there are waves.
+    const MOST_WAVES: usize = 1024;
+    let spills = u32::try_from((state.bindings.spill_count() + 2).min(MOST_WAVES)).expect("at most the limit");
+    spills.max(FEWEST_WAVES)
+}
 
 /// P04, Excel 16.0.20527: a volatile dynamic array whose size keeps changing is
 /// evaluated at most eight times. This is per anchor, separate from graph repair.
@@ -7288,7 +7298,7 @@ fn keep_before_stage(state: &EngineState, work: &mut RecalcWork, node: NodeId) {
 /// Every later wave is compared with the second, and then with the third, fifth, ninth and seventeenth. Only
 /// a repair of certificates is compared with the first: most recalculations with a further wave have one alone.
 fn skip_repeats(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) {
-    if work.iteration.enabled() || work.waves >= MAX_WAVES {
+    if work.iteration.enabled() || work.waves >= wave_limit(state) {
         return;
     }
     let circular = (work.cyclic.len(), work.kept.len());
@@ -7300,12 +7310,12 @@ fn skip_repeats(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) 
             && start.before.iter().all(|(node, held)| *held == Held::of(state, work, *node));
         if repeats {
             let round = work.waves - start.wave;
-            let skipped = (MAX_WAVES - work.waves) / round * round;
+            let skipped = (wave_limit(state) - work.waves) / round * round;
             #[cfg(feature = "schedule-trace")]
             schedule_trace::record(work, || ScheduleStep::Skip(skipped));
             work.waves += skipped;
             // [`queue_certificate_repairs`] begins no repair after the last wave.
-            if work.waves == MAX_WAVES && std::mem::take(&mut work.repairing_certificates) {
+            if work.waves == wave_limit(state) && std::mem::take(&mut work.repairing_certificates) {
                 let unsettled = std::mem::take(&mut work.rewave).into_iter().collect();
                 refuse_unsettled(state, inputs, work, unsettled);
             }
@@ -7352,7 +7362,7 @@ fn next_wave(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) {
             None => published_areas(state, inputs, node),
         }
     };
-    let ordered = if work.waves > MAX_WAVES {
+    let ordered = if work.waves > wave_limit(state) {
         Err(())
     } else {
         let sweeps = work.iteration.enabled() && !work.iterative_range();
@@ -8614,7 +8624,7 @@ fn queue_certificate_repairs(
         Some(Binding::Placed(instance, _)) if !instance.plan().has_user_calls()
             || instance.plan().allows_concurrent_async(&state.callables))
     });
-    if !pure || work.waves >= MAX_WAVES {
+    if !pure || work.waves >= wave_limit(state) {
         refuse_unsettled(state, inputs, work, invalid);
         return !work.rewave.is_empty();
     }

@@ -98,12 +98,6 @@ jobs:
       - if: matrix.browser == 'safari'
         run: |
           sudo safaridriver --enable
-          # These Macs have no graphics chip, and Safari waits 15 seconds for each drawing that its graphics process should do.
-          for prefix in WebKit WebKitDebug WebKit2. WebKitInternalDebug WebKitExperimental; do
-            for part in CanvasRendering DOMRendering WebGL Media; do
-              defaults write -g "${prefix}UseGPUProcessFor${part}Enabled" -bool false
-            done
-          done
           mkdir -p target/result
           (for at in 1 2 3 4 5 6; do sleep 40; screencapture -x "target/result/screen-$at.png"; done) > /dev/null 2>&1 &
       - name: The page in the browser
