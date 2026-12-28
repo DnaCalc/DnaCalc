@@ -160,7 +160,7 @@ fn rewritable(stored: &Shape, now: &Shape) -> bool {
     same.link = stored.link.clone();
     (same.macro_name, same.text_link) = (stored.macro_name.clone(), stored.text_link.clone());
     (same.hidden, same.lock_aspect) = (stored.hidden, stored.lock_aspect);
-    (same.prints, same.locked) = (stored.prints, stored.locked);
+    (same.prints, same.locked, same.locks_text) = (stored.prints, stored.locked, stored.locks_text);
     // `save/slicers.rs` writes what a slicer shows.
     same.slicer = stored.slicer.clone();
     if let (Some(same), Some(stored)) = (&mut same.media, &stored.media)
@@ -579,7 +579,8 @@ fn object_patches(
     }
     let name = |shape: &Shape| calc_doc_model::file_macro(shape.macro_name.as_deref().unwrap_or_default()).to_string();
     let link = |shape: &Shape| shape.text_link.clone().unwrap_or_default();
-    for (name, was, is) in [("macro", name(stored), name(now)), ("textlink", link(stored), link(now))] {
+    let locks = |shape: &Shape| if shape.locks_text { "1" } else { "0" }.to_owned();
+    for (name, was, is) in [("macro", name(stored), name(now)), ("textlink", link(stored), link(now)), ("fLocksText", locks(stored), locks(now))] {
         if was == is {
             continue;
         }

@@ -440,6 +440,10 @@ impl WorkbookAutomation {
                     if inside { Ok(SortKey { column, descending: *descending }) } else { Err(bad()) }
                 })
                 .collect::<Result<Vec<_>, _>>()?;
+            // A header alone is sorted already, as in a filter without rows (Excel 16.0.20729).
+            if header && area.row_count() == 1 {
+                return Ok(SessionCommand::Edit { edits: Vec::new() });
+            }
             let custom = |field: &Field| field.custom.iter().flat_map(|list| list.split(',')).map(|item| item.trim().to_owned()).collect();
             Ok(SessionCommand::Command(WorkbookCommand::SortRowsWithOptions {
                 area,

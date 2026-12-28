@@ -89,6 +89,7 @@ pub(crate) fn read(package: &Package, part: &str, sheet: SheetId) -> SheetReview
             note.shown = held.shown;
             note.frame = held.anchor.map(|anchor| calc_doc_model::NoteFrame {
                 auto_size: held.auto_size,
+                locked: held.locked,
                 ..calc_doc_model::NoteFrame::of_anchor(note.at, anchor, held.fill.clone())
             });
         }
@@ -242,6 +243,7 @@ struct NoteShape {
     anchor: Option<[u32; 8]>,
     fill: Option<String>,
     auto_size: bool,
+    locked: bool,
 }
 
 /// The note boxes of a worksheet by the row and column of their cells. A drawing that cannot be read holds none.
@@ -287,11 +289,14 @@ fn boxes_of(xml: &crate::xml::XmlPart) -> Result<Vec<((u32, u32), NoteShape)>, L
             continue;
         }
         let (mut row, mut column) = (None, None);
-        let mut held = NoteShape { shown: false, anchor: None, fill: fill.take(), auto_size };
+        let mut held = NoteShape { shown: false, anchor: None, fill: fill.take(), auto_size, locked: true };
         loop {
             match events.next()? {
                 Some(XmlEvent::Start(e)) if e.name.is(EXCEL, "Visible") => {
                     held.shown = !matches!(events.text()?.trim(), "False" | "false" | "f");
+                }
+                Some(XmlEvent::Start(e)) if e.name.is(EXCEL, "Locked") => {
+                    held.locked = !matches!(events.text()?.trim(), "False" | "false" | "f");
                 }
                 Some(XmlEvent::Start(e)) if e.name.is(EXCEL, "Row") => row = events.text()?.trim().parse::<u32>().ok(),
                 Some(XmlEvent::Start(e)) if e.name.is(EXCEL, "Column") => {

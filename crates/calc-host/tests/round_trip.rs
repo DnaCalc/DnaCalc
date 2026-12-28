@@ -16691,12 +16691,12 @@ fn dc_971p__numeric_sort_moves_decorated_text_and_refuses_unread_source() {
                     .contains_key(&at(s, "B2"))
             );
         } else {
-            assert!(!r.accepted(), "{r:?}");
-            assert_eq!(book.host().revision().get(), revision);
-            assert_eq!(book.host().model().cell(at(s, "A1")), Some(&number(3.)));
+            // The message stays at its cell (Excel 16.0.20729).
+            assert!(r.accepted(), "{r:?}");
+            assert_eq!(book.host().model().cell(at(s, "A1")), Some(&number(1.)));
             let mut saved = Vec::new();
             book.save(&SavePolicy::default(), &mut saved).unwrap();
-            assert_eq!(part_text(&saved, "xl/worksheets/sheet1.xml"), xml);
+            assert!(part_text(&saved, "xl/worksheets/sheet1.xml").contains(tail));
         }
     }
     for cell in [
@@ -19482,10 +19482,10 @@ fn dc_3zb90__an_empty_consolidation_goes_with_a_copied_sheet() {
     }
 }
 
-/// A list from another sheet stands in the file's extension list. It follows shifted and sorted cells as any other does.
+/// A list from another sheet stands in the file's extension list. It follows shifted cells and stays in a sort, as any other does.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_3zb90__validation_rules_of_the_extension_list_follow_shifted_and_sorted_cells() {
+fn dc_3zb90__validation_rules_of_the_extension_list_follow_shifted_cells_and_stay_in_a_sort() {
     let bytes = package_with_part_from(
         &calc_host::blank_package(),
         "xl/worksheets/sheet1.xml",
@@ -19524,7 +19524,7 @@ fn dc_3zb90__validation_rules_of_the_extension_list_follow_shifted_and_sorted_ce
     };
     let done = book.dispatch(SkinIntent::Command(sort));
     assert!(done.accepted(), "{done:?}");
-    assert!(saved(&mut book).contains("<xm:sqref>E8:F8</xm:sqref>"));
+    assert!(saved(&mut book).contains("<xm:sqref>E9:F9</xm:sqref>"));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -26147,7 +26147,8 @@ fn dc_q4i5y__a_filter_by_color_does_not_see_the_colors_of_a_table_style() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_38__validation_ranges_and_relative_rules_travel_with_rows() {
+/// Excel 16.0.20729 sorts the cells and leaves every validation rule where it is.
+fn dc_971p_38__validation_rules_stay_where_they_are_in_a_sort() {
     use calc_host::{SortKey, WorkbookCommand as W};
     let bytes = package_with_part("xl/worksheets/sheet1.xml", |xml| {
         xml.replace("</worksheet>", r#"<dataValidations count="2"><dataValidation xmlns:xr="http://schemas.microsoft.com/office/spreadsheetml/2014/revision" xr:uid="{11111111-2222-3333-4444-555555555555}" type="custom" allowBlank="1" sqref="B2 B6"><formula1>AND($A2=3,LEN(B2)&gt;0)</formula1></dataValidation><dataValidation type="whole" allowBlank="1" sqref="C2:C5"><formula1>0</formula1><formula2>100</formula2></dataValidation></dataValidations></worksheet>"#)
@@ -26187,11 +26188,7 @@ fn dc_971p_38__validation_ranges_and_relative_rules_travel_with_rows() {
     }));
     assert!(sorted.accepted(), "{sorted:?}");
     let rules = book.host().model().definitions().validations(s);
-    assert_eq!(rules[0].areas, vec![(5, 2, 6, 2)]);
-    assert_eq!(rules[0].formula1.as_deref(), Some("AND($A5=3,LEN(B5)>0)"));
-    assert_eq!(rules[0].source, before[0].source);
-    assert!(!rules[0].authored_copy);
-    assert_eq!(rules[1], before[1]);
+    assert_eq!(rules, before);
     for (row, label, key) in [
         (2, "one", 1.),
         (3, "one second", 1.),
@@ -26213,8 +26210,8 @@ fn dc_971p_38__validation_ranges_and_relative_rules_travel_with_rows() {
             Some(key * 2.)
         );
     }
-    assert!(book.host().validation(at(s, "B2")).is_none());
-    assert!(book.host().validation(at(s, "B5")).is_some());
+    assert!(book.host().validation(at(s, "B2")).is_some());
+    assert!(book.host().validation(at(s, "B5")).is_none());
     assert!(book.dispatch(SkinIntent::Undo).accepted());
     assert_eq!(book.host().model().definitions().validations(s), before);
     assert!(book.dispatch(SkinIntent::Redo).accepted());
@@ -26226,13 +26223,13 @@ fn dc_971p_38__validation_ranges_and_relative_rules_travel_with_rows() {
     let r = reopened.host().sheets()[0].id();
     assert_eq!(
         reopened.host().model().definitions().validations(r)[0].areas,
-        vec![(5, 2, 6, 2)]
+        before[0].areas
     );
     assert_eq!(
         reopened.host().model().definitions().validations(r)[0]
             .formula1
             .as_deref(),
-        Some("AND($A5=3,LEN(B5)>0)")
+        Some("AND($A2=3,LEN(B2)>0)")
     );
     let mut twin = session(&bytes);
     let result = replay(book.intent_log(), &mut twin);
@@ -26243,7 +26240,7 @@ fn dc_971p_38__validation_ranges_and_relative_rules_travel_with_rows() {
         book.host().model().definitions().validations(s)
     );
     for (from, to) in [
-        ("sqref=\"B5:B6\"", "sqref=\"B5:B6 INVALID\""),
+        ("sqref=\"B2 B6\"", "sqref=\"B2 B6 INVALID\""),
         (
             "<formula1>",
             "<formula1 xmlns:v=\"urn:unread-validation\" v:mode=\"unknown\">",
@@ -26257,13 +26254,12 @@ fn dc_971p_38__validation_ranges_and_relative_rules_travel_with_rows() {
             assert!(xml.contains(from));
             xml.replacen(from, to, 1)
         });
-        let mut refused = session(&bytes);
-        let s = refused.host().sheets()[0].id();
-        let held = (refused.host().revision(), refused.history_depth());
-        let rules = refused.host().model().definitions().validations(s).to_vec();
+        let mut opened = session(&bytes);
+        let s = opened.host().sheets()[0].id();
+        let rules = opened.host().model().definitions().validations(s).to_vec();
         let area = GridArea::new(at(s, "A1"), at(s, "C5")).unwrap();
-        let revision = refused.host().revision().get();
-        let result = refused.dispatch(SkinIntent::Command(W::SortRows {
+        let revision = opened.host().revision().get();
+        let result = opened.dispatch(SkinIntent::Command(W::SortRows {
             area,
             keys: vec![SortKey {
                 column: 1,
@@ -26272,22 +26268,15 @@ fn dc_971p_38__validation_ranges_and_relative_rules_travel_with_rows() {
             header: true,
             revision,
         }));
-        assert!(!result.accepted(), "{result:?}");
-        assert!(
-            result
-                .error
-                .unwrap()
-                .to_string()
-                .contains("unread validation")
-        );
-        assert_eq!(held, (refused.host().revision(), refused.history_depth()));
-        assert_eq!(refused.host().model().definitions().validations(s), rules);
+        // What is unread of a rule that stays in place is no reason to refuse.
+        assert!(result.accepted(), "{result:?}");
+        assert_eq!(opened.host().model().definitions().validations(s), rules);
         assert_eq!(
-            refused.host().model().cell(at(s, "B5")),
+            opened.host().model().cell(at(s, "B2")),
             Some(&calc_host::interpret_entry("three").unwrap().unwrap())
         );
         let mut retained = Vec::new();
-        refused.save(&SavePolicy::default(), &mut retained).unwrap();
+        opened.save(&SavePolicy::default(), &mut retained).unwrap();
         assert!(part_text(&retained, "xl/worksheets/sheet1.xml").contains(to));
     }
 }

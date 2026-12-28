@@ -1247,75 +1247,8 @@ pub(crate) fn permute_rows(
             .map_err(|_| refusal("The original hyperlinks cannot follow this sort (dc-971p)"))?;
         edits.push(CellEdit::ReviewLinks { sheet, links });
     }
-    permute_conditional_rows(host, data, rows, edits)?;
-    let mut rules = Vec::new();
-    let mut fragments = 0usize;
-    for original in host.model().definitions().validations(sheet) {
-        // Keep the inherited prompt-only source refusal. This increment moves active rules;
-        // a type=none record has no condition whose relative origin can be checked here.
-        if original.kind == "none" {
-            return Err(refusal(
-                "Sorting prompt-only validation records is unavailable (dc-971p)",
-            ));
-        }
-        if !calc_doc::validation_movement_supported(original) {
-            return Err(refusal(
-                "Sorting unread validation source fields is unavailable (dc-971p)",
-            ));
-        }
-        let original_areas = areas(original, sheet);
-        let Some(origin) = original_areas.first().map(|a| a.first()) else {
-            return Err(refusal("A validation rule has no complete range (dc-971p)"));
-        };
-        let mut target = Vec::new();
-        for area in &original_areas {
-            target.extend(subtract(*area, data));
-            if let Some(intersection) = area.intersection(data) {
-                fragments = fragments.saturating_add(intersection.row_count() as usize);
-                if fragments > crate::COPY_LIMIT as usize {
-                    return Err(refusal(
-                        "This sort would produce too many validation row fragments (dc-971p)",
-                    ));
-                }
-                for source in intersection.first().row()..=intersection.last().row() {
-                    let row = *rows
-                        .get(&source)
-                        .ok_or_else(|| refusal("The sort permutation omits a validation row"))?;
-                    target.push(
-                        GridArea::new(
-                            CellKey::new(sheet, row, intersection.first().column()).unwrap(),
-                            CellKey::new(sheet, row, intersection.last().column()).unwrap(),
-                        )
-                        .unwrap(),
-                    );
-                }
-            }
-        }
-        let target = merge(target);
-        if target == original_areas {
-            rules.push(original.clone());
-            continue;
-        }
-        let mut rule = original.clone();
-        let to = target
-            .first()
-            .ok_or_else(|| refusal("A sorted validation rule lost all ranges"))?
-            .first();
-        rule.areas = tuples(&target);
-        valid_texts(&mut rule, |f| {
-            let text = relocate(host.model(), f, origin, to)?;
-            // The rule's first cell now stands so near the edge that a reference has no cell to name there.
-            if text.matches("#REF!").count() > f.matches("#REF!").count() {
-                return Err(refusal("A data-validation reference would be lost by sorting (dc-971p)"));
-            }
-            Ok(text)
-        })?;
-        rules.push(rule);
-    }
-    if rules != host.model().definitions().validations(sheet) {
-        edits.push(CellEdit::Validations { sheet, rules });
-    }
-    Ok(())
+    // Validation rules stay where they are: Excel 16.0.20729 sorts the cells under them.
+    permute_conditional_rows(host, data, rows, edits)
 }
 
 /// A sort of `data` leaves such a rule as it is: on every range it has, each row stays one of its rows. Of the others

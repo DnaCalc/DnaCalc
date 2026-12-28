@@ -45,11 +45,12 @@ fn list(host: &HostState, selected: GridArea) -> Result<GridArea, String> {
     if definitions.tables().iter().any(|table| table.sheet == sheet && table.area.intersection(area).is_some()) {
         return Err("Subtotals can't be added to a table. Convert the table to a range first.".into());
     }
-    if host.sheet_contents_protected(sheet) {
+    if host.protection_refuses(sheet, crate::ProtectedEdit::Sheet).unwrap_or(true) {
         return Err("The worksheet is protected.".into());
     }
     let rows = (area.first().row(), area.last().row());
-    if definitions.hidden_rows(sheet, rows.0, rows.1).any(|(_, why)| why == calc_doc_model::RowHidden::Filtered) {
+    // Excel 16.0.20729 lets a macro.
+    if !host.edited_by_a_program() && definitions.hidden_rows(sheet, rows.0, rows.1).any(|(_, why)| why == calc_doc_model::RowHidden::Filtered) {
         return Err("Clear the filter before adding or removing subtotals.".into());
     }
     Ok(area)

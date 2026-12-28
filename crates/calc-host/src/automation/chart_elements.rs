@@ -276,24 +276,16 @@ impl WorkbookAutomation {
         });
 
         for class in TITLES {
-            on(class, "Caption", Get, |m, t, c| m.invoke_named(t, "Text", Get, &c.args));
-            on(class, "Caption", Put, |m, t, c| m.invoke_named(t, "Text", Put, &c.args));
+            // `report.rs` has the caption of an axis.
+            if class != "AxisTitle" {
+                on(class, "Caption", Get, |m, t, c| m.invoke_named(t, "Text", Get, &c.args));
+                on(class, "Caption", Put, |m, t, c| m.invoke_named(t, "Text", Put, &c.args));
+            }
             on(class, "Characters", Get, |m, t, c| m.element_characters(t, c));
             on(class, "Delete", Method, |m, t, c| {
                 no_args(c)?;
                 m.delete_title(t, c)?;
                 Ok(AutoValue::Bool(true))
-            });
-            // Whether the title has room of its own, or lies over the plot.
-            on(class, "Position", Get, |m, t, c| {
-                no_args(c)?;
-                m.element_shown(t)?;
-                Ok(AutoValue::I4(-4105))
-            });
-            on(class, "Position", Put, |m, t, c| match geometry::integer(one(c)?)? {
-                -4105 => m.element_shown(t).map(|()| AutoValue::Empty),
-                -4114 => Err(AutoError::not_modelled(format!("{} = xlChartElementPositionCustom", c.label()), OWNER)),
-                _ => Err(out_of_range()),
             });
             for member in ["HorizontalAlignment", "VerticalAlignment"] {
                 on(class, member, Get, |m, t, c| {

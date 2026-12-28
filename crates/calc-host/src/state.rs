@@ -994,6 +994,7 @@ impl HostState {
             engine,
             self.options.clone(),
         );
+        host.editor = self.editor;
         host.axis_edits = self.axis_edits.clone();
         host.moves = self.moves.clone();
         host.file = self.file.clone();

@@ -681,6 +681,51 @@ fn chart_texts_and_last_windows_questions() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// Sorts of whole columns and of a header alone, ShowAllData with nothing hidden, data validation and the order of objects on
+/// a protected sheet, and new series in every kind of chart, as Excel 16.0.20729 answered on 28 December 2026 (dc-3zb90).
+#[test]
+fn whole_column_sorts_and_protected_rules_questions() {
+    let code = include_str!("fixtures/real-macros-15/RealQuestions15.bas");
+    let excel = include_str!("fixtures/real-macros-15/excel.tsv");
+    // The Excel that answered calculated by hand, as the formulas after a sort show.
+    let wrong = questions(code, "Application.Calculation = xlCalculationManual: Call AskReal15", "real-macros-15.tsv", excel, include_str!("fixtures/real-macros-15/known.txt"), "", calc_vba::Backend::Jit);
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// What a protected sheet leaves to a macro of notes, links, rules, outlines, tables, shapes and charts, with and without
+/// `UserInterfaceOnly`, as Excel 16.0.20729 answered on 28 December 2026 (dc-3zb90).
+#[test]
+fn protected_notes_links_and_outlines_questions() {
+    // The order of notes among themselves isn't kept here.
+    let without = |text: &str| text.lines().filter(|line| !["ZOrder msoBringToFront", "then object", "to the front"].iter().any(|word| line.contains(word)))
+        .fold(String::new(), |all, line| all + line + "\n");
+    let code = without(include_str!("fixtures/real-macros-16/RealQuestions16.bas"));
+    let excel = without(include_str!("fixtures/real-macros-16/excel.tsv"));
+    let wrong = questions(&code, "Call AskReal16", "real-macros-16.tsv", &excel, include_str!("fixtures/real-macros-16/known.txt"), "", calc_vba::Backend::Jit);
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Protection with single permissions, cell variables after a cut, the text of new links, page breaks and filters beside a
+/// table, as Excel 16.0.20729 answered on 28 December 2026 (dc-3zb90).
+#[test]
+fn single_permissions_and_cut_cells_questions() {
+    let code = include_str!("fixtures/real-macros-17/RealQuestions17.bas");
+    let excel = include_str!("fixtures/real-macros-17/excel.tsv");
+    let wrong = questions(code, "Call AskReal17", "real-macros-17.tsv", excel, include_str!("fixtures/real-macros-17/known.txt"), "", calc_vba::Backend::Jit);
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// GoalSeek from odd starts, scenarios added under protection, a filter that hides nothing, rules that only show a message
+/// and page breaks beside the used cells, as Excel 16.0.20729 answered on 28 December 2026 under manual calculation (dc-3zb90).
+#[test]
+fn goals_scenarios_and_messages_questions() {
+    let code = include_str!("fixtures/real-macros-18/RealQuestions18.bas");
+    let excel = include_str!("fixtures/real-macros-18/excel.tsv");
+    let ask = "Application.Calculation = xlCalculationManual: Call AskReal18";
+    let wrong = questions(code, ask, "real-macros-18.tsv", excel, include_str!("fixtures/real-macros-18/known.txt"), "", calc_vba::Backend::Jit);
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// Chart sheets: their page setup, protection and copies, and what protection leaves a macro to change of the shapes and
 /// charts of a worksheet. `known.txt` has the answers of ours that still differ. The PDF files need the application.
 #[test]

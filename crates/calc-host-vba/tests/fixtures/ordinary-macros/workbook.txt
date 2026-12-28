@@ -85,10 +85,11 @@ ActiveSheet.PageSetup.LeftMargin = Application.InchesToPoints(0.7): r = ActiveSh
 ActiveSheet.PageSetup.CenterHeader = "Report": r = ActiveSheet.PageSetup.CenterHeader
 # pagebreaks_display | False
 ActiveSheet.DisplayPageBreaks = False: r = ActiveSheet.DisplayPageBreaks
-# hpagebreaks_add | 1
+# hpagebreaks_add | 0/1
 ActiveSheet.HPageBreaks.Add Before:=Range("A10"): r = ActiveSheet.HPageBreaks.Count
+Range("A12").Value = 1: r = r & "/" & ActiveSheet.HPageBreaks.Count
 # resetpagebreaks | 0
-ActiveSheet.HPageBreaks.Add Before:=Range("A10"): ActiveSheet.ResetAllPageBreaks: r = ActiveSheet.HPageBreaks.Count
+Range("A12").Value = 1: ActiveSheet.HPageBreaks.Add Before:=Range("A10"): ActiveSheet.ResetAllPageBreaks: r = ActiveSheet.HPageBreaks.Count
 # window_freeze | True/1/0
 ActiveWindow.FreezePanes = False
 With ActiveWindow

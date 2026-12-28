@@ -302,7 +302,7 @@ impl WorkbookAutomation {
         });
         on("Series", "Formula", Put, |m, t, c| {
             let bad = || failed(c, "Series");
-            let parts = series_arguments(&text_arg(one(c)?)?).filter(|parts| parts.len() == 4).ok_or_else(bad)?;
+            let parts = series_arguments(&text_arg(one(c)?)?.replace(",{)", ",)")).filter(|parts| matches!(parts.len(), 4 | 5)).ok_or_else(bad)?;
             let place = m.series_number(t, m.series_at(t)?.0)?;
             let number = if parts[3].is_empty() { place + 1 } else { parts[3].parse::<usize>().map_err(|_| bad())? };
             if number == 0 {
@@ -314,6 +314,9 @@ impl WorkbookAutomation {
                 None => format!("={}", parts[0]),
             };
             m.series_source(t, c, Some(name), formula_source(&parts[1], false)?, formula_source(&parts[2], true)?)?;
+            if let Some(sizes) = parts.get(4).filter(|sizes| !sizes.is_empty()) {
+                m.invoke_named(t, "BubbleSizes", Put, &[AutoValue::text(&format!("={sizes}"))])?;
+            }
             if number == place + 1 { Ok(AutoValue::Empty) } else { m.series_renumber(t, c, number) }
         });
         for member in ["FormulaR1C1", "FormulaLocal", "FormulaR1C1Local"] {
@@ -351,7 +354,9 @@ impl WorkbookAutomation {
     /// `=SERIES(...)` with its references in the other notation; texts and array constants stay.
     fn series_notation(&self, formula: &str, call: &Call<'_>, to_a1: bool) -> Result<String, AutoError> {
         let bad = || failed(call, "Series");
-        let parts = series_arguments(formula).ok_or_else(bad)?;
+        // The lone bracket of a bubble series without sizes.
+        let lone = formula.ends_with(",{)");
+        let parts = series_arguments(&formula.replace(",{)", ",)")).ok_or_else(bad)?;
         let (from, to) = if to_a1 { (-4150, 1) } else { (1, -4150) };
         let mut written = Vec::with_capacity(parts.len());
         for (place, part) in parts.iter().enumerate() {
@@ -363,7 +368,7 @@ impl WorkbookAutomation {
             let converted = text_arg(&self.invoke_named(&self.application(), "ConvertFormula", Method, &args).map_err(|_| bad())?).map_err(|_| bad())?;
             written.push(converted.trim_start_matches('=').to_owned());
         }
-        Ok(format!("=SERIES({})", written.join(",")))
+        Ok(format!("=SERIES({}{})", written.join(","), if lone { "{" } else { "" }))
     }
 
     /// The zero-based plot a chart group, or a thing of one, denotes.

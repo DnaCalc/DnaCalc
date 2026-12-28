@@ -1,0 +1,37 @@
+version	16.0.20729
+GoalSeek, from nothing	done True Double 5 10
+GoalSeek, from a text	error 1004 Reference isn't valid.  String abc 0
+GoalSeek, from a number text	error 1004 Reference isn't valid.  String 3 0
+GoalSeek, a text for every start	error 1004 Reference isn't valid.  Double 1 x
+GoalSeek, an error at the start	error 1004 Reference isn't valid.  Double 0 #DIV/0
+GoalSeek, never there	done False Double -2.8E+ 7.92E+
+GoalSeek, goal as text	done True Double 5 10
+GoalSeek, goal is no number	error 1004 Unable to get the GoalSeek property of the Range class  Double 1 0
+GoalSeek, no formula	error 1004 Reference isn't valid.  Double 1 7
+GoalSeek, start is a formula	error 1004 Reference isn't valid.  Double 2 0
+scenario before, added	done 1
+scenario before	True False done
+scenario under protection	done 2
+scenario with Locked	done 3
+locked before	True done
+locked under	False done
+locked asked	True done
+Comment under	done
+Delete under	done 2
+Delete asked	error 1004 Delete method of Scenario class failed 2
+Delete before	error 1004 Delete method of Scenario class failed 2
+a filter that hides nothing	True True True done
+ShowAllData there	done False
+a filter for all that is filled	True True done
+messages	,two,,,five,, done
+after Sort	,two,,,five,, done
+after Cut	,,,,five,two, done
+after Insert	,,two,,,five, done
+after Copy	,two,,two,five,, 0 done
+Value under a message	True done
+VPageBreak on an empty sheet	done 0 -4135
+used up to C	1 done
+used up to D	1 done
+a colour in F	1 $C$2:$F$9 done
+HPageBreak at the last row	done 1
+HPageBreak just under it	done 2

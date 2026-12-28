@@ -27,7 +27,7 @@ impl WorkbookAutomation {
         Self::register_views(handlers);
 
         // A workbook is edited here by one person, and is never signed or marked as final.
-        for member in ["WriteReserved", "MultiUserEditing", "AutoSaveOn", "Final", "VBASigned", "IsInplace", "ForceFullCalculation", "CheckCompatibility"] {
+        for member in ["WriteReserved", "MultiUserEditing", "AutoSaveOn", "Final", "VBASigned", "ForceFullCalculation", "CheckCompatibility"] {
             handlers.on("Workbook", member, Get, |m, t, c| {
                 no_args(c)?;
                 m.with_target(t, |_, _| Ok(AutoValue::Bool(false)))

@@ -114,7 +114,13 @@ impl WorkbookAutomation {
         plan: impl Fn(&HostSession, GridArea) -> Result<Vec<crate::CellEdit>, AutoError>,
     ) -> Result<(), AutoError> {
         let unchanged = std::cell::Cell::new(false);
-        let done = self.mutate_range(target, call, |session, range| {
+        let guard = |session: &HostSession, area: GridArea| {
+            self.guard_edit_as(session, area.sheet(), crate::ProtectedEdit::Sheet, || match call.member.name.as_str() {
+                "RemoveDuplicates" => refused("Application-defined or object-defined error".into()),
+                _ => super::protection::protected_command(),
+            })
+        };
+        let done = self.mutate_range_guarded(target, call, super::OWNER, guard, |session, range| {
             let edits = plan(session, range.areas()[0])?;
             if edits.is_empty() {
                 unchanged.set(true);

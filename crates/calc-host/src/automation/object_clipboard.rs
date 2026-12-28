@@ -294,7 +294,7 @@ impl WorkbookAutomation {
         };
         let before = list()?;
         self.drawing_edits(call, |session| {
-            self.guard_drawing_objects(session, sheet)?;
+            self.guard_drawing_objects(session, sheet).map_err(|_| super::protection::protected_command())?;
             session.prepare_paste_objects(copy, sheet, at).map_err(|why| failed(call, why))
         })?;
         let after = list()?;
