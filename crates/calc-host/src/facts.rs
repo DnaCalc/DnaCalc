@@ -188,6 +188,14 @@ pub(crate) fn formatted_extent(
     extent_of_formats(model, loaded, edits, sheet, true, true)
 }
 
+/// Where the format of `before`, moved to `moved`, holds: that of a whole column or row goes on to the end of the
+/// worksheet also after rows or columns before it were deleted.
+pub(crate) fn still_whole(before: GridArea, moved: GridArea) -> GridArea {
+    let row = if before.row_count() == MAX_ROWS { MAX_ROWS } else { moved.last().row() };
+    let column = if before.column_count() == MAX_COLUMNS { MAX_COLUMNS } else { moved.last().column() };
+    CellKey::new(moved.sheet(), row, column).and_then(|last| GridArea::new(moved.first(), last)).unwrap_or(moved)
+}
+
 /// The [`FormattedExtent`] of `sheet`, in which the formats of whole columns count only with `whole_columns`, and the
 /// heights and hiding of rows only with `heights`.
 pub(crate) fn extent_of_formats(
@@ -245,7 +253,9 @@ pub(crate) fn extent_of_formats(
             let own = if whole_rows(&run) { columns.iter().any(|part| part.format != run.format) } else { run.format != 0 };
             // A row's or column's own format shows in its last cell, unless the session changed it.
             if own
-                && let Some(area) = moved(run.area).filter(&counts)
+                && let Some(area) = moved(run.area)
+                    .map(|area| still_whole(run.area, area))
+                    .filter(&counts)
                 && authored(area.last()).is_none_or(|format| format != 0)
             {
                 extent.area(area);

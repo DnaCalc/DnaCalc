@@ -254,7 +254,8 @@ fn check_arrays(model: &ModelRoot, batch: &OpBatch) -> Result<(), EditError> {
             };
             if covers && matches!(op, WorkbookOp::Clear { .. }) {
                 cleared.insert(array.anchor());
-            } else if matches!(op, WorkbookOp::SetArray { .. }) {
+            } else if matches!(op, WorkbookOp::SetArray { array, .. } if array.kind() == ArrayKind::Legacy && array.area().cell_count() > 1) {
+                // Its cells belong to the new array now.
                 cleared.remove(&array.anchor());
             }
             if refused {

@@ -1,6 +1,4 @@
 CheckBox shape id block	2 and 1
-CheckBox.Object.SpecialEffect	error 438 Object doesn't support this property or method
-CheckBox.Object.GroupName	error 438 Object doesn't support this property or method
 ComboBox shape id block	2 and 2
 CommandButton shape id block	2 and 3
 Label shape id block	2 and 4

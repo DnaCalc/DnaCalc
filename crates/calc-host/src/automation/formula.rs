@@ -567,7 +567,8 @@ impl WorkbookAutomation {
                 .map_err(|error| {
                     AutoError::not_modelled(format!("{}: {error}", call.label()), FORMULA_OWNER)
                 })?;
-            Ok(SessionCommand::Edit { edits: vec![edit] })
+            // An entry: calculated at once under manual calculation too.
+            Ok(SessionCommand::EnterValues { edits: vec![edit], entered: range.areas()[0] })
         })
     }
     /// `Range.FormulaR1C1` put: a formula's references are read relative to the cell they are entered in
