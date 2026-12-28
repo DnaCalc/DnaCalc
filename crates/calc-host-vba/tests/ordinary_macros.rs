@@ -726,6 +726,18 @@ fn goals_scenarios_and_messages_questions() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// What goes along with a sort and with RemoveDuplicates, and what stays, as Excel 16.0.20729 answered on 28 December 2026
+/// under manual calculation (dc-3zb90).
+#[test]
+fn what_goes_along_with_a_sort_questions() {
+    let code = include_str!("fixtures/real-macros-19/RealQuestions19.bas");
+    // Excel counts on for the name of a new sheet, also where the last one was deleted.
+    let excel = (3..=7).fold(include_str!("fixtures/real-macros-19/excel.tsv").to_owned(), |text, n| text.replace(&format!("=Sheet{n}!"), "=Sheet2!"));
+    let ask = "Application.Calculation = xlCalculationManual: Call AskReal19";
+    let wrong = questions(code, ask, "real-macros-19.tsv", &excel, include_str!("fixtures/real-macros-19/known.txt"), "", calc_vba::Backend::Jit);
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// Chart sheets: their page setup, protection and copies, and what protection leaves a macro to change of the shapes and
 /// charts of a worksheet. `known.txt` has the answers of ours that still differ. The PDF files need the application.
 #[test]

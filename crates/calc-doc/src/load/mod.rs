@@ -76,6 +76,7 @@ pub use conditional::{
 pub use error::{CellError, LoadError};
 pub use geometry::{ColumnSpan, RowFormat, SheetGeometry, SheetView, SheetViewMode, SheetZooms};
 pub use manifest::LayoutWarning;
+pub use places::SheetPlaces;
 pub use validation::Validation;
 
 use crate::OpenedDocument;

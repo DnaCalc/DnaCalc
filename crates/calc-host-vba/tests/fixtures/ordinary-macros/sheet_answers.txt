@@ -389,3 +389,14 @@ w.Range("A1:B1").Value = Array("Region", "Units"): w.Range("A2:B2").Value = Arra
 w.Range("A1:B1").Value = Array("Region", "Units"): w.Range("A2:B2").Value = Array("West", 1): w.Range("A3:B3").Value = Array("East", 2): w.Range("A4:B4").Value = Array("North", 3): Set o = w.ListObjects.Add(1, w.Range("A1:B4"), , 1): Set t = b.SlicerCaches.Add2(o, "Region"): Set s = t.Slicers.Add("Data"): t.SortItems = 3: r = t.SlicerItems(1).Name & "/" & t.SortItems: t.SortItems = 1: r = r & "/" & t.SlicerItems(1).Name: t.SortItems = 2: t.CrossFilterType = 4: o.Range.AutoFilter 2, ">1": r = r & "/" & t.SlicerItems.Count & "/" & t.VisibleSlicerItems.Count & "/" & t.SlicerItems(3).HasData & "/" & t.CrossFilterType
 # scenario_with_one_plain_value | 1004 Add method of Scenarios class failed/0
 On Error Resume Next: ActiveSheet.Scenarios.Add "one", ActiveSheet.Range("B1"), 5: r = Err.Number & " " & Err.Description & "/" & ActiveSheet.Scenarios.Count
+# old_toolbars | 14 Toolbars Toolbar/Standard True;Formatting True;PivotTable False;Chart False;Drawing False; False;/True False False True True/Mine False False 15 0/True/14/9
+Dim bar As Object, n As Long
+r = Application.Toolbars.Count & " " & TypeName(Application.Toolbars) & " " & TypeName(Application.Toolbars(1)) & "/"
+For n = 1 To 6: r = r & Toolbars(n).Name & " " & Toolbars(n).Visible & ";": Next n
+Set bar = Application.Toolbars("Standard"): r = r & "/" & bar.BuiltIn
+bar.Visible = False: r = r & " " & bar.Visible & " " & Application.CommandBars("Standard").Visible
+bar.Visible = True: r = r & " " & bar.Visible & " " & Application.CommandBars("Standard").Visible
+For n = Toolbars.Count To 6 Step -1: Toolbars(n).Visible = False: Next n
+Set bar = Application.Toolbars.Add("Mine"): r = r & "/" & bar.Name & " " & bar.Visible & " " & bar.BuiltIn & " " & Toolbars.Count & " " & Application.CommandBars("Mine").Type
+bar.Visible = True: r = r & "/" & bar.Visible: bar.Delete: r = r & "/" & Toolbars.Count
+On Error Resume Next: r = r & "/": Set bar = Application.Toolbars("no such bar"): r = r & Err.Number

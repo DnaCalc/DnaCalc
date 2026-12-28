@@ -15,6 +15,8 @@ type Reply = Result<AutoValue, AutoError>;
 const BAR_LIST: u64 = 1;
 /// `CommandBars("Ribbon")`, which goes only by its name: the collection doesn't count it.
 const RIBBON: u64 = 2;
+/// `CommandBars("Ribbon").Controls(1)`.
+const RIBBON_CONTROL: u64 = 4;
 /// The owner of what an add-in made, or of its macro: it belongs to no workbook, and stays when one closes.
 pub const NO_WORKBOOK: u64 = 0;
 /// The Cell context menu commands that filter using the active cell.
@@ -54,6 +56,8 @@ enum Kind {
     Popup,
     Button,
     Combo,
+    /// A control of no other kind: the one that the ribbon's bar holds.
+    Plain,
 }
 
 impl Kind {
@@ -65,6 +69,7 @@ impl Kind {
             Self::Popup => "CommandBarPopup",
             Self::Button => "_CommandBarButton",
             Self::Combo => "_CommandBarComboBox",
+            Self::Plain => "CommandBarControl",
         }
     }
 
@@ -645,6 +650,12 @@ impl State {
         (ribbon.builtin, ribbon.position, ribbon.caption) = (true, 1, words("Ribbon"));
         let ribbon = state.insert(ribbon);
         debug_assert_eq!(ribbon, RIBBON);
+        // It holds one control, as large as itself.
+        let list = state.controls(ribbon).expect("the controls of the ribbon");
+        let mut whole = Entry::new(Kind::Plain, Some(list), None);
+        (whole.builtin, whole.builtin_id, whole.control_type, whole.caption) = (true, Some(5746), Some(25), words("Ribbon"));
+        let whole = state.add(list, whole, &AutoValue::Missing).expect("the ribbon's control");
+        debug_assert_eq!(whole, RIBBON_CONTROL);
         // The list that the next control goes to, by depth.
         let mut lists = [BAR_LIST; 3];
         for line in &EXCEL.0 {
@@ -718,6 +729,11 @@ impl CommandBars {
         target.key == ObjectKey::Host(BAR_LIST) && target.interface == Kind::Bars.interface()
     }
 
+    /// The one control of the ribbon's bar.
+    pub fn is_ribbon_control(target: &ObjectRef) -> bool {
+        target.key == ObjectKey::Host(RIBBON_CONTROL)
+    }
+
     /// The ribbon as a command bar.
     pub fn ribbon(&self) -> ObjectRef {
         ObjectRef::new(Kind::Bar.interface(), ObjectKey::Host(RIBBON))
@@ -736,6 +752,7 @@ impl CommandBars {
                     Kind::Popup,
                     Kind::Button,
                     Kind::Combo,
+                    Kind::Plain,
                 ]
                 .into_iter()
                 .any(|kind| target.interface == kind.interface()))
@@ -807,7 +824,7 @@ impl CommandBars {
                 let list = state.insert(Entry { children: found, ..Entry::new(Controls, Some(BAR_LIST), None) });
                 Ok(AutoValue::Object(state.object(list)?))
             }
-            (Popup | Button | Combo, "Parent", Get) => {
+            (Popup | Button | Combo | Plain, "Parent", Get) => {
                 let list = entry.parent.ok_or(AutoError::Disconnected)?;
                 let holder = state.entries[&list].parent.ok_or(AutoError::Disconnected)?;
                 let bar = if state.entries[&holder].kind == Popup { state.menu_of(holder)? } else { holder };
@@ -879,13 +896,13 @@ impl CommandBars {
             (Bar, "Protection", Get) if !entry.numbers.contains_key(name) => {
                 Ok(AutoValue::I4(if entry.position == BAR_POPUP { POPUP_PROTECTION } else { 0 }))
             }
-            (Bar | Popup | Button | Combo, "Left" | "Top" | "Width" | "Height" | "RowIndex" | "Protection", Get) => match entry.numbers.get(name) {
+            (Bar | Popup | Button | Combo | Plain, "Left" | "Top" | "Width" | "Height" | "RowIndex" | "Protection", Get) => match entry.numbers.get(name) {
                 Some(number) => Ok(AutoValue::I4(*number)),
                 // A control that isn't on the screen has no place there.
                 None if entry.kind != Bar && matches!(name, "Left" | "Top") => Err(AutoError::excel(440, "Automation error")),
                 None => Err(unmodelled(call)),
             },
-            (Popup | Button | Combo, "InstanceId", Get) => Err(AutoError::Status(0x8002_0006_u32 as i32)),
+            (Popup | Button | Combo | Plain, "InstanceId", Get) => Err(AutoError::Status(0x8002_0006_u32 as i32)),
             (Bar, "ShowPopup", Method) => {
                 if entry.position != BAR_POPUP || !entry.enabled {
                     return Err(AutoError::Status(FAILED));
@@ -896,11 +913,11 @@ impl CommandBars {
                 state.popup = Some(OpenPopup { bar: token, token: generation, at });
                 Ok(AutoValue::Empty)
             }
-            (Bar | Popup | Button | Combo, "BuiltIn", Get) => {
+            (Bar | Popup | Button | Combo | Plain, "BuiltIn", Get) => {
                 Ok(AutoValue::Bool(entry.builtin))
             }
-            (Popup | Button | Combo, "Id", Get) => Ok(AutoValue::I4(entry.builtin_id.unwrap_or(CUSTOM_CONTROL_ID))),
-            (Popup | Button | Combo, "Type", Get) => Ok(AutoValue::I4(entry.control_type.unwrap_or_default())),
+            (Popup | Button | Combo | Plain, "Id", Get) => Ok(AutoValue::I4(entry.builtin_id.unwrap_or(CUSTOM_CONTROL_ID))),
+            (Popup | Button | Combo | Plain, "Type", Get) => Ok(AutoValue::I4(entry.control_type.unwrap_or_default())),
             (Bar, "Type", Get) => Ok(AutoValue::I4(match entry.position {
                 _ if entry.menu_bar => 1,
                 BAR_POPUP => 2,
@@ -921,7 +938,7 @@ impl CommandBars {
                 Ok(AutoValue::Object(state.object(copy)?))
             }
             (Popup | Button | Combo, "SetFocus", Method) => Ok(AutoValue::Empty),
-            (Popup | Button | Combo, "Priority", Get) => Ok(AutoValue::I4(entry.priority)),
+            (Popup | Button | Combo | Plain, "Priority", Get) => Ok(AutoValue::I4(entry.priority)),
             (Popup | Button | Combo, "Priority", Put) => {
                 let priority = integer(call.arg(0))?;
                 if !(0..=7).contains(&priority) {
@@ -930,9 +947,9 @@ impl CommandBars {
                 state.entries.get_mut(&token).unwrap().priority = priority;
                 Ok(AutoValue::Empty)
             }
-            (Popup | Button | Combo, "IsPriorityDropped", Get) => Ok(AutoValue::Bool(false)),
-            (Popup | Button | Combo, "OLEUsage", Get) => Ok(AutoValue::I4(1)),
-            (Popup | Button | Combo, "HelpContextId", Get) => Ok(AutoValue::I4(entry.help.1)),
+            (Popup | Button | Combo | Plain, "IsPriorityDropped", Get) => Ok(AutoValue::Bool(false)),
+            (Popup | Button | Combo | Plain, "OLEUsage", Get) => Ok(AutoValue::I4(1)),
+            (Popup | Button | Combo | Plain, "HelpContextId", Get) => Ok(AutoValue::I4(entry.help.1)),
             (Popup | Button | Combo, "HelpContextId", Put) => {
                 let topic = integer(call.arg(0))?;
                 state.entries.get_mut(&token).unwrap().help.1 = topic;
@@ -974,14 +991,14 @@ impl CommandBars {
                 state.entries.get_mut(&token).unwrap().pressed = pressed;
                 Ok(AutoValue::Empty)
             }
-            (Bar | Popup | Button | Combo, "Index", Get) => {
+            (Bar | Popup | Button | Combo | Plain, "Index", Get) => {
                 let siblings = &state.entries[&entry.parent.ok_or(AutoError::Disconnected)?].children;
                 // The menu that a popup control opens stands in no list.
                 let at = siblings.iter().position(|&known| known == token).ok_or_else(|| unmodelled(call))?;
                 Ok(AutoValue::I4(at as i32 + 1))
             }
             // A control's tooltip is its caption until it has one.
-            (Popup | Button | Combo, "TooltipText", Get) if entry.tooltip.utf16_code_units().is_empty() => Ok(AutoValue::Text(entry.caption.clone())),
+            (Popup | Button | Combo | Plain, "TooltipText", Get) if entry.tooltip.utf16_code_units().is_empty() => Ok(AutoValue::Text(entry.caption.clone())),
             (Bar, "Name" | "NameLocal", Put) => {
                 let name = text_of(call.arg(0))?;
                 state.free_name(&name)?;
@@ -993,7 +1010,7 @@ impl CommandBars {
                 Get => Ok(AutoValue::Bool(false)),
                 _ => Err(AutoError::Status(FAILED)),
             },
-            (Bar | Popup | Button | Combo, _, Get | Put) => {
+            (Bar | Popup | Button | Combo | Plain, _, Get | Put) => {
                 let entry = state.entries.get_mut(&token).unwrap();
                 let member = match name {
                     "Name" if entry.kind == Bar => Some(&mut entry.caption),
