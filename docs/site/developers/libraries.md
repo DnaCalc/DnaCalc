@@ -140,9 +140,11 @@ mostly compiles with it. [C# guide]({{guide}}/csharp.md)
 
 ### PowerShell {#powershell}
 
-```sh
-unzip DnaCalc-PowerShell-{{version}}.zip -d ~/.local/share/powershell/Modules
+```pwsh
+Expand-Archive DnaCalc-PowerShell-{{version}}.zip ($env:PSModulePath -split [IO.Path]::PathSeparator)[0]
 ```
+
+This puts the module in your own folder for modules, on Windows and on Linux.
 
 ```powershell
 Import-Module DnaCalc
@@ -154,7 +156,6 @@ $payment = Invoke-DnaFunction PMT -rate (0.0925 / 12) -nper 240 -pv_ -250000
 2289.67
 ```
 
-In version 0.3.0 the module works on Linux only: on Windows it does not find its library. The next version repairs this.
 [PowerShell guide]({{guide}}/powershell.md)
 
 ### JavaScript {#javascript}

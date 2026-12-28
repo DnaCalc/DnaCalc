@@ -1424,7 +1424,7 @@ mod tests {
         let page = |host: &HostState| project(host, &request).unwrap();
         let identity = |host: &HostState| match page(host).cells()[0].value() {
             ProjectedValue::Calculated { calculation, .. } => {
-                calculation.stamp().unwrap().target.workbook.document
+                calculation.stamp().unwrap().target().workbook.document
             }
             other => panic!("expected a certified calculated value: {other:?}"),
         };

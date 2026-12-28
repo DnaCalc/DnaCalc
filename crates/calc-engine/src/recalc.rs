@@ -639,6 +639,7 @@ pub(crate) struct EvalLocal {
     /// workbook (dc-amhpx), kept with its activation.
     week: Option<PassWeek>,
     quantum: usize,
+    facts: SharedFacts,
     read_stamps: Vec<ReadSpan>,
     /// The reads of `read_stamps`, and how many of `value_reads` have been stamped: a formula that
     /// waits thousands of times goes on from there (dc-h25d7.6).
@@ -2334,7 +2335,7 @@ pub fn supersede_recalc_scoped(
         let Some(stamp) = result.stamp().cloned() else {
             continue;
         };
-        let at = stamp.target.locus;
+        let at = stamp.locus;
         let eligible = !force
             && previous.failure.is_none()
             && !previous.cyclic.contains(&node)
@@ -2375,20 +2376,24 @@ pub fn supersede_recalc_scoped(
             next.events.push(CalcEvent::Rejected { at });
             continue;
         }
-        let computed_by = match &stamp.computed_by {
-            ComputationOrigin::Evaluated { root } => root.pass.command,
+        let computed_by = match stamp.origin {
+            StampOrigin::Evaluated { .. } => stamp.made.pass.command,
             _ => {
                 next.events.push(CalcEvent::Rejected { at });
                 continue;
             }
         };
         let mut certified = stamp;
-        certified.certification = FreshnessClaim {
-            command: next.admission.command,
+        certified.certified = Some(Arc::new(PassFacts {
             pass: next.pass,
-            frontier: next.admission.admitted,
-            required: state.contract.requirement(node).required,
-        };
+            observed: ObservationFrontier {
+                model: next.admission.admitted.model,
+                results: ReadViewId(state.generation),
+                inputs: next.admission.admitted.external_through,
+            },
+            ..*certified.made
+        }));
+        certified.required = state.contract.requirement(node).required;
         result.set_stamp(certified);
         let done = Done {
             result,
@@ -3699,7 +3704,7 @@ pub fn finish(
                 &|_| false,
             ) {
                 return Err(RecalcFailure::InvalidCertificate {
-                    at: stamp.target.locus,
+                    at: stamp.locus,
                 });
             }
         }
@@ -7641,7 +7646,7 @@ fn refuse_closed_range_chain(
             || !matches!(result, FormulaResult::Calculated { value, calculation }
                 if value.as_array().is_none() && !calculation.held_by_circular_rule() && !calculation.reads_external_links()
                     && calculation.stamp().is_some_and(|stamp|
-                        matches!(stamp.computed_by, ComputationOrigin::Evaluated { .. })
+                        matches!(stamp.origin, StampOrigin::Evaluated { .. })
                         && !stamp.reads.uses_imported_cache && !stamp.reads.uses_boundary_cache
                         && !stamp.reads.external_cache && !stamp.reads.legacy_boundary))
     }) {
@@ -8569,23 +8574,56 @@ fn formula_volatile(state: &EngineState, node: NodeId, request: calc_fml::UdfVol
 }
 
 fn root_invocation(state: &EngineState, shared: &EvalShared<'_>, node: NodeId) -> InvocationId {
+    let (evaluation, reason) = root_evaluation(shared, node);
     InvocationId {
         pass: shared.pass,
         workbook: state.contract.workbook,
         locus: live_anchor(state, node),
-        evaluation: shared.evaluations.get(&node).map_or(0, |entry| entry.0),
+        evaluation,
         call_site: 0,
         occurrence: Vec::new(),
-        reason: shared.evaluations.get(&node).map_or_else(
-            || match shared.pass.reason {
+        reason,
+    }
+}
+
+/// Which evaluation of `node` in this recalculation runs, and what it is for.
+fn root_evaluation(shared: &EvalShared<'_>, node: NodeId) -> (u64, ReevaluationReason) {
+    shared.evaluations.get(&node).map_or_else(
+        || {
+            let reason = match shared.pass.reason {
                 PassReason::SpillShape => ReevaluationReason::SpillShapePass,
                 PassReason::IterationSweep(_) => ReevaluationReason::IterationSweep,
                 PassReason::Scenario(_) => ReevaluationReason::TableScenario,
                 PassReason::DependencyRepair => ReevaluationReason::DependencyRepair,
                 _ => shared.root_reason,
+            };
+            (0, reason)
+        },
+        |entry| (entry.0, entry.1),
+    )
+}
+
+/// What the results of the running pass have in common, as this worker last stored it: each worker has
+/// its own, so that they don't count references to one together.
+#[derive(Debug, Default)]
+struct SharedFacts(Option<Arc<PassFacts>>);
+
+impl SharedFacts {
+    fn of(&mut self, state: &EngineState, shared: &EvalShared<'_>) -> Arc<PassFacts> {
+        let now = PassFacts {
+            destination: shared.destination,
+            workbook: state.contract.workbook,
+            observed: ObservationFrontier {
+                model: shared.calculation.revision(),
+                results: ReadViewId(state.generation),
+                inputs: shared.volatile_inputs,
             },
-            |entry| entry.1,
-        ),
+            pass: shared.pass,
+        };
+        match &self.0 {
+            Some(held) if **held == now => held.clone(),
+            _ => self.0.insert(Arc::new(now)).clone(),
+        }
     }
 }
 
@@ -8678,7 +8716,7 @@ fn evaluate_with(
     if local.activation.is_none()
         && local.placement.is_none()
         && observer.is_silent()
-        && let Some(attempt) = unchanged(state, inputs, shared, node)
+        && let Some(attempt) = unchanged(state, inputs, shared, &mut local.facts, node)
     {
         return Ok(attempt);
     }
@@ -8970,11 +9008,10 @@ fn evaluate_with(
     }
     let binding = state.bindings.get(&node);
     let origin = if matches!(binding, Some(Binding::Refused(_))) {
-        ComputationOrigin::EngineRefusal
+        StampOrigin::EngineRefusal
     } else {
-        ComputationOrigin::Evaluated {
-            root: root_invocation(state, shared, node),
-        }
+        let (evaluation, reason) = root_evaluation(shared, node);
+        StampOrigin::Evaluated { evaluation, reason }
     };
     if reads
         .udf_volatility
@@ -8990,38 +9027,20 @@ fn evaluate_with(
         FormulaResult::Calculated { .. } => TargetCompletion::Value,
         _ => TargetCompletion::EngineRefusal,
     };
-    let value_since = match &origin {
-        ComputationOrigin::Evaluated { root } => {
-            same_value_since(state, shared, node, &done).unwrap_or(root.pass)
-        }
-        _ => shared.pass,
+    let value_since = match origin {
+        StampOrigin::Evaluated { .. } => same_value_since(state, shared, node, &done),
+        StampOrigin::EngineRefusal => None,
     };
     done.result.set_stamp(ResultStamp {
-        value_since,
-        destination: shared.destination,
-        target: EvaluationTarget {
-            workbook: state.contract.workbook,
-            origin_revision: shared.calculation.revision(),
-            formula_generation: state.contract.generation(node),
-            node,
-            locus: at,
-        },
-        observed: ObservationFrontier {
-            model: shared.calculation.revision(),
-            results: ReadViewId(state.generation),
-            inputs: shared.volatile_inputs,
-        },
-        computed_by: origin,
+        made: local.facts.of(state, shared),
+        certified: None,
+        origin,
+        formula_generation: state.contract.generation(node),
+        node,
+        locus: at,
+        required,
+        value_since: value_since.unwrap_or(shared.pass),
         reads,
-        certification: FreshnessClaim {
-            command: shared.pass.command,
-            pass: shared.pass,
-            frontier: AdmissionFrontier {
-                model: shared.calculation.revision(),
-                external_through: shared.volatile_inputs,
-            },
-            required,
-        },
         completion,
     });
     Ok(Attempt::Done(done))
@@ -9058,9 +9077,9 @@ fn earlier_result<'a>(
         return None;
     };
     let stamp = calculation.stamp()?;
-    (matches!(stamp.computed_by, ComputationOrigin::Evaluated { .. })
-        && stamp.target.locus == at
-        && stamp.target.formula_generation == state.contract.generation(node)
+    (matches!(stamp.origin, StampOrigin::Evaluated { .. })
+        && stamp.locus == at
+        && stamp.formula_generation == state.contract.generation(node)
         && !calculation.held_by_circular_rule()
         && !calculation.reads_external_links()
         && state.spills.get(at).is_none()
@@ -9144,6 +9163,7 @@ fn unchanged(
     state: &EngineState,
     inputs: &ModelRoot,
     shared: &EvalShared<'_>,
+    facts: &mut SharedFacts,
     node: NodeId,
 ) -> Option<Attempt> {
     #[cfg(test)]
@@ -9180,7 +9200,7 @@ fn unchanged(
     {
         return None;
     }
-    if stamp.certification.required != requirement.satisfied
+    if stamp.required != requirement.satisfied
         || stamp.reads.legacy_boundary
         || stamp.reads.uses_boundary_cache
         || stamp.reads.uses_imported_cache
@@ -9213,15 +9233,8 @@ fn unchanged(
             node,
         );
     }
-    stamp.certification = FreshnessClaim {
-        command: shared.pass.command,
-        pass: shared.pass,
-        frontier: AdmissionFrontier {
-            model: shared.calculation.revision(),
-            external_through: shared.volatile_inputs,
-        },
-        required: requirement.required,
-    };
+    stamp.certified = Some(facts.of(state, shared));
+    stamp.required = requirement.required;
     let mut result = state.results.of(node)?.clone();
     result.set_stamp(stamp);
     #[cfg(test)]
