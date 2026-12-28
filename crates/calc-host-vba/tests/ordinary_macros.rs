@@ -740,14 +740,26 @@ fn new_control_questions() {
 /// inserts cells, and `CallByName` with an empty name and with the default member's.
 #[test]
 fn several_area_questions() {
-    // A sheet that the same macro added takes no controls yet, and CalcForms' check box has no SpecialEffect.
-    let left_out = |line: &&str| !["\"version\"", "that isn't shown", "SpecialEffect"].iter().any(|text| line.contains(text)) && !line.starts_with("version");
+    // A sheet that the same macro added takes no controls yet.
+    let left_out = |line: &&str| !["\"version\"", "that isn't shown"].iter().any(|text| line.contains(text)) && !line.starts_with("version");
     let kept = |text: &str| text.replace("\r\n", "\n").lines().filter(left_out).fold(String::new(), |all, line| all + line + "\n");
     let code = kept(include_str!("fixtures/several-areas/AreaQuestions.bas"));
     let excel = kept(include_str!("fixtures/several-areas/excel.tsv"));
     let known = include_str!("fixtures/several-areas/known.txt");
     for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
         let wrong = questions(&code, "Call AskAreas", "several-areas.tsv", &excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// What the lists of a ListBox and a ComboBox give of the cells they are filled from.
+#[test]
+fn control_list_questions() {
+    let code = include_str!("fixtures/control-lists/ControlListQuestions.bas");
+    let excel = include_str!("fixtures/control-lists/excel.tsv");
+    let known = include_str!("fixtures/control-lists/known.txt");
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskControlLists", "control-lists.tsv", excel, known, "", backend);
         assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
     }
 }
