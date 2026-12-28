@@ -319,7 +319,7 @@ impl WorkbookAutomation {
     }
 
     /// Worksheet.PasteSpecial(Format, Link, DisplayAsIcon, IconFileName, IconIndex, IconLabel, NoHTMLFormatting):
-    /// the clipboard's cells pasted at the selection; the other formats and Link are not modelled.
+    /// the clipboard's cells pasted at the selection. Link is not modelled.
     fn worksheet_paste_special(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.len() > 7 {
             return Err(geometry::bad_count());
@@ -328,10 +328,9 @@ impl WorkbookAutomation {
             |index: usize| !matches!(call.arg(index), AutoValue::Missing | AutoValue::Empty);
         if given(0) {
             call.arg(0).as_text().ok_or_else(geometry::type_mismatch)?;
-            return Err(AutoError::not_modelled(
-                "Worksheet.PasteSpecial Format (clipboard formats other than cells)",
-                OWNER,
-            ));
+            // Copied cells go by no format at all, "Text" neither: that is for what another program put on the clipboard, which
+            // a macro doesn't reach here (Excel 16.0.20729).
+            return Err(AutoError::excel(1004, ""));
         }
         for (index, what) in [(1, "Link"), (2, "DisplayAsIcon")] {
             if geometry::flag(call.arg(index), false)? {

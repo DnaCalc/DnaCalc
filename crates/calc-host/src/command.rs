@@ -64,6 +64,13 @@ pub enum CellEdit {
         /// The complete collection of Forms controls.
         controls: Vec<calc_doc_model::FormControl>,
     },
+    /// Give the worksheet's drawing objects an order, from the bottom to the top.
+    Stacking {
+        /// The worksheet to edit.
+        sheet: calc_value::SheetId,
+        /// All the objects it has now.
+        order: Vec<calc_doc_model::DrawnObject>,
+    },
     /// The sheet's sparkline groups (dc-zjsg.7).
     Sparklines {
         /// The worksheet to edit.
@@ -272,6 +279,10 @@ impl CellEdit {
             CellEdit::Controls { sheet, controls } => WorkbookOp::SetControls {
                 sheet: *sheet,
                 controls: controls.clone(),
+            },
+            CellEdit::Stacking { sheet, order } => WorkbookOp::SetStacking {
+                sheet: *sheet,
+                order: order.clone(),
             },
             CellEdit::Sparklines { sheet, groups } => WorkbookOp::SetSparklines {
                 sheet: *sheet,

@@ -14779,21 +14779,17 @@ fn dc_jtl4m__paste_special_operation_skip_blanks_and_worksheet_paste_special() {
     )
     .unwrap();
     assert_eq!([value("A15"), value("B15"), value("C15")], ["5", "", "7"]);
-    // Worksheet.PasteSpecial pastes the clipboard at the selection; Link and other formats are refused typed.
+    // Worksheet.PasteSpecial pastes the clipboard at the selection; Link is refused typed.
     let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
     select_cells(&host, (20, 1), (20, 1));
     model.context_changed(&host.session.borrow());
     invoke_kind(&model, &sheet, "PasteSpecial", InvokeKind::Method, vec![]).unwrap();
     assert_eq!([value("A20"), value("C20")], ["5", "7"]);
-    for args in [
-        vec![AutoValue::text("Text")],
-        vec![AutoValue::Missing, AutoValue::Bool(true)],
-    ] {
-        assert!(matches!(
-            invoke_kind(&model, &sheet, "PasteSpecial", InvokeKind::Method, args),
-            Err(AutoError::NotModelled { .. })
-        ));
-    }
+    // Copied cells go by no format (Excel 16.0.20729).
+    let text = invoke_kind(&model, &sheet, "PasteSpecial", InvokeKind::Method, vec![AutoValue::text("Text")]);
+    assert_eq!(excel_error(text).0, 1004);
+    let link = invoke_kind(&model, &sheet, "PasteSpecial", InvokeKind::Method, vec![AutoValue::Missing, AutoValue::Bool(true)]);
+    assert!(matches!(link, Err(AutoError::NotModelled { .. })));
 }
 
 /// dc-jtl4m: Worksheets.Add Count, worksheet-scoped Names.Add and a Sort of one cell (its current region).

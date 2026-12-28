@@ -506,6 +506,7 @@ pub fn prepare_edit<'s, 'r>(
             | WorkbookOp::SetCharts { sheet, .. }
             | WorkbookOp::SetShapes { sheet, .. }
             | WorkbookOp::SetControls { sheet, .. }
+            | WorkbookOp::SetStacking { sheet, .. }
             | WorkbookOp::SetSparklines { sheet, .. }
             | WorkbookOp::SetReviewLinks { sheet, .. }
             | WorkbookOp::SetReviewNotes { sheet, .. }
@@ -1157,6 +1158,7 @@ fn structural_moves(
                 }
                 | WorkbookOp::SetShapes { .. }
                 | WorkbookOp::SetControls { .. }
+                | WorkbookOp::SetStacking { .. }
                 | WorkbookOp::SetSparklines { .. }
                 | WorkbookOp::SetReviewLinks { .. }
                 | WorkbookOp::SetReviewNotes { .. }
@@ -1207,6 +1209,7 @@ fn structural_moves(
             }
             | WorkbookOp::SetShapes { .. }
             | WorkbookOp::SetControls { .. }
+            | WorkbookOp::SetStacking { .. }
             | WorkbookOp::SetSparklines { .. }
             | WorkbookOp::SetReviewLinks { .. }
             | WorkbookOp::SetReviewNotes { .. }

@@ -292,6 +292,7 @@ impl WorkbookAutomation {
                 Ok(number) => number.to_string(),
                 Err(_) => m.plain_text(given)?,
             };
+            let name = name.strip_prefix('=').and_then(|text| super::report_draw::written_text(text.trim())).unwrap_or(name);
             // A formula names cells with their sheet (Excel 16.0.20729).
             if name.starts_with('=') && (!name.contains('!') || name.contains('{')) {
                 return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
@@ -341,9 +342,8 @@ impl WorkbookAutomation {
         on("Series", "Delete", Method, Self::series_delete);
         on("SeriesCollection", "NewSeries", Method, |m, t, c| {
             no_args(c)?;
-            // A series without data has one point, whose value is 1.
-            let one = calc_doc_model::ChartData { cache: vec![Some("1".into())], numeric: true, ..Default::default() };
-            m.add_series(t, c, None, None, ChartSeriesSource::Literal(one))
+            // It has no values at all (Excel 16.0.20729, two runs).
+            m.add_series(t, c, None, None, ChartSeriesSource::Literal(Default::default()))
         });
         on("SeriesCollection", "Add", Method, Self::series_add);
     }

@@ -587,6 +587,7 @@ pub struct Definitions {
     charts: BTreeMap<SheetId, std::sync::Arc<[crate::Chart]>>,
     shapes: BTreeMap<SheetId, std::sync::Arc<[crate::Shape]>>,
     controls: BTreeMap<SheetId, std::sync::Arc<[crate::FormControl]>>,
+    stackings: BTreeMap<SheetId, std::sync::Arc<[crate::DrawnObject]>>,
     sparklines: BTreeMap<SheetId, std::sync::Arc<[crate::SparklineGroup]>>,
     pivots: std::sync::Arc<crate::pivot::PivotState>,
     data_model: Option<std::sync::Arc<DataModel>>,
@@ -761,6 +762,22 @@ impl Definitions {
         self
     }
 
+    /// The order of the objects of `sheet` from the bottom to the top, where this session gave them one: what is not named
+    /// was made later and lies over them. Empty where the file's order holds.
+    pub fn stacking(&self, sheet: SheetId) -> &[crate::DrawnObject] {
+        self.stackings.get(&sheet).map(|order| order.as_ref()).unwrap_or(&[])
+    }
+    pub fn all_stackings(&self) -> impl Iterator<Item = (SheetId, &[crate::DrawnObject])> {
+        self.stackings.iter().map(|(sheet, order)| (*sheet, order.as_ref()))
+    }
+    pub fn with_stacking(mut self, sheet: SheetId, order: Vec<crate::DrawnObject>) -> Self {
+        if order.is_empty() {
+            self.stackings.remove(&sheet);
+        } else {
+            self.stackings.insert(sheet, order.into());
+        }
+        self
+    }
     /// The legacy form controls of `sheet` (dc-e7rzb).
     pub fn controls(&self, sheet: SheetId) -> &[crate::FormControl] {
         self.controls.get(&sheet).map(|controls| controls.as_ref()).unwrap_or(&[])
@@ -1149,6 +1166,7 @@ impl Definitions {
             charts: BTreeMap::new(),
             shapes: BTreeMap::new(),
             controls: BTreeMap::new(),
+            stackings: BTreeMap::new(),
             sparklines: BTreeMap::new(),
             pivots: Default::default(),
             data_model: None,
@@ -1442,6 +1460,7 @@ impl Definitions {
             && self.charts.is_empty()
             && self.shapes.is_empty()
             && self.controls.is_empty()
+            && self.stackings.is_empty()
             && self.sparklines.is_empty()
             && self.pivots.tables().next().is_none()
             && self.pivots.caches.caches.is_empty()
@@ -1583,6 +1602,7 @@ impl Definitions {
             .chain(self.charts.keys().copied())
             .chain(self.shapes.keys().copied())
             .chain(self.controls.keys().copied())
+            .chain(self.stackings.keys().copied())
             .chain(self.sparklines.keys().copied())
             .chain(self.scenarios.keys().copied())
             .chain(self.pivots.sheets.keys().copied())

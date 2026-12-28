@@ -123,6 +123,10 @@ impl WindowTable {
     pub(crate) fn exists(&self, id: WindowId) -> bool {
         self.numbers(id.workbook).contains(&id.number)
     }
+    /// Whether the workbook has this window and no other.
+    pub(crate) fn is_last(&self, id: WindowId) -> bool {
+        self.numbers(id.workbook) == [id.number]
+    }
     /// A tab leaving the workbook or becoming hidden leaves every live group. A snapshot
     /// already held by a caller still names the sheets that were selected at the time.
     pub(crate) fn retain_visible_tabs(&self, workbook: u64, model: &crate::ModelRoot) {

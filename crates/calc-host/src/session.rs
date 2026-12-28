@@ -3444,6 +3444,7 @@ impl HostSession {
                     | CellEdit::PaneLayout { .. }
                     | CellEdit::Charts { .. }
                     | CellEdit::Sparklines { .. }
+                    | CellEdit::Stacking { .. }
                     | CellEdit::Shapes { .. }
                     | CellEdit::View(_)
                     | CellEdit::Sheet(

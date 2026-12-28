@@ -200,7 +200,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
         if stock && !matches!(p.series.len(), 0 | 3 | 4) {
             return Err(fail("A stock chart has the series high, low and close, with or without open"));
         }
-        if bubble && p.series.iter().any(|s| s.bubble_sizes.is_none()) {
+        if bubble && p.series.iter().any(|s| s.values.is_some() && s.bubble_sizes.is_none()) {
             return Err(fail("Each bubble series needs its sizes"));
         }
         // A chart a macro adds has no series until `SetSourceData` (dc-piw0.2).
@@ -1333,14 +1333,19 @@ pub(crate) fn add_with(
             }
         }
     }
-    parts::put_part(package, out, &drawing, xml.bytes().to_vec());
+    put_drawing(package, sheet_part, &drawing, xml.bytes().to_vec(), out)
+}
+
+/// Writes the drawing part of a sheet and links the sheet with it.
+fn put_drawing(package: &Package, sheet_part: &str, drawing: &str, bytes: Vec<u8>, out: &mut Changes) -> Result<(), SaveRefusal> {
+    parts::put_part(package, out, drawing, bytes);
     parts::ensure_content_type(
         package,
         out,
-        &drawing,
+        drawing,
         "application/vnd.openxmlformats-officedocument.drawing+xml",
     )?;
-    let rel = parts::ensure_relationship(package, out, sheet_part, DRAWING, &drawing)?;
+    let rel = parts::ensure_relationship(package, out, sheet_part, DRAWING, drawing)?;
     let source_xml = super::super::sheets::read_sheet(package, sheet_part)?;
     let xml = parts::current_part(package, out, sheet_part, source_xml.bytes())?;
     let body = format!("<drawing xmlns=\"{MAIN_NAMESPACE}\" xmlns:r=\"{REL}\" r:id=\"{rel}\"/>");
@@ -1371,6 +1376,44 @@ pub(crate) fn add_with(
     };
     parts::put_part(package, out, sheet_part, bytes);
     Ok(())
+}
+
+/// The order that a session gave the objects of `sheet`: the drawing holds a hidden shape for each Forms control, as
+/// Excel writes it, and all its objects in that order.
+pub(crate) fn restack(package: &Package, sheet_part: &str, after: &ModelRoot, sheet: calc_doc_model::value::SheetId, controls: &[calc_doc_model::FormControl], out: &mut Changes) -> Result<(), SaveRefusal> {
+    use calc_doc_model::DrawnObject;
+    let definitions = after.definitions();
+    let order: Vec<&DrawnObject> = definitions.stacking(sheet).iter().filter(|object| match object {
+        DrawnObject::Chart(part) => definitions.charts(sheet).iter().any(|chart| chart.part == *part),
+        DrawnObject::Shape(id) => definitions.shapes(sheet).iter().any(|shape| shape.id == *id),
+        DrawnObject::Control(id) => controls.iter().any(|control| control.id == *id),
+    }).collect();
+    let drawing = parts::relationship_targets(package, out, sheet_part, DRAWING)?.into_iter().next().map(|(_, target)| target);
+    // Controls alone, in the order they have in the sheet, need no drawing.
+    let own = controls.iter().map(|control| control.id);
+    if order.is_empty() || drawing.is_none() && order.iter().copied().eq(&own.map(DrawnObject::Control).collect::<Vec<_>>()) {
+        return Ok(());
+    }
+    let drawing = drawing.unwrap_or_else(|| {
+        let reserved = out.added.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>();
+        super::super::available_part_name(package, "", "xl/drawings/dnaDrawing", "xml", &reserved)
+    });
+    let empty = format!("<xdr:wsDr xmlns:xdr=\"{XDR}\"/>");
+    let xml = parts::current_part(package, out, &drawing, empty.as_bytes())?;
+    let links = parts::relationship_targets(package, out, &drawing, "")?;
+    let links: Vec<BTreeSet<String>> = order.iter().map(|object| match object {
+        DrawnObject::Chart(part) => links.iter().filter(|(_, target)| target == part).map(|(id, _)| id.clone()).collect(),
+        _ => BTreeSet::new(),
+    }).collect();
+    let placed: Vec<super::stored::Placed<'_>> = order.iter().zip(&links).map(|(object, links)| match object {
+        DrawnObject::Chart(_) => super::stored::Placed::Chart(links),
+        DrawnObject::Shape(id) | DrawnObject::Control(id) => super::stored::Placed::Object(*id),
+    }).collect();
+    let bytes = super::stored::restack(&xml, &placed, |at| {
+        let DrawnObject::Control(id) = order[at] else { return None };
+        controls.iter().find(|control| control.id == *id).map(super::super::controls::twin)
+    })?;
+    put_drawing(package, sheet_part, &drawing, bytes, out)
 }
 
 /// Writes each new chart's frame before the first new shape made after it: the drawing's z-order is its document

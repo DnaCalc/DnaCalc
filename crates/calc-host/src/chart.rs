@@ -2285,21 +2285,26 @@ pub(crate) fn put_series(
     if let Some(source) = categories {
         let next = match source {
             crate::ChartSeriesSource::Reference(text) if text.trim().is_empty() => None,
-            source => Some(source_data(source, matches!(p.kind.as_str(), "scatterChart" | "bubbleChart"))?),
+            source => {
+                // X values may be texts, which then count 1, 2, 3 (Excel 16.0.20729).
+                let texts = matches!(&source, crate::ChartSeriesSource::Literal(data) if !data.numeric);
+                Some(source_data(source, matches!(p.kind.as_str(), "scatterChart" | "bubbleChart") && !texts)?)
+            }
         };
         if next.as_ref().map(|data| &data.formula) != changed.categories.as_ref().map(|data| &data.formula) {
             changed.outer_levels = Vec::new();
         }
         changed.categories = next;
     }
+    let no_values = values.is_none();
     if let Some(source) = values {
         changed.values = match source {
-            // A macro may take the values away: `Values = ""` (Excel 16.0.20729).
-            crate::ChartSeriesSource::Literal(data) if data.formula.is_none() && data.cache.is_empty() && position.is_some() => None,
+            // A macro may take the values away, `Values = ""`, and its new series has none (Excel 16.0.20729).
+            crate::ChartSeriesSource::Literal(data) if data.formula.is_none() && data.cache.is_empty() => None,
             source => Some(source_data(source, true)?),
         };
     }
-    if changed.values.is_none() && position.is_none() {
+    if no_values && position.is_none() {
         return Err("Choose a values range for the new series (dc-zjsg)".into());
     }
     if p.kind == "bubbleChart" && changed.bubble_sizes.is_none() {
@@ -2663,7 +2668,8 @@ pub fn fitted_scale(
         min = max - automatic_span;
     }
     if maximum.is_none() && max <= min {
-        max = min + automatic_span;
+        // A lowest value of 3 above all values makes an axis to 6 (Excel 16.0.20729).
+        max = min + if min > 0. { min } else { automatic_span };
     }
     let span = max - min;
     if !span.is_finite() || span <= 0. {
@@ -3109,6 +3115,10 @@ pub fn combination_supported(chart: &ChartView) -> bool {
     }
     sides.len() == chart.axes.len() / 2
 }
+/// What the axis of a chart without a value shows: the same as a chart of nothing and one, which is up to 1.2 (Excel
+/// 16.0.20729).
+const NO_VALUES: (f64, f64) = (0., 1.);
+
 /// Plots sharing a value axis share its data extent as well as its authored properties.
 pub fn category_scale(chart: &ChartView, plot: &PlotView) -> Result<ChartScale, String> {
     if !axes_associated(chart) {
@@ -3142,7 +3152,7 @@ pub fn category_scale(chart: &ChartView, plot: &PlotView) -> Result<ChartScale, 
         }
         extent = Some(extent.map_or((low, high), |(a, b)| (a.min(low), b.max(high))));
     }
-    let (low, high) = extent.unwrap_or((0., 0.));
+    let (low, high) = extent.unwrap_or(NO_VALUES);
     let font = axis_font(chart, axis.id);
     let kind = sharing().next().map_or(&plot.kind, |p| &p.kind);
     fitted_scale(
@@ -3207,7 +3217,7 @@ pub fn scatter_scale(chart: &ChartView, plots: &[&PlotView], axis: &ChartAxis) -
         .filter(|y| y.is_finite())
         .map(|y| (y, y))
         .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
-        .unwrap_or((0., 0.));
+        .unwrap_or(NO_VALUES);
     let fit = AxisFit::for_plot(&ChartKind::Line, chart.size, axis_font(chart, axis.id));
     fitted_scale(low, high, Some(axis), Some(fit))
 }
@@ -3289,9 +3299,7 @@ pub fn axis_scale(
     part: &str,
     axis_id: u32,
 ) -> Result<ChartScale, String> {
-    let view = host
-        .chart_view_by_part(sheet, part, false)
-        .ok_or("The chart cannot be read")?;
+    let view = view_with_axes(host, sheet, part)?;
     let axis = view
         .axes
         .iter()
@@ -3301,18 +3309,19 @@ pub fn axis_scale(
     axis_view_scale(host, sheet, part, &axis)
 }
 
+/// The chart `part`, hidden or not, also where none of its series can be drawn now: its axes are there all the same.
+fn view_with_axes(host: &HostState, sheet: SheetId, part: &str) -> Result<ChartView, String> {
+    let view = host.chart_view_by_part(sheet, part, false).or_else(|| host.chart_view_by_part(sheet, part, true));
+    view.ok_or_else(|| "The chart cannot be read".into())
+}
+
 fn axis_view_scale(
     host: &HostState,
     sheet: SheetId,
     part: &str,
     axis: &calc_doc_model::ChartAxis,
 ) -> Result<ChartScale, String> {
-    let mut view = host
-        .charts(sheet)
-        .0
-        .into_iter()
-        .find(|v| v.part == part)
-        .ok_or("The chart cannot be read")?;
+    let mut view = view_with_axes(host, sheet, part)?;
     *view
         .axes
         .iter_mut()
