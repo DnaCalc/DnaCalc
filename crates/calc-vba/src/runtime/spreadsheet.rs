@@ -401,7 +401,7 @@ impl SpreadsheetHost {
         calcforms: bool,
     ) -> Self {
         let mounted_host = context.files().map(crate::files::FileSession::host);
-        // A Linux file session supplies both the path map and the Declare service.
+        // A Linux or Mac file session supplies both the path map and the Declare service.
         // Its Windows shims use the same mounted namespace and current directory as VBA.
         let native_dynlink = if (cfg!(windows) || mounted_host.is_none())
             && context.policy().is_some()
@@ -802,7 +802,7 @@ impl UiInteractionHal for SpreadsheetHost {
 
 /// Supply the platform facilities. The enclosing PolicyHost authorizes each Declare call.
 fn platform_services(allow_com: bool, allow_dynamic_link: bool) -> Option<Arc<dyn HostServices>> {
-    if !(cfg!(windows) || (cfg!(target_os = "linux") && allow_dynamic_link)) {
+    if !(cfg!(windows) || (cfg!(any(target_os = "linux", target_os = "macos")) && allow_dynamic_link)) {
         return None;
     }
     let policy = HostPolicy {

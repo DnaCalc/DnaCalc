@@ -18,6 +18,7 @@ window = [
 ]
 
 [dependencies]
+calc-identity = { path = "../../crates/calc-identity" }
 calc-func = { path = "../../crates/calc-func" }
 # Where an opened file came from (its Mark of the Web, the network), on every platform (origin.rs).
 calc-host-vba = { path = "../../crates/calc-host-vba" }
@@ -82,6 +83,6 @@ serde_json = "=1.0.154"
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 calc-doc = { path = "../../crates/calc-doc" }
 calc-vba = { path = "../../crates/calc-vba" }
-calcvba-dap = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "52421439c3b440d575d9661751b0b8d30cf9efd0" }
+calcvba-dap = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "c95f5e977e47ec21530ec2fbcb1a7b094c2be265" }
 cfb = "=0.10.0"
 miniz_oxide = "=0.8.9"

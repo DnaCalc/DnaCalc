@@ -110,7 +110,7 @@ pub(super) fn start_look() -> StartLook {
     let dark = calc_platform_desktop::dark_system();
     #[cfg(not(windows))]
     let dark = false;
-    StartLook::of("DNA Calc", &calc_platform_desktop::folders::page_data(), dark)
+    StartLook::of(calc_identity::THIS.name, &calc_platform_desktop::folders::page_data(), dark)
 }
 
 /// The view of `browser` with all that its page has to know before its first script runs.

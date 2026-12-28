@@ -370,7 +370,7 @@ impl Window {
 
     /// What the terminal's own title says: the file, with a star when it changed since it was saved.
     pub(crate) fn title(&self) -> String {
-        self.summary().map_or_else(|| "DNA Calc".into(), |book| {
+        self.summary().map_or_else(|| calc_identity::THIS.name.into(), |book| {
             format!("{}{} - DNA Calc", if book.edited || book.layout_edited { "*" } else { "" }, book.name).replace(char::is_control, " ")
         })
     }

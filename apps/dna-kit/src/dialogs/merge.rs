@@ -35,7 +35,7 @@ const fn warning(command: &'static str, commit: fn(&State, &Target) -> Result<Co
         target: Target::selection,
         spec: |_| Spec {
             id: "merge-warning",
-            title: "DNA Calc",
+            title: calc_identity::THIS.name,
             accept: "OK",
             tabs: vec![Tab {
                 id: "merge-warning",

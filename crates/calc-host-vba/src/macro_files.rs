@@ -354,7 +354,7 @@ fn host_file(folders: &[(Vec<String>, PathBuf)], windows: &str) -> Option<String
 fn macro_policy() -> HostPolicy {
     HostPolicy {
         allow_process_spawn: false,
-        allow_dynamic_link: cfg!(target_os = "linux"),
+        allow_dynamic_link: cfg!(any(target_os = "linux", target_os = "macos")),
         // Off Windows this is CalcVBA's portable classes; the VBA host withholds them in Guarded.
         allow_com_activation: cfg!(not(windows)),
         allow_interaction: false,

@@ -12,6 +12,7 @@ portability = "native-only"
 # The window works through the skin contract, as the page does. The program that starts it gives it the carrier to the
 # workbook and the files (`Host`), so no engine crate is in this closure (tools/xtask/architecture.json).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+calc-identity = { path = "../../crates/calc-identity" }
 calc-formula-kernel = { path = "../../crates/calc-formula-kernel" }
 calc-skin = { path = "../../crates/calc-skin" }
 dna-skin-runtime = { path = "../dna-skin-runtime" }

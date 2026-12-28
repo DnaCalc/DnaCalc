@@ -64,15 +64,34 @@ These were busy weeks for the views, so take the order as the lesson, not the nu
 
 ### If you give your fork to other people
 
-A build that you start yourself never updates itself. One made with `cargo xtask package` does, and it is **still ours in five respects** (read in the code, not tried):
+Say who it is, in one file: `crates/calc-identity/src/this.rs`. We never change that file, so it never conflicts. As it comes, it says `OURS`: a program with
+that identity offers our next release as its update, and one click replaces your fork with DNA Calc. Its reports come to us, and it shares settings and
+COM keys with an installed DNA Calc. `cargo xtask package` therefore refuses a clone of a fork at GitHub that still says `OURS`, or that changed only a part.
 
-| What | Where | What goes wrong |
-|---|---|---|
-| Updates | `SITE` in `apps/dna-calc-desktop/src/updates.rs`, `update-keys.txt` beside `src` | It offers our next release as its update, and one click replaces your fork with DNA Calc. Empty `update-keys.txt`, or put your own keys and address |
-| Fault reports | `REPORTS` in `crates/calc-skin/src/site.rs` | Reports about your changes come to us |
-| Settings and recovery | `platform/calc-platform-desktop/src/folders.rs` | It shares them with an installed DNA Calc |
-| COM registration on Windows | `CLSID`, `LIBID` in `crates/calc-com-host/src/registration.rs` | The two take it from each other |
-| The name | "DNA Calc" in several places | People can't tell which one they have |
+```rust
+use crate::{Com, Identity};
+
+pub const THIS: Identity = Identity {
+    name: "Acme Calc",
+    windows_folder: "AcmeCalc",
+    linux_folder: "acmecalc",
+    updates: None,   // it never looks for a newer version
+    reports: None,   // and offers no "Tell us what's missing"
+    com: Com {
+        prog_id: "AcmeCalc.Application",
+        version_prog_id: "AcmeCalc.Application.1",
+        clsid: "{…}",   // two new GUIDs of your own
+        libid: "{…}",
+    },
+};
+```
+
+For updates of your own, give a site, a download page and your public keys ([how updates work](../architecture/APP_UPDATES.md)). The Windows installer takes your
+name and makes Guids of its own from it.
+
+What still says DNA Calc or is shared: sentences inside the program, the file names of the programs, the packages' names, the Linux package's ID, the clock
+add-in for Excel, `mounts.toml`, and the whole of the Formula Explorer. Tried on 28 December 2026 with "Acme Calc": the
+window tests passed and the packaging accepted it. No such package was built or installed yet.
 
 ## Proposed, not yet agreed
 
@@ -86,8 +105,7 @@ A build that you start yourself never updates itself. One made with `cargo xtask
    now does the same, or when a repair would change what the customization does.
 5. **What we promise: the contract, and nothing else.** No list of changes that break forks: the compiler names them, and `git log -S<name>` finds the commit that explains
    each. Such a list would be wrong the first day that somebody forgot it.
-6. **One file for who a build is**, in place of the five above. A build whose file isn't ours then has no updates and sends us no reports, until its maker says where to.
-7. **What goes back:** an issue that asks for the general question which the contract lacks. A fork that can't wait adds it under a feature name of its own, with no
+6. **What goes back:** an issue that asks for the general question which the contract lacks. A fork that can't wait adds it under a feature name of its own, with no
    number. `contract.rs` needs a small change to allow that.
 
 ## Still open

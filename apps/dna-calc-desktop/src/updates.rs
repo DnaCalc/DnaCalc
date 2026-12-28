@@ -5,11 +5,6 @@
 //! (`DNACALC_TRIAL_UPDATE_KEY`, `DNACALC_TRIAL_UPDATE_SITE`); `cargo xtask package update` refuses to publish such a build.
 use calc_update::{Program, finish};
 
-const KEYS: &str = include_str!("../update-keys.txt");
-const SITE: &str = "https://dnacalc.com/updates/";
-/// Where a person gets DNA Calc without its updates.
-pub const PAGE: &str = "https://dnacalc.com/";
-
 const PRODUCT: Option<&str> = if cfg!(all(windows, target_arch = "x86_64")) {
     Some("dna-calc-windows-x64")
 } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
@@ -31,8 +26,10 @@ pub fn program() -> Option<Program> {
     std::hint::black_box(IDENTITY);
     let build = env!("DNACALC_BUILD_NUMBER").parse().ok().filter(|build| *build > 0)?;
     let trial = option_env!("DNACALC_TRIAL_UPDATE_KEY").zip(option_env!("DNACALC_TRIAL_UPDATE_SITE"));
-    let (keys, site) = trial.unwrap_or((KEYS, SITE));
-    let keys: Vec<String> = keys.lines().map(str::trim).filter(|key| !key.is_empty() && !key.starts_with('#')).map(str::to_owned).collect();
+    let (keys, site) = match trial {
+        Some((key, site)) => (key.lines().map(str::trim).filter(|key| !key.is_empty()).map(str::to_owned).collect(), site),
+        None => calc_identity::THIS.updates.map(|updates| (updates.keys(), updates.site))?,
+    };
     let product = PRODUCT.filter(|_| !keys.is_empty())?;
     Some(Program { product: product.to_owned(), build, keys, site: format!("{site}{product}/") })
 }

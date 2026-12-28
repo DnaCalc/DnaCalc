@@ -1,0 +1,65 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "trialmeet-grows",
+  "shape": [
+    "trialarray"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions from the review of the Solver plan",
+    "statement": "A formula whose answer depends on cells it does not name, and arrays that meet or grow while a what-if table tries a value."
+  },
+  "description": "The input cell of a what-if table holds a number, and an array grows into it in the trials where it is blank.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "L1": 1,
+          "M1": "=SEQUENCE(L1)",
+          "N1": "=M2+0",
+          "M2": 7,
+          "P3": "=SUM(M1:N1)*100+N(M2)",
+          "Q3": 2,
+          "R3": 1,
+          "P5": 4
+        },
+        "data_tables": [
+          [
+            "P3:R5",
+            "L1",
+            "M2"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "set",
+      "Grid!M2",
+      8
+    ],
+    [
+      "clear",
+      "Grid!M2"
+    ],
+    [
+      "set",
+      "Grid!L1",
+      2
+    ],
+    [
+      "set",
+      "Grid!L1",
+      1
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

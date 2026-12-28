@@ -5822,6 +5822,17 @@ pub(crate) fn cyclic(
     schedule(state, inputs, roots, None, areas, None, None, false).map(|scheduled| scheduled.cyclic).unwrap_or_default()
 }
 
+/// The formulas after `roots` in the order a calculation comes to them.
+pub(crate) fn calculation_order(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    roots: BTreeSet<NodeId>,
+    areas: &dyn Fn(NodeId) -> Vec<GridArea>,
+) -> Vec<NodeId> {
+    // Without a limit a closure is never too large.
+    schedule(state, inputs, roots, None, areas, None, None, false).map(|scheduled| scheduled.order).unwrap_or_default()
+}
+
 /// Whether one of the placed references of `reader` reads the cell `anchor` or a cell of `areas`.
 fn placed_reads(
     state: &EngineState,
@@ -11013,30 +11024,10 @@ fn collision(
     extent: GridArea,
 ) -> Collision {
     let inputs = view.inputs;
-    if inputs
-        .definitions()
-        .pivots()
-        .tables()
-        .any(|table| table.area.intersection(extent).is_some())
-    {
-        return Collision::Blocked;
-    }
-    if inputs.cells(extent).into_iter().flatten().any(|(at, _)| at != anchor) {
-        return Collision::Blocked;
-    }
-    // A formula in a table does not spill (Microsoft's description of #SPILL!, "Table formula"; dc-v3ikr.36).
-    if inputs.definitions().tables().iter().any(|table| table.area.contains(anchor)) {
-        return Collision::Blocked;
-    }
-    // A merge blocks a spill whether or not its cells hold anything (dc-0hs9q).
-    let merges = crate::spill::merged_areas(view.state, inputs, extent.sheet());
-    if merges.iter().any(|merge| spill::merge_blocks(extent, *merge)) {
+    if spill::stands_in(view.state, inputs, anchor, extent, |_| false) {
         return Collision::Blocked;
     }
     let definitions = inputs.definitions();
-    if definitions.unloaded_in(extent).next().is_some() {
-        return Collision::Blocked;
-    }
     if view
         .spills
         .meeting(extent)
