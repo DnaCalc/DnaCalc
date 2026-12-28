@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-sortrefs-fixed",
+  "shape": [
+    "sortrefs"
+  ],
+  "source": {
+    "author": "Peter Lo",
+    "url": "https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9",
+    "section": "Sorting cells that contain formulas, §2.5",
+    "statement": "Lo warns that sorting can change the targets of relative references outside the sorted range. He recommends absolute references for those cells."
+  },
+  "description": "Fix only the first row of the same range and repeat the edits and reverse sort.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": 2,
+          "A3": 1,
+          "B3": "=SUM(F$1:F3)",
+          "F1": 11,
+          "F2": 22,
+          "F3": 33
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["sort","Grid!A2:B3",1,"asc",false],
+    ["set","Grid!F3",36],
+    ["set","Grid!F2",25],
+    ["sort","Grid!A2:B3",1,"desc",false],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
