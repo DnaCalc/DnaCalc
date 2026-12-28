@@ -1139,6 +1139,40 @@ Map seed `3458691168` retains all 6,291,456 matches. All 12 live EXP answers
 were stable again. The open Intel paths remain with dc-gj1cr.4, and extended
 exceptions and encodings remain with dc-r8tc9.
 
+### AMD F2XM1 inner sums (2026-12-28)
+
+On dna-firehorse (AMD-23-1, stepping 2, CPUID `00800f12`), the first
+version of the [focused search](HARNESS.md#directed-search) found 8
+differences among 4,174 operands (seed 28112). Each operand exposed
+a decrease by one step in P[3], the coefficient of x⁷ in x P(x²).
+
+For example, at `3ffeeb5b29ab85fb666e` the fractional parts of the
+three sums in P, innermost first, were 2049/4096, 129/256 and 33/64
+in units of the respective 68-bit grids. One step down in P[3] turns
+all three into ties with even lower neighbours. The result under RD
+changes from `3ffee42aa70f0e2e0cef` to the processor's
+`3ffee42aa70f0e2e0cee`. RN alone misses this difference.
+
+With the other coefficients fixed, the matching probes suggested
+searching down to −352 steps. For each bisection choose an operand
+separating the two adjacent values at the split. Nine questions
+(28113) led to −38. Replaying all integer offsets from −352 through
+0 on the eight differences and these nine probes left only −38.
+The significand at exponent −7 changes from `0xca971a0ec1c941429`
+to `0xca971a0ec1c941403`. The unit is 2⁻⁷⁴.
+
+After freezing that choice, six fresh questions on each side (28114)
+gave 6 differences in 12 operands before and 0 after. Across discovery,
+bisection and this check, 19 operands differed in 37 operand and mode
+pairs. The test `amd_f2xm1_inner_sums` keeps them and the matching
+lower witness. Two further **positive** operands give the bounds
+without having to assume monotonicity on negative x (28121).
+
+| P[3] change from the new value | x | RD on AMD and in the model | RD with the change |
+|---|---|---|---|
+| −1 | `3ffee960cc8da7017f18` | `3ffee1949e46d1a72adc` | `3ffee1949e46d1a72adb` |
+| +1 | `3ffef40cdfa5faf34b3b` | `3ffeefb305e150666e44` | `3ffeefb305e150666e45` |
+
 ## The AMD model of FPATAN (dc-gj1cr.6)
 
 On AMD-23-1, the smaller magnitude divided by the larger is rounded to nearest at
