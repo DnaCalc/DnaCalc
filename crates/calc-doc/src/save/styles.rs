@@ -965,7 +965,7 @@ mod tests {
                 }),
                 other_children: vec!["vAlign".into()],
                 ..Default::default()
-            }],
+            }].into(),
             cell_formats: vec![CellFormat {
                 font_id: Some(0),
                 alignment: Some(Alignment {
@@ -973,7 +973,7 @@ mod tests {
                     ..Default::default()
                 }),
                 ..Default::default()
-            }],
+            }].into(),
             ..Default::default()
         };
         let mut after = before.clone();
@@ -1043,8 +1043,8 @@ mod tests {
             r#"<s:styleSheet xmlns:s="{MAIN_NAMESPACE}" xmlns:v="urn:vendor"><s:fonts count="1"><s:font><s:sz val="11"/><s:vertAlign val="superscript" v:keep="va"/></s:font></s:fonts><s:cellXfs count="1"><s:xf fontId="0"/></s:cellXfs></s:styleSheet>"#
         );
         let before = StyleTable {
-            fonts: vec![Font { size: Some("11".into()), vert_align: Some("superscript".into()), ..Default::default() }],
-            cell_formats: vec![CellFormat { font_id: Some(0), ..Default::default() }],
+            fonts: vec![Font { size: Some("11".into()), vert_align: Some("superscript".into()), ..Default::default() }].into(),
+            cell_formats: vec![CellFormat { font_id: Some(0), ..Default::default() }].into(),
             ..Default::default()
         };
         let mut after = before.clone();
@@ -1117,7 +1117,7 @@ mod tests {
                     ..Default::default()
                 }),
                 ..Default::default()
-            }],
+            }].into(),
             cell_formats: vec![CellFormat {
                 border_id: Some(0),
                 protection: Some(calc_doc_model::Protection {
@@ -1125,7 +1125,7 @@ mod tests {
                     hidden: Some(true),
                 }),
                 ..Default::default()
-            }],
+            }].into(),
             ..Default::default()
         };
         let mut after = before.clone();

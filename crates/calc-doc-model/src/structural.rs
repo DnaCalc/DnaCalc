@@ -7,6 +7,7 @@
 //! references of every formula and defined name, so this package keeps depending on no formula
 //! language.
 
+use crate::cells::SheetPages;
 use crate::chart::{ChartAnchor, DrawingPoint};
 use crate::definitions::{ArrayFormula, DefinedName, Definitions, NameScope};
 use crate::input::{CellInput, FormulaText};
@@ -238,8 +239,8 @@ pub fn moved_area(edit: AxisEdit, area: GridArea) -> Option<GridArea> {
 /// A root's contents taken apart for a structural change.
 pub(crate) struct Parts {
     pub(crate) sheets: Vec<SheetEntry>,
-    /// Each sheet's cells, by sheet ID.
-    pub(crate) cells: BTreeMap<SheetId, BTreeMap<CellKey, CellInput>>,
+    /// Each sheet's pages of cells, by sheet ID.
+    pub(crate) cells: BTreeMap<SheetId, SheetPages>,
     pub(crate) layout: crate::layout::SkinLayout,
     pub(crate) view_part: Arc<crate::ViewPart>,
     pub(crate) definitions: Definitions,
@@ -281,7 +282,7 @@ impl ModelRoot {
             .revision()
             .checked_next()
             .ok_or(ApplyError::RevisionExhausted)?;
-        let mut current: Arc<ModelRoot> = self.rebuilt(self.parts(), self.revision());
+        let mut current: Arc<ModelRoot> = self.pin();
         let mut operation = 0;
         while let Some(op) = batch.operations.get(operation) {
             let mut applied = 1;
@@ -317,13 +318,13 @@ impl ModelRoot {
                     let next = current
                         .apply(&edits)
                         .map_err(|error| error.after(operation))?;
-                    next.rebuilt(next.parts(), current.revision())
+                    next.at_revision(current.revision())
                 }
             };
             current = next;
             operation += applied;
         }
-        Ok(current.rebuilt(current.parts(), revision))
+        Ok(current.at_revision(revision))
     }
 
     /// The PivotTables' records under a new name of `sheet`: a source that names the sheet follows, as a formula's
@@ -355,18 +356,17 @@ impl ModelRoot {
         &self,
         rewriter: &dyn FormulaRewriter,
         change: &StructuralChange,
-        mut cells: BTreeMap<SheetId, BTreeMap<CellKey, CellInput>>,
-    ) -> BTreeMap<SheetId, BTreeMap<CellKey, CellInput>> {
-        for sheet_cells in cells.values_mut() {
-            for (at, input) in sheet_cells.iter_mut() {
-                if let CellInput::Formula(text) = input
-                    && let Some(rewritten) = rewriter.formula(self, text, *at, change)
-                {
-                    *text = rewritten;
-                }
-            }
-        }
+        cells: BTreeMap<SheetId, SheetPages>,
+    ) -> BTreeMap<SheetId, SheetPages> {
         cells
+            .into_iter()
+            .map(|(sheet, pages)| {
+                let pages = pages.with_formulas(|row, column, text| {
+                    rewriter.formula(self, text, CellKey::new(sheet, row, column).ok()?, change)
+                });
+                (sheet, pages)
+            })
+            .collect()
     }
 
     /// Every defined name's formula rewritten for `change`.
@@ -501,17 +501,15 @@ impl ModelRoot {
     ) -> Arc<ModelRoot> {
         let change = StructuralChange::Axis(edit);
         let parts = self.parts();
-        let cells = self.rewritten_cells(rewriter, &change, parts.cells);
-        let cells: BTreeMap<SheetId, BTreeMap<CellKey, CellInput>> = cells
-            .into_iter()
-            .map(|(sheet, held)| {
-                let moved = held
-                    .into_iter()
-                    .filter_map(|(at, input)| Some((moved_cell(edit, at)?, input)))
-                    .collect();
-                (sheet, moved)
-            })
-            .collect();
+        let mut cells = self.rewritten_cells(rewriter, &change, parts.cells);
+        if let Some(pages) = cells.remove(&edit.sheet()) {
+            let from = match edit.axis() {
+                Axis::Rows => (edit.first(), 1),
+                Axis::Columns => (1, edit.first()),
+            };
+            let moved = pages.with_cells_moved(from, |row, column| moved_cell(edit, CellKey::new(edit.sheet(), row, column).ok()?));
+            cells.insert(edit.sheet(), moved);
+        }
         let definitions = &parts.definitions;
         let arrays = definitions.arrays().filter_map(|array| {
             moved_cell(edit, array.anchor())?;
@@ -559,15 +557,11 @@ impl ModelRoot {
             })
             .collect();
         // The header cell of a column inserted into a table holds its name.
-        let mut cells = cells;
         for (at, name) in headers {
             if let Some(text) = crate::input::CellText::new(ExcelText::from_utf16_code_units(
                 name.encode_utf16().collect(),
             )) {
-                cells
-                    .entry(at.sheet())
-                    .or_default()
-                    .insert(at, CellInput::Text(text));
+                cells.entry(at.sheet()).or_default().put(at, CellInput::Text(text));
             }
         }
         let unloaded: Vec<_> = definitions
@@ -588,7 +582,7 @@ impl ModelRoot {
             .with_pivots(pivots.unwrap_or_else(|| Arc::clone(definitions.pivots())))
             .with_styles(if definitions.styles().runs.iter().next().is_some() {
                 let mut styles = (**definitions.styles()).clone();
-                styles.runs = styles.runs.moved(edit);
+                styles.runs = styles.runs.moved(edit).into();
                 Arc::new(styles)
             } else {
                 Arc::clone(definitions.styles())
@@ -994,7 +988,7 @@ impl ModelRoot {
                     at,
                     SheetEntry::new(id, *key, name.clone(), SheetVisibility::Visible).with_kind(kind),
                 );
-                parts.cells.insert(id, BTreeMap::new());
+                parts.cells.insert(id, SheetPages::default());
             }
             SheetEdit::Rename { sheet, name } => {
                 let at = position_of(&parts, *sheet)?;
@@ -1110,6 +1104,55 @@ mod tests {
             _: &StructuralChange,
         ) -> Option<String> {
             None
+        }
+    }
+
+    /// Inserted and deleted rows and columns move the cells across the edges of the pages, and the pages before them
+    /// stay shared with the workbook before the edit.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn pages_before_an_edit_stay_shared() {
+        let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+        let sheets = [ids.issue().unwrap(), ids.issue().unwrap()];
+        let at = |sheet: usize, row, column| CellKey::new(sheets[sheet], row, column).unwrap();
+        let number = |x: u32| CellInput::Number(crate::input::FiniteNumber::new(f64::from(x)).unwrap());
+        let entry = |sheet: usize, name: &str| {
+            SheetEntry::new(
+                sheets[sheet],
+                SheetKey::new(sheet as u32 + 1),
+                SheetName::new(ExcelText::from_interop_assignment(name)).unwrap(),
+                SheetVisibility::Visible,
+            )
+        };
+        let places: Vec<(u32, u32)> = [1, 255, 256, 257, 300, 512, 513, 1000].into_iter().flat_map(|row| [1, 16, 17, 40].map(|column| (row, column))).collect();
+        let cells = |sheet| places.iter().map(move |&(row, column)| (at(sheet, row, column), number(row * 100 + column)));
+        let root = ModelRoot::with_definitions(
+            AuthoredRevision::new(0),
+            vec![entry(0, "One"), entry(1, "Two")],
+            cells(0).chain(cells(1)),
+            SkinLayout::default(),
+            Definitions::default(),
+        )
+        .unwrap();
+        for (axis, change, first, count, shared) in [
+            (Axis::Rows, AxisChange::Insert, 300, 2, 3),
+            (Axis::Rows, AxisChange::Insert, 257, 256, 3),
+            (Axis::Rows, AxisChange::Delete, 256, 2, 0),
+            (Axis::Rows, AxisChange::Delete, 513, 600, 6),
+            (Axis::Columns, AxisChange::Insert, 17, 1, 4),
+            (Axis::Columns, AxisChange::Delete, 16, 1, 0),
+        ] {
+            let edit = AxisEdit::new(sheets[0], axis, change, first, count).unwrap();
+            let batch = OpBatch { base: AuthoredRevision::new(0), operations: vec![WorkbookOp::EditAxis(edit)] };
+            let next = root.apply_structural(&batch, &Unchanged, &mut || unreachable!()).unwrap();
+            let expected: BTreeMap<CellKey, CellInput> = cells(0).filter_map(|(at, input)| Some((moved_cell(edit, at)?, input))).collect();
+            let held: BTreeMap<CellKey, CellInput> = next.sheet_cells(sheets[0]).unwrap().map(|(at, input)| (at, input.clone())).collect();
+            assert_eq!(held, expected, "{edit:?}");
+            let same = |sheet: usize| {
+                let old: Vec<_> = root.pages(sheets[sheet]).unwrap().collect();
+                next.pages(sheets[sheet]).unwrap().filter(|page| old.iter().any(|own| Arc::ptr_eq(own, page))).count()
+            };
+            assert_eq!((same(0), same(1)), (shared, root.pages(sheets[1]).unwrap().count()), "{edit:?}");
         }
     }
 

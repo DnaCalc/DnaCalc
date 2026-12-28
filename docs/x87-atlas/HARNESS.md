@@ -120,20 +120,147 @@ another step. A zero count gives no evidence about that step.
 The Intel F2XM1 table path also solves for simultaneous midpoints
 of the two even sums. For every eight steps of the inner sum the
 outer sum moves by almost fifteen. Solve for the small drift, then
-choose a table centre that exposes the last bit. `--focus N` controls
-these extra attempts (default four times the draw budget). The
-`focus` line gives attempts and candidates passed to the usual
-stage checks. Their questions are already in the stage counts.
+choose a table centre that exposes the last bit. For the odd powers
+walk successive midpoints and predict the residue of the last addition.
+Below 1/4 the slopes of consecutive Horner sums are close to 7/4
+and 21/8 in their own units. Step through cycles of the difference
+from these ratios and check the phase of a third sum.
 
-Only that path has this search. Without it a clean run says little about the
-coefficients inside a series: with the FYL2X model of c8f57c960, whose second
-table coefficient was 8 units off, a run of 1,500,000 draws reported 0
-differences on 42,454 FYL2X and 52,890 FYL2XP1 questions (INTEL-6-207,
-2026-12-27). The exit code does not tell of differences: read the `total` lines.
+For the Intel logarithms near one, walk the midpoints of each half
+and predict the position of its inner sum. On the table path also
+solve for a correction that lands on the linear term's 67-bit grid.
+The final y selection and four-mode comparison are the same in
+both paths. As a fault check, compile this atlas against the
+`soft87.rs` of c8f57c960 in a separate scratch directory. The following
+options exposed both table and near-one errors on INTEL-6-60. Each
+line selects an independent seed stream.
+
+```text
+search --only FYL2X --seed 5620 --draws 5000 --path table --focus 1000000
+search --only FYL2X --seed 5620 --draws 5000 --path near --focus 3000000
+search --only FYL2XP1 --seed 5620 --draws 5000 --path table --focus 100000
+search --only FYL2XP1 --seed 5620 --draws 5000 --path near --focus 2400000
+```
+
+For FPTAN and FSINCOS use the drift from 15/4 or 21/8 in the two
+successive sums. For FSIN and FCOS on the small path walk the two
+halves in the fourth power separately. Use the exponent after adding
+the terms, since the leading cosine sum crosses 1/2. For example,
+`search --only FCOS --path small --seed 7175 --draws 5000 --focus 1000`
+exposes the earlier small cosine error at aaaa3948d. On the table path check
+whether the choice can survive into the sine or cosine correction
+before selecting a centre. For example, try
+`search --only FPTAN --path table --seed 7175 --draws 5000 --focus 20000`.
+
+The short FPTAN run above missed a one-unit change to Q[0].
+With the same seed use `--focus 200000` to expose that control.
+
+For Intel FPATAN solve in 67-bit quotient units. Aim at the cut
+or nearest rounding in one half of the series while the cubic correction is crossing
+a unit of the quotient. Invert the table transform, then vary x
+until a representable y gives that same quotient. On the direct
+path also walk successive cuts of the even sum in v = z². Predict
+both the phase of c2 + v c4 and the cubic residue at each cut,
+then check neighbouring quotient values and both inner roundings.
+This exposes the direct c4 error in 27ac7dcb0 with seed 7800.
+Reproduce the table and direct probes with these arguments.
+
+```text
+search --only FPATAN --path table --seed 6250 --draws 5000 --focus 10000
+search --only FPATAN --path small --seed 7800 --draws 5000 --focus 400000
+```
+
+`--focus N` controls these extra attempts per path (default four
+times the draw budget). The `focus` line gives attempts and candidates
+passed to the stage checks. On every AMD path and both Intel FPATAN
+quadrant paths each candidate also gets its own coefficient question,
+counted under `directed`.
+
+A zero from a short run is weak evidence. With planted changes,
+the independent INTEL-6-207 review missed direct FPATAN c3 +40
+at 100,000 focused attempts and found it once at 1,500,000.
+FPTAN table Q[2] +8 escaped 20,000 attempts and was detected at
+300,000. Small H[4] +64 escaped even 300,000 attempts. Check
+the control for the particular term and path under investigation.
+
+For split FSIN and FCOS, a continued fraction now gives the
+offsets at which both sums approach a midpoint. Invert the
+quadratic in the fourth power there and check neighbouring
+operands. To reproduce the H[4] control, increase the magnitude
+of `FPTAN_SMALL_H[4]` by 64 units of the 67th bit in a test
+copy and rebuild. With the new search this gives 542 distinct
+FCOS inputs that differ on INTEL-6-60. Without the change
+the same search bounds H[4] on both sides and finds no differences.
+
+```text
+search --only FCOS --path small --seed 8070 --draws 5000 --focus 100000
+```
+
+For the Intel FPATAN paths `small-quadrant` and `table-quadrant`, a
+change in the corrected quotient must also survive the cut of the
+angle and the addition to or subtraction from pi or pi/2. For the two
+deepest small terms, invert the fourth power at an inner midpoint
+where the outer sum changes integer part. For the odd terms also
+check the product with the square. Predict the cubic residue at each
+crossing, allowing for curvature. Try the neighbouring quotient
+values and choose a centre, reflection and swap before inverting the
+quotient. The extra cut can hide changes visible in the first octant.
+
+For AMD the search differentiates each Horner sum with respect to
+the input significand. Changing a high coefficient by one step
+must change every enclosing sum. Estimate the width of each
+crossing from the size of one step of the inner sum times the
+polynomial argument, in units of the outer sum. At the narrowest
+crossing find two integer strides with small phase shifts of opposite
+signs. Alternate them to stay near that midpoint. Check the other
+phases at those same offsets, then the separately rounded products
+and sums and finally the instruction result. The estimated windows
+can miss inputs. On FYL2X choose y after the change reaches the log.
+
+To test the search on either vendor, `--phase controls` uses only
+software. It tries both immediate neighbours of every coefficient
+separately in the instrumented copy against the unchanged model.
+Only focused operands count. It stops at the budget or when all
+neighbours have witnesses. Each `fault` line gives group, index,
+signed step in magnitude, control word, y, x, unchanged and changed
+results, or `missed`. A missed control gives no evidence in that
+direction. These lines make no claim about a processor.
+
+```text
+search --model amd --phase controls --seed 28121 --focus 3000000
+search --model intel --only FPATAN --path table-quadrant --phase controls --seed 28107 --focus 12000000
+search --model intel --only FPATAN --path small-quadrant --phase controls --seed 28107 --focus 12000000
+```
+
+For hardware comparisons omit `--phase controls`. To ask just
+focused questions on one path, use for example
+`search --model amd --only F2XM1 --path rational --draws 0 --focus 40000 --seed 28112`.
+With `--draws 0` the focused stream starts with the same operands
+as the controls for that seed. The other stage checks can choose
+additional multipliers without changing this stream.
+The `directed` count gives the questions selected by a visible
+coefficient change and how many differed in any of the four modes.
+The same operand can also expose a stage flip or tighten a bound.
+The `total` count includes these repetitions. A `witness` line gives
+the same fields as a `fault` line, on a question where the unchanged
+model agreed with the processor in all four modes.
+
+The exit code is 1 when a `total` line counts a difference, 2 when the
+processor is of the other maker. `--draws 0` needs `--focus`. A path without
+a `directed` line has no coefficient questions of its own, or found none.
+
+Two regions of the AMD models have no focused search: FPTAN arguments large
+enough to need reduction, and FYL2X with an exponent other than 1 or -1.
 
 `bound` gives remaining steps down and up in the coefficient's magnitude,
 holding the others fixed. `open` means unbounded by this run within 2^50
-steps. `target` counts extra questions distinguishing the current endpoints.
+steps. Below a power of two the AMD step is half as large as above it.
+For AMD F2XM1, only positive x bounds P. On negative x the magnitudes
+of both terms of the final division can grow when P grows.
+FPTAN uses its constant in both polynomials. For this joint change
+test only the adjacent values, since the quotient need not be monotone.
+The FPTAN arrays begin at the first power of the squared argument.
+`target` counts extra questions distinguishing the current endpoints.
 `control` reports whether a one-unit coefficient change or a rounding
 changed to a cut was visible on a matching question. Check for missed
 controls before drawing conclusions. `diff` gives instruction, control

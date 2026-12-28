@@ -34,8 +34,8 @@
 //! ([`SaveRefusal::StructuralNotMoved`]): a relationship of
 //! the sheet of a kind not listed above, a worksheet element that holds positions this pass does
 //! not move (scenarios, cell watches, custom sheet views, data
-//! consolidation, smart tags, web publishing items), an extension's item all of whose cells an
-//! edit deletes, and a data table whose input cell an edit deletes.
+//! consolidation, smart tags, web publishing items), and an extension's item all of whose cells
+//! an edit deletes.
 
 use super::SaveRefusal;
 use super::reader::Reader;
@@ -1539,22 +1539,20 @@ impl<'a, 'r> Pass<'a, 'r> {
             }
         }
         if kind == Some("dataTable") {
-            for input in ["r1", "r2"] {
+            for (input, deleted) in [("r1", "del1"), ("r2", "del2")] {
+                // The address of an input cell that is gone stays as it is.
+                let gone = formula.attribute(deleted).is_some_and(|flag| matches!(collapsed(flag), "1" | "true"));
                 let Some(at) = formula
                     .attribute(input)
                     .and_then(|text| address::cell(collapsed(text)))
+                    .filter(|_| !gone)
                 else {
                     continue;
                 };
                 match moved_cell(self.edit, at) {
                     Some(moved) if moved != at => changes.push((input, a1(moved.0, moved.1))),
                     Some(_) => {}
-                    None => {
-                        return Err(not_moved(
-                            self.part,
-                            "a data table whose input cell the edit deletes",
-                        ));
-                    }
+                    None => changes.push((deleted, "1".to_owned())),
                 }
             }
         }

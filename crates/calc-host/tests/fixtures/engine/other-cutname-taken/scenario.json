@@ -1,0 +1,54 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-cutname-taken",
+  "shape": [
+    "cutname"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1683-L1726",
+    "section": "Cross-sheet cuts and local names",
+    "statement": "For a cut between sheets, DNA Calc checks the text of moved formulas for names local to the source sheet. It skips names already defined locally at the destination."
+  },
+  "description": "Also define UnitPrice locally on Out. Check whether moving a literal changes which input the readers follow.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B1": "=\"UnitPrice\""
+        }
+      },
+      {
+        "name": "Out",
+        "cells": {
+          "A1": 7,
+          "C1": "=UnitPrice"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "UnitPrice",
+        "refers_to": "=Out!$A$1"
+      },
+      {
+        "name": "Grid!UnitPrice",
+        "refers_to": "=Grid!$A$1"
+      },
+      {
+        "name": "Out!UnitPrice",
+        "refers_to": "=Out!$A$1"
+      }
+    ]
+  },
+  "steps": [
+    ["cut","Grid!B1","Out!B1"],
+    ["formula","Out!D1","=UnitPrice"],
+    ["set","Grid!A1",11],
+    ["set","Out!A1",17],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

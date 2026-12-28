@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-relocate-overwrite",
+  "shape": [
+    "relocate"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas",
+    "section": "Move a formula and keep references from changing",
+    "statement": "Cutting a formula to a different position preserves its references."
+  },
+  "description": "Overwrite another formula with a live intermediate and edit the two upstream branches separately.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B1": "=A1*2",
+          "C1": "=B1+1",
+          "H1": "=FORMULATEXT(C1)",
+          "H2": "=SUM(A1:C1)",
+          "E1": 5,
+          "F1": "=E1*3",
+          "G1": "=F1-B1",
+          "H3": "=FORMULATEXT(G1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["cut","Grid!B1","Grid!F1"],
+    ["set","Grid!E1",7],
+    ["set","Grid!A1",8],
+    ["set","Grid!B1",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

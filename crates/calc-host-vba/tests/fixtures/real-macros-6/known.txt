@@ -1,0 +1,11 @@
+34 rename a sheet	True	True	1	2	21	
+35 move a sheet	True	True	1	2	21	
+37 add a sheet	True	True	3	6	21	
+38 copy a sheet	True	True	2	4	21	
+39 delete a sheet	True	True	1	2	21	
+67 insert a cell	True	True	1	0	21	
+70 cut a cell	True	True	1	0	21	
+73 filter a value	True	True	1	2	18	
+74 show all	True	True	1	2	21	
+82 page setup	True	True	1	0	21	
+91 a list object	True	True	2	4	21	

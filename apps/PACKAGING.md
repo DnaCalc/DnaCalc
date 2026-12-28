@@ -5,7 +5,7 @@
 
 - `DNA-OneCalc/`: `dna-onecalc-desktop.exe`, `dna-calc-desktop.exe` (the companion that "Open in DNA Calc"
   starts), `XLCALL32.DLL`, `README.txt`, `LICENSE`; and `DNA-OneCalc-<version>-win-x64.zip`.
-- `DNA-Calc/`: `dna-calc-desktop.exe`, `XLCALL32.DLL`, `README.txt`, `LICENSE`; and `DNA-Calc-<version>-win-x64.zip`.
+- `DNA-Calc/`: `dna-calc-desktop.exe`, `XLCALL32.DLL`, `DnaCalc.Clock.xll` (the clock of models, for Excel), `README.txt`, `LICENSE`; and `DNA-Calc-<version>-win-x64.zip`.
 - `package-manifest.json`: sizes, SHA-256 of every file and zip, executable imports, commit.
 
 On Linux the Windows executables use `cargo xwin build --release`; on Windows they use `cargo build`

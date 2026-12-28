@@ -103,7 +103,10 @@ impl WorkbookAutomation {
     pub(super) fn register_range_edits(handlers: &mut Handlers<Self>) {
         use InvokeKind::{Get, Method, Put};
         handlers.on("Range", "Replace", Method, Self::range_replace);
-        handlers.on("Range", "ClearFormats", Method, |m, t, c| m.clear(t, c, ClearWhat::Formats));
+        handlers.on("Range", "ClearFormats", Method, |m, t, c| {
+            m.clear(t, c, ClearWhat::Formats)?;
+            m.looks_changed(t, c, false)
+        });
         handlers.on("Range", "ClearNotes", Method, |m, t, c| m.clear(t, c, ClearWhat::Notes));
         handlers.on("Range", "ClearHyperlinks", Method, |m, t, c| m.clear(t, c, ClearWhat::Links));
         handlers.on("Range", "FillDown", Method, |m, t, c| m.fill(t, c, Fill::Down));
@@ -128,6 +131,19 @@ impl WorkbookAutomation {
         handlers.on("Range", "CreateNames", Method, Self::create_names);
         handlers.on("Range", "ApplyNames", Method, Self::apply_names);
         handlers.on("Range", "Consolidate", Method, Self::consolidate);
+    }
+
+    /// After ClearFormats, a paste of formats and a Replace that found nothing Excel calculates its volatile formulas,
+    /// as it doesn't after other changes of looks (Excel 16.0.20729).
+    pub(super) fn looks_changed(&self, target: &ObjectRef, call: &Call<'_>, nothing_found: bool) -> Reply {
+        self.with_write(|session| {
+            let meta = self.metadata()?;
+            self.validate(target, &meta)?;
+            if session.host().volatile_formulas_rest(nothing_found) {
+                self.calculate_volatile(session, call)?;
+            }
+            Ok(AutoValue::Bool(true))
+        })
     }
 
     /// The edits `prepare` makes of the range, as one step: nothing to change is no failure.
@@ -245,6 +261,10 @@ impl WorkbookAutomation {
         no_args(call)?;
         self.edit_range(target, call, |model, session, range| {
             let edit = match what {
+                // The open cells of a protected sheet lose their formats too, and are locked then (Excel 16.0.20729).
+                ClearWhat::Formats if !session.host().protection_refuses_for(range.sheet(), crate::Editor::Program, crate::ProtectedEdit::Cells(range.areas())).unwrap_or(true) => {
+                    crate::ProtectedEdit::Cells(range.areas())
+                }
                 ClearWhat::Formats => crate::ProtectedEdit::Format,
                 _ => crate::ProtectedEdit::Cells(range.areas()),
             };
@@ -280,6 +300,7 @@ impl WorkbookAutomation {
         };
         settings.match_case = optional_bool(call.arg(4), false)?;
         settings.what = Some(text.clone());
+        let before = self.metadata()?.model.revision();
         // A format to look for or to give: the cells are found first, one after another.
         if with_format || put_format {
             if text.is_empty() && !with_format {
@@ -308,7 +329,7 @@ impl WorkbookAutomation {
                         formulas: true,
                         scope: crate::search::SearchScope::Selection,
                     };
-                    crate::search::replace_edits(session.host(), &options, &replacement, None)
+                    crate::search::replace_edits(session.host(), &options, &replacement, None, true)
                         .map_err(|why| AutoError::not_modelled(format!("Range.Replace: {why}"), RANGES))
                 })?;
             }
@@ -322,12 +343,12 @@ impl WorkbookAutomation {
             model.guard_locked(session, range)?;
             let host = session.host();
             if text.is_empty() {
-                // Excel replaces nothing by something in the empty cells inside the used range.
+                // Excel replaces nothing by something in the empty cells of the used range and the row under it (16.0.20729).
                 let Some(used) = host.used_area(range.sheet()).filter(|_| !replacement.is_empty()) else {
                     return Ok(Vec::new());
                 };
                 let within: Vec<_> = range.areas().iter().filter_map(|area| area.intersection(used)).collect();
-                let blanks = match within.first() {
+                let mut blanks = match within.first() {
                     None => Vec::new(),
                     Some(area) => match Self::special_areas(session, &within, area.first(), SpecialKind::Blanks) {
                         Ok(blanks) => blanks,
@@ -335,6 +356,10 @@ impl WorkbookAutomation {
                         Err(other) => return Err(other),
                     },
                 };
+                let under = |column| CellKey::new(used.sheet(), used.last().row() + 1, column).ok();
+                if let Some(row) = under(used.first().column()).zip(under(used.last().column())).and_then(|(first, last)| GridArea::new(first, last).ok()) {
+                    blanks.extend(range.areas().iter().filter_map(|area| area.intersection(row)));
+                }
                 return session.prepare_program_entries(&blanks, &replacement)
                     .map_err(|why| AutoError::not_modelled(format!("Range.Replace: {why}"), RANGES));
             }
@@ -348,11 +373,12 @@ impl WorkbookAutomation {
                 formulas: true,
                 scope: crate::search::SearchScope::Selection,
             };
-            crate::search::replace_edits(host, &options, &replacement, None)
+            crate::search::replace_edits(host, &options, &replacement, None, true)
                 .map_err(|why| AutoError::not_modelled(format!("Range.Replace: {why}"), RANGES))
         })?;
         self.runtime().remember_find(settings);
-        Ok(AutoValue::Bool(true))
+        let nothing_found = self.metadata()?.model.revision() == before;
+        self.looks_changed(target, call, nothing_found)
     }
 
     /// Home > Fill > Down and the others: the first row or column of each area, copied over the rest. An area of one row
@@ -637,7 +663,14 @@ impl WorkbookAutomation {
                 Ok((area.sheet(), axis, OutlineChange::Auto(area)))
             })?;
         }
-        Ok(AutoValue::Bool(true))
+        self.with_range(target, |_, meta, range, _| {
+            let layouts = meta.model.definitions().axis_layouts();
+            let sheet = range.sheet();
+            if [Axis::Rows, Axis::Columns].into_iter().all(|axis| layouts.outline_groups(sheet, axis).is_empty()) {
+                return Err(AutoError::excel(1004, "Cannot create an outline."));
+            }
+            Ok(AutoValue::Bool(true))
+        })
     }
 
     /// The groups a summary row or column shows or hides.

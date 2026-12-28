@@ -25,6 +25,7 @@ pub mod bridge;
 mod customize;
 mod document_chrome;
 pub mod file_page;
+mod full_page;
 mod host_desktop;
 mod landing;
 mod macros;
@@ -43,6 +44,7 @@ mod system_clipboard;
 mod toolbar_menu;
 mod update;
 mod view_menu;
+pub mod workshop;
 mod view_requests;
 
 pub use document_chrome::bar_shown;
@@ -166,6 +168,7 @@ fn model_property_text(session: Session, diff: ModelPropertyDiff) -> String {
                 ModelProperty::ArrayFormulas => "Array formulas",
                 ModelProperty::DataTables => "Data tables",
                 ModelProperty::WatchedCells => "Watched cells",
+                ModelProperty::Iteration => "Iterative calculation",
                 ModelProperty::MergedCells => "Merged cells",
                 ModelProperty::ConditionalFormatting => "Conditional formatting",
                 ModelProperty::DataValidation => "Data validation",
@@ -353,6 +356,7 @@ pub fn start(registry: &Registry, session: Session, startup: dna_kit::arrange::S
     session.install(dna_kit::dialogs::settings_file::commands(session));
     session.install(suggestion::commands(session));
     session.install(update::commands(session));
+    session.install(dna_kit::workshop::commands(session));
     registry.arrange(session, startup);
     start_check::install(registry, session);
     chrome
@@ -618,14 +622,16 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
                 about: Default::default(),
             },
             move |_| {
-                session.request_view(id.clone(), ViewCause::Person)
+                // The Grid is one view, so it is shown with the look it has.
+                let grid = id.0 == calc_skin::Arrangement::CLASSIC;
+                let view = if grid { untrack(|| dna_kit::arrange::grid::look(session)) } else { id.clone() };
+                session.request_view(view, ViewCause::Person)
             },
         );
     }
     // Views have no keys of their own: they are switched in the menu. One way back to the grid stays, from any
     // view and any skin (`Keymap::SAFETY_KEYS`). It is a command of its own, so the menu shows no key beside
     // one view only.
-    let grid = ViewId(calc_skin::Arrangement::CLASSIC.into());
     session.register(
         CommandSpec {
             id: CommandId::new(BACK_TO_GRID),
@@ -634,7 +640,7 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
             state: None,
             about: Default::default(),
         },
-        move |_| session.request_view(grid.clone(), ViewCause::Person),
+        move |_| session.request_view(untrack(|| dna_kit::arrange::grid::look(session)), ViewCause::Person),
     );
     for chord in BACK_TO_GRID_KEYS {
         session.bind(Layer::Shell, When::ALWAYS, chord, CommandId::new(BACK_TO_GRID));
@@ -746,6 +752,7 @@ pub fn probe(session: Session) -> serde_json::Value {
         "selection_targets": session.selection_targets(),
         "arranging": arranging::probe(session),
         "file": file_page::probe(session),
+        "workshop": workshop::probe(session),
         "view_menu": view_menu::probe(session),
         "customize": customize::probe(session),
         "suggestion": suggestion::probe(session),
@@ -835,8 +842,12 @@ impl EditorField {
         Some((start.ok()?? as usize, end.ok()?? as usize))
     }
 
-    fn set_selection(self, (start, end): (usize, usize)) {
+    fn set_selection(self, session: Session, (start, end): (usize, usize)) {
         let (start, end) = (start as u32, end as u32);
+        match &self {
+            Self::Input(field) => if let Some(text) = session.draft_ahead_of(&field.value()) { field.set_value(&text) },
+            Self::TextArea(field) => if let Some(text) = session.draft_ahead_of(&field.value()) { field.set_value(&text) },
+        }
         let _ = match self {
             Self::Input(field) => field.set_selection_range(start, end),
             Self::TextArea(field) => field.set_selection_range(start, end),
@@ -1238,8 +1249,7 @@ pub fn workbook(
             Some((field, selection))
         }) {
             session.key_from_editor(&input, component.as_deref(), selection, move |replacement| {
-                let field = field.clone();
-                request_animation_frame(move || field.set_selection(replacement));
+                field.clone().set_selection(session, replacement);
             })
         } else {
             session.key_in_component(&input, focus, component.as_deref())
@@ -1340,6 +1350,7 @@ pub fn workbook(
             </nav>
             {file_control}
             {file_page::view(session, stage_node)}
+            {workshop::view(session, stage_node)}
             {dna_kit::workbook_open::mount(session)}
             {dna_kit::command_bar::view_menu(session)}
             {toolbar_menu::mount(session)}

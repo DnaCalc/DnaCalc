@@ -8,6 +8,8 @@
 //! [`StyleTable::unmodelled`], so its absence from the table is visible; its bytes stay in the
 //! styles part.
 
+use crate::shared::Shared;
+
 /// A number format a styles part declares (`numFmt`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct NumberFormat {
@@ -233,16 +235,16 @@ pub struct ThemeLooks {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct StyleTable {
     /// Worksheet style assignments, co-committed with the records they name.
-    pub runs: StyleRuns,
-    pub sources: StyleSources,
-    pub number_formats: Vec<NumberFormat>,
-    pub fonts: Vec<Font>,
-    pub fills: Vec<Fill>,
-    pub borders: Vec<Border>,
-    pub cell_style_formats: Vec<CellFormat>,
-    pub cell_formats: Vec<CellFormat>,
-    pub cell_styles: Vec<CellStyle>,
-    pub differential_formats: Vec<DifferentialFormat>,
+    pub runs: Shared<StyleRuns>,
+    pub sources: Shared<StyleSources>,
+    pub number_formats: Shared<Vec<NumberFormat>>,
+    pub fonts: Shared<Vec<Font>>,
+    pub fills: Shared<Vec<Fill>>,
+    pub borders: Shared<Vec<Border>>,
+    pub cell_style_formats: Shared<Vec<CellFormat>>,
+    pub cell_formats: Shared<Vec<CellFormat>>,
+    pub cell_styles: Shared<Vec<CellStyle>>,
+    pub differential_formats: Shared<Vec<DifferentialFormat>>,
     pub table_styles: Option<TableStyles>,
     pub colors: WorkbookColors,
     /// The colors and typefaces of the workbook's theme, where a change took the place of the file's.
@@ -251,7 +253,7 @@ pub struct StyleTable {
     pub removed_styles: Vec<u32>,
     /// Elements of the styles part without a place in this table, each as a path of local names
     /// (`styleSheet/extLst`); their bytes stay in the part.
-    pub unmodelled: Vec<String>,
+    pub unmodelled: Shared<Vec<String>>,
 }
 
 impl StyleTable {
@@ -283,15 +285,35 @@ impl StyleTable {
     }
 }
 
+/// The number format that Excel 16.0.20729 gives a cell whose file names only `id` where that is a number of an East Asian
+/// or Thai format, or a second number of another one: 27 is the short date 14.
+pub fn number_format_like(id: u32) -> u32 {
+    match id {
+        23..=26 => 0,
+        27..=31 | 36 | 50..=58 | 71 | 72 => 14,
+        32..=35 | 77 => 21,
+        59..=68 | 73..=75 => id - 58,
+        69 | 70 => id - 57,
+        76 => 20,
+        78 => 22,
+        79..=81 => id - 34,
+        _ => id,
+    }
+}
+
 /// The code of a built-in number format, by ID, as ECMA-376 Part 1, 18.8.30 lists them for the
-/// en-US locale; `None` for an ID it does not list.
+/// en-US locale and as Excel reads the others ([`number_format_like`]); `None` for an ID without one.
 pub fn builtin_number_format(id: u32) -> Option<&'static str> {
-    Some(match id {
+    Some(match number_format_like(id) {
         0 => "General",
         1 => "0",
         2 => "0.00",
         3 => "#,##0",
         4 => "#,##0.00",
+        5 => "$#,##0_);($#,##0)",
+        6 => "$#,##0_);[Red]($#,##0)",
+        7 => "$#,##0.00_);($#,##0.00)",
+        8 => "$#,##0.00_);[Red]($#,##0.00)",
         9 => "0%",
         10 => "0.00%",
         11 => "0.00E+00",
@@ -306,10 +328,15 @@ pub fn builtin_number_format(id: u32) -> Option<&'static str> {
         20 => "h:mm",
         21 => "h:mm:ss",
         22 => "m/d/yyyy h:mm",
-        37 => "#,##0 ;(#,##0)",
-        38 => "#,##0 ;[Red](#,##0)",
-        39 => "#,##0.00;(#,##0.00)",
-        40 => "#,##0.00;[Red](#,##0.00)",
+        // ECMA-376 prints a space for `_)`.
+        37 => "#,##0_);(#,##0)",
+        38 => "#,##0_);[Red](#,##0)",
+        39 => "#,##0.00_);(#,##0.00)",
+        40 => "#,##0.00_);[Red](#,##0.00)",
+        41 => "_(* #,##0_);_(* (#,##0);_(* \"-\"_);_(@_)",
+        42 => "_($* #,##0_);_($* (#,##0);_($* \"-\"_);_(@_)",
+        43 => "_(* #,##0.00_);_(* (#,##0.00);_(* \"-\"??_);_(@_)",
+        44 => "_($* #,##0.00_);_($* (#,##0.00);_($* \"-\"??_);_(@_)",
         45 => "mm:ss",
         46 => "[h]:mm:ss",
         // ECMA-376 prints mmss.0; Excel 16.0.20625 shows mm:ss.0 for a cell it stored with this ID
@@ -417,7 +444,8 @@ impl StyleRuns {
         let mut regions = Self {
             runs: vec![StyleRun { area, format: 0 }],
         };
-        for (index, run) in sources.into_iter().enumerate() {
+        let mut applied = 0_usize;
+        for run in sources {
             if let Some(part) = style_intersection(area, run.area) {
                 regions.runs = regions
                     .runs
@@ -429,9 +457,10 @@ impl StyleRuns {
                     })
                     .collect();
                 regions.runs.push(StyleRun { area: part, ..run });
-            }
-            if index % 64 == 63 {
-                regions.coalesce();
+                applied += 1;
+                if applied.is_multiple_of(64) {
+                    regions.coalesce();
+                }
             }
         }
         regions.coalesce();

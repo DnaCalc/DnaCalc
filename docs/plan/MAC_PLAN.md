@@ -347,10 +347,11 @@ macOS 15 and 26 on an M processor and under Rosetta, macOS 26 on an Intel Mac, L
 | 100,000 questions to 62 functions, each as Intel and as AMD; 23 million plain operations; number text; dates in 23 calendars | the same bits on all of them |
 | Two operations Rust leaves open | they differed and are repaired: ARM gives the other one of 0 and -0 as the larger, and whole powers on Windows are the C runtime's `pow`. `calc_value::SameBits` answers for both |
 | Sines, logarithms and powers of the system's library | they stood in the Persian calendar, a depreciation, chart axes, trendlines, shapes and an old password check; repaired. A test of `xtask` keeps them out |
-| Questions the fuzzer chose for every function | 207,739 questions, each as Intel and as AMD: the same bits on Linux and Windows, on ARM (Linux), on an M processor (macOS 15), under Rosetta and on an Intel Mac. As Default both Macs give Intel's answers, and so does a Windows machine with an Intel processor; Linux gives AMD's (222 questions of each of the four files differ between the two) |
+| Questions the fuzzer chose for every function | 207,739 questions, each as Intel and as AMD: the same bits on Linux and Windows, on ARM (Linux), on an M processor (macOS 15 and 26), under Rosetta and on an Intel Mac. As Default both Macs give Intel's answers, and so does a Windows machine with an Intel processor; Linux gives AMD's (222 questions of each of the four files differ between the two) |
 | The tests of `calc-value` and `calc-func` | pass on Linux and Windows, x86-64 and ARM, on the Intel Mac and under Rosetta. On an M processor they pass on macOS 15 (GitHub) and on the M3 Ultra above |
-| Excel's 4,981,510 recorded answers, as AMD | the same matches and the same differences on Linux x86-64 and ARM |
-| The Windows build for Intel on a Windows ARM machine | it gave other last bits (5,460 cells of 3.4 million), because x87 keeps 53 bits there. Repaired: it now calculates in software, as an ARM build does ([x87-in-calc-func.md](../design/x87-in-calc-func.md)). Since then 0 of the 3.4 million differ |
+| One hour of search on an M processor for a question to which the ARM build and the Intel build under Rosetta answer otherwise, both as Intel (`hunt`) | 379,982 questions, none found. One kept answer of VSTACK seemed to change: it has more than 70 rows, so on the search's sheet it is `#SPILL!` above another question and an array as the last one. That was a fault of the search, repaired since |
+| Excel's 4,981,510 recorded answers, as AMD | the answers are the same to the bit on Linux x86-64 and ARM, Windows, an Intel Mac and an M processor (macOS 15). Of 170,497 formulas in cells, calculated as Default, 4 differ on the M processor: there Default is Intel, and Excel's answers come from an AMD machine (BETA.DIST, DOLLARDE twice, DOLLARFR) |
+| The Windows build for Intel on a Windows ARM machine | it gave other last bits (5,460 cells of 3.4 million), because x87 keeps 53 bits there. Repaired: it now calculates in software, as an ARM build does ([x87-in-calc-func.md](../design/x87-in-calc-func.md)). Since then 0 of the 3.4 million differ, and the tests of `calc-func` and of CalcVBA's arithmetic pass there |
 | Our Intel model against a real Intel Mac and a new Xeon | 0 of 4,194,304 answers differ, on each |
 | Apple's library | [APPLE-LIBRARY.md](../../tools/mac-numerics/APPLE-LIBRARY.md) |
 
@@ -365,7 +366,16 @@ it on a Mac: `cargo run --release -p calc-func --example processor-speed`.
 | AMD | 625 | 554 | 681 | 663 | 531 | 754 | 1,816 | 1,978 | 7,434 | the same |
 | Native, estimated | 180 | 180 | 185 | 185 | 190 | 185 | not known | not known | not known | not known |
 
-So 100,000 cells of LN or TAN take 0.1 to 0.2 seconds as Intel, and about 0.02 as native. Sums, products and lookups do not
+The same on the M3 Ultra (27 December 2026, issue 6), the middle one of three runs. Here "native" is the call of ABS on that Mac (about 0.1
+microseconds) and Apple's library function (2 to 4 ns), so it is an estimate too:
+
+| | LN | EXP | SIN | COS | TAN | ATAN | PMT | NORM.S.DIST | BINOM.DIST | SUM of three |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Intel | 384 | 955 | 1,121 | 1,124 | 1,026 | 1,586 | 1,610 | 1,779 | 4,415 | 154 |
+| AMD | 308 | 292 | 378 | 384 | 284 | 430 | 1,016 | 1,272 | 3,105 | 155 |
+| Native, estimated | 100 | 100 | 100 | 100 | 100 | 100 | not known | not known | not known | not known |
+
+So on the M3 100,000 cells of LN take 0.04 seconds as Intel and of TAN 0.1, against about 0.01 as native. Sums, products and lookups do not
 reach the four instructions and cost the same as Intel and as AMD.
 
 ### One Mac holds several witnesses
@@ -587,5 +597,7 @@ Add a line for each step you did: date, macOS version, Mac model, commit, what y
 | 2026-12-26 | section 4, steps 4 to 6 | the same, Excel for Mac 16.118.1 | 6d376b280 | Excel for Mac rounds once and has Apple's elementary functions, native and under Rosetta (issue 6) |
 | 2026-12-27 | step 4 | Mac with M3 Ultra, macOS 27.3 | 196bb99b8, with changes | 5, 7 and 8. Copying out works. Paste from the ribbon put WebKit's own small Paste button in the way, and pasted the workbook's older copy when that was dismissed; Print opened no print window. Both repaired (`mac/view.rs`, `mac/page.js`): a portrait and a landscape sheet show in the system's print window with their own paper. Nothing was sent to a printer. The window took a new size while a workbook calculated for 40 seconds. Edit, Paste with the mouse pasted nothing in the sheet, and is repaired too (`mac/shell.rs`). Not tried: a menu held open |
 | 2026-12-27 | step 5 | Mac with M3 Ultra, macOS 27.3 | 196bb99b8 | Finder's Open With starts the program with the workbook, and opens a second one in a window of its own |
+| 2026-12-28 | tests and values, `every-system` | GitHub's machines: M Mac (macOS 15), Intel Mac (macOS 26), Linux and Windows, each on x64 and ARM | 638c58ea5 (values), 9473b9aad (tests) | the same questions on all six: 2.6 million answers of the engine, functions, macros and models, and 38 printed pages; no answer and no page differs. All tests pass on the Intel Mac in run 52246197915; on the M Mac two of three parts so far, because no machine was free for the third |
+| 2026-12-28 | the page in Safari | the same Mac with macOS 15 | c5a55689b | not usable there: the machine has no graphics chip, and Safari waits 15 seconds for each drawing |
 
 The project's own work item is dc-17spk.23. Commit messages of its own people begin with it; yours need not.

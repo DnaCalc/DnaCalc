@@ -366,6 +366,12 @@ impl WorkbookAutomation {
     }
 
     pub(super) fn with_write(&self, mut call: impl FnMut(&mut HostSession) -> Reply) -> Reply {
+        self.write_with(&mut call)
+    }
+
+    /// One function for all callers of [`Self::with_write`]: a copy for each of them made the browser's worker program
+    /// 2 MB larger.
+    fn write_with(&self, call: &mut dyn FnMut(&mut HostSession) -> Reply) -> Reply {
         // Every edit inside is a program's: protection's UserInterfaceOnly lets it through (dc-l74t0).
         let runtime = self.runtime();
         let mut call = move |session: &mut HostSession| {
@@ -741,9 +747,12 @@ impl WorkbookAutomation {
     fn clear_range(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         // A table that is cleared whole goes. Of another one that is cleared in part, the headings get their usual names.
-        let (mut headings, mut alone) = (false, false);
+        let (mut headings, mut alone, mut contents) = (false, false, false);
         self.with_range(target, |access, _, range, _| {
             if let Access::Session(session, _) = access {
+                // The open cells of a protected sheet keep their formats (Excel 16.0.20729).
+                contents = Self::protects_from_macros(session, range.sheet())
+                    && session.host().protection_refuses_for(range.sheet(), crate::Editor::Program, crate::ProtectedEdit::Format).unwrap_or(true);
                 alone = range.areas().iter().all(|area| {
                     Self::tables_of(session, range.sheet()).iter().any(|table| table.header_rows > 0 && header_row(table).intersection(*area) == Some(*area))
                 });
@@ -754,6 +763,9 @@ impl WorkbookAutomation {
             }
             Ok(AutoValue::Empty)
         })?;
+        if contents {
+            return self.clear_contents(target, call);
+        }
         if headings {
             self.clear_contents(target, call)?;
             if alone {
@@ -1154,7 +1166,7 @@ impl WorkbookAutomation {
                         }
                         Put::Text(text) => {
                             let (input, format) =
-                                text_put(text, session.host().number_format(at), &environment)?;
+                                text_put(text, session.host().number_format(at), &environment, session.host().model(), origin)?;
                             (input, format.map(|format| (text.to_string_lossy(), format)))
                         }
                         Put::Date { raw, serial } => {
@@ -1202,12 +1214,12 @@ impl WorkbookAutomation {
                             area: GridArea::cell(at),
                         },
                     };
-                    match placed.get(&at) {
-                        Some(&index) => edits[index] = edit,
-                        None => {
-                            placed.insert(at, edits.len());
-                            edits.push(edit);
+                    match multi_area.then(|| placed.insert(at, edits.len())).flatten() {
+                        Some(index) => {
+                            placed.insert(at, index);
+                            edits[index] = edit;
                         }
+                        None => edits.push(edit),
                     }
                 }
             }
@@ -1429,6 +1441,17 @@ impl WorkbookAutomation {
         mut pre: impl FnMut(&mut HostSession, Option<&ReferenceLike>) -> Result<PreWrite, AutoError>,
         mut intent: impl FnMut(&HostSession, Option<ReferenceLike>) -> Result<SessionCommand, AutoError>,
     ) -> Reply {
+        self.mutate_with(target, call, owner, &mut pre, &mut intent)
+    }
+    fn mutate_with(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+        owner: &'static str,
+        pre: &mut dyn FnMut(&mut HostSession, Option<&ReferenceLike>) -> Result<PreWrite, AutoError>,
+        intent: &mut dyn FnMut(&HostSession, Option<ReferenceLike>) -> Result<SessionCommand, AutoError>,
+    ) -> Reply {
+        let alerts = self.runtime().display_alerts();
         self.with_write(|session| {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;
@@ -1463,7 +1486,13 @@ impl WorkbookAutomation {
                         committed_revision = Some(commit.revision());
                     }
                     if let Some(error) = receipt.error {
-                        return Err(refused_edit(format!("{}: {error}", call.label()), owner));
+                        let refused = refused_edit(format!("{}: {error}", call.label()), owner);
+                        // With alerts off Excel leaves the cells as they are and says nothing (engine case
+                        // fuzz-9415acd874e2a886, step 17).
+                        let silent = !alerts
+                            && matches!(call.member.name.as_str(), "Value" | "Value2" | "Formula" | "Formula2" | "FormulaR1C1" | "Formula2R1C1")
+                            && matches!(&refused, AutoError::Excel { description, .. } if description == crate::tables::says::PART_OF_AN_ARRAY);
+                        return if silent { Ok(()) } else { Err(refused) };
                     }
                     progress = receipt.recalc;
                 }
@@ -1736,6 +1765,8 @@ fn text_put(
     text: &calc_value::ExcelText,
     format: Option<&str>,
     environment: &calc_func::locale::CalcEnvironment,
+    model: &calc_doc_model::ModelRoot,
+    at: CellKey,
 ) -> Result<(Option<CellInput>, Option<calc_fml::EntryFormat>), AutoError> {
     let cell_text = |units: &[u16]| {
         calc_doc_model::CellText::new(calc_value::ExcelText::from_utf16_code_units(
@@ -1771,7 +1802,11 @@ fn text_put(
     {
         return Ok((input, Some(format)));
     }
-    match crate::entry::program_entry(&typed, &environment) {
+    // `Value = "=RC[-1]*2"`, as Formula takes it (Excel 16.0.20729).
+    let read = crate::entry::program_entry(&typed, &environment).or_else(|refusal| {
+        crate::entry::in_r1c1(&typed, model, at, refusal).map(|input| (input, calc_fml::EntryFormat::General))
+    });
+    match read {
         Ok((input, format)) => Ok((input, Some(format))),
         Err(crate::entry::EntryRefusal::NumberShaped { .. }) => Err(AutoError::not_modelled(
             "Range.Value text that may read as a number, date or formula (E11)",

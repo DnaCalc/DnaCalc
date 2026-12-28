@@ -2,7 +2,7 @@
 
 use crate::dialog::piece::{BOX, BUTTON, GAP, Piece, known, picked};
 use crate::dialog::{Commit, Family, Field, FieldId, Kind, Own, Spec, State, Tab, Target};
-use crate::{Live, Session, Watch, refusal_text};
+use crate::{Live, Session, Watch, refusal_text, workshop};
 use calc_skin::{
     AddinCommand, AddinFeatures, AddinKind, AddinList, AddinOrigin, AddinSecurity, AddinState, AddinSummary, AddinWay, MacroSecurity, Operation,
     Refusal, query,
@@ -215,6 +215,16 @@ fn hear(session: Session, event: &Event) {
                 ask(session, AddinCommand::WindowsCompatibility { id, on: *on });
             }
         }
+        Event::Pressed { id } if id == "make" => {
+            let chosen = local.chosen.get_untracked();
+            let kind = list.addins.iter().find(|addin| Some(&addin.id) == chosen.as_ref()).map(|addin| addin.kind);
+            crate::dialog::close(session);
+            workshop::open(session, match kind {
+                Some(AddinKind::Vba) => workshop::Kind::Vba,
+                Some(AddinKind::Office) => workshop::Kind::Javascript,
+                _ => workshop::Kind::Dotnet,
+            }, false);
+        }
         Event::Pressed { id } if id == "browse" => {
             if list.routes.iter().any(|route| route.way == AddinWay::Browse) {
                 ask(session, AddinCommand::Browse);
@@ -355,6 +365,9 @@ fn draw(session: Session) -> Piece {
         remove.enabled = removable(addin);
         remove.marks = known("add-in-remove");
     }
+    let make = piece.button("make", "Make your own…", &mut x, y);
+    make.tip = "Opens the Workshop, where you choose what you write add-ins in".into();
+    make.marks = known("add-in-make");
     y += BUTTON + GAP;
     let notice = local.said.get().or(list.notice).unwrap_or_default();
     let notice = piece.text("notice", &notice, 0., y, false, width);

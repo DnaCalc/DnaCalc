@@ -59,6 +59,8 @@ pub(crate) struct State {
     pub circular: bool,
     /// The cells on a circle, and the one the user is told of.
     pub circle: Vec<(usize, At)>,
+    /// Circles are iterated.
+    pub iterates: bool,
     pub named: Option<(usize, At)>,
     /// Data tables wait to be calculated, everything else does not.
     pub tables_wait: bool,
@@ -279,6 +281,7 @@ pub(crate) fn state_of(
     };
     Ok(State {
         circle: host.circular_cells().into_iter().map(place).collect(),
+        iterates: host.model().definitions().iteration().enabled(),
         named: host.circular_reported().map(place),
         tables_wait: host.calc_mode() == CalcMode::AutomaticExceptTables,
         overrun: overrun(host, &book, &facts.filled),
@@ -640,9 +643,8 @@ pub(crate) fn run(case: &Case, way: Way) -> Result<Run, String> {
         } else {
             take(&mut run.session, step, &mut drive).err()
         };
-        if way.hasty && k + 1 == case.steps.len() {
+        if way.hasty && !drive.hasty {
             // A step that is refused leaves the calculation of the one before it running.
-            drive.hasty = false;
             settle(&mut run.session, None, &mut drive);
         }
         let manual = run.states.last().is_some_and(|state| state.book.manual);
@@ -677,6 +679,9 @@ pub(crate) struct Except {
     pub sheet_names: bool,
     /// A file just opened keeps values and no refusals or spill ranges: those come with its first calculation.
     pub uncalculated: bool,
+    /// With iteration on every calculation takes the formulas that may be on a circle again, so they are out of date
+    /// after any edit.
+    pub iterates: bool,
     /// Both took the same steps one after another, so that circular references too give the same.
     pub same_way: bool,
     /// One of the two went through a file, which says of a deleted sheet only `#REF!`, without the address.
@@ -793,7 +798,7 @@ pub(crate) fn difference(a: &State, b: &State, except: Except) -> Result<Option<
                 Some(cell) => match &cell.standing {
                     Standing::Refused(_) => "refused".to_owned(),
                     standing => {
-                        let held = (matches!(standing, Standing::Held(_)) && !except.uncalculated)
+                        let held = (matches!(standing, Standing::Held(_)) && !except.uncalculated && !except.iterates)
                             .then_some(" (stale)")
                             .unwrap_or_default();
                         format!("{}{held}", cell.value.as_deref().unwrap_or("nothing"))

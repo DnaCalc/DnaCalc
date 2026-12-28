@@ -74,7 +74,7 @@ fn commands(session: Session) -> Vec<ViewCommand> {
         ViewCommand::global(
             OPEN,
             "Explore formula",
-            &["Shift+F3", "Alt+Shift+E"],
+            &["Alt+Shift+E"],
             move |_| {
                 let at = session.active().ok_or("Select a workbook cell.")?;
                 let stamp = session.stamp().ok_or("Open a workbook first.")?;

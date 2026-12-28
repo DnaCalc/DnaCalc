@@ -1,0 +1,44 @@
+action	error	found
+1 formulas, whole		A4
+2 formulas, part		A4
+3 values, whole		A3
+4 values, part		A3
+5 column full to its last used row		C5
+6 column with nothing in it		L2
+7 a range that is full		Nothing
+8 one empty cell		C5
+9 one empty cell outside the used range		Nothing
+10 previous		A10
+11 previous in cells		XFD10
+12 cells, by rows		B1
+13 cells, by columns		A4
+14 after the last cell of the column		A4
+15 spilled numbers		F4 F4
+16 a number that isn't shown		G1
+17 an apostrophe only		H1 H1
+18 found, then the next		A4 A6
+19 in notes		Nothing
+20 what: Empty		A4
+21 what: an empty cell		A4
+22 a hidden row		A4 A3
+23 a merged cell		A6
+24 Replace past data validation		q
+25 Replace nothing by a text, column A		="" new new new
+30 frozen at B3		4 active 4 | 1 row 1 column 1 from A1 | 2 row 1 column 2 from A3 | 3 row 3 column 1 from B1 | 4 row 3 column 2 from B3
+31 frozen rows only		2 active 2 | 1 row 1 column 1 from A1 | 2 row 3 column 1 from A3
+32 frozen columns only		2 active 2 | 1 row 1 column 1 from A1 | 2 row 1 column 2 from B1
+33 Panes(1).Activate	1004 Activate method of Pane class failed	
+34 Panes(2).Activate	1004 Activate method of Pane class failed	
+35 A1 selected, ActivePane		4 active 4 | 1 row 1 column 1 from A1 | 2 row 1 column 2 from A3 | 3 row 3 column 1 from B1 | 4 row 3 column 2 from B3
+36 H20 selected, ActivePane		4 active 4 | 1 row 1 column 1 from A1 | 2 row 1 column 2 from A3 | 3 row 3 column 1 from B1 | 4 row 3 column 2 from B3
+37 Panes(1).ScrollRow = 5		4 active 4 | 1 row 1 column 1 from A1 | 2 row 1 column 2 from A5 | 3 row 5 column 1 from B1 | 4 row 5 column 2 from B5
+38 Panes(4).ScrollRow = 9		4 active 4 | 1 row 1 column 1 from A1 | 2 row 1 column 4 from A9 | 3 row 9 column 1 from D1 | 4 row 9 column 4 from D9
+39 Panes(3).ScrollRow = 9		4 active 4 | 1 row 1 column 1 from A1 | 2 row 1 column 2 from A9 | 3 row 9 column 1 from B1 | 4 row 9 column 2 from B9
+40 Panes(1).SmallScroll 3		4 active 4 | 1 row 1 column 1 from A1 | 2 row 1 column 2 from A6 | 3 row 6 column 1 from B1 | 4 row 6 column 2 from B6
+41 Panes(5)	1004 Application-defined or object-defined error	
+42 ScrollRow of the window		12 4 active 4 | 1 row 1 column 1 from A1 | 2 row 1 column 2 from A12 | 3 row 12 column 1 from B1 | 4 row 12 column 2 from B12
+50 the Assistant		Assistant
+51 Assistant.Visible		False
+52 Assistant.Visible = True		False
+53 Assistant.Move		moved
+54 Calculation = True		-4135

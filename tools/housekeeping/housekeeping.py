@@ -104,6 +104,12 @@ out['failed'] = [u for who in ([], ['--user']) for u in re.findall(r'^(\S+)\.ser
 s = os.statvfs('/'); out['free_gb'] = s.f_bavail * s.f_frsize / 1e9
 out['nightly'] = (open(H + '/nightly-build/nights.tsv').read().rstrip().splitlines() or [''])[-1].split('\t') if mtime(H + '/nightly-build/nights.tsv') else None
 out['green'] = ([l.split('\t') for l in open(H + '/nightly-build/nights.tsv').read().splitlines() if l.split('\t')[2:3] == ['green']] or [None])[-1] if mtime(H + '/nightly-build/nights.tsv') else None
+out['late'] = {}
+if mtime(H + '/nightly-build/nights.tsv'):  # the newest answer of each step after the tests, whatever run it came from
+    rows = [l.split('\t') for l in open(H + '/nightly-build/nights.tsv').read().splitlines()]
+    for i, step in ((9, 'calcvba'), (10, 'libraries'), (11, 'addins'), (12, 'differences')):
+        out['late'][step] = ([[r[0], r[i][:160]] for r in rows[1:] if r[i:i + 1] and r[i] not in ('', '-')] or [None])[-1]
+    out['compared'] = (time.time() - mtime(H + '/nightly-build/measured/pin')) / 86400
 out['published'] = ([l.split('\t')[0] for l in open(H + '/nightly-build/nights.tsv').read().splitlines() if l.split('\t')[8:9] and l.split('\t')[8][:2] == '20'] or [''])[-1] if mtime(H + '/nightly-build/nights.tsv') else ''
 if FUZZ:
     D = H + '/function-fuzzer/'  # the program: cargo xtask fuzz smart, docs/design/function-fuzzer.md
@@ -167,6 +173,14 @@ def check_stopped(hosts, open_beads):
     # 25 Dec: a second run of one commit that leaves the publish to later (--commit --hold) made this line cry wolf
     elif last and last[8:9] and last[8][:2] != '20' and not any(h and age(h.get('published') or '2000-01-01') < 2 for h in hosts.values()):
         yield 80, f'nightly build of {last[0]} passed, but dnacalc.com was {last[8]}; log dna-koderbot:~/nightly-build/logs/{last[0]}.publish.log'
+    # 28 Dec: the 22:00 run ended in a git error, so nothing was compared with Excel, and a red CalcVBA test stood beside it;
+    # the later runs by hand were green, and only the last line was read
+    for h in hosts.values():
+        for step, found in ((h or {}).get('late') or {}).items():
+            if found and re.match('failed|did not run', found[1]):
+                yield 60, f'nightly build of {found[0]}, step {step}: {found[1]}'
+        if h and h.get('compared', 0) > 0.6:
+            yield 60, f'the nightly comparison with Excel last ran {day(h["compared"])} ago, so not last night: see the lines of the 22:00 run in dna-koderbot:~/nightly-build/nights.tsv'
     # 27 Dec: the Claude app updated itself at 05:49 and took the Excel answer service with it; no check looked
     excel = os.path.join(ROOT, '..', 'codex-runs', 'excel-service-v2')
     if os.path.exists(os.path.join(excel, 'status.json')) and age_of(os.path.join(excel, 'status.json')) > 1 / 24 and not os.path.exists(os.path.join(excel, 'stop')):
@@ -378,7 +392,7 @@ def check_docs(hosts, open_beads):
             if bead not in known:
                 lost[bead] = path
         for link in re.findall(r'\]\(([^)#:\s]+)(?:#[^)\s]*)?\)', text):
-            if not link.startswith('/') and re.search(r'\.\w+$', link) and not os.path.exists(os.path.join(ROOT, os.path.dirname(path), link)):
+            if not link.startswith(('/', '{{')) and re.search(r'\.\w+$', link) and not os.path.exists(os.path.join(ROOT, os.path.dirname(path), link)):
                 broken[path] += 1
     if broken:
         yield sum(broken.values()), f'{sum(broken.values())} links to files that are gone, most in {broken.most_common(1)[0][0]}'

@@ -175,6 +175,9 @@ impl Bench {
         Self::at_level(MacroSecurity::Guarded, carrier, file, runtime)
     }
     fn at_level(level: MacroSecurity, carrier: calc_skin_host::MacroCarrier, file: Vec<u8>, runtime: Rc<HostRuntime>) -> Self {
+        Self::under(MacroPolicy::pinned_for_serve(level), carrier, file, runtime)
+    }
+    fn under(policy: MacroPolicy, carrier: calc_skin_host::MacroCarrier, file: Vec<u8>, runtime: Rc<HostRuntime>) -> Self {
         let blank = HostSession::open(
             Arc::new(MemorySource::new(calc_host::blank_package())),
             &OpenPolicy::default(),
@@ -183,7 +186,6 @@ impl Bench {
         let session = Rc::new(RefCell::new(blank));
         let issued = runtime.adopt(session.clone());
         let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
-        let policy = MacroPolicy::pinned_for_serve(level);
         host.start_file_macros(carrier, policy, calc_skin_host::FileOrigin::Unknown).unwrap();
         let page = connect(&host);
         let bench = Self { runtime, session, host, page, next: Cell::new(1) };
@@ -2418,6 +2420,7 @@ fn a_click_runs_the_macro_of_an_object() {
         prints: true,
         locked: true,
         disabled: false,
+        description: None,
         lock_aspect: false,
         look: Default::default(),
         list: Default::default(),
@@ -2460,6 +2463,52 @@ fn a_click_runs_the_macro_of_an_object() {
     bench.use_object("Tool", ObjectUse::Press).unwrap();
     let _ = bench.runtime.run_due_scheduled_macro(true);
     assert_eq!(*commands.0.borrow(), ["Addin.Clicked"]);
+    assert_eq!(bench.failures(), Vec::<String>::new());
+}
+
+/// While nobody has decided about the file's macros, a press on a button says that they are off. The same press works once
+/// the person let them run, on an ActiveX control too.
+#[test]
+fn a_press_while_the_macros_are_off_works_once_they_run() {
+    let off = || Err(Refusal::Invalid { reason: MACRO_IS_OFF.into() });
+    let opened = |file: &[u8]| {
+        Bench::under(MacroPolicy::default(), calc_skin_host::MacroCarrier::Page, file.to_vec(), HostRuntime::new())
+    };
+    let guarded = |bench: &Bench| {
+        let workbook = bench.session.borrow().host().skin_stamp().workbook;
+        let level = Some(MacroSecurity::Guarded);
+        bench.ask(WorkbookRequest::Run(Operation::SetWorkbookMacros { workbook, level, unblock: false })).unwrap();
+        bench.settle();
+    };
+    let bench = opened(include_bytes!("../../../apps/dnacalc/tests/fixtures/userforms/sheet-buttons.xlsm"));
+    let shape = |bench: &Bench, name: &str| {
+        let query = query::Objects { sheet: bench.sheet() };
+        let answer = query::Objects::decode(WorkbookPort::ask(&bench.page, query.request(), BUDGET).unwrap()).unwrap();
+        answer.body.drawings.into_iter().find(|drawing| drawing.name == name).expect("the drawing")
+    };
+    let press = |bench: &Bench, object| {
+        let workbook = bench.session.borrow().host().skin_stamp().workbook;
+        bench.ask(WorkbookRequest::Run(Operation::UseObject { workbook, sheet: bench.sheet(), object, how: ObjectUse::Press }))
+    };
+    let badge = shape(&bench, "Badge").id;
+    assert_eq!(press(&bench, badge), off());
+    assert_eq!(bench.use_object("Go", ObjectUse::Press), off());
+    assert_eq!((bench.cell(1, 1), bench.cell(3, 1)), (String::new(), String::new()));
+    guarded(&bench);
+    press(&bench, badge).unwrap();
+    assert_eq!(bench.cell(3, 1), "Badge");
+
+    let bench = opened(include_bytes!("../../../apps/dnacalc/tests/fixtures/userforms/sheet-controls.xlsm"));
+    let button = shape(&bench, "RunButton");
+    assert!(button.has_macro && button.control.is_none());
+    assert_eq!(press(&bench, button.id), off());
+    assert_eq!(bench.cell(1, 1), "");
+    guarded(&bench);
+    let runs = shape(&bench, "RunButton");
+    assert!(!runs.has_macro && runs.control.is_some());
+    press(&bench, button.id).unwrap();
+    bench.settle();
+    assert_ne!(bench.cell(1, 1), "");
     assert_eq!(bench.failures(), Vec::<String>::new());
 }
 

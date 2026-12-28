@@ -398,7 +398,7 @@ mod tests {
                 external_cache: false,
                 view: crate::contract::ObservationView {
                     id: 1,
-                    frontier: stamp.observed.clone(),
+                    frontier: stamp.observed(),
                 },
                 request: calc_fml::ReadRequest::DEPENDENCY,
                 region: area,

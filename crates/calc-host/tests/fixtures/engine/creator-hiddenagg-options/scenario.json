@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-hiddenagg-options",
+  "shape": [
+    "hiddenagg"
+  ],
+  "source": {
+    "author": "Excel Off The Grid",
+    "url": "https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/",
+    "section": "AGGREGATE options",
+    "statement": "Options 0 to 7 combine three choices about hidden rows, errors and nested totals."
+  },
+  "description": "Change the option cell while a nested result, a number and an error are hidden. Restore the error on its own.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "B1": "Value",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "A5": "y",
+          "A6": "x",
+          "B2": 2,
+          "B3": "=SUBTOTAL(9,B2:B2)",
+          "B4": 8,
+          "B5": "=AGGREGATE(9,6,B2:B2)",
+          "B6": "=NA()",
+          "D1": 0,
+          "E1": "=AGGREGATE(9,D1,B2:B6)",
+          "F1": "=AGGREGATE(14,D1,B2:B6,1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",4,3],
+    ["set","Grid!D1",1],
+    ["set","Grid!D1",5],
+    ["set","Grid!D1",7],
+    ["show-rows","Grid",6,1],
+    ["set","Grid!D1",3],
+    ["set","Grid!D1",2],
+    ["show-rows","Grid",4,2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

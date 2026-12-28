@@ -47,10 +47,25 @@ pub use office::{
 };
 pub use context::{JitReport, LoadContext};
 use runtime::{CodeCache, Module, OwnedSession, Range, SpreadsheetContext, Value};
-use std::{cell::RefCell, collections::BTreeSet, fmt, rc::Rc};
+use std::{cell::RefCell, collections::BTreeSet, fmt, mem::ManuallyDrop, rc::Rc};
 
 thread_local! {
-    static CODE_CACHE: RefCell<CodeCache> = RefCell::new(CodeCache::new(16,8*1024*1024));
+    static CODE_CACHE: RefCell<ThreadCode> = RefCell::new(ThreadCode(ManuallyDrop::new(CodeCache::new(16,8*1024*1024))));
+}
+
+/// The compiled code of a thread. When it goes, it waits for the thread that still optimizes a large procedure of it.
+/// Windows ends a thread under a lock that every other thread needs to begin or to end, so waiting there would stop the
+/// whole program for ever: there the code of a thread that ends stays in memory, at most the cache's size.
+/// [`clear_code_cache`] frees it before.
+struct ThreadCode(ManuallyDrop<CodeCache>);
+
+impl Drop for ThreadCode {
+    fn drop(&mut self) {
+        if !cfg!(windows) {
+            // SAFETY: dropped once, here, and not used after.
+            unsafe { ManuallyDrop::drop(&mut self.0) }
+        }
+    }
 }
 
 /// Whether the program itself adds the procedure `name` of `module` to a project. A person gets no list with it, and nothing
@@ -73,11 +88,11 @@ fn default_backend() -> Backend {
 
 /// Process-local diagnostics for the current thread's bounded immutable-code cache.
 pub fn code_cache_stats() -> calcvba_host::CacheStats {
-    CODE_CACHE.with(|cache| cache.borrow().stats())
+    CODE_CACHE.with(|cache| cache.borrow().0.stats())
 }
 /// Release cached code owners. Live registrations retain code and project state safely.
 pub fn clear_code_cache() {
-    CODE_CACHE.with(|cache| cache.borrow_mut().clear());
+    CODE_CACHE.with(|cache| cache.borrow_mut().0.clear());
 }
 /// Borrow the active worksheet-function invocation context, if any. Workbook hosts use this
 /// inside [`calc_object_model::ObjectModel`] to route UDF `Caller`, `Range.Value2`,
@@ -106,6 +121,7 @@ fn prepare_module(
             .map_err(|_| {
                 runtime::Error::Backend("code cache is already preparing a module".into())
             })?
+            .0
             .prepare(module, backend, model, values_only)
     })
 }
@@ -181,8 +197,21 @@ pub fn load_module_in(
         backend.unwrap_or_else(default_backend),
         profile,
         None,
-    )?
+    )
+    .map_err(|failed| failed.why)?
     .functions)
+}
+
+/// Why a compiled module did not become a project.
+struct NotPrepared {
+    why: String,
+    /// The backend cannot compile some code of the module, which the interpreter runs.
+    beyond_backend: bool,
+}
+impl From<String> for NotPrepared {
+    fn from(why: String) -> Self {
+        Self { why, beyond_backend: false }
+    }
 }
 
 fn prepare_project(
@@ -191,7 +220,7 @@ fn prepare_project(
     backend: Backend,
     profile: Profile,
     model: Option<Rc<dyn calc_object_model::ObjectModel>>,
-) -> Result<events::LoadedProject, String> {
+) -> Result<events::LoadedProject, NotPrepared> {
     let metadata = module.functions().cloned().collect::<Vec<_>>();
     let mut refusals = module
         .worksheet_refusals()
@@ -223,7 +252,10 @@ fn prepare_project(
             .map(|f| (f.name.clone(), f.qualified_name.clone(), NEEDS_A_WORKBOOK)),
     );
     let values_only = profile == Profile::ValuesOnly;
-    let session = prepare_module(module, backend, model, values_only).map_err(|e| e.to_string())?;
+    let session = prepare_module(module, backend, model, values_only).map_err(|e| NotPrepared {
+        why: e.to_string(),
+        beyond_backend: matches!(e, runtime::Error::UnsupportedBackend(_)),
+    })?;
     let session = Rc::new(session);
     let sheets = Rc::new(RefCell::new(Sheets { values_only: profile == Profile::ValuesOnly, ..Sheets::default() }));
     let mut functions = UserFunctions::new();

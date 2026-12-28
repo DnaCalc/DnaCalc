@@ -173,6 +173,18 @@ pub(super) fn condition_index(target: &ObjectRef) -> Result<u32, AutoError> {
     }
 }
 
+/// The edge of a rule's or a table style's format that `Borders(Index)` names: the macro recorder writes `xlLeft` and its
+/// like there, not `xlEdgeLeft`.
+fn recorded_edge(index: i32) -> i32 {
+    match index {
+        1 | -4131 => LEFT,
+        2 | -4152 => RIGHT,
+        3 | -4160 => TOP,
+        4 | -4107 => BOTTOM,
+        index => index,
+    }
+}
+
 /// True when `target` is the `Interior`, `Font`, `Borders` or `Border` of a `FormatCondition` or of a table style's element:
 /// both are differential formats.
 pub(in crate::automation) fn is_condition_part(target: &ObjectRef) -> bool {
@@ -541,9 +553,33 @@ impl WorkbookAutomation {
             let (name, text, formula) = super::condition_rules::text_rule(kind, &at, &words, call.arg(5))?;
             (name, text, vec![formula])
         } else {
-            condition_of(kind, &at, call)?.ok_or_else(refused)?
+            let (name, operator, formulas) = condition_of(kind, &at, call)?.ok_or_else(refused)?;
+            (name, operator, self.formulas_from_r1c1(formulas, &at)?)
         };
         self.add_rule(target, |applies| super::condition_rules::new_condition(kind, applies, formulas.clone(), operator.clone()))
+    }
+
+    /// The formulas of a rule whose first cell is `at`, in A1 notation: Excel also reads one that is written in R1C1
+    /// notation only, from that cell wherever the active cell is (16.0.20729).
+    pub(super) fn formulas_from_r1c1(&self, mut formulas: Vec<String>, at: &str) -> Result<Vec<String>, AutoError> {
+        if !formulas.iter().any(|text| crate::entry::reads_in_r1c1_only(text)) {
+            return Ok(formulas);
+        }
+        self.with_access(|access| {
+            let Access::Session(session, _) = access else { return Err(refused()) };
+            let model = session.host().model();
+            let sheet = model.sheets().first().ok_or_else(refused)?.id();
+            let digits = at.find(|c: char| c.is_ascii_digit()).ok_or_else(refused)?;
+            let column = at[..digits].bytes().fold(0, |n, letter| n * 26 + u32::from(letter - b'A') + 1);
+            let at = CellKey::new(sheet, at[digits..].parse().map_err(|_| refused())?, column).map_err(|_| refused())?;
+            for text in &mut formulas {
+                if crate::entry::reads_in_r1c1_only(text) {
+                    *text = format!("={}", calc_engine::read_entry_in_r1c1(model, &text[1..], at).ok_or_else(refused)?);
+                }
+            }
+            Ok(())
+        })?;
+        Ok(formulas)
     }
 
     /// The first cell of the range, as rule formulas name it.
@@ -963,7 +999,7 @@ impl WorkbookAutomation {
     ) -> Reply {
         format_arity(call, 1)?;
         if let ObjectKey::BookPart { workbook, part: BookPart::StyleElement(name, kind, _) } = &target.key {
-            let edge = integral_format_arg(call)?;
+            let edge = recorded_edge(integral_format_arg(call)?);
             if !(DIAGONAL_DOWN..=INSIDE_HORIZONTAL).contains(&edge) {
                 return Err(refused());
             }
@@ -978,7 +1014,7 @@ impl WorkbookAutomation {
         else {
             return Err(geometry::type_mismatch());
         };
-        let edge = integral_format_arg(call)?;
+        let edge = recorded_edge(integral_format_arg(call)?);
         match edge {
             DIAGONAL_DOWN..=RIGHT => {
                 self.read_host(target, |session, sheet, _| {
@@ -1031,7 +1067,7 @@ impl WorkbookAutomation {
         match call.member.name.as_str() {
             "LineStyle" => change.line = Some(pick(LINES, integral_format_arg(call)?)?),
             "Weight" => change.weight = Some(pick(WEIGHTS, integral_format_arg(call)?)?),
-            "Color" => change.color = Some(rgb_color(integral_format_arg(call)?)?),
+            "Color" => change.color = Some(rgb_color(integral_format_arg(call)?)),
             _ => change.color = Some(indexed_color(integral_format_arg(call)?)?),
         }
         let mut patch = EdgesPatch::default();
@@ -1203,7 +1239,7 @@ impl WorkbookAutomation {
                 })
             }
             "Underline" => {
-                let keyword = format_enum_keyword(super::font::UNDERLINES, call)?;
+                let keyword = format_enum_keyword(super::font::UNDERLINES, &[], call)?;
                 self.condition_edit(target, move |dxf| {
                     dxf.font.get_or_insert_with(Default::default).underline = Some(keyword.clone());
                     Ok(())

@@ -52,17 +52,40 @@ pub(crate) fn turn(session: Session, at: Key, expand: bool) {
     }
 }
 
-/// What a double-click on `at` does. The label of an item opens or closes it, and one of the innermost field asks for
-/// the field to show under it. A value gets a sheet with its rows. Any other cell does nothing.
-pub(crate) fn show(session: Session, at: Key) {
-    session.ask_in_turn(query::PivotLabelAt { at }, move |result| {
+/// Asks about the active cell `at` and goes on with the answer. While the workbook changes, an answer can be for another
+/// version than the page shows: it is then asked again, so that a click soon after a change is not lost.
+pub(crate) fn ask_here<Q: query::Query + Clone>(
+    session: Session, at: Key, query: Q, budget: calc_skin::Budget, then: impl FnOnce(calc_skin::Answer<Q::Answer>) + 'static,
+) {
+    ask_again(session, at, query, budget, 20, then);
+}
+
+fn ask_again<Q: query::Query + Clone>(
+    session: Session, at: Key, query: Q, budget: calc_skin::Budget, times: u32,
+    then: impl FnOnce(calc_skin::Answer<Q::Answer>) + 'static,
+) {
+    session.ask_in_turn_with_budget(query.clone(), budget, move |result| {
         let answer = match result {
             Ok(answer) => answer,
             Err(reason) => return session.refuse(reason),
         };
-        if session.stamp() != Some(answer.stamp) || session.mode() != InputMode::Ready || session.active() != Some(at) {
+        if session.mode() != InputMode::Ready || session.active() != Some(at) {
             return;
         }
+        if session.stamp() == Some(answer.stamp) {
+            then(answer);
+        } else if times > 0 {
+            ask_again(session, at, query, budget, times - 1, then);
+        } else {
+            session.refuse(Refusal::StaleSelection);
+        }
+    });
+}
+
+/// What a double-click on `at` does. The label of an item opens or closes it, and one of the innermost field asks for
+/// the field to show under it. A value gets a sheet with its rows. Any other cell does nothing.
+pub(crate) fn show(session: Session, at: Key) {
+    ask_here(session, at, query::PivotLabelAt { at }, dna_kit::PAGE_BUDGET, move |answer| {
         match answer.body {
             None => show_rows(session, at),
             Some(PivotLabel { expanded: Some(expanded), .. }) => {
@@ -94,14 +117,7 @@ fn submit(session: Session, stamp: calc_skin::Stamp, change: ModelChange) {
 /// Make the sheet with the rows behind the value at `at`.
 fn show_rows(session: Session, at: Key) {
     let budget = calc_skin::Budget { cells: 1 << 20, millis: 500, ..dna_kit::PAGE_BUDGET };
-    session.ask_in_turn_with_budget(query::PivotDetailAt { at }, budget, move |result| {
-        let answer = match result {
-            Ok(answer) => answer,
-            Err(reason) => return session.refuse(reason),
-        };
-        if session.stamp() != Some(answer.stamp) || session.mode() != InputMode::Ready || session.active() != Some(at) {
-            return;
-        }
+    ask_here(session, at, query::PivotDetailAt { at }, budget, move |answer| {
         let Some(columns) = answer.body else { return };
         let grid = session.mounted::<super::autofit::GridElement>().0.get_untracked().filter(|grid| grid.is_connected());
         let digit = match session.worksheet_geometry() {

@@ -514,7 +514,9 @@ impl WorkbookAutomation {
                 }),
             );
             if receipt.error.is_some() {
-                return Err(AutoError::excel(1004, "Add method of Styles class failed"));
+                // A name that Excel has a style for (16.0.20729).
+                let own = calc_doc::cell_styles::built_in_cell_styles().iter().any(|style| style.name.eq_ignore_ascii_case(&name));
+                return Err(AutoError::excel(1004, if own { "Unable to get the Add property of the Styles class" } else { "Add method of Styles class failed" }));
             }
             self.context_changed(session);
             let styles = session.host().styles();
@@ -710,25 +712,10 @@ impl WorkbookAutomation {
         let member = call.member.name.as_str();
         let (mut horizontal, mut vertical, mut indent, mut rotation) = (None, None, None, None);
         match member {
-            "HorizontalAlignment" => horizontal = Some(format_enum_keyword(HORIZONTAL, call)?),
-            "VerticalAlignment" => vertical = Some(format_enum_keyword(VERTICAL, call)?),
-            "IndentLevel" => {
-                let level = integral_format_arg(call)?;
-                if !(0..=15).contains(&level) {
-                    return Err(format_error());
-                }
-                indent = Some(level as u16);
-            }
-            "Orientation" => {
-                rotation = Some(match integral_format_arg(call)? {
-                    n @ -90..=90 => n as i16,
-                    -4128 => 0,
-                    -4171 => 90,
-                    -4170 => -90,
-                    XL_VERTICAL_TEXT => 255,
-                    _ => return Err(format_error()),
-                });
-            }
+            "HorizontalAlignment" => horizontal = Some(format_enum_keyword(HORIZONTAL, OLD_HORIZONTAL, call)?),
+            "VerticalAlignment" => vertical = Some(format_enum_keyword(VERTICAL, OLD_VERTICAL, call)?),
+            "IndentLevel" => indent = Some(indent_arg(call)?),
+            "Orientation" => rotation = Some(rotation_arg(call)?),
             _ => unreachable!("registered style alignment property"),
         }
         self.with_write(|session| {

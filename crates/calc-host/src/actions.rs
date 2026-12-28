@@ -1721,7 +1721,7 @@ pub(crate) fn prepare(
             if revision != host.revision().get() {
                 return Err("The workbook changed; run Find again before replacing".into());
             }
-            let edits = crate::search::replace_edits(host, &options, &replacement, only)?;
+            let edits = crate::search::replace_edits(host, &options, &replacement, only, false)?;
             if edits.is_empty() {
                 return Err("No entries changed".into());
             }
@@ -1976,6 +1976,12 @@ fn prepare_axis_visibility(
             formats.insert(edit.index(), edit);
         }
     }
+    if rows {
+        let (filters, taken) = crate::filter::hidden_under_filters(host, sheet, bands, hidden);
+        // Shown is shown, however it was hidden.
+        formats.retain(|row, _| !hidden || !taken.contains(row));
+        edits.extend(filters);
+    }
     edits.extend(formats.into_values().map(CellEdit::AxisFormat));
     edits.extend(crate::shapes::kept_sizes(host, sheet, &edits));
     Ok(edits)
@@ -2152,10 +2158,10 @@ fn check_row_visibility(
     }
     if definitions.hidden_rows(sheet, first, last).any(|(row, why)| {
         why == crate::RowHidden::Filtered
-            && (!filter.is_some_and(|f| f.filtered_rows.contains(&row))
-                || definitions.tables().iter().any(|t| {
-                    t.sheet == sheet && row > t.area.first().row() && row <= t.area.last().row()
-                }))
+            && !filter.is_some_and(|f| f.filtered_rows.contains(&row))
+            && !definitions.tables().iter().any(|t| {
+                t.sheet == sheet && t.filter.as_ref().is_some_and(|f| !f.unsupported && f.filtered_rows.contains(&row))
+            })
     }) {
         return Err("Rows hidden by an imported table filter cannot be resized or shown here (dc-971p)".into());
     }
@@ -3275,9 +3281,9 @@ fn sort_rows(
         for col in data.first().column()..=data.last().column() {
             let at = CellKey::new(data.sheet(), source_row, col).unwrap();
             if let Some(crate::CellInput::Formula(formula)) = host.model().cell(at)
-                && !sort_formula_references_supported(host, formula, at, false)
+                && !sort_formula_supported(formula)
             {
-                return Err(unavailable("qualified or unsupported formula references"));
+                return Err(unavailable("a formula that names a span of sheets"));
             }
         }
         let band = |row| {
@@ -3663,14 +3669,12 @@ fn check_sorted_merges(host: &HostState, data: GridArea, keys: &[SortKey]) -> Re
 }
 
 // An admitted qualifier identifies one cell on another worksheet. The reference must
-// stay fixed on every axis where the formula can be relocated. Row sorting moves cells
-// vertically, while rebasing conditional-format fragments can also move their origin
-// horizontally. Use the canonical binder and copy relocator for the check.
-pub(crate) fn sort_formula_references_supported(
+// stay fixed on every axis where the formula can be relocated: rebasing conditional-format
+// fragments can move their origin down and across. Use the canonical binder and copy relocator for the check.
+pub(crate) fn rule_references_supported(
     host: &HostState,
     formula: &crate::FormulaText,
     at: CellKey,
-    columns_may_move: bool,
 ) -> bool {
     use calc_fml::syntax::{SyntaxChild, SyntaxKind};
     let tree = calc_fml::parse_formula(&format!("={}", formula.text().to_string_lossy()));
@@ -3687,11 +3691,7 @@ pub(crate) fn sort_formula_references_supported(
     let probe = CellKey::new(
         at.sheet(),
         step(at.row(), crate::value::MAX_ROWS),
-        if columns_may_move {
-            step(at.column(), crate::value::MAX_COLUMNS)
-        } else {
-            at.column()
-        },
+        step(at.column(), crate::value::MAX_COLUMNS),
     )
     .unwrap();
     let mut nodes = vec![(tree.root(), false)];
@@ -3784,6 +3784,19 @@ pub(crate) fn sort_formula_references_supported(
     // A reference operator enclosing a qualifier is refused above. An independent local
     // range elsewhere in the formula does not alter a fixed qualified scalar's binding.
     true
+}
+
+/// Whether a sort can move `formula`: any that reads as a formula, except one that names a span of sheets.
+pub(crate) fn sort_formula_supported(formula: &crate::FormulaText) -> bool {
+    let tree = calc_fml::parse_formula(&format!("={}", formula.text().to_string_lossy()));
+    let mut nodes = vec![tree.root()];
+    while let Some(node) = nodes.pop() {
+        if node.kind() == calc_fml::syntax::SyntaxKind::SheetSpan3DReferenceExpr {
+            return false;
+        }
+        nodes.extend(node.child_nodes());
+    }
+    tree.diagnostics().is_empty()
 }
 
 pub(crate) fn sort_label(column: u32, row: u32) -> String {

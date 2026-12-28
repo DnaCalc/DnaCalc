@@ -38,12 +38,12 @@ impl WorkbookAutomation {
             self.validate(target, &meta)?;
             session.refresh_links(wanted, other, &|path| self.read_file(path)?.ok()).ok_or_else(refused)?;
             session.set_saved(false);
-            self.calculate_links(session, call)
+            self.calculate_volatile(session, call)
         })
     }
 
-    /// Calculates what waits after a link changed, where the workbook calculates by itself.
-    pub(super) fn calculate_links(&self, session: &mut HostSession, call: &Call<'_>) -> Reply {
+    /// Calculates what waits and the volatile formulas, where the workbook calculates by itself.
+    pub(super) fn calculate_volatile(&self, session: &mut HostSession, call: &Call<'_>) -> Reply {
         if session.host().calc_mode() == crate::CalcMode::Manual {
             return Ok(AutoValue::Empty);
         }
@@ -64,7 +64,7 @@ impl WorkbookAutomation {
         if behind.is_ok_and(|behind| behind) {
             // Where the workbook cannot be written now, as while it calculates, the next call finds it still behind.
             let _ = self.with_write(|session| {
-                if session.follow_links() { self.calculate_links(session, call) } else { Ok(AutoValue::Empty) }
+                if session.follow_links() { self.calculate_volatile(session, call) } else { Ok(AutoValue::Empty) }
             });
         }
     }

@@ -135,8 +135,8 @@ fn sum(draw: &mut Draw) -> String {
     if draw.below(3) == 0 { text.replacen("SUM(", "AVERAGE(", 1) } else { text }
 }
 
-/// A conditional function over ranges that others read too, with criteria that a table's cells meet in every
-/// way: numbers, texts equal but for case, patterns, blanks, errors and orderings.
+/// A conditional function, or one of all values, over ranges that others read too, with criteria that a table's
+/// cells meet in every way: numbers, texts equal but for case, patterns, blanks, errors and orderings.
 fn conditional(draw: &mut Draw) -> String {
     let mut range = || {
         draw.of(&["$A$1:$A$40", "$B$1:$B$40", "$C$1:$C$40", "INDIRECT(\"A1:A40\")", "OFFSET($B$1,0,0,40,1)"])
@@ -149,7 +149,7 @@ fn conditional(draw: &mut Draw) -> String {
         ])
     };
     let (a, b) = (criterion(), criterion());
-    let text = match draw.below(8) {
+    let text = match draw.below(11) {
         0 => format!("COUNTIF({one},{a})"),
         1 => format!("SUMIF({one},{a},{target})"),
         2 => format!("SUMIF({one},{a})"),
@@ -158,7 +158,11 @@ fn conditional(draw: &mut Draw) -> String {
         5 => format!("_xlfn.MAXIFS({target},{one},{a})"),
         // Cut at the last column: its offsets are not the range's own.
         6 => format!("SUMIF($A$1:$C$40,{a},$XFC$1)"),
-        _ => format!("SUMIFS({target},{one},{a},{two},{b})"),
+        7 => format!("SUMIFS({target},{one},{a},{two},{b})"),
+        // Functions that go through every value.
+        8 => format!("PERCENTILE({target},{})", draw.of(&["0.3", "1", "H1/3"])),
+        9 => format!("COUNTA({one})+STDEV({one},{two})"),
+        _ => format!("{}({one})", draw.of(&["MEDIAN", "MAXA", "MODE", "MIN", "AVEDEV", "VARP", "PRODUCT", "COUNT"])),
     };
     if a.len() + b.len() > 2 && (text.contains("H1:H4") || text.contains('{')) { format!("SUM(IFERROR({text},-7))") } else { text }
 }
@@ -317,7 +321,7 @@ fn reads(result: Option<&FormulaResult>) -> [BTreeSet<(u32, u32)>; 2] {
         (first.row()..=last.row().min(100))
             .flat_map(move |row| (first.column()..=last.column()).map(move |column| (row, column)))
     };
-    let read = stamp.reads.dependencies.iter().flat_map(|read| cells(read.region)).collect();
+    let read = stamp.reads.regions().flat_map(cells).collect();
     let mut blank = BTreeSet::new();
     for absence in stamp.reads.absences.iter().filter(|absence| absence.kind == AbsenceKind::ReadBlank) {
         let width = u64::from(absence.region.column_count());

@@ -233,12 +233,16 @@ pub(super) fn parse_font_patch(call: &Call<'_>) -> Result<FormatPatch, AutoError
             patch.strike = Some(geometry::boolean(call.arg(0)).map_err(|_| format_error())?)
         }
         "Underline" => {
-            let keyword = format_enum_keyword(UNDERLINES, call)?;
+            // True is a single line, 1 is none and 3 the double one (Excel 16.0.20729).
+            let old: &[(i32, i32)] = match call.arg(0) {
+                AutoValue::Bool(_) => &[(1, 2), (0, NO_COLOR)],
+                _ => &[(1, NO_COLOR), (3, -4119)],
+            };
+            let keyword = format_enum_keyword(UNDERLINES, old, call)?;
             patch.underline_style = Some(keyword);
         }
         "Size" => {
-            let size =
-                super::super::report_draw::number(call.arg(0)).map_err(|_| format_error())?;
+            let size = super::number_format_arg(call)?;
             patch.font_size = Some(size.to_string());
         }
         "Name" => {
@@ -249,16 +253,16 @@ pub(super) fn parse_font_patch(call: &Call<'_>) -> Result<FormatPatch, AutoError
                 Some(String::from_utf16(text.utf16_code_units()).map_err(|_| format_error())?);
         }
         "Color" => {
-            let rgb = integral_format_arg(call)?;
-            if rgb < 0 {
-                return Err(format_error());
-            }
-            patch.font_color = Some(format!("{:06X}", reverse_rgb(rgb as u32 & 0x00FF_FFFF)));
+            // -1 is the automatic color; of any other number the three lowest bytes count (Excel 16.0.20729).
+            patch.font_color = Some(match super::color_arg(call)? {
+                -1 => String::new(),
+                rgb => format!("{:06X}", reverse_rgb(rgb as u32 & 0x00FF_FFFF)),
+            });
         }
         "ColorIndex" => match integral_format_arg(call)? {
-            // No color and 0 are the automatic one, and -1 is black (Excel 16.0.20729, dc-jiaqa).
-            AUTOMATIC_COLOR | NO_COLOR | 0 => patch.font_color = Some(String::new()),
-            -1 => patch.font_color_indexed = Some(8),
+            // 0 is the automatic one, and no color and -1 leave the font as it is (Excel 16.0.20729, dc-jiaqa).
+            AUTOMATIC_COLOR | 0 => patch.font_color = Some(String::new()),
+            NO_COLOR | -1 => {}
             index @ 1..=56 => patch.font_color_indexed = Some(index as u8 + 7),
             _ => return Err(index_error()),
         },

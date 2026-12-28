@@ -1,0 +1,95 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "circle-readers",
+ "shape": [
+  "circle"
+ ],
+ "description": "Formulas that read a circle, before and after it on the sheet and on sheets on either side: which pass do they show with 100 and then 3 iterations?",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Sum",
+    "cells": {
+     "C3": "=Sum!E5",
+     "E4": 1,
+     "E5": "=SUM(E$1:E5)",
+     "G9": "=Sum!E5"
+    }
+   },
+   {
+    "name": "Before",
+    "cells": {
+     "A1": "=After!C5",
+     "A2": "=SUM(After!C5)"
+    }
+   },
+   {
+    "name": "After",
+    "cells": {
+     "A4": 1,
+     "C5": "=SUM(A$1:C5)"
+    }
+   },
+   {
+    "name": "Let",
+    "cells": {
+     "A2": "=SUM(G2:G4)",
+     "A3": 1,
+     "G4": "=LET(x,$G$2:G4,y,SUM(x),y+A3)",
+     "J9": "=SUM(G2:G4)"
+    }
+   },
+   {
+    "name": "Two",
+    "cells": {
+     "A1": 1,
+     "B2": "=B3+A1",
+     "B3": "=B2+1",
+     "D1": "=B2",
+     "D2": "=B3",
+     "D3": "=D1+D2",
+     "A9": "=B2",
+     "A10": "=B3"
+    }
+   },
+   {
+    "name": "Count",
+    "cells": {
+     "B1": "=COUNTA(D:D)",
+     "D2": "=D3+1",
+     "D3": "=D2+1",
+     "F9": "=COUNTA(D:D)"
+    }
+   }
+  ],
+  "iteration": [
+   false,
+   100,
+   0.001
+  ]
+ },
+ "steps": [
+  [
+   "iteration",
+   true
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "max-iterations",
+   3
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "set",
+   "Two!A1",
+   5
+  ],
+  [
+   "calculate-full"
+  ]
+ ]
+}

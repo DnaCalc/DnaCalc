@@ -159,7 +159,11 @@ impl WorkbookAutomation {
                     let AutoValue::Object(property) = m.invoke_named(t, "BuiltinDocumentProperties", InvokeKind::Get, &[AutoValue::text(&c.member.name)])? else {
                         return Err(geometry::type_mismatch());
                     };
-                    m.invoke_named(&property, "Value", c.member.invoke, &c.args)
+                    // One that isn't set is an empty text here, `Empty` as a document property (Excel 16.0.20729).
+                    Ok(match m.invoke_named(&property, "Value", c.member.invoke, &c.args)? {
+                        AutoValue::Empty if c.member.invoke == InvokeKind::Get => AutoValue::text(""),
+                        value => value,
+                    })
                 });
             }
         }

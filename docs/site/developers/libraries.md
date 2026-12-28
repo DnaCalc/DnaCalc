@@ -140,9 +140,11 @@ mostly compiles with it. [C# guide]({{guide}}/csharp.md)
 
 ### PowerShell {#powershell}
 
-```sh
-unzip DnaCalc-PowerShell-{{version}}.zip -d ~/.local/share/powershell/Modules
+```pwsh
+Expand-Archive DnaCalc-PowerShell-{{version}}.zip ($env:PSModulePath -split [IO.Path]::PathSeparator)[0]
 ```
+
+This puts the module in your own folder for modules, on Windows and on Linux.
 
 ```powershell
 Import-Module DnaCalc
@@ -154,7 +156,6 @@ $payment = Invoke-DnaFunction PMT -rate (0.0925 / 12) -nper 240 -pv_ -250000
 2289.67
 ```
 
-In version 0.3.0 the module works on Linux only: on Windows it does not find its library. The next version repairs this.
 [PowerShell guide]({{guide}}/powershell.md)
 
 ### JavaScript {#javascript}
@@ -239,6 +240,25 @@ Excel itself gives different last bits for some functions on Intel's and AMD's p
 run on, as Excel does. Your program can choose `intel` or `amd` instead, and then every computer gives the same bits. It can
 also fix the date and time, the random numbers, the regional settings and the version of Excel.
 [Settings in the guide]({{guide}}/README.md)
+
+## Underneath: soft_x87 {#x87}
+
+The x87 is the part of a PC's processor that calculates with 80 bits. Older programs use it, and so does Excel for some functions. Intel's
+and AMD's do not always give the same last bit. [soft_x87](https://github.com/DnaCalc/soft_x87) gives the logarithms, exponentials and
+angles of either one in software, the same on every machine:
+
+| In Python | Gives |
+|---|---|
+| `soft_x87.ln(121.78, "intel")` | 4.802216138180428 |
+| `soft_x87.ln(121.78, "amd")` | 4.8022161381804285 |
+
+It knows nothing of spreadsheets, and you can use it without DNA Calc, from Python, JavaScript, C#, C or Rust. The packages are with
+[version 0.1.0](https://github.com/DnaCalc/soft_x87/releases/tag/v0.1.0) on GitHub, for Windows, Linux and macOS, and not yet on PyPI,
+npm, NuGet or crates.io. A small example asks
+[which maker's processor calculated these logarithms](https://gist.github.com/govert/abb3c87454fbc5c99e116ad2b2e8a908).
+
+Neither model has a known difference from the processors. That is no proof, and
+[its page on GitHub](https://github.com/DnaCalc/soft_x87#how-close-it-is) says what was compared. Sines and cosines are there for Intel only.
 
 ## Tell us
 

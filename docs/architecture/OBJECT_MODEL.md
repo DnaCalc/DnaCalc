@@ -1586,6 +1586,14 @@ Excel hasn't been asked about these yet, except where it is said.
 - A built-in cell style is found by its English name and by the name the file gives it (`Styles("Normal")` where the file says
   "Standard"). `Name` answers the English one, and the file keeps its own when it is saved.
 - `ActiveWindow.SelectedSheets.HPageBreaks` and `VPageBreaks` are those of the active sheet; on any other `Sheets` they are error 450.
+- `True` where a number is wanted is -1, and a number where a Boolean is wanted counts as `True` unless it is 0
+  (`Selection.Subtotal ... SummaryBelowData:=True` of the macro recorder, `Close 0`, `Protect , 1, 1`).
+- `Font.OutlineFont` and `Font.Shadow` of a shape's text or a button take `False`, as the macro recorder writes them. `True` is refused.
+- `Activate` of a hidden sheet does nothing and gives no error. `Select` of one is error 1004.
+- A worksheet takes up to 65,536 conditional rules and as many validation rules.
+- `IconCriterion.Icon` chooses an icon for one threshold, `xlIconNoCellIcon` for none. The other thresholds keep the icons they
+  show, and `ReverseOrder` is `False` from then on. A new `IconSet` puts its own icons back. Files keep such a rule in the
+  worksheet's extension list (`custom="1"` and `x14:cfIcon`); it is shown, filtered by, saved and copied with its sheet.
 
 ## 11. Open items
 

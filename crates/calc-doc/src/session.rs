@@ -959,6 +959,7 @@ mod tests {
             ],
             reverse: true,
             show_value: true,
+            icons: Vec::new(),
         });
         let dxf = SessionDxf {
             fill: Some("#ffc7ce".to_owned()),

@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-bind-column",
+  "shape": [
+    "bind"
+  ],
+  "source": {
+    "author": "My Online Training Hub",
+    "url": "https://www.myonlinetraininghub.com/relative-named-ranges",
+    "section": "Relative names",
+    "statement": "A relative name resolves against the cell using it. Copying a formula can change the referenced position without changing the name."
+  },
+  "description": "Use fixed row and relative column in a name. Copy across, fill again, then change the middle source.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B1": 5,
+          "C1": 11,
+          "A2": "=InColumn",
+          "E1": "=SUM(A2:C2)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "InColumn",
+        "refers_to": "=Grid!A$1"
+      }
+    ]
+  },
+  "steps": [
+    ["fill-right","Grid!A2:C2"],
+    ["set","Grid!B1",12],
+    ["copy","Grid!A2","Grid!C2"],
+    ["set","Grid!C1",13],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

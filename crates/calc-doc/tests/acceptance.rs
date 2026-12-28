@@ -476,6 +476,7 @@ fn describe(op: &WorkbookOp) -> String {
         WorkbookOp::SetCharts { sheet, charts } => format!("charts {sheet:?} {charts:?}"),
         WorkbookOp::SetShapes { sheet, shapes } => format!("shapes {sheet:?} {shapes:?}"),
         WorkbookOp::SetControls { sheet, controls } => format!("controls {sheet:?} {controls:?}"),
+        WorkbookOp::SetStacking { sheet, order } => format!("stacking {sheet:?} {order:?}"),
         WorkbookOp::SetSparklines { sheet, groups } => format!("sparklines {sheet:?} {groups:?}"),
         WorkbookOp::SetTables(tables) => format!("tables {tables:?}"),
         WorkbookOp::SetValidations { sheet, rules } => format!("validation {sheet:?} {rules:?}"),
@@ -688,6 +689,7 @@ fn features(op: &WorkbookOp, out: &mut BTreeSet<String>) {
         WorkbookOp::SetCharts { .. } => "op:charts".to_owned(),
         WorkbookOp::SetShapes { .. } => "op:shapes".to_owned(),
         WorkbookOp::SetControls { .. } => "op:controls".to_owned(),
+        WorkbookOp::SetStacking { .. } => "op:stacking".to_owned(),
         WorkbookOp::SetSparklines { .. } => "op:sparklines".to_owned(),
         WorkbookOp::SetTables(..) => "op:tables".to_owned(),
         // Wire version 1 refuses review state as EncodeError::ReviewNotes.

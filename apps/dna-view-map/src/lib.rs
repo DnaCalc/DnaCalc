@@ -1,10 +1,27 @@
-//! A bounded schematic over the same Excel addresses as the Classic worksheet.
+//! The workbook as blocks and wires: named cells, formulas and tables, and which of them reads which. One canvas
+//! shows a small workbook whole, and a large one by worksheets, by one worksheet or by a part of it.
 
 mod add;
-mod board;
+mod blocks;
+mod canvas;
+mod captions;
+mod clock;
 mod commands;
-mod detail;
+mod director;
+mod edits;
+mod examples;
+mod keep;
+mod layout;
+mod levels;
+mod memories;
 mod model;
+mod places;
+mod recording;
+mod rewire;
+mod scope;
+mod side;
+mod studio;
+mod time;
 
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, Census};
@@ -15,9 +32,6 @@ use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 
 pub const ID: &str = "map";
-const OVERVIEW_NODES: usize = 60;
-const MAX_NODES: usize = 200;
-const MAX_EDGES: usize = 400;
 
 const SURVEY: Budget = Budget {
     cells: 2_000_000,
@@ -32,9 +46,8 @@ pub const BLOCK: &str = "model-map";
 
 /// The view's own commands on the toolbar of the window.
 const TOOLS: &[Contribution] = &[
-    Contribution { command: "map.back", label: "Zoom out" },
-    Contribution { command: "map.drill", label: "Zoom in" },
-    Contribution { command: "map.inventory", label: "Sheets" },
+    Contribution { command: "map.back", label: "One level out" },
+    Contribution { command: "map.drill", label: "One level in" },
     Contribution { command: "map.connections", label: "Connections" },
     Contribution { command: "map.companion", label: "Grid companion" },
 ];
@@ -44,7 +57,7 @@ const COMPOSITION: Composition = Composition {
     id: ID,
     title: "Model map",
     profile: "excel-365-win-en-us",
-    layout: ViewLayout { stage: &[BLOCK], strip: StripContents::General, contributions: TOOLS, ribbon: false },
+    layout: ViewLayout { stage: &[BLOCK], strip: StripContents::General, contributions: TOOLS, ribbon: false, own_entry: true },
     key_tips: None,
     panel: None,
 };
@@ -54,7 +67,7 @@ pub fn install(registry: &mut Registry) {
         .states(&["reading", "refused"])
         .focus(BlockFocus::Tab)
         .example(serde_json::json!({}), serde_json::json!({}));
-    registry.block(spec, |part| board::mount(part.session, part.session.local::<MapState>()).into_any());
+    registry.block(spec, |part| levels::mount(part.session, part.session.local::<MapState>()).into_any());
     registry.block_commands(BLOCK, |scope, session| commands::install(scope, session, session.local::<MapState>()));
     registry.block_cancel(BLOCK, |session| commands::back(session, session.local()));
     registry.block_locate(BLOCK, |part, selection| locate(part.session, part.session.local(), selection));
@@ -65,14 +78,11 @@ pub fn install(registry: &mut Registry) {
             session.local::<MapState>().set_scope(session, Scope::Sheet(sheet));
         }
     });
-    // A workbook can always be read at the sheet level.
+    // A workbook can always be read by its worksheets.
     registry.block_fit(BLOCK, |census| {
-        if census.sheets.len() > OVERVIEW_NODES {
-            Fit::Simplified {
-                shown: OVERVIEW_NODES as u64,
-                total: census.sheets.len() as u64,
-                explanation: "Use the sheet inventory to open any omitted worksheet.".into(),
-            }
+        let (shown, total) = (model::SMALL_ITEMS as u64, census.sheets.len() as u64);
+        if total > shown {
+            Fit::Simplified { shown, total, explanation: "The list beside the map has every worksheet.".into() }
         } else {
             Fit::Whole
         }
@@ -85,8 +95,8 @@ enum Scope {
     #[default]
     Book,
     Sheet(Sheet),
+    /// A part of a worksheet.
     Block(Area),
-    Excerpt(Area),
 }
 
 impl Scope {
@@ -94,9 +104,7 @@ impl Scope {
         match self {
             Self::Book => None,
             Self::Sheet(sheet) => Some(sheet),
-            Self::Block(Area(first, _)) | Self::Excerpt(Area(first, _)) => {
-                Some(Sheet(first.0, first.1))
-            }
+            Self::Block(Area(first, _)) => Some(Sheet(first.0, first.1)),
         }
     }
 }
@@ -106,11 +114,7 @@ struct MapState {
     scope: RwSignal<Option<(WorkbookId, Scope)>>,
     rewire: RwSignal<Option<(WorkbookId, Key)>>,
     listing: RwSignal<bool>,
-    expanded: RwSignal<bool>,
-    inventory: RwSignal<bool>,
     companion: RwSignal<bool>,
-    node_page: RwSignal<usize>,
-    wire_page: RwSignal<usize>,
     /// What is typed in the line that adds a box.
     line: RwSignal<String>,
     field: NodeRef<leptos::html::Input>,
@@ -119,6 +123,7 @@ struct MapState {
     /// The line being entered, and the ones typed before it was done.
     entering: RwSignal<Option<add::Entering>>,
     waiting: RwSignal<std::collections::VecDeque<add::Typed>>,
+    studio: studio::Studio,
 }
 
 impl Default for MapState {
@@ -127,16 +132,13 @@ impl Default for MapState {
             scope: RwSignal::new(None),
             rewire: RwSignal::new(None),
             listing: RwSignal::new(false),
-            expanded: RwSignal::new(false),
-            inventory: RwSignal::new(false),
             companion: RwSignal::new(false),
-            node_page: RwSignal::new(0),
-            wire_page: RwSignal::new(0),
             line: RwSignal::new(String::new()),
             field: NodeRef::new(),
             editing: RwSignal::new(None),
             entering: RwSignal::new(None),
             waiting: RwSignal::default(),
+            studio: studio::Studio::default(),
         }
     }
 }
@@ -152,10 +154,8 @@ impl MapState {
 
     fn set_scope(self, session: Session, scope: Scope) {
         self.rewire.set(None);
-        self.expanded.set(false);
-        self.node_page.set(0);
-        self.wire_page.set(0);
-        self.inventory.set(false);
+        // Each picture is drawn at the size that fits it.
+        self.studio.fits.set(true);
         self.scope
             .set(session.stamp().map(|stamp| (stamp.workbook, scope)));
     }
@@ -223,7 +223,7 @@ fn locate(session: Session, state: MapState, selection: &Selection) -> Located {
         Scope::Sheet(active) if active == sheet => Located::Within {
             label: sheet_name(session, sheet),
         },
-        Scope::Block(area) | Scope::Excerpt(area)
+        Scope::Block(area)
             if selection.active.is_some_and(|at| contains(area, at)) =>
         {
             Located::Exact

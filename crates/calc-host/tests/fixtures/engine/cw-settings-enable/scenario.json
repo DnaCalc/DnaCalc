@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-settings-enable",
+  "shape": [
+    "settings"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://decisionmodels.com/calcsecretse.htm",
+    "section": "Controlling Excel calculation",
+    "statement": "Calculation mode, iteration, maximum iterations and maximum change are Excel calculation settings. Manual mode permits explicit calculation requests."
+  },
+  "description": "Set iteration on three times without changing the limit. Compare the counter after each property write.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "H1": "=H1+1"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["iteration",true],
+    ["iteration",true],
+    ["iteration",true],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

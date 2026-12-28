@@ -31,7 +31,7 @@ impl WorkbookAutomation {
         );
         handlers.on("DialogSheet", "Activate", InvokeKind::Method, |model, target, call| {
             no_args(call)?;
-            model.activate_sheet(target, "DialogSheet", "Activate")?;
+            model.activate_sheet(target, "DialogSheet")?;
             Ok(AutoValue::Empty)
         });
         handlers.on("Sheets", "Select", InvokeKind::Method, Self::sheets_select);
@@ -244,21 +244,16 @@ impl WorkbookAutomation {
         })
     }
 
-    /// Makes `sheet` the active sheet with the selection it last held (A1 when it never held one).
-    fn activate_sheet(
-        &self,
-        target: &ObjectRef,
-        class: &str,
-        member: &str,
-    ) -> Result<(), AutoError> {
+    /// Makes `sheet` the active sheet with the selection it last held (A1 when it never held one). A hidden sheet stays
+    /// where it is, without an error (Excel 16.0, ww36 ds57).
+    fn activate_sheet(&self, target: &ObjectRef, class: &str) -> Result<(), AutoError> {
         let sheet = Self::worksheet_sheet(target)?;
         self.with_write(|session| {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;
-            if !Self::visible_sheet(session, sheet) {
-                return Err(Self::failed(class, member));
+            if Self::visible_sheet(session, sheet) {
+                self.activate_in_session(session, sheet, class, "Activate")?;
             }
-            self.activate_in_session(session, sheet, class, member)?;
             Ok(AutoValue::Empty)
         })
         .map(|_| ())
@@ -294,11 +289,7 @@ impl WorkbookAutomation {
         if call.args.len() > 1 {
             return Err(geometry::bad_count());
         }
-        let replace = match call.arg(0) {
-            AutoValue::Missing | AutoValue::Empty | AutoValue::Bool(true) => true,
-            AutoValue::Bool(false) => false,
-            _ => return Err(geometry::type_mismatch()),
-        };
+        let replace = geometry::flag(call.arg(0), true)?;
         let sheet = Self::worksheet_sheet(target)?;
         self.with_write(|session| {
             let meta = self.metadata()?;
@@ -368,7 +359,7 @@ impl WorkbookAutomation {
 
     fn worksheet_activate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        self.activate_sheet(target, "Worksheet", "Activate")?;
+        self.activate_sheet(target, "Worksheet")?;
         Ok(AutoValue::Empty)
     }
 
@@ -379,10 +370,7 @@ impl WorkbookAutomation {
         if call.args.len() > 2 {
             return Err(geometry::bad_count());
         }
-        match call.arg(1) {
-            AutoValue::Missing | AutoValue::Empty | AutoValue::Bool(_) => {}
-            _ => return Err(geometry::type_mismatch()),
-        }
+        geometry::flag(call.arg(1), false)?;
         // A range of another open workbook goes to that workbook; text and the remembered range to the active one.
         let routed = match call.arg(0) {
             AutoValue::Object(ObjectRef {

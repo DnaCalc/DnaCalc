@@ -926,43 +926,55 @@ fn same(site: &Site<'_>, x: &CalcValue, y: &CalcValue) -> Step<bool> {
     }
 }
 
+/// The numbers of the texts a UNIQUE has met: texts that compare as equal have the same one, whose collation sort key
+/// is built once for each text.
+#[derive(Default)]
+struct TextNumbers<'a> {
+    texts: HashMap<&'a [u16], u64>,
+    keys: HashMap<Vec<u8>, u64>,
+}
+
+impl<'a> TextNumbers<'a> {
+    /// `None` when the sort key of `text` is not built (dc-zsn.1).
+    fn of(&mut self, text: &'a [u16]) -> Option<u64> {
+        if let Some(&number) = self.texts.get(text) {
+            return Some(number);
+        }
+        let next = self.keys.len() as u64;
+        let number = *self.keys.entry(comparison::text_bucket(text)?).or_insert(next);
+        self.texts.insert(text, number);
+        Some(number)
+    }
+}
+
 /// A coarse key under which equal cells always fall together (text by its collation sort key,
 /// numbers by their bits), so each line is compared only with the lines that share it; `None`
-/// when a text's sort key is not built (dc-zsn.1) or a cell holds an unqualified nonfinite number.
-fn bucket(cells: &[CalcValue], references: &[Option<u64>]) -> Option<String> {
-    let mut key = String::new();
-    for (cell, reference) in cells.iter().zip(references) {
+/// when a text's sort key is not built or a cell holds an unqualified nonfinite number.
+fn bucket<'a>(
+    cells: &'a [CalcValue],
+    references: &[Option<u64>],
+    texts: &mut TextNumbers<'a>,
+    names: &mut HashMap<String, u64>,
+) -> Option<Vec<(u8, u64)>> {
+    let key = |(cell, reference): (&'a CalcValue, &Option<u64>)| {
         if let Some(reference) = reference {
-            key.push_str(&format!("r{reference:x}|"));
-            continue;
+            return Some((b'r', *reference));
         }
         if let Some(name) = lookup::callable_name(cell) {
-            key.push_str(&format!("c{name}|"));
-            continue;
+            let next = names.len() as u64;
+            return Some((b'c', *names.entry(name.to_string()).or_insert(next)));
         }
-        match cell.core_ref() {
-            CoreRef::Number(n) if cell.is_excel_overflow() => {
-                key.push_str(&format!("o{:x}|", n.to_bits()));
-            }
-            CoreRef::Number(n) => {
-                if !n.is_finite() {
-                    return None;
-                }
-                key.push_str(&format!("n{:x}|", (n + 0.0).to_bits()));
-            }
-            CoreRef::Text(t) => {
-                key.push('t');
-                for byte in comparison::text_bucket(t.utf16_code_units())? {
-                    key.push_str(&format!("{byte:02x}"));
-                }
-                key.push('|');
-            }
-            CoreRef::Logical(b) => key.push_str(if b { "T|" } else { "F|" }),
-            CoreRef::Error(code) => key.push_str(&format!("e{}|", code as u8)),
-            _ => key.push_str("b|"),
-        }
-    }
-    Some(key)
+        Some(match cell.core_ref() {
+            CoreRef::Number(n) if cell.is_excel_overflow() => (b'o', n.to_bits()),
+            CoreRef::Number(n) if !n.is_finite() => return None,
+            CoreRef::Number(n) => (b'n', (n + 0.0).to_bits()),
+            CoreRef::Text(t) => (b't', texts.of(t.utf16_code_units())?),
+            CoreRef::Logical(b) => (b'l', u64::from(b)),
+            CoreRef::Error(code) => (b'e', code as u64),
+            _ => (b'b', 0),
+        })
+    };
+    cells.iter().zip(references).map(key).collect()
 }
 
 /// For UNIQUE given an array of references (OFFSET or INDIRECT lifted over an array, dc-b1l): each
@@ -1040,7 +1052,7 @@ fn unique(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<C
     let [by_col, exactly_once] = flags;
     let array = if cells && !by_col {
         // Every row below the last held one is the same blank row: two of them stand for all.
-        let (g, _) = kit::used_grid(site, a, 0, 2, sv)?;
+        let (g, _) = kit::used_grid(site, a, 0, 2, false, sv)?;
         let shape = ArrayShape {
             rows: g.rows,
             cols: g.cols,
@@ -1056,12 +1068,14 @@ fn unique(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<C
     let lines: Vec<Vec<CalcValue>> = (0..len).map(|i| line(&array, i, by_col)).collect();
     let references = held_reference_keys(site, &lines, sv)?;
     // Each line's group: the first earlier line equal to it, or itself.
-    let mut buckets: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut buckets: HashMap<&[(u8, u64)], Vec<usize>> = HashMap::new();
     let mut group = vec![0usize; len];
     // Where one line has no key, every line is compared with every other.
-    let keys: Option<Vec<String>> = lines.iter().zip(&references).map(|(line, held)| bucket(line, held)).collect();
+    let (mut texts, mut names) = (TextNumbers::default(), HashMap::new());
+    let keys: Option<Vec<_>> =
+        lines.iter().zip(&references).map(|(line, held)| bucket(line, held, &mut texts, &mut names)).collect();
     for i in 0..len {
-        let key = keys.as_ref().map(|keys| keys[i].clone()).unwrap_or_default();
+        let key = keys.as_ref().map(|keys| keys[i].as_slice()).unwrap_or_default();
         let members = buckets.entry(key).or_default();
         let mut found = None;
         for &j in members.iter() {

@@ -29,7 +29,7 @@ use calc_doc_model::{CellInput, DataTable, DataTableInputs, ModelRoot};
 use calc_fml::reference::{CellRun, ReferenceReader, SpillExtent};
 use calc_fml::{
     EvalFault, EvalFrame, EvalScratch, EvaluationObserver, EvaluationReport,
-    FormulaEvaluationContext, evaluate,
+    FormulaEvaluationContext, FormulaInstance, evaluate,
 };
 use calc_value::{CalcValue, CellKey, GridArea, NodeId, NumericMode};
 use std::cell::{Cell, RefCell};
@@ -275,6 +275,9 @@ pub(crate) fn evaluate_cell(
     let Some((formula, pairs)) = table.what_if(at) else {
         return TableOutcome::Refused(refusal("a data table cell outside its table"));
     };
+    if table.deleted().contains(&true) {
+        return TableOutcome::Value { value: CalcValue::error(calc_value::WorksheetErrorCode::Ref), external: false, earlier: Vec::new() };
+    }
     let uncomputed = Cell::new(None);
     let external = Cell::new(false);
     let under = |overrides: BTreeMap<CellKey, CalcValue>, observe| WhatIf {
@@ -348,7 +351,10 @@ pub(crate) fn evaluate_cell(
     let outcome = match what_if.affected.at(formula).filter(|_| !what_if.overrides.contains_key(&formula)) {
         Some(node) => what_if.outcome(node).and_then(|outcome| match outcome {
             SpillOutcome::Scalar(value) => Ok(value),
-            _ => Err(refusal("a data table whose formula's value is an array or a LAMBDA value")),
+            SpillOutcome::Blocked { .. } => Ok(CalcValue::error(calc_value::WorksheetErrorCode::Spill)),
+            SpillOutcome::Fills(_) => {
+                Err(refusal("a data table whose formula's value is an array or a LAMBDA value"))
+            }
         }),
         None => what_if
             .cell(formula)
@@ -364,6 +370,40 @@ pub(crate) fn evaluate_cell(
         Ok(value) => TableOutcome::Value { value, external: external.get(), earlier },
         Err(refused) => TableOutcome::Refused(refused),
     }
+}
+
+/// The value of the formula in the cell `at` if the cells of `overrides` held these values, and every other cell what
+/// it holds: no other formula is evaluated again, also none that reads those cells. `None` when it reads a formula
+/// cell without a value.
+pub(crate) fn value_with(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    view: RecalcView<'_>,
+    mode: &NumericMode,
+    at: CellKey,
+    overrides: BTreeMap<CellKey, CalcValue>,
+) -> Result<Option<CalcValue>, NotModeled> {
+    let node = state.node_at(at).ok_or_else(|| refusal("a changed input of a cell without a formula"))?;
+    let (uncomputed, external) = (Cell::new(None), Cell::new(false));
+    let what_if = WhatIf {
+        state,
+        inputs,
+        view,
+        mode,
+        environment: state.environment(),
+        affected: Arc::default(),
+        overrides,
+        round: &|_, value| Ok(value),
+        memo: RefCell::default(),
+        depth: Cell::new(0),
+        deeper: Cell::new(None),
+        refused: RefCell::default(),
+        uncomputed: &uncomputed,
+        external: &external,
+        observe: RefCell::default(),
+    };
+    let value = what_if.value(node);
+    if uncomputed.get().is_some() { Ok(None) } else { value.map(Some) }
 }
 
 /// The cell `at` of `table` and those that Excel works out before it with the same input cells, the last first: down
@@ -565,6 +605,11 @@ impl WhatIf<'_> {
             }
             None => return Err(refusal("a data table whose formula is not bound")),
         };
+        let direct = self.over_ordinary_numbers(node, instance, role);
+        #[cfg(not(debug_assertions))]
+        if let Some(value) = direct {
+            return self.placed(live_anchor(self.state, node), role, value);
+        }
         let mut reader = WhatIfReader { what_if: self, denial: Cell::new(None) };
         let mut scratch = EvalScratch::new();
         let catalog = SnapshotCatalog::new(self.inputs);
@@ -618,6 +663,13 @@ impl WhatIf<'_> {
         if taken.is_some() {
             *self.observe.borrow_mut() = taken;
         }
+        #[cfg(debug_assertions)]
+        if let Some(direct) = direct {
+            let bits = |value: &CalcValue| value.as_number().map(f64::to_bits);
+            let value = evaluated.as_ref().ok();
+            debug_assert_eq!(Some(&direct), value, "{:?} without the evaluator", live_anchor(self.state, node));
+            debug_assert_eq!(Some(bits(&direct)), value.map(bits), "{:?}", live_anchor(self.state, node));
+        }
         match evaluated {
             Ok(value) => self.placed(live_anchor(self.state, node), role, value),
             Err(fault) => Err(self
@@ -626,6 +678,37 @@ impl WhatIf<'_> {
                 .clone()
                 .unwrap_or(NotModeled::Evaluation(fault))),
         }
+    }
+
+    /// The value of a formula over single cells that all hold numbers under the substitution
+    /// ([`FormulaInstance::over_ordinary_numbers`]), as a recalculation takes it. The table's own formula
+    /// has an observer, and the evaluator shows it what it does.
+    fn over_ordinary_numbers(&self, node: NodeId, instance: &FormulaInstance, role: ArrayRole) -> Option<CalcValue> {
+        let observed = |observe: &TableObserver<'_>| observe.formula == Some(node) && !observe.observer.is_silent();
+        if !instance.plan().over_numbers()
+            || role != ArrayRole::Cell
+            || self.view.iterates.is_some()
+            || self.view.range_refused.is_some_and(|nodes| !nodes.is_empty())
+            || !self.affected.arrays.is_empty()
+            || !self.state.pivot_results.cells.is_empty()
+            || !self.state.pivot_results.issues.is_empty()
+            || self.observe.borrow().as_ref().is_some_and(observed)
+        {
+            return None;
+        }
+        instance.over_ordinary_numbers(self.mode, |at| {
+            let plain = |value: &CalcValue| value.as_number().filter(|_| value.is_plain());
+            if let Some(value) = self.overrides.get(&at) {
+                return plain(value);
+            }
+            match self.affected.at(at) {
+                Some(node) => match self.outcome(node) {
+                    Ok(SpillOutcome::Scalar(value)) => plain(&value),
+                    _ => None,
+                },
+                None => self.view.plain_number(at).map(|(number, _)| number),
+            }
+        })
     }
 
     /// What `value`, the result of the formula at `anchor`, puts in the cells.
@@ -727,13 +810,16 @@ impl WhatIf<'_> {
 }
 
 /// The formula that Excel shows in the cells a what-if table fills: `=TABLE(A2,A1)`, `=TABLE(,A1)`
-/// (Excel 16.0.20625, engine case data-table).
-pub fn shown_call(inputs: DataTableInputs) -> String {
-    let name = |cell: CellKey| format!("{}{}", calc_fml::reference::column_letters(cell.column()), cell.row());
-    match inputs {
-        DataTableInputs::Row(row) => format!("=TABLE({},)", name(row)),
-        DataTableInputs::Column(column) => format!("=TABLE(,{})", name(column)),
-        DataTableInputs::Both { row, column } => format!("=TABLE({},{})", name(row), name(column)),
+/// (Excel 16.0.20625, engine case data-table), `=TABLE(,#REF!)` when the input cell was deleted.
+pub fn shown_call(table: &DataTable) -> String {
+    let name = |index: usize, cell: CellKey| match table.deleted()[index] {
+        true => "#REF!".to_owned(),
+        false => format!("{}{}", calc_fml::reference::column_letters(cell.column()), cell.row()),
+    };
+    match table.inputs() {
+        DataTableInputs::Row(row) => format!("=TABLE({},)", name(0, row)),
+        DataTableInputs::Column(column) => format!("=TABLE(,{})", name(0, column)),
+        DataTableInputs::Both { row, column } => format!("=TABLE({},{})", name(0, row), name(1, column)),
     }
 }
 

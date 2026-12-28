@@ -197,6 +197,27 @@ impl GridArea {
         })
     }
 
+    /// The one rectangle this area and `next` make, when `next` is just below or just to the right of it.
+    pub fn joined(self, next: Self) -> Option<Self> {
+        let under = self.left == next.left && self.right == next.right && self.bottom + 1 == next.top;
+        let beside = self.top == next.top && self.bottom == next.bottom && self.right + 1 == next.left;
+        (self.sheet == next.sheet && (under || beside)).then_some(Self { bottom: next.bottom, right: next.right, ..self })
+    }
+
+    /// The cells of `areas` in fewer of them: those that follow each other and make one rectangle are one, so that
+    /// a block given cell by cell is looked up once.
+    pub fn join_all(areas: impl IntoIterator<Item = Self>) -> Vec<Self> {
+        let mut joined: Vec<Self> = Vec::new();
+        for mut area in areas {
+            while let Some(both) = joined.last().and_then(|before| before.joined(area)) {
+                joined.pop();
+                area = both;
+            }
+            joined.push(area);
+        }
+        joined
+    }
+
     /// Remove a rectangle using at most four disjoint rectangles. Shared by selection and
     /// address-scope transforms; it never fills the holes of a selection's bounding rectangle.
     pub fn subtract(self, removed: Self) -> Vec<Self> {

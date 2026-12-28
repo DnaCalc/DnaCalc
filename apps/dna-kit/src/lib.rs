@@ -6,6 +6,7 @@ pub mod arrange;
 mod assistant;
 pub mod border_pen;
 pub mod shapes;
+pub mod changes;
 pub mod charts;
 pub mod checkboxes;
 pub mod pivots;
@@ -23,6 +24,7 @@ pub mod dock;
 #[cfg(target_arch = "wasm32")]
 mod extension;
 pub mod files;
+pub mod workshop;
 pub mod fill_lists;
 pub mod excel_version;
 pub mod processor;

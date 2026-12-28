@@ -60,6 +60,7 @@ impl Op {
 // The standalone atlas runs tests via the selftest command. Its path
 // imports have workspace-only test dependencies under cfg(test).
 pub fn selftest() {
+    probe::test_grid();
     for amd in [false, true] {
         for &name in &NAMES[..if amd { 4 } else { 8 }] {
             let op = Op { name, amd };
@@ -98,6 +99,9 @@ pub fn selftest() {
             // model, including the other vendor when no such CPU is here.
             let mut rng = Rng(127);
             for &path in inputs::paths(op) {
+                if op.amd || path.ends_with("-quadrant") {
+                    test_focus(op, path);
+                }
                 for _ in 0..16 {
                     let args = inputs::draw(op, path, &mut rng);
                     let base = probe::evaluate(op, args, CW_RN, Change::None, Some(&mut trace));
@@ -120,6 +124,44 @@ pub fn selftest() {
             assert!(sensitive && coefficient, "{name} amd={amd}");
         }
     }
+}
+
+// A candidate must expose a *single* adjacent coefficient in the real
+// output, including the extra cut and add on the reflected atan paths.
+// Keep these checks portable between the two vendors.
+fn test_focus(op: Op, path: &str) {
+    let filter = probe::Focus::new(op, path).unwrap();
+    let mut rng = Rng(28107);
+    let ((y, x), fault) = (0..300_000)
+        .find_map(|_| filter.draw(&mut rng))
+        .unwrap_or_else(|| panic!("no focused input for {} {path}", op.name));
+    assert!(matches!(fault, Change::Coefficient(_, _, -1 | 1)));
+    if op.name == "FPATAN" {
+        let (sy, my) = parts(&y);
+        let (sx, mx) = parts(&x);
+        let quadrant = sx >= 0x8000 || (sy & 0x7fff, my) > (sx & 0x7fff, mx);
+        assert_eq!(quadrant, path.ends_with("quadrant"));
+        if !op.amd {
+            let Change::Coefficient(group, ..) = fault else {
+                unreachable!()
+            };
+            assert_eq!(group == "FPATAN_SMALL", path.starts_with("small"));
+        }
+    }
+    assert!(
+        MODES.into_iter().any(|cw| {
+            let base = op.original((y, x), cw);
+            assert_eq!(
+                probe::evaluate(op, (y, x), cw, Change::None, None)
+                    .bits
+                    .value,
+                base
+            );
+            probe::evaluate(op, (y, x), cw, fault, None).bits.value != base
+        }),
+        "{} {path} {fault:?}",
+        op.name
+    );
 }
 
 fn display(a: Answer) -> String {
@@ -238,6 +280,47 @@ struct Options {
     focus: Option<u64>,
 }
 
+impl Options {
+    fn attempts(&self) -> u64 {
+        self.focus.unwrap_or(self.draws.saturating_mul(4))
+    }
+}
+
+// No processor calls or vendor scores here. Try each immediate neighbour
+// separately in the temporary copy, using only focused operands. Seed the
+// list of axes independently so even a filter returning nothing reports
+// every missed control.
+fn controls(op: Op, path: &str, opt: &Options, rng: &mut Rng) {
+    let filter = probe::Focus::new(op, path).expect("path has no focused search");
+    let sample = inputs::draw(op, path, &mut Rng(127));
+    let mut trace = Trace::default();
+    probe::evaluate(op, sample, CW_RN, Change::None, Some(&mut trace));
+    let mut bounds = bounds::Bounds::controls();
+    bounds.init(&trace.groups);
+    assert!(!trace.groups.is_empty());
+    let (mut attempted, mut kept) = (0, 0);
+    for _ in 0..opt.attempts() {
+        attempted += 1;
+        let Some((args, change)) = filter.draw(rng) else {
+            continue;
+        };
+        kept += 1;
+        let base = probe::evaluate(op, args, CW_RN, Change::None, Some(&mut trace));
+        assert_eq!(base.bits.value, op.original(args, CW_RN));
+        if change != Change::None {
+            let alt = probe::evaluate(op, args, CW_RN, change, None);
+            assert_ne!(base.bits, alt.bits, "invisible {change:?} {args:?}");
+        }
+        bounds.init(&trace.groups);
+        bounds.learn(op, args, &base);
+        if bounds.finished() {
+            break;
+        }
+    }
+    println!("controls\t{}\t{path}\t{attempted}\t{kept}", op.name);
+    bounds.report(op, path);
+}
+
 fn midpoints(op: Op, path: &str, opt: &Options, rng: &mut Rng, totals: &mut Count) {
     let mut stages: BTreeMap<(usize, probe::Site), Stage> = BTreeMap::new();
     let mut trace = Trace::default();
@@ -248,21 +331,27 @@ fn midpoints(op: Op, path: &str, opt: &Options, rng: &mut Rng, totals: &mut Coun
     let mut constant_caught = false;
     let mut planted = None;
     let mut caught = false;
-    let table = (!op.amd && (op.name, path) == ("F2XM1", "table")).then(probe::ExpTable::new);
-    let focus = if table.is_some() {
-        opt.focus.unwrap_or(opt.draws.saturating_mul(4))
-    } else {
-        0
-    };
+    let filter = probe::Focus::new(op, path);
+    let focus = if filter.is_some() { opt.attempts() } else { 0 };
+    let mut directed = Count::default();
+    let mut kept = 0;
+    // With no general draws, replay the control stream independently
+    // of any additional y choices in stage and endpoint checks.
+    let mut stream = (opt.draws == 0).then_some(Rng(rng.0));
     for draw in 0..opt.draws.saturating_add(focus) {
         let focused = draw >= opt.draws;
-        let mut args = if focused {
-            let Some(x) = table.as_ref().unwrap().even(rng) else {
+        let (mut args, target) = if focused {
+            let Some(pick) = filter
+                .as_ref()
+                .unwrap()
+                .draw(stream.as_mut().unwrap_or(rng))
+            else {
                 continue;
             };
-            (soft87::ext_one(), x)
+            kept += 1;
+            pick
         } else {
-            inputs::draw(op, path, rng)
+            (inputs::draw(op, path, rng), Change::None)
         };
         let mut base = probe::evaluate(op, args, CW_RN, Change::None, Some(&mut trace));
         if trace.steps.is_empty() {
@@ -303,6 +392,14 @@ fn midpoints(op: Op, path: &str, opt: &Options, rng: &mut Rng, totals: &mut Coun
         }
         tries += 1;
         bounds.init(&trace.groups);
+        // A one-step coefficient change can propagate through an
+        // addition even outside the generic stage window.
+        if let Change::Coefficient(group, index, delta) = target {
+            let id = format!("{path}/{group}[{index}]/{delta:+}");
+            if !ask(op, args, &id, target, &mut directed) {
+                bounds.learn(op, args, &base);
+            }
+        }
         if constant_control.is_none() {
             constant_control = trace
                 .groups
@@ -355,11 +452,15 @@ fn midpoints(op: Op, path: &str, opt: &Options, rng: &mut Rng, totals: &mut Coun
         bounds.target(op, args, &base, rng);
     }
     if focus > 0 {
-        println!(
-            "focus\t{}\t{path}\t{focus}\t{}",
-            op.name,
-            tries.saturating_sub(opt.draws)
-        );
+        println!("focus\t{}\t{path}\t{focus}\t{kept}", op.name);
+        if directed.asked > 0 {
+            println!(
+                "directed\t{}\t{path}\t{}\t{}",
+                op.name, directed.asked, directed.bad
+            );
+        }
+        totals.asked += directed.asked;
+        totals.bad += directed.bad;
     }
     bounds.report(op, path);
     totals.asked += bounds.count.asked;
@@ -395,7 +496,7 @@ pub fn run(args: &[String]) {
     let mut only = None;
     let mut path_filter = None;
     let mut cases = 65536;
-    let mut samples_only = false;
+    let mut phase = "all";
     let mut opt = Options {
         seed: 1,
         draws: 1_000_000,
@@ -409,11 +510,8 @@ pub fn run(args: &[String]) {
         match k.as_str() {
             "--cases" => cases = v.parse().unwrap(),
             "--phase" => {
-                samples_only = match v.as_str() {
-                    "samples" => true,
-                    "all" => false,
-                    _ => panic!("expected samples or all"),
-                }
+                assert!(matches!(v.as_str(), "samples" | "controls" | "all"));
+                phase = v;
             }
             "--only" => only = Some(v.as_str()),
             "--path" => path_filter = Some(v.as_str()),
@@ -432,26 +530,42 @@ pub fn run(args: &[String]) {
             _ => panic!("unknown search option {k}"),
         }
     }
-    assert!(opt.goal > 0 && opt.draws > 0 && (1..=63).contains(&opt.window));
-    let cpu = hw::fingerprint(None);
-    let vendor = &cpu.iter().find(|t| t.0 == "vendor").unwrap().1;
+    assert!(opt.goal > 0 && (1..=63).contains(&opt.window));
+    assert!(
+        opt.draws > 0 || opt.attempts() > 0,
+        "--draws 0 needs --focus N, or the search asks nothing"
+    );
+    let samples_only = phase == "samples";
+    let controls_only = phase == "controls";
     let required = if amd { "AuthenticAMD" } else { "GenuineIntel" };
-    if vendor != required {
-        eprintln!("search requires {required}, this processor reports {vendor}");
-        std::process::exit(2);
+    if controls_only {
+        println!(
+            "software-controls\t{required}\tseed={}\tfocus={}",
+            opt.seed,
+            opt.attempts()
+        );
+    } else {
+        // Only the CPUID vendor is needed for search.
+        let cpu = hw::fingerprint(Some("unknown"));
+        let vendor = &cpu.iter().find(|t| t.0 == "vendor").unwrap().1;
+        if vendor != required {
+            eprintln!("search requires {required}, this processor reports {vendor}");
+            std::process::exit(2);
+        }
+        println!(
+            "search\t{vendor}\tseed={}\tdraws={}\tgoal={}\twindow={}\tcases={cases}",
+            opt.seed, opt.draws, opt.goal, opt.window
+        );
+        println!(
+            "columns\tinstruction\tpath\tindex\tmode+bits\tline:column\tseen\tclose\tasked\twithin-1/1024\ton-boundary\tdiffer"
+        );
     }
-    println!(
-        "search\t{vendor}\tseed={}\tdraws={}\tgoal={}\twindow={}\tcases={cases}",
-        opt.seed, opt.draws, opt.goal, opt.window
-    );
-    println!(
-        "columns\tinstruction\tpath\tindex\tmode+bits\tline:column\tseen\tclose\tasked\twithin-1/1024\ton-boundary\tdiffer"
-    );
     assert!(
         !(samples_only && path_filter.is_some()),
         "select a path only for the midpoint search"
     );
     let mut ran = false;
+    let mut differ = false;
     for (n, &name) in NAMES[..if amd { 4 } else { 8 }].iter().enumerate() {
         if only.is_some_and(|s| s != name) {
             continue;
@@ -464,9 +578,14 @@ pub fn run(args: &[String]) {
             }
             ran = true;
             let mut rng = Rng(opt.seed ^ ((n as u64) << 48) ^ ((p as u64) << 56));
-            if !samples_only {
+            if controls_only {
+                controls(op, path, &opt, &mut rng);
+            } else if !samples_only {
                 midpoints(op, path, &opt, &mut rng, &mut total);
             }
+        }
+        if controls_only {
+            continue;
         }
         if path_filter.is_none() {
             let mut rng = Rng(opt.seed ^ ((n as u64) << 48) ^ 0xf000000000000000);
@@ -490,9 +609,13 @@ pub fn run(args: &[String]) {
             }
         }
         println!(
-            "total\t{name}\t{vendor}\t{}\t{}\t{}",
+            "total\t{name}\t{required}\t{}\t{}\t{}",
             opt.seed, total.asked, total.bad
         );
+        differ |= total.bad > 0;
     }
     assert!(ran, "no matching instruction and path");
+    if differ {
+        std::process::exit(1);
+    }
 }

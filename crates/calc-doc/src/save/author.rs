@@ -662,6 +662,7 @@ pub(super) fn plan(
         .all_sparklines()
         .ne(model.definitions().all_sparklines());
     let controls_changed = base.definitions().all_controls().ne(model.definitions().all_controls());
+    let stacked = model.definitions().all_stackings().next().is_some();
     let pivots_changed = base.definitions().pivots() != model.definitions().pivots();
     let links_changed = base
         .definitions()
@@ -706,6 +707,7 @@ pub(super) fn plan(
         && !tab_colors_changed
         && !sparklines_changed
         && !controls_changed
+        && !stacked
         && !links_changed
         && !validation_changed
         && !scenarios_changed
@@ -1995,6 +1997,13 @@ pub(super) fn plan(
     }
     if shapes_changed || tables_changed || pivots_changed || sheets_written {
         super::slicers::finish(package, workbook_part, &sheets, base, model, &mut out)?;
+    }
+    if stacked {
+        for sheet in sheets.iter().filter(|sheet| model.sheet_by_id(sheet.id()).is_some()) {
+            let controls = model.definitions().controls(sheet.id());
+            let moved = structural.as_ref().map(|edits| super::structural::moved_controls(controls, sheet.id(), base, edits));
+            super::chart::create::restack(package, sheet.part().name(), model, sheet.id(), moved.as_deref().unwrap_or(controls), &mut out)?;
+        }
     }
     if review_changed {
         super::review::finish(

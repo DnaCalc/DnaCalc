@@ -145,6 +145,266 @@ to a midpoint to tell).
 | FYL2XP1 | `3fff:ec6a44d92ed0e787` | `bffc:bf9327d50de9045c` | RD | `bffe:8d4aeb063539d4a4` | `bffe:8d4aeb063539d4a5` |
 | FYL2XP1 | `bfff:bde688f2f8aa63eb` | `3ffd:cd5fbd8c520d9c2c` | RD | `bffe:b8cde0dad5efa4c9` | `bffe:b8cde0dad5efa4c8` |
 
+### Second review on INTEL-6-207 (2026-12-28)
+
+74295d52d gives this processor's answer on everything asked. Random
+operands: 0 of 4,000,000 held back from the author and 0 of 32,000,000
+fresh ones differ, equal shares of the eight instructions. Before these
+repairs (24077806c) the fresh set showed 15,996 differences in F2XM1,
+95 in FPATAN and 34 in FPTAN, and none in the others.
+
+A separate search, written for the review, aimed at two to five
+roundings at once: 0 differences on 132,974 operands where the inner
+choice reaches the result (FPATAN 14,682, FPTAN 71, F2XM1 357, FSIN and
+FCOS 54,497, FSINCOS 63,367), and 0 on 247,171 operands saved from
+earlier reviews. The rows recorded on INTEL-6-60 give the same answers
+here. For each of the 11 coefficients changed after 27ac7dcb0, a
+recorded operand rejects each neighbour at 67 bits.
+
+The review's search saw no visible crossing of both deep sums of direct
+FPATAN, the innermost F2XM1 table sums, the innermost FPTAN table sine
+sum or the deepest odd sums of small FSIN and FCOS. Those rest on the
+operands recorded with the coefficients. No operand is known where the
+Intel model differs from an Intel processor.
+
+### Intel FPATAN quadrant controls (2026-12-28)
+
+Software test only, on an AMD machine. On seed 28107, the
+[focused search](HARNESS.md#directed-search) found both one-step
+changes in magnitude for each of the six small coefficients and each
+of the four table coefficients. It took 4,274,329 attempts and 185
+selected pairs on `small-quadrant`, and 3,558,814 attempts and 100
+selected pairs on `table-quadrant`. Each fault was planted separately
+and compared with the unchanged Intel model. Replaying those pairs
+with the literals changed in a separate copy also exposed the eight-step
+increase in the second table coefficient. On seed 28128 all 20 changes
+were visible again, after 11,191,959 and 1,326,588 attempts respectively.
+No Intel processor was queried.
+
+### Intel small sine and cosine crossings (2026-12-27)
+
+FPTAN and FSINCOS evaluate a single chain per function. FSIN and
+FCOS split the same coefficients into two chains. An initial fit to
+the paired instructions lost FSIN inputs. At a midpoint in one
+half of a split series, find the threshold of its inner sum and
+divide back by the fourth power. That constrains the last coefficient
+of that half independently. Combine both halves with the paired
+bounds. The even cosine sum exceeds 1/2, so the step size for the
+search doubles there.
+
+Changes in magnitude on the 67-bit grid relative to ca15448818,
+with the first two coefficients fixed, on INTEL-6-60. The ranges
+are conditional on the earlier choices and the arithmetic in the
+model. The last two columns give the initial choice in parentheses.
+
+| Series | Index 2 | Index 3 | Index 4 | Index 5 |
+|---|---:|---:|---:|---:|
+| H | 0 | +25 | 27,836…27,850 (27,843) | 21,689,415…21,691,747 (21,690,581) |
+| G | −1 | −324 | 3,326,367…3,326,448 (3,326,407) | 8,379,779,630…8,379,781,097 (8,379,780,364) |
+
+On 176 fresh crossings (7460–7467), checking all four rounding
+modes, differences fell from 9 on FPTAN, 22 on FSIN, 34 on FCOS and
+9 on FSINCOS to 0 each. `intel_trig_small_inner_sums` also guards
+an input lost in a preliminary fit.
+
+On 28 December we used the ratio of the two phase speeds to
+solve for both midpoints more closely. Approximate the ratio by
+a fraction, then step straight to the residue class where the
+second sum can round either way. Check the nearby operands after
+including curvature of the fourth power. All four initial choices
+above were off. The following are changes in magnitude from
+27ac7dcb0. Each interval contains one grid point.
+
+| Term | Lower bound | Upper bound | Change |
+|---|---:|---:|---:|
+| H[4] | +0.910 | +1.733 | +1 |
+| H[5] | −559.013 | −558.231 | −559 |
+| G[4] | −12.046 | −11.912 | −12 |
+| G[5] | +16.441 | +17.345 | +17 |
+
+The eight witnesses in `intel_trig_small_last_terms` reject both
+neighbours in every case. On 34 fresh inputs (7930–7933 and
+7940–7942), FSIN differences fell from 6 to 0 and FCOS from 7 to 0.
+FPTAN and FSINCOS agreed on these probes before and after.
+
+### Intel table cosine crossings (2026-12-27)
+
+FPTAN, FSIN, FCOS and FSINCOS use the same cubic P in the table
+correction for cosine. Atlas seed 7175 exposed differences on all
+four. In units of the 67th bit relative to ca15448818, solving the
+intervals on INTEL-6-60 gives −70 for P[2] and between −1,596,387
+and −1,595,636 inclusive for the magnitude of P[3], holding P[0]
+and P[1] fixed. The first refinement used −1,596,012. The sine cubic Q initially stayed unchanged.
+Those probes left its last magnitude between −2,681 and +10 steps
+with the preceding coefficients fixed.
+
+For P the ratio of successive phase speeds is nearly 15/4. Walk
+every fourth inner midpoint, solving for the drift that puts
+the outer sum at a midpoint too. Then vary the centre and sign
+of the displacement to expose the result. Across four rounding
+modes on 345 fresh crossings (seed 7210), the numbers of inputs
+that differed fell from 77, 33, 27 and 60 respectively to 0 each.
+See `intel_trig_table_cosine_crossings`. The two small polynomials
+use a different evaluation below 1/4 and need separate checks.
+
+**Table cosine regression resolved on 2026-12-28.** Raising the focus budget to
+200,000 at seed 7175 exposed a new difference that was correct
+before the P change. At `3ffe:be8c27294b7f80c8` FPTAN under RN
+gives `3ffe:ebca30079d3893d9` on INTEL-6-60 and
+`3ffe:ebca30079d3893d8` in 27ac7dcb0. At the opposite displacement
+from the same centre, `3ffe:a173d8d6b4807f38`, FSIN and the sine
+of FSINCOS under RU give `3ffe:96f5dec935d6fa78` on the processor
+and `3ffe:96f5dec935d6fa77` in 27ac7dcb0. Both signs expose it.
+
+Aim at all three Horner midpoints together. A displacement has to
+survive the spacing of the input after adding the centre. Reverse
+the three roundings for each surviving observation. With P[2] fixed,
+the bounds on the change in P[3] magnitude are +167.564 and +168.037
+in units of its 67th bit relative to 27ac7dcb0. Only +168 survives.
+`intel_table_cosine_final_term` includes the six signed results and
+two witnesses rejecting the adjacent values. On 14 new crossings
+(seed 7860), differences on FPTAN, FSIN, FCOS and FSINCOS fell from
+7, 2, 2 and 4 to 0 each under the four modes. The 4,117 earlier
+inputs replayed across these four instructions lost no answers.
+
+### Intel table sine crossings (2026-12-28)
+
+The Q cubic has another rounding to get through. At three simultaneous
+Horner midpoints solve also for a rounding boundary of the sine of
+the displacement. Predict the drift from 21/8 and include the curvature
+in mapping the predicted square back to a displacement. Check the
+neighbouring 64-bit outcomes before choosing a table centre.
+On INTEL-6-60 the magnitude of Q[3] needs a change between −2,329.496
+and −2,328.681 units of its 67th bit relative to 27ac7dcb0. Only
+−2,329 fits. `intel_table_sine_final_term` includes the two limiting
+probes. On 23 additional inputs (7980), differences for FPTAN, FSIN,
+FCOS and FSINCOS fell from 8, 6, 2 and 8 to 0 each under the four modes.
+
+### Intel FPATAN inner cuts (2026-12-27)
+
+With t the reduced quotient, z = RN64(t cut64(t)), the table
+path forms the fourth power by cutting z² to 67 bits. Rounding
+z² to 64 bits required the change in the third coefficient to be
+both at least −1,611 and at most −1,616 steps. Cutting instead
+gave the single integer −1,613. For the odd half the bounds on
+the second coefficient also conflicted. Rounding that half to 64
+bits before multiplication by z gave +1. The last coefficient's
+magnitude initially moved by −55,325,418 steps inside an interval.
+The regression includes separate probes of both rounding decisions.
+
+To expose a choice at the inner cut, solve for crossings of that
+cut where the cubic correction also crosses a unit of t. Invert
+the table transform, then vary the denominator to realise t with
+a pair of extended operands. See [the search command](HARNESS.md)
+and seed 6250. On INTEL-6-60, fresh seed 6252 with 5,000 draws and
+5,000 focused attempts supplied probes for sign, quadrant and
+neighbour checks. Of those 192 inputs, 16 differed before and 0
+after in any of the four rounding modes.
+
+On 28 December we walked midpoints of the table odd sum and
+predicted where its product with z would cross the 67-bit grid of
+the even sum. At these simultaneous crossings, the last coefficient
+of the table polynomial still caused differences. Its magnitude
+needed a further change between −4,353.682 and −4,352.529 grid
+steps from 27ac7dcb0. Only −4,353 fits. Twelve fresh pairs (7889)
+including their sign, neighbour and quadrant variants gave 12
+differences on 288 inputs before and 0 after. With the new value,
+cutting the odd half instead of rounding it breaks 54 of 130 pairs
+targeted at this decision. See `intel_fpatan_last_table_term`.
+
+The direct path through 3/64 also had counterexamples. Seed 6251
+found y = `3ffb:92f482c490800b69`, x = `3fff:ddd193438a052164`.
+Under RD the processor returned `3ffa:a980e3dd24e33dbf` and the
+earlier model `3ffa:a980e3dd24e33dc0`. Another direct input,
+y = `3ffa:ae862acc4c7ed10d`, x = `3fff:93a880fe24da41c6`,
+moved the other way under RD. The processor gave
+`3ffa:97386b64c6894b9d` and the model `3ffa:97386b64c6894b9c`.
+
+Cutting z² to 67 bits on both paths explains both directions.
+For the direct polynomial the odd sum must still be cut. Rounding
+that sum breaks 111 of the earlier direct questions even with
+the corrected fourth power. Five new pairs (7482) plus their
+neighbours, reflections and swaps gave 14 differences on 120
+inputs before, 0 after across the four rounding modes. See
+`intel_fpatan_direct_fourth_power`.
+
+### Intel direct FPATAN inner sums (2026-12-28)
+
+The INTEL-6-207 review found three pairs where the last even term
+was wrong. They reproduce on INTEL-6-60. The odd mismatch at
+y = `3ffb:b9ed0d66c1167599`, x = `3fff:fadd91749aebe471` was
+also confirmed, including when swapping the operands for a
+nearest-rounding difference. All four pairs are now regressions
+in `intel_fpatan_direct_inner_sums`.
+
+For v = cut67(z²), solve for crossings of the outer cut of
+c0 + v (c2 + v c4). Predict the phase of the inner 64-bit rounding
+and the cubic product at each crossing. Check neighbouring values of
+the quotient because z uses a truncated copy. On the odd side also
+require z times the odd sum to cross a boundary. Inverting the
+inner midpoint through the cut product gives a bound on c4 or
+on c3 + v c5. The odd constraints at different v exclude changing
+either term alone. The odd inner phase advances by about 87/506
+of a unit per cut. That lets the solver skip to the residue class
+near the midpoint.
+
+Changes in magnitude from 27ac7dcb0 in units of the 67th bit
+are −19 for c3, −8,222 for c4 and −1,277,219 for c5. With c3
+fixed the crossings bracket c5 between −1,277,219.071 and
+−1,277,218.721. The c4 crossings bracket it between −8,222.113
+and −8,221.964. With the other terms fixed each of the six
+coefficients has probes rejecting both one-step neighbours.
+Nine fresh pairs (7841 and 7842) with their neighbours, reflections
+and swaps gave 16 differences on 216 inputs before and 0 after
+across the four rounding modes.
+
+The last six cases in `intel_fpatan_direct_inner_sums` show why
+one odd term cannot compensate for a change in the other.
+Fix c4 at the even result. For each c3 choice, vary c5 through
+the transition in each of two processor answers. These are
+inclusive integer limits on the changes in magnitude.
+
+| Change to c3 | Minimum change to c5 | Maximum change to c5 |
+|---:|---:|---:|
+| −20 | −450,388 | −1,067,323 |
+| −19 | −1,277,219 | −1,277,219 |
+| −18 | −1,486,193 | −2,100,489 |
+
+Only the middle pair overlaps. The two coefficients have the
+same exponent. For one step in c3 the threshold of c5 moves
+by about 1/v steps in the other direction. The incompatible
+bounds move further apart at more distant choices because
+the two probes have different v. See also atlas seed 7800 in
+[HARNESS.md](HARNESS.md).
+
+### Intel F2XM1 small inner sums (2026-12-27)
+
+On INTEL-6-60, atlas seed 4824 exposed 28 different inputs below 1/4
+at which the answer differed. For each half of the series, follow the
+drift of the two outer sums relative to a ratio of 7/4 or 21/8,
+then keep the crossings that also expose the next sum. Work backwards
+through the rounded products to bound the last two coefficients.
+Relative to 648598b5f in units of the 67th bit, the tenth power moves
++12 and the eleventh moves −571. For the twelfth the interval was
+(−74464.46, −74449.50), so the first fit used −74457. The bounds assume
+the current evaluation order and the other coefficients.
+The earlier 28 inputs agree after the change. On 31 further crossings
+(seeds 4981 and 4982), comparing all four rounding modes, 3 differed
+before and 0 after. See also `intel_f2xm1_small_inner_sums`.
+
+On 28 December we aimed at all four even sums together. At a
+midpoint of the innermost sum the square z is known. Split
+the midpoint index into blocks of 32,768 and an offset. Tabulate
+the two next phases by offset, then look up offsets that cancel
+the phases at the start of each block. Allow for curvature and
+check the outermost sum before inverting z for the operand.
+Test both signs and retain cases where changing the innermost
+rounding reaches the result. The cuts and midpoint parities
+give lower and upper bounds of −4.708 and −3.572 relative to
+27ac7dcb0. Only −4 fits, for a total of −74,461. Ten of 29
+distinct inputs exposed the old value. On five fresh crossings
+(seeds 8060 and 8061), two differed before and none after.
+
 ### Intel F2XM1 even table terms (2026-12-27)
 
 The earlier minimax values for powers 4 and 6 missed inputs near two
@@ -174,6 +434,37 @@ signs and exponents from −1 through −68.
 | Near both midpoints, distinguishing close b values | 4711 | 935 | 200 | 0 |
 | Near the outer midpoint | 4712, 4713 | 93,875 | 2,484 | 0 |
 | Mixed | 4710 | 4,194,304 | 0 | 0 |
+
+### Intel F2XM1 odd table terms (2026-12-27)
+
+With z = cut67(t²), write G = a + z(b + zc) for the odd polynomial,
+with cuts at 67 and sums rounded to 64 bits. Look for an outer
+midpoint of G where t z G is also near a half-unit of t. Estimate
+the change in that second residue between successive midpoints of
+G. Keep only the crossings where the two neighbouring G values
+change the result in at least one mode at some table centre.
+
+For each such result invert both rounds and both cuts. This bounds
+the unrounded b + zc. To distinguish neighbouring c values put
+b + zc on its midpoint grid. The continuous outer sum is quadratic
+on that grid, with a slope close to 21/8 in the two sums' own units.
+For each residue modulo eight solve the quadratic after subtracting
+the 21/8 slope. Invert z to locate candidate inputs, then check
+the actual rounded steps and select a table centre. These questions
+fix changes of −6,357 and +4,576,296,960 steps in b and c on their
+67-bit grids. On 93,621 selected inputs each of the five even and
+odd coefficients had a witness against a one-step change in either
+direction, holding the others fixed.
+
+Fresh INTEL-6-60 comparisons against the model with the even repair
+count an input once across RN, RD, RU and RZ. The two-sum sample
+includes crossings aimed from both the old and an intermediate fit.
+
+| Selection | SplitMix64 seeds | Inputs | Before | After |
+|---|---|---:|---:|---:|
+| Last addition | 4751 | 25,433 | 22 | 0 |
+| Two sums | 4752–4754 | 25,954 | 12,194 | 0 |
+| Mixed | 4750 | 4,194,304 | 0 | 0 |
 
 ### Intel logarithm table correction (2026-12-27)
 
@@ -251,7 +542,6 @@ Reviewing c8f57c960 on INTEL-6-207 exposed four further table cases
 and one near-one case. All five gave the same processor answers on
 INTEL-6-60. The earlier tests aimed at the correction's addition to
 the linear term. They left room for errors further inside the series.
-The search below is not in the atlas command yet ([HARNESS.md](HARNESS.md)).
 
 For the table, put H = b + wc and G = a + w RN64(H), with products
 cut to 67 bits. Aim first at G and the addition to the linear term
@@ -850,6 +1140,40 @@ Thirty additional binades from -16,381 to -13 match all 1,474,560 results.
 Map seed `3458691168` retains all 6,291,456 matches. All 12 live EXP answers
 were stable again. The open Intel paths remain with dc-gj1cr.4, and extended
 exceptions and encodings remain with dc-r8tc9.
+
+### AMD F2XM1 inner sums (2026-12-28)
+
+On dna-firehorse (AMD-23-1, stepping 2, CPUID `00800f12`), the first
+version of the [focused search](HARNESS.md#directed-search) found 8
+differences among 4,174 operands (seed 28112). Each operand exposed
+a decrease by one step in P[3], the coefficient of x⁷ in x P(x²).
+
+For example, at `3ffeeb5b29ab85fb666e` the fractional parts of the
+three sums in P, innermost first, were 2049/4096, 129/256 and 33/64
+in units of the respective 68-bit grids. One step down in P[3] turns
+all three into ties with even lower neighbours. The result under RD
+changes from `3ffee42aa70f0e2e0cef` to the processor's
+`3ffee42aa70f0e2e0cee`. RN alone misses this difference.
+
+With the other coefficients fixed, the matching probes suggested
+searching down to −352 steps. For each bisection choose an operand
+separating the two adjacent values at the split. Nine questions
+(28113) led to −38. Replaying all integer offsets from −352 through
+0 on the eight differences and these nine probes left only −38.
+The significand at exponent −7 changes from `0xca971a0ec1c941429`
+to `0xca971a0ec1c941403`. The unit is 2⁻⁷⁴.
+
+After freezing that choice, six fresh questions on each side (28114)
+gave 6 differences in 12 operands before and 0 after. Across discovery,
+bisection and this check, 19 operands differed in 37 operand and mode
+pairs. The test `amd_f2xm1_inner_sums` keeps them and the matching
+lower witness. Two further **positive** operands give the bounds
+without having to assume monotonicity on negative x (28121).
+
+| P[3] change from the new value | x | RD on AMD and in the model | RD with the change |
+|---|---|---|---|
+| −1 | `3ffee960cc8da7017f18` | `3ffee1949e46d1a72adc` | `3ffee1949e46d1a72adb` |
+| +1 | `3ffef40cdfa5faf34b3b` | `3ffeefb305e150666e44` | `3ffeefb305e150666e45` |
 
 ## The AMD model of FPATAN (dc-gj1cr.6)
 
@@ -1533,3 +1857,85 @@ The separate `x87_cpu` fixture includes COS input `4062a6de023b2c9c`.
 The software Intel build gives `bf86a175abef3a93` through FPTAN, the
 recorded Intel result. The test selector now uses that measurement.
 The reference and AMD values remain `bf86a175abef3a94`.
+
+## AMD coefficient bounds on 2026-12-28
+
+On dna-firehorse (AMD-23-1, stepping 2), choose an operand only when
+moving a coefficient to an adjacent magnitude changes a final result.
+The [search](HARNESS.md#directed-search) compares all four rounding
+modes. Count the question once if any mode differs. These are the
+`directed` lines with `--model amd --seed 28121 --draws 0`, selecting
+each instruction and path separately. F2XM1 includes the [P change](#amd-f2xm1-inner-sums-2026-12-28).
+Indices are zero-based in the stored arrays.
+
+| Instruction | Path | Coefficients | Focus attempts | Differing / selected |
+|---|---|---|---:|---:|
+| F2XM1 | rational | P[0–3], Q[0–3] | 300,000 | 0 / 31,846 |
+| FYL2X | near | linear, P[0–3], Q[0–4] | 3,000,000 | 0 / 41,917 |
+| FYL2X | exponent | linear, P[0–3], Q[0–4] | 3,000,000 | 0 / 21,734 |
+| FPTAN | direct | shared constant, P[0–3], Q[0–3] | 300,000 | 0 / 29,154 |
+| FPTAN | reciprocal | shared constant, P[0–3], Q[0–3] | 300,000 | 0 / 21,374 |
+| FPATAN | direct | P[0–7], Q[0–7] | 200,000 | 0 / 5,169 |
+| FPATAN | quadrant | P[0–7], Q[0–7] | 200,000 | 0 / 2,938 |
+
+For every coefficient in every row both one-step faults were found
+in software with `--phase controls` (28121, limit 3,000,000 and
+28128, limit 8,000,000). The FYL2X linear factor uses the 68-bit
+grid of the multiplication. Its witnesses also distinguish the
+neighbours at the source constant's 67 bits.
+On hardware the remaining offsets in magnitude were [0, 0] for
+each coefficient, holding the other coefficients and rounding rules
+fixed. The `witness` lines give the two operands and modes, which
+can coincide. A separate copy with changed literals reproduced the
+156 exclusions.
+
+The search tests only neighbours of the shared FPTAN constant C.
+Moving C can increase **both** magnitudes in the division. To check
+the wider interval of ±2⁵⁰ steps separately, split it in two until
+a whole interval can be rejected or one value remains. For [a,b],
+use a in P and b in Q, then b in P and a in Q. These two rounded
+answers enclose all joint moves in [a,b] since each polynomial is
+positive and grows with its own constant. Discard an interval if
+the hardware answer lies outside. Test surviving points on the
+next operands. Each path independently leaves the current C.
+
+| Path | x | Mode | Hardware | Remaining values |
+|---|---|---|---|---:|
+| direct | `3ffec7d4e33f3b58cb8e` | RN | `3ffefd8d135200ddb398` | 41 |
+| direct | `3ffec3ad886b020af470` | RD | `3ffef573bff90cdae39a` | 1 |
+| reciprocal | `3ffec99c47a20dc6ef36` | RD | `3fff808cba3fcfe35f04` | 79 |
+| reciprocal | `3ffed0b7cd8d65d02c9a` | RD | `3fff87e4fdfdde645e61` | 5 |
+| reciprocal | `3ffecf298e310541569e` | RD | `3fff8640228e44d1b057` | 1 |
+
+## Review of the AMD models (2026-12-28)
+
+The review wrote the four AMD paths again from the formulas and chose
+98,982 operands with a search of its own, each asked in all four rounding
+modes. The operators of dna-firehorse (AMD family 23, model 1) and kode-fi
+(family 23, model 49) ran the questions there and report 0 differences from
+the model on the 395,928 lines, by the digest of the answers. Before the
+change of P[3] the model gives another answer on 736 of the 72,828 F2XM1 lines.
+
+| Instruction | Operands | Aimed at inner roundings |
+|---|---:|---|
+| F2XM1 | 18,207 | both signs |
+| FYL2X | 26,345 | near one, other exponents |
+| FPATAN | 25,270 | direct and all quadrants |
+| FPTAN | 29,160 | direct, reciprocal, arguments that need reduction |
+
+The witnesses above vary one coefficient at a time. Alone they leave
+thousands of joint changes of coefficients possible for FYL2X, FPATAN
+and FPTAN. With these questions none of those tried is left, 55,000 to
+4,300,000 for each path. Exact ties in most inner products never appeared.
+
+A further 30,642 operands, 30,000 of them random, were answered by
+AMD-23-1 after the repair was finished: 0 differ from the model.
+
+No operand is known where these four models differ from an AMD processor.
+Families 25 and 26 have only been asked random operands. Exception flags
+remain with dc-r8tc9.
+
+On INTEL-6-207 the new focused search of `small-quadrant` and
+`table-quadrant` (seeds 40712 and 40711) found 0 differences in 327
+coefficient questions. In `table-quadrant` the last coefficient stayed
+open on one side.

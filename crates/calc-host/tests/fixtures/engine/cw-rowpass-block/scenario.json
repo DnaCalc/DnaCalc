@@ -1,0 +1,55 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-rowpass-block",
+  "shape": [
+    "rowpass"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://decisionmodels.com/calcsecretsi.htm",
+    "section": "Autofilter and row visibility",
+    "statement": "Williams describes Excel marking formulas in the AutoFilter region for recalculation even when the criteria are repeated. He also reports recalculation on hiding or showing rows in Excel 2003."
+  },
+  "description": "Repeat a two-row hide and then hide a partially overlapping block. Show a subset twice.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "B1": "Value",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "A5": "y",
+          "A6": "x",
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "B5": 16,
+          "B6": 32,
+          "C1": "Running",
+          "C2": "=(C2+64)/2",
+          "C3": "=(C3+64)/2",
+          "C7": "=(C7+64)/2",
+          "G1": "=C2+C3+C7"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",2,2],
+    ["hide-rows","Grid",2,2],
+    ["hide-rows","Grid",3,2],
+    ["show-rows","Grid",3,1],
+    ["show-rows","Grid",3,1],
+    ["show-rows","Grid",2,3],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

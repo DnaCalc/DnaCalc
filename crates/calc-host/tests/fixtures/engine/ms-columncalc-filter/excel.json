@@ -1,0 +1,29 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"ms-columncalc-filter",
+ "scenario_sha256":"765b0dff7416e52d8bb376c06fc350cad589c4c7157a95a553ff5f5080e398ad","book_sha256":"6f65884043cf4c3f93770e7c95a03954712dc09338a946cf769523f5fdc78189",
+ "environment":{"excel_version":"16.0","excel_build":"20729","excel_file_version":"16.0.20729.20116","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"statements","time":"2026-12-28T06:05:47Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"A1":"s:Units","B1":"s:Price","C1":"s:Amount","F1":"n:0000000000000000","G1":"n:0000000000000000","A2":"n:4000000000000000","B2":"n:401c000000000000","F2":"n:0000000000000000","A3":"n:4008000000000000","B3":"n:4026000000000000","F3":"b:0","A4":"n:4014000000000000","B4":"n:402a000000000000","F4":"s:none"},"formulas":{"F1":"=SUM(Sales[Amount])","G1":"=SUBTOTAL(109,Sales[Amount])","F2":"=COUNT(Sales[Amount])","F3":"=ISFORMULA(C3)","F4":"=IFERROR(FORMULATEXT(C3),\"none\")"},"spills":{}}],
+   "counts":{"cells":14,"formulas":5,"spills":0},"digest":"1ef062ae30629e3bf8697c17147ddc97f7ba4f54c3d4abcd58dabfb6bf3a7a7c"},
+  {"step":1,"op":["filter","Grid!A1:C4",1,">2"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":14,"formulas":5,"spills":0},"digest":"1ef062ae30629e3bf8697c17147ddc97f7ba4f54c3d4abcd58dabfb6bf3a7a7c"},
+  {"step":2,"op":["table-column-formula","Sales","Amount","[@Units]*[@Price]"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"F1":"n:4058800000000000","G1":"n:4058800000000000","F2":"n:4000000000000000","C3":"n:4040800000000000","F3":"b:1","C4":"n:4050400000000000","F4":"s:=[@Units]*[@Price]"},"cells_gone":[],"formulas":{"C3":"=[@Units]*[@Price]","C4":"=[@Units]*[@Price]"},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":16,"formulas":7,"spills":0},"digest":"6328c4e67d8a58696419857afe3502b90524abe42009383eb0edd8a170cbeeca"},
+  {"step":3,"op":["set","Grid!B2",3],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"B2":"n:4008000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":16,"formulas":7,"spills":0},"digest":"7095d135d27f35e05ee24b8189ca2a6ffb451f17897c3c0528eebef83c598178"},
+  {"step":4,"op":["table-column-formula","Sales","Amount","[@Units]+[@Price]"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"F1":"n:4040000000000000","G1":"n:4040000000000000","C3":"n:402c000000000000","C4":"n:4032000000000000","F4":"s:=[@Units]+[@Price]"},"cells_gone":[],"formulas":{"C3":"=[@Units]+[@Price]","C4":"=[@Units]+[@Price]"},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":16,"formulas":7,"spills":0},"digest":"b2eaef4db31b0c30d8aedd6eae3c32e586c919a16c60431a19ff0c4b1a4f0a95"},
+  {"step":5,"op":["show-rows","Grid",2,3],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":16,"formulas":7,"spills":0},"digest":"b2eaef4db31b0c30d8aedd6eae3c32e586c919a16c60431a19ff0c4b1a4f0a95"},
+  {"step":6,"op":"calculate-full","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":16,"formulas":7,"spills":0},"digest":"b2eaef4db31b0c30d8aedd6eae3c32e586c919a16c60431a19ff0c4b1a4f0a95"},
+  {"step":7,"op":"calculate-rebuild","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":16,"formulas":7,"spills":0},"digest":"b2eaef4db31b0c30d8aedd6eae3c32e586c919a16c60431a19ff0c4b1a4f0a95"}
+ ]}

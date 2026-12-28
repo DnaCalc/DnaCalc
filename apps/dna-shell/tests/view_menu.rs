@@ -79,20 +79,20 @@ fn dc_u103c__the_menu_follows_the_arrangement_and_marks_what_is_shown() {
     assert_eq!(menu(session)["label"], "Grid");
     // The views, what belongs to the workbook, what stands beside a view, and what can be changed, with a line
     // between them and no headings. This workbook has no App, so only the builder is listed.
-    assert_eq!(entries(session), ["*Grid", "Retro Grid", "Notebook", "Model map", "App builder", "Side by side with", "Panels", "Customize…"]);
+    assert_eq!(entries(session), ["*Grid", "Notebook", "Model map", "Menus and toolbars instead of the ribbon", "App builder", "Side by side with", "Panels", "Customize…"]);
     // The help page for people who know Excel names each view as the menu does.
     let help = std::str::from_utf8(include_bytes!("../../../docs/user/README.md")).unwrap();
-    for view in entries(session).iter().map(|entry| entry.trim_start_matches('*')).take_while(|entry| *entry != "App builder") {
+    for view in entries(session).iter().map(|entry| entry.trim_start_matches('*')).take_while(|entry| *entry != "Menus and toolbars instead of the ribbon") {
         assert!(help.contains(&format!("| **{view}** |")), "docs/user/README.md has no row for the view {view}");
     }
-    assert_eq!(menu(session)["lines"], 3);
+    assert_eq!(menu(session)["lines"], 4);
     assert_eq!(within(session, "views.panels"), ["Explore formula", "Inspector"]);
     // An open panel has its tick in the short list.
     session.command("inspector.dock").unwrap();
     assert_eq!(within(session, "views.panels"), ["Explore formula", "*Inspector"]);
     session.command("inspector.dock").unwrap();
     session.command("view.map").unwrap();
-    assert_eq!((menu(session)["label"].as_str().unwrap().to_owned(), entries(session)[3].clone()), ("Model map".into(), "*Model map".into()));
+    assert_eq!((menu(session)["label"].as_str().unwrap().to_owned(), entries(session)[2].clone()), ("Model map".into(), "*Model map".into()));
     let ledger = serde_json::from_value(json!({
         "schema": "dna.view/1", "id": "custom.ledger", "name": "Ledger", "stage": { "id": "main", "block": "grid" },
     })).unwrap();
@@ -107,6 +107,41 @@ fn dc_u103c__the_menu_follows_the_arrangement_and_marks_what_is_shown() {
     session.command("studio.new-view").unwrap();
     // A locked window has nothing to choose, and so no menu.
     assert_eq!(menu(start(Some(Arrangement::app_only()), true).session), Value::Null);
+}
+
+/// Native-only: mounts the shell on the real workbook service.
+#[test]
+fn dc_u103c__the_grid_is_one_view_with_a_switch_for_its_menus() {
+    let page = start(None, false);
+    let session = page.session;
+    let switch = "Menus and toolbars instead of the ribbon";
+    assert!(entries(session).contains(&switch.to_owned()));
+    session.command("view.grid-menus").unwrap();
+    assert_eq!((session.view(), menu(session)["label"].as_str()), (id("custom.retro"), Some("Grid")));
+    assert_eq!(entries(session).iter().filter(|entry| entry.contains("Grid")).collect::<Vec<_>>(), ["*Grid"]);
+    assert!(entries(session).contains(&format!("*{switch}")));
+    // It is not offered beside itself.
+    assert!(!within(session, "views.beside").iter().any(|entry| entry.contains("Grid")));
+    // Another view has no such switch. The way back goes to the look the Grid had.
+    session.command("view.map").unwrap();
+    assert!(!entries(session).iter().any(|entry| entry.contains(switch)));
+    assert!(session.command("view.grid-menus").is_err());
+    assert!(within(session, "views.beside").contains(&"Grid".to_owned()));
+    for back in ["view.back-to-grid", "view.classic"] {
+        session.command(back).unwrap();
+        assert_eq!(session.view(), id("custom.retro"));
+        session.command("view.map").unwrap();
+    }
+    page.press("Alt+Shift+1", Focus::Stage);
+    assert_eq!(session.view(), id("custom.retro"));
+    // A window that opens on the Grid opens on that look from now on, and the arrangement is still Default.
+    let now = session.arrangement().unwrap();
+    assert_eq!((now.resolved.first, now.source), (Some(id("custom.retro")), dna_skin_runtime::workspace::Source::Default));
+    session.command("view.grid-menus").unwrap();
+    assert_eq!((session.view(), session.arrangement().unwrap().resolved.first), (id("classic"), Some(id("classic"))));
+    // A window with one of the two looks only has the Grid by its own name and no switch.
+    arrange::choose(session, Some(chosen(&["classic", "map"]))).unwrap();
+    assert!(!entries(session).iter().any(|entry| entry.contains(switch)));
 }
 
 /// Native-only: mounts the shell on the real workbook service.

@@ -48,8 +48,13 @@ views. A workbook holds one App today, so there is no list by name and no "New A
 - **A shipped view that was changed says so** ("Grid · changed") and has **Undo customization** (Govert's
   name for it, 24 Dec 2026; "Revert to factory settings" before). The version that came with DNA Calc is
   always underneath; undoing drops the person's version and nothing else.
-- **Names on trial since 24 Dec 2026**: Classic is shown as "Grid" and Retro as "Grid - Retro", directly after
-  it. The ids stay `classic` and `custom.retro`. The names are in one place, `shown_name` in dna-kit's
+- **The Grid is one view with two looks (Govert, 28 Dec 2026).** The list of views has "Grid" once. While the Grid
+  has the input, the switch "Menus and toolbars instead of the ribbon" stands under the views. Underneath they
+  stay two documents. `menus` in the person's settings remembers the look; the window opens on it where its
+  arrangement opens on either. Manage views has one line for both, unless an arrangement has only one of them.
+  The rules are in `workspace.rs` and `arrange/grid.rs`.
+- **Names on trial since 24 Dec 2026**: Classic is shown as "Grid". Where the two looks have to be told apart, as
+  in Customize, Retro is "Grid with menus". The ids stay `classic` and `custom.retro`. The names are in one place, `shown_name` in dna-kit's
   session, which every screen that names a view reads.
 - **Retro comes with DNA Calc since 24 Dec 2026.** A window whose installation states nothing of its own takes
   `workspace::product()`, which brings the Retro document as a view of the installation. It can be changed in place or copied; Manage views marks a changed one "customized" and has Undo

@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-shift-dirty",
+  "shape": [
+    "shift"
+  ],
+  "source": {
+    "author": "Allen Wyatt",
+    "url": "https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html",
+    "section": "Adding Rows without Changing a Cell Reference",
+    "statement": "Inserting at the start of a sum can move even an absolute reference. A string passed to INDIRECT stays unchanged."
+  },
+  "description": "Shift a stale formula away from its input in manual mode. Calculate the downstream reader before the relocated intermediate.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B1": "=A1*2",
+          "C1": "=B1+1",
+          "D1": "=C1+1",
+          "H1": "=FORMULATEXT(C1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",7],
+    ["insert-cells","Grid!B1","rows"],
+    ["calculate-range","Grid!C1:D1"],
+    ["calculate-range","Grid!B2"],
+    ["calculate"],
+    ["delete-cells","Grid!B1","rows"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

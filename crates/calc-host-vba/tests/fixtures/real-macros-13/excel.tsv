@@ -1,0 +1,166 @@
+copy 1 Worksheets.Add	done mode 1 paste done 14
+copy 2 copy a sheet	done mode 0 paste error 1004 
+copy 3 delete a sheet	done mode 0 paste error 1004 
+copy 4 Clear	done mode 0 paste error 1004 
+copy 5 ClearComments	done mode 1 paste done 14
+copy 6 ClearHyperlinks	done mode 0 paste error 1004 
+copy 7 Interior.Pattern	done mode 1 paste done 14
+copy 8 Interior.ColorIndex none	done mode 1 paste done 14
+copy 9 HorizontalAlignment	done mode 0 paste error 1004 
+copy 10 UnMerge	done mode 0 paste error 1004 
+copy 11 BorderAround	done mode 0 paste error 1004 
+copy 12 Font.Color	done mode 1 paste done 14
+copy 13 DisplayHeadings	done mode 0 paste error 1004 
+copy 14 DisplayZeros	done mode 0 paste error 1004 
+copy 15 Worksheet.Calculate	done mode 0 paste error 1004 
+copy 16 Range.Calculate	done mode 1 paste done 14
+copy 17 AutoOutline	error 1004 Cannot create an outline. mode 0 paste error 1004 
+copy 18 ClearOutline	done mode 0 paste error 1004 
+copy 19 Workbook.Protect	done mode 0 paste error 1004 
+copy 20 PageSetup.PrintArea	done mode 1 paste done 14
+copy 21 PageSetup read	done mode 1 paste done 14
+copy 22 Range.Name	done mode 1 paste done 14
+copy 23 ListRows.Add	done mode 0 paste error 1004 
+copy 24 ListObject style	done mode 1 paste done 14
+copy 25 Sort.Apply	done mode 1 paste done 14
+copy 26 ShowAllData	done mode 0 paste error 1004 
+copy 27 Validation.Delete	done mode 1 paste done 14
+copy 28 FormatConditions.Delete	done mode 1 paste done 14
+copy 29 EnableEvents	done mode 1 paste done 14
+copy 30 Insert on another sheet	done mode 1 paste done 14
+copy 31 ChartObjects.Add	done mode 1 paste done 14
+copy 32 Shape deleted	done mode 1 paste done 14
+copy 33 Characters.Text	done mode 1 paste done 14
+copy 34 Value of many cells	done mode 1 paste done 14
+copy 35 Formula2	done mode 1 paste done 14
+copy 36 Comment.Delete	done mode 1 paste done 14
+copy 37 StandardWidth	done mode 1 paste done 14
+copy 38 Outline.ShowLevels	done mode 1 paste done 14
+copy 39 Range.Show	done mode 1 paste done 14
+copy 40 Iteration	done mode 0 paste error 1004 
+copy 41 ReferenceStyle	done mode 0 paste error 1004 
+copy 42 Names.Delete	done mode 1 paste done 14
+copy 43 Styles.Add	done mode 0 paste error 1004 
+copy 44 FillRight	done mode 0 paste error 1004 
+copy 45 Copy a shape	done mode 0 paste done 
+copy 46 Copy a shape, then paste	done mode 0 paste done 
+a new sheet, then Paste	done 14
+row 1 inserted, time 1	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z A5=1 B5=2 D5=k E5=v G5=2 H5=a b
+row 1 inserted, time 2	done mode 0 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z A6=1 B6=2 D6=k E6=v G6=2 H6=a b
+row 1 inserted, time 3	done mode 0 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z A7=1 B7=2 D7=k E7=v G7=2 H7=a b
+A1:B1 inserted, time 1	done mode 1 A1=1 B1=2 A2=3 B2=4 A5=1 B5=2
+A1:B1 inserted, time 2	done mode 0 A1=1 B1=2 A2=3 B2=4 B5=2 A6=1
+A1:B1 inserted, time 3	done mode 0 A1=1 B1=2 A2=3 B2=4 B5=2 A7=1
+Insert, PasteSpecial, Insert	done mode 0 A1=1 B1=2 A2=3 B2=4 B5=2 A6=1
+Insert above the marked cells, then PasteSpecial	done mode 1 A1=7 B1=7 D1=k E1=v G1=2 H1=a b L1=7 M1=7 A2=1 B2=2 D2=3 E2=x A3=3 B3=4 D3=1 E3=y A4=7 B4=7 D4=2 E4=z
+A1:A3 at D5	done D1=k E1=v G1=2 D2=3 E2=x D3=1 E3=y D4=2 E4=z D5=1 D6=3
+cut A1:B2 at B5	done D1=k E1=v D2=3 E2=x D3=1 E3=y D4=2 E4=z B5=1 C5=2 B6=3 C6=4
+cut A1:B2 at D1 to the right	done B1=1 C1=2 D1=k E1=v G1=2 H1=a b B2=3 C2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z
+cut on another sheet	done A1=1 B1=2 A2=3 B2=4 A5=8 B5=8 A6=8 B6=8 there A3  9
+Range.Sort =C1*2	done 123 =C1*2 =C2*2 =C3*2
+Range.Sort =Asked!C1*2	done 123 =Asked!C2*2 =Asked!C3*2 =Asked!C1*2
+Range.Sort =Other!A1	done 123 =Other!A2 =Other!A3 =Other!A1
+Range.Sort =Other!$A$1	done 123 =Other!$A$1 =Other!$A$1 =Other!$A$1
+Range.Sort =Other!A$1+C1	done 123 =Other!A$1+C1 =Other!A$1+C2 =Other!A$1+C3
+Range.Sort =SUM(Other!A1:B1)	done 123 =SUM(Other!A2:B2) =SUM(Other!A3:B3) =SUM(Other!A1:B1)
+Range.Sort =SUM(Asked!C1:D1)	done 123 =SUM(Asked!C2:D2) =SUM(Asked!C3:D3) =SUM(Asked!C1:D1)
+Range.Sort =C2	done 123 =C2 =C3 =C4
+Range.Sort =Asked!C2	done 123 =Asked!C3 =Asked!C4 =Asked!C2
+Range.Sort =SUM(C$1:C1)	done 123 =SUM(C$1:C1) =SUM(C$1:C2) =SUM(C$1:C3)
+Sort.Apply =C1*2	done 123 =C1*2 =C2*2 =C3*2
+Sort.Apply =Asked!C1*2	done 123 =Asked!C2*2 =Asked!C3*2 =Asked!C1*2
+Sort.Apply =Other!A1	done 123 =Other!A2 =Other!A3 =Other!A1
+Sort.Apply =Other!$A$1	done 123 =Other!$A$1 =Other!$A$1 =Other!$A$1
+Sort.Apply =Other!A$1+C1	done 123 =Other!A$1+C1 =Other!A$1+C2 =Other!A$1+C3
+Sort.Apply =SUM(Other!A1:B1)	done 123 =SUM(Other!A2:B2) =SUM(Other!A3:B3) =SUM(Other!A1:B1)
+Sort.Apply =SUM(Asked!C1:D1)	done 123 =SUM(Asked!C2:D2) =SUM(Asked!C3:D3) =SUM(Asked!C1:D1)
+Sort.Apply =C2	done 123 =C2 =C3 =C4
+Sort.Apply =Asked!C2	done 123 =Asked!C3 =Asked!C4 =Asked!C2
+Sort.Apply =SUM(C$1:C1)	done 123 =SUM(C$1:C1) =SUM(C$1:C2) =SUM(C$1:C3)
+columns sorted	done 123 =Asked!B5 =Other!C5 =Asked!A5
+Values = 2	error 1004 Application-defined or object-defined error Double 1;Double 2; =SERIES(,,Asked!$A$1:$B$1,1)
+XValues = 2	error 1004 Application-defined or object-defined error Double 1;Double 2; =SERIES(,,Asked!$A$1:$B$1,1)
+Name = 2	done 2 =SERIES("2",,Asked!$A$1:$B$1,1)
+Values = {1,2}	done Double 1;Double 2; =SERIES(,,{1,2},1)
+XValues = {1,2}	done String 1;String 2; =SERIES(,{1,2},{1,2},1)
+Name = {1,2}	done {1,2} =SERIES("{1,2}",{1,2},{1,2},1)
+Values = ={1,2}	done Double 1;Double 2; =SERIES(,,{1,2},1)
+XValues = ={1,2}	done String 1;String 2; =SERIES(,{1,2},{1,2},1)
+Name = ={1,2}	error 1004 Application-defined or object-defined error Series1 =SERIES(,{1,2},{1,2},1)
+Values = Asked!$A$1:$A$2	done Double 1;Double 3; =SERIES(,,Asked!$A$1:$A$2,1)
+XValues = Asked!$A$1:$A$2	done Double 1;Double 3; =SERIES(,Asked!$A$1:$A$2,Asked!$A$1:$A$2,1)
+Name = Asked!$A$1:$A$2	done Asked!$A$1:$A$2 =SERIES("Asked!$A$1:$A$2",Asked!$A$1:$A$2,Asked!$A$1:$A$2,1)
+Values = =Asked!$A$1:$A$2	done Double 1;Double 3; =SERIES(,,Asked!$A$1:$A$2,1)
+XValues = =Asked!$A$1:$A$2	done Double 1;Double 3; =SERIES(,Asked!$A$1:$A$2,Asked!$A$1:$A$2,1)
+Name = =Asked!$A$1:$A$2	done 1 3 =SERIES(Asked!$A$1:$A$2,Asked!$A$1:$A$2,Asked!$A$1:$A$2,1)
+Values = A1:A2	error 1004 Application-defined or object-defined error Double 1;Double 2; =SERIES(,,Asked!$A$1:$B$1,1)
+XValues = A1:A2	error 1004 Application-defined or object-defined error Double 1;Double 2; =SERIES(,,Asked!$A$1:$B$1,1)
+Name = A1:A2	done A1:A2 =SERIES("A1:A2",,Asked!$A$1:$B$1,1)
+Values = x	error 1004 Application-defined or object-defined error Double 1;Double 2; =SERIES(,,Asked!$A$1:$B$1,1)
+XValues = x	error 1004 Application-defined or object-defined error Double 1;Double 2; =SERIES(,,Asked!$A$1:$B$1,1)
+Name = x	done x =SERIES("x",,Asked!$A$1:$B$1,1)
+Values = 	done  =SERIES(,,,1)
+XValues = 	done  =SERIES(,,,1)
+Name = 	done  =SERIES(,,,1)
+Borders(-4131)	done B2:7,10, C2:7, B3:7,10, C3:7,
+Borders(-4152)	done B2:10, C2:7,10, B3:10, C3:7,10,
+Borders(-4160)	done B2:8,9, C2:8,9, B3:8, C3:8,
+Borders(-4107)	done B2:9, C2:9, B3:8,9, C3:8,9,
+Borders(1)	done B2:7,10, C2:7, B3:7,10, C3:7,
+Borders(2)	done B2:10, C2:7,10, B3:10, C3:7,10,
+Borders(3)	done B2:8,9, C2:8,9, B3:8, C3:8,
+Borders(4)	done B2:9, C2:9, B3:8,9, C3:8,9,
+Borders(7)	done B2:7, C2: B3:7, C3:
+Borders(8)	done B2:8, C2:8, B3: C3:
+Borders(9)	done B2: C2: B3:9, C3:9,
+Borders(10)	done B2: C2:10, B3: C3:10,
+Borders(11)	done B2:10, C2:7, B3:10, C3:7,
+Borders(12)	done B2:9, C2:9, B3:8, C3:8,
+protected with '', then with ''	done True
+protected with '', then with '': Unprotect with a	done False
+protected with '', then with 'a'	done True
+protected with '', then with 'a': Unprotect with a	done False
+protected with '', then with 'b'	done True
+protected with '', then with 'b': Unprotect with a	done False
+protected twice without	done True
+protected, then UserInterfaceOnly	done True
+then protected again	done True
+UserInterfaceOnly, unprotected, protected	done True
+protected with 'a', then with ''	done True
+protected with 'a', then with '': Unprotect with a	done False
+protected with 'a', then with 'a'	done True
+protected with 'a', then with 'a': Unprotect with a	done False
+protected with 'a', then with 'b'	done True
+protected with 'a', then with 'b': Unprotect with a	done False
+protected: Validation.Delete D2	done
+protected: Validation.Add D2	error 1004 Application-defined or object-defined error
+protected: Interior.Pattern D2	done
+protected: NumberFormat D2	done
+protected: Validation.Delete D3	done
+protected: Validation.Add D3	error 1004 Application-defined or object-defined error
+protected: Interior.Pattern D3	done
+protected: NumberFormat D3	done
+protected: Validation.Delete D5	done
+protected: Validation.Add D5	error 1004 Application-defined or object-defined error
+protected: Interior.Pattern D5	done
+protected: NumberFormat D5	done
+names	done Rectangle 1(1,2) Button 1(2,1025) Chart 2(3,3) Oval 3(4,4) Check Box 2(5,1026) Rounded Rectangle 4(6,5) 
+alternative texts	done text 1/text 2/text 3/Check Box 2
+opened again	done Rectangle 1(1,2) Button 1(2,1025) Chart 2(3,3) Oval 3(4,4) Check Box 2(5,1026) Rounded Rectangle 4(6,5) 
+three more	done Rectangle 1(1,2) Button 1(2,1025) Chart 2(3,3) Oval 3(4,4) Check Box 2(5,1026) Rounded Rectangle 4(6,5) Rectangle 5(7,6) Button 3(8,1027) Rectangle 6(9,7) 
+button to the front	error -2147024809 The item with the specified name wasn't found. Rectangle 1(1,2) Button 1(2,1025) Chart 2(3,3) Oval 3(4,4) Check Box 2(5,1026) Rounded Rectangle 4(6,5) Rectangle 5(7,6) Button 3(8,1027) Rectangle 6(9,7) 
+chart to the back	error -2147024809 The item with the specified name wasn't found. Rectangle 1(1,2) Button 1(2,1025) Chart 2(3,3) Oval 3(4,4) Check Box 2(5,1026) Rounded Rectangle 4(6,5) Rectangle 5(7,6) Button 3(8,1027) Rectangle 6(9,7) 
+chart forward	error -2147024809 The item with the specified name wasn't found. Rectangle 1(1,2) Button 1(2,1025) Chart 2(3,3) Oval 3(4,4) Check Box 2(5,1026) Rounded Rectangle 4(6,5) Rectangle 5(7,6) Button 3(8,1027) Rectangle 6(9,7) 
+rectangle backward	done Rectangle 1(1,2) Button 1(2,1025) Chart 2(3,3) Oval 3(4,4) Check Box 2(5,1026) Rounded Rectangle 4(6,5) Rectangle 5(7,6) Button 3(8,1027) Rectangle 6(9,7) 
+ChartObject to the front	done Rectangle 1(1,2) Button 1(2,1025) Oval 3(3,4) Check Box 2(4,1026) Rounded Rectangle 4(5,5) Rectangle 5(6,6) Button 3(7,1027) Rectangle 6(8,7) Chart 2(9,3) 
+Button to the back	done Button 1(1,1025) Rectangle 1(2,2) Oval 3(3,4) Check Box 2(4,1026) Rounded Rectangle 4(5,5) Rectangle 5(6,6) Button 3(7,1027) Rectangle 6(8,7) Chart 2(9,3) 
+saved and opened again	done Button 1(1,1025) Rectangle 1(2,2) Oval 3(3,4) Check Box 2(4,1026) Rounded Rectangle 4(5,5) Rectangle 5(6,6) Button 3(7,1027) Rectangle 6(8,7) Chart 2(9,3) 
+Windows of a name	error 9 Subscript out of range
+Windows(99)	error 9 Subscript out of range
+Workbooks of a name	error 9 Subscript out of range
+a button of negative width	done 1 79.5 20.25
+a shape of negative width	error 1004 The specified value is out of range. 1
+a chart of negative width	done 1
+FreezePanes at A1	done 11 8 of I12:Q23 4
+GoalSeek that changes a text	error 1004 Reference isn't valid. 
+GoalSeek of a text	error 1004 Reference isn't valid. 

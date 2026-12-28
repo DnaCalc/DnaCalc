@@ -1,0 +1,51 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-filterkey-numeric",
+  "shape": [
+    "filterkey"
+  ],
+  "source": {
+    "author": "Ablebits",
+    "url": "https://www.ablebits.com/office-addins-blog/excel-filter-add-use-remove/",
+    "section": "Filter blank and non-blank cells",
+    "statement": "AutoFilter can select blanks or non-blanks and offers conditions for numeric and text data."
+  },
+  "description": "Compare a number and its text representations with leading zeroes and formula results. Try equality, inequalities and a pattern.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "B1": "Value",
+          "A2": 2,
+          "A3": "2",
+          "A4": "02",
+          "A5": "=2",
+          "A6": "=\"2\"",
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "B5": 16,
+          "B6": 32,
+          "D1": "=SUBTOTAL(9,B2:B6)",
+          "E1": "=SUBTOTAL(109,B2:B6)",
+          "F1": "=SUM(B2:B6)",
+          "G1": "=D1-E1",
+          "H1": "=SUBTOTAL(103,A2:A6)",
+          "I1": "=SUBTOTAL(102,B2:B6)",
+          "J1": "=SUBTOTAL(103,A2:A6)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:B6",1,"=2"],
+    ["filter","Grid!A1:B6",1,"<>2"],
+    ["filter","Grid!A1:B6",1,">=2"],
+    ["filter","Grid!A1:B6",1,"=*2"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

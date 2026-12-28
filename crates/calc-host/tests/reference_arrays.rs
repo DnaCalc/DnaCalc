@@ -145,7 +145,7 @@ fn dc_b1l__nested_matrix_arguments_use_the_full_array() {
                     .expect("ordinary execution needs its result certificate");
                 assert!(!stamp.reads.uses_imported_cache && !stamp.reads.uses_boundary_cache);
                 assert!(matches!(
-                    stamp.computed_by,
+                    stamp.computed_by(),
                     calc_engine::contract::ComputationOrigin::Evaluated { .. }
                 ));
                 checked += 1;
@@ -519,14 +519,19 @@ fn check_captured_book(
 fn shown(session: &HostSession, at: CellKey) -> String {
     let projection =
         project(session.host(), &ProjectionRequest { cells: vec![at] }).expect("projected");
+    let text = |value: &calc_value::CalcValue| match value.core_ref() {
+        CoreRef::Number(n) => format!("{n}"),
+        CoreRef::Text(t) => format!("{:?}", String::from_utf16_lossy(t.utf16_code_units())),
+        CoreRef::Logical(b) => format!("{b}"),
+        CoreRef::Error(code) => format!("{code:?}"),
+        other => format!("{other:?}"),
+    };
     match projection.cells()[0].value() {
-        ProjectedValue::Calculated { value, .. } => match value.core_ref() {
-            CoreRef::Number(n) => format!("{n}"),
-            CoreRef::Text(t) => format!("{:?}", String::from_utf16_lossy(t.utf16_code_units())),
-            CoreRef::Logical(b) => format!("{b}"),
-            CoreRef::Error(code) => format!("{code:?}"),
-            other => format!("{other:?}"),
-        },
+        ProjectedValue::Calculated { value, .. } => text(value),
+        // What a Manual workbook shows of an entry until the next calculation.
+        ProjectedValue::Stale(stale) if session.host().calc_mode() == CalcMode::Manual => {
+            stale.last_value().map_or_else(|| "nothing".to_owned(), text)
+        }
         ProjectedValue::NotModeled { .. } => "not modelled".to_owned(),
         other => format!("{other:?}"),
     }
@@ -1543,7 +1548,9 @@ fn dc_mlhgn__a_formula_reading_the_anchor_blocks_its_spill() {
 
 /// Excel 20625 (dc-mlhgn, Touchstone). In a range that includes
 /// the new spill's anchor the anchor is numeric zero. Children are
-/// empty, and a source preceding the anchor keeps its value.
+/// empty, and a source preceding the anchor keeps its value. That was read under Manual calculation.
+/// Under Automatic calculation the formula is on a circular reference: 0 and no spill (Excel
+/// 16.0.20729, engine cases gc-footprint-*).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_mlhgn__a_dynamic_range_can_include_its_anchor() {
@@ -1557,37 +1564,46 @@ fn dc_mlhgn__a_dynamic_range_can_include_its_anchor() {
         ("=B2+SEQUENCE(2)", &["1", "2"]),
         ("=SUM(B1:B4)+SEQUENCE(2)", &["11", "12"]),
     ] {
-        let mut session = HostSession::open(
-            Arc::new(MemorySource::new(calc_host::blank_package())),
-            &OpenPolicy::default(),
-            HostOptions {
-                calc_mode: Some(CalcMode::Automatic),
-                ..HostOptions::default()
-            },
-        )
-        .unwrap();
-        let sheet = session.host().sheets()[0].id();
-        let at = |row| CellKey::new(sheet, row, 2).unwrap();
-        for (row, text) in [(1, "10"), (2, formula)] {
-            let entered = session.dispatch(SkinIntent::EnterCell {
-                at: at(row),
-                text: text.to_owned(),
-            });
-            assert!(entered.accepted(), "{formula}");
-        }
-        let check = |session: &HostSession| {
-            assert_eq!(
-                session.host().spill_area(at(2)).map(|a| a.last()),
-                Some(at(1 + expected.len() as u32)),
-                "{formula}"
-            );
-            for (index, value) in expected.iter().enumerate() {
-                assert_eq!(shown(session, at(2 + index as u32)), *value, "{formula}");
+        for mode in [CalcMode::Manual, CalcMode::Automatic] {
+            let mut session = HostSession::open(
+                Arc::new(MemorySource::new(calc_host::blank_package())),
+                &OpenPolicy::default(),
+                HostOptions {
+                    calc_mode: Some(mode),
+                    ..HostOptions::default()
+                },
+            )
+            .unwrap();
+            let sheet = session.host().sheets()[0].id();
+            let at = |row| CellKey::new(sheet, row, 2).unwrap();
+            for (row, text) in [(1, "10"), (2, formula)] {
+                let entered = session.dispatch(SkinIntent::EnterCell {
+                    at: at(row),
+                    text: text.to_owned(),
+                });
+                assert!(entered.accepted(), "{formula}");
             }
-        };
-        check(&session);
-        assert!(session.dispatch(SkinIntent::Rebuild).accepted());
-        check(&session);
+            let check = |session: &HostSession| {
+                if mode == CalcMode::Automatic {
+                    assert_eq!(session.host().spill_area(at(2)), None, "{formula}");
+                    assert_eq!(shown(session, at(2)), "0", "{formula}");
+                    return;
+                }
+                assert_eq!(
+                    session.host().spill_area(at(2)).map(|a| a.last()),
+                    Some(at(1 + expected.len() as u32)),
+                    "{formula}"
+                );
+                for (index, value) in expected.iter().enumerate() {
+                    assert_eq!(shown(session, at(2 + index as u32)), *value, "{formula}");
+                }
+            };
+            check(&session);
+            if mode == CalcMode::Automatic {
+                assert!(session.dispatch(SkinIntent::Rebuild).accepted());
+                check(&session);
+            }
+        }
     }
 }
 
@@ -2031,7 +2047,12 @@ fn dc_mlhgn__a_spill_over_its_own_anchor_takes_work_in_proportion_to_its_size() 
         // A recalculation of the placed spill reads its own anchor lazily on a Manual workbook.
         assert!(session.dispatch(SkinIntent::Recalculate).accepted(), "{text}");
         work.push(calc_host::take_spill_work());
-        assert_eq!(session.host().spill_area(at(1)).map(|a| a.last()), Some(at(rows)), "{text}");
+        // Under Automatic calculation it is on a circular reference, without a spill (16.0.20729, gc-footprint-*).
+        let spill = (mode == CalcMode::Manual).then(|| at(rows));
+        assert_eq!(session.host().spill_area(at(1)).map(|a| a.last()), spill, "{text} {mode:?}");
+        if spill.is_none() {
+            return work;
+        }
         // A Manual workbook shows the entry's held result until it recalculates.
         let page = project(session.host(), &ProjectionRequest { cells: vec![at(1), at(2), at(rows)] }).unwrap();
         for cell in page.cells() {

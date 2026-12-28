@@ -349,21 +349,21 @@ pub struct SpanVersions {
     /// Latest satisfied formula requirement in the span.
     pub satisfied: u64,
     /// Latest formula generation change affecting the span.
-    pub formulas: u64,
+    pub formulas: u32,
     /// Version of pending production affecting the span.
-    pub pending: u64,
+    pub pending: u32,
     /// Existing iteration/table session values have actual calculation ticks, but no SliceV1
     /// invocation proof. Keep that boundary explicit through ordinary dependents.
-    pub uncertified: u64,
+    pub uncertified: u32,
     /// Latest calculation tick for legacy session results.
     pub legacy_tick: u64,
     /// Latest version observed through a pinned result cache.
-    pub boundary_cache: u64,
+    pub boundary_cache: u32,
     /// Latest version observed from a value loaded with the workbook.
-    pub imported_cache: u64,
+    pub imported_cache: u32,
     /// The formulas in the span that are refused. A refusal has no producing pass, so `value`, the latest of the
     /// others, does not show that a formula read as a value was refused afterwards.
-    pub refused: u64,
+    pub refused: u32,
 }
 impl SpanVersions {
     /// Whether the span holds the values it held at `earlier`, all of them certified. Every change
@@ -393,6 +393,110 @@ pub struct ReadSpan {
     /// Boundary-cache lineage associated with this dependency.
     pub boundary_caches: Vec<BoundaryReadSpan>,
 }
+/// The single cells a formula read, all of them settled and certified, with one set of
+/// versions for all (dc-f4ueu.9). Every version is a maximum of growing numbers, so a change of any
+/// cell advances it as it would the cell's own [`SpanVersions`]; the counts those hold for pending,
+/// uncertified, cached and refused formulas are 0 here.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CellReads {
+    /// The cells, each once, in the order they were read.
+    pub cells: Vec<CellKey>,
+    /// Latest authored change of one of the cells.
+    pub authored: u64,
+    /// Latest pass in which one of the formulas got another value than before.
+    pub value: Option<CalcPassId>,
+    /// Latest formula requirement among the cells, satisfied.
+    pub required: u64,
+    /// How many of the cells hold formulas.
+    pub formulas: u32,
+}
+
+impl CellReads {
+    /// Adds the read of the cell `at`, whose formula and result are `found`. `false`, and then this is
+    /// not to be used, when the read needs a [`ReadSpan`].
+    pub(crate) fn add(
+        &mut self,
+        state: &EngineState,
+        progress: &Progress,
+        cut: Option<&RequirementCut>,
+        at: CellKey,
+        found: Option<(NodeId, &FormulaResult)>,
+    ) -> bool {
+        if self.cells.contains(&at) {
+            return true;
+        }
+        let area = GridArea::cell(at);
+        let alone = (state.spills.is_empty() || state.spills.meeting(area).is_empty())
+            && (state.cached_arrays.is_empty() || state.cached_arrays.meeting(area).is_empty())
+            && (progress.footprints().is_empty() || progress.footprints().meeting(area).next().is_none());
+        if !alone {
+            return false;
+        }
+        if let Some((node, result)) = found {
+            let required = match cut {
+                Some(cut) => cut.get(&node).map_or(1, |requirement| requirement.required),
+                None => state.contract.requirement(node).required,
+            };
+            let Some(stamp) = result.stamp().filter(|stamp| {
+                stamp.required == required
+                    && !stamp.reads.uses_boundary_cache
+                    && !stamp.reads.uses_imported_cache
+                    && !stamp.reads.legacy_boundary
+                    && stamp.reads.observations.is_empty()
+            }) else {
+                return false;
+            };
+            self.value = self.value.max(Some(stamp.value_since));
+            self.required = self.required.max(required);
+            self.formulas += 1;
+        }
+        self.cells.push(at);
+        self.authored = self.authored.max(state.contract.authored(area));
+        true
+    }
+
+    /// [`Self::add`] of a cell looked up here. `false` also for a formula that is not calculated yet.
+    pub(crate) fn look(&mut self, state: &EngineState, progress: &Progress, cut: Option<&RequirementCut>, at: CellKey) -> bool {
+        let found = match state.node_at(at) {
+            None => None,
+            Some(node) => {
+                let result = if progress.is_evaluated(node) {
+                    progress.staged(node)
+                } else if progress.is_scheduled(node) {
+                    None
+                } else {
+                    state.results.of(node)
+                };
+                let Some(result) = result else { return false };
+                Some((node, result))
+            }
+        };
+        self.add(state, progress, cut, at, found)
+    }
+
+    /// What reading the same cells gives now; `None` when one of them needs a [`ReadSpan`] or waits.
+    pub(crate) fn again(&self, state: &EngineState, progress: &Progress, cut: Option<&RequirementCut>) -> Option<Self> {
+        let mut now = CellReads::default();
+        self.cells.iter().all(|at| now.look(state, progress, cut, *at)).then_some(now)
+    }
+
+    /// Whether these are the versions the reads would have one by one: for builds with checks.
+    #[cfg(debug_assertions)]
+    pub(crate) fn as_spans(&self, state: &EngineState, progress: &Progress, cut: Option<&RequirementCut>, reader: NodeId) -> bool {
+        let spans = self.cells.iter().map(|at| walk_span(state, progress, GridArea::cell(*at), cut, Some(reader)));
+        let Some(all) = spans.reduce(SpanSummary::with) else {
+            return *self == CellReads::default();
+        };
+        let mut own = SpanVersions { authored: self.authored, value: self.value, ..SpanVersions::default() };
+        (own.required, own.satisfied, own.formulas) = (self.required, self.required, self.formulas);
+        !all.observed && all.versions == own
+    }
+
+    pub(crate) fn same_values(&self, earlier: &Self) -> bool {
+        (self.authored, self.value, self.formulas) == (earlier.authored, earlier.value, earlier.formulas)
+    }
+}
+
 /// Version of a workbook fact observed during evaluation.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct FactStamp {
@@ -461,8 +565,10 @@ pub struct ReadCertificate {
     pub uses_boundary_cache: bool,
     /// Whether a read depended on a value imported from the workbook.
     pub uses_imported_cache: bool,
-    /// Versioned cell and region dependencies read by the evaluation.
+    /// Versioned cell and region dependencies read by the evaluation, except those in `cells`.
     pub dependencies: Vec<ReadSpan>,
+    /// The cells read by a formula that needs nothing but their plain numbers.
+    pub cells: CellReads,
     /// Version of the calculation's semantic environment.
     pub semantic_environment: u64,
     /// Version of the formula's reference bindings.
@@ -544,6 +650,11 @@ impl std::hash::Hash for OptionalReadDetails {
     }
 }
 impl ReadCertificate {
+    /// Every cell and area the evaluation read, in no order.
+    pub fn regions(&self) -> impl Iterator<Item = GridArea> {
+        let cells = self.cells.cells.iter().map(|at| GridArea::cell(*at));
+        self.dependencies.iter().map(|read| read.region).chain(cells)
+    }
     /// Whether this proves the reading of calculated cells and nothing else, so that it stands for as
     /// long as they do ([`Progress::settled`]).
     pub(crate) fn stands_while_settled(&self) -> bool {
@@ -587,7 +698,7 @@ pub enum ComputationOrigin {
     CircularRule,
 }
 /// Command and input frontier for which a result is certified.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FreshnessClaim {
     /// Calculation whose requirement the certification covers.
     pub command: CalcCommandId,
@@ -598,26 +709,90 @@ pub struct FreshnessClaim {
     /// Requirement version covered by the certification.
     pub required: u64,
 }
+/// What every result that one pass gives has in common: it is kept once, not with each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct PassFacts {
+    pub(crate) destination: ResultDestination,
+    pub(crate) workbook: WorkbookInstanceId,
+    pub(crate) observed: ObservationFrontier,
+    pub(crate) pass: CalcPassId,
+}
+/// [`ComputationOrigin`] without what [`PassFacts`] and the stamp hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum StampOrigin {
+    Evaluated { evaluation: u64, reason: ReevaluationReason },
+    EngineRefusal,
+}
 /// Provenance and freshness evidence for one formula result.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ResultStamp {
-    /// Result store that owns the stamp.
-    pub destination: ResultDestination,
-    /// Workbook and formula target of the result.
-    pub target: EvaluationTarget,
-    /// Input versions visible to the producing evaluation.
-    pub observed: ObservationFrontier,
-    /// Origin of the computed value or refusal.
-    pub computed_by: ComputationOrigin,
+    /// The pass that gave the result.
+    pub(crate) made: std::sync::Arc<PassFacts>,
+    /// The later one that found it still to hold, if one did.
+    pub(crate) certified: Option<std::sync::Arc<PassFacts>>,
+    pub(crate) origin: StampOrigin,
+    pub(crate) formula_generation: u64,
+    pub(crate) node: NodeId,
+    pub(crate) locus: CellKey,
+    /// Requirement version covered by the certification.
+    pub(crate) required: u64,
     /// Pass since which the target has had this value: the producing pass, or an earlier one when
     /// later evaluations gave the same value.
     pub value_since: CalcPassId,
     /// Dependencies and input observations of the producing evaluation.
     pub reads: ReadCertificate,
-    /// Freshness claim established for the current requirement.
-    pub certification: FreshnessClaim,
     /// Result classification for this target.
     pub completion: TargetCompletion,
+}
+impl ResultStamp {
+    /// Result store that owns the stamp.
+    pub fn destination(&self) -> ResultDestination {
+        self.made.destination
+    }
+    /// Workbook and formula target of the result.
+    pub fn target(&self) -> EvaluationTarget {
+        EvaluationTarget {
+            workbook: self.made.workbook,
+            origin_revision: self.made.observed.model,
+            formula_generation: self.formula_generation,
+            node: self.node,
+            locus: self.locus,
+        }
+    }
+    /// Input versions visible to the producing evaluation.
+    pub fn observed(&self) -> ObservationFrontier {
+        self.made.observed
+    }
+    /// Origin of the computed value or refusal.
+    pub fn computed_by(&self) -> ComputationOrigin {
+        match self.origin {
+            StampOrigin::Evaluated { evaluation, reason } => ComputationOrigin::Evaluated {
+                root: InvocationId {
+                    pass: self.made.pass,
+                    workbook: self.made.workbook,
+                    locus: self.locus,
+                    evaluation,
+                    call_site: 0,
+                    occurrence: Vec::new(),
+                    reason,
+                },
+            },
+            StampOrigin::EngineRefusal => ComputationOrigin::EngineRefusal,
+        }
+    }
+    /// Freshness claim established for the current requirement.
+    pub fn certification(&self) -> FreshnessClaim {
+        let facts = self.certified.as_ref().unwrap_or(&self.made);
+        FreshnessClaim {
+            command: facts.pass.command,
+            pass: facts.pass,
+            frontier: AdmissionFrontier {
+                model: facts.observed.model,
+                external_through: facts.observed.inputs,
+            },
+            required: self.required,
+        }
+    }
 }
 /// Receipt describing the scope and inputs of an admitted calculation.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -920,7 +1095,7 @@ pub(crate) struct ContractState {
     pub external_versions: BTreeMap<calc_fml::TopicKey, (calc_fml::RtdLease, u64)>,
     generations: NodeCut<u64>,
     requirements: RequirementCut,
-    pub demanded: BTreeSet<NodeId>,
+    pub(crate) demanded: crate::slots::NodeSet,
     /// The epoch of the latest write to each area written as one.
     writes: crate::written::Written,
     occupancy: Vec<(GridArea, u64)>,
@@ -955,7 +1130,7 @@ impl ContractState {
             external_versions: BTreeMap::new(),
             generations: NodeCut::default(),
             requirements: RequirementCut::default(),
-            demanded: BTreeSet::new(),
+            demanded: Default::default(),
             writes: crate::written::Written::default(),
             occupancy: Vec::new(),
             facility_roots: BTreeSet::new(),
@@ -1012,7 +1187,7 @@ impl ContractState {
     pub fn retire(&mut self, node: NodeId) {
         self.generations.remove(node);
         self.requirements.remove(node);
-        self.demanded.remove(&node);
+        self.demanded.remove(node);
         self.facility_roots.remove(&node);
     }
     pub fn requirement(&self, node: NodeId) -> RequirementState {
@@ -1045,7 +1220,7 @@ impl ContractState {
             if current.required != current.satisfied {
                 self.demanded.insert(node);
             } else {
-                self.demanded.remove(&node);
+                self.demanded.remove(node);
             }
         }
     }
@@ -1077,10 +1252,10 @@ impl ContractState {
     pub fn satisfy(&mut self, node: NodeId, stamp: Option<&ResultStamp>, fallback: CalcPassId) {
         let mut current = self.requirement(node);
         if let Some(stamp) = stamp {
-            if stamp.certification.required != current.required {
+            if stamp.required != current.required {
                 return;
             }
-            current.satisfied = stamp.certification.required;
+            current.satisfied = stamp.required;
             current.value_version = Some(stamp.value_since);
         } else {
             // Existing circular, iteration and table sessions keep their Calculation provenance;
@@ -1092,7 +1267,7 @@ impl ContractState {
         if current.required != current.satisfied {
             self.demanded.insert(node);
         } else {
-            self.demanded.remove(&node);
+            self.demanded.remove(node);
         }
     }
 }
@@ -1331,12 +1506,12 @@ pub(crate) fn walk_span(
         };
         if let Some(stamp) = result.and_then(FormulaResult::stamp) {
             observed |= !stamp.reads.observations.is_empty();
-            if stamp.certification.required == current.required {
+            if stamp.required == current.required {
                 current.satisfied = current.required;
                 current.value_version = Some(stamp.value_since);
             }
-            versions.boundary_cache += u64::from(stamp.reads.uses_boundary_cache);
-            versions.imported_cache += u64::from(stamp.reads.uses_imported_cache);
+            versions.boundary_cache += u32::from(stamp.reads.uses_boundary_cache);
+            versions.imported_cache += u32::from(stamp.reads.uses_imported_cache);
             if stamp.reads.legacy_boundary {
                 versions.uncertified += 1;
             }
@@ -1367,7 +1542,21 @@ pub(crate) fn walk_span(
     SpanSummary { versions, observed }
 }
 
+/// A formula of `region`, other than `except`, that this recalculation has still to calculate.
+#[cold]
+#[inline(never)]
+pub(crate) fn pending_in(
+    state: &EngineState,
+    progress: &Progress,
+    region: GridArea,
+    except: NodeId,
+) -> Option<NodeId> {
+    span_nodes_at(state, progress, region)
+        .find(|node| *node != except && progress.is_scheduled(*node) && !progress.is_evaluated(*node))
+}
+
 /// The formulas that can produce a value in `region`, each once.
+#[inline]
 fn span_nodes_at(
     state: &EngineState,
     progress: &Progress,
@@ -1617,7 +1806,7 @@ pub(crate) fn producer_pending_in(
             // discharges it; an imported or older result still remains pending.
             if result
                 .and_then(FormulaResult::stamp)
-                .is_some_and(|stamp| stamp.certification.required == current.required)
+                .is_some_and(|stamp| stamp.required == current.required)
             {
                 current.satisfied = current.required;
             }
@@ -1672,6 +1861,28 @@ pub(crate) fn certificate_valid(
     )
 }
 
+/// [`certificate_valid`] for a formula none of whose read cells has changed since the last look: names,
+/// absences, facts, callables and connections may have changed all the same.
+pub(crate) fn certificate_valid_beside_cells(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    progress: &Progress,
+    stamp: &ResultStamp,
+) -> bool {
+    let facts = state.contract.facts;
+    let volatile = state.volatile_input_version;
+    let stands = reads_stand_at(
+        state, inputs, progress, stamp, facts, None, volatile, &|_| false, &|_| false, Look::BesideCells,
+    );
+    debug_assert_eq!(
+        stands,
+        certificate_valid(state, inputs, progress, stamp, facts),
+        "the cells {:?} read stand",
+        stamp.locus
+    );
+    stands
+}
+
 /// Validate only names/probes this plan actually bound; unrelated name edits preserve it.
 pub(crate) fn name_bindings_valid(
     inputs: &ModelRoot,
@@ -1702,7 +1913,7 @@ pub(crate) fn reads_unchanged_at(
     cut: &RequirementCut,
     volatile_inputs: u64,
 ) -> bool {
-    reads_stand_at(state, inputs, progress, stamp, facts, Some(cut), volatile_inputs, &|_| false, &|_| false, true)
+    reads_stand_at(state, inputs, progress, stamp, facts, Some(cut), volatile_inputs, &|_| false, &|_| false, Look::Values)
 }
 
 pub(crate) fn certificate_valid_at(
@@ -1718,11 +1929,20 @@ pub(crate) fn certificate_valid_at(
     // An unfinished formula that may still fill an empty cell read here, when that is no fault yet.
     awaited: &dyn Fn(CellKey) -> bool,
 ) -> bool {
-    reads_stand_at(state, inputs, progress, stamp, facts, cut, volatile_inputs, provisional, awaited, false)
+    reads_stand_at(state, inputs, progress, stamp, facts, cut, volatile_inputs, provisional, awaited, Look::Certificate)
 }
 
-/// [`certificate_valid_at`]; with `values`, only what was read has to stand, not that nothing has
-/// been required again since.
+/// What [`reads_stand_at`] looks at.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Look {
+    /// Everything the certificate states.
+    Certificate,
+    /// What was read, though it may have been required again since.
+    Values,
+    /// Everything but the cells and ranges read, which the caller knows to stand.
+    BesideCells,
+}
+
 fn reads_stand_at(
     state: &EngineState,
     inputs: &ModelRoot,
@@ -1733,28 +1953,28 @@ fn reads_stand_at(
     volatile_inputs: u64,
     provisional: &dyn Fn(&calc_fml::RtdRead) -> bool,
     awaited: &dyn Fn(CellKey) -> bool,
-    values: bool,
+    look: Look,
 ) -> bool {
+    let values = look == Look::Values;
     if inputs.revision() != state.revision() {
         return false;
     }
-    let target = stamp.target;
-    let required = cut.and_then(|cut| cut.get(&target.node)).map_or_else(
+    let required = cut.and_then(|cut| cut.get(&stamp.node)).map_or_else(
         || {
             if cut.is_some() {
                 1
             } else {
-                state.contract.requirement(target.node).required
+                state.contract.requirement(stamp.node).required
             }
         },
         |r| r.required,
     );
-    if target.workbook != state.contract.workbook
+    if stamp.made.workbook != state.contract.workbook
         || state
-            .node(target.node)
-            .is_none_or(|n| n.anchor() != target.locus)
-        || target.formula_generation != state.contract.generation(target.node)
-        || !values && stamp.certification.required != required
+            .node(stamp.node)
+            .is_none_or(|n| n.anchor() != stamp.locus)
+        || stamp.formula_generation != state.contract.generation(stamp.node)
+        || !values && stamp.required != required
         || stamp.reads.semantic_environment != state.contract.environment
         || stamp
             .reads
@@ -1780,18 +2000,31 @@ fn reads_stand_at(
         return false;
     }
     let settled = !values && progress.settled(SpanView::of(state, cut));
-    stamp.reads.dependencies.iter().all(|read| {
+    let cells = &stamp.reads.cells;
+    let cells_stand = if look == Look::BesideCells || cells.cells.is_empty() {
+        true
+    } else if settled {
+        debug_assert_eq!(cells.again(state, progress, cut).as_ref(), Some(cells), "what {:?} read stands", stamp.locus);
+        true
+    } else {
+        let now = cells.again(state, progress, cut);
+        now.is_some_and(|now| if values { now.same_values(cells) } else { now == *cells })
+    };
+    cells_stand && stamp.reads.dependencies.iter().all(|read| {
+        if look == Look::BesideCells {
+            return true;
+        }
         if settled && read.versions.pending == 0 {
             debug_assert_eq!(
-                walk_span(state, progress, read.region, cut, Some(target.node)).versions,
+                walk_span(state, progress, read.region, cut, Some(stamp.node)).versions,
                 read.versions,
                 "what {:?} read in {:?} stands",
-                target.locus,
+                stamp.locus,
                 read.region
             );
             return true;
         }
-        let now = shared_span_versions_at(state, progress, read.region, cut, target.node);
+        let now = shared_span_versions_at(state, progress, read.region, cut, stamp.node);
         if values { now.same_values(&read.versions) } else { now == read.versions }
     }) && stamp
         .reads
@@ -1819,7 +2052,7 @@ fn reads_stand_at(
                             state,
                             inputs,
                             proof.region,
-                            target.node,
+                            stamp.node,
                             cut,
                         )
                     } else {
@@ -1828,7 +2061,7 @@ fn reads_stand_at(
                             inputs,
                             proof.region,
                             &proof.blanks,
-                            target.node,
+                            stamp.node,
                             cut,
                         )
                     }
@@ -1839,14 +2072,14 @@ fn reads_stand_at(
                         progress,
                         proof.region,
                         &proof.blanks,
-                        target.node,
+                        stamp.node,
                         cut,
                         &|at| !awaited(at),
                     ) == if proof.cached.is_some() {
                         proof.pending_producers
                     } else {
                         0
-                    } && blanks_still_absent(state, progress, proof, target.node))
+                    } && blanks_still_absent(state, progress, proof, stamp.node))
         })
 }
 

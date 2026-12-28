@@ -109,6 +109,8 @@ pub enum Commit {
     Symbol(String),
     /// Begin a call of this function at the editor's opening selection, or as a new entry of the active cell.
     Function(String),
+    /// Go on typing this in the active cell.
+    Draft(String),
     /// Draw borders in this color from now on.
     LineColor(calc_skin::FormatColor),
     /// Runs a command with its argument once the dialog is closed.
@@ -197,6 +199,8 @@ pub(super) struct Host {
     pub(super) folded: RwSignal<bool>,
     /// The box that takes cells now.
     pub(super) pointing: RwSignal<Option<FieldId>>,
+    /// The box for cells that had the focus last.
+    pub(super) focused: RwSignal<Option<FieldId>>,
 }
 
 /// Whether the dialog has a box that takes cells: it leaves the worksheet in reach.
@@ -316,6 +320,9 @@ pub fn commands(view: &crate::view::Scope, session: Session, families: &'static 
         .copied()
         .map(|family| {
             ViewCommand::new(view, family.command, family.label, family.chords, move |_| {
+                if std::ptr::eq(family, &crate::dialogs::insert_function::FAMILY) {
+                    return crate::dialogs::insert_function::open(session);
+                }
                 open_with_target(session, family, || (family.target)(session))
             })
             .when(family.when)
@@ -395,6 +402,25 @@ pub fn is_ready(session: Session) -> bool {
 /// Sets a field as the person does, so the fields that depend on it follow.
 pub fn change(session: Session, id: FieldId, value: Value) {
     session.local::<Host>().change(id, value);
+}
+
+/// Writes what the dialog itself found out beside a field. What it says about an entry stays.
+pub(crate) fn note(session: Session, id: FieldId, text: String) {
+    let host = session.local::<Host>();
+    if host.state.with_untracked(|state| state.as_ref().is_some_and(|state| state.text(id) != text)) {
+        host.state.update(|state| {
+            if let Some(state) = state {
+                let message = state.message.take();
+                state.set_text(id, text);
+                state.message = message;
+            }
+        });
+    }
+}
+
+/// The box for cells that has the focus, or had it last.
+pub(crate) fn focused(session: Session) -> Option<FieldId> {
+    session.local::<Host>().focused.get()
 }
 
 /// Presses a button of the open dialog.
@@ -561,6 +587,7 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
             }
         },
         Commit::Function(function) => crate::functions::enter(session, insertion, &function)?,
+        Commit::Draft(text) => session.begin_edit(target.active, Some(text)),
         Commit::LineColor(color) => session.local::<crate::border_pen::BorderPen>().choose(|stroke| stroke.color = color),
         Commit::Press(_) => {}
         Commit::Command(command, args) => {
@@ -586,7 +613,11 @@ pub(super) fn cancel(session: Session) {
     if session.local::<Host>().family().is_some() && !matches!(session.seam(), Seam::Idle) {
         session.cancel();
     } else {
+        let typed = crate::dialogs::function_arguments::typed(session);
         close(session);
+        if let Some((at, text)) = typed {
+            session.begin_edit(at, Some(text));
+        }
     }
 }
 
@@ -622,6 +653,7 @@ pub fn close(session: Session) -> bool {
     host.early.set(Vec::new());
     host.folded.set(false);
     host.pointing.set(None);
+    host.focused.set(None);
     session.local::<DialogDraft>().0.set_value(None);
     session.dismiss_key_tips();
     true

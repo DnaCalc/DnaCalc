@@ -55,9 +55,17 @@ pub struct BarLook {
     pub right_to_left: bool,
 }
 
+/// Whether the numbers `lo` and `hi` lie further apart than the largest number. Halved, the same shares hold.
+fn too_far_apart(lo: f64, hi: f64) -> bool {
+    lo.is_finite() && hi.is_finite() && !(hi - lo).is_finite()
+}
+
 /// How much of the cell `value`'s bar fills, and where its axis stands, between the bounds `lo` and `hi`.
 /// Measured in Excel 16.0.20625 (dc-971p.74): with an axis the longest bar on each side has the same scale.
 fn bar_extent(bar: &DataBar, value: f64, (lo, hi): (f64, f64)) -> (f64, Option<f64>) {
+    if too_far_apart(lo, hi) {
+        return bar_extent(bar, value / 2.0, (lo / 2.0, hi / 2.0));
+    }
     let (min, max) = (
         f64::from(bar.min_length) / 100.0,
         f64::from(bar.max_length) / 100.0,
@@ -99,12 +107,19 @@ fn bar_extent(bar: &DataBar, value: f64, (lo, hi): (f64, f64)) -> (f64, Option<f
 /// lowest band's), and whether the value is shown.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IconLook {
-    /// Name of the selected icon set.
+    /// Name of the selected icon set, or [`NO_ICON`](crate::NO_ICON) where the rule shows none.
     pub set: String,
     /// Index of the selected icon in the set.
     pub index: usize,
     /// Whether to show the cell value alongside the icon.
     pub show_value: bool,
+}
+
+impl IconLook {
+    /// Whether the cell shows an icon. A rule may choose none for some values.
+    pub fn is_drawn(&self) -> bool {
+        self.set != crate::NO_ICON
+    }
 }
 
 /// The underline a conditional format draws.
@@ -364,8 +379,9 @@ pub fn apply_aggregate(
                 index = set.thresholds.len().saturating_sub(1) - index;
             }
             if look.icon.is_none() {
+                let (name, index) = set.icons.get(index).map_or((&set.name, index), |(name, at)| (name, usize::from(*at)));
                 look.icon = Some(IconLook {
-                    set: set.name.clone(),
+                    set: name.clone(),
                     index,
                     show_value: set.show_value,
                 });
@@ -446,6 +462,7 @@ pub fn threshold_value(
         "min" | "autoMin" => Some(lo),
         "max" | "autoMax" => Some(hi),
         "num" => given().or_else(formula),
+        "percent" if too_far_apart(lo, hi) => Some((lo / 2.0 + (hi / 2.0 - lo / 2.0) * given()? / 100.0) * 2.0),
         "percent" => Some(lo + (hi - lo) * given()? / 100.0),
         "percentile" => Some(percentile(&stats.numbers, given()? / 100.0)),
         "formula" => formula(),
@@ -521,6 +538,10 @@ pub fn interpolate(
 ) -> Option<(u8, u8, u8)> {
     let last = points.len().checked_sub(1)?;
     let (lo, hi) = (points[0], points[last]);
+    if too_far_apart(lo, hi) {
+        let halves: Vec<f64> = points.iter().map(|point| point / 2.0).collect();
+        return interpolate(&halves, colors, n / 2.0);
+    }
     if n <= lo {
         return colors[0];
     }

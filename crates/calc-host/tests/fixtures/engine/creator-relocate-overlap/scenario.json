@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-relocate-overlap",
+  "shape": [
+    "relocate"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas",
+    "section": "Move a formula and keep references from changing",
+    "statement": "Cutting a formula to a different position preserves its references."
+  },
+  "description": "Slide a chain right by one cell. Compare a reader of the entire block with readers of subsets.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B1": "=A1*2",
+          "C1": "=B1+1",
+          "H1": "=FORMULATEXT(C1)",
+          "H2": "=SUM(A1:C1)",
+          "H3": "=B1+C1",
+          "H4": "=FORMULATEXT(H2)",
+          "H5": "=SUM(A1:B1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["cut","Grid!A1:C1","Grid!B1"],
+    ["set","Grid!B1",6],
+    ["set","Grid!A1",50],
+    ["cut","Grid!B1:D1","Grid!A1"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

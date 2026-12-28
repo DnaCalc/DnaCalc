@@ -1203,9 +1203,9 @@ fn read_values(
                     visit(index, Origin::Direct, &value)?;
                 } else {
                     let cells = reader(site, services, index)?;
-                    read_reference(site, cells, reference, index, &mut |_, _, value| {
-                        visit(index, Origin::Held, value)
-                    })?;
+                    for &area in reference.areas() {
+                        read_values_of(site, cells, area, index, &mut |value| visit(index, Origin::Held, value))?;
+                    }
                 }
             }
             CoreRef::Array(array) => {
@@ -1227,6 +1227,38 @@ fn read_values(
             _ => visit(index, Origin::Direct, argument)?,
         }
     }
+    Ok(())
+}
+
+/// Calls `visit` with each value the cells of `area` hold, in reading order: from an earlier read of all of
+/// it where the reader kept one, and leaving this one where another call asked for the same cells before.
+fn read_values_of(
+    site: &Site<'_>,
+    cells: &mut dyn CellReader,
+    area: GridArea,
+    index: usize,
+    visit: &mut dyn FnMut(&CalcValue) -> Step<()>,
+) -> Step<()> {
+    let reference = ReferenceLike::area(area);
+    if area.cell_count() < 2 {
+        return read_reference(site, cells, &reference, index, &mut |_, _, value| visit(value));
+    }
+    if let Some(held) = cells.shared_cells(area, true) {
+        return held.cells().iter().try_for_each(|(_, value)| visit(value));
+    }
+    if !cells.wants_cells(area) {
+        return read_reference(site, cells, &reference, index, &mut |_, _, value| visit(value));
+    }
+    let (first, width) = (area.first(), u64::from(area.column_count()));
+    let mut held = Vec::new();
+    read_reference(site, cells, &reference, index, &mut |_, key, value| {
+        if !matches!(value.core_ref(), CoreRef::Empty | CoreRef::Missing) {
+            let at = u64::from(key.row() - first.row()) * width + u64::from(key.column() - first.column());
+            held.push((at, value.clone()));
+        }
+        visit(value)
+    })?;
+    cells.keep_cells(area, std::sync::Arc::new(crate::call::HeldCells::new(held)));
     Ok(())
 }
 

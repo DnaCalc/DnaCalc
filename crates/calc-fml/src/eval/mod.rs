@@ -41,6 +41,8 @@ mod compile;
 mod entry;
 mod legacy;
 mod lift;
+mod numbers;
+mod plain;
 mod reading;
 mod refops;
 mod run;
@@ -55,7 +57,7 @@ pub(crate) use compile::{binding_call, file_unprefixed, without_prefix};
 pub(crate) use reading::{Names, names};
 pub(crate) use entry::MAX_ENTRY_NUMBER_DISPLAY_LEN;
 pub use entry::{
-    EntryRejection, GrammarRule, Rejection, canonicalize_entry_numbers, check_entry, check_entry_in, entry_notation,
+    EntryRejection, GrammarRule, Rejection, canonicalize_entry_numbers, check_entry, check_entry_in, entry_notation, without_signed_zeros,
     literal_forced_calls, saved_forced_calls,
 };
 pub use legacy::{
@@ -102,6 +104,14 @@ pub struct CompiledPlan {
     /// ([`Self::reads_whole`]); empty where the formula names no function whose cells can hold one, nor INDEX.
     whole: Box<[bool]>,
     indirect_spill_anchor: bool,
+    /// Whether single cells that hold ordinary numbers are all an evaluation needs
+    /// ([`FormulaInstance::over_ordinary_numbers`]).
+    over_numbers: bool,
+    /// Whether single cells that hold plain values are all the formula needs
+    /// ([`FormulaInstance::over_plain_values`]).
+    over_plain: bool,
+    /// What [`CompiledPlan::has_user_calls`] answers: it is asked several times at each calculation.
+    user_calls: bool,
     name_bindings: Box<[crate::reference::NameBindingProof]>,
     callable_bindings: Box<[crate::CallableBindingProof]>,
     /// The C API add-ins' functions that the formula names bare: the register ID and the block that calls the function
@@ -320,11 +330,7 @@ impl CompiledPlan {
     /// Conservative effect boundary for pure-result reuse. A user function in any branch
     /// keeps the whole formula out of that path until callable capabilities are modeled.
     pub fn has_user_calls(&self) -> bool {
-        self.blocks.iter().any(|block| {
-            block
-                .iter()
-                .any(|instruction| matches!(instruction, Instruction::UserCall { .. }))
-        })
+        self.user_calls
     }
 
     /// Whether the plan may call a D function, whose criteria are formulas compiled as it runs.
@@ -587,6 +593,11 @@ impl CompiledPlan {
                 }
                 _ => None,
             })
+    }
+
+    /// Whether a `:` joins references as the formula runs, as in `B2:INDEX(C1:C9,3)`.
+    pub fn joins_references(&self) -> bool {
+        self.blocks.iter().flatten().any(|instruction| matches!(instruction, Instruction::Range))
     }
 
     /// The calls of [`Self::calls`] that the formula's own text writes, in a LET or LAMBDA too, and not

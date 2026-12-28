@@ -64,6 +64,13 @@ pub enum CellEdit {
         /// The complete collection of Forms controls.
         controls: Vec<calc_doc_model::FormControl>,
     },
+    /// Give the worksheet's drawing objects an order, from the bottom to the top.
+    Stacking {
+        /// The worksheet to edit.
+        sheet: calc_value::SheetId,
+        /// All the objects it has now.
+        order: Vec<calc_doc_model::DrawnObject>,
+    },
     /// The sheet's sparkline groups (dc-zjsg.7).
     Sparklines {
         /// The worksheet to edit.
@@ -272,6 +279,10 @@ impl CellEdit {
             CellEdit::Controls { sheet, controls } => WorkbookOp::SetControls {
                 sheet: *sheet,
                 controls: controls.clone(),
+            },
+            CellEdit::Stacking { sheet, order } => WorkbookOp::SetStacking {
+                sheet: *sheet,
+                order: order.clone(),
             },
             CellEdit::Sparklines { sheet, groups } => WorkbookOp::SetSparklines {
                 sheet: *sheet,
@@ -683,6 +694,62 @@ pub(crate) fn displayed_number(
         })
 }
 
+/// Whether Excel leaves its volatile formulas as they are after an edit under automatic calculation (Excel 16.0.20729,
+/// 113 actions of macros: calc-host-vba tests/fixtures/real-macros-6). A formula that reads the format itself, as CELL
+/// does, is pending after the edit and calculates anyway.
+fn changes_only_looks(before: &ModelRoot, op: &WorkbookOp) -> bool {
+    let definitions = before.definitions();
+    // A criterion calculates also where every row meets it (engine case cw-rowpass-all).
+    let arrows_alone = |filter: Option<&calc_doc_model::AutoFilter>| filter.is_none_or(calc_doc_model::AutoFilter::arrows_alone);
+    match op {
+        WorkbookOp::SetAxisFormat(edit) if edit.axis() == calc_doc_model::Axis::Rows => {
+            let row = definitions.axis_layouts().get(edit.sheet(), edit.axis(), edit.index());
+            row.hidden() == edit.format().hidden() && row.collapsed() == edit.format().collapsed() && edit.summary_after().is_none()
+        }
+        // The other settings of a page calculate, a page break doesn't.
+        WorkbookOp::SetPageSetup { sheet, setup } => {
+            let mut now = definitions.page_setup(*sheet);
+            now.row_breaks.clone_from(&setup.row_breaks);
+            now.column_breaks.clone_from(&setup.column_breaks);
+            now == *setup
+        }
+        WorkbookOp::SetAutoFilter { sheet, filter } => arrows_alone(definitions.auto_filter(*sheet)) && arrows_alone(filter.as_ref()),
+        WorkbookOp::SetTables(next) => {
+            let now = definitions.tables();
+            calc_engine::same_table_bindings(now, next) && now.iter().chain(next).all(|table| arrows_alone(table.filter.as_ref()))
+        }
+        WorkbookOp::RestoreNames(names) => names.iter().all(|name| {
+            let mut shown = name.clone();
+            for record in &mut shown.records {
+                record.definition.hidden = !record.definition.hidden;
+            }
+            !definitions.name_table().restoration_changes(&shown)
+        }),
+        _ => matches!(
+            op,
+            WorkbookOp::SetStyles(_)
+                | WorkbookOp::SetFormat { .. }
+                | WorkbookOp::SetAxisFormat(_)
+                | WorkbookOp::SetDefaultColumnWidth { .. }
+                | WorkbookOp::SetTabColor { .. }
+                | WorkbookOp::SetShapes { .. }
+                | WorkbookOp::SetCharts { .. }
+                | WorkbookOp::SetReviewNotes { .. }
+                | WorkbookOp::SetReviewLinks { .. }
+                | WorkbookOp::SetValidations { .. }
+                | WorkbookOp::SetConditionalRules { .. }
+                | WorkbookOp::SetFrozenPanes { .. }
+                | WorkbookOp::SetPaneLayout { .. }
+                | WorkbookOp::EditSkinLayout(_)
+                | WorkbookOp::EditView(_)
+                | WorkbookOp::EditSheet(calc_doc_model::SheetEdit::SetVisibility { .. })
+        ),
+    }
+}
+
+/// The most conditional rules, or validation rules, that one worksheet takes from a command. Excel names no limit.
+pub(crate) const MOST_RULES: usize = 65_536;
+
 fn stage_slice<T>(
     host: &mut HostState,
     base: AuthoredRevision,
@@ -809,6 +876,8 @@ fn stage_slice<T>(
         }));
     }
 
+    // Under automatic calculation Excel calculates its volatile formulas after an entry, not after such an edit.
+    let only_looks = batch.operations.iter().all(|op| changes_only_looks(&host.model, op));
     let pivot_change = batch
         .operations
         .iter()
@@ -1163,8 +1232,11 @@ fn stage_slice<T>(
             }
         }
     }
-    crate::tables::validate_cells(host, &batch)
-        .map_err(|s| CommandError::Document(EditError::SheetOperation(s)))?;
+    // What undo and redo bring back stood in the workbook once.
+    if !host.replaying {
+        crate::tables::validate_cells(host, &batch)
+            .map_err(|s| CommandError::Document(EditError::SheetOperation(s)))?;
+    }
     for op in &batch.operations {
         if let WorkbookOp::SetTables(tables) = op {
             crate::tables::validate(host, tables, &crate::tables::proposed_merges(&batch.operations))
@@ -1174,7 +1246,7 @@ fn stage_slice<T>(
             let invalid = host.model.sheet_by_id(*sheet).is_none()
                 || host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet())
                 || host.sheet_edit_refused(*sheet)
-                || rules.len() > 4096
+                || rules.len() > MOST_RULES
                 || rules.iter().any(|rule| {
                     rule.areas.is_empty()
                         || rule.areas.iter().any(|&(t, l, b, r)| {
@@ -1314,10 +1386,10 @@ fn stage_slice<T>(
             let read = |rule: &calc_doc_model::ConditionalRuleSource| calc_doc::conditional_rule(rule).err();
             let refused = if host.loaded.sheet(*sheet).is_some_and(|s| s.conditional_formats().iter().any(|b| b.unread_container)) {
                 Some("the worksheet's file has rules that were not read".to_owned())
-            } else if host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet()) || host.sheet_edit_refused(*sheet) {
+            } else if host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet()) || host.protection_refuses(*sheet, crate::ProtectedEdit::Format).unwrap_or(true) {
                 Some("the worksheet cannot be edited".to_owned())
-            } else if rules.len() > 1024 {
-                Some(format!("{} rules, more than 1,024", rules.len()))
+            } else if rules.len() > MOST_RULES {
+                Some(format!("{} rules, more than 65,536", rules.len()))
             } else if rules.iter().any(|r| r.areas.is_empty() || r.areas.iter().any(|a| a.sheet() != *sheet)) {
                 Some("a rule without cells of the worksheet".to_owned())
             } else if rules.iter().any(|r| r.priority < 1) {
@@ -1582,6 +1654,11 @@ fn stage_slice<T>(
     host.moves.extend(axis_edits.iter().copied().map(axis_transform));
     host.axis_edits.extend(axis_edits);
     host.note_issued_ids();
+    let calculated = host.published == Some(base) && host.work.is_none();
+    host.volatile_rests = only_looks && calculated && !host.engine.needs_recalc_beyond_volatile();
+    if host.volatile_rests {
+        host.published = Some(host.model.revision());
+    }
 
     for node in host.engine.pending() {
         if let Some(record) = host.engine.node(node) {

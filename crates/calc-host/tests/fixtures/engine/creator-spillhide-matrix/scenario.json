@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-spillhide-matrix",
+  "shape": [
+    "spillhide"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/functions/subtotal-function",
+    "section": "SUBTOTAL function",
+    "statement": "All subtotal modes skip filtered rows. Codes 101 to 111 also exclude manually hidden rows."
+  },
+  "description": "Hide a row of a rectangular spill. Compare the spill sum with an explicit two-column region.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "B1": "Series",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "A5": "y",
+          "A6": "x",
+          "B2": "=SEQUENCE(C1,2)",
+          "C1": 5,
+          "D1": "=SUBTOTAL(109,B2#)",
+          "E1": "=SUBTOTAL(109,B2:C6)",
+          "F1": "=AGGREGATE(14,5,B2#,1)",
+          "G1": "=AGGREGATE(14,5,B2:C6,1)",
+          "H1": "=D1-E1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",5,1],
+    ["hide-rows","Grid",4,1],
+    ["show-rows","Grid",4,2],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

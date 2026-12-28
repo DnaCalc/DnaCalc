@@ -15,10 +15,18 @@ on:
         description: "What to run: tests, values, libraries; several with commas"
         type: string
         default: "tests,values,libraries"
+      only:
+        description: "The tests: only of these packages, several with commas"
+        type: string
+        default: ""
+      machines:
+        description: "The tests: only on these Windows and Linux machines, as a list"
+        type: string
+        default: '["windows-2025", "windows-11-arm", "ubuntu-24.04", "ubuntu-24.04-arm"]'
       source:
         description: "The libraries: the tag of their release, or with 'build' any commit"
         type: string
-        default: libraries-v0.3.0
+        default: libraries-v0.3.1
       build:
         description: "The libraries: make the packages of that commit first, to try them before a release"
         type: boolean
@@ -35,8 +43,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [windows-2025, windows-11-arm, ubuntu-24.04, ubuntu-24.04-arm]
-        shard: [1, 2, 3]
+        machine: ${{ fromJSON(inputs.machines || '["windows-2025", "windows-11-arm", "ubuntu-24.04", "ubuntu-24.04-arm"]') }}
+        shard: ${{ fromJSON(inputs.only && '[1]' || '[1, 2, 3]') }}
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 300
     steps: &test-steps
@@ -69,7 +77,10 @@ jobs:
           python="$RUNNER_TEMP/paint/bin/python"
           if [ "$RUNNER_OS" = Windows ]; then python="$RUNNER_TEMP/paint/Scripts/python.exe"; fi
           "$python" -m pip install --quiet pillow numpy && echo "DNACALC_PAINT_PYTHON=$python" >> "$GITHUB_ENV"
-      - run: cargo xtask systems tests --shard ${{ matrix.shard }}/3 --out target/systems
+      - shell: bash
+        env:
+          ONLY: ${{ inputs.only }}
+        run: cargo xtask systems tests --shard ${{ matrix.shard }}/3 --only "$ONLY" --out target/systems
       - name: Disk left
         if: always()
         shell: bash
@@ -80,14 +91,15 @@ jobs:
           name: tests-${{ matrix.machine }}-${{ matrix.shard }}
           path: target/systems
 
+  # Often no macos-26 is to be had for 15 minutes and the job is given up; macos-15 is older and freer.
   tests-mac:
     name: tests, ${{ matrix.machine }}, ${{ matrix.shard }} of 3
-    if: contains(inputs.parts || 'tests,values', 'tests')
+    if: contains(inputs.parts || 'tests,values', 'tests') && !inputs.only
     strategy:
       fail-fast: false
       max-parallel: 2
       matrix:
-        machine: [macos-26, macos-26-intel]
+        machine: [macos-15, macos-26-intel]
         shard: [1, 2, 3]
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 300
@@ -124,10 +136,11 @@ jobs:
           name: values-${{ matrix.machine }}
           path: target/systems
 
-  # Sometimes no macos-26 is to be had and the job is given up; macos-15 is older and freer. The tests take the newer one.
   values-mac:
     name: values, ${{ matrix.machine }}
-    if: contains(inputs.parts || 'tests,values', 'values')
+    # After the tests, so that this workflow asks for two Macs at a time: a job that waits 15 minutes for one is given up.
+    needs: tests-mac
+    if: "!cancelled() && contains(inputs.parts || 'tests,values', 'values')"
     strategy:
       fail-fast: false
       max-parallel: 2

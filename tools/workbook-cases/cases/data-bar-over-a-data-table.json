@@ -1,0 +1,24 @@
+{
+ "case": "data-bar-over-a-data-table",
+ "description": "A data bar over the results of a what-if table.",
+ "format": "dnacalc-engine-scenario/1",
+ "shape": [
+  "fuzz"
+ ],
+ "steps": [
+  [
+   "data-table",
+   "T-2!G6:H8",
+   null,
+   "T-2!F11"
+  ]
+ ],
+ "workbook": {
+  "sheets": [
+   {
+    "cells": {},
+    "name": "T-2"
+   }
+  ]
+ }
+}

@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-rowcalc-wildcard",
+  "shape": [
+    "rowcalc"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://decisionmodels.com/calcsecretsi.htm",
+    "section": "Autofilter and row visibility",
+    "statement": "Williams describes Excel marking formulas in the AutoFilter region for recalculation even when the criteria are repeated. He also reports recalculation on hiding or showing rows in Excel 2003."
+  },
+  "description": "Filter with a wildcard, escape it for a literal match and invert the condition. Compare the subtotal and a separate COUNTIF.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "B1": "Value",
+          "A2": "apple",
+          "A3": "A*",
+          "A4": "a",
+          "A5": "bar",
+          "A6": "A1",
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "B5": 16,
+          "B6": 32,
+          "D1": "=SUBTOTAL(9,B2:B6)",
+          "E1": "=SUBTOTAL(109,B2:B6)",
+          "F1": "=SUM(B2:B6)",
+          "G1": "=D1-E1",
+          "H1": "=SUBTOTAL(103,A2:A6)",
+          "I1": "=COUNTIF(A2:A6,\"a*\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:B6",1,"=a*"],
+    ["filter","Grid!A1:B6",1,"=a~*"],
+    ["filter","Grid!A1:B6",1,"<>a*"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

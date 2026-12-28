@@ -156,9 +156,9 @@ fn dc_1eqyi__retro_stands_with_the_grid_and_a_view_is_copied_under_a_new_name() 
     };
     all(&page, &[("studio.new-view", json!("blank")), ("studio.try-on", Value::Null), (KEEP, Value::Null)]);
     all(&page, &[("view.show", json!({ "id": "custom.retro" }))]);
-    // Retro comes with DNA Calc and stands directly after the grid. The names are the ones on trial.
+    // Retro comes with DNA Calc and is a look of the grid, so the list has the Grid once.
     let (title, entries) = labels();
-    assert_eq!((title.as_str(), &entries[..3]), ("Retro Grid", &["Grid".to_owned(), "Retro Grid".into(), "Blank".into()][..]));
+    assert_eq!((title.as_str(), &entries[..3]), ("Grid", &["Grid".to_owned(), "Blank".into(), "Menus and toolbars instead of the ribbon".into()][..]));
     let menu = dna_shell::workbook::probe(session)["view_menu"].clone();
     let customize = menu["entries"].as_array().unwrap().iter().find(|entry| entry["id"] == "views.customize").unwrap().clone();
     assert_eq!(customize["label"].as_str(), Some("Customize…"));
@@ -202,7 +202,7 @@ fn dc_1eqyi__a_view_that_came_with_dna_calc_is_changed_in_place_and_undone() {
     let rows = |session| dna_shell::workbook::probe(session)["arranging"]["rows"].clone();
     let customized = |rows: &Value| rows.as_array().unwrap().iter().filter(|row| row["customized"] == true).map(|row| row["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
     all(&page, &[("arrange.open", Value::Null)]);
-    assert_eq!(customized(&rows(session)), ["custom.retro"]);
+    assert_eq!(customized(&rows(session)), ["classic"]);
     dna_kit::arrange::editor::undo_customization(session, &retro).unwrap();
     page.settle();
     assert!(customized(&rows(session)).is_empty());
@@ -238,7 +238,7 @@ fn dc_1eqyi__the_model_map_is_copied_changed_in_place_and_put_back() {
     // The Model map is DNA Calc's code until somebody changes it: it has no document in the window, and one to
     // start from.
     let came = arrange::as_it_came(session, &map).expect("the Model map has a document to start from");
-    assert_eq!((came.stage.block.as_str(), came.chrome.toolbars[0].items.len()), ("model-map", 5));
+    assert_eq!((came.stage.block.as_str(), came.chrome.toolbars[0].items.len()), ("model-map", 4));
     assert!(session.view_document(&map).is_none() && !arrange::is_customized(session, &map));
 
     // A new view that starts as it: the same work area under a name of its own, with the map's commands.
@@ -246,8 +246,8 @@ fn dc_1eqyi__the_model_map_is_copied_changed_in_place_and_put_back() {
     let copy = ViewId("custom.model-map-copy".into());
     assert_eq!(session.view(), copy);
     assert_eq!(document(session, &copy.0).stage.block, "model-map");
-    assert!(session.offers_command("map.inventory"), "the work area brings its commands to the copy");
-    all(&page, &[("map.inventory", Value::Null)]);
+    assert!(session.offers_command("map.connections"), "the work area brings its commands to the copy");
+    all(&page, &[("map.connections", Value::Null)]);
     assert_eq!(offered().len(), before.len() + 1);
 
     // The Model map itself, changed: the person's version stands in its place, once in the list.
@@ -260,13 +260,13 @@ fn dc_1eqyi__the_model_map_is_copied_changed_in_place_and_put_back() {
     assert_eq!((session.view(), document(session, "map")), (map.clone(), mine.clone()));
     assert!(arrange::is_customized(session, &map));
     assert_eq!(offered().iter().filter(|id| *id == "map").count(), 1);
-    assert!(session.offers_command("map.inventory"));
+    assert!(session.offers_command("map.connections"));
 
     // Undo customization: DNA Calc's own Model map again.
     all(&page, &[("arrange.undo-customization", Value::Null)]);
     assert!(session.view_document(&map).is_none() && !arrange::is_customized(session, &map));
     assert_eq!(session.view(), map);
-    assert!(session.offers_command("map.inventory"));
+    assert!(session.offers_command("map.connections"));
 
     // Manage views has one row for it, though it is a view of the code and has a document as it came.
     all(&page, &[("arrange.open", Value::Null)]);
@@ -298,7 +298,7 @@ fn dc_1eqyi__the_notebook_is_changed_in_place_with_its_keys_and_put_back() {
     let session = page.session;
     let notebook = ViewId("notebook".into());
     let came = arrange::as_it_came(session, &notebook).expect("the Notebook has a document to start from");
-    assert_eq!((came.stage.block.as_str(), came.chrome.toolbars[0].items.len()), ("notebook", 6));
+    assert_eq!((came.stage.block.as_str(), came.chrome.toolbars[0].items.len()), ("notebook", 5));
     // A document knows one key profile; the Notebook's own keys go with its work area.
     assert_eq!(came.keymap.as_ref().unwrap().profile, dna_skin_runtime::view::PROFILE);
     all(&page, &[("view.show", json!({ "id": "notebook" }))]);

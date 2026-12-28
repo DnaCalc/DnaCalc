@@ -147,6 +147,11 @@ fn marks(root: &Element, part: ChartPart, facts: &ChartFacts) -> Vec<Mark> {
     if let Some(name) = place_name(part) {
         return place_of(root, &name).map(Mark::Frame).into_iter().collect();
     }
+    let around = |[x, y, w, h]: [f64; 4]| Mark::Frame([x - 2., y - 2., w + 4., h + 4.]);
+    // Not by its group's own box: Firefox adds the place of the drawing inside a group twice.
+    if let ChartPart::LegendEntry(entry) = part {
+        return place_of(root, &format!("legend-entry:{entry}")).map(around).into_iter().collect();
+    }
     let own: Vec<([f64; 4], bool)> = all(root, "[data-chart-text], [data-series], [data-dnacalc], [data-entry]").into_iter()
         .filter(|element| part_of(element, facts).is_some_and(|(whole, one)| whole == part || one == Some(part)))
         .filter(|element| element.get_attribute("visibility").is_none())
@@ -155,14 +160,12 @@ fn marks(root: &Element, part: ChartPart, facts: &ChartFacts) -> Vec<Mark> {
         .take(MOST)
         .map(|element| (place(root, &element), element.tag_name() == "rect"))
         .collect();
-    let around = || own.iter().map(|(place, _)| *place).reduce(|[x, y, w, h], [x2, y2, w2, h2]| {
+    let all_of_them = || own.iter().map(|(place, _)| *place).reduce(|[x, y, w, h], [x2, y2, w2, h2]| {
         let (left, top) = (x.min(x2), y.min(y2));
         [left, top, (x + w).max(x2 + w2) - left, (y + h).max(y2 + h2) - top]
     });
     match part {
-        ChartPart::Axis(_) | ChartPart::DataTable | ChartPart::LegendEntry(_) => {
-            around().map(|[x, y, w, h]| Mark::Frame([x - 2., y - 2., w + 4., h + 4.])).into_iter().collect()
-        }
+        ChartPart::Axis(_) | ChartPart::DataTable => all_of_them().map(around).into_iter().collect(),
         ChartPart::Labels(_) | ChartPart::Label { .. } => own.into_iter().map(|(place, _)| Mark::Frame(place)).collect(),
         ChartPart::Gridlines { .. } => own.into_iter().flat_map(|([x, y, w, h], _)| {
             if w > h { [Mark::Dot(x, y + h / 2.), Mark::Dot(x + w, y + h / 2.)] } else { [Mark::Dot(x + w / 2., y), Mark::Dot(x + w / 2., y + h)] }

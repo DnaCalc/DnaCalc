@@ -3622,8 +3622,8 @@ fn worksheet_objects_keep_pictures_sparklines_and_linked_controls() {
     assert_eq!(check.caption.as_deref(), Some("Include tax"));
     assert_eq!(check.linked_cell, Some(Key(sheet.0, sheet.1, 2, 2)));
     assert_eq!(check.linked_value, Some(RawValue::Logical(true)));
-    assert!(objects.drawings.iter().any(|shape| shape.hidden && shape.text.as_ref()
-        .is_some_and(|text| text.iter().any(|line| line == "Include tax"))));
+    // The file's hidden shape of a control says the same once more and is no object of its own.
+    assert!(objects.drawings.iter().all(|shape| objects.controls.iter().all(|control| control.name != shape.name)));
     let list = objects.controls.iter().find(|control| control.id == 1029).unwrap();
     assert_eq!(list.items.len(), 4);
     assert_eq!(list.selected, Some(2));
@@ -10280,6 +10280,38 @@ fn dc_usr2c__a_name_anchor_resolves_while_the_name_exists() {
     assert!(connection.ask(resolved.request(), BUDGET).is_err());
 }
 
+/// Taking a name away asks first when a formula is left reading it, and not when the same change rewrites or
+/// empties every cell that read it.
+#[test]
+fn removing_a_name_warns_only_about_readers_the_change_leaves() {
+    let (host, sheet) = workbook();
+    let port = port(&host);
+    let at = |row: u32| Key(sheet.0, sheet.1, row, 1);
+    let on = |id: u64, changes: Vec<Change>| {
+        let mut batch = batch(id, changes);
+        batch.base = Some(port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model);
+        batch
+    };
+    let name = |change| Change::Model(ModelChange::Name { scope: NameScope::Workbook, change });
+    let remove = || name(NameChange::Remove { name: "Rate".into() });
+    let clear = |row| Change::Model(ModelChange::ClearContents { areas: vec![Area(at(row), at(row))] });
+    port.commit(on(1, vec![
+        enter(at(1), "0.25"),
+        name(NameChange::Define { name: "Rate".into(), formula: "=Sheet1!$A$1".into(), comment: None }),
+    ])).unwrap();
+    port.commit(on(2, vec![enter(at(2), "=Rate*2"), enter(at(3), "=Rate*3")])).unwrap();
+    let mut id = 2;
+    let mut warnings = |changes: Vec<Change>| {
+        id += 1;
+        port.preview(&on(id, changes), PreviewDepth::WritesOnly).unwrap().warnings
+    };
+    let warned = vec!["Other formulas read the name being removed.".to_owned()];
+    assert_eq!(warnings(vec![remove()]), warned);
+    assert_eq!(warnings(vec![remove(), enter(at(2), "=A1*2")]), warned);
+    assert_eq!(warnings(vec![remove(), enter(at(2), "=A1*2"), enter(at(3), "=rate*4")]), warned);
+    assert_eq!(warnings(vec![remove(), enter(at(2), "=A1*2"), clear(3)]), Vec::<String>::new());
+}
+
 /// A proposal group of an ordinary edit and a spill move: one preview, one atomic apply, one
 /// Undo per unit in reverse commit order, and a refusal that applies neither when the workbook
 /// changed after the move was reviewed.
@@ -12714,6 +12746,30 @@ fn dc_38964__a_table_takes_in_the_row_typed_under_it_and_rows_inserted_with_its_
     commit(&host, 4, enter(16, 1, "Total"));
     assert_eq!(held(&host).0, 13);
 
+    // A new row and what it holds are one change and one step back. Nothing else may come with the table's change.
+    let resize = ModelChange::ChangeTable { at: at(4, 1), change: calc_skin::TableEdit::Resize(Area(at(4, 1), at(13, 8))) };
+    for (first, conditional) in [(resize, 40), (shift(12, 12, TableShift::RowBelow), 41)] {
+        let host = jobs();
+        let send = |id: u64, changes: Vec<ModelChange>| {
+            let port = port(&host);
+            let stamp = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+            let mut request = batch(id, changes.into_iter().map(Change::Model).collect());
+            (request.base, request.workbook) = (Some(stamp.model), Some(stamp.workbook));
+            let done = port.commit(request);
+            while host.advance() {}
+            done
+        };
+        send(1, vec![first.clone(), enter(13, 1, "Harbour wall"), enter(13, 2, "Van Wyk")]).unwrap();
+        assert_eq!(held(&host), reads(13, 13, conditional));
+        assert_eq!([1, 2, 6].map(|column| text(&host, 13, column)), ["Harbour wall", "Van Wyk", "0"]);
+        assert_eq!(held(&open(saved(&host))), reads(13, 13, conditional));
+        port(&host).run(Operation::Undo).unwrap();
+        while host.advance() {}
+        assert_eq!((held(&host).0, text(&host, 13, 1)), (12, String::new()));
+        assert!(send(2, vec![enter(13, 1, "Harbour wall"), first.clone()]).is_err());
+        assert!(send(3, vec![first.clone(), first]).is_err());
+    }
+
     // Rows inserted and deleted take the rules along.
     for (top, bottom, how, expected, cell, shown) in [
         (12, 12, TableShift::RowBelow, reads(13, 13, 41), (13, 6), "0"),
@@ -14122,4 +14178,130 @@ fn dc_zjsg_6__two_colors_run_into_each_other_in_cells_shapes_and_charts() {
     assert_eq!(read(&connection, sheet, 1).blend, Some(blends[0]));
     fill(FormatColor::Automatic);
     assert_eq!(read(&connection, sheet, 1).blend, None);
+}
+
+/// The Model map's memory: two registers that take turns, so the value of the tick before stands still while the
+/// next is worked out. Two stocks that read each other step together, whatever the order of their cells, and to the
+/// last bit; calculating again in the same tick changes nothing.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn registers_that_take_turns_keep_the_value_of_the_tick_before() {
+    use std::time::Duration;
+
+    for order in [[0, 1, 2, 3, 4, 5, 6, 7], [7, 6, 5, 4, 3, 2, 1, 0], [3, 0, 7, 1, 6, 2, 5, 4]] {
+        let (host, sheet) = workbook();
+        host.enable_model_clock();
+        let port = port(&host);
+        let at = |row: u32| Key(sheet.0, sheet.1, row, 2);
+        let mut id = 0;
+        let mut put = |changes: Vec<Change>| {
+            id += 1;
+            let mut batch = batch(id, changes);
+            batch.base = Some(port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model);
+            port.commit(batch).unwrap();
+            while host.advance() {}
+        };
+        let choice = IterationChoice { enabled: true, max_iterations: 100, max_change_bits: 1e-300f64.to_bits() };
+        put(vec![
+            Change::Model(ModelChange::Iteration(choice)),
+            enter(at(1), "10"), enter(at(2), "FALSE"), enter(at(3), "0"), enter(at(4), "0"), enter(at(6), "FALSE"),
+        ]);
+        assert_eq!(ask(&port, query::Summary).iteration, Some(choice));
+        put(vec![enter(at(5), r#"=RTD("DnaCalc.Clock",,"m","tick",B1,AND(B2,NOT(B6)),B3,B4)"#)]);
+        let [x, x_next, x_odd, x_even, y, y_next, y_odd, y_even] = order.map(|place| 10 + place);
+        let now = |start: &str, odd: u32, even: u32| format!("=IF(B5=0,{start},IF(ISODD(B5),B{even},B{odd}))");
+        let odd = |next: u32, odd: u32| format!("=IF(ISODD(B5),B{next},B{odd})");
+        let even = |next: u32, even: u32| format!("=IF(ISODD(B5),B{even},B{next})");
+        for (row, formula) in [
+            (x, now("10", x_odd, x_even)),
+            (y, now("5", y_odd, y_even)),
+            (x_next, format!("=B{x}+0.1*(1.1*B{x}-0.4*B{x}*B{y})")),
+            (y_next, format!("=B{y}+0.1*(0.1*B{x}*B{y}-0.4*B{y})")),
+            (x_odd, odd(x_next, x_odd)),
+            (x_even, even(x_next, x_even)),
+            (y_odd, odd(y_next, y_odd)),
+            (y_even, even(y_next, y_even)),
+        ] {
+            put(vec![enter(at(row), &formula)]);
+        }
+        let read = |row: u32| {
+            let area = Area(at(row), at(row));
+            let answer = ask(&port, query::Cells { interest: Interest::Area(area) });
+            match answer.cells[0].shown.value {
+                RawValue::Number { bits } => f64::from_bits(bits),
+                ref other => panic!("row {row}: {other:?}"),
+            }
+        };
+        put(vec![enter(at(2), "TRUE")]);
+        let (mut prey, mut hunters) = (10.0f64, 5.0f64);
+        for tick in 1..=40 {
+            assert!(host.advance_model_clock(Duration::from_millis(100)));
+            while host.advance() {}
+            (prey, hunters) = (
+                prey + 0.1 * (1.1 * prey - 0.4 * prey * hunters),
+                hunters + 0.1 * (0.1 * prey * hunters - 0.4 * hunters),
+            );
+            if tick % 7 == 0 {
+                put(vec![enter(at(8), &tick.to_string())]);
+                port.run(Operation::CalculateFull).unwrap();
+                while host.advance() {}
+            }
+            assert_eq!((read(5), read(x), read(y)), (f64::from(tick), prey, hunters), "{order:?}");
+        }
+        // The clock stops itself in the tick in which its condition holds.
+        put(vec![enter(at(6), "=B5>=43")]);
+        for _ in 0..6 {
+            host.advance_model_clock(Duration::from_millis(100));
+            while host.advance() {}
+        }
+        assert_eq!(read(5), 43.0);
+        put(vec![enter(at(2), "FALSE"), enter(at(4), "1")]);
+        assert_eq!((read(5), read(x), read(y)), (0.0, 10.0, 5.0));
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_hul4_a_formula_says_which_way_it_answers_to_a_cell() {
+    use calc_skin::Response::{self, Falls, Rises, Stays, Unknown};
+    let (host, sheet) = workbook();
+    let connection = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    // Level, Goal and Loss in A1:A3, a word in A4.
+    let mut first = batch(1, vec![enter(at(1, 1), "50"), enter(at(2, 1), "70"), enter(at(3, 1), "-2"), enter(at(4, 1), "word"), enter(at(5, 1), "=A1*2")]);
+    first.base = Some(connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model);
+    connection.commit(first).unwrap();
+    while host.advance() {}
+    let formulas: &[(&str, Response)] = &[
+        ("=(A2-A1)/4", Falls),
+        ("=A1*5%", Rises),
+        ("=A1*A3", Falls),
+        ("=A2/A1", Falls),
+        ("=MAX(0,A2-A1)", Falls),
+        ("=MAX(0,A1-A2)", Stays),
+        ("=-A1^2", Rises),
+        ("=A2*2", Stays),
+        ("=IF(A1>3,A1,-A1)", Rises),
+        ("=SUM(A1:A3)", Rises),
+        ("=INDEX(A1:A3,2)-OFFSET(A2,-1,0)", Falls),
+        ("=LET(gap,A2-A1,gap*gap)", Falls),
+        ("=VLOOKUP(70,A2:B3,1)+A1+A2-A1", Stays),
+        ("=A1&\"\"", Unknown),
+        ("=RAND()+A1", Unknown),
+        // Only what the cell does to this formula itself, and not what it does to A5.
+        ("=A5-A1", Falls),
+    ];
+    let mut second = batch(2, formulas.iter().zip(1..).map(|((formula, _), row)| enter(at(row, 4), formula)).collect());
+    second.base = Some(connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model);
+    connection.commit(second).unwrap();
+    while host.advance() {}
+    let before = connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let ask = |of: Vec<(Key, Key)>| connection.ask(query::ResponsesOf { of }.request(), BUDGET).map(|answer| query::ResponsesOf::decode(answer).unwrap().body);
+    let answers = ask((1..=formulas.len() as u32).map(|row| (at(row, 4), at(1, 1))).collect()).unwrap();
+    for ((formula, expected), answer) in formulas.iter().zip(answers) {
+        assert_eq!(answer, *expected, "{formula}");
+    }
+    // A word has no small rise, and a value answers to nothing.
+    assert_eq!(ask(vec![(at(1, 4), at(4, 1)), (at(1, 1), at(2, 1))]).unwrap(), [Unknown, Unknown]);
+    assert_eq!(connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp, before, "asking changes nothing");
 }

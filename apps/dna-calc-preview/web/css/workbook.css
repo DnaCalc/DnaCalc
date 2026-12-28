@@ -147,7 +147,9 @@
     cursor: row-resize;
     touch-action: none;
 }
-.dna-book-fx { font-family: Georgia, serif; font-style: italic; color: var(--dna-ink-2); }
+.dna-workbook .dna-book-fx { border-color: transparent; background: none; font-family: Georgia, serif; font-style: italic; }
+.dna-workbook .dna-book-fx:hover:enabled { background: var(--dna-paper); }
+.dna-workbook .dna-book-fx:disabled { cursor: default; color: var(--dna-ink-2); }
 .dna-book-search[hidden] { display: none; }
 .dna-book-seam { color: var(--dna-ink-2); white-space: nowrap; }
 .dna-book-stage { display: flex; overflow: hidden; background: var(--dna-paper); }
@@ -692,13 +694,16 @@
 /* Format Stale Values is a display setting. Keep the cell's authored underline if it has one. */
 .dna-sheet[data-format-stale="true"] :is(.dna-stale-value, .dna-stale-text) { text-decoration-line: line-through; }
 .dna-sheet[data-format-stale="true"] .dna-stale-value.dna-font-underline { text-decoration-line: underline line-through; }
-/* A row too low for its text shows the lines its vertical alignment holds: the last one at the bottom. */
+/* A row too low for its text shows the lines its vertical alignment holds: the last one at the bottom. A word that is
+   wider than its column goes on in the next line. Chrome does that by itself in the worksheet, because a person can type
+   there; Firefox does not. */
 .dna-sheet .dna-wrapped-text {
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
     line-height: var(--dna-cell-line, inherit);
     white-space: pre-wrap;
+    overflow-wrap: break-word;
     overflow: hidden;
 }
 /* The filter's arrow stands over the end of the header, on its own paper, whatever fill the table's style gives the

@@ -1,0 +1,26 @@
+{
+  "case": "data-table-over-the-spill-of-its-formula",
+  "description": "A what-if table laid over the spill of its own formula: the formula and the results show #SPILL!.",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "data-table",
+      "My Sheet!D5:E6",
+      null,
+      "My Sheet!C4"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "E5": "=A5:A9"
+        },
+        "name": "My Sheet"
+      }
+    ]
+  }
+}

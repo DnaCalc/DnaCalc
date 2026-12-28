@@ -28,5 +28,42 @@ reopened | refused one way: Sort*	dc-v3ikr.31
 reopened | refused one way: Shifting cells with merged, array, table*	dc-v3ikr.53
 loaded | refused one way: the edit was refused: the document refused the edit: Table data cannot contain array*	dc-v3ikr.53
 undo | redo: a cell with content | array *	dc-v3ikr.55
-undo | redo leaves a cell without its value | data-table except-tables*	dc-v3ikr.55
 grouped | no value under manual calculation | array calc-mode insert-rows*	dc-v3ikr.55
+sound | calculation: the recalculation failed: the formula at CellKey*	dc-icngx
+modelled | a wait that closes a circle | enter | =DROP*	dc-icngx
+unasked | a value changed uncalculated | calc-mode delete-rows*	dc-ghbg8
+reopened | constant | calc-mode*	dc-hw4li
+grouped | value n for n | displayed-precision*	dc-hw4li
+save | value s for s | delete-sheet formula | =FORMULATEXT*	dc-hw4li
+there-and-back | quotes and capitals*	dc-hw4li
+loaded | refused one way: AutoFilter needs displayed formula values*	dc-v3ikr.53
+loaded | refused one way: The cells below the table can't make room for this*	dc-v3ikr.53
+loaded | refused one way: Transposing array formulas is not modelled*	dc-v3ikr.53
+reentry | spill | cut | =XLOOKUP*	dc-v3ikr.60
+reentry | spill | delete-rows | =XLOOKUP*	dc-v3ikr.60
+reentry | value n for e:2015 | copy | =XLOOKUP*	dc-v3ikr.60
+reentry | value n for refused | enter | =COUNTA*	dc-hw4li
+reopened | refused one way: A data table cannot fill merged cells*	dc-v3ikr.53
+reopened | refused one way: AutoFilter cannot read unloaded data*	dc-v3ikr.53
+reopened | refused one way: The cells below the table can't make room for this*	dc-v3ikr.53
+reopened | refused one way: the edit was refused: the document refused the edit: Table data cannot contain array*	dc-v3ikr.53
+reopened | value nothing for n | calc-mode calculate*	dc-hkebk
+save | no run: the save failed: The save scope still has unmet calculation requirements*	dc-hw4li
+save | value s for s | delete-sheet | =FORMULATEXT*	dc-hw4li
+settled | no value under manual calculation | calc-mode formula*	dc-hkebk
+undo | undo shows a value from elsewhere | calc-mode calculate*	dc-hw4li
+written | a formula did not follow | formula rename-name*	dc-hkebk
+save | value e:2023 for n | rename-sheet | =R*	dc-v3ikr.68
+loaded | formula | formula name | =R*	dc-v3ikr.68
+iterated | value e:2045 for refused | array | =CHOOSE(R,FILTER(R,R>N,N),XLOOKUP(N,R[R],R[R],N),R) =R*	dc-v3ikr.68
+explained | wrong value of =R |  | =R*	dc-v3ikr.68
+undo | redo leaves a cell without its value | data-table except-tables | =ROWS(R#)*	dc-v3ikr.68
+settled | no value under manual calculation | calc-mode delete-cols formula | =R# =R*N*	dc-v3ikr.68
+written | a formula did not follow | rename-name | =R*	dc-v3ikr.68
+reopened | formula | formula name | =R*	dc-v3ikr.68
+undo | redo leaves a cell without its value | calc-mode formula | =IF(N,R,R[R]) =R*	dc-v3ikr.68
+reentry | value n for e:2023 | rename-sheet | =R*	dc-v3ikr.68
+refusal | for no reason Excel has: Can't move cells in a filtered range or table.*	dc-v3ikr.68
+save | formula | copy delete-sheet | =R:N*	dc-v3ikr.68
+grouped | no value under manual calculation | calc-mode delete-cols filter set | =R =R*N =SUM(R)*	dc-v3ikr.68
+iterated | value e:2045 for refused |  | =R =R[[R]:[R]]*	dc-v3ikr.68

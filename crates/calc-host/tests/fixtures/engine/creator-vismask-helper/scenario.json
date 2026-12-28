@@ -1,0 +1,54 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-vismask-helper",
+  "shape": [
+    "vismask"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/formulas/count-visible-rows-with-criteria",
+    "section": "Count visible rows with criteria",
+    "statement": "SUBTOTAL with code 103 can test visibility one cell at a time. COUNTIFS alone does not distinguish visible rows."
+  },
+  "description": "Use one helper per row to drive a FILTER spill and a sum. Compare helper values, spill length and a single direct subtotal.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "B1": "Value",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "A5": "y",
+          "A6": "x",
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "B5": 16,
+          "B6": 32,
+          "C2": "=SUBTOTAL(103,A2)",
+          "C3": "=SUBTOTAL(103,A3)",
+          "C4": "=SUBTOTAL(103,A4)",
+          "C5": "=SUBTOTAL(103,A5)",
+          "C6": "=SUBTOTAL(103,A6)",
+          "D1": "=FILTER(B2:B6,C2:C6,\"none\")",
+          "E1": "=ROWS(D1#)",
+          "F1": "=SUM(D1#)",
+          "G1": "=SUBTOTAL(109,B2:B6)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",4,1],
+    ["filter","Grid!A1:B6",1,"=x"],
+    ["hide-rows","Grid",6,1],
+    ["filter-again","Grid"],
+    ["filter-off","Grid"],
+    ["show-rows","Grid",2,5],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

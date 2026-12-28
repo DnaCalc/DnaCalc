@@ -41,7 +41,9 @@ gh api -X POST repos/DnaCalc/DnaCalc/actions/workflows/every-system.yml/dispatch
 
 The parts of `every-system`, several with commas:
 
-- `tests`: every test of the workspace, in three shares.
+- `tests`: every test of the workspace, in three shares. A test program that writes nothing for half an hour is stopped, and
+  `tests.log` says what each of its threads was doing. To try some packages on some machines:
+  `-f 'inputs[only]=calc-host-vba' -f 'inputs[machines]=["windows-2025"]'`.
 - `values`: cases of the workbook fuzzer; every workbook of this repository opened, recalculated and saved again; the engine's statement
   cases; the workbooks with Excel's answers; the models of the test bed through the library and the object model; printed pages; macros.
   A program built once writes each answer as a line, and the lines must be the same as those of `linux-x64`. Try one topic here with
@@ -50,6 +52,9 @@ The parts of `every-system`, several with commas:
   guide pages of that release.
 
 The parts of `program` are `browsers`, `window`, `mac` and `installer`. Its input `suite` chooses the `core` cases or the `full` ones.
+Building the page takes nearly an hour, so a try can take the page of an earlier run, and one group of cases:
+`-f 'inputs[parts]=safari' -f 'inputs[page]=<number of that run>' -f 'inputs[group]=classic'`. The files of a run are kept for 90 days.
+The window's cases run with `--one-window`, since a second workbook otherwise gets a window that the driver doesn't see.
 
 The part `libraries` tries the packages of a release, `inputs[source]`. To try packages before they are released, give a commit and
 let it make them first:

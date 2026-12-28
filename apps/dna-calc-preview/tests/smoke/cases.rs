@@ -8,7 +8,7 @@ const RECOVERY_WORKBOOK_READY: Action = Action::WaitWorkbook(Check::Js(
 ));
 
 /// Where the browser puts text that comes without a key press.
-const CARET_IN_SHEET: &str = "document.activeElement.matches('[data-dnacalc=grid]') && getSelection().rangeCount === 1 && getSelection().anchorNode.parentNode.closest('[data-dnacalc=grid]') !== null";
+const CARET_IN_SHEET: &str = "document.activeElement.matches('[data-dnacalc=grid]') && getSelection().rangeCount === 1 && document.activeElement.contains(getSelection().anchorNode)";
 /// The help card or the completion list of the formula being typed.
 const OPEN_CARD: &str = ".oc-float:popover-open";
 const CLASSIC_VIEWPORT_POINT: &str = r#"
@@ -42,6 +42,16 @@ const CLASSIC_VIEWPORT_POINT: &str = r#"
 /// JavaScript that reads which line a cell paints along one of its sides. A thick or double line has three pixels:
 /// the cell before the grid line paints two of them and the next cell one (`share`), or a cell paints all three
 /// where nothing is drawn beyond it.
+/// The chart on the sheet has this title, and its first column is orange or as the file has it.
+macro_rules! shown_chart {
+    ($title:literal, $orange:literal) => {
+        Check::Js(concat!("the chart shows ", $title), concat!(
+            "(() => { const image = document.querySelector(\"[data-worksheet-chart='Region chart'] img\"); ",
+            "if (!image?.naturalWidth) return false; const svg = atob(image.src.split(',')[1]); ",
+            "return svg.includes('", $title, "') && /#ED7D31/i.test(svg) === ", $orange, "; })()"))
+    };
+}
+
 macro_rules! reading_lines {
     ($js:expr) => {
         concat!(
@@ -2445,7 +2455,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "[class~='dna-notebook-start'] [data-command='notebook.link']",
                 "Start with selected cells",
             ),
-            Check::Text("mode", "Command"),
+            // The first cell is open, ready to be typed in.
+            Check::Text("mode", "Edit"),
             Check::Js(
                 "first visit leaves both revisions unchanged",
                 "__dnaProbe().stamp.model === 0 && __dnaProbe().stamp.view === 0",
@@ -3213,6 +3224,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-notebook-output-name='scopeTotal']", "aria-current", "true")),
             Action::Click("[data-notebook-output-name='byRegion'] [data-notebook-formula] [data-command='notebook.follow-source']"),
             Action::Click("[data-command='notebook.inserter']"),
+            Action::Click("[aria-label='Insert Notebook block'] [data-notebook-insert='Chart']"),
             Action::Choose("[data-command='notebook.chart-sheet']", "Notebook"),
             Action::WaitWorkbook(Check::Attr("#notebook-charts option[label='Sales by region']", "value", "Notebook!\"SalesByRegion\"")),
             Action::Click("[aria-label='Insert Notebook block'] [data-command='notebook.inserter']"),
@@ -3245,18 +3257,18 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("[data-dna-editor] textarea", "\u{e00c}"),
             Action::Wait(Check::TextContains("[data-notebook-output-name='scopeOrders'] .dna-notebook-draft", "Edited · not run")),
             Action::Click("[data-notebook-output-name='scopeOrders'] [data-command='notebook.revert']"),
-            Action::Into("[data-notebook-output-name='scopeOrders'] input", "scopedOrders"),
-            Action::Click("[data-notebook-output-name='scopeOrders'] [data-command='notebook.name-output']"),
+            Action::Into("[data-notebook-output-name='scopeOrders'] [data-notebook-name]", "scopedOrders"),
+            Action::Keys("[data-notebook-output-name='scopeOrders'] [data-notebook-name]", "\u{e007}"),
             Action::WaitWorkbook(Check::TextContains("[data-notebook-output-name='byRegion'] [data-notebook-formula]", "scopedOrders")),
-            Action::Into("[data-notebook-output-name='scopedOrders'] input", "scopeOrders"),
-            Action::Click("[data-notebook-output-name='scopedOrders'] [data-command='notebook.name-output']"),
+            Action::Into("[data-notebook-output-name='scopedOrders'] [data-notebook-name]", "scopeOrders"),
+            Action::Keys("[data-notebook-output-name='scopedOrders'] [data-notebook-name]", "\u{e007}"),
             Action::Wait(Check::Attr("[data-notebook-output-name='scopeOrders'] [data-notebook-rows]", "data-notebook-rows", "4147")),
             Action::Click("[data-notebook-output-name='scopeTotal'] [data-command='notebook.focus']"),
             Action::Keys("notebook", "\u{e007}"),
             Action::Into("[data-dna-editor] textarea", "=SUM("),
-            Action::Keys("[data-dna-editor] textarea", "\u{e014}"),
-            Action::Keys("[data-dna-editor] textarea", "\u{e008}\u{e015}\u{e000}"),
-            Action::Wait(Check::Value("[data-dna-editor] textarea", "=SUM(K2:K3")),
+            // A press on another result puts its name in the formula.
+            Action::Click("[data-notebook-output-name='byRegion'] [data-notebook-rows] tbody"),
+            Action::Wait(Check::Value("[data-dna-editor] textarea", "=SUM(byRegion")),
             Action::Into("[data-dna-editor] textarea", "=LET(amount,6,amount+10)"),
             Action::Keys("[data-dna-editor] textarea", "\u{e012}"),
             Action::Keys("[data-dna-editor] textarea", "\u{e008}\u{e012}\u{e012}\u{e012}\u{e012}\u{e012}\u{e012}\u{e012}\u{e012}\u{e012}\u{e000}"),
@@ -3313,6 +3325,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[
             Action::Choose("[data-page-control='Region'] select", "All"),
             Action::WaitWorkbook(Check::TextContains("[data-notebook-output-name='scopeTotal'] [data-notebook-output]", "4667700")),
+            // A cell's buttons show while it is chosen.
+            Action::Click("[data-notebook-output-name='scopeTotal'] [class~='dna-notebook-kind']"),
             Action::Click("[data-notebook-output-name='scopeTotal'] [data-command='notebook.tree']"),
             Action::WaitWorkbook(Check::TextContains(
                 "[data-dnaext-render='dnakode.live-tree'] tbody",
@@ -3320,7 +3334,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             )),
         ],
         checks: &[
-            Check::TextContains("[data-notebook-output-name='scopeTotal']", "Formula parts"),
+            Check::Count("[data-notebook-output-name='scopeTotal'] [aria-label='Formula parts']", 1),
             Check::TextContains("[aria-label='Formula parts'] tbody", "SUM(amounts)"),
             Check::TextContains("[aria-label='Formula parts'] tbody", "4667700"),
             Check::TextContains("[aria-label='Formula parts']", "Together they give the result shown"),
@@ -3339,14 +3353,15 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::UploadDownloadTo("Budget.xlsx", "open-file"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "Budget.xlsx")),
             Action::Click("[data-command='view.notebook']"),
-            Action::Click("[data-command='notebook.new-function']"),
+            Action::Click("[data-command='notebook.inserter']"),
+            Action::Click("[aria-label='Insert Notebook block'] [data-command='notebook.new-function']"),
             Action::Into("[aria-label='Define function'] input", "MarginPct"),
             Action::Into("[aria-label='Define function'] textarea", "=LAMBDA(revenue,cost,IF(revenue=0,0,(revenue-cost)/revenue))"),
             Action::Click("[data-command='notebook.author-lambda']"),
             Action::Wait(Check::TextContains("[data-notebook-function]", "LAMBDA")),
             Action::Click("[data-command='notebook.new-formula']"),
-            Action::Wait(Check::TextContains("[data-notebook-placement]", "Notebook")),
-            Action::Into("[aria-label='Formula']", "=MarginPct(Inputs!B2*Inputs!B3,Inputs!B2*Inputs!B4)"),
+            Action::Into("[data-notebook-new] textarea", "=MarginPct(Inputs!B2*Inputs!B3,Inputs!B2*Inputs!B4)"),
+            Action::Wait(Check::TextContains("[data-notebook-preview]", "0.41666")),
             Action::Click("[data-command='notebook.author']"),
         ],
         checks: &[
@@ -4850,51 +4865,54 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
-        name: "M01 Model map drills from a worksheet to runs and shows the iterative reserve",
+        name: "M01 Model map opens a workbook with one worksheet at its formulas and tells rows from a circle",
         actions: &[
             Action::WriteCast("Stock"),
             Action::UploadDownloadTo("Stock.xlsx", "open-file"),
             Action::Wait(Check::Value("name-box", "A1")),
             Action::Wait(Check::TextContains("[aria-label='Worksheets']", "Stock")),
             Action::Click("[data-command='view.map']"),
-            Action::Wait(Check::Text("[data-map-coverage='sheets']", "1 of 1 worksheets drawn")),
-            Action::Click("[data-map-node='sheet'][data-map-name='Stock']"),
-            Action::Wait(Check::TextContains("[data-map-coverage='formulas']", "formulas in 8 runs")),
-            Action::Into("name-box", "A15"),
-            Action::Keys("name-box", "\u{e007}"),
+            Action::WaitWorkbook(Check::Attr("[data-map-node-count]", "data-map-node-count", "18")),
+            Action::Wait(Check::Attr("[data-map-node-count]", "data-map-edge-count", "24")),
+            // 242 formulas are eight filled ones and two on their own.
+            Action::Wait(Check::Count("[data-map-node='run']", 8)),
+            Action::Wait(Check::TextContains("[data-map-coverage='formulas']", "242 formulas")),
             Action::Click("[data-command='map.connections']"),
-            Action::Wait(Check::Rendered("[data-map-lag='prior-row']", true)),
-            Action::Wait(Check::Attr("[data-map-node-count]", "data-map-edge-count", "0")),
-            Action::Click("[data-map-node='port'][data-map-name='Stock.Reserve']"),
-            Action::WaitWorkbook(Check::Rendered("[data-map-cycle='iteration']", true)),
+            Action::Wait(Check::TextContains("[aria-label='Workbook connections']", "24 connections")),
+            // Going down the rows is no circle. The reserve reads itself, and the workbook repeats the calculation.
+            Action::Wait(Check::Count("[data-map-loop='row']", 3)),
+            Action::Wait(Check::Count("[data-map-loop='calculation']", 1)),
+            Action::Wait(Check::TextContains("[data-map-settled]", "The circles settled after")),
+            Action::Click("[data-map-name='H14:H43']"),
+            Action::Wait(Check::TextContains("[data-map-chosen]", "One formula, filled over 30 cells")),
+            Action::Click("[data-map-name='Stock.Reserve']"),
         ],
         checks: &[
-            Check::Value("name-box", "Stock.Reserve"),
-            Check::Value("formula-bar", "=0.5*(B8+B7)"),
-            Check::TextContains("[data-map-cycle='iteration']", "Iteration enclosure"),
-            Check::Js("Opening and drilling left the workbook model unchanged", "__dnaProbe().stamp.model === 0"),
+            Check::TextContains("[data-map-chosen]", "=0.5*(B8+B7)"),
+            Check::TextContains("[data-map-loop='calculation']", "Within one calculation"),
+            Check::Js("Opening left the workbook model unchanged", "__dnaProbe().stamp.model === 0"),
         ],
     },
     Case {
-        name: "M01 W rewires one chosen operand through workbook preview",
+        name: "M01 Model map replaces one chosen reference through the workbook's preview",
         actions: &[
-            Action::Into("name-box", "H15"),
-            Action::Keys("name-box", "\u{e007}"),
-            Action::Wait(Check::Value("name-box", "H15")),
-            Action::Click("[data-command='map.rewire']"),
+            Action::Click("[data-map-name='F13']"),
+            Action::Wait(Check::TextContains("[data-map-chosen]", "=$B$2")),
+            Action::Click("[data-map-chosen] [data-command='map.rewire']"),
             Action::Wait(Check::Rendered("[data-map-rewire] select", true)),
-            Action::Choose("[data-map-rewire] select", "1"),
             Action::Into("[data-map-rewire] input", "Stock.ReorderPoint"),
             Action::Click("[data-map-rewire] button"),
             Action::Wait(Check::Rendered("[data-command='edit.apply-review']", true)),
-            Action::Wait(Check::Value("formula-bar", "=IF(AND(F15<=$B$5,G15=0),$B$6,0)")),
+            // The preview changes nothing yet.
+            Action::Wait(Check::TextContains("[data-map-name='F13']", "400")),
             Action::Click("[data-command='edit.apply-review']"),
-            Action::Wait(Check::Value("formula-bar", "=IF(AND(F15<=Stock.ReorderPoint,G15=0),$B$6,0)")),
+            Action::WaitWorkbook(Check::TextContains("[data-map-name='F13']", "260")),
+            Action::Wait(Check::TextContains("[data-map-chosen]", "=Stock.ReorderPoint")),
             Action::Click("[data-command='edit.undo']"),
         ],
         checks: &[
-            Check::Value("formula-bar", "=IF(AND(F15<=$B$5,G15=0),$B$6,0)"),
-            Check::Value("name-box", "H15"),
+            Check::TextContains("[data-map-name='F13']", "400"),
+            Check::TextContains("[data-map-chosen]", "=$B$2"),
         ],
     },
     Case {
@@ -4904,137 +4922,133 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::UploadDownloadTo("StockTicked.xlsx", "open-file"),
             Action::Wait(Check::TextContains("[aria-label='Worksheets']", "Stock (ticked)")),
             Action::Click("[data-command='view.map']"),
-            // It is small enough to be shown whole; its sheet has the clock.
-            Action::Wait(Check::Rendered("[data-map-coverage='model']", true)),
-            Action::Click("[data-map-open='sheet']"),
-            Action::WaitWorkbook(Check::TextContains("[data-map-tick]", "0")),
-            Action::Click("[data-clock-action='Step']"),
-            Action::WaitWorkbook(Check::TextContains("[data-map-tick]", "1")),
-            Action::Wait(Check::Count("[data-map-tick]", 1)),
-            Action::Click("[data-map-node='port'][data-map-name='Stock.OnHand']"),
-            Action::Wait(Check::Text("[data-map-reading] strong", "300")),
-            Action::Into("name-box", "B3"),
-            Action::Keys("name-box", "\u{e007}"),
-            Action::Wait(Check::Value("name-box", "B3")),
-            Action::Into("formula-bar", "40"),
-            Action::Keys("formula-bar", "\u{e007}"),
-            Action::Click("[data-map-node='port'][data-map-name='Stock.OnHand']"),
-            Action::WaitWorkbook(Check::Text("[data-map-reading] strong", "300")),
-            Action::Keys("name-box", "\u{e039}"),
-            Action::WaitWorkbook(Check::Text("[data-map-reading] strong", "300")),
-            Action::Click("[data-clock-action='Step']"),
-            Action::WaitWorkbook(Check::Text("[data-map-reading] strong", "260")),
-            Action::Click("[data-map-node='port'][data-map-name='Prev.Stock']"),
-            Action::WaitWorkbook(Check::Text("[data-map-reading] strong", "300")),
-            Action::Click("[data-map-node='port'][data-map-name='Stock.State']"),
-            Action::Wait(Check::TextContains("[data-map-cycle='delay']", "per tick")),
-            Action::Click("[data-map-node='port'][data-map-name='Stock.OnHand']"),
-            Action::Click("[data-clock-action='Reset']"),
+            // The workbook's own formula reads the clock, so the map has its controls.
+            Action::WaitWorkbook(Check::TextContains("[data-map-time-now]", "tick 0")),
+            Action::Wait(Check::Count("[data-map-node='clock']", 1)),
+            Action::Wait(Check::TextContains("[data-map-loop='time']", "One round takes a tick")),
+            Action::Click("[data-command='map.step']"),
+            Action::WaitWorkbook(Check::TextContains("[data-map-time-now]", "tick 1")),
+            Action::Click("[data-map-name='Stock.OnHand']"),
+            Action::WaitWorkbook(Check::Text("[data-map-chosen-value]", "300")),
+            // Another demand counts from the next tick, not from a calculation.
+            Action::Click("[data-map-name='B3']"),
+            Action::Click("[data-map-chosen] [data-command='map.edit']"),
+            Action::Wait(Check::Value("[data-map-add] input", "'Stock (ticked)'!B3 = 100")),
+            Action::Into("[data-map-add] input", "'Stock (ticked)'!B3 = 40"),
+            Action::Keys("[data-map-add] input", "\u{e007}"),
+            Action::WaitWorkbook(Check::TextContains("[data-map-name='B3']", "40")),
+            Action::Click("[data-map-name='Stock.OnHand']"),
+            Action::Wait(Check::Text("[data-map-chosen-value]", "300")),
+            Action::KeyChord("", "\u{e039}"),
+            Action::Wait(Check::Text("[data-map-chosen-value]", "300")),
+            Action::Click("[data-command='map.step']"),
+            Action::WaitWorkbook(Check::Text("[data-map-chosen-value]", "260")),
+            Action::Wait(Check::TextContains("[data-map-name='Prev.Stock']", "300")),
+            Action::Click("[data-command='map.restart']"),
         ],
         checks: &[
-            Check::TextContains("[data-map-tick]", "0"),
-            Check::Text("[data-map-reading] strong", "400"),
-            Check::Absent("[data-map-cycle='iteration']"),
+            Check::TextContains("[data-map-time-now]", "tick 0"),
+            Check::Text("[data-map-chosen-value]", "400"),
+            Check::Absent("[data-map-loop='calculation']"),
         ],
     },
     Case {
-        name: "Model map distinguishes a cross-sheet cycle and rewires a clocked input",
+        name: "Model map draws worksheets that read each other, opens one, and replaces a reference of a clocked input",
         actions: &[
             Action::WriteCast("StockLinks"),
             Action::UploadDownloadTo("StockLinks.xlsx", "open-file"),
             Action::Wait(Check::TextContains("[aria-label='Worksheets']", "Forecast")),
             Action::Click("[data-command='view.map']"),
-            Action::Wait(Check::Attr("[data-map-node-count]", "data-map-edge-count", "4")),
+            Action::WaitWorkbook(Check::Attr("[data-map-node-count]", "data-map-edge-count", "4")),
+            Action::Wait(Check::Count("[data-map-node='sheet']", 3)),
             Action::Click("[data-command='map.connections']"),
-            Action::Wait(Check::TextContains("[aria-label='Cross-sheet connections']", "Demand Plan → Stock (ticked)")),
-            Action::Click("[data-map-node='sheet'][data-map-name='Demand Plan']"),
-            Action::Into("name-box", "B5"),
-            Action::Keys("name-box", "\u{e007}"),
-            Action::WaitWorkbook(Check::Rendered("[data-map-cycle='iteration']", true)),
-            Action::Wait(Check::TextContains("[aria-label='Selected formula connections']", "Demand Plan!B4")),
-            Action::Wait(Check::Absent("[data-map-lag='prior-row']")),
-            Action::Click("[data-map-open='workbook']"),
-            Action::Click("[data-map-node='sheet'][data-map-name='Stock (ticked)']"),
-            Action::Click("[data-clock-action='Step']"),
-            Action::Click("[data-map-node='port'][data-map-name='Stock.State']"),
-            Action::WaitWorkbook(Check::TextContains("[data-map-cycle='delay']", "tick 1")),
-            Action::Into("name-box", "B3"),
-            Action::Keys("name-box", "\u{e007}"),
-            Action::Wait(Check::Value("formula-bar", "=Demand.Base")),
-            Action::Click("[data-command='map.rewire']"),
+            Action::Wait(Check::TextContains("[aria-label='Workbook connections']", "Demand Plan → Stock (ticked)")),
+            Action::DoubleClick("[data-map-node='sheet'][data-map-name='Demand Plan']"),
+            Action::WaitWorkbook(Check::Count("[data-map-loop='calculation']", 1)),
+            Action::Wait(Check::Absent("[data-map-loop='row']")),
+            Action::Click("[data-map-name='B5']"),
+            Action::Wait(Check::TextContains("[data-map-joined='Reads']", "B4")),
+            Action::Click("[aria-label='Map scope'] [data-map-open='workbook']"),
+            Action::DoubleClick("[data-map-node='sheet'][data-map-name='Stock (ticked)']"),
+            Action::WaitWorkbook(Check::TextContains("[data-map-time-now]", "tick 0")),
+            Action::Click("[data-command='map.step']"),
+            Action::WaitWorkbook(Check::TextContains("[data-map-time-now]", "tick 1")),
+            Action::Wait(Check::TextContains("[data-map-loop='time']", "One round takes a tick")),
+            Action::Click("[data-map-name='B3']"),
+            Action::Wait(Check::TextContains("[data-map-chosen]", "=Demand.Base")),
+            Action::Click("[data-map-chosen] [data-command='map.rewire']"),
             Action::Wait(Check::Rendered("[data-map-rewire] select", true)),
             Action::Into("[data-map-rewire] input", "Forecast!$B$3"),
             Action::Click("[data-map-rewire] button"),
             Action::Wait(Check::Rendered("[data-command='edit.apply-review']", true)),
-            Action::Wait(Check::Value("formula-bar", "=Demand.Base")),
             Action::Click("[data-command='edit.apply-review']"),
-            Action::WaitWorkbook(Check::Value("formula-bar", "=Forecast!$B$3")),
-            Action::Wait(Check::Text("[data-map-reading] strong", "40")),
-            Action::Click("[data-map-open='workbook']"),
-            Action::Wait(Check::TextContains("[aria-label='Cross-sheet connections']", "Forecast → Stock (ticked)")),
+            Action::WaitWorkbook(Check::TextContains("[data-map-chosen]", "=Forecast!$B$3")),
+            Action::Wait(Check::Text("[data-map-chosen-value]", "40")),
+            Action::Click("[aria-label='Map scope'] [data-map-open='workbook']"),
+            Action::Wait(Check::TextContains("[aria-label='Workbook connections']", "Forecast → Stock (ticked)")),
             Action::Click("[data-command='edit.undo']"),
-            Action::WaitWorkbook(Check::Value("formula-bar", "=Demand.Base")),
-            Action::Wait(Check::TextContains("[aria-label='Cross-sheet connections']", "Demand Plan → Stock (ticked)")),
+            Action::WaitWorkbook(Check::TextContains("[aria-label='Workbook connections']", "Demand Plan → Stock (ticked)")),
             Action::Click("[data-command='edit.redo']"),
-            Action::WaitWorkbook(Check::Value("formula-bar", "=Forecast!$B$3")),
-            Action::Click("[data-map-node='sheet'][data-map-name='Stock (ticked)']"),
-            Action::Click("[data-map-node='port'][data-map-name='Stock.OnHand']"),
-            Action::Wait(Check::Text("[data-map-reading] strong", "300")),
-            Action::Click("[data-clock-action='Step']"),
-            Action::WaitWorkbook(Check::Text("[data-map-reading] strong", "260")),
-            Action::Click("[data-map-node='port'][data-map-name='Prev.Stock']"),
+            Action::WaitWorkbook(Check::TextContains("[aria-label='Workbook connections']", "Forecast → Stock (ticked)")),
+            Action::DoubleClick("[data-map-node='sheet'][data-map-name='Stock (ticked)']"),
+            Action::Click("[data-map-name='Stock.OnHand']"),
+            Action::Wait(Check::Text("[data-map-chosen-value]", "300")),
+            Action::Click("[data-command='map.step']"),
+            Action::WaitWorkbook(Check::Text("[data-map-chosen-value]", "260")),
         ],
         checks: &[
-            Check::Text("[data-map-reading] strong", "300"),
-            Check::Absent("[data-map-cycle='iteration']"),
+            Check::TextContains("[data-map-name='Prev.Stock']", "300"),
+            Check::Absent("[data-map-loop='calculation']"),
         ],
     },
     Case {
-        name: "M03 Inherited opens at 40 sheet nodes and explains the exact expand-all limit",
+        name: "M03 Inherited opens at its 40 worksheets with the number of formulas in each",
         actions: &[
             Action::WriteCast("Inherited"),
             Action::UploadDownloadTo("Inherited.xlsx", "open-file"),
             Action::Wait(Check::TextContains("[aria-label='Worksheets']", "Summary")),
             Action::Click("[data-command='view.map']"),
-            Action::WaitWorkbook(Check::Rendered("[data-map-formulas='300201']", true)),
-            Action::Click("[data-command='map.expand-all']"),
-            Action::Wait(Check::Rendered("[data-map-decline]", true)),
+            Action::WaitWorkbook(Check::Count("[data-map-node='sheet']", 40)),
+            Action::Wait(Check::TextContains("[data-map-coverage='formulas']", "40 worksheets")),
+            Action::Wait(Check::TextContains("[data-map-name='Archive']", "formulas")),
         ],
         checks: &[
-            Check::Text("[data-map-coverage='sheets']", "40 of 40 worksheets drawn"),
-            Check::Attr("[data-map-node-count]", "data-map-node-count", "40"),
-            Check::TextContains("[data-map-decline]", "300201 formulas exceed"),
-            Check::Count("[data-map-decline] button", 3),
-            Check::Js("The large map respects the node and wire caps", "(+document.querySelector('.dna-map-diagram').dataset.mapEdgeCount) <= 400"),
+            Check::TextContains("[data-map-name='Summary']", "#REF!"),
+            Check::TextContains("[data-map-loops]", "Open a worksheet to see its own"),
+            Check::Js("every worksheet is in sight at once", r#"(() => {
+                const view = document.querySelector('.dna-canvas-scroll').getBoundingClientRect();
+                return [...document.querySelectorAll('[data-map-node]')].every(node => {
+                    const box = node.getBoundingClientRect();
+                    return box.right <= view.right && box.bottom <= view.bottom;
+                });
+            })()"#),
         ],
     },
     Case {
-        name: "M04 Inherited Archive folds all 7900 formulas into ten exact runs",
+        name: "M04 Inherited Archive is ten blocks for its 7900 formulas",
         actions: &[
-            Action::Click("[data-map-node='sheet'][data-map-name='Archive']"),
-            Action::WaitWorkbook(Check::TextContains("[data-map-coverage='formulas']", "7900 of 7900 formulas in 10 runs")),
-            Action::Click("[data-map-node='run'][data-map-name='‹A1:A790›']"),
-            Action::Wait(Check::TextContains("[data-map-coverage='formulas']", "790 of 790 formulas in 1 run")),
+            Action::DoubleClick("[data-map-node='sheet'][data-map-name='Archive']"),
+            Action::WaitWorkbook(Check::Count("[data-map-node='run']", 10)),
+            Action::Click("[data-map-node='run'][data-map-name='A1:A790']"),
+            Action::Wait(Check::TextContains("[data-map-chosen]", "filled over 790 cells")),
         ],
         checks: &[
-            Check::Attr("[data-map-scope]", "data-map-scope", "block"),
-            Check::Count("[data-map-node='run']", 1),
+            Check::Attr("[data-map-scope]", "data-map-scope", "sheet"),
+            Check::Count("[data-map-node]", 10),
         ],
     },
     Case {
-        name: "M05 Inherited excerpt preserves coordinates and shares the Grid companion selection",
+        name: "M05 The Model map shares its selection with the grid beside it",
         actions: &[
-            Action::Click("[data-map-open='excerpt']"),
-            Action::Wait(Check::Count("[data-map-excerpt] tbody td", 84)),
-            Action::Click("[data-map-excerpt] [aria-label='C2']"),
-            Action::Wait(Check::Value("name-box", "C2")),
             Action::Click("[data-command='map.companion']"),
-            Action::Wait(Check::Attr("[aria-label='Grid companion'] [data-cell='C2']", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[aria-label='Grid companion'] [data-cell='A1']", "aria-selected", "true")),
+            Action::Click("[data-map-node='run'][data-map-name='C1:C790']"),
+            Action::Wait(Check::Attr("[aria-label='Grid companion'] [data-cell='C1']", "aria-selected", "true")),
+            Action::Click("[aria-label='Map scope'] [data-map-open='workbook']"),
+            Action::Wait(Check::Count("[data-map-node='sheet']", 40)),
         ],
         checks: &[
-            Check::Attr("[data-map-excerpt]", "data-map-excerpt", "A1:L7"),
-            Check::Count("[data-map-excerpt] tbody tr", 7),
-            Check::Js("Inspection left all workbook formulas untouched", "__dnaProbe().stamp.model === 0"),
+            Check::Js("Looking left all workbook formulas untouched", "__dnaProbe().stamp.model === 0"),
         ],
     },
     Case {
@@ -20133,10 +20147,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::WriteDownload("ReviewedMacro.xlsm", include_bytes!("../fixtures/reviewed-macro.xlsm")),
             Action::UploadDownloadTo("ReviewedMacro.xlsm", "open-file"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "ReviewedMacro.xlsm")),
-            Action::Wait(Check::TextContains("[data-dnacalc=macro-bar]", "Macros disabled for this workbook.")),
-            Action::Wait(Check::TextContains("[data-dnacalc=macro-bar]", "The file origin could not be verified")),
-            Action::Wait(Check::Absent("[data-dnacalc=enable-file-macros]")),
-            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-bar]", "Macros are off.")),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-bar]", "A web page cannot tell where a file came from.")),
+            Action::Wait(Check::Text("[data-dnacalc=run-guarded]", "Run Guarded")),
+            Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
             Action::Into("[data-dnacalc=macro-card] input", "Module1.Fill"),
             Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
             Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Macro security is Off.")),
@@ -20163,7 +20177,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::WriteDownload("MacroCallbacks.xlsm", include_bytes!("../fixtures/macro-callbacks.xlsm")),
             Action::UploadDownloadTo("MacroCallbacks.xlsm", "open-file"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "MacroCallbacks.xlsm")),
-            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
             Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
             Action::Wait(Check::Js(
                 "Guarded is chosen",
@@ -20323,7 +20337,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::WriteDownload("MacroPrompts.xlsm", include_bytes!("../fixtures/macro-prompts.xlsm")),
             Action::UploadDownloadTo("MacroPrompts.xlsm", "open-file"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "MacroPrompts.xlsm")),
-            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
             Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
             Action::Wait(Check::Js(
                 "Guarded is chosen",
@@ -20557,7 +20571,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[aria-label='Worksheets'] button[aria-current=true]", "Sheet2")),
             Action::Click("[aria-label='Worksheets'] button[data-sheet-tab]"),
             Action::Wait(Check::Text("[aria-label='Worksheets'] button[aria-current=true]", "Data")),
-            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
             Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
             Action::Wait(Check::Js(
                 "Guarded is chosen",
@@ -20689,7 +20703,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "the browser's print dialog is replaced by a count of the pages it would get",
                 "(window.__printed = [], window.print = () => window.__printed.push(document.querySelectorAll('[data-print-page]:not([hidden])').length), true)",
             )),
-            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
             Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
             Action::Wait(Check::Js(
                 "Guarded is chosen",
@@ -20902,12 +20916,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views.arrange']"),
             Action::Wait(Check::Rendered("arrange-views", true)),
             Action::Keys("[id='arrange-map-up']", "\u{e007}"),
-            Action::Wait(Check::TextContains("[data-arrange=summary]", "offers Retro Grid, Board, Model map, Notebook")),
+            Action::Wait(Check::TextContains("[data-arrange=summary]", "opens on Grid and offers Board, Model map, Notebook")),
             Action::Click("[id='arrange-classic-offer']"),
             Action::Wait(Check::Js("the keys are on the question", "document.activeElement?.id === 'arrange-ask'")),
             Action::Wait(Check::Js("the window is as it was", "window.__dnaProbe().arrangement.views[3] === 'notebook' && window.__dnaProbe().arranging.asks === 'classic'")),
             Action::Click("[data-arrange=replace]"),
-            Action::Wait(Check::TextContains("[data-arrange=summary]", "opens on Retro Grid")),
+            Action::Wait(Check::TextContains("[data-arrange=summary]", "opens on Board")),
             Action::Keys("[id='arrange-notebook-down']", "\u{e00c}"),
             Action::Wait(Check::Absent("[data-dnacalc=arrange-views]")),
             Action::Wait(Check::Js("cancel kept what was there",
@@ -20937,9 +20951,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         name: "Retro starts from the window, and its nine menus and two toolbars work by mouse and by key",
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
-            // Retro comes with DNA Calc: a person picks it from the list of views.
+            // Retro is a look of the Grid: a switch under the views.
             Action::Click("[data-node='views']"),
-            Action::Click("[data-node='views.custom.retro']"),
+            Action::Wait(Check::Attr("[data-node='views.grid-menus']", "aria-checked", "false")),
+            Action::Click("[data-node='views.grid-menus']"),
             Action::Wait(Check::Js("Retro is the view", "window.__dnaProbe().view === 'custom.retro'")),
             // Each menu by the mouse, passing from one to the next, then by its letter; Escape gives the keys back.
             Action::Click("[data-node='file']"),
@@ -21120,10 +21135,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.custom.retro']"),
             Action::Wait(Check::Js("Retro is the view again", "window.__dnaProbe().view === 'custom.retro'")),
-            // Beside it, Classic is as it always was.
+            // The Grid is not offered beside itself, and the switch brings the ribbon back.
             Action::Click("[data-node='views']"),
+            Action::Wait(Check::Attr("[data-node='views.grid-menus']", "aria-checked", "true")),
             Action::Click("[data-node='views.beside']"),
-            Action::Click("[data-node='views.beside.classic']"),
+            Action::Wait(Check::Rendered("[data-node='views.beside.notebook']", true)),
+            Action::Wait(Check::Absent("[data-node='views.beside.classic']")),
+            Action::Click("[data-node='views.grid-menus']"),
             Action::Wait(Check::Js("Classic has the keys and its own ribbon", "window.__dnaProbe().view === 'classic' && !document.querySelector('[data-dnacalc=view-bars]') && !document.querySelector('.dna-book-deck').hidden")),
         ],
         checks: &[
@@ -21192,7 +21210,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::WriteDownload("second.csv", b"two\r\nmore\r\n"),
             Action::UploadDownloadTo("MacroFiles.xlsm", "open-file"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "MacroFiles.xlsm")),
-            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
             Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
             Action::Wait(Check::Js(
                 "Guarded is chosen",
@@ -21541,9 +21559,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             "#)),
             Action::Click("[data-command='notebook.keep']"),
             Action::Wait(Check::Count("[data-notebook-cell]", 3)),
-            Action::Wait(Check::TextContains("[data-notebook-cell]:nth-child(3) [data-notebook-output]", "3")),
+            Action::Wait(Check::TextContains("[data-notebook-cell]:nth-child(3 of [data-notebook-cell]) [data-notebook-output]", "3")),
             Action::Wait(Check::Js("keeping it changes no cell", "__dnaProbe().stamp.model === window.__model")),
-            Action::Wait(Check::TextContains("[data-notebook-cell]:nth-child(1) header", "Value")),
+            Action::Wait(Check::TextContains("[data-notebook-cell]:nth-child(1 of [data-notebook-cell]) [class~='dna-notebook-kind']", "Value")),
             // The selection comes with the same inputs.
             Action::Click("[data-command='view.classic']"),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
@@ -21552,12 +21570,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[class~='dna-notebook-start'] [data-command='notebook.link']", "Start with selected cells")),
             Action::Click("[data-command='notebook.link']"),
             Action::Wait(Check::Count("[data-notebook-cell]", 3)),
-            Action::Wait(Check::Attr("[data-notebook-cell]:nth-child(3)", "aria-current", "true")),
+            Action::Wait(Check::Attr("[data-notebook-cell]:nth-child(3 of [data-notebook-cell])", "aria-current", "true")),
             // Edit it, run it, and read it in Classic.
             Action::Keys("notebook", "\u{e007}"),
             Action::Into("[data-dna-editor] textarea", "=A1*A2+40"),
             Action::Keys("[data-dna-editor] textarea", "\u{e009}\u{e007}\u{e000}"),
-            Action::Wait(Check::TextContains("[data-notebook-cell]:nth-child(3) [data-notebook-output]", "42")),
+            Action::Wait(Check::TextContains("[data-notebook-cell]:nth-child(3 of [data-notebook-cell]) [data-notebook-output]", "42")),
             Action::Click("[data-command='view.classic']"),
             Action::Wait(Check::Text("[data-cell=A3]", "42")),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
@@ -21572,8 +21590,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[
             Check::Count("[data-notebook-cell]", 3),
-            Check::Text("[data-notebook-cell]:nth-child(3) [data-notebook-formula]", "=A1+A2"),
-            Check::TextContains("[data-notebook-cell]:nth-child(3) [data-notebook-output]", "3"),
+            Check::Text("[data-notebook-cell]:nth-child(3 of [data-notebook-cell]) [data-notebook-formula]", "=A1+A2"),
+            Check::TextContains("[data-notebook-cell]:nth-child(3 of [data-notebook-cell]) [data-notebook-output]", "3"),
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
@@ -21640,7 +21658,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[Check::Absent("[data-dnacalc='explorer-dock']")],
     },
     Case {
-        name: "The Model map shows a small workbook whole, with inputs above their readers, and a click goes to the cell",
+        name: "The Model map shows a small workbook whole, with inputs before their readers, and a click goes to the cell",
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Keys("grid", "\u{e03a}mn"),
@@ -21657,12 +21675,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='view.map']"),
             Action::Wait(Check::Js("all four cells are drawn with what they hold", r#"
                 [...document.querySelectorAll('[data-map-node]')].map((node) =>
-                    [node.dataset.mapNode, ...[...node.children].map((part) => part.textContent)].join(' ')).join('|')
-                    === 'port Start 1 A1|input A2 2 |formula A3 3 =Start+A2|formula A4 6 =A3*2'
+                    [node.dataset.mapNode, node.dataset.mapName, node.querySelector('[data-map-value]').textContent,
+                        node.querySelector('.dna-block-under').textContent].join(' ').trim()).join('|')
+                    === 'port Start 1|port A2 2|formula A3 3 =Start+A2|formula A4 6 =A3*2'
             "#)),
-            Action::Wait(Check::Js("each reader stands below what it reads", r#"(() => {
-                const top = (name) => document.querySelector(`[data-map-name='${name}']`).getBoundingClientRect().top;
-                return top('Start') === top('A2') && top('A2') < top('A3') && top('A3') < top('A4');
+            Action::Wait(Check::Js("each reader stands to the right of what it reads", r#"(() => {
+                const left = (name) => document.querySelector(`[data-map-name='${name}']`).getBoundingClientRect().left;
+                return left('Start') === left('A2') && left('A2') < left('A3') && left('A3') < left('A4');
             })()"#)),
             Action::Wait(Check::Attr("[data-map-node-count]", "data-map-edge-count", "3")),
             Action::Click("[data-command='map.connections']"),
@@ -21671,20 +21690,18 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                     === 'Start → A3|A2 → A3|A3 → A4'
             "#)),
             Action::Click("[data-map-name='A3']"),
-            Action::Wait(Check::Value("name-box", "A3")),
             Action::Wait(Check::Attr("[data-map-name='A3']", "aria-pressed", "true")),
-            // An edit from here shows at once.
-            Action::Into("formula-bar", "=Start+A2+4"),
-            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::TextContains("[data-map-chosen]", "Sheet1!A3=Start+A2")),
+            // An edit from here shows at once. Everything is typed on the canvas, so no worksheet bars stand around it.
+            Action::Wait(Check::Absent("formula-bar")),
+            Action::Click("[data-map-chosen] [data-command='map.edit']"),
+            Action::Wait(Check::Value("[data-map-add] input", "Sheet1!A3 = Start+A2")),
+            Action::Into("[data-map-add] input", "Sheet1!A3 = Start+A2+4"),
+            Action::Keys("[data-map-add] input", "\u{e007}"),
             Action::Wait(Check::TextContains("[data-map-name='A4']", "14")),
             Action::Click("[data-map-name='A3']"),
-            Action::Wait(Check::Value("name-box", "A3")),
-            // The sheet can still be opened, and left again.
-            Action::Click("[data-map-open='sheet']"),
-            Action::Wait(Check::TextContains("[data-map-coverage='formulas']", "2 outside runs")),
-            Action::Click("[data-map-open='workbook']"),
-            Action::Wait(Check::Rendered("[data-map-coverage='model']", true)),
-            Action::Click("[class~='dna-map-selection'] [data-command='view.classic']"),
+            Action::Wait(Check::Attr("[data-map-name='A3']", "aria-pressed", "true")),
+            Action::Click("[data-map-chosen] [data-command='view.classic']"),
             Action::Wait(Check::Attr("[data-cell=A3]", "aria-selected", "true")),
         ],
         checks: &[
@@ -23613,9 +23630,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the menu lists its functions, scrolls and stays in the window",
                 "(() => { const entry = document.querySelector(\"[data-node='TabFormulas.GroupFunctionLibrary.FunctionsMathTrigInsertGallery.TRUNC']\"); const menu = entry?.closest('[role=menu]'); return !!menu && menu.scrollHeight > menu.clientHeight && menu.getBoundingClientRect().bottom <= innerHeight + 1; })()")),
             Action::Click("[data-node='TabFormulas.GroupFunctionLibrary.FunctionsMathTrigInsertGallery.PRODUCT']"),
-            Action::Wait(Check::Value("formula-bar", "=PRODUCT(")),
-            Action::Keys("formula-bar", "A1:A2)\u{e007}"),
+            Action::Wait(Check::Rendered("[data-dialog='function-arguments'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("formula-bar", "=PRODUCT()")),
+            Action::Keys("[data-field='function-arguments.0']", "A1:A2\u{e007}"),
             Action::Wait(Check::Text("[data-cell=A3]", "12")),
+            Action::Wait(Check::Absent("dialog")),
+            Action::Click("[data-cell=A4]"),
             Action::Wait(Check::Value("name-box", "A4")),
             Action::Ribbon("m", &["TabFormulas.GroupFunctionLibrary.FunctionWizard"]),
             Action::Wait(Check::Rendered("[data-dialog='insert-function'][data-dialog-ready='true']", true)),
@@ -23624,8 +23644,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::TextContains("[data-field='insert-function.function']", "ABS")),
             Action::Choose("[data-field='insert-function.function']", "ABS"),
             Action::Keys("[data-field='insert-function.function']", "\u{e007}"),
-            Action::Wait(Check::Value("formula-bar", "=ABS(")),
-            Action::Keys("formula-bar", "A1)\u{e007}"),
+            Action::Wait(Check::Rendered("[data-dialog='function-arguments'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='function-arguments.0']", "A1\u{e007}"),
             Action::Wait(Check::Text("[data-cell=A4]", "3")),
             Action::Ribbon("m", &["TabFormulas.GroupCalculation.CalculationOptionsMenu", "TabFormulas.GroupCalculation.CalculationOptionsMenu.CalculationOptionsManuallly"]),
             Action::Click("[data-cell=A1]"),
@@ -26181,8 +26201,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "2\u{e007}4.5\u{e007}"),
             Action::Click("[data-cell=A1]"),
             Action::Keys("grid", "=DotnetAdd(2,3)\u{e007}=DotnetGreet(\"DNA\")\u{e007}=DotnetKind(B1)\u{e007}=INDEX(DotnetTranspose(B2:C3),2,1)\u{e007}=DotnetHostSum(2,40)\u{e007}=DotnetRefSum(B2:C3)\u{e007}=DotnetThrow()\u{e007}=DotnetLater(21)\u{e007}=A8+1\u{e007}"),
+            // While an entry is still being made, the ribbon takes no command.
+            Action::Wait(Check::Text("[data-cell=A9]", "#NAME?")),
             Action::Wait(Check::Text("[data-cell=A1]", "#NAME?")),
             Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
+            Action::Wait(Check::Rendered("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)", true)),
             Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
             Action::Wait(Check::Attr("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)", "aria-pressed", "true")),
             Action::KeyChord("", "\u{e00c}"),
@@ -26258,7 +26281,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::WriteDownload("MacroEndless.xlsm", include_bytes!("../fixtures/macro-endless.xlsm")),
             Action::UploadDownloadTo("MacroEndless.xlsm", "open-file"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "MacroEndless.xlsm")),
-            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
             Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
             Action::Wait(Check::Js(
                 "Guarded is chosen",
@@ -26584,7 +26607,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     },
     // dc-1eqyi: a view that came with DNA Calc is changed in place, and Manage views brings it back.
     Case {
-        name: "Retro Grid is changed in place, Manage views says so, and Undo customization brings it back at Apply",
+        name: "The Grid with menus is changed in place, Manage views says so, and Undo customization brings it back at Apply",
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Click("[data-node='views']"),
@@ -26592,10 +26615,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "(() => { const menu = document.querySelector('.dna-view-menu [role=menu]'); \
                  const all = [...menu.querySelectorAll('*')].filter(e => !e.children.length).map(e => e.textContent.trim()).filter(text => text); \
                  const at = text => all.indexOf(text); \
-                 return at('Retro Grid') === at('Grid') + 1 && at('Board') === at('Grid') + 2 && at('App builder') > at('Model map') \
+                 return all.filter(text => /Grid|Retro/.test(text)).join() === 'Grid' && at('Board') === at('Grid') + 1 && at('Menus and toolbars instead of the ribbon') > at('Model map') && at('App builder') > at('Model map') \
                     && !!menu.querySelector('[role=separator]') && !all.includes('Views') && !all.includes('Apps in this workbook') && !all.includes('App') \
                     && !all.some(text => /^(Ctrl\\+Alt|Alt\\+Shift)\\+\\d$/.test(text)) && at('Panels') > at('Side by side with') && at('Customize…') > at('Panels'); })()")),
-            Action::Click("[data-node='views.custom.retro']"),
+            Action::Click("[data-node='views.grid-menus']"),
             Action::Wait(Check::Rendered("[data-node='window']", true)),
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.customize']"),
@@ -26617,7 +26640,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.customize']"),
             Action::Click("[data-node='views.arrange']"),
-            Action::Wait(Check::Js("the row says customized", "window.__dnaProbe().arranging.rows.filter(row => row.customized).map(row => row.id).join() === 'custom.retro'")),
+            Action::Wait(Check::Js("the row says customized", "window.__dnaProbe().arranging.rows.filter(row => row.customized).map(row => row.id).join() === 'classic'")),
             Action::Wait(Check::TextContains("arrange-views", "customized")),
             Action::Click("[data-arrange=undo]"),
             Action::Wait(Check::Js("the draft has it as it came, the window not yet",
@@ -26772,11 +26795,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views.customize']"),
             Action::Wait(Check::Js("there is nothing to undo", "document.querySelector(\"[data-node='views.undo']\").disabled")),
             Action::Click("[data-node='views.edit']"),
-            Action::Wait(Check::Js("three of its five tools are taken out by hand", r#"(() => {
+            Action::Wait(Check::Js("two of its four tools are taken out by hand", r#"(() => {
                 const field = document.querySelector('[data-dnacalc=skin-source]');
                 const view = JSON.parse(field.value);
                 const tools = view.chrome.toolbars[0].items;
-                if (view.id !== 'map' || view.stage.block !== 'model-map' || tools.length !== 5) return false;
+                if (view.id !== 'map' || view.stage.block !== 'model-map' || tools.length !== 4) return false;
                 view.chrome.toolbars[0].items = tools.slice(0, 2);
                 field.value = JSON.stringify(view);
                 field.dispatchEvent(new Event('input', { bubbles: true }));
@@ -26795,16 +26818,16 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views.undo']"),
             Action::Wait(Check::Js("the Model map is as it came",
                 "window.__dnaProbe().view === 'map' && !document.querySelector('[data-dnacalc=custom-view]') && !!document.querySelector('[data-dnacalc=model-map]') \
-                 && !!document.querySelector(\"[data-command='map.inventory']\")")),
+                 && !!document.querySelector(\"[data-command='map.connections']\")")),
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.customize']"),
             Action::Wait(Check::Js("there is nothing to undo", "document.querySelector(\"[data-node='views.undo']\").disabled")),
             Action::Click("[data-node='views.copy']"),
             Action::Click("[data-command='studio.try-on']"),
             Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
-            Action::Wait(Check::Js("the copy is a view of its own with the map's work area and five tools",
+            Action::Wait(Check::Js("the copy is a view of its own with the map's work area and four tools",
                 "window.__dnaProbe().view === 'custom.model-map-copy' && !!document.querySelector('[data-dnacalc=custom-view] [data-dnacalc=model-map]') \
-                 && document.querySelectorAll('[data-dnacalc=toolbar] button').length === 5")),
+                 && document.querySelectorAll('[data-dnacalc=toolbar] button').length === 4")),
         ],
         checks: &[
             Check::Absent("[data-dnacalc=refusal]"),
@@ -26825,11 +26848,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views.customize']"),
             Action::Wait(Check::Js("there is nothing to undo", "document.querySelector(\"[data-node='views.undo']\").disabled")),
             Action::Click("[data-node='views.edit']"),
-            Action::Wait(Check::Js("four of its six tools are taken out by hand", r#"(() => {
+            Action::Wait(Check::Js("three of its five tools are taken out by hand", r#"(() => {
                 const field = document.querySelector('[data-dnacalc=skin-source]');
                 const view = JSON.parse(field.value);
                 const tools = view.chrome.toolbars[0].items;
-                if (view.id !== 'notebook' || view.stage.block !== 'notebook' || tools.length !== 6) return false;
+                if (view.id !== 'notebook' || view.stage.block !== 'notebook' || tools.length !== 5) return false;
                 view.chrome.toolbars[0].items = tools.slice(0, 2);
                 field.value = JSON.stringify(view);
                 field.dispatchEvent(new Event('input', { bubbles: true }));
@@ -27179,7 +27202,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::UploadDownloadTo("MacroBooks.xlsm", "open-file"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "MacroBooks.xlsm")),
             Action::Wait(Check::Js("one workbook closes without a question", "dispatchEvent(new Event('beforeunload', { cancelable: true }))")),
-            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
             Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
             Action::Wait(Check::Js(
                 "Guarded is chosen",
@@ -27333,7 +27356,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::WriteDownload("GroupedButtons.xlsm", include_bytes!("../fixtures/grouped-buttons.xlsm")),
             Action::UploadDownloadTo("GroupedButtons.xlsm", "open-file"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "GroupedButtons.xlsm")),
-            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
             Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
             Action::Wait(Check::Js(
                 "Guarded is chosen",
@@ -27583,7 +27606,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the card stands under the text and inside the window", "(() => {
                 const card = document.querySelector('.oc-float:popover-open').getBoundingClientRect();
                 const cell = document.querySelector('[data-dna-editor] textarea').getBoundingClientRect();
-                return card.top >= cell.bottom && card.top < cell.bottom + 12 && card.left >= 0 && card.right <= innerWidth && card.bottom <= innerHeight;
+                // Its edge may lie on the edge of the cell, which Firefox puts a pixel lower.
+                return card.top >= cell.bottom - 1.5 && card.top < cell.bottom + 12 && card.left >= 0 && card.right <= innerWidth && card.bottom <= innerHeight;
             })()")),
             // A cell that is pointed at leaves the signature only.
             Action::Click("[data-cell=H5]"),
@@ -27642,7 +27666,16 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Absent("dialog")),
             // The Formula Explorer beside the workbook explains the workbook's functions too, and says that its trial is without them.
             Action::Click("[data-cell=B3]"),
+            // Function Arguments has a box for each of its arguments, with what its author wrote.
             Action::KeyChord("\u{e008}", "\u{e033}"),
+            Action::Wait(Check::Rendered("[data-dialog='function-arguments'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='function-arguments.1']", "2")),
+            Action::Wait(Check::TextContains("[data-dialog='function-arguments']", "SndArg")),
+            Action::Wait(Check::TextContains("[data-dialog='function-arguments']", "A test function for VBA IntelliSense - from an xlam")),
+            Action::Wait(Check::TextContains("function-result", "Not shown: it calls a function from VBA")),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::KeyChord("\u{e00a}\u{e008}", "e"),
             Action::Wait(Check::Value("[data-dnacalc=explorer-dock] [data-onecalc=formula]", "=MyVbaFunction(1,2)")),
             Action::Into("[data-dnacalc=explorer-dock] [data-onecalc=formula]", "=MyVbaFunction(1,"),
             Action::Wait(Check::TextContains("[data-dnacalc=explorer-dock] [data-onecalc=argument-help]", "The Second Argument")),
@@ -27746,6 +27779,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Count("[data-slicer]", 2)),
             Action::Click("[data-slicer=Product] [data-slicer-item=Nuts]"),
             Action::WaitWorkbook(Check::Text("[data-cell=B7]", "55")),
+            // The cells can come a moment before the slicer that offers to clear them.
+            Action::Wait(Check::Rendered("[data-slicer=Product] [data-slicer-clear]:not(:disabled)", true)),
             Action::Click("[data-slicer=Product] [data-slicer-clear]"),
             Action::WaitWorkbook(Check::Text("[data-cell=B7]", "20")),
             Action::ContextClick("[data-slicer=Product]", false),
@@ -28906,6 +28941,377 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Rendered("[data-cell=A1]", true)],
     },
+    Case {
+        name: "The button beside the formula bar opens Insert Function, and the function goes where the caret stands",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "-2.46\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A2")),
+            Action::Click("insert-function"),
+            Action::Wait(Check::Rendered("[data-dialog='insert-function'][data-dialog-ready='true']", true)),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::Wait(Check::Value("formula-bar", "")),
+            Action::Click("insert-function"),
+            Action::Wait(Check::Rendered("[data-dialog='insert-function'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='insert-function.search']", "absolute value"),
+            Action::Wait(Check::TextContains("[data-field='insert-function.function']", "ABS")),
+            // A double click on an entry is OK.
+            Action::DoubleClick("[data-field='insert-function.function'] [value='ABS']"),
+            Action::Wait(Check::Rendered("[data-dialog='function-arguments'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='function-arguments.0']", "A1\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "2.46")),
+            Action::Wait(Check::Absent("dialog")),
+            Action::Click("[data-cell=A3]"),
+            // In a formula that is being typed it goes to the caret and not to the end.
+            Action::Click("formula-bar"),
+            Action::Keys("formula-bar", "=0+1\u{e012}\u{e012}"),
+            Action::Click("insert-function"),
+            Action::Wait(Check::Rendered("[data-dialog='insert-function'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='insert-function.function']", "ABS"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='function-arguments'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("formula-bar", "=0ABS()+1")),
+            // Cancel brings back what was typed.
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::Wait(Check::Value("formula-bar", "=0+1")),
+            Action::Typed("\u{e007}", 0),
+            Action::Wait(Check::Text("[data-cell=A3]", "1")),
+            // The same for a formula in its cell. The rest of it is still to be typed, so it goes on after OK.
+            Action::Wait(Check::Value("name-box", "A4")),
+            Action::Keys("grid", "=ROUND(-1+,1"),
+            Action::Keys("[data-dna-editor] textarea", "\u{e032}"),
+            Action::Keys("[data-dna-editor] textarea", "\u{e012}\u{e012}"),
+            Action::Ribbon("m", &["TabFormulas.GroupFunctionLibrary.FunctionsMathTrigInsertGallery"]),
+            Action::Click("[data-node='TabFormulas.GroupFunctionLibrary.FunctionsMathTrigInsertGallery.ABS']"),
+            Action::Wait(Check::Rendered("[data-dialog='function-arguments'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='function-arguments.0']", "A1"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Value("[data-dna-editor] textarea", "=ROUND(-1+ABS(A1),1")),
+            Action::Keys("[data-dna-editor] textarea", ")\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "1.5")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Name("insert-function", "Insert Function")],
+    },
+    // The Notebook is typed in as Jupyter is, and nothing typed there goes to a cell that nobody sees.
+    Case {
+        name: "An empty Notebook takes =SEQUENCE(10) in its first cell, shows it while typed, and is worked with Jupyter's keys",
+        actions: &[
+            Action::Click("[data-command='view.notebook']"),
+            Action::Wait(Check::Js("the first cell is open and has the keyboard, and there is no formula bar",
+                "!!document.activeElement.closest('[data-notebook-new]') && !document.querySelector('[data-dnacalc=formula-bar]') \
+                 && window.__dnaProbe().stamp.model === 0 && window.__dnaProbe().stamp.view === 0")),
+            Action::Keys("[data-notebook-new] textarea", "=SEQUENCE(10)"),
+            Action::Wait(Check::TextContains("[data-notebook-preview=true]", "10 rows")),
+            Action::Keys("[data-notebook-new] textarea", "\u{e008}\u{e007}\u{e000}"),
+            Action::Wait(Check::Attr("[data-notebook-cell] [data-notebook-rows]", "data-notebook-rows", "10")),
+            // The next cell is open below it. A name in front names the result.
+            Action::Wait(Check::Js("the next cell has the keyboard",
+                "(() => { const open = document.activeElement.closest('[data-notebook-new]'); \
+                  return !!open && open.previousElementSibling?.matches('[data-notebook-cell]') && document.activeElement.value === ''; })()")),
+            Action::Keys("[data-notebook-new] textarea", "Flights = 4*850\u{e008}\u{e007}\u{e000}"),
+            Action::Wait(Check::TextContains("[data-notebook-output-name='Flights'] [data-notebook-output]", "3400")),
+            Action::Wait(Check::Js("the next cell is empty", "!!document.activeElement.closest('[data-notebook-new]') && document.activeElement.value === ''")),
+            Action::Keys("[data-notebook-new] textarea", "Twice = 2*"),
+            Action::Click("[data-notebook-output-name='Flights'] [data-notebook-output]"),
+            Action::Wait(Check::Value("[data-notebook-new] textarea", "Twice = 2*Flights")),
+            Action::Keys("[data-notebook-new] textarea", "\u{e009}\u{e007}\u{e000}"),
+            Action::Wait(Check::TextContains("[data-notebook-output-name='Twice'] [data-notebook-output]", "6800")),
+            // What it reads is marked, and a change of the first reaches it.
+            Action::Wait(Check::Attr("[data-notebook-output-name='Flights']", "data-notebook-relation", "read")),
+            Action::Keys("notebook", "k"),
+            Action::Wait(Check::Attr("[data-notebook-output-name='Twice']", "data-notebook-relation", "reader")),
+            Action::Keys("notebook", "\u{e007}"),
+            Action::Into("[data-dna-editor] textarea", "=4*900"),
+            Action::Keys("[data-dna-editor] textarea", "\u{e009}\u{e007}\u{e000}"),
+            Action::Wait(Check::TextContains("[data-notebook-output-name='Twice'] [data-notebook-output]", "7200")),
+            // Text above it keeps what is typed when it is left.
+            Action::Keys("notebook", "a"),
+            Action::Keys("notebook", "m\u{e007}"),
+            Action::Wait(Check::Js("the text has the keyboard", "document.activeElement.getAttribute('aria-label') === 'Markdown'")),
+            Action::Keys("[aria-label='Markdown']", "Two weeks for {=Flights}.\u{e00c}"),
+            Action::Wait(Check::TextContains("[class~='dna-notebook-selected']", "Two weeks for 3600.")),
+            // Delete, undo and help are keys too.
+            Action::Keys("notebook", "dd"),
+            Action::Wait(Check::Count("[data-notebook-cell]", 3)),
+            Action::Keys("notebook", "z"),
+            Action::Wait(Check::Count("[data-notebook-cell]", 4)),
+            Action::Wait(Check::Js("the panel now", "(window.__panel = document.querySelectorAll('[data-dnacalc=notebook-panel]').length) < 2")),
+            Action::Keys("notebook", "h"),
+            Action::Wait(Check::Js("H shows or hides the panel", "document.querySelectorAll('[data-dnacalc=notebook-panel]').length === 1 - window.__panel")),
+            Action::Click("[data-command='view.classic']"),
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", ""),
+            Check::Text("[data-cell=B2]", ""),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
+    Case {
+        name: "Function Arguments takes cells by pointing, shows each value, and opens again on a formula with ƒx or Shift+F3",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "3\u{e007}4\u{e007}5\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A4")),
+            Action::KeyChord("\u{e008}", "\u{e033}"),
+            Action::Wait(Check::Rendered("[data-dialog='insert-function'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='insert-function.function']", "SUM"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='function-arguments'][data-dialog-ready='true']", true)),
+            Action::Drag("[data-cell=A1]", "[data-cell=A3]"),
+            Action::Wait(Check::Value("[data-field='function-arguments.0']", "A1:A3")),
+            Action::Wait(Check::Value("formula-bar", "=SUM(A1:A3)")),
+            Action::Wait(Check::Text("[data-field='function-arguments.0.value']", "= {3;4;5}")),
+            Action::Wait(Check::Text("function-result", "Formula result = 12")),
+            Action::Keys("[data-field='function-arguments.1']", "1,2"),
+            Action::Wait(Check::Rendered("[data-field='function-arguments.2']", true)),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::TextContains("dialog-message", "Check number2")),
+            Action::Keys("[data-field='function-arguments.1']", "\u{e009}a\u{e000}1\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "13")),
+            Action::Wait(Check::Absent("dialog")),
+            // On a cell with a formula the button opens the same dialog on it.
+            Action::Click("insert-function"),
+            Action::Wait(Check::Rendered("[data-dialog='function-arguments'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='function-arguments.0']", "A1:A3")),
+            Action::Wait(Check::Value("[data-field='function-arguments.1']", "1")),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::Wait(Check::Value("formula-bar", "=SUM(A1:A3,1)")),
+            // And while one is typed, on the function at the caret. A condition gets its quotes.
+            Action::Click("[data-cell=A5]"),
+            Action::Keys("grid", "=1+COUNTIF("),
+            Action::KeyChord("\u{e008}", "\u{e033}"),
+            Action::Wait(Check::Rendered("[data-dialog='function-arguments'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='function-arguments.0']", "A1:A3"),
+            Action::Keys("[data-field='function-arguments.1']", ">3"),
+            Action::Wait(Check::Value("formula-bar", "=1+COUNTIF(A1:A3,\">3\")")),
+            Action::Wait(Check::Text("function-value", "COUNTIF = 2")),
+            Action::Wait(Check::Text("function-result", "Formula result = 3")),
+            Action::Keys("[data-field='function-arguments.1']", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A5]", "3")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Value("formula-bar", "=1+COUNTIF(A1:A3,\">3\")")],
+    },
+    // The modelling canvas: time, feedback and the scope, 28 December 2026.
+    Case {
+        name: "A model on the canvas runs through time, stops at its condition and is drawn on the scope",
+        actions: &[
+            Action::Click("[data-command='view.map']"),
+            Action::Wait(Check::Attr("[data-map-time]", "data-map-time", "none")),
+            Action::Click("[data-map-example='thermostat']"),
+            Action::WaitWorkbook(Check::Attr("[data-map-node-count]", "data-map-node-count", "8")),
+            Action::Wait(Check::Attr("[data-map-time]", "data-map-time", "clock")),
+            Action::Wait(Check::Attr("[data-map-loops]", "data-map-loops", "2")),
+            Action::Wait(Check::Count("[data-map-loop='time'] [data-map-sense='B']", 2)),
+            // Half a time unit for each tick: 5, then 5 + 15 / 2, then 12.5 + (15 - 1.5) / 2.
+            Action::Wait(Check::Text("[data-map-name='Room'] [data-map-value]", "5")),
+            Action::Click("[data-command='map.step']"),
+            Action::WaitWorkbook(Check::Text("[data-map-name='Room'] [data-map-value]", "12.5")),
+            Action::Wait(Check::Text("[data-map-name='Sensor'] [data-map-value]", "5")),
+            Action::Click("[data-command='map.step']"),
+            Action::WaitWorkbook(Check::Text("[data-map-name='Room'] [data-map-value]", "19.25")),
+            Action::Wait(Check::Text("[data-map-name='Sensor'] [data-map-value]", "12.5")),
+            Action::Into("[data-map-stop]", "Room > 21"),
+            Action::Keys("[data-map-stop]", "\u{e007}"),
+            Action::Click("[data-command='map.run']"),
+            Action::WaitWorkbook(Check::Attr("[data-map-time-status]", "data-map-time-status", "stopped")),
+            Action::Wait(Check::TextContains("[data-map-time-now]", "tick 3")),
+            Action::Wait(Check::Text("[data-map-name='Room'] [data-map-value]", "21.575")),
+            // The first run puts what remembers on the scope.
+            Action::Wait(Check::Count("[data-map-channel]", 2)),
+            Action::Click("[data-map-face='Log']"),
+            Action::Wait(Check::Js("the log has every tick from the start", r#"
+                [...document.querySelectorAll('[data-map-log] tbody tr')].map((row) => [...row.children].map((cell) => cell.textContent).join(' ')).join('|')
+                    === '3 21.575 19.25|2 19.25 12.5|1 12.5 5|0 5 5'
+            "#)),
+            Action::Click("[data-command='map.restart']"),
+            Action::WaitWorkbook(Check::Text("[data-map-name='Room'] [data-map-value]", "5")),
+            // One tick is nothing to keep yet.
+            Action::Wait(Check::Count("[data-command='map.keep-recording']:disabled", 1)),
+            Action::Click("[data-command='map.step']"),
+            Action::WaitWorkbook(Check::Text("[data-map-name='Room'] [data-map-value]", "12.5")),
+            Action::Click("[data-command='map.keep-recording']"),
+            Action::WaitWorkbook(Check::TextContains("[aria-label='Map selection']", "Recording")),
+            Action::Click("[data-map-name='Room']"),
+            Action::Wait(Check::TextContains("[data-map-chosen]", "=Room+Time.Step*(Heating-Loss)")),
+            // What the canvas shows is in the cells.
+            Action::Click("[data-map-chosen] [data-command='view.classic']"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B7]", "12.5"),
+            Check::Value("formula-bar", "=IF(Time.Tick=0,Room.Start,IF(ISODD(Time.Tick),Room.Even,Room.Odd))"),
+        ],
+    },
+    Case {
+        name: "A circle on the canvas is told apart: not calculated, settled, or one round for each tick",
+        actions: &[
+            Action::Click("[data-command='view.map']"),
+            Action::Click("[data-map-example='interest']"),
+            Action::WaitWorkbook(Check::Attr("[data-map-node-count]", "data-map-node-count", "6")),
+            Action::Wait(Check::Rendered("[data-map-circle-choice]", true)),
+            Action::Wait(Check::Count("[data-map-loop='calculation']", 1)),
+            Action::Click("[data-map-circle-choice] [data-command='map.iterate']"),
+            Action::WaitWorkbook(Check::TextContains("[data-map-settled]", "settled after")),
+            // Closing = 850 / 0.95.
+            Action::Wait(Check::Text("[data-map-name='Closing'] [data-map-value]", "894.73684")),
+            Action::Wait(Check::Absent("[data-map-circle-choice]")),
+            Action::Click("[data-map-remember='Interest']"),
+            Action::WaitWorkbook(Check::Count("[data-map-loop='time']", 1)),
+            Action::Wait(Check::Absent("[data-map-loop='calculation']")),
+            Action::Wait(Check::Attr("[data-map-name='Interest']", "data-map-node", "memory")),
+            // And back again.
+            Action::Click("[data-map-name='Interest']"),
+            Action::Click("[data-map-chosen] [data-command='map.forget']"),
+            Action::WaitWorkbook(Check::Count("[data-map-loop='calculation']", 1)),
+        ],
+        checks: &[
+            Check::Attr("[data-map-name='Interest']", "data-map-node", "formula"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
+    // The shot of the introduction film: a workbook's own button changes its chart in a page. The file is made by
+    // tools described in tests/fixtures/README.md.
+    Case {
+        name: "A workbook's button updates its chart after one press on Run Guarded, and works again in the saved copy",
+        actions: &[
+            Action::ClearDownloads,
+            Action::WriteDownload("ChartButton.xlsm", include_bytes!("../fixtures/chart-button.xlsm")),
+            Action::UploadDownloadTo("ChartButton.xlsm", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ChartButton.xlsm")),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-bar]", "Macros are off.")),
+            Action::Wait(Check::Text("[data-dnacalc=strip] [data-dnacalc=macro-security]", "Macros: Off")),
+            Action::Wait(shown_chart!("Sales of North", false)),
+            // A press before anybody decided asks, and nothing runs when the answer is no.
+            Action::Click("[data-worksheet-control]"),
+            Action::Wait(Check::Rendered("[data-dialog='held-macro'][data-dialog-ready='true']", true)),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dialog='held-macro']")),
+            Action::Wait(shown_chart!("Sales of North", false)),
+            Action::Wait(Check::Rendered("[data-dnacalc=run-guarded]", true)),
+            // The answer yes starts the macros and does what the press was for.
+            Action::Click("[data-worksheet-control]"),
+            Action::Wait(Check::Rendered("[data-dialog='held-macro'][data-dialog-ready='true']", true)),
+            Action::Click("dialog-ok"),
+            Action::Wait(shown_chart!("Sales of South", true)),
+            Action::Wait(Check::Absent("[data-dnacalc=macro-bar]")),
+            Action::Wait(Check::Absent("[data-dnacalc=refusal]")),
+            Action::Wait(Check::Text("[data-dnacalc=strip] [data-dnacalc=macro-security]", "Macros: Guarded")),
+            Action::Click("[data-worksheet-control]"),
+            Action::Wait(shown_chart!("Sales of East", true)),
+            // The copy has the button and the chart as they are now. It is another file, so it waits again.
+            Action::Click("[data-command='file.page']"),
+            Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='file.save-as']", true)),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.save-as']"),
+            Action::UploadDownloadTo("ChartButton (copy).xlsm", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ChartButton (copy).xlsm")),
+            Action::Wait(shown_chart!("Sales of East", true)),
+            Action::Click("[data-dnacalc=run-guarded]"),
+            Action::Wait(Check::Absent("[data-dnacalc=macro-bar]")),
+            Action::Wait(shown_chart!("Sales of East", true)),
+            Action::Click("[data-worksheet-control]"),
+            Action::Wait(shown_chart!("Sales of West", true)),
+        ],
+        checks: &[
+            Check::Text("[data-cell=H1]", "7"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
+    // The Board begins where a person is: in an empty workbook with boards to choose from.
+    Case {
+        name: "The Board makes a table in an empty workbook, takes cards one after the other, and a new lane joins the allowed values",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-command='view.board']"),
+            Action::Wait(Check::Rendered("[data-board=start]", true)),
+            Action::Wait(Check::Count("[data-board-ready]", 3)),
+            Action::Click("[data-board-ready=sales]"),
+            // The field for the first card is open, and stays open for the next.
+            Action::Wait(Check::Focused("[data-board=new-card]")),
+            Action::Wait(Check::Count("[data-board-lane]", 5)),
+            Action::Keys("[data-board=new-card]", "Harbour lights\u{e007}"),
+            Action::Wait(Check::Text("[data-board-lane=Lead] .dna-board-count", "1")),
+            Action::Wait(Check::Focused("[data-board=new-card]")),
+            Action::Keys("[data-board=new-card]", "Mill roof\u{e007}"),
+            Action::Wait(Check::Text("[data-board-lane=Lead] .dna-board-count", "2")),
+            Action::Keys("[data-board=new-card]", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-board=new-card]")),
+            Action::Click("[data-board-card='3'] h3"),
+            Action::Wait(Check::Attr("[data-board-card='3']", "aria-current", "true")),
+            Action::KeyChord("\u{e009}", "\u{e014}"),
+            Action::Wait(Check::Text("[data-board-lane=Proposal] .dna-board-count", "1")),
+            Action::Click("[data-board=add-lane]"),
+            Action::Wait(Check::Focused("[data-board=new-lane]")),
+            Action::Keys("[data-board=new-lane]", "Parked\u{e007}"),
+            Action::Wait(Check::Text("[data-board-lane=Parked] .dna-board-count", "0")),
+            // Card, total and fields are the person's choice, and one Undo takes a choice back.
+            Action::Click("[data-board-lane=Proposal] [data-board-card='3'] h3"),
+            Action::Click("[data-board=row-panel]"),
+            Action::Into("[data-row-field=Value] input", "1200\u{e007}"),
+            Action::Wait(Check::Text("[data-board-lane=Proposal] [data-board-total]", "1200")),
+            Action::Wait(Check::Count("[data-row-field=Stage] option", 6)),
+            // In the grid it is a table like any other.
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.classic']"),
+            Action::Wait(Check::Text("[data-cell=B1]", "Stage")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A2]", "Harbour lights"),
+            Check::Text("[data-cell=B2]", "Lead"),
+            Check::Text("[data-cell=B3]", "Proposal"),
+            Check::Text("[data-cell=D3]", "1200"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
+    Case {
+        name: "The Board shows a list of 3,000 rows that is no table: counts for all of it, cards for the first, and an overview of its columns",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "Item\u{e004}Region\u{e004}Size\u{e007}"),
+            Action::Into("name-box", "A2:A3001"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Into("formula-bar", "=\"Item \"&ROW()-1"),
+            Action::Keys("formula-bar", "\u{e009}\u{e007}\u{e000}"),
+            Action::Into("name-box", "B2:B3001"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Into("formula-bar", "=CHOOSE(MOD(ROW(),3)+1,\"North\",\"South\",\"West\")"),
+            Action::Keys("formula-bar", "\u{e009}\u{e007}\u{e000}"),
+            Action::Into("name-box", "C2:C3001"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Into("formula-bar", "=IF(MOD(ROW(),3)=0,2,5)"),
+            Action::Keys("formula-bar", "\u{e009}\u{e007}\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=C2]", "5")),
+            Action::Click("[data-command='view.board']"),
+            Action::WaitWorkbook(Check::Text("[data-board-lane=North] .dna-board-count", "1,000")),
+            Action::Wait(Check::Text("[data-board=rows]", "3,000 rows")),
+            Action::Wait(Check::Count("[data-board-lane=North] [data-board-card]", 20)),
+            Action::Click("[data-board-lane=North] [data-board=more]"),
+            Action::WaitWorkbook(Check::Count("[data-board-lane=North] [data-board-card]", 70)),
+            Action::Choose("[data-board=total]", "Size"),
+            Action::WaitWorkbook(Check::Text("[data-board-lane=North] [data-board-total]", "2000")),
+            Action::Into("[data-board=search]", "Item 299"),
+            // Item 299 and 2990 to 2999.
+            Action::WaitWorkbook(Check::Text("[data-board=rows]", "11 of 3,000 rows")),
+            Action::Into("[data-board=search]", ""),
+            Action::WaitWorkbook(Check::Text("[data-board=rows]", "3,000 rows")),
+            Action::Click("[data-board=columns]"),
+            Action::WaitWorkbook(Check::Text("[data-board-column=Region] [data-board-value=South] b", "1,000")),
+            Action::Wait(Check::TextContains("[data-board-column=Item]", "3,000 different values")),
+            Action::Click("[data-board-column=Region] [data-board-value=South]"),
+            Action::WaitWorkbook(Check::Text("[data-board=rows]", "1,000 of 3,000 rows")),
+            Action::Click("[data-board=only]"),
+            Action::Choose("[data-board=across]", "value:Size"),
+            Action::WaitWorkbook(Check::Count("[data-board-band]", 2)),
+            Action::Wait(Check::TextContains("[data-board-band='5']", "2,000")),
+        ],
+        checks: &[
+            Check::Text("[data-board-head=North] .dna-board-count", "1,000"),
+            Check::TextContains(".dna-board-note", "worked out by a formula"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -28918,7 +29324,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 738;
+const DIALOG_CASES: usize = 746;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29355,7 +29761,7 @@ const GREET: &[Action] = &[
     ),
     Action::UploadDownloadTo("Greeter.xlsm", "open-file"),
     Action::Wait(Check::Text("[class~='dna-book-title']", "Greeter.xlsm")),
-    Action::Click("review-file-macro"),
+    Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
     Action::Click("[data-dnacalc=macro-levels] button:nth-of-type(2)"),
     Action::Wait(Check::Attr(
         "[data-dnacalc=macro-levels] button:nth-of-type(2)",
@@ -33687,4 +34093,12 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-keys-leave-entry", 735),
     dialog_single_case("classic-keys-to-next-sheet", 736),
     dialog_single_case("classic-sheet-place-after-key", 737),
+    dialog_single_case("insert-function-button", 738),
+    dialog_single_case("notebook-typing", 739),
+    dialog_single_case("function-arguments", 740),
+    dialog_single_case("map-time", 741),
+    dialog_single_case("map-feedback", 742),
+    dialog_single_case("chart-button", 743),
+    dialog_single_case("board-start", 744),
+    dialog_single_case("board-long-list", 745),
 ];

@@ -23,9 +23,9 @@ What you have not decided about has the **default** level. The default is Off un
 
 ## Choose the level of a workbook
 
-In the Windows and Linux apps, a workbook whose macros are off, because you have not decided about it, shows one line above the cells.
+A workbook whose macros are off, because you have not decided about it, shows one line above the cells.
 **Run Guarded** starts its macros at Guarded, and the line goes away. The workbook's worksheet functions written in VBA start with them.
-The **×** closes the line and leaves the macros off.
+The **×** closes the line and leaves the macros off. A press on a button that has a macro then asks whether to run them at Guarded.
 
 **More choices…** opens the **Macro security** window, which has all three levels and says what each one means. You find the same window
 later in four ways:
@@ -34,9 +34,9 @@ later in four ways:
 - Press **Alt+Q** and type `macro security`.
 - On the **Developer** tab press **Macro Security**. The desktop app shows this tab. In a browser, right-click the ribbon, choose
   **Customize the Ribbon…** and tick it.
-- In the Retro view choose **Tools**, **Macro**, **Security…**.
+- With menus and toolbars instead of the ribbon choose **Tools**, **Macro**, **Security…**.
 
-DNA Calc remembers your choice for that file on your computer. The next time you open the file, it has that level. **Use the
+The Windows and Linux apps remember your choice for that file on your computer. The next time you open the file, it has that level. **Use the
 default** forgets the choice. A file cannot choose or raise its own level.
 
 **When the file changes.** You chose the level for the file as it was. When you save the workbook in DNA Calc, your choice stays. When
@@ -70,9 +70,17 @@ runs it when you press **Run once**. This needs Guarded or Unguarded.
 
 ### In the browser
 
-In the browser there is one level for the page, Off or Guarded, under **View**, **Macros**. Each visit starts at Off, and Unguarded is not offered.
-A web page cannot tell where a file came from. So a workbook's macros never start by themselves there. At Guarded you can review and
-run them one at a time. A macro gets a file only when you choose that file for it, and a file it writes is downloaded.
+A web page cannot tell where a file came from. So the macros of a workbook that you open there wait, and nothing of them runs until you say so.
+The line above the cells says that they are off. **Run Guarded** starts all macros of this workbook with one press: its buttons work
+from then on, and macros that run by themselves, such as when the workbook opens or a cell changes, run too. When you press a button
+that has a macro before that, DNA Calc asks the same question, and then runs the button's macro.
+
+In the browser a workbook is Off or Guarded; Unguarded is not offered. The status bar says which, and **Macro security** changes it.
+The choice is for this one workbook and is forgotten when you close it or leave the page: the next time, it asks again. A macro
+gets a file only when you choose that file for it, and a file it writes is downloaded.
+
+To read a macro before anything runs, choose **View**, **Macros**, and type its name. If you choose **Guarded** in that panel, you
+can run that one macro without starting the others.
 
 ### From a command line
 
@@ -90,13 +98,10 @@ dnacalc run book.xlsm --macro Module1.Report --macro-level guarded
 DNA Calc has no code editor of its own, where Excel has its Visual Basic window. **Alt+F11**, or **Visual Basic** on the **Developer** tab, opens the macros of the workbook in the editor
 you like, and your edits come back into the workbook while it is open. This works in DNA Calc on your computer, not in a browser page.
 
-The first time, DNA Calc asks which program is your editor. If you answer No, it shows the folder with the macros, and you open the files
-yourself. On Windows, DNA Kode opens without a question where it was installed with DNA Calc or stands beside it. DNA Kode needs Microsoft's .NET,
+The first time, DNA Calc opens the [Workshop](workshop.md), a page where you choose the editor. From then on Alt+F11 goes straight there. On
+Windows, DNA Kode opens without a question where it was installed with DNA Calc. DNA Kode needs Microsoft's .NET,
 which DNA Calc doesn't install: if your computer has none that fits, DNA Kode asks before it installs it, and you can choose another editor there
-instead. To choose another editor later, search for the
-command **Choose the code editor for macros**. On Linux programs are often in `/usr/bin`: type the path, such as
-`/usr/bin/code`. An editor that runs in a terminal needs a small script that starts the terminal: choose the
-script.
+instead. To change the editor later, press **Alt+Shift+F11**, or **Workshop** on the **Developer** tab.
 
 The folder has a project file (`.basproj`) and a file for each module.
 
@@ -120,7 +125,7 @@ debugger itself lists under the workbook's project, because the file has extra l
 workbook, debugging starts again: attach your editor again.
 
 You can ask for both when you start the app: `dna-calc --edit-macros --debug-vba --open book.xlsm`. It then prints the folder and opens no
-editor.
+editor. `--editor` with the full path of a program makes Alt+F11 open that one in this run, and changes nothing you chose.
 
 ## Macros that change macros
 

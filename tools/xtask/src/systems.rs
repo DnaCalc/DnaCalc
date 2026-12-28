@@ -4,6 +4,8 @@
 //!
 //! - `tests --shard <i>/<n> --out <dir>` runs every test of its share of the packages and writes `tests.tsv` (one line a
 //!   test with its state) and `failures.md`. A test that fails is run once more alone; when it then passes it is `flaky`.
+//!   `--only` leaves out all other packages. A test program that writes nothing for half an hour is stopped, and what its threads
+//!   were doing is in `tests.log`.
 //! - `values --out <dir> [--only <topic>,...]` does the same work on every system and writes what came out, each cell to its last
 //!   bit: the workbook fuzzer's cases, every workbook of this repository opened, calculated and saved, the engine cases, the
 //!   oracle workbooks, the models that `tools/model-drive` drives through the C library, printed pages, and macros.
@@ -21,11 +23,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-pub const USAGE: &str = "usage: cargo xtask systems tests --shard <i>/<n> --out <dir>\n       cargo xtask systems values --out <dir> [--only <topic>,...]\n       cargo xtask systems compare <dir> --out <dir>";
+pub const USAGE: &str = "usage: cargo xtask systems tests --shard <i>/<n> [--only <package>,...] --out <dir>\n       cargo xtask systems values --out <dir> [--only <topic>,...]\n       cargo xtask systems compare <dir> --out <dir>";
 /// The system the others are compared with.
 const REFERENCE: &str = "linux-x64";
 /// More failures than this are a broken build or machine; running each alone would only cost time.
 const ALONE: usize = 40;
+/// The longest a test program is silent before it counts as stuck.
+const QUIET: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 /// Differences named in the summary, for each topic and system. All of them are in `differences.tsv`.
 const NAMED: usize = 15;
 
@@ -162,6 +166,21 @@ fn alone(test: &Failure, packages: &BTreeSet<String>) -> Result<Command, String>
     Ok(command)
 }
 
+/// Windows on ARM, which runs the program for Intel.
+const EMULATED: &str = "windows-arm64-as-x64";
+/// Tests that hold our copies of a processor or of Windows' C runtime against the machine's own. That machine imitates an Intel one
+/// with 53 bits in its x87 and has another runtime, so they say nothing there (tools/mac-numerics/run.sh leaves out the same).
+const OF_THE_MACHINE: [&str; 13] = [
+    "soft87::hardware", "excel_numeric::x87::tests", "software_x87_arithmetic_matches_the_x87_hardware",
+    "chains_on_the_hardware_backend_equal_the_x87_assembly", "software_chains_against_the_hardware",
+    "gamma_seed_agrees_on_hardware_and_software_x87", "extended_bands_equal_on_the_software_x87",
+    "hybrid_backends_give_the_soft_backends_bits", "the_windows_runtime",
+    // They name the processor that calculates, which is the software one there.
+    "engines_name_their_platform_class", "this_process_names_its_backend_and_host",
+    // Their stand-in for Excel starts too slowly there for the time they give it.
+    "infra_m1_2__untrusted_workbook", "a_timeout_before_the_excel_pid_lists_new_excel_processes",
+];
+
 fn tests(args: &[String]) -> Result<bool, String> {
     let out = PathBuf::from(option(args, "--out").ok_or(USAGE)?);
     let shard = option(args, "--shard").unwrap_or_else(|| "1/1".into());
@@ -171,7 +190,15 @@ fn tests(args: &[String]) -> Result<bool, String> {
         .filter(|(i, n)| *i >= 1 && i <= n)
         .ok_or(USAGE)?;
     let ws = Workspace::load(&std::env::current_dir().map_err(|e| e.to_string())?)?;
-    let packages = share(&weights(&ws), count).swap_remove(index - 1);
+    let mut weights = weights(&ws);
+    if let Some(only) = option(args, "--only").filter(|only| !only.is_empty()) {
+        let only: BTreeSet<&str> = only.split(',').collect();
+        weights.retain(|name, _| only.contains(name.as_str()));
+    }
+    let packages = share(&weights, count).swap_remove(index - 1);
+    if packages.is_empty() {
+        return Err("no package of this workspace is left for this share".into());
+    }
     fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     let out = std::path::absolute(&out).map_err(|e| e.to_string())?;
     println!("SYSTEMS {} tests {shard}: {packages:?}", system());
@@ -183,7 +210,10 @@ fn tests(args: &[String]) -> Result<bool, String> {
         test.args(["-p", package]);
     }
     test.args(["--", "--show-output"]);
-    let (code, text) = check::run_logged(&ws.root, &mut test, &log)?;
+    if system() == EMULATED {
+        test.args(OF_THE_MACHINE.iter().flat_map(|name| ["--skip", name]));
+    }
+    let (code, text) = check::run_watched(&ws.root, &mut test, &log, Some(QUIET))?;
     let mut states = check::states(&ws, &text);
     let mut report = String::new();
 
@@ -192,7 +222,7 @@ fn tests(args: &[String]) -> Result<bool, String> {
     for failure in &failed {
         let mut why = reason(&text, &failure.name).to_owned();
         if failed.len() <= ALONE {
-            let (code, again) = check::run_logged(&ws.root, &mut alone(failure, &packages)?, &log)?;
+            let (code, again) = check::run_watched(&ws.root, &mut alone(failure, &packages)?, &log, Some(QUIET))?;
             if code == Some(0) {
                 states.insert(failure.clone(), "flaky".into());
             } else if !reason(&again, &failure.name).is_empty() {
@@ -207,6 +237,9 @@ fn tests(args: &[String]) -> Result<bool, String> {
             states[failure],
             cut(&why, 3000)
         );
+    }
+    for line in text.lines().filter(|line| line.starts_with("STUCK ")) {
+        report += &format!("### Stuck\n\n```text\n{}\n```\n\n", cut(line, 2000));
     }
     // A test program that crashed leaves its other tests without a result, and code that doesn't compile all of them.
     let mut broken: Vec<&str> = text
@@ -456,7 +489,7 @@ impl Programs {
             let name = book.replace('/', "~");
             for (ending, size) in [("pdf", &[] as &[&str]), ("png", &["--dpi", "96"])] {
                 let printed = self.run(
-                    self.program("dnacalc").args(["print", book]).args(size).arg("--out").arg(out.join(format!("{name}.{ending}"))),
+                    self.program("dnacalc").env("DNACALC_OWN_FONTS", "1").args(["print", book]).args(size).arg("--out").arg(out.join(format!("{name}.{ending}"))),
                     &[0],
                 );
                 if let Err(why) = printed {
@@ -507,12 +540,19 @@ fn values(args: &[String]) -> Result<bool, String> {
     }
     let ws = Workspace::load(&std::env::current_dir().map_err(|e| e.to_string())?)?;
     fs::create_dir_all(out.join("values")).map_err(|e| e.to_string())?;
-    let mut build = Command::new(cargo::cargo_program());
-    build.args(["build", "--locked", "--profile", PROFILE]);
-    for package in PROGRAMS {
-        build.args(["-p", package]);
+    // The library and the program `dnacalc` both write dnacalc.pdb on Windows, and side by side one of them fails to.
+    let (libraries, others): (Vec<&str>, Vec<&str>) = PROGRAMS.iter().partition(|package| **package == "calc-hosting-ffi");
+    let (mut code, mut said) = (Some(0), String::new());
+    for packages in [others, libraries] {
+        let mut build = Command::new(cargo::cargo_program());
+        build.args(["build", "--locked", "--profile", PROFILE]);
+        for package in packages {
+            build.args(["-p", package]);
+        }
+        if code == Some(0) {
+            (code, said) = check::run_logged(&ws.root, &mut build, &out.join("build.log"))?;
+        }
     }
-    let (code, _) = check::run_logged(&ws.root, &mut build, &out.join("build.log"))?;
     let mut programs = Programs { root: ws.root.clone(), folder: ws.target_dir().join(PROFILE), out: out.clone(), broken: Vec::new() };
     if code == Some(0) {
         for (name, topic) in TOPICS.iter().filter(|topic| only.as_ref().is_none_or(|only| only.contains(&topic.0))) {
@@ -526,7 +566,9 @@ fn values(args: &[String]) -> Result<bool, String> {
         }
     } else {
         programs.broken.push("the programs do not compile".into());
-        println!("{}", check::tail(&fs::read_to_string(out.join("build.log")).unwrap_or_default(), 100));
+        // Warnings of what was still being compiled follow the error.
+        let error = said.find("\nerror").map_or("", |at| &said[at..]);
+        println!("{}\n{}", cut(error, 6000), check::tail(&said, 40));
     }
     write(&out.join("system.json"), &json!({"system": system(), "broken": programs.broken}).to_string())?;
     Ok(programs.broken.is_empty())
@@ -549,8 +591,9 @@ fn table(path: &Path) -> Result<BTreeMap<String, String>, String> {
 
 fn read(dir: &Path) -> Result<BTreeMap<String, Left>, String> {
     let mut systems = BTreeMap::<String, Left>::new();
-    for entry in fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten() {
-        let folder = entry.path();
+    let folders = fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten().map(|entry| entry.path());
+    // GitHub puts the files of a single job beside each other and not in a folder of their own.
+    for folder in folders.chain([dir.to_owned()]) {
         let Ok(about) = fs::read_to_string(folder.join("system.json")) else { continue };
         let about: Value = serde_json::from_str(&about).map_err(|e| format!("{}: {e}", folder.display()))?;
         let left = systems.entry(about["system"].as_str().unwrap_or("unknown").to_owned()).or_default();

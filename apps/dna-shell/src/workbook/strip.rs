@@ -456,7 +456,11 @@ fn reader(session: Session, place: Place, items: Memo<Vec<StripItem>>, item: Str
         StripItem::Mode => Memo::new(move |_| {
             let replaced = items.with(|items| items.contains(&StripItem::ApplicationStatus))
                 && session.mode() == InputMode::Ready && session.application_status().is_some();
-            let text = if session.mode() == InputMode::Ready && session.working() { "Working" } else { session.mode().label() };
+            let text = match session.mode() {
+                InputMode::Ready if session.working() => "Working",
+                InputMode::NotebookCommand if session.local::<dna_kit::view::FieldEntry>().0.get() => InputMode::Edit.label(),
+                mode => mode.label(),
+            };
             vec![Part { shown: !replaced, ..Part::text("mode", text) }]
         }),
         StripItem::GroupedSheets => Memo::new(move |_| {
@@ -507,7 +511,7 @@ fn reader(session: Session, place: Place, items: Memo<Vec<StripItem>>, item: Str
         StripItem::Macros => Memo::new(move |_| {
             let file = session.summary().and_then(|book| book.file_macros).filter(|file| !file.levels.is_empty());
             let Some(file) = file else { return Vec::new() };
-            let level = file.policy.level();
+            let level = file.runs_at();
             let marks = vec![mark("data-command", dna_kit::dialogs::macro_security::OPEN)];
             vec![Part { marks, ..Part::button(MACROS, level.meaning(), format!("Macros: {}", level.label())) }]
         }),

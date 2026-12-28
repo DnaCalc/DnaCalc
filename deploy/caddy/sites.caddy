@@ -38,6 +38,48 @@ dnacalc.com {
 		file_server
 	}
 
+	# A release can keep its programs only compressed: as they are they were 189 MB of 232 (28 December 2026). A browser asks
+	# for <name>.wasm and gets <name>.wasm.br under the program's own type, or <name>.wasm.gz when a proxy on its way
+	# takes Brotli out of the request. An older release has the program itself, and then none of these blocks applies.
+	@packed {
+		path *.wasm
+		not file
+		file {path}.br
+		header Accept-Encoding *br*
+	}
+	handle @packed {
+		header Content-Type application/wasm
+		header Content-Encoding br
+		header Vary Accept-Encoding
+		header Cache-Control "public, max-age=31536000, immutable"
+		rewrite * {path}.br
+		file_server
+	}
+	@zipped {
+		path *.wasm
+		not file
+		file {path}.gz
+		header Accept-Encoding *gzip*
+	}
+	handle @zipped {
+		header Content-Type application/wasm
+		header Content-Encoding gzip
+		header Vary Accept-Encoding
+		header Cache-Control "public, max-age=31536000, immutable"
+		rewrite * {path}.gz
+		file_server
+	}
+	@only_packed {
+		path *.wasm
+		not file
+		file {path}.br
+	}
+	handle @only_packed {
+		header Vary Accept-Encoding
+		header Cache-Control "no-store"
+		respond "This program is kept only compressed. Ask for it with the header Accept-Encoding: br, gzip." 406
+	}
+
 	@bad_methods not method GET HEAD
 	respond @bad_methods 405
 

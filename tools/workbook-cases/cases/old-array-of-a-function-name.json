@@ -1,0 +1,23 @@
+{
+  "case": "old-array-of-a-function-name",
+  "description": "An old array formula over two cells that names a function: both show the error.",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "array",
+      "S!E11:E12",
+      "=Rate"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {},
+        "name": "S"
+      }
+    ]
+  }
+}

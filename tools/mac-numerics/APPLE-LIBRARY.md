@@ -74,4 +74,46 @@ library in the place of the x87 instructions**. This holds for all 347 answers w
 
 The formulas are those of `crates/calc-func/src/ported/asin.rs`, `acos.rs` and `acoth.rs`. So an "Excel for Mac" setting would
 be our own functions with arithmetic that rounds once, and Apple's functions: native ones for a native Excel, the Intel half's
-for an Excel under Rosetta. The statistical and financial functions have not been compared this way yet.
+for an Excel under Rosetta.
+
+## All of DNA Calc calculating this way
+
+`like-excel-for-mac/` changes a copy of DNA Calc so that every step is rounded once and the system's library answers in the
+place of the x87 instructions. DNA Calc itself is not changed. On 28 December 2026 the copy ran on GitHub's Macs (workflow
+`mac-numerics`, part `excel-for-mac`) and was asked all 782 questions Excel for Mac had answered:
+
+| The copy ran | The same bits as | |
+|---|---|---:|
+| on an M processor, macOS 26 | Excel for Mac, native | 781 of 782 |
+| under Rosetta, macOS 26 | Excel for Mac under Rosetta | 781 of 782 |
+| on an Intel Mac (Core i7-8700B), macOS 26 | Excel for Mac under Rosetta | 769 of 782 |
+| on Linux, with its library | Excel for Mac under Rosetta | 675 of 782 |
+
+DNA Calc as it is, on Intel's model, has the bits of 420 of the 782. Most of these questions were chosen because the answers
+differ. Among the 336 chosen without that aim it has 329.
+
+- **The statistical and financial functions follow the same rule.** Nothing was adjusted for them.
+- **One answer is left**: `GAMMA.DIST(16.9, 7.1, 1.8, TRUE)`, where the copy is 1 ULP high. Adding the parts of one inner sum in
+  another order gives Excel's bits, but one answer is too few to choose an order by.
+- **The Intel Mac's 13 differences** come from its library, which answers otherwise on a processor with a fused multiply-add
+  than under Rosetta. Excel for Mac has not been asked on an Intel Mac.
+- On the 1,698 questions of `../mac-batch/questions.tsv` the copy on an M processor differs from our Intel model in 53. On Linux
+  the copy differs from the one on the M processor in 12. So single rounding brings a system without Apple's library most of
+  the way.
+
+## Aimed questions
+
+`aimed.py` asks where two versions of a library would differ first: right answers that lie almost in the middle between two
+numbers, the edges of tables, multiples of pi/2, the ends of the range. That is 306,564 questions to 19 functions.
+
+- **macOS 15, 26 and 27.0.1 give the same bits in every answer** on an M processor and under Rosetta, and so do macOS 15 and 26
+  on an Intel Mac. The changed copy above gives the same answers on all of them, too.
+- The M half and the Intel half differ in 17,523 of them, Rosetta and the Intel Mac in 5,344. Every function asked here except
+  `log` and `atan2` has at least one difference between two of the three.
+- **`tan` is `sin` divided by `cos`.** In the Intel half this holds for all 10,909 arguments of which we have all three, and in the
+  M half for all 2,915 below pi/4. Above that the M half seems to divide the sine and cosine of a remainder first rounded to
+  64 bits: with exactly rounded sines and cosines that gives 23,424 of 24,805 of its answers.
+  This is why the tangent misses so often.
+- A model of Apple's library for other systems would therefore need `sin` and `cos`, `exp`, `log`, `log10` and `atan`, for
+  each half, and for the Intel half with and without a fused multiply-add. `log` misses only next to a middle. Nobody has
+  tried to build one.

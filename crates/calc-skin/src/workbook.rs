@@ -457,6 +457,9 @@ pub enum WorkbookQuery {
     /// Retained evaluator entries from the latest publication of an observed command.
     CalcExecution,
     CalcIteration,
+    /// For each formula cell and one cell that it reads: whether the formula gives more or less when that cell's
+    /// number goes up a little and the others stay. At most [`MOST_RESPONSES`]. New in 1.117.
+    Responses { of: Vec<(Key, Key)> },
     ViewPart,
     Notes {
         anchor: Option<AnchorId>,
@@ -755,6 +758,18 @@ impl SelectionStats {
     }
 }
 
+/// Excel's settings for circular references. With `enabled` off none is calculated. With it on, the formulas of a
+/// circle are calculated again and again: `max_iterations` times at most, or until no value changes by as much as
+/// the maximum change. New in 1.115.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IterationChoice {
+    pub enabled: bool,
+    /// 1 to 32767.
+    pub max_iterations: u32,
+    /// The maximum change, as the bits of a number that is not negative.
+    pub max_change_bits: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkbookSummary {
     pub name: String,
@@ -768,6 +783,9 @@ pub struct WorkbookSummary {
     /// When the workbook calculates by itself. New in 1.30.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calculation: Option<CalculationMode>,
+    /// How the workbook calculates circular references. New in 1.115.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iteration: Option<IterationChoice>,
     /// Whose processor's last digits the application calculates. New in 1.67.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub processor: Option<ProcessorFacts>,
@@ -2072,11 +2090,12 @@ pub enum ModelChange {
         style: String,
     },
     /// The table entries of Home's Insert and Delete menus, on the rows and columns that `selected` covers. New in 1.30.
+    /// Since 1.117 a batch may enter cells after a `RowBelow`, so that a new row and what it holds are one step.
     ShiftTable {
         selected: Area,
         shift: TableShift,
     },
-    /// Table Design: changes the table that holds `at`. New in 1.41.
+    /// Table Design: changes the table that holds `at`. New in 1.41. Since 1.117 a batch may enter cells after a `Resize`.
     ChangeTable { at: Key, change: TableEdit },
     /// Chart Design: changes the one chart of that name on the sheet. New in 1.41.
     ChangeChart { sheet: Sheet, name: String, change: ChartEdit },
@@ -2301,6 +2320,9 @@ pub enum ModelChange {
         bands: Vec<(u32, u32)>,
         size: f64,
     },
+    /// Whether, and for how long, the workbook calculates circular references: Excel's File > Options > Formulas >
+    /// Enable iterative calculation. New in 1.115.
+    Iteration(IterationChoice),
     /// Default Width: the width, in characters of the default font, of every column that has none of its own.
     /// New in 1.21.
     DefaultColumnWidth {
@@ -3224,6 +3246,8 @@ pub enum ModelProperty {
     DataTables,
     /// The cells that Watch Window follows. New in 1.48.
     WatchedCells,
+    /// How circular references are calculated. New in 1.115.
+    Iteration,
     /// The workbook's sheet order, a deleted sheet or a sheet's visibility (the tab menu).
     Worksheets,
 }
@@ -3265,6 +3289,19 @@ pub struct DefinedNameText {
 pub enum ScenarioChange {
     Rename { to: String },
     Remove,
+}
+
+/// The most pairs of cells that one [`WorkbookQuery::Responses`] asks about.
+pub const MOST_RESPONSES: usize = 1_000;
+
+/// How a formula answers to a small rise of one cell that it reads. New in 1.117.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Response {
+    Rises,
+    Falls,
+    Stays,
+    /// The cell or the result is no number, or the formula can't be evaluated a second time.
+    Unknown,
 }
 
 /// The most values one [`DefinedNameValue`] carries.

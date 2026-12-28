@@ -750,6 +750,7 @@ pub(crate) fn invalidated(
         WorkbookQuery::PivotFreshness { .. } => authored || recalculated,
         WorkbookQuery::CalcState => true,
         WorkbookQuery::CalcChanges | WorkbookQuery::CalcIteration | WorkbookQuery::CalcExecution => recalculated,
+        WorkbookQuery::Responses { .. } => authored || recalculated || rtd_changed,
         WorkbookQuery::Rules { .. } => authored || recalculated,
     }
 }
@@ -1487,14 +1488,14 @@ fn show_cell_with(
                 right_to_left: bar.right_to_left,
             })
         });
-        let icon = look.icon.as_ref().map(|icon| calc_skin::CellIcon {
+        let icon = look.icon.as_ref().filter(|icon| icon.is_drawn()).map(|icon| calc_skin::CellIcon {
             set: icon.set.clone(),
             index: icon.index as u8,
         });
-        (bar.is_some() || icon.is_some()).then(|| {
+        let hides_text = look.bar.as_ref().is_some_and(|bar| !bar.show_value) || look.icon.as_ref().is_some_and(|icon| !icon.show_value);
+        (bar.is_some() || icon.is_some() || hides_text).then(|| {
             Box::new(calc_skin::CellMark {
-                hides_text: look.bar.as_ref().is_some_and(|bar| !bar.show_value)
-                    || look.icon.as_ref().is_some_and(|icon| !icon.show_value),
+                hides_text,
                 bar,
                 icon,
                 sparkline: None,
@@ -1681,6 +1682,14 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     calc_host::CalcMode::Automatic => calc_skin::CalculationMode::Automatic,
                     calc_host::CalcMode::AutomaticExceptTables => calc_skin::CalculationMode::ExceptTables,
                     calc_host::CalcMode::Manual => calc_skin::CalculationMode::Manual,
+                }),
+                iteration: Some({
+                    let settings = host.model().definitions().iteration();
+                    calc_skin::IterationChoice {
+                        enabled: settings.enabled(),
+                        max_iterations: settings.max_iterations(),
+                        max_change_bits: settings.max_change().to_bits(),
+                    }
                 }),
                 processor: Some(processor(state)),
                 excel_version: Some(calc_skin::ExcelVersionFacts {
@@ -2313,6 +2322,23 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 None => Evidence::Unavailable { reason: "No iteration was observed at the latest publication.".into() },
             };
             query::CalcIteration::encode(&evidence)?
+        }
+        WorkbookQuery::Responses { of } => {
+            if of.len() > calc_skin::MOST_RESPONSES {
+                return Err(over_budget(of.len() as u64, 0));
+            }
+            let answers = of.iter().map(|&(reader, input)| {
+                let (reader, input) = (cell(reader)?, cell(input)?);
+                checked_sheet(host, Sheet::of(input.sheet()))?;
+                meter.work(1, 0, 0)?;
+                Ok(match host.response(reader, input) {
+                    Some(std::cmp::Ordering::Greater) => calc_skin::Response::Rises,
+                    Some(std::cmp::Ordering::Less) => calc_skin::Response::Falls,
+                    Some(std::cmp::Ordering::Equal) => calc_skin::Response::Stays,
+                    None => calc_skin::Response::Unknown,
+                })
+            }).collect::<Result<Vec<_>, Refusal>>()?;
+            query::ResponsesOf::encode(&answers)?
         }
         WorkbookQuery::ViewPart => {
             let part = host.model().view_part();
@@ -3195,7 +3221,7 @@ fn fit_samples(
                 let width = metrics.width(at.column());
                 if rows { width } else { width.max(usual_width) }
             }),
-            icon: !rows && look.is_some_and(|look| look.icon.is_some()),
+            icon: !rows && look.is_some_and(|look| look.icon.is_some_and(|icon| icon.is_drawn())),
             // Excel's step of indent is nine pixels.
             arrow: if rows { None } else {
                 let indent = host.cell_alignment(at).and_then(|alignment| alignment.indent.as_deref()?.parse::<u32>().ok()).unwrap_or(0);

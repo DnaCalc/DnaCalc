@@ -813,6 +813,11 @@ pub fn resolve_arrangement(arrangement: &Arrangement, installation: &Installatio
             if entries.iter().any(|entry| entry.id == stage.id) {
                 continue;
             }
+            // Retro is a look of the Grid, so it does not come by itself where the Grid is not.
+            let no_grid = !entries.iter().any(|entry| entry.id.0 == Arrangement::CLASSIC);
+            if stage.id.0 == RETRO_VIEW && no_grid {
+                continue;
+            }
             let entry = ArrangedView { id: stage.id.clone(), usable: stage.usable };
             // Retro is the grid with the older bars, so it stands with the grid and not at the end. The Board
             // comes with DNA Calc too and stands after the two grids, before a person's own views.
@@ -1081,14 +1086,14 @@ mod tests {
         let resolved = resolve_arrangement(&default, &unlocked);
         assert_eq!(open(&resolved)[5..], ["custom.ledger", "custom.audit", "custom.zeta"]);
         assert_eq!(resolved.entries.iter().filter(|entry| entry.id.0 == "custom.zeta").count(), 1);
-        // Retro goes with the grid, wherever Classic stands, and to the end in a list without Classic.
+        // Retro goes with the grid, wherever Classic stands, and does not come by itself without it.
         stages.push(stage(RETRO_VIEW, true, true));
         let unlocked = Installation { stages: &stages, tools: TOOLS, locked: false };
         assert_eq!(open(&resolve_arrangement(&default, &unlocked))[..3], ["classic", RETRO_VIEW, "notebook"]);
         let app_first = Arrangement { include_installed: true, ..Arrangement::chosen(ids(&["app", "classic", "map"]), ViewId("app".into())) };
         assert_eq!(open(&resolve_arrangement(&app_first, &unlocked))[..4], ["app", "classic", RETRO_VIEW, "map"]);
         let no_grid = Arrangement { include_installed: true, ..Arrangement::chosen(ids(&["app", "map"]), ViewId("app".into())) };
-        assert_eq!(open(&resolve_arrangement(&no_grid, &unlocked)).last().copied(), Some(RETRO_VIEW));
+        assert!(!open(&resolve_arrangement(&no_grid, &unlocked)).contains(&RETRO_VIEW));
         // An arrangement that names Retro keeps its own place for it.
         let named_last = Arrangement::chosen(ids(&["classic", "app", RETRO_VIEW]), ViewId("classic".into()));
         assert_eq!(open(&resolve_arrangement(&named_last, &unlocked)), ["classic", "app", RETRO_VIEW]);

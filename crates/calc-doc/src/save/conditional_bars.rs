@@ -133,12 +133,13 @@ impl Bars {
         let id = self.new_id();
         let mut block = format!(
             "<x14:conditionalFormatting xmlns:x14=\"{X14}\" xmlns:xm=\"{XM}\"><x14:cfRule type=\"iconSet\" priority=\"{}\"{} id=\"{id}\">\
-             <x14:iconSet iconSet=\"{}\"{}{}>",
+             <x14:iconSet iconSet=\"{}\"{}{}{}>",
             rule.priority,
             if rule.stop_if_true { " stopIfTrue=\"1\"" } else { "" },
             icons.name,
             if icons.show_value { "" } else { " showValue=\"0\"" },
             if icons.reverse { " reverse=\"1\"" } else { "" },
+            if icons.icons.is_empty() { "" } else { " custom=\"1\"" },
         ).into_bytes();
         for at in &icons.thresholds {
             block.extend(format!("<x14:cfvo type=\"{}\"{}>", at.kind, if at.gte { "" } else { " gte=\"0\"" }).as_bytes());
@@ -148,6 +149,9 @@ impl Bars {
                 block.extend(b"</xm:f>");
             }
             block.extend(b"</x14:cfvo>");
+        }
+        for (set, at) in &icons.icons {
+            block.extend(format!("<x14:cfIcon iconSet=\"{set}\" iconId=\"{at}\"/>").as_bytes());
         }
         block.extend(format!("</x14:iconSet></x14:cfRule><xm:sqref>{sqref}</xm:sqref></x14:conditionalFormatting>").as_bytes());
         self.ids.insert(id);
@@ -406,7 +410,7 @@ mod tests {
             super::RULES_EXT, super::X14, block("3Stars", 2, " reverse=\"1\""),
         ).into_bytes());
         let held = conditional::sources(&sheet_xml, sheet).unwrap();
-        assert_eq!(held.len(), 1, "a custom set stays unread");
+        assert_eq!(held.len(), 1, "a set of chosen icons that names none stays unread");
         let read = crate::conditional_rule(&held[0]).unwrap();
         let icons = read.icon_set.clone().unwrap();
         assert!(!read.unread && read.priority == 2 && icons.reverse && !icons.show_value && icons.name == "3Stars");
@@ -432,6 +436,44 @@ mod tests {
         let none = part(conditional::rewrite(&saved, &[]).unwrap());
         let text = String::from_utf8(none.bytes().to_vec()).unwrap();
         assert!(text.contains(&custom) && text.matches("<x14:cfRule").count() == 1, "{text}");
+    }
+
+    /// Icons chosen one by one, one of them none, are read from the extension list, changed and put back there.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_3zb90__icons_chosen_one_by_one_are_kept() {
+        let sheet = IdAllocator::<SheetId>::new().issue().unwrap();
+        let area = |row| GridArea::new(CellKey::new(sheet, row, 1).unwrap(), CellKey::new(sheet, row, 3).unwrap()).unwrap();
+        // Excel leaves out the name of its usual set.
+        let block = "<x14:cfRule type=\"iconSet\" priority=\"2\" id=\"{2}\"><x14:iconSet custom=\"1\">\
+             <x14:cfvo type=\"percent\"><xm:f>0</xm:f></x14:cfvo><x14:cfvo type=\"num\"><xm:f>0</xm:f></x14:cfvo>\
+             <x14:cfvo type=\"num\" gte=\"0\"><xm:f>30</xm:f></x14:cfvo><x14:cfIcon iconSet=\"NoIcons\" iconId=\"0\"/>\
+             <x14:cfIcon iconSet=\"3Symbols\" iconId=\"1\"/><x14:cfIcon iconSet=\"5Boxes\" iconId=\"4\"/></x14:iconSet></x14:cfRule>";
+        let sheet_xml = |block: &str| part(format!(
+            "<worksheet xmlns=\"{MAIN_NAMESPACE}\"><sheetData/><extLst><ext uri=\"{}\" xmlns:x14=\"{}\"><x14:conditionalFormattings>\
+             <x14:conditionalFormatting xmlns:xm=\"{}\">{block}<xm:sqref>A2:C2</xm:sqref></x14:conditionalFormatting></x14:conditionalFormattings></ext></extLst></worksheet>",
+            super::RULES_EXT, super::X14, super::XM,
+        ).into_bytes());
+        assert!(conditional::sources(&sheet_xml(&block.replace("iconId=\"1\"", "iconId=\"3\"")), sheet).unwrap().is_empty(), "a set of three has no fourth icon");
+        let sheet_xml = sheet_xml(block);
+        let held = conditional::sources(&sheet_xml, sheet).unwrap();
+        let icons = crate::conditional_rule(&held[0]).unwrap().icon_set.unwrap();
+        let chosen = [(crate::NO_ICON.to_owned(), 0), ("3Symbols".to_owned(), 1), ("5Boxes".to_owned(), 4)];
+        assert_eq!((icons.name.as_str(), icons.icons.as_slice(), icons.thresholds.len()), ("3TrafficLights1", chosen.as_slice(), 3));
+
+        let mut moved = held[0].clone();
+        moved.areas = vec![area(9)];
+        let new = new_visual_rule(vec![area(1)], &VisualRule::IconSetAt {
+            name: "3Arrows".into(), reverse: false, show_value: false, icons: chosen.to_vec(),
+            thresholds: ["0", "1", "2"].map(|at| (VisualThreshold::Number(at.into()), true)).to_vec(),
+        }).unwrap();
+        let saved = part(conditional::rewrite(&sheet_xml, &[new, moved]).unwrap());
+        let text = String::from_utf8(saved.bytes().to_vec()).unwrap();
+        assert!(!text.contains("<conditionalFormatting ") && !text.contains("A2:C2") && text.matches(" custom=\"1\"").count() == 2, "{text}");
+        let again: Vec<_> = conditional::sources(&saved, sheet).unwrap().iter()
+            .map(|rule| (rule.areas[0], crate::conditional_rule(rule).unwrap().icon_set.unwrap())).collect();
+        assert_eq!((again.len(), again[0].0, again[1].0, &again[1].1), (2, area(1), area(9), &icons));
+        assert!(again[0].1.icons == chosen && !again[0].1.show_value && again[0].1.name == "3Arrows");
     }
 
     /// A bar with all that a file can say of it is read back as it was written, and its formulas move in both places.

@@ -119,3 +119,4 @@ pub(crate) mod double_double;
 pub(crate) mod dynamic_array_reshape_family;
 pub(crate) mod financial_time_value_family;
 pub(crate) mod odd_bond_family;
+pub(crate) mod x87_rows;

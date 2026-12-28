@@ -1,8 +1,9 @@
 //! Insert Function: finds a worksheet function by what it does, its category or its name, and enters it.
 
+use super::function_arguments;
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use crate::functions::{self, RECENT, Recent};
-use calc_skin::{FunctionArgument, FunctionFacts, FunctionList, query};
+use calc_skin::{FunctionArgument, FunctionFacts, FunctionList, query, site::handbook_page};
 use dna_skin_runtime::client::{DRAWING_BUDGET, Watch};
 use crate::{Live, Session};
 use calc_catalogue::{DeclarationRef, HELP, function_categories, named};
@@ -16,6 +17,7 @@ const CATEGORY: FieldId = "insert-function.category";
 const FUNCTION: FieldId = "insert-function.function";
 const SIGNATURE: FieldId = "insert-function.signature";
 const ABOUT: FieldId = "insert-function.about";
+const HELP_PAGE: FieldId = "insert-function.help";
 /// Never shown: the functions used last, by which the list is made again.
 const USED: FieldId = "insert-function.used";
 
@@ -29,7 +31,8 @@ const FOUND: &str = "Recommended";
 #[derive(Clone, Copy, Default)]
 struct At(RwSignal<Option<String>>);
 
-pub(crate) fn open_at(session: Session, category: &str) -> Result<(), String> {
+/// Opens the list of functions at `category`, whatever the active cell holds.
+pub fn open_at(session: Session, category: &str) -> Result<(), String> {
     session.local::<At>().0.set(Some(category.into()));
     session.command(OPEN).map_err(|error| {
         session.local::<At>().0.set(None);
@@ -41,7 +44,7 @@ pub static FAMILY: Family = Family {
     id: "insert-function",
     command: OPEN,
     label: "Insert Function",
-    chords: &[],
+    chords: &["Shift+F3"],
     when: WHEN,
     target: Target::selection,
     spec: |_| Spec {
@@ -54,9 +57,10 @@ pub static FAMILY: Family = Family {
             fields: vec![
                 Field::new(SEARCH, "&Search for a function:", Kind::Edit { max_length: 255 }),
                 Field::new(CATEGORY, "Or select a &category:", Kind::DropDown(categories(&FunctionList::default()))),
-                Field::new(FUNCTION, "Select a functio&n:", Kind::List(Vec::new(), 8)),
+                Field::new(FUNCTION, "Select a functio&n:", Kind::List(Vec::new(), 8)).accepts(),
                 Field::new(SIGNATURE, "\n", Kind::Note),
                 Field::new(ABOUT, "\n\n\n", Kind::Note),
+                Field::new(HELP_PAGE, "&Help on this function", Kind::Button),
                 Field::new(USED, "", Kind::Edit { max_length: 0 }),
                 Field::new(OWN, "", Kind::Edit { max_length: 0 }),
             ],
@@ -85,7 +89,7 @@ pub static FAMILY: Family = Family {
             session.unwatch(watch);
         }
     },
-    enabled: Family::always,
+    enabled: |state, field| field != HELP_PAGE || help_page(state).is_some(),
     shown: |_, field| !matches!(field, USED | OWN),
     changed: |state, field| match field {
         SEARCH => {
@@ -99,7 +103,11 @@ pub static FAMILY: Family = Family {
     },
     press: Family::unlinked,
     commit: |state, _| commit(state),
-    act: Family::no_act,
+    act: |_, state, field| {
+        if field == HELP_PAGE && let Some(page) = help_page(state) {
+            crate::dialog::open_page(&page);
+        }
+    },
     done: Family::no_done,
     modal: true,
 };
@@ -121,8 +129,18 @@ fn own(state: &State) -> FunctionList {
     serde_json::from_str(state.text(OWN)).unwrap_or_default()
 }
 
+/// Opens the dialog, or Function Arguments where the caret or the active cell is at a function already. A category that
+/// was asked for always opens the list.
+pub(crate) fn open(session: Session) -> Result<(), String> {
+    let listed = session.local::<At>().0.with_untracked(Option::is_some);
+    if let Some((at, call, typed)) = (!listed).then(|| function_arguments::here(session)).flatten() {
+        return function_arguments::open(session, at, call, typed);
+    }
+    crate::dialog::open_with_target(session, &FAMILY, || Target::selection(session))
+}
+
 /// A built-in function in the form of the others.
-fn facts(function: DeclarationRef) -> FunctionFacts {
+pub(super) fn facts(function: DeclarationRef) -> FunctionFacts {
     FunctionFacts {
         name: function.spelling().to_owned(),
         description: function.help().map(|help| help.description().to_owned()).unwrap_or_default(),
@@ -141,6 +159,18 @@ fn facts(function: DeclarationRef) -> FunctionFacts {
 fn chosen(state: &State) -> Option<FunctionFacts> {
     let name = state.choice(FUNCTION)?;
     named(name).map(facts).or_else(|| own(state).functions.into_iter().find(|one| one.name == name))
+}
+
+/// The page that explains the chosen function, the one that the help card of a formula links to.
+fn help_page(state: &State) -> Option<String> {
+    page_of(state.choice(FUNCTION)?, &chosen(state)?)
+}
+
+pub(super) fn page_of(name: &str, facts: &FunctionFacts) -> Option<String> {
+    match named(name) {
+        Some(function) => handbook_page(name).map(|page| page.url).or_else(|| function.help()?.source).map(str::to_owned),
+        None => facts.web_help().map(str::to_owned),
+    }
 }
 
 /// Every built-in function and every one of `own`, which a built-in function of the same name hides.
@@ -239,6 +269,8 @@ mod tests {
         state.set_text(SEARCH, "loan payment");
         (FAMILY.changed)(&mut state, SEARCH);
         assert!(names(&state).contains(&"PMT".to_owned()), "{:?}", names(&state));
+        state.set_choice(FUNCTION, "PMT");
+        assert!(help_page(&state).is_some_and(|page| page.starts_with("https://")), "{:?}", help_page(&state));
         let own = FunctionList { functions: vec![FunctionFacts {
             name: "AddThem".into(), category: "My tools".into(), description: "Adds a loan's parts.".into(),
             arguments: vec![FunctionArgument { name: "part".into(), repeats: true, ..FunctionArgument::default() }],
@@ -248,6 +280,7 @@ mod tests {
         state.set_text(SEARCH, "loan's parts");
         (FAMILY.changed)(&mut state, SEARCH);
         assert_eq!((names(&state), state.text(SIGNATURE)), (vec!["AddThem".to_owned()], "AddThem(part, ...)"));
+        assert_eq!(help_page(&state), None, "its author named no page");
         assert_eq!(categories(&own).last().unwrap().value, "My tools");
         let commit = commit(&state);
         assert!(matches!(commit, Ok(Commit::Function(_))));

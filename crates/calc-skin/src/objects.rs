@@ -551,7 +551,8 @@ pub struct DrawingObject {
     /// The place of a top-level object among the sheet's charts and drawings, from the bottom to the top.
     #[serde(default)]
     pub layer: u32,
-    /// A click runs its assigned macro. New in 1.63.
+    /// A click runs its assigned macro. New in 1.63. An ActiveX control has it too while the file's macros are off: the
+    /// click then gets [`crate::MACRO_IS_OFF`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_macro: bool,
     /// Where a click leads, when it runs no macro. New in 1.85.
@@ -578,6 +579,9 @@ pub struct LiveControl {
     pub focused: bool,
     /// The mouse pointer over it, as VBA's MousePointer numbers it.
     pub pointer: i32,
+    /// The CSS cursor of its own picture where `pointer` is 99 and it has one. New in 1.116.
+    #[serde(default)]
+    pub pointer_picture: Option<String>,
     /// After how many ms the arrow that the mouse holds goes a step further: the skin then sends
     /// [`ControlMouse::Repeat`].
     pub repeat: Option<u32>,

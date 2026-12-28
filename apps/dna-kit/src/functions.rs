@@ -1,6 +1,7 @@
 //! The worksheet functions in the Formulas tab's menus, and entering one of them in the cell that is being typed.
 
 use crate::session::DraftInsertion;
+use crate::dialogs::function_arguments::{self, Call};
 use crate::{Seam, Session, ViewCommand};
 use calc_skin::{FunctionList, FunctionSource, WorkbookId, query};
 use calc_catalogue::{DeclarationRef, function_categories, named};
@@ -92,8 +93,8 @@ pub(crate) fn with_functions(tree: &[CommandNode], recent: &[String]) -> Vec<Com
     }).collect()
 }
 
-/// Enters a call of `function` at the caret of the draft, or starts one in the active cell. It is left open for
-/// its arguments.
+/// Begins a call of `function` at the caret of the draft, or in the active cell. Function Arguments asks for its
+/// arguments; a call that it has no boxes for is left open in the draft.
 pub(crate) fn enter(session: Session, draft: Option<DraftInsertion>, function: &str) -> Result<(), String> {
     let own = session.local::<Known>().0.with_untracked(|known| {
         known.as_ref()?.1.functions.iter().find(|one| one.name.eq_ignore_ascii_case(function)).cloned()
@@ -104,13 +105,27 @@ pub(crate) fn enter(session: Session, draft: Option<DraftInsertion>, function: &
         None => own.map(|own| (own.name, own.arguments.is_empty() && own.source != FunctionSource::Addin))
             .ok_or("Choose a worksheet function.")?,
     };
+    let asks = !alone && function_arguments::asks(&name);
+    let typed = draft.as_ref().and_then(|draft| draft.place(session)).filter(|(_, text, _)| asks && (text.is_empty() || text.starts_with('=')));
     let call = if alone { format!("{name}()") } else { format!("{name}(") };
-    match draft {
-        Some(draft) => {
+    match (draft, typed) {
+        (_, Some((at, text, (from, to)))) => {
+            let units: Vec<u16> = text.encode_utf16().collect();
+            let part = |units: &[u16]| String::from_utf16_lossy(units);
+            let before = if text.is_empty() { "=".to_owned() } else { part(&units[..from]) };
+            let call = Call { name: name.clone(), before, after: part(&units[to..]), arguments: Vec::new() };
+            function_arguments::open(session, at, call, Some(text))?;
+        }
+        (None, _) if asks => {
+            let at = session.active().ok_or("Select a worksheet cell.")?;
+            let call = Call { name: name.clone(), before: "=".into(), ..Call::default() };
+            function_arguments::open(session, at, call, None)?;
+        }
+        (Some(draft), _) => {
             let empty = session.edit().is_some_and(|edit| edit.text.is_empty());
             draft.insert(session, &if empty { format!("={call}") } else { call })?;
         }
-        None => {
+        (None, _) => {
             let at = session.active().ok_or("Select a worksheet cell.")?;
             session.begin_edit(at, Some(format!("={call}")));
         }

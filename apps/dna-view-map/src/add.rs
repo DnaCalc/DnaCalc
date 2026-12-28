@@ -4,6 +4,8 @@
 
 use super::*;
 use calc_skin::{Batch, Budget, Change, ModelChange, NameChange, NameScope, PlacementKind, Refusal};
+use crate::blocks::Kind;
+use crate::memories;
 use dna_kit::Seam;
 use dna_kit::named_line::{Line, definition, line};
 use std::collections::VecDeque;
@@ -11,12 +13,15 @@ use std::collections::VecDeque;
 const LOOKUP: Budget = Budget { millis: 5_000, ..SURVEY };
 
 /// The worksheet that takes the next box: the one the map shows, else the active one, else the first visible one.
-fn backing(session: Session, state: MapState) -> Option<Sheet> {
+pub(super) fn backing(session: Session, state: MapState) -> Option<Sheet> {
     let sheets = session.summary()?.sheets;
-    let open = |sheet: &Sheet| sheets.iter().any(|entry| entry.sheet == *sheet && entry.worksheet && entry.visible);
+    // The clock's worksheet has a layout of its own.
+    let clock = state.studio.picture().and_then(|picture| picture.clock).map(|clock| Sheet(clock.tick.0, clock.tick.1));
+    let several = sheets.iter().filter(|entry| entry.worksheet && entry.visible).count() > 1;
+    let open = |sheet: &Sheet| sheets.iter().any(|entry| entry.sheet == *sheet && entry.worksheet && entry.visible) && !(several && clock == Some(*sheet));
     state.scope(session).sheet().filter(open)
         .or_else(|| session.active_sheet().filter(open))
-        .or_else(|| sheets.iter().find(|entry| entry.worksheet && entry.visible).map(|entry| entry.sheet))
+        .or_else(|| sheets.iter().map(|entry| entry.sheet).find(open))
 }
 
 /// The one cell a source stands for.
@@ -51,7 +56,7 @@ pub(super) fn add(session: Session, state: MapState, text: &str) -> Result<(), S
         return Err("Finish the change in progress first.".into());
     }
     let typed = Typed { text: text.into(), line: Line::read(text)?, editing: state.editing.get_untracked() };
-    let sheet = backing(session, state).ok_or("The workbook has no visible worksheet for the box.")?;
+    let sheet = backing(session, state).ok_or("The workbook has no visible worksheet for the block.")?;
     // The field is ready for the next line.
     state.line.set(String::new());
     state.editing.set(None);
@@ -144,7 +149,9 @@ fn rename(session: Session, state: MapState, at: Key, name: String, line: Line) 
 }
 
 fn change(session: Session, state: MapState, at: Key, line: Line, model: calc_skin::Revision) {
-    let enter = Change::Model(ModelChange::Enter { at, text: line.entry, over: false });
+    // The cell that shows a memory holds how it remembers. A line for its name is what it becomes next.
+    let into = state.studio.next_of(at).unwrap_or(at);
+    let enter = Change::Model(ModelChange::Enter { at: into, text: line.entry, over: false });
     send(session, state, at, format!("Change {}", line.label), model, vec![enter]);
 }
 
@@ -190,7 +197,10 @@ fn describe(session: Session, state: MapState, at: Key, then: impl FnOnce(Option
 
 /// Puts the selected box into the line, ready to be changed.
 pub(super) fn edit(session: Session, state: MapState) -> Result<(), String> {
-    let at = session.active().ok_or("Select a box first.")?;
+    let at = session.active().ok_or("Select a block first.")?;
+    if memories::edit_memory(state, at) {
+        return Ok(());
+    }
     describe(session, state, at, move |name, input, _, _| {
         state.editing.set(Some((at, name.clone())));
         let name = name.unwrap_or_else(|| {
@@ -207,7 +217,10 @@ pub(super) fn remove(session: Session, state: MapState) -> Result<(), String> {
     if !matches!(session.seam(), Seam::Idle) {
         return Err("Finish the change in progress first.".into());
     }
-    let at = session.active().ok_or("Select a box first.")?;
+    let at = session.active().ok_or("Select a block first.")?;
+    if memories::remove_memory(session, state.studio, at)? {
+        return Ok(());
+    }
     describe(session, state, at, move |name, _, left, model| {
         let mut areas = vec![Area(at, at)];
         let mut changes = Vec::new();
@@ -227,11 +240,44 @@ pub(super) fn remove(session: Session, state: MapState) -> Result<(), String> {
     Ok(())
 }
 
+/// A wire drawn from one block to another starts the reader's formula in the line. Nothing changes before Enter.
+pub(super) fn connect(state: MapState, from: Key, to: Option<Key>) -> Result<(), String> {
+    let picture = state.studio.picture().ok_or("Open the Model map first.")?;
+    let source = picture.name_of(from).ok_or("Give the block a name first: a wire reads a name.")?;
+    let Some(to) = to else {
+        state.editing.set(None);
+        state.line.set(format!(" = {source}"));
+        focus_at(state, 0);
+        return Ok(());
+    };
+    let block = picture.block_at(to).map(|index| &picture.blocks[index]).ok_or("Drop the wire on a block.")?;
+    let target = block.memory.map_or(block.at(), |memory| memory.next);
+    if !block.single() || block.kind == Kind::Clock {
+        return Err("A wire can end at one cell. Change this block on the worksheet.".into());
+    }
+    let name = picture.name_of(target).ok_or("Give the block a name first.")?;
+    // A value makes place for the formula; a formula keeps what it has.
+    let text = match block.entry.strip_prefix('=') {
+        Some(formula) if crate::model::names_read(&block.entry).iter().any(|held| held.eq_ignore_ascii_case(source)) => formula.to_owned(),
+        Some(formula) => format!("{formula} + {source}"),
+        None => source.to_owned(),
+    };
+    state.editing.set(Some((target, Some(name.to_owned()))));
+    state.line.set(format!("{name} = {text}"));
+    focus(state);
+    Ok(())
+}
+
 pub(super) fn focus(state: MapState) {
+    focus_at(state, u32::MAX);
+}
+
+/// Goes to the line, with the caret before this character or at the end.
+pub(super) fn focus_at(state: MapState, caret: u32) {
     if let Some(field) = state.field.get_untracked() {
         let _ = field.focus();
-        let end = field.value().encode_utf16().count() as u32;
-        let _ = field.set_selection_range(end, end);
+        let caret = caret.min(field.value().encode_utf16().count() as u32);
+        let _ = field.set_selection_range(caret, caret);
     }
 }
 
@@ -316,14 +362,14 @@ pub(super) fn form(session: Session, state: MapState) -> impl IntoView {
                 let _ = session.command(command);
             }
         }>
-            <input type="text" node_ref=state.field aria-label="Add a box: name = value or formula"
+            <input type="text" node_ref=state.field aria-label="Add a block: name = value or formula"
                 placeholder="Revenue = Price * Units" autocomplete="off" spellcheck="false"
                 prop:value=move || state.line.get()
                 on:input=move |event| state.line.set(event_target_value(&event))/>
             <button type="submit" data-command="map.add">{move || match state.editing.get() {
                 Some((_, Some(name))) => format!("Change {name}"),
-                Some((_, None)) => "Change box".into(),
-                None => "Add box".into(),
+                Some((_, None)) => "Change block".into(),
+                None => "Add block".into(),
             }}</button>
         </form>
     }

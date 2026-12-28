@@ -18,8 +18,11 @@ use calc_doc_model::{
     FormulaBlock, FormulaBlockId, FormulaForm, FormulaTemplateSource, FormulaText,
     SemanticTemplateKey, SourcePart, TemplatePlacement, UnloadedCell,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
+
+/// How many formula templates of one sheet are kept while it is read.
+const KEPT_TEMPLATES: usize = 4096;
 
 /// What every sheet's cells are read against: the workbook's shared strings, the number of its
 /// cell formats, and its cell and value metadata.
@@ -203,8 +206,8 @@ struct Formula {
     kind: Option<String>,
     index: Option<String>,
     area: Option<String>,
-    /// A data table's `dt2D`, `dtr`, `r1` and `r2`.
-    data_table: [Option<String>; 4],
+    /// A data table's `dt2D`, `dtr`, `r1`, `r2`, `del1` and `del2`.
+    data_table: [Option<String>; 6],
     text: String,
     calculate_always: bool,
 }
@@ -227,6 +230,8 @@ struct Sheet<'a> {
     styles: Vec<((u32, u32), u32)>,
     /// The code units of the formula text checked last and its measured entry refusal (dc-car9m.1).
     checked: Option<(Vec<u16>, Option<calc_fml::Rejection>)>,
+    /// The refusal of each formula template checked so far ([`calc_fml::reference::template_key`]).
+    checked_templates: HashMap<String, Option<calc_fml::Rejection>>,
 }
 
 impl Sheet<'_> {
@@ -374,7 +379,16 @@ impl Sheet<'_> {
         if units.len() > FORMULA_MAX_UTF16_CODE_UNITS {
             return Err(CellError::FormulaTooLong { units: units.len() });
         }
-        FormulaText::with_form(ExcelText::from_utf16_code_units(units), FormulaForm::Legacy)
+        // Asked before the text is made, because hardly a formula has one.
+        let sign = |unit: u16| unit == u16::from(b'-') || unit == u16::from(b'+');
+        let zero = |unit: u16| unit == u16::from(b'0') || unit == u16::from(b'.');
+        let units = match units.windows(2).any(|pair| sign(pair[0]) && zero(pair[1])).then(|| String::from_utf16(&units)) {
+            Some(Ok(text)) => calc_fml::eval::without_signed_zeros(&text)
+                .map_or(units, |text| text.encode_utf16().collect()),
+            _ => units,
+        };
+        let text = ExcelText::from_utf16_code_units(units);
+        FormulaText::with_form(text, FormulaForm::Legacy)
             .map(CellInput::Formula)
             .map_err(|_| CellError::EmptyFormula)
     }
@@ -383,19 +397,29 @@ impl Sheet<'_> {
     /// remain with the compiler.
     ///
     /// The refusal depends on the text alone, so a cell whose text is the one checked last takes
-    /// that answer without a second parse (dc-car9m.1): a column of one formula written out in
-    /// full is checked once, as a shared formula is checked once at its master. Parsing every
-    /// such cell made a million-formula open spend half its time in glibc's allocator, which
-    /// slows as the parse temporaries fragment a heap that grows with the sheet (sumifs ladder,
+    /// that answer without a second parse (dc-car9m.1), and a cell whose text says the same at its place
+    /// as an earlier one's, as in a column filled down, takes that one's. Parsing every such cell made a
+    /// million-formula open spend half its time in glibc's allocator, which slows as the parse
+    /// temporaries fragment a heap that grows with the sheet (sumifs ladder,
     /// `cargo xtask bench --growth`: open 14-fold per tenfold rung, 10-fold under jemalloc).
-    fn rejection(&mut self, text: &FormulaText) -> Option<calc_fml::Rejection> {
+    fn rejection(&mut self, text: &FormulaText, row: u32, column: u32) -> Option<calc_fml::Rejection> {
         let units = text.text().utf16_code_units();
         if let Some((last, rule)) = &self.checked
             && last.as_slice() == units
         {
             return *rule;
         }
-        let rule = Self::checked_rejection(text);
+        let anchor = calc_fml::reference::FormulaAnchor::new(self.key(row, column));
+        let template = calc_fml::reference::template_key(&text.text().to_string_lossy(), anchor);
+        let known = template.as_ref().and_then(|template| self.checked_templates.get(template)).copied();
+        let rule = known.unwrap_or_else(|| Self::checked_rejection(text));
+        debug_assert_eq!(rule, Self::checked_rejection(text), "formulas of one template are taken alike");
+        if known.is_none()
+            && let Some(template) = template
+            && self.checked_templates.len() < KEPT_TEMPLATES
+        {
+            self.checked_templates.insert(template, rule);
+        }
         self.checked = Some((units.to_vec(), rule));
         rule
     }
@@ -555,6 +579,8 @@ impl Sheet<'_> {
                         attribute("dtr"),
                         attribute("r1"),
                         attribute("r2"),
+                        attribute("del1"),
+                        attribute("del2"),
                     ],
                     text,
                     calculate_always: matches!(child.attribute("ca"), Some("1" | "true")),
@@ -758,9 +784,14 @@ impl Sheet<'_> {
         area: (u32, u32, u32, u32),
     ) -> Option<calc_doc_model::DataTable> {
         let flag = |value: &Option<String>| matches!(value.as_deref(), Some("1" | "true"));
-        let [two, row, r1, r2] = &formula.data_table;
+        let [two, row, r1, r2, del1, del2] = &formula.data_table;
+        let deleted = [flag(del1), flag(del2)];
         let cell = |text: &Option<String>| {
-            let (row, column) = address::cell(text.as_deref()?.trim())?;
+            // A deleted input cell needs no address.
+            let (row, column) = match text.as_deref() {
+                Some(text) => address::cell(text.trim())?,
+                None => deleted.contains(&true).then_some((1, 1))?,
+            };
             Some(self.key(row, column))
         };
         let inputs = if flag(two) {
@@ -775,7 +806,7 @@ impl Sheet<'_> {
         };
         let (top, left, bottom, right) = area;
         let area = GridArea::new(self.key(top, left), self.key(bottom, right)).ok()?;
-        calc_doc_model::DataTable::new(area, inputs)
+        Some(calc_doc_model::DataTable::new(area, inputs)?.with_deleted(deleted))
     }
 
     fn formula(
@@ -836,7 +867,7 @@ impl Sheet<'_> {
                 };
                 let singleton = (top, left) == (bottom, right);
                 if (singleton || matches!(kind, ArrayKind::Legacy))
-                    && let Some(rule) = self.rejection(&text)
+                    && let Some(rule) = self.rejection(&text, row, column)
                 {
                     self.repair_rejected(row, column, cache, rule);
                     if !singleton {
@@ -872,7 +903,7 @@ impl Sheet<'_> {
             None | Some("normal") => {
                 let input = Self::formula_input(&formula.text)?;
                 if let CellInput::Formula(text) = &input
-                    && let Some(rule) = self.rejection(text)
+                    && let Some(rule) = self.rejection(text, row, column)
                 {
                     self.repair_rejected(row, column, cache, rule);
                     return Ok(());
@@ -915,7 +946,7 @@ impl Sheet<'_> {
                 let text = String::from_utf16(&units).ok();
                 let input = Self::formula_units(units)?;
                 let rejection = match &input {
-                    CellInput::Formula(text) => self.rejection(text),
+                    CellInput::Formula(text) => self.rejection(text, row, column),
                     _ => unreachable!(),
                 };
                 let group = Group {
@@ -1346,6 +1377,7 @@ pub(super) fn load_sheet(
         filled: Vec::new(),
         formulas: Vec::new(),
         checked: None,
+        checked_templates: HashMap::new(),
         styles: Vec::new(),
     };
     let mut sheet_data = false;

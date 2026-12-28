@@ -236,7 +236,15 @@ pub static APPS: [App; 2] = [
             "apps/dna-calc-preview/web/userform.js",
             "crates/calc-js-host/src/browser_worker.js",
         ],
-        files: &["apps/dna-calc-preview/web/office-frame.html"],
+        // The worker fetches the fonts when a macro first asks where the texts of a chart stand.
+        files: &[
+            "apps/dna-calc-preview/web/office-frame.html",
+            "crates/calc-chart-render/fonts/Carlito-Regular.ttf",
+            "crates/calc-chart-render/fonts/Carlito-Bold.ttf",
+            "crates/calc-chart-render/fonts/Carlito-Italic.ttf",
+            "crates/calc-chart-render/fonts/Carlito-BoldItalic.ttf",
+            "crates/calc-chart-render/fonts/OFL-Carlito.txt",
+        ],
         styles: &[
             "apps/dna-formula-ui/web/css/formula-field.css",
             "apps/dna-kit/web/formula.css",
@@ -682,6 +690,9 @@ pub(crate) fn serve_on(
 #[derive(Clone, Copy)]
 enum WorkerTest {
     Latency,
+    /// Every 2D canvas in memory and none for WebGL, so that the sheet is the table. GitHub's Macs have no graphics chip, and Safari waits 15 seconds there for each drawing in its
+    /// graphics process, which then fails.
+    PlainCanvas,
     FormsCode { missing: bool },
 }
 
@@ -734,6 +745,7 @@ pub(crate) fn content_type(name: &str) -> &'static str {
         Some("txt") => "text/plain; charset=utf-8",
         Some("css") => "text/css; charset=utf-8",
         Some("woff2") => "font/woff2",
+        Some("ttf") => "font/ttf",
         Some("png") => "image/png",
         Some("svg") => "image/svg+xml",
         _ => match name.rsplit('/').next() {
@@ -812,6 +824,7 @@ fn answer(
         }
     }
     let worker_latency = matches!(mode, Some(WorkerTest::Latency));
+    let plain_canvas = matches!(mode, Some(WorkerTest::PlainCanvas));
     let body = if worker_fault && name.as_deref() == Some("worker.js") {
         // Tool-only network fault: exercise the actual Worker error path with no product hook.
         thread::sleep(Duration::from_secs(3));
@@ -829,11 +842,14 @@ fn answer(
         })
     } else if worker_latency && name.as_deref() == Some("smoke-latency.js") {
         Some(br#"window.__dcHeldReplies=[];const NativeWorker=window.Worker;window.Worker=class extends NativeWorker {set onmessage(fn){this.handler=fn;super.onmessage=fn?event=>setTimeout(()=>{const deliver=()=>fn.call(this,event);if(window.__dcHoldReplies)window.__dcHeldReplies.push(deliver);else deliver();},300):null;}get onmessage(){return this.handler;}};"#.to_vec())
-    } else if worker_latency && name.as_deref() == Some("index.html") {
+    } else if plain_canvas && name.as_deref() == Some("smoke-canvas.js") {
+        Some(br#"for (const kind of [HTMLCanvasElement, OffscreenCanvas]) { const own = kind.prototype.getContext; kind.prototype.getContext = function (name, options) { return name === "webgl2" ? null : own.call(this, name, name === "2d" ? { ...options, willReadFrequently: true } : options); }; }"#.to_vec())
+    } else if (worker_latency || plain_canvas) && name.as_deref() == Some("index.html") {
+        let script = if plain_canvas { "smoke-canvas.js" } else { "smoke-latency.js" };
         fs::read_to_string(dir.join("index.html")).ok().map(|html| {
             html.replacen(
                 "<head>",
-                "<head><script src=\"smoke-latency.js\"></script>",
+                &format!("<head><script src=\"{script}\"></script>"),
                 1,
             )
             .into_bytes()
@@ -848,7 +864,13 @@ fn answer(
                 extra.push_str(&format!("{header}: {value}\r\n"));
             }
         }
-        None => extra.push_str(&format!("Cache-Control: no-store\r\n{ISOLATED}")),
+        None => {
+            extra.push_str(&format!("Cache-Control: no-store\r\n{ISOLATED}"));
+            // The sandbox gives a task pane an origin of its own, for which Firefox asks.
+            if name.as_deref() == Some("office-frame.html") {
+                extra.push_str("Cross-Origin-Resource-Policy: cross-origin\r\n");
+            }
+        }
     }
     match (name, body) {
         (Some(name), Some(mut body)) => {
@@ -1101,6 +1123,33 @@ pub(crate) struct Session {
     safari: bool,
 }
 
+/// WebDriver's keys that stay down until they come again or `\u{E000}` lets go of all: Shift, Ctrl, Alt and Command.
+const MODIFIERS: [char; 4] = ['\u{E008}', '\u{E009}', '\u{E00A}', '\u{E03D}'];
+
+/// The presses of a text for Element Send Keys as a keyboard's own actions.
+fn key_presses(text: &str) -> Vec<Value> {
+    let press = |kind: &str, key: char| json!({"type":kind,"value":key.to_string()});
+    let mut held = Vec::new();
+    let mut presses = Vec::new();
+    for key in text.chars() {
+        if key == '\u{E000}' {
+            presses.extend(held.drain(..).rev().map(|key| press("keyUp", key)));
+        } else if let Some(at) = held.iter().position(|&down| down == key) {
+            held.remove(at);
+            presses.push(press("keyUp", key));
+        } else {
+            presses.push(press("keyDown", key));
+            if MODIFIERS.contains(&key) {
+                held.push(key);
+            } else {
+                presses.push(press("keyUp", key));
+            }
+        }
+    }
+    presses.extend(held.drain(..).rev().map(|key| press("keyUp", key)));
+    presses
+}
+
 impl Session {
     fn post(&self, path: &str, body: Value) -> Result<Value, String> {
         webdriver(
@@ -1207,6 +1256,23 @@ impl Session {
             .ok_or_else(|| format!("no element id for {css}"))
     }
 
+    /// The move of the pointer to the middle of an element. Firefox's driver finds no place in a group of an SVG
+    /// drawing, and Firefox itself puts a group with a drawing inside at a wrong place, so there it goes to the
+    /// middle of the group's last shape or text.
+    fn place(&self, element: &str) -> Result<Value, String> {
+        let origin = json!({"element-6066-11e4-a52e-4f735466cecf":element});
+        if self.bidi.is_some() {
+            let middle = self.post("/execute/sync", json!({
+                "script":"if(arguments[0].localName!=='g')return null;var e=[...arguments[0].querySelectorAll('rect,path,line,circle,text')].pop();if(!e)return null;var r=e.getBoundingClientRect();return [Math.round(r.x+r.width/2),Math.round(r.y+r.height/2)];",
+                "args":[origin]
+            }))?;
+            if middle.is_array() {
+                return Ok(json!({"type":"pointerMove","duration":0,"origin":"viewport","x":middle[0],"y":middle[1]}));
+            }
+        }
+        Ok(json!({"type":"pointerMove","duration":0,"origin":origin,"x":0,"y":0}))
+    }
+
     /// Clears the element `css` selects (WebDriver's Element Clear).
     fn clear(&self, css: &str) -> Result<(), String> {
         let element = self.element(css)?;
@@ -1252,6 +1318,14 @@ impl Session {
                 )?;
             }
             return flush(&mut buffer);
+        }
+        if self.bidi.is_some() && text.chars().count() > 1 && text.contains(|key| ('\u{E000}'..='\u{F8FF}').contains(&key)) {
+            // Firefox's driver gives all keys of one Element Send Keys in a single turn of the page, which no keyboard
+            // does: a key would not see what the one before it did. It also lets go of a modifier before it presses the
+            // key: Alt+F1 begins with a press of Alt alone, which shows the key tips. These come one by one.
+            self.post(&format!("/element/{element}/value"), json!({"text":""}))?;
+            self.post("/actions", json!({"actions":[{"type":"key","id":"keys","actions":key_presses(text)}]}))?;
+            return Ok(());
         }
         self.post(
             &format!("/element/{element}/value"),
@@ -2613,9 +2687,20 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                 Action::ClickInset(_, inset) => format!("[Math.round(r.left+{inset}),Math.round(r.top+r.height/2)]"),
                 _ => "[Math.round(r.right-8),Math.round(r.bottom-8)]".to_owned(),
             };
-            let xy = anew_if_stale(|| session.script(&format!(
-                "var r=document.querySelector({selector}).getBoundingClientRect();return {place};"
-            )))?;
+            // The page can draw the cell anew between the press and the release, and Firefox then tells of no click. So
+            // first the cell has to be the same one, at the same place, for a tenth of a second.
+            let mut xy = Value::Null;
+            for _ in 0..50 {
+                let now = anew_if_stale(|| session.script(&format!(
+                    "var e=document.querySelector({selector}),r=e.getBoundingClientRect(),same=window.__dcArrow===e;window.__dcArrow=e;return [same,{place}];"
+                )))?;
+                let still = now[0] == Value::Bool(true) && now[1] == xy;
+                xy = now[1].clone();
+                if still {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(100));
+            }
             session.post("/actions", json!({"actions":[{"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[
                 {"type":"pointerMove","duration":0,"origin":"viewport","x":xy[0],"y":xy[1]},
                 {"type":"pointerDown","button":0},{"type":"pointerUp","button":0}
@@ -2626,7 +2711,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             anew_if_stale(|| {
                 let element = session.element(&select(app, name))?;
                 let mut actions = vec![
-                    json!({"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[{"type":"pointerMove","duration":0,"origin":{"element-6066-11e4-a52e-4f735466cecf":element},"x":0,"y":0},{"type":"pointerDown","button":2},{"type":"pointerUp","button":2}]}),
+                    json!({"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[session.place(&element)?,{"type":"pointerDown","button":2},{"type":"pointerUp","button":2}]}),
                 ];
                 if *shift {
                     actions.push(json!({"type":"key","id":"context-modifier","actions":[{"type":"keyDown","value":"\u{E008}"},{"type":"pause"},{"type":"pause"},{"type":"keyUp","value":"\u{E008}"}]}));
@@ -2654,31 +2739,33 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
         }
         Action::Drag(from, to) | Action::CtrlDrag(from, to)
         | Action::ShiftDrag(from, to) | Action::RightDrag(from, to) => {
-            let point = |name: &str| -> Result<Value, String> {
-                Ok(json!({"type":"pointerMove","duration":200,"origin":{"element-6066-11e4-a52e-4f735466cecf":session.element(&select(app,name))?},"x":0,"y":0}))
-            };
-            let mut start = point(from)?;
-            start["duration"] = json!(0);
-            let end = point(to)?;
-            let button = if matches!(action, Action::RightDrag(..)) { 2 } else { 0 };
-            let mut actions = vec![json!({"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[
-                start,
-                {"type":"pointerDown","button":button},
-                end,
-                {"type":"pointerUp","button":button}
-            ]})];
-            let modifier = match action {
-                Action::CtrlDrag(..) => Some("\u{E009}"),
-                Action::ShiftDrag(..) => Some("\u{E008}"),
-                _ => None,
-            };
-            if let Some(modifier) = modifier {
-                actions.push(json!({"type":"key","id":"modifiers","actions":[
-                    {"type":"keyDown","value":modifier},{"type":"pause"},{"type":"pause"},{"type":"pause"},
-                    {"type":"keyUp","value":modifier}
-                ]}));
-            }
-            session.post("/actions", json!({"actions":actions}))?;
+            anew_if_stale(|| {
+                let point = |name: &str| -> Result<Value, String> {
+                    Ok(json!({"type":"pointerMove","duration":200,"origin":{"element-6066-11e4-a52e-4f735466cecf":session.element(&select(app,name))?},"x":0,"y":0}))
+                };
+                let mut start = point(from)?;
+                start["duration"] = json!(0);
+                let end = point(to)?;
+                let button = if matches!(action, Action::RightDrag(..)) { 2 } else { 0 };
+                let mut actions = vec![json!({"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[
+                    start,
+                    {"type":"pointerDown","button":button},
+                    end,
+                    {"type":"pointerUp","button":button}
+                ]})];
+                let modifier = match action {
+                    Action::CtrlDrag(..) => Some("\u{E009}"),
+                    Action::ShiftDrag(..) => Some("\u{E008}"),
+                    _ => None,
+                };
+                if let Some(modifier) = modifier {
+                    actions.push(json!({"type":"key","id":"modifiers","actions":[
+                        {"type":"keyDown","value":modifier},{"type":"pause"},{"type":"pause"},{"type":"pause"},
+                        {"type":"keyUp","value":modifier}
+                    ]}));
+                }
+                session.post("/actions", json!({"actions":actions}))
+            })?;
             Ok(())
         }
         Action::DragHeld(from, to, check) => {
@@ -2688,7 +2775,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             let mouse = |actions: Value| session.post("/actions", json!({"actions":[
                 {"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":actions}
             ]}));
-            mouse(json!([place(from, 0)?, {"type":"pointerDown","button":0}, place(to, 200)?]))?;
+            anew_if_stale(|| mouse(json!([place(from, 0)?, {"type":"pointerDown","button":0}, place(to, 200)?])))?;
             let error = wait_for(app, session, check, Duration::from_secs(10));
             mouse(json!([{"type":"pointerUp","button":0}]))?;
             error.map_or(Ok(()), Err)
@@ -2934,9 +3021,10 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
         Action::ScrollTo(name, top, left) => {
             let quoted = serde_json::to_string(&select(app, name)).unwrap();
             session.script(&format!(
-                "var e=document.querySelector({quoted});if(!e)return false;e.scrollTo({{top:{top},left:{left},behavior:'instant'}});return true;"
+                "var e=document.querySelector({quoted});if(!e)return false;window.__dcScrolled=false;e.scrollTo({{top:{top},left:{left},behavior:'instant'}});requestAnimationFrame(()=>requestAnimationFrame(()=>{{window.__dcScrolled=true;}}));return true;"
             ))?;
-            Ok(())
+            // The page hears of it with its next frame, and closes an open menu then. The next action comes after that.
+            wait_skin(session, "return window.__dcScrolled!==false;", "The page drew no frame after the scroll").map(drop)
         }
         Action::Window(width, height) => {
             if *width >= 1000 {
@@ -3179,12 +3267,26 @@ fn note_slow_step(
 const DRAWING: &str = r#"
 const took = work => { const from = performance.now(); let said; try { said = work(); } catch (e) { said = String(e); } return [Math.round(performance.now() - from), said]; };
 const context = (kind, options) => new OffscreenCanvas(64, 64).getContext(kind, options);
+// Which kinds of element break the page's own rule for styles when they are only made.
+window.__dcStyled = [];
+(async () => {
+  let broken = 0;
+  document.addEventListener("securitypolicyviolation", () => { broken += 1; });
+  const inputs = ["text", "checkbox", "radio", "number", "range", "color", "search", "date", "file", "password"].map(type => "input:" + type);
+  for (const kind of [...inputs, "textarea", "select", "button", "dialog", "details", "summary", "iframe", "canvas", "img", "video", "audio",
+    "progress", "meter", "datalist", "output", "label", "fieldset", "table", "td", "a", "div", "span", "style", "link", "template"]) {
+    const [tag, type] = kind.split(":"), before = broken;
+    const made = document.createElement(tag);
+    if (type) made.type = type;
+    await new Promise(done => setTimeout(done, 20));
+    if (broken > before) window.__dcStyled.push(kind);
+  }
+})();
 return JSON.stringify({
   visible: document.visibilityState, focus: document.hasFocus(), screen: [screen.width, screen.height], window: [outerWidth, outerHeight, screenX, screenY],
   pixels: took(() => { const c = context("2d"); c.fillRect(0, 0, 9, 9); return c.getImageData(1, 1, 1, 1).data[3]; }),
+  element: took(() => { const e = document.createElement("canvas"); e.width = e.height = 64; const c = e.getContext("2d"); c.fillRect(0, 0, 9, 9); return c.getImageData(1, 1, 1, 1).data[3]; }),
   webgl2: took(() => !!context("webgl2", { failIfMajorPerformanceCaveat: true })),
-  read: took(() => { const g = context("webgl2"); g.clearColor(1, 0, 0, 1); g.clear(g.COLOR_BUFFER_BIT); const p = new Uint8Array(4); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, p); return p[0]; }),
-  bitmap: took(() => { const c = context("webgl2"); c.clear(c.COLOR_BUFFER_BIT); return c.canvas.transferToImageBitmap().width; }),
 });"#;
 
 /// Runs one case: its actions, then each check until it holds or [`settle()`] passes, then the fault
@@ -3215,7 +3317,14 @@ fn run_case(ws: &Workspace, app: &App, session: &Session, case: &Case) -> Vec<St
     }
     match faults(app, session) {
         Ok(list) if list.is_empty() => {}
-        Ok(list) => failures.extend(list.into_iter().map(|f| format!("page fault: {f}"))),
+        Ok(list) => {
+            if session.safari && let Ok(kinds) = session.script("return (window.__dcStyled||[]).join();") {
+                println!("{} STYLED {kinds}", app.label);
+            }
+            // Safari says that a new `select` element breaks the page's rule for styles, whoever makes one. It still works.
+            let own = |fault: &String| session.safari && fault.starts_with("style-src-attr at");
+            failures.extend(list.into_iter().filter(|fault| !own(fault)).map(|f| format!("page fault: {f}")));
+        }
         Err(e) => failures.push(format!("cannot read the fault record: {e}")),
     }
     failures
@@ -3402,6 +3511,12 @@ fn act_click(app: &App, session: &Session, name: &str) -> Result<(), String> {
         Err(error) if error.contains("stale element reference") => {
             let current = session.element(&selector)?;
             session.post(&format!("/element/{current}/click"), json!({}))?;
+        }
+        Err(error) if error.contains("Element <g> could not be scrolled into view") => {
+            let there = session.place(&element)?;
+            session.post("/actions", json!({"actions":[{"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[
+                there, {"type":"pointerDown","button":0}, {"type":"pointerUp","button":0}
+            ]}]}))?;
         }
         other => {
             other?;
@@ -3782,6 +3897,9 @@ fn run_browser(
                             println!("{} OPEN DIALOGS AT FAILURE: {dialogs}",app.label);
                         }
                     }
+                    if session.safari && let Ok(state) = session.script("return JSON.stringify({status: document.querySelector('[data-dnacalc=status]')?.textContent, seam: window.__dnaProbe?.().seam, stamp: window.__dnaProbe?.().stamp, isolated: window.crossOriginIsolated, bar: document.querySelector('[data-dnacalc=formula-bar]')?.value, title: document.querySelector('.dna-book-title')?.textContent});") {
+                        println!("{} STATE AT FAILURE: {}", app.label, state.as_str().unwrap_or_default());
+                    }
                     if case
                         .actions
                         .iter()
@@ -4040,7 +4158,8 @@ fn smoke_selected(
                     return ExitCode::from(1);
                 }
             };
-            let port = match serve(dir.clone(), Some(headers.clone())) {
+            let canvas = (only == Some("safari")).then_some(WorkerTest::PlainCanvas);
+            let port = match serve_mode(dir.clone(), Some(headers.clone()), 0, false, canvas) {
                 Ok(port) => port,
                 Err(e) => {
                     println!("{} RESULT failed: {e}", app.label);
@@ -4103,7 +4222,7 @@ fn smoke_selected(
             "1280x1000",
         ]);
         if let Some(dir) = &save_dir {
-            command.arg("--save-dir").arg(dir).arg("--no-print-ui");
+            command.arg("--save-dir").arg(dir).args(["--no-print-ui", "--one-window"]);
         }
         if app.key == "classic-preview" {
             command.args(["--macros", "off"]);
@@ -4271,6 +4390,15 @@ mod tests {
         ] {
             assert!(!session_failure(error), "{error}");
         }
+    }
+
+    #[test]
+    fn a_modifier_is_held_while_its_keys_are_pressed() {
+        let presses: Vec<String> = key_presses("\u{E00A}\u{E031}\u{E000}a")
+            .iter()
+            .map(|press| format!("{} {:x}", press["type"].as_str().unwrap(), press["value"].as_str().unwrap().chars().next().unwrap() as u32))
+            .collect();
+        assert_eq!(presses, ["keyDown e00a", "keyDown e031", "keyUp e031", "keyUp e00a", "keyDown 61", "keyUp 61"]);
     }
 
     /// A browser whose session fails at a group's start runs again once, in a new session, from

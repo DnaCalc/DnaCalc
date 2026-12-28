@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-vismask-offset",
+  "shape": [
+    "vismask"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/formulas/count-visible-rows-with-criteria",
+    "section": "Count visible rows with criteria",
+    "statement": "SUBTOTAL with code 103 can test visibility one cell at a time. COUNTIFS alone does not distinguish visible rows."
+  },
+  "description": "Use a vector of single-row OFFSET references to build a visibility mask. Compare a conditional count, a weighted sum and ordinary COUNTIF.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "B1": "Value",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "A5": "y",
+          "A6": "x",
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "B5": 16,
+          "B6": 32,
+          "D1": "=SUMPRODUCT(SUBTOTAL(103,OFFSET(A2,ROW(A2:A6)-ROW(A2),0,1)),--(A2:A6=\"x\"))",
+          "E1": "=SUMPRODUCT(SUBTOTAL(103,OFFSET(A2,ROW(A2:A6)-ROW(A2),0,1)),B2:B6)",
+          "F1": "=COUNTIF(A2:A6,\"x\")",
+          "G1": "=SUBTOTAL(109,B2:B6)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",3,1],
+    ["hide-rows","Grid",4,2],
+    ["show-rows","Grid",3,2],
+    ["set","Grid!B5",17],
+    ["show-rows","Grid",5,1],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

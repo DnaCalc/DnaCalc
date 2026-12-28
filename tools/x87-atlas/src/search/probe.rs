@@ -311,10 +311,12 @@ impl Coefficient for Big {
 }
 impl Coefficient for Fp68 {
     fn offset(&mut self, units: i64) {
-        let v = ((self.m as i128) + units as i128) as u128;
-        let x = Big::norm(self.neg, self.e + 60, v);
-        self.e = x.e;
-        self.m = x.m >> 60;
+        // Count adjacent representable magnitudes. In particular the
+        // step just below a monic leading term is half the step above.
+        let bit = 1i128 << 67;
+        let v = self.m as i128 - bit + i128::from(units);
+        self.e += (v >> 67) as i32;
+        self.m = (bit | (v & (bit - 1))) as u128;
     }
 }
 impl Coefficient for (bool, i32, u128) {
@@ -408,106 +410,18 @@ pub(super) fn evaluate(
     })
 }
 
-// Pick a centre only after solving for the reduced argument. Its low
-// bits decide which changes in the correction survive the last addition.
-// The prefilter only selects inputs. Recheck through the traced model.
-pub(super) struct ExpTable([(Big, Big); 32]);
+mod focus;
+pub(super) use focus::Focus;
 
-fn phase(x: Big) -> f64 {
-    ((x.m as u64) ^ (1 << 63)) as i64 as f64 / (1u128 << 64) as f64
-}
-
-fn magnitude(x: Big) -> f64 {
-    x.m as f64 * 2f64.powi(x.e - 127)
-}
-
-impl ExpTable {
-    pub fn new() -> Self {
-        Self(std::array::from_fn(|i| {
-            let c = Big::from_u64(33 + 2 * (i % 16) as u64).scale2(-6);
-            let v = original_big_round_nearest(
-                big_expm1(Big { neg: i >= 16, ..c }.mul(Big::ln2())),
-                67,
-            );
-            (v, original_near64(Big::from_u64(1).add(v)))
-        }))
-    }
-
-    fn centre(&self, rng: &mut super::Rng, r: u64, low: Big, high: Big) -> Option<crate::Ext80> {
-        if (low.e, low.m) == (high.e, high.m) {
-            return None;
-        }
-        let first = rng.below(32) as usize;
-        for j in 0..32 {
-            let i = (first + j) % 32;
-            let (table, p) = self.0[i];
-            let cell = |b: Big| {
-                let (v, exact) = big_add_exact(table, original_cut67(p.mul(b)));
-                (v.e, v.m >> 63, exact && v.m << 65 == 0)
-            };
-            if cell(low) != cell(high) {
-                let c = (33 + 2 * (i % 16) as u64) << 58;
-                return Some(crate::ext(i >= 16, -1, if i >= 16 { c - r } else { c + r }));
-            }
-        }
-        None
-    }
-
-    // t = r ln(2), z = t^2. The even series enters two rounded sums
-    // H = a + zb and h = 1/2 + zH. In their respective 64-bit units
-    // dh/dH = (a/b + 2z)/16, close to 15/8. Every eighth midpoint of
-    // H therefore moves h by a small, predictable fraction of a unit
-    // modulo one. Solve for that fraction and invert z to get r.
-    pub fn even(&self, rng: &mut super::Rng) -> Option<crate::Ext80> {
-        let mut r = (rng.word() >> 8) | (3 << 56);
-        let reduced = |r: u64| Big::norm(false, -5, (r as u128) * (LN2_F2XM1_INTEL >> 60));
-        let [a, b] = F2XM1_TABLE_EVEN;
-        let half = Big::from_u64(1).scale2(-1);
-        let t = reduced(r);
-        let z = t.mul(t);
-        let inner = a.add(z.mul(b));
-        let h = half.add(z.mul(inner));
-        let ln2 = std::f64::consts::LN_2;
-        let (t, z) = (magnitude(t), magnitude(z));
-        let delta = if rng.sign() {
-            let speed = t * ln2 * 32. * magnitude(b);
-            let ratio = (magnitude(a) / magnitude(b) + 2. * z) / 16.;
-            let first = rng.below(8) as f64 - phase(inner);
-            let residual = phase(h) + ratio * first;
-            let periods = ((residual.round() - residual) / (8. * ratio - 15.)).round();
-            let d = (first + 8. * periods) / speed;
-            d - d * d / (2. * r as f64)
-        } else {
-            // Also aim at h alone. This is independent of the lower
-            // coefficient's phase, including when its value is wrong.
-            -phase(h) / (2. * t * ln2 * (magnitude(a) + 2. * z * magnitude(b)))
-        };
-        r = r.checked_add_signed(delta.round() as i64)?;
-        if r >= 1 << 58 {
-            return None;
-        }
-        let t = original_near64(reduced(r));
-        let z = original_cut67(t.mul(t));
-        let inner = original_near64(a.add(original_cut67(z.mul(b))));
-        let h = half.add(original_cut67(z.mul(inner)));
-        if (h.m as u64).abs_diff(1 << 63) > 1 << 52 {
-            return None;
-        }
-        let low = Big {
-            m: h.m >> 64 << 64,
-            ..h
-        };
-        let early = |v| original_near64(t.add(original_cut67(z.mul(v))));
-        let (u, v) = (early(low), early(next(low, 64, true)));
-        if u.m == v.m {
-            return None;
-        }
-        let odd = original_cut67(t.mul(original_cut67(z.mul(intel_poly(z, &F2XM1_TABLE_ODD)))));
-        self.centre(
-            rng,
-            r,
-            original_near64(u.add(odd)),
-            original_near64(v.add(odd)),
-        )
-    }
+pub(super) fn test_grid() {
+    let mut one = Fp68 {
+        neg: false,
+        e: 0,
+        m: 1 << 67,
+    };
+    one.offset(-1);
+    assert_eq!((one.e, one.m), (-1, (1 << 68) - 1));
+    one.offset(2);
+    assert_eq!((one.e, one.m), (0, (1 << 67) + 1));
+    focus::test_offsets();
 }

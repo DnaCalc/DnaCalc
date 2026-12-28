@@ -1,0 +1,5 @@
+14 first cell onto several cells		J2=Joined;6;False;True;- | K2=Joined;6;False;True;- | L2=Joined;6;False;True;- | M2=Joined;6;False;True;- | J3=Joined;6;False;True;- | K3=Joined;6;False;True;- | L3=Joined;6;False;True;- | M3=Joined;6;False;True;- | J4=Joined;6;False;True;- | K4=Joined;6;False;True;- | L4=Joined;6;False;True;- | M4=Joined;6;False;True;- | J5=Joined;6;False;True;- | K5=Joined;6;False;True;- | L5=Joined;6;False;True;- | M5=Joined;6;False;True;- | 
+4 copy more than a part		J2=;-4142;False;True;- | K2=Joined;6;False;True;- | L2=;-4142;False;True;- | J3=;-4142;False;True;- | K3=;-4142;False;True;- | L3=;-4142;False;True;- | 
+45 the Ribbon bar		bar 178x1424 controls 0 pressed False
+46 the Ribbon bar after MinimizeRibbon		bar 78x1424 controls 0 pressed True
+47 the Ribbon bar after it again		bar 178x1424 controls 0 pressed False

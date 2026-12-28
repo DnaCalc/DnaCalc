@@ -418,8 +418,7 @@ impl WorkbookAutomation {
         let color = match call.member.name.as_str() {
             "Color" if matches!(call.arg(0), AutoValue::Bool(false)) => None,
             "Color" => {
-                let rgb = u32::try_from(geometry::integer(call.arg(0))?).ok().filter(|rgb| *rgb <= 0xFF_FFFF).ok_or_else(refused)?;
-                let text = format!("{:06X}", (rgb & 0xFF) << 16 | rgb & 0xFF00 | rgb >> 16);
+                let crate::FillColor::Rgb(text) = super::formatting::color_of(call)? else { return Err(refused()) };
                 crate::format::color(&text).map_err(|_| refused())?
             }
             "ColorIndex" => match geometry::integer(call.arg(0))? {

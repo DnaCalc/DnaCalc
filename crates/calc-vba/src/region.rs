@@ -1,7 +1,8 @@
 //! The region macros write and read dates and numbers in: the workbook's, as its worksheet functions have it.
 //!
-//! On Windows CalcVBA asks the system, which also knows what the person changed in the Region dialog. Elsewhere it knows
-//! the United States and South Africa alone, so that the region comes from calc-func's profiles there. What those leave
+//! On Windows CalcVBA asks the system when the workbook has the person's own region, because the system also knows what they
+//! changed in the Region dialog. For another region, and on other systems, where it knows the United States and South Africa
+//! alone, the region comes from calc-func's profiles. What those leave
 //! out (`FormatProfile::system_long_date` and `system_time`, where Excel has not been asked) is written in the usual order
 //! of a European date, with 24 hours.
 
@@ -20,9 +21,17 @@ thread_local! {
 
 /// Gives the macros of this thread the region of the workbook they come with.
 pub fn set_region(profile: Option<FormatProfile>) {
-    if !cfg!(windows) {
-        CHOSEN.set(profile);
-    }
+    CHOSEN.set(profile.filter(|profile| !is_the_systems(profile.id)));
+}
+
+/// Whether this is the region of the person's Windows, which then tells more than the profile. A region that calc-func does
+/// not have is the United States' in the programs.
+fn is_the_systems(region: LocaleId) -> bool {
+    cfg!(windows)
+        && calcvba_runtime::regional::effective_lcid(0).is_some_and(|system| {
+            let known = u16::try_from(system).ok().and_then(LocaleId::from_excel_lcid);
+            known.unwrap_or(LocaleId::EnUs) == region
+        })
 }
 
 /// Runs macro code in the region chosen.

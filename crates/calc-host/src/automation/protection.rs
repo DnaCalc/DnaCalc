@@ -247,6 +247,37 @@ impl WorkbookAutomation {
         self.guard_locked(session, &reference)
     }
 
+    /// What a paste brings into the open cells of a protected sheet (Excel 16.0.20729): without AllowFormattingCells
+    /// the contents alone, and nothing at all of formats, which is no error. `None` for nothing.
+    pub(super) fn mode_under_protection(session: &HostSession, sheet: SheetId, mode: crate::PasteMode) -> Option<crate::PasteMode> {
+        use crate::PasteMode::*;
+        if !session.host().protection_refuses_for(sheet, Editor::Program, ProtectedEdit::Format).unwrap_or(true) {
+            return Some(mode);
+        }
+        match mode {
+            Formats => None,
+            All | AllExceptBorders | AllMergingConditionalFormats | FormulasAndNumberFormats => Some(Formulas),
+            ValuesAndNumberFormats => Some(Values),
+            other => Some(other),
+        }
+    }
+
+    /// Whether protection holds for macros on `sheet`.
+    pub(super) fn protects_from_macros(session: &HostSession, sheet: SheetId) -> bool {
+        session.host().sheet_protection(sheet).is_some_and(|held| !held.user_interface_only)
+    }
+
+    /// The open cells of a protected sheet stay open whatever formats they are given.
+    pub(super) fn keep_unlocked(&self, target: &ObjectRef, call: &Call<'_>, area: GridArea) -> Result<(), AutoError> {
+        self.mutate(target, call, |_, _| {
+            Ok(crate::SessionCommand::Command(crate::WorkbookCommand::FormatCells {
+                areas: vec![area],
+                patch: crate::FormatPatch { locked: Some(false), ..Default::default() },
+            }))
+        })
+        .map(|_| ())
+    }
+
     /// The area a copy or paste of `source` writes when given the destination `to`: a one-cell destination grows to the
     /// source's size (its height and width swapped when transposed), so its neighbours meet the protection too.
     pub(super) fn written_area(source: GridArea, to: GridArea, transpose: bool) -> GridArea {
@@ -381,11 +412,7 @@ impl WorkbookAutomation {
         let ObjectKey::Worksheet { workbook, .. } = target.key else { return Err(geometry::type_mismatch()) };
         let runtime = self.runtime();
         let was_person_only = runtime.app.person_only.borrow().contains(&(workbook, sheet));
-        let flag = |index: usize, default: bool| match call.arg(index) {
-            AutoValue::Missing | AutoValue::Empty => Ok(default),
-            AutoValue::Bool(b) => Ok(*b),
-            _ => Err(geometry::type_mismatch()),
-        };
+        let flag = |index: usize, default: bool| geometry::flag(call.arg(index), default);
         let protect = ProtectSheet {
             password,
             objects: flag(1, true)?,
@@ -411,7 +438,11 @@ impl WorkbookAutomation {
                     if missing {
                         return Err(protection_refusal(ProtectionRefusal::PasswordNeeded));
                     }
-                    session.protect_sheet(sheet, &protect).map_err(protection_refusal)?;
+                    match session.protect_sheet(sheet, &protect) {
+                        // With another password the sheet stays protected as it is, by its first password (Excel 16.0.20729).
+                        Err(ProtectionRefusal::WrongPassword) if call.arg(4).is_missing() => return Ok(AutoValue::Empty),
+                        protected => protected.map_err(protection_refusal)?,
+                    }
                 }
                 // Protecting a sheet that is already protected without a password leaves its protection as it is, but
                 // not where UserInterfaceOnly is said (Excel's answers in fixtures/filters-and-sheets).
@@ -473,8 +504,7 @@ impl WorkbookAutomation {
         let password = Self::new_password(call.arg(0))?;
         let flag = |index: usize| match call.arg(index) {
             AutoValue::Missing | AutoValue::Empty => Ok(None),
-            AutoValue::Bool(b) => Ok(Some(*b)),
-            _ => Err(geometry::type_mismatch()),
+            value => geometry::boolean(value).map(Some),
         };
         // Windows is read and does nothing, as in Excel.
         let (structure, _) = (flag(1)?, flag(2)?);

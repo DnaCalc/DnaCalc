@@ -990,3 +990,47 @@ fn a_waiting_formula_does_not_keep_another_processors_bits() {
         assert_eq!(value(&st, b).as_number().unwrap().to_bits(), 0x40376deebfb7f46e, "{expression}");
     }
 }
+
+/// What the change of a cell reaches is kept from one change to the next, and found again once a formula has come,
+/// gone or become a number.
+#[test]
+fn what_a_change_reaches_is_kept_only_while_the_formulas_stay() {
+    let (ids, entries) = sheets(&["Data"]);
+    let cell = |row, column| at(ids[0], row, column);
+    let mut cells = vec![(cell(1, 1), number(1.)), (cell(1, 5), number(1.)), (cell(1, 2), formula("A1+1")), (cell(1, 3), formula("SUM(B1:B80)+E1"))];
+    cells.extend((2..=80).map(|row| (cell(row, 2), formula(&format!("B{}+1", row - 1)))));
+    let mut r = root(entries, cells, none());
+    let mut st = EngineState::new(&r);
+    recalc(&mut st, &r);
+    let changes = [
+        vec![set(cell(1, 1), number(2.))],
+        vec![set(cell(1, 5), number(2.))],
+        vec![set(cell(1, 1), number(3.))],
+        vec![set(cell(1, 4), formula("A1*2"))],
+        vec![set(cell(1, 1), number(4.))],
+        vec![set(cell(1, 1), number(5.)), set(cell(1, 5), number(5.))],
+        vec![set(cell(40, 2), number(7.))],
+        vec![set(cell(1, 1), number(6.))],
+        vec![set(cell(40, 2), formula("B39+1"))],
+        vec![WorkbookOp::Clear { area: GridArea::cell(cell(1, 4)) }],
+        vec![set(cell(1, 1), number(7.))],
+        vec![set(cell(1, 1), number(8.)), set(cell(1, 5), number(8.))],
+    ];
+    for (step, change) in changes.into_iter().enumerate() {
+        // Some are calculated one by one, some together.
+        for operation in change {
+            r = edit(&mut st, &r, vec![operation]);
+            if step % 3 == 0 {
+                recalc(&mut st, &r);
+            }
+        }
+        recalc(&mut st, &r);
+        let mut anew = EngineState::new(&r);
+        recalc(&mut anew, &r);
+        for held in [cell(1, 2), cell(39, 2), cell(80, 2), cell(1, 3), cell(1, 4)] {
+            if matches!(r.cell(held), Some(CellInput::Formula(_))) {
+                assert_eq!(value(&st, held), value(&anew, held), "{held:?} after change {step}");
+            }
+        }
+    }
+}

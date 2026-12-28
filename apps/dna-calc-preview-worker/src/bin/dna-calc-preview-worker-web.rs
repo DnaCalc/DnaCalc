@@ -127,9 +127,10 @@ mod worker {
         js_sys::Reflect::get(&js_sys::global(), &name.into()).unwrap_or(JsValue::UNDEFINED)
     }
 
-    /// Whether a browser lets this Worker stop and wait.
+    /// Whether a browser lets this Worker stop and wait. WebKit on Linux calls the page isolated and still gives a
+    /// Worker no memory to share.
     fn isolated() -> bool {
-        global("crossOriginIsolated").as_bool() == Some(true)
+        global("crossOriginIsolated").as_bool() == Some(true) && !global("SharedArrayBuffer").is_undefined()
     }
 
     /// Take add-ins that run code where the page can: each runs in a Worker of its own and a calculation waits
@@ -341,8 +342,18 @@ mod worker {
 
     #[wasm_bindgen]
     extern "C" {
-        #[wasm_bindgen(catch, js_name = __dnaFormsCode)]
-        fn forms_code() -> Result<js_sys::Uint8Array, JsValue>;
+        #[wasm_bindgen(catch, js_name = __dnaOwnFile)]
+        fn own_file(name: &str) -> Result<js_sys::Uint8Array, JsValue>;
+    }
+
+    /// The bytes of a file that is published beside the worker's script.
+    fn fetch(name: &str) -> Result<Vec<u8>, String> {
+        own_file(name).map(|bytes| bytes.to_vec()).map_err(|error| {
+            error.dyn_ref::<js_sys::Error>().map_or_else(
+                || format!("request for {name} failed: {error:?}"),
+                |error| String::from(error.message()),
+            )
+        })
     }
 
     /// Read on demand by the browser harness after the form has answered.
@@ -356,16 +367,10 @@ mod worker {
     pub fn start() -> Result<(), JsValue> {
         let scope: DedicatedWorkerGlobalScope = js_sys::global().dyn_into()?;
         calc_vba::set_forms_code_source(
-            || {
-                forms_code().map(|bytes| bytes.to_vec()).map_err(|error| {
-                    error.dyn_ref::<js_sys::Error>().map_or_else(
-                        || format!("request for forms.code failed: {error:?}"),
-                        |error| String::from(error.message()),
-                    )
-                })
-            },
+            || fetch("forms.code"),
             |line| web_sys::console::warn_1(&line.into()),
         );
+        calc_chart_render::set_font_source(fetch);
         let hosted = Rc::new(dna_calc_preview_worker::build(scope.navigator().language().as_deref())?);
         offer_worker_addins(&hosted);
         let host = hosted.host.clone();
