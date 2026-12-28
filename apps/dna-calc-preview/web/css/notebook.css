@@ -1,25 +1,38 @@
+/* The Notebook reads like a page: cells of code, results and text in one column, as Jupyter shows them. A cell's own frame
+   appears only when it is chosen or open, and nothing moves when it does: every part keeps its place while unseen. */
 .dna-notebook {
+    --notebook-gutter: 3.25rem;
+    --notebook-gap: 1.35rem;
+    --notebook-code: ui-monospace, "Cascadia Mono", Consolas, monospace;
     flex: 1 1 0;
     min-inline-size: 0;
     overflow: auto;
-    padding: var(--dna-gap-4);
-    background: var(--dna-bg);
+    scroll-padding-block: 2rem 6rem;
+    /* Room to bring the last cell up from the edge of the window. */
+    padding: var(--dna-gap-3) var(--dna-gap-4) 40vh;
+    background: var(--dna-paper);
+    outline: none;
 }
 
 .dna-notebook-start,
+.dna-notebook-inserter,
 .dna-notebook-chain:not(.dna-notebook-pipeline) {
-    max-inline-size: 78rem;
+    max-inline-size: 64rem;
     margin-inline: auto;
 }
 
-.dna-notebook-start {
-    max-inline-size: 52rem;
-    padding: var(--dna-gap-4);
+.dna-notebook-start { padding-inline-start: var(--notebook-gutter); }
+.dna-notebook-start p { margin-block: 0 var(--dna-gap-2); }
+.dna-notebook-start h2 { font-size: 1.05rem; margin-block: var(--dna-gap-3) var(--dna-gap-2); }
+.dna-notebook kbd, .dna-notebook-panel kbd {
+    padding: 0 .35em;
     border: 1px solid var(--dna-line);
-    background: var(--dna-paper);
+    border-block-end-width: 2px;
+    border-radius: 4px;
+    background: var(--dna-paper-2);
+    font: .85em/1.5 system-ui, sans-serif;
+    white-space: nowrap;
 }
-
-.dna-notebook-start h1 { margin-block: 0 var(--dna-gap-2); }
 
 .dna-notebook-tools {
     display: flex;
@@ -28,50 +41,215 @@
     gap: var(--dna-gap-2);
     margin-block-end: var(--dna-gap-2);
 }
-
-.dna-notebook-chain {
-    display: grid;
-    gap: var(--dna-gap-3);
+.dna-notebook-inserter {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 3;
+    box-sizing: border-box;
+    padding: var(--dna-gap-2) var(--dna-gap-3) 0;
+    border: 1px solid var(--dna-line);
+    border-radius: 6px;
+    background: var(--dna-paper-2);
+    box-shadow: 0 4px 12px #0002;
 }
+.dna-notebook-inserter [aria-pressed=true] { border-color: var(--dna-accent); }
 
+.dna-notebook-chain { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--notebook-gap); padding-block-start: 1rem; position: relative; }
 .dna-notebook-pipeline {
+    grid-template-columns: none;
     grid-auto-flow: column;
     grid-auto-columns: min(36rem, 90%);
     align-items: start;
     overflow-x: auto;
 }
 
+/* A cell: the gutter, the name, the code, and what the cell is at the far end. The result goes under the code. */
 .dna-notebook-cell {
+    position: relative;
+    display: grid;
+    grid-template-columns: var(--notebook-gutter) auto minmax(0, 1fr) auto;
+    align-items: baseline;
     min-inline-size: 0;
-    padding: var(--dna-gap-3);
-    border: 1px solid var(--dna-line);
-    border-inline-start: 3px solid var(--dna-line);
-    background: var(--dna-paper);
     overflow-wrap: anywhere;
 }
-
-.dna-notebook-selected { border-inline-start-color: var(--dna-accent-ink); }
-
-.dna-notebook-cell > header {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--dna-gap-2);
-    align-items: center;
-    margin-block-end: var(--dna-gap-2);
+.dna-notebook-cell[hidden] { display: none; }
+.dna-notebook-cell > * { grid-column: 2 / -1; min-inline-size: 0; }
+.dna-notebook-cell::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    inline-size: 4px;
+    border-radius: 2px;
 }
+.dna-notebook-cell:hover::before { background: var(--dna-line); }
+.dna-notebook-cell.dna-notebook-selected::before { background: var(--dna-accent); }
+.dna-notebook-cell[data-notebook-relation]::before { background: color-mix(in srgb, var(--dna-amber-ink, #8a5a00) 60%, transparent); }
 
-.dna-notebook-input > pre {
-    margin: 0 0 var(--dna-gap-2);
-    padding: var(--dna-gap-2);
-    white-space: pre-wrap;
+.dna-notebook-cell > .dna-notebook-gutter {
+    grid-column: 1;
+    grid-row: 1 / span 9;
+    align-self: start;
+    display: grid;
+    justify-items: center;
+    padding-inline-start: 6px;
+}
+.dna-workbook .dna-notebook .dna-notebook-run {
+    inline-size: 1.75rem;
+    block-size: 1.75rem;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--dna-accent-ink);
+    cursor: pointer;
+}
+.dna-workbook .dna-notebook .dna-notebook-run:hover { background: var(--dna-accent-soft); }
+.dna-notebook-unseen { visibility: hidden; }
+.dna-notebook-relation { block-size: 0; margin-block-start: -1.5rem; font-size: .68rem; line-height: 1.1; text-align: center; color: var(--dna-amber-ink, #8a5a00); }
+.dna-notebook-editing .dna-notebook-relation { visibility: hidden; }
+
+/* The name and the formula lie on one strip, and read as they were typed: Flights =4 * 850. */
+.dna-notebook-cell { isolation: isolate; }
+.dna-notebook-cell:has(> .dna-notebook-input > pre:not([hidden]))::after, .dna-notebook-cell:has(> .dna-notebook-empty > pre)::after {
+    content: "";
+    grid-column: 2 / 4;
+    grid-row: 1;
+    align-self: stretch;
+    z-index: -1;
+    border-radius: 4px;
     background: var(--dna-paper-2);
 }
+.dna-notebook-cell > header { grid-column: 2; grid-row: 1; display: flex; align-items: baseline; }
+.dna-notebook-cell > header:not(:empty) { padding-inline-start: .35rem; }
+.dna-notebook-plain:not(.dna-notebook-editing) > header:not(:empty)::after { content: "="; padding-inline-start: .25rem; color: var(--dna-ink-3); font: .92rem/1.5 var(--notebook-code); }
+.dna-notebook-label, .dna-workbook .dna-notebook .dna-notebook-name { color: var(--dna-ink); font: 600 .92rem/1.5 var(--notebook-code); }
+.dna-workbook .dna-notebook .dna-notebook-name {
+    box-sizing: content-box;
+    field-sizing: content;
+    min-inline-size: 1ch;
+    padding: 0 .2rem;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: none;
+}
+.dna-workbook .dna-notebook .dna-notebook-name:hover { border-color: var(--dna-line); }
+.dna-workbook .dna-notebook .dna-notebook-name:focus { border-color: var(--dna-accent); outline: none; background: var(--dna-paper); }
+.dna-notebook-cell[data-notebook-output-name] > .dna-notebook-input > pre { padding-inline-start: .1rem; }
+/* A result without a name offers one at the far end of the strip, where it takes no room from the formula. */
+.dna-notebook-cell:not([data-notebook-output-name]) > header:has(.dna-notebook-name) { grid-column: 3; justify-self: end; z-index: 1; visibility: hidden; }
+.dna-notebook-cell:not([data-notebook-output-name]):is(:hover, .dna-notebook-selected) > header:has(.dna-notebook-name) { visibility: visible; }
+.dna-notebook-cell:not([data-notebook-output-name]) > header::after { display: none; }
+.dna-workbook .dna-notebook .dna-notebook-name::placeholder { color: var(--dna-ink-3); font: .8rem/1.5 system-ui, sans-serif; }
 
-.dna-notebook-formula-editor textarea,
-.dna-notebook-prose textarea { inline-size: 100%; }
+.dna-notebook-cell > .dna-notebook-input, .dna-notebook-cell > .dna-notebook-empty { grid-column: 3; grid-row: 1; }
+.dna-notebook-cell > .dna-notebook-meta { grid-column: 4; grid-row: 1; display: flex; gap: var(--dna-gap-2); align-items: baseline; padding-inline: var(--dna-gap-2); }
+.dna-workbook .dna-notebook .dna-notebook-meta button, .dna-notebook-kind {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--dna-ink-3);
+    font: .75rem/1.5 system-ui, sans-serif;
+    cursor: pointer;
+}
+.dna-workbook .dna-notebook .dna-notebook-meta button:first-child:not(.dna-notebook-kind) { color: var(--dna-accent-ink); }
+
+.dna-notebook-input > pre, .dna-notebook-empty > pre {
+    margin: 0;
+    padding: .3rem .55rem;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    white-space: pre-wrap;
+    background: none;
+    font: .92rem/1.5 var(--notebook-code);
+    text-align: start;
+    cursor: text;
+}
+.dna-notebook-line { color: var(--dna-ink-3); user-select: none; }
+
+/* The open editor stands exactly where the text stood. */
+.dna-notebook-editor { position: relative; }
+.dna-notebook-editor .oc-editor { min-block-size: 0; border-radius: 4px; font: .92rem/1.5 var(--notebook-code); }
+.dna-notebook-editor :is(.oc-editor pre, .oc-editor textarea, .oc-mirror) { min-block-size: 0; padding: .3rem .55rem; }
+.dna-notebook-editor .oc-editor pre { position: relative; inset: auto; overflow: visible; }
+.dna-notebook-editor .oc-editor textarea { position: absolute; inset: 0; block-size: 100%; overflow: hidden; resize: none; }
+.dna-notebook-editor .oc-editor textarea::placeholder { color: var(--dna-ink-3); }
+
+.dna-notebook-new > .dna-notebook-code { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; }
+.dna-notebook-new .dna-notebook-kind { padding-inline: var(--dna-gap-2); cursor: default; }
+.dna-notebook-new:focus-within::before { background: var(--dna-accent); }
+
+/* What the formula would give. The line keeps its place while there is nothing to say. */
+.dna-notebook-preview {
+    margin: 0;
+    min-block-size: 1.6rem;
+    padding: .2rem .55rem 0;
+    color: var(--dna-ink-2);
+    font: .85rem/1.5 var(--notebook-code);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.dna-notebook-output { padding: .3rem .55rem 0; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.dna-notebook-output > p { margin: 0; color: var(--dna-ink-2); font-size: .8rem; }
+/* A typed value is its own result, so it stands where a formula would. */
+.dna-notebook-plain:not(.dna-notebook-editing) > .dna-notebook-output { grid-column: 3; grid-row: 1; padding-block: .1rem; }
+.dna-notebook-plain:not(.dna-notebook-editing) > .dna-notebook-input:has(> pre[hidden]:only-child) { display: none; }
+.dna-notebook-fresh :is(.dna-notebook-value, td) { animation: dna-notebook-fresh .9s ease-out; }
+@keyframes dna-notebook-fresh { from { background: var(--dna-amber-soft); } }
+@media (prefers-reduced-motion: reduce) { .dna-notebook-fresh :is(.dna-notebook-value, td) { animation: none; } }
+
+/* While a new cell is open, it is the one the keys work on. */
+.dna-notebook-chain:has(> .dna-notebook-new) .dna-notebook-selected:not(:hover)::before { background: none; }
+.dna-notebook-chain:has(> .dna-notebook-new) .dna-notebook-selected:not(:hover) > :is(.dna-notebook-toolbar, header:has(:placeholder-shown)) { visibility: hidden !important; }
+
+/* What can be done with a cell, over its top edge. */
+.dna-notebook-cell > .dna-notebook-toolbar {
+    position: absolute;
+    inset-block-start: -1.35rem;
+    inset-inline-end: 0;
+    z-index: 2;
+    display: flex;
+    visibility: hidden;
+    border: 1px solid var(--dna-line);
+    border-radius: 5px;
+    background: var(--dna-paper);
+    box-shadow: 0 1px 4px #0002;
+}
+.dna-notebook-cell:is(:hover, .dna-notebook-selected, :focus-within) > .dna-notebook-toolbar { visibility: visible; }
+.dna-notebook-chain:has(.dna-notebook-cell:hover) .dna-notebook-cell:not(:hover) > .dna-notebook-toolbar { visibility: hidden; }
+.dna-workbook .dna-notebook .dna-notebook-toolbar button, .dna-workbook .dna-notebook .dna-notebook-insert button {
+    padding: 0 .5rem;
+    border: 0;
+    background: none;
+    color: var(--dna-ink-2);
+    font: .78rem/1.35rem system-ui, sans-serif;
+    cursor: pointer;
+}
+.dna-workbook .dna-notebook :is(.dna-notebook-toolbar, .dna-notebook-insert) button:hover { color: var(--dna-accent-ink); background: var(--dna-accent-soft); }
+
+/* Between two cells, and always after the last. */
+.dna-notebook-cell > .dna-notebook-insert, .dna-notebook-insert {
+    position: absolute;
+    grid-column: 1 / -1;
+    inset-inline: var(--notebook-gutter) 0;
+    inset-block-start: 100%;
+    block-size: var(--notebook-gap);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: var(--dna-gap-2);
+    opacity: 0;
+}
+.dna-notebook-insert-top { inset-block-start: calc(var(--notebook-gap) / -4); }
+.dna-notebook-insert:is(:hover, :focus-within) { opacity: 1; }
+.dna-notebook-chain > .dna-notebook-cell:last-child > .dna-notebook-insert { opacity: 1; margin-block-start: .4rem; justify-content: flex-start; }
+.dna-workbook .dna-notebook .dna-notebook-insert button { border: 1px solid var(--dna-line); border-radius: 5px; background: var(--dna-paper); }
+.dna-notebook-pipeline .dna-notebook-insert { opacity: 1; }
 
 .dna-notebook-prose {
-    max-inline-size: 68ch;
+    max-inline-size: 72ch;
     font: 1rem / 1.65 "Source Serif 4", Georgia, serif;
 }
 
@@ -83,15 +261,21 @@
 .dna-notebook-prose table { border-collapse: collapse; }
 .dna-notebook-prose tr:first-child { font-weight: 600; }
 .dna-notebook-prose textarea { box-sizing: border-box; padding: var(--dna-gap-2); font: inherit; resize: vertical; }
-.dna-notebook-empty { border: 0; padding: 0; background: none; color: var(--dna-ink-2); font: inherit; cursor: text; }
+.dna-workbook .dna-notebook .dna-notebook-empty { border: 0; padding: 0; background: none; color: var(--dna-ink); font: inherit; text-align: start; cursor: text; }
+.dna-notebook-empty > .dna-notebook-hint { display: block; padding: .35rem .6rem; background: var(--dna-paper-2); border-radius: 4px; }
+.dna-notebook-cell > .dna-notebook-prose { grid-column: 2 / 4; grid-row: 1; }
+.dna-notebook-cell > :is(.dna-page-control, .dna-page-card, .dna-page-chart, figure) { grid-column: 2 / 4; grid-row: 1; }
+.dna-notebook label { display: inline-flex; align-items: center; gap: .4rem; }
+.dna-notebook-output .dna-notebook-tools { font-size: .8rem; color: var(--dna-ink-2); }
 .dna-notebook-hint { color: var(--dna-ink-2); font-size: 0.8rem; }
 .dna-notebook-home { display: flex; align-items: center; gap: var(--dna-gap-2); margin-block-start: var(--dna-gap-3); }
 
-.dna-notebook-chip { color: var(--dna-accent-ink); font-variant-numeric: tabular-nums; }
-.dna-notebook-draft { color: var(--dna-ink-2); }
+.dna-workbook :is(.dna-notebook, .dna-notebook-panel) .dna-notebook-chip { padding: 0 .1em; border: 0; border-radius: 3px; background: none; color: var(--dna-accent-ink); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+.dna-notebook-chip:hover { text-decoration: underline; }
+.dna-notebook-draft { margin: .2rem .55rem; color: var(--dna-amber-ink, #8a5a00); font-size: .8rem; }
 .dna-notebook-error { color: var(--dna-red-ink); }
 
-.dna-notebook-table-scroll { max-block-size: 25rem; overflow: auto; }
+.dna-notebook-table-scroll { max-block-size: 42rem; overflow: auto; }
 .dna-notebook-table-scroll :is(thead, tfoot) { position: sticky; background: var(--dna-paper-2); }
 .dna-notebook-table-scroll thead { inset-block-start: 0; }
 .dna-notebook-table-scroll tfoot { inset-block-end: 0; }
@@ -112,11 +296,29 @@
     list-style: none;
     color: var(--dna-ink-2);
 }
-.dna-notebook-author { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .6rem 0; }
-.dna-notebook-author > input { flex: 1 1 18rem; font: inherit; font-family: var(--dna-mono, ui-monospace, monospace); padding: .45rem .6rem; }
-.dna-notebook-author > p, .dna-notebook-author > details { flex: 1 0 100%; margin: 0; }
+.dna-notebook-away { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
 .dna-notebook-hidden { display: none; }
-.dna-notebook-label { order: -1; }
-.dna-notebook-name { margin: 0; margin-inline-start: auto; font-size: .85rem; }
-.dna-notebook-name input { inline-size: 12rem; }
-.dna-notebook-cell:not(.dna-notebook-selected) .dna-notebook-name { opacity: .6; }
+.dna-notebook-table-scroll td { text-align: end; }
+.dna-notebook-table-scroll td.dna-notebook-words { text-align: start; }
+.dna-notebook-table-scroll tbody th { color: var(--dna-ink-3); font-weight: 400; }
+.dna-workbook .dna-notebook .dna-notebook-table-scroll thead button { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; cursor: pointer; }
+
+/* The panel beside it. */
+.dna-page-panel.dna-notebook-panel { padding: 0 var(--dna-gap-3) var(--dna-gap-3); background: var(--dna-paper-2); font-size: .85rem; }
+.dna-book-dock-right .dna-page-panel.dna-notebook-panel { inline-size: 18.5rem; }
+.dna-book-dock-bottom .dna-notebook-panel { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--dna-gap-3); }
+.dna-book-dock-bottom .dna-notebook-panel > .dna-dock-controls { grid-column: 1 / -1; }
+.dna-notebook-panel h2 { margin: var(--dna-gap-3) 0 var(--dna-gap-2); font-size: .8rem; color: var(--dna-ink-2); }
+.dna-notebook-panel p { margin: 0 0 var(--dna-gap-2); }
+.dna-notebook-panel-buttons { display: flex; flex-wrap: wrap; gap: var(--dna-gap-1); }
+.dna-notebook-panel dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--dna-gap-1) var(--dna-gap-3); margin: 0; }
+.dna-notebook-panel dt { color: var(--dna-ink-2); }
+.dna-notebook-panel dd { display: flex; flex-wrap: wrap; gap: .2rem .6rem; margin: 0; }
+.dna-notebook-keys { margin: 0; padding: 0; list-style: none; }
+.dna-notebook-keys li, .dna-workbook .dna-notebook-panel .dna-notebook-keys button { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: var(--dna-gap-2); inline-size: 100%; text-align: start; line-height: 1.7; }
+.dna-notebook-keys li:has(button) { display: block; }
+.dna-workbook .dna-notebook-panel .dna-notebook-keys button { padding: 0; border: 0; background: none; font: inherit; line-height: 1.7; cursor: pointer; }
+.dna-workbook .dna-notebook-panel .dna-notebook-keys button:hover { color: var(--dna-accent-ink); }
+.dna-notebook-keys kbd { place-self: start; }
+[data-notebook-typing=true] > [data-notebook-keys=command], [data-notebook-typing=false] > [data-notebook-keys=edit] { opacity: .55; }
+.dna-workbook .dna-notebook-panel dd button { padding: 0 .4rem; font-size: .8rem; }

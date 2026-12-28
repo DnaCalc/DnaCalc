@@ -253,6 +253,7 @@ const LEDGER: dna_kit::ViewLayout = dna_kit::ViewLayout {
     strip: dna_kit::StripContents::Excel,
     contributions: &[dna_kit::Contribution { command: "sheet.rename", label: "Rename Sheet" }],
     ribbon: false,
+    own_entry: false,
 };
 
 fn declared(install: impl FnOnce(&mut dna_kit::Registry)) -> Page {

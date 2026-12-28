@@ -1563,14 +1563,21 @@ fn sheet_command(sheet: Option<SheetId>, change: SheetChange) -> SkinIntent {
 }
 
 /// The workbook name `name`: its identity, its binding version, its spelling and its formula.
-fn held_name(
+fn held_name(host: &HostState, name: &str) -> Option<(calc_host::value::NameId, u64, String, String)> {
+    name_in(host, NameScope::Workbook, name)
+}
+
+/// The name that `scope` itself holds.
+fn name_in(
     host: &HostState,
+    scope: NameScope,
     name: &str,
 ) -> Option<(calc_host::value::NameId, u64, String, String)> {
     host.model()
         .definitions()
         .name_table()
-        .lookup(NameScope::Workbook, name)
+        .lookup(scope, name)
+        .filter(|node| node.definition().scope == scope)
         .map(|node| {
             let definition = node.definition();
             (
@@ -1669,30 +1676,14 @@ pub(crate) fn apply(
             send(session, SkinIntent::EditAxis(edit), drive)
         }
         // Sheets.Add: `position` is the new sheet's 1-based place in the workbook afterwards
-        // (`null`: last). The sheet is added last, moved to that place when it is another, and
-        // becomes the active one, as automation's `sheets_add` does.
+        // (`null`: last). It becomes the active one.
         Step::AddSheet { name, position } => {
-            let ids = |session: &HostSession| -> Vec<SheetId> {
-                session
-                    .host()
-                    .sheets()
-                    .iter()
-                    .map(|sheet| sheet.id())
-                    .collect()
-            };
-            let before = ids(session);
-            let add = SheetChange::Add { name: name.clone() };
-            send(session, sheet_command(None, add), drive)?;
-            let added = ids(session)
-                .into_iter()
-                .find(|id| !before.contains(id))
-                .ok_or("the added sheet is not in the workbook")?;
-            if let Some(position) = *position
-                && position as usize != before.len() + 1
-            {
-                let moved = SheetChange::Move { position };
-                send(session, sheet_command(Some(added), moved), drive)?;
-            }
+            let before = position
+                .and_then(|position| session.host().sheets().get(position as usize - 1).map(|sheet| sheet.id()));
+            let (added, edit) = session
+                .prepare_worksheet_insert_at(name.clone(), before)
+                .map_err(|error| error.to_string())?;
+            send(session, SkinIntent::Edit { edits: vec![edit] }, drive)?;
             let selection = Selection::cell(key_at(added, (1, 1))?);
             send(session, SkinIntent::Select(selection), drive)
         }
@@ -1716,6 +1707,11 @@ pub(crate) fn apply(
         // `SheetChange::Move` takes. The moved sheet becomes the active one.
         Step::MoveSheet { name, position } => {
             let sheet = sheet_id(session.host(), name)?;
+            // The Excel job leaves out a move to where the sheet is.
+            let last = session.host().sheets().len();
+            if session.host().sheets().iter().position(|at| at.id() == sheet) == Some((*position as usize).min(last) - 1) {
+                return Ok(());
+            }
             let moved = SheetChange::Move {
                 position: *position,
             };
@@ -1728,7 +1724,14 @@ pub(crate) fn apply(
         }
         // Names.Add: defines the workbook name, or redefines it when it exists.
         Step::Name { name, refers_to } => {
-            let existing = held_name(session.host(), name);
+            // `Names.Item` finds the name of the active sheet, the one added last, before the workbook's
+            // (Excel 16.0.20729, engine case creator-bind-shadow).
+            let last = session.host().model().sheets().last().map(|sheet| NameScope::Sheet(sheet.id()));
+            let local = last.and_then(|scope| Some((name_in(session.host(), scope, name)?, scope)));
+            let (existing, scope) = match local {
+                Some((held, scope)) => (Some(held), scope),
+                None => (held_name(session.host(), name), NameScope::Workbook),
+            };
             if existing
                 .as_ref()
                 .is_some_and(|(_, _, spelling, _)| spelling != name)
@@ -1741,7 +1744,7 @@ pub(crate) fn apply(
             let edit = NameEdit {
                 id: existing.as_ref().map(|(id, _, _, _)| *id),
                 version: existing.as_ref().map(|(_, version, _, _)| *version),
-                scope: NameScope::Workbook,
+                scope,
                 name: name.clone(),
                 formula: Some(refers_to.clone()),
             };
@@ -2008,6 +2011,15 @@ fn table_part(host: &HostState, table: &str) -> Result<String, String> {
         .ok_or_else(|| format!("the workbook holds no table {table:?}"))
 }
 
+/// Whether the table already has the area `range`.
+fn resizes_to_itself(host: &HostState, table: &str, range: &RangeRef) -> bool {
+    let (Ok(part), Ok(area)) = (table_part(host, table), area_of(host, range)) else {
+        return false;
+    };
+    let tables = host.model().definitions().tables();
+    tables.iter().any(|held| held.part == part && held.area == area)
+}
+
 fn change_table(
     session: &mut HostSession,
     change: TableChange,
@@ -2059,7 +2071,8 @@ fn iteration_put(host: &HostState, step: &Step) -> Result<IterationSettings, Str
 /// calculation of the workbook; before a calculation of a sheet or a range in manual mode (what
 /// it leaves pending stays stale, as it was); before leaving manual mode with formulas pending;
 /// and before any other step in automatic mode, whose commit recalculates. `idle` is a step
-/// known to commit nothing (an iteration property put of the value it has).
+/// known to commit nothing (an iteration property put of the value it has, a table resized to the
+/// area it has).
 fn moves_clock(step: &Step, manual: bool, pending: bool, idle: bool) -> bool {
     match step {
         Step::Calculate | Step::CalculateFull | Step::CalculateRebuild => true,
@@ -2174,7 +2187,8 @@ fn replay(
                         next.enabled() == held.enabled()
                             && next.max_iterations() == held.max_iterations()
                             && next.max_change().to_bits() == held.max_change().to_bits()
-                    });
+                    })
+                    || matches!(action, Step::TableResize { table, range } if resizes_to_itself(host, table, range));
                 // A step Excel refused calculates nothing, so the clock stays for it.
                 if !excel_refused(state) && moves_clock(action, manual, pending, idle) {
                     session.set_clock(Some(setup.clock + state as f64 * SECOND));

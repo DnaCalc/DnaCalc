@@ -3164,7 +3164,13 @@ impl HostFacts for WorkbookReader<'_> {
         let loaded = |name: &str| bindings.bind(None, &format!("_xll.{name}")).is_some();
         let text = format!("={text}");
         let text = calc_fml::assist::shown_add_in_calls(&text, &loaded).unwrap_or(text);
-        let shown = calc_fml::assist::worksheet_formula_display(&text, legacy, own);
+        let names = definitions.name_table();
+        let named = |name: &str| {
+            let sheet = calc_doc_model::value::NameScope::Sheet(cell.sheet());
+            let node = names.lookup(sheet, name).or_else(|| names.lookup(calc_doc_model::value::NameScope::Workbook, name))?;
+            Some(node.definition().formula.as_str())
+        };
+        let shown = calc_fml::assist::worksheet_formula_display(&text, legacy.then_some(&named), own);
         Some(if array.is_some() { shown.map(|shown| format!("{{{shown}}}")) } else { shown })
     }
 

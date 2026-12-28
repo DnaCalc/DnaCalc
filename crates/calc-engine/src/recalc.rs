@@ -10025,10 +10025,14 @@ fn place_value(
             && shared.manual_workbook()
             && !state.volatile.contains(&node)
             && matches!(state.result_of(node, formula), Some(FormulaResult::Calculated { .. }));
-        if local.spill_anchor_read.get() || (manual_entry || was_held || expanding) && reads_child() {
-            if manual_entry || expanding {
+        let anchor_read = local.spill_anchor_read.get();
+        if anchor_read || (entered || was_held || expanding) && reads_child() {
+            // Under Automatic calculation too, a formula entered beside a source that its result then covers
+            // finishes once and holds from there on. One entered within its source is on a circle at once (Excel
+            // 16.0.20729, engine cases gc-fringe-* and gc-footprint-*).
+            if manual_entry || expanding || entered && !anchor_read {
                 evaluated_hold = true;
-            } else if was_held || matches!(outcome, SpillOutcome::Scalar(_)) {
+            } else {
                 return Ok(Attempt::Waits {
                     on: node,
                     cell: formula,

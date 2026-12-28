@@ -1976,6 +1976,12 @@ fn prepare_axis_visibility(
             formats.insert(edit.index(), edit);
         }
     }
+    if rows {
+        let (filters, taken) = crate::filter::hidden_under_filters(host, sheet, bands, hidden);
+        // Shown is shown, however it was hidden.
+        formats.retain(|row, _| !hidden || !taken.contains(row));
+        edits.extend(filters);
+    }
     edits.extend(formats.into_values().map(CellEdit::AxisFormat));
     edits.extend(crate::shapes::kept_sizes(host, sheet, &edits));
     Ok(edits)
@@ -2152,10 +2158,10 @@ fn check_row_visibility(
     }
     if definitions.hidden_rows(sheet, first, last).any(|(row, why)| {
         why == crate::RowHidden::Filtered
-            && (!filter.is_some_and(|f| f.filtered_rows.contains(&row))
-                || definitions.tables().iter().any(|t| {
-                    t.sheet == sheet && row > t.area.first().row() && row <= t.area.last().row()
-                }))
+            && !filter.is_some_and(|f| f.filtered_rows.contains(&row))
+            && !definitions.tables().iter().any(|t| {
+                t.sheet == sheet && t.filter.as_ref().is_some_and(|f| !f.unsupported && f.filtered_rows.contains(&row))
+            })
     }) {
         return Err("Rows hidden by an imported table filter cannot be resized or shown here (dc-971p)".into());
     }

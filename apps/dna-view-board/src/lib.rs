@@ -29,7 +29,7 @@ const COMPOSITION: Composition = Composition {
     id: ID,
     title: "Board",
     profile: "excel-365-win-en-us",
-    layout: ViewLayout { stage: &[ID], strip: StripContents::Excel, contributions: &[], ribbon: false },
+    layout: ViewLayout { stage: &[ID], strip: StripContents::Excel, contributions: &[], ribbon: false, own_entry: false },
     key_tips: None,
     panel: None,
 };

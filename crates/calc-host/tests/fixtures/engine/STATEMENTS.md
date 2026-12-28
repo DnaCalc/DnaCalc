@@ -30,7 +30,7 @@ The [15 follow-up cases](#questions-that-followed) run with the full engine corp
 
 ## Where the differences stand
 
-This snapshot covers the first 429 workbooks on 28 December 2026. Only the cases under "Open" differed in that run. See [further experiments](#further-experiments) for subsequent batches.
+This snapshot covers all 765 workbooks on 28 December 2026. Only the cases under "Open", a few `fuzz-*` cases and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -45,10 +45,17 @@ This snapshot covers the first 429 workbooks on 28 December 2026. Only the cases
 | What-if tables beside others, and Range.Calculate | While one table sets its input cells, the cells of another keep their values. Range.Calculate leaves the cells of a table as they are. | `creator-trial-*` |
 | Two spills that cross in an opened file | The second is not on a circular reference with the first. | `gc-unblock-shrink` |
 | Formula text of EDATE and EOMONTH | A range given to a function that refuses ranges is shown without `@`. | `creator-lift-edate`, `creator-lift-eomonth` |
+| Steps that calculate though they change nothing | A name given the definition it had, automatic mode set again, a sort of more than one row that moves none, rows hidden that are hidden, and a filter applied again. A table resized to the area it has does not. | `cw-action-*`, `cw-settings-*`, `ms-pass-sort`, `ms-sortpass-*`, `cw-rowpass-*`, `ms-columncalc-resize` |
+| A table that grows over filled cells | They keep what they hold, a formula or an error too. Only blank cells take the column's formula. | `ms-expand-*`, `ms-columncalc-grow`, `ms-columncalc-hole` |
+| A column formula under a filter | It goes into the rows that show. | `ms-columncalc-filter` |
+| Hidden rows and filters | Applying a filter shows the rows hidden by hand that meet it. A text key ignores the spaces around a cell's text, and a blank key also finds empty text. | `creator-filterkey-*`, `creator-vismask-*`, `creator-visibility-mixed`, `cw-rowcalc-*` |
+| `@` in shown formulas | A formula entered through Range.Formula shows every `@` that Formula2 has. | `ms-dialect-*` |
 
 | Open | What Excel does | Workbooks |
 |---|---|---|
-| A range that holds its own formula | `=A1:C5` in B3 is a numeric 0 and does not spill. Other shapes do spill, so the rule needs more readings. | `gc-self-overlap` |
+| A formula whose result covers cells it reads | `=A1:C5` in B3 is a numeric 0 and does not spill. The rule is known from the `gc-footprint-*` readings; the repair is written. | `gc-self-overlap`, `gc-footprint-*`, `gc-fringe-*` |
+| Readers of `B2#` when a row of the spill is hidden | They keep their value until the anchor's own row is hidden or shown, or something calculates them (dc-2vcn1). | `creator-spillhide-*`, `creator-hiddenagg-spill` |
+| Several rows shown at once under a filter | SUBTOTAL stays as it was; one row shown calculates it. More readings are asked. | `cw-rowcalc-unhide` |
 | A reader below a spill that reads its own cells | It keeps #SPILL! after the block is cleared. | `gc-fill-crossing` |
 | Range.Calculate on part of a circular chain | With iteration on, the cell is worked out from the values that the cells outside the range hold. | `other-ic-range-*`, `other-ic-interest-partial` |
 | An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |

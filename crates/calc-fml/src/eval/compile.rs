@@ -2512,8 +2512,14 @@ impl<'c> Lowering<'c> {
             operand.sheet = SheetTarget::Sheet(sheet);
         }
         // One column of the formula's row is one cell; several stay the cells of that row
-        // (`=SUM(Sales[[#This Row],[Jan]:[Mar]])`, on any column, in or beside the table).
-        let across = matches!(&operand.shape, crate::reference::ReferenceShape::Area { first, last } if first.column != last.column);
+        // (`=SUM(Sales[[#This Row],[Jan]:[Mar]])`, on any column, in or beside the table). Of a table with one
+        // data row implicit intersection would take that row anywhere, where a formula in another row has none
+        // (#VALUE!; Excel 16.0.20729, engine case ms-columncalc-shrink).
+        let across = match &operand.shape {
+            crate::reference::ReferenceShape::Area { first, last } => first.column != last.column || first.row == last.row,
+            crate::reference::ReferenceShape::Cell(_) => true,
+            _ => false,
+        };
         self.blocks[block].push(Instruction::Reference(self.references.len()));
         self.references.push(operand);
         self.wrapped.push(self.in_name);

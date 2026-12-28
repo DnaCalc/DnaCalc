@@ -3,9 +3,10 @@
 //! IDs of the nodes it adds, changing no node or edge; `commit_edit` applies the prepared change
 //! and returns no error.
 
+use crate::graph::Prerequisite;
 use crate::state::{EngineState, issue_node_id};
 use calc_doc_model::{DataTable, 
-    AuthoredRevision, CellInput, ModelRoot, OpBatch, SheetEdit, WorkbookOp, moved_area, moved_cell,
+    AuthoredRevision, Axis, CellInput, ModelRoot, OpBatch, SheetEdit, WorkbookOp, moved_area, moved_cell,
 };
 use calc_value::{CellKey, GridArea, NameKey, NodeId, SheetId};
 use std::collections::{BTreeMap, BTreeSet};
@@ -206,6 +207,8 @@ pub struct PreparedEngineChange<'s, 'r> {
     /// become pending when it commits.
     iteration_changed: bool,
     dimensions_pending: Option<BTreeSet<NodeId>>,
+    /// The formulas that read rows the batch hides, shows or filters. None of their inputs changes.
+    rows_pending: Vec<NodeId>,
     /// Under precision as displayed, the formulas whose cells take another number format.
     rounded_again: Vec<NodeId>,
     pivot_results: Option<crate::pivot::PivotResults>,
@@ -340,6 +343,7 @@ pub fn prepare_edit<'s, 'r>(
             tables_changed: false,
             iteration_changed: false,
             dimensions_pending: None,
+            rows_pending: Vec::new(),
             rounded_again: Vec::new(),
             pivot_results,
         });
@@ -663,6 +667,17 @@ pub fn prepare_edit<'s, 'r>(
         }
     }
 
+    // Rows that are hidden, shown or filtered: what reads their cells is calculated (SUBTOTAL and AGGREGATE).
+    // `B2#` reads its anchor alone, so it keeps its value when another row of the spill is hidden (Excel
+    // 16.0.20729, engine cases creator-spillhide-*).
+    let mut rows_pending = Vec::new();
+    for area in rows_shown_otherwise(inputs, change) {
+        let mut dependents = state.dependents_of_area(inputs, area, &leaving);
+        dependents.retain(|node| !reads_only_spills_from_above(state, *node, area));
+        rows_pending.extend(dependents.iter().copied());
+        seeds.push(InputSeed::Area { area, dependents });
+    }
+
     let mut node_changes: Vec<NodeChange> = adding
         .into_iter()
         .map(|at| NodeChange::Added {
@@ -682,13 +697,11 @@ pub fn prepare_edit<'s, 'r>(
         .any(|op| {
             matches!(
                 op,
-                WorkbookOp::SetAxisFormat(_)
-                    | WorkbookOp::SetDefaultRowHeight { .. }
+                WorkbookOp::SetDefaultRowHeight { .. }
                     | WorkbookOp::SetRowsHiddenByDefault { .. }
                     | WorkbookOp::SetDefaultColumnWidth { .. }
-                    | WorkbookOp::SetAutoFilter { .. }
                     | WorkbookOp::SetDataModel(_)
-            ) || matches!(op, WorkbookOp::SetTables(next) if table_rows_change(inputs, next))
+            ) || matches!(op, WorkbookOp::SetAxisFormat(edit) if edit.axis() == Axis::Columns)
         })
         .then(|| state.nodes().map(|node| node.id()).collect());
     let relinked_books: Vec<_> = change.operations.iter().filter_map(|op| match op {
@@ -901,6 +914,7 @@ pub fn prepare_edit<'s, 'r>(
             .any(|op| matches!(op, WorkbookOp::SetFormat { .. } | WorkbookOp::SetStyles(_))),
         tables_changed,
         dimensions_pending,
+        rows_pending,
         rounded_again,
         pivot_results,
         iteration_changed: change.operations.iter().any(|op| {
@@ -927,18 +941,88 @@ fn deleted_area(op: &WorkbookOp) -> Option<GridArea> {
     }
 }
 
-/// Whether the tables' own filters leave out other rows in `next` than now.
-fn table_rows_change(inputs: &ModelRoot, next: &[calc_doc_model::Table]) -> bool {
-    let rows = |tables: &[calc_doc_model::Table]| -> BTreeSet<(calc_value::SheetId, u32)> {
-        tables
-            .iter()
-            .flat_map(|table| {
-                let filtered = table.filter.iter().flat_map(|filter| filter.filtered_rows.iter());
-                filtered.map(|row| (table.sheet, *row))
-            })
-            .collect()
+/// Whether all that `node` reads in `rows` is the rest of spills whose anchors are not there, as `B2#` does when
+/// only a row below B2 is meant, or the cells that its own result fills.
+fn reads_only_spills_from_above(state: &EngineState, node: NodeId, rows: GridArea) -> bool {
+    let Some(record) = state.node(node) else { return false };
+    let (placed, dynamic) = (record.prerequisites().unwrap_or_default(), record.dynamic_prerequisites());
+    let anchors = || placed.iter().chain(dynamic).filter_map(|read| match read {
+        Prerequisite::Cell(at) if !rows.contains(*at) => Some(*at),
+        _ => None,
+    });
+    !placed.iter().any(|read| read.meets_area(rows))
+        && dynamic.iter().filter(|read| read.meets_area(rows)).all(|read| {
+            let area = match read {
+                Prerequisite::Area(area) => *area,
+                Prerequisite::Cell(at) => GridArea::cell(*at),
+                _ => return false,
+            };
+            let own = state.spill(record.anchor()).is_some_and(|spill| spill.area().intersection(area) == Some(area));
+            own || anchors().any(|at| state.spill(at).is_some_and(|spill| spill.area() == area))
+        })
+}
+
+/// The whole rows that a batch hides, shows or gives another height, and all rows of a list whose filter it
+/// sets, joined where they touch. A filter counts whole: Excel calculates the readers of the rows that stay too.
+fn rows_shown_otherwise(inputs: &ModelRoot, change: &OpBatch) -> Vec<GridArea> {
+    /// More pieces than this on a sheet are taken together.
+    const PIECES: usize = 256;
+    let definitions = inputs.definitions();
+    let mut rows = BTreeMap::<SheetId, Vec<(u32, u32)>>::new();
+    let mut add = |area: GridArea| {
+        rows.entry(area.sheet()).or_default().push((area.first().row(), area.last().row()));
     };
-    rows(inputs.definitions().tables()) != rows(next)
+    for op in &change.operations {
+        match op {
+            WorkbookOp::SetAxisFormat(edit) if edit.axis() == Axis::Rows => {
+                let at = |row| CellKey::new(edit.sheet(), row, 1).expect("a row of the sheet");
+                let now = definitions.axis_layouts().get(edit.sheet(), Axis::Rows, edit.index());
+                let grouped = [now, edit.format()].iter().any(|row| row.outline_level() > 0 || row.collapsed() > 0);
+                // A group that opens or closes hides other rows than those the batch names.
+                add(if grouped || edit.summary_after().is_some() {
+                    GridArea::new(at(1), at(Axis::Rows.size())).expect("one sheet")
+                } else {
+                    GridArea::cell(at(edit.index()))
+                });
+            }
+            WorkbookOp::SetAutoFilter { sheet, filter } => {
+                definitions.auto_filter(*sheet).into_iter().chain(filter).for_each(|filter| add(filter.area));
+            }
+            WorkbookOp::SetTables(next) => {
+                let now = definitions.tables();
+                let filtered = |table: &calc_doc_model::Table| {
+                    table.filter.as_ref().map(|filter| filter.filtered_rows.clone()).unwrap_or_default()
+                };
+                let same = |table: &calc_doc_model::Table, others: &[calc_doc_model::Table]| {
+                    let rows = filtered(table);
+                    rows.is_empty()
+                        || others.iter().any(|other| other.sheet == table.sheet && filtered(other) == rows)
+                };
+                now.iter().filter(|table| !same(table, next)).for_each(|table| add(table.area));
+                next.iter().filter(|table| !same(table, now)).for_each(|table| add(table.area));
+            }
+            _ => {}
+        }
+    }
+    let mut areas = Vec::new();
+    for (sheet, mut pieces) in rows {
+        pieces.sort_unstable();
+        let mut joined: Vec<(u32, u32)> = Vec::new();
+        for (first, last) in pieces {
+            match joined.last_mut() {
+                Some(before) if first <= before.1 + 1 => before.1 = before.1.max(last),
+                _ => joined.push((first, last)),
+            }
+        }
+        if joined.len() > PIECES {
+            joined = vec![(joined[0].0, joined[joined.len() - 1].1)];
+        }
+        areas.extend(joined.into_iter().map(|(first, last)| {
+            let corner = |row, column| CellKey::new(sheet, row, column).expect("a row of the sheet");
+            GridArea::new(corner(first, 1), corner(last, Axis::Columns.size())).expect("one sheet")
+        }));
+    }
+    areas
 }
 
 /// The formulas whose own cell a batch gives another number format, when the published results are rounded to
@@ -1258,6 +1342,7 @@ pub fn commit_edit(mut change: PreparedEngineChange<'_, '_>) -> CommitReceipt {
         state.contract.invalidate(pending.iter().copied());
         state.pending = pending;
     }
+    state.contract.invalidate(std::mem::take(&mut change.rows_pending));
     state.pending.extend(std::mem::take(&mut change.rounded_again));
     state.format_edits += u64::from(change.formats_changed);
     for node in std::mem::take(&mut change.names_rebind) {
