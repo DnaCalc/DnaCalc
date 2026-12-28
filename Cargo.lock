@@ -2774,6 +2774,7 @@ dependencies = [
 name = "dna-calc-preview-worker"
 version = "0.3.0"
 dependencies = [
+ "calc-chart-render",
  "calc-doc",
  "calc-host",
  "calc-host-vba",

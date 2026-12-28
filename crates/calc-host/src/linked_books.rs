@@ -116,12 +116,9 @@ fn same_name(one: &str, other: &str) -> bool {
 /// The cells of `sheet` that hold or show something: what is entered, spilled or a PivotTable's.
 fn occupied(host: &HostState, sheet: SheetId) -> BTreeSet<CellKey> {
     let mut cells: BTreeSet<CellKey> = host.model().sheet_cells(sheet).into_iter().flatten().map(|(at, _)| at).collect();
-    for area in host.engine.spills().map(|spill| spill.area()).filter(|area| area.sheet() == sheet) {
-        for row in area.first().row()..=area.last().row() {
-            cells.extend((area.first().column()..=area.last().column()).filter_map(|column| CellKey::new(sheet, row, column).ok()));
-        }
-    }
-    cells.extend(host.engine.pivot_results().cells.keys().filter(|at| at.sheet() == sheet));
+    let corner = |row, column| CellKey::new(sheet, row, column).expect("a cell of the grid");
+    let whole = GridArea::new(corner(1, 1), corner(calc_value::MAX_ROWS, calc_value::MAX_COLUMNS)).expect("a whole sheet");
+    cells.extend(host.filled_cells(whole));
     cells
 }
 

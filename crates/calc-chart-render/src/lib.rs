@@ -9,5 +9,7 @@ pub mod picture;
 mod raster;
 mod shapes;
 mod svg;
-pub use raster::{FONTS, export, install, raster};
+#[cfg(any(test, not(target_arch = "wasm32")))]
+pub use raster::FONTS;
+pub use raster::{FONT_FILES, export, install, raster, set_font_source};
 pub use svg::{chart_comparison_svg, chart_svg, escape, places};

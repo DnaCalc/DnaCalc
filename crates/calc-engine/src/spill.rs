@@ -43,6 +43,21 @@ impl Spill {
         Some(Self { area, values: self.values.clone(), fixed: self.fixed })
     }
 
+    /// The values of the cells of `part`, which the area holds, from the anchor `at`; `None` where they leave the grid.
+    pub fn part_at(&self, part: GridArea, at: CellKey) -> Option<Self> {
+        let shape = ArrayShape { rows: part.row_count() as usize, cols: part.column_count() as usize };
+        let cell = |row: usize, column: usize| {
+            CellKey::new(part.sheet(), part.first().row() + row as u32, part.first().column() + column as u32)
+                .expect("a cell of the part")
+        };
+        let values = (0..shape.rows)
+            .flat_map(|row| (0..shape.cols).map(move |column| cell(row, column)))
+            .map(|cell| self.value_at(cell).clone())
+            .collect();
+        let values = CalcArray::new(shape, values)?;
+        Self { area: part, values, fixed: self.fixed }.moved_to(at)
+    }
+
     /// The spill with the value `round` gives each of its cells, or the first refusal of it.
     pub(crate) fn rounded<E>(self, round: impl Fn(CellKey, CalcValue) -> Result<CalcValue, E>) -> Result<Self, E> {
         let shape = self.values.shape();

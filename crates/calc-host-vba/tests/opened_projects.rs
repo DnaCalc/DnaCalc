@@ -19,6 +19,7 @@ const BOOK: &str = "Private Sub Workbook_Open()\n Opens = Opens + 1\nEnd Sub\nPr
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(windows, ignore = "there the query's path is one of the computer itself, and a macro's refresh reads that file, not this source")]
 fn dc_op3is_worksheet_change_waits_for_a_text_query_refresh() {
     use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
     use support::{RawEntry, build_zip, parse_zip, d1::part_text};
@@ -7142,6 +7143,49 @@ End Function
         Outcome::Success(ProcedureResult::Text(text)) => assert_eq!(text, "-1,0;20,5;42,9;9;False"),
         other => panic!("{other:?}"),
     }
+}
+
+/// A button runs a Sub whose arguments are all optional, and one that takes more than its text gives where the rest are
+/// (dc-3zb90).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_3zb90_buttons_run_subs_with_optional_arguments() {
+    use calc_host_vba::Outcome;
+    const CODE: &str = r#"
+Option Explicit
+Public Sub Buttons()
+    Dim Macro As Variant
+    For Each Macro In Array("Adds", "'Adds 2'", "[0]!'Adds 3, 4'", "Needs", "'Needs 6'")
+        ActiveSheet.Shapes.AddShape(1, 10, 10, 50, 20).OnAction = Macro
+    Next
+End Sub
+Public Sub Adds(Optional ByVal By As Long = 7, Optional ByVal More As Variant)
+    Range("A1").Value = Range("A1").Value & By
+    If Not IsMissing(More) Then Range("A1").Value = Range("A1").Value & "+" & More
+    Range("A1").Value = Range("A1").Value & ";"
+End Sub
+Public Sub Needs(ByVal By As Long, Optional ByVal Word As String = "x")
+    Range("A1").Value = Range("A1").Value & By & Word
+End Sub
+"#;
+    let grant = calc_host_vba::ProjectGrant::trust_all("buttons", calc_macro_security::VbaPolicy::Guarded);
+    let file = calc_doc::source_vba_package_for_sheets(
+        &["First"],
+        &[calc_doc::SourceModule { name: "Module1", kind: calc_doc::SourceModuleKind::Standard, source: CODE }],
+    )
+    .unwrap();
+    let mut session = opened(&file, "Buttons.xlsm");
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime).with_context(calc_vba::LoadContext::default());
+    let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, "Buttons.xlsm", 5_000_000, None).unwrap().unwrap();
+    let made = project.run_procedure(&mut session, "Buttons", &[]).outcome;
+    assert!(matches!(made, Outcome::Success(_)), "{made:?}");
+    let sheet = session.host().sheets()[0].id();
+    let buttons: Vec<u32> = session.host().shapes(sheet).iter().map(|shape| shape.id).collect();
+    let ran: Vec<bool> = buttons.iter().map(|&id| matches!(project.click_shape(&mut session, sheet, id, None).unwrap().outcome, Outcome::Success(_))).collect();
+    assert_eq!(ran, [true, true, true, false, true]);
+    let Some(calc_host::CellInput::Text(shown)) = session.host().model().cell(calc_host::value::CellKey::new(sheet, 1, 1).unwrap()) else { panic!("no text") };
+    assert_eq!(shown.text().to_string_lossy(), "7;2;3+4;6x");
 }
 
 /// Built-in cell styles go by their English names in a file of another Excel, and by the file's own. Page breaks are added

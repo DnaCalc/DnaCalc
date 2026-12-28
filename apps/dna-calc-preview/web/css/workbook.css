@@ -147,7 +147,9 @@
     cursor: row-resize;
     touch-action: none;
 }
-.dna-book-fx { font-family: Georgia, serif; font-style: italic; color: var(--dna-ink-2); }
+.dna-workbook .dna-book-fx { border-color: transparent; background: none; font-family: Georgia, serif; font-style: italic; }
+.dna-workbook .dna-book-fx:hover:enabled { background: var(--dna-paper); }
+.dna-workbook .dna-book-fx:disabled { cursor: default; color: var(--dna-ink-2); }
 .dna-book-search[hidden] { display: none; }
 .dna-book-seam { color: var(--dna-ink-2); white-space: nowrap; }
 .dna-book-stage { display: flex; overflow: hidden; background: var(--dna-paper); }

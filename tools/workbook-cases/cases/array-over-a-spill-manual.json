@@ -1,0 +1,38 @@
+{
+ "case": "array-over-a-spill-manual",
+ "description": "An old array formula entered over a spill under manual calculation, its first cell where a formula was.",
+ "format": "dnacalc-engine-scenario/1",
+ "shape": [
+  "fuzz"
+ ],
+ "steps": [
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "array",
+   "Data!B3:C4",
+   "=SUM(Stock[[Qty]:[Price]])"
+  ]
+ ],
+ "workbook": {
+  "sheets": [
+   {
+    "cells": {
+     "B3": "=1",
+     "C2": "=Stock[Qty]",
+     "E1": "Qty",
+     "F1": "Price"
+    },
+    "name": "Data",
+    "tables": [
+     {
+      "name": "Stock",
+      "ref": "E1:G4"
+     }
+    ]
+   }
+  ]
+ }
+}

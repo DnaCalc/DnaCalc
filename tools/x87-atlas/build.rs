@@ -25,6 +25,18 @@ fn main() {
         // Keep one line per source line for Location::caller().
         let mut line = line.replace("//!", "//").replace("#![allow", "//#![allow");
         if !line.starts_with("const ") && !line.trim_start().starts_with("//") {
+            // FPTAN stores one shared constant outside the two arrays.
+            // A change to it must reach both evaluations. FYL2X borrows
+            // the significand of the linear term from the Intel path.
+            line = line
+                .replace(
+                    "FPTAN_AMD_CONSTANT",
+                    "self::coefficients(\"FPTAN_AMD_CONSTANT\", [FPTAN_AMD_CONSTANT])[0]",
+                )
+                .replace(
+                    "LOG2E_NEAR67.m >> 60",
+                    "coefficients(\"FYL2X_AMD_LINEAR\", [(1, LOG2E_NEAR67.m >> 60)])[0].1",
+                );
             for name in &arrays {
                 if line.contains(name) {
                     line = line.replace(name, &format!("coefficients(\"{name}\", {name})"));

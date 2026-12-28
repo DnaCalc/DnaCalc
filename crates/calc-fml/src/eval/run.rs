@@ -675,6 +675,7 @@ fn evaluate_slice(
     cursor: &mut BlockCursor,
     quantum: usize,
 ) -> EvalStep {
+    let _running = calc_func::Running::formula();
     let reference_result = services.reference_result;
     let placed = services.placed;
     let fills = services.fills;

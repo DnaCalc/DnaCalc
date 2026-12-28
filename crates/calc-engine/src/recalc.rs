@@ -3877,9 +3877,15 @@ pub fn finish(
         state.cycle_unmet = unmet;
         state.cycle_members = work.cyclic;
     } else {
+        // Outside the scope, or in it and not calculated: with iteration off a sheet's circular cells keep
+        // their values, and are circular still.
+        let left_alone = |state: &EngineState, node: NodeId| {
+            published.get(node.slot()).is_none()
+                || !work.admission.scope.contains(live_anchor(state, node))
+        };
         let mut outside_unmet = std::mem::take(&mut state.cycle_unmet);
         outside_unmet.retain(|node| {
-            state.node(*node).is_some() && !work.admission.scope.contains(live_anchor(state, *node))
+            state.node(*node).is_some() && left_alone(state, *node)
         });
         outside_unmet.extend(unmet);
         state.cycle_unmet = outside_unmet;
@@ -3889,8 +3895,7 @@ pub fn finish(
             .iter()
             .copied()
             .filter(|node| {
-                state.node(*node).is_some()
-                    && !work.admission.scope.contains(live_anchor(state, *node))
+                state.node(*node).is_some() && left_alone(state, *node)
             })
             .collect::<BTreeSet<_>>();
         state.cycle_members = outside;
@@ -8673,9 +8678,9 @@ fn evaluate_with(
     if local.activation.is_none()
         && local.placement.is_none()
         && observer.is_silent()
-        && let Some(done) = unchanged(state, inputs, shared, node)
+        && let Some(attempt) = unchanged(state, inputs, shared, node)
     {
-        return Ok(Attempt::Done(done));
+        return Ok(attempt);
     }
     let attempt = evaluate_unstamped(state, inputs, shared, local, node, functions, observer)?;
     // Stamp at the slice that actually performed the read. A later slice must never certify
@@ -9102,15 +9107,45 @@ fn same_value_since(
     Some(stamp.value_since)
 }
 
+/// The formula not calculated yet that an evaluation of `node` would come to first, when all that `stamp` read
+/// before it is as it was. Apart from the code that every formula runs, which it made slower.
+#[cold]
+#[inline(never)]
+fn pending_read(
+    state: &EngineState,
+    shared: &EvalShared<'_>,
+    node: NodeId,
+    stamp: &ResultStamp,
+) -> Option<NodeId> {
+    let reads = &stamp.reads.dependencies;
+    // To begin again costs a formula that reads single cells less than to look at its reads once more.
+    if !stamp.reads.absences.is_empty() || !reads.iter().any(|read| read.region.first() != read.region.last()) {
+        return None;
+    }
+    // The reads are in the order they were made.
+    for read in reads {
+        let now = shared_span_versions_at(state, shared.progress, read.region, Some(shared.requirements), node);
+        if now.pending != 0 {
+            return crate::contract::pending_in(state, shared.progress, read.region, node);
+        }
+        if !now.same_values(&read.versions) {
+            return None;
+        }
+    }
+    None
+}
+
 /// The result `node` keeps without an evaluation (dc-h25d7.9): it is required only because formulas it
 /// reads were, everything it read is as it was, and its value follows from what it reads. The
-/// result stays the one its evaluation gave, certified for this recalculation.
+/// result stays the one its evaluation gave, certified for this recalculation. Where a formula it read
+/// is not calculated yet and all it read before is as it was, it waits for that one.
+#[inline(never)]
 fn unchanged(
     state: &EngineState,
     inputs: &ModelRoot,
     shared: &EvalShared<'_>,
     node: NodeId,
-) -> Option<Done> {
+) -> Option<Attempt> {
     #[cfg(test)]
     if !KEEPING.get() {
         return None;
@@ -9130,7 +9165,10 @@ fn unchanged(
     {
         return None;
     }
-    let Some(Binding::Placed(instance, ArrayRole::Cell)) = state.bindings.get(&node) else {
+    // Of an array formula too, when its last result was one value ([`earlier_result`]).
+    let Some(Binding::Placed(instance, ArrayRole::Cell | ArrayRole::LegacyCell | ArrayRole::Spill)) =
+        state.bindings.get(&node)
+    else {
         return None;
     };
     let (_, _, stamp) = earlier_result(state, shared, node)?;
@@ -9151,17 +9189,19 @@ fn unchanged(
         || !stamp.reads.external_inputs.is_empty()
         || !stamp.reads.invocations.is_empty()
         || !instance.plan().follows_from_reads()
-        || !crate::contract::reads_unchanged_at(
-            state,
-            inputs,
-            shared.progress,
-            stamp,
-            shared.facts_version,
-            shared.requirements,
-            shared.volatile_inputs,
-        )
     {
         return None;
+    }
+    if !crate::contract::reads_unchanged_at(
+        state,
+        inputs,
+        shared.progress,
+        stamp,
+        shared.facts_version,
+        shared.requirements,
+        shared.volatile_inputs,
+    ) {
+        return pending_read(state, shared, node, stamp).map(|on| Attempt::Waits { on, cell: live_anchor(state, on) });
     }
     let mut stamp = stamp.clone();
     for read in &mut stamp.reads.dependencies {
@@ -9186,12 +9226,12 @@ fn unchanged(
     result.set_stamp(stamp);
     #[cfg(test)]
     KEPT.set(KEPT.get() + 1);
-    Some(Done {
+    Some(Attempt::Done(Done {
         result,
         spill: None,
         blocked: None,
         dynamic: state.node(node)?.dynamic_prerequisites().to_vec(),
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -10148,9 +10188,6 @@ fn array_outcome(
             Some(array) => shown(array.get(0, 0).expect("a non-empty array")),
             None => value,
         })),
-        ArrayRole::LegacyFill(_) if value.callable_value().is_some() => {
-            Ok(SpillOutcome::Scalar(value))
-        }
         ArrayRole::LegacyFill(area) => spill::fill_of(area, &value).map(SpillOutcome::Fills).map_err(Placed::Refused),
         ArrayRole::Spill => {
             let Some(array) = array else {
@@ -10260,7 +10297,8 @@ fn collision(
             continue;
         };
         match view.shape_standing(owner, other) {
-            NodeStanding::Pending if spill.is_fixed() => return Collision::Blocked,
+            // An old array formula blocks below, by its definition; without one the cells it filled are free.
+            NodeStanding::Pending if spill.is_fixed() => {}
             NodeStanding::Pending => {
                 // A reference waiting only for its source values may
                 // already have released part of its former spill.
@@ -10285,18 +10323,21 @@ fn collision(
         if other == anchor {
             continue;
         }
-        let legacy = array.kind() == ArrayKind::Legacy;
         let Some(owner) = view.state.node_at(other) else {
             continue;
         };
+        // An old array formula has its cells for good, calculated or not. Its first cell can still hold the
+        // result of the formula that stood there before.
+        if array.kind() == ArrayKind::Legacy {
+            return Collision::Blocked;
+        }
         // The area a file gives a dynamic array counts until the array is first calculated. After that
         // the engine's own spills say where it is: waiting for it here made two spills that each want a
         // cell of the other wait for each other, as if circular (engine case gc-unblock-shrink).
-        if !legacy && view.state.result(other).is_some_and(|result| result.calculated().is_some()) {
+        if view.state.result(other).is_some_and(|result| result.calculated().is_some()) {
             continue;
         }
         match view.shape_standing(owner, other) {
-            NodeStanding::Pending if legacy => return Collision::Blocked,
             NodeStanding::Pending => {
                 return Collision::Waits {
                     on: owner,
@@ -10305,7 +10346,6 @@ fn collision(
             }
             NodeStanding::Staged(result) | NodeStanding::Published(Some(result))
                 if result.calculated().is_some() => {}
-            _ if legacy => return Collision::Blocked,
             _ => return Collision::Unknown,
         }
     }
@@ -11681,6 +11721,7 @@ mod kept_result_tests {
             ("=MATCH(1,B1:B3,0)", 1.0),
             ("=SUMIF(B1:B3,1,B1:B3)", 1.0),
             ("=IF(B1>0,ROW(),5)", 1.0),
+            ("{=SUM(COUNTIF(B1:B3,B1:B2))}", 3.0),
         ] {
             assert_eq!(after_edit("5", "7", "=SIGN(A1)", formula), (bits(value), 1), "{formula}");
         }

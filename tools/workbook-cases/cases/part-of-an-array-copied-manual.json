@@ -1,0 +1,36 @@
+{
+ "case": "part-of-an-array-copied-manual",
+ "description": "Part of an old array formula copied under manual calculation.",
+ "format": "dnacalc-engine-scenario/1",
+ "shape": [
+  "fuzz"
+ ],
+ "steps": [
+  [
+   "array",
+   "T-2!F2:G7",
+   "=ISNUMBER(C$11:C16)"
+  ],
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "copy",
+   "T-2!G4:G7",
+   "Q1!E2"
+  ]
+ ],
+ "workbook": {
+  "sheets": [
+   {
+    "cells": {},
+    "name": "Q1"
+   },
+   {
+    "cells": {},
+    "name": "T-2"
+   }
+  ]
+ }
+}

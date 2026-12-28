@@ -142,6 +142,7 @@ impl MacroWrites {
             CellEdit::Set { at, .. } => meets(GridArea::cell(*at)),
             CellEdit::Clear { area } => meets(*area),
             CellEdit::SetArray { array, .. } => meets(array.area()),
+            CellEdit::SetDataTable(table) => meets(table.area()),
             CellEdit::Merges { areas, .. } => areas.iter().any(|area| meets(*area)),
             CellEdit::Sheet(calc_doc_model::SheetEdit::Remove { .. }) | CellEdit::Axis(_) => true,
             _ => false,
@@ -394,7 +395,8 @@ fn only_whole(definitions: &calc_doc_model::Definitions, model: &ModelRoot, edit
             CellEdit::SetArray { array, .. } => {
                 let area = array.area();
                 // Part of an older dynamic array: the model gives that one its own cell alone.
-                definitions.arrays_meeting(area).any(|old| !area.contains(old.anchor()))
+                hides_rows(area.sheet())
+                    || definitions.arrays_meeting(area).any(|old| !area.contains(old.anchor()))
                     || array.kind() == calc_doc_model::ArrayKind::Legacy
                         && area.cell_count() > 1
                         && (model.cells(area).into_iter().flatten().next().is_some() || written_in(&edits[..place], area))

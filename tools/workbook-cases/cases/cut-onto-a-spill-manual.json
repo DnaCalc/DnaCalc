@@ -1,0 +1,35 @@
+{
+  "case": "cut-onto-a-spill-manual",
+  "description": "Cells cut onto the formula of a spill under manual calculation: the spill is gone, and the workbook saves.",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "cut",
+      "T-2!C1:C5",
+      "T-2!B2"
+    ],
+    [
+      "cut",
+      "T-2!G1:G6",
+      "T-2!G1"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "B4": "=C10:$C$12",
+          "C3": "=B5"
+        },
+        "name": "T-2"
+      }
+    ]
+  }
+}
