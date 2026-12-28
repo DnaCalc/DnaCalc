@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dialect-blocked",
+  "shape": [
+    "dialect"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2",
+    "section": "Range.Formula and Formula2",
+    "statement": "Formula applies implicit intersection and cannot spill. Formula2 uses array evaluation and may return multiple cells."
+  },
+  "description": "Leave an obstruction inside the potential output. Change the entry property, remove the obstruction and return to scalar evaluation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "A2": 9,
+          "A3": 16,
+          "H1": "=IFERROR(FORMULATEXT(D2),\"none\")",
+          "H2": "=IFERROR(ROWS(D2#),0)",
+          "H3": "=D2",
+          "H4": "=D3",
+          "H5": "=D4",
+          "D3": 77
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!D2","=A1:A3"],
+    ["formula","Grid!D2","=A1:A3"],
+    ["clear","Grid!D3"],
+    ["type","Grid!D2","=A1:A3"],
+    ["formula","Grid!D2","=A1:A3"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

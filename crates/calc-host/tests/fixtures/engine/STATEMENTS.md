@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **603 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **615 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 603 or select a group](#run-from-the-repository-root).
+[Run all 615 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -54,6 +54,35 @@ This snapshot covers the first 429 workbooks on 28 December 2026. Only the cases
 | An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
 
 ## Further experiments
+
+### Identical input text through Formula and Formula2
+
+The Excel script uses the legacy `Formula` property for `type` and the array-aware `Formula2` property for `formula`. In these cases D2 receives the same expression through both properties. H1 uses FORMULATEXT to read it back. All 41 disagreements in this batch are **values returned by H1**. The numeric results and spill children agree.
+
+- [A scalar function](ms-dialect-scalar/scenario.json). Following legacy entry Excel returns `=SQRT(@A1:A3)` and DNA Calc returns `=SQRT(A1:A3)`. Switching to Formula2 restores agreement and switching back reproduces the difference through rebuild.
+- [A nested scalar function](ms-dialect-nested/scenario.json). Excel inserts the operator inside SQRT even under SUM. In [the branch case](ms-dialect-branch/scenario.json), it appears before IF. In [the vector case](ms-dialect-vector/scenario.json), Excel inserts two operators.
+- [A bare range](ms-dialect-range/scenario.json) and [explicit intersection](ms-dialect-explicit/scenario.json) agree throughout. These controls help distinguish a difference in translating the expression from a general inability to apply intersection.
+
+```text
+cargo xtask scenario --case ms-dialect-scalar --case ms-dialect-nested --case ms-dialect-range --out target/formula-entry
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 12 workbooks and 107 states. Of 630 formula readings, 589 matched and 41 differed. A fresh Excel session reproduced all 79 states in 9 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-dialect-blocked](ms-dialect-blocked/scenario.json) | Leave an obstruction inside the potential output. Change the entry property, remove the obstruction and return to scalar evaluation. | 0 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-dialect-branch](ms-dialect-branch/scenario.json) | Select between a range and a scalar. Change the active branch before replacing the formula using the other property. | 5 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-dialect-explicit](ms-dialect-explicit/scenario.json) | Compare an explicit intersection with the one Excel inserts. Read the formula after replacing the same text twice. | 0 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-dialect-index](ms-dialect-index/scenario.json) | Use INDEX with row zero as a reference returning the whole range. Switch formula properties without changing the text. | 6 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-dialect-manual](ms-dialect-manual/scenario.json) | Rewrite a scalar as an array in manual mode, calculate just its readers and then its anchor. Reverse the switch before leaving manual mode. | 0 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-dialect-name](ms-dialect-name/scenario.json) | Repeat the property switch with a workbook name denoting a range. | 6 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-dialect-nested](ms-dialect-nested/scenario.json) | Contrast the intersection site inside a scalar function with the enclosing sum. | 6 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-dialect-offset](ms-dialect-offset/scenario.json) | Return a three-row reference from OFFSET, then compare implicit intersection with a dynamic spill. | 6 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-dialect-range](ms-dialect-range/scenario.json) | Enter the same reference through each Excel formula property. Read the inserted intersection operator and watch spill children disappear. | 0 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-dialect-row](ms-dialect-row/scenario.json) | Place the formula under the middle of a horizontal reference. Compare column selection with a horizontal spill. | 0 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-dialect-scalar](ms-dialect-scalar/scenario.json) | Pass a range to SQRT, switching between scalar and array evaluation before and after changing its inputs. | 6 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-dialect-vector](ms-dialect-vector/scenario.json) | Use an array constant in an arithmetic expression with a range. Check whether a scalar result or a spill survives each rewrite. | 6 | 0 |
 
 ### Assigning the same name definition again
 
@@ -1193,7 +1222,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 603 cases against saved Excel readings.
+# Replay all 615 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 129 cases from other implementations and conformance reports.
