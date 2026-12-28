@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **401 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **408 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 The [48 cases on names and conditional counts](#names-and-conditional-counts)
 expose two differences. Excel includes a named subtotal in an outer total
@@ -23,9 +23,47 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 401 or select a group](#run-from-the-repository-root).
+[Run all 408 or select a group](#run-from-the-repository-root).
 
 ## Further experiments
+
+### When one array result feeds the next
+
+In [the forward sequence](creator-cse-sequence/scenario.json), B1 is 10 and
+A2 through A5 hold 1, 2, 4 and 8. Enter `=B1:B4+A2:A5` as a single legacy
+Ctrl+Shift+Enter formula in B2:B5. With iteration off, Excel returns
+**11, 13, 17, 25**, matching the separate formulas in column C.
+DNA Calc reports missing inputs. The [reverse sequence](creator-cse-sequence-reverse/excel.json)
+also works in Excel. DNA Calc refuses it as circular. Microsoft describes
+this behaviour as [CSE breakup](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-vs-legacy-cse-array-formulas).
+The [two-seed case](creator-cse-lag-two/scenario.json) makes two independent
+sequences within a single array.
+
+There is a separate difference even for an array with no such dependency.
+In [the whole-array case](creator-cse-whole/excel.json), B1:B4 contains one
+legacy formula and both engines sum its results to 140 at open. Excel says
+`ISFORMULA(B3)` is TRUE. DNA Calc says FALSE. The same difference appears
+in the [row-major case](creator-cse-row-order/scenario.json).
+
+Seven additional trials asked Range.Calculate to calculate only part of a
+legacy array. Excel rejected those requests. They are excluded from these
+counts and fixtures because the runner requires successful Excel steps.
+
+```powershell
+cargo xtask scenario --case creator-cse-sequence --case creator-cse-sequence-reverse --case creator-cse-whole --out target/legacy-sequences
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 7 workbooks and 64 states. Of 515 formula readings, 321 matched and 36 differed. DNA Calc refused 158 readings. A fresh Excel session reproduced all 64 states in 7 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Peter Bartholomew / Sequence calculations](https://eusprig.org/wp-content/uploads/Bartholomew-EuSpRIG-2019.pdf#page=7) | [creator-cse-lag-two](creator-cse-lag-two/scenario.json) | Read two rows back to produce two independent sequences inside a single legacy array. Edit just one seed. | 0 | 42 |
+| [Charles Williams / RangeCalc](https://decisionmodels.com/downloads.htm) | [creator-cse-row-order](creator-cse-row-order/scenario.json) | Use row-major calculation on an entire array and then the individual cells that read it. | 10 | 0 |
+| [Peter Bartholomew / Sequence calculations](https://eusprig.org/wp-content/uploads/Bartholomew-EuSpRIG-2019.pdf#page=7) | [creator-cse-sequence](creator-cse-sequence/scenario.json) | Compare an array reading the preceding row of its own output with an explicit four-cell chain. Change an interior increment and the seed. | 7 | 40 |
+| [Peter Bartholomew / Sequence calculations](https://eusprig.org/wp-content/uploads/Bartholomew-EuSpRIG-2019.pdf#page=7) | [creator-cse-sequence-manual](creator-cse-sequence-manual/scenario.json) | Change a seed in manual mode. Calculate the whole array first, then the separate chain and its readers. | 7 | 48 |
+| [Peter Bartholomew / Sequence calculations](https://eusprig.org/wp-content/uploads/Bartholomew-EuSpRIG-2019.pdf#page=7) | [creator-cse-sequence-reverse](creator-cse-sequence-reverse/scenario.json) | Use the next output row as a precedent. Compare the explicit calculation in reverse order. | 1 | 28 |
+| [Charles Williams / RangeCalc](https://decisionmodels.com/downloads.htm) | [creator-cse-whole](creator-cse-whole/scenario.json) | Change the first and last inputs. Calculate B1:B4 and then only the readers, before calculating the full block. | 11 | 0 |
+| [gridcraft #1636](https://github.com/storytold/gridcraft/issues/1636) | [other-gc-intersect-entry](other-gc-intersect-entry/scenario.json) | Enter identical text using Formula and Formula2, then switch which column uses implicit intersection. | 0 | 0 |
 
 ### Which sheet owns the pending calculation?
 
@@ -607,13 +645,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 401 cases against saved Excel readings.
+# Replay all 408 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
-# Replay the 128 cases from other implementations and conformance reports.
+# Replay the 129 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 337 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 344 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.
