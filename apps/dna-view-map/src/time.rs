@@ -196,11 +196,22 @@ pub(super) fn iteration(now: Option<IterationChoice>) -> Option<IterationChoice>
     (next != now).then_some(next)
 }
 
+/// The name by which the clock knows the model. One Excel has one clock for all its workbooks, so each model has a name
+/// of its own.
+fn model_name() -> String {
+    #[cfg(target_arch = "wasm32")]
+    let made = dna_kit::format_utc_millis(leptos::web_sys::js_sys::Date::now() as u64);
+    #[cfg(not(target_arch = "wasm32"))]
+    let made = None::<String>;
+    made.map_or_else(|| "Model".into(), |made| format!("Model {}", made.trim_end_matches('Z').replace('T', " ")))
+}
+
 /// Puts a clock on this worksheet, with its cells labelled and named.
 pub(super) fn clock_changes(sheet: Sheet, name: &str, now: Option<IterationChoice>) -> Vec<Change> {
+    let tick = format!("=RTD(\"DnaCalc.Clock\",,\"{}\",\"tick\",B4,AND(B5,NOT(B6)),B7,B8)", model_name());
     let rows: [(&str, &str, &str, &str); 8] = [
         ("Time", "Time", "=B2*B3", "The time now: ticks times the size of a tick"),
-        ("Tick", "Time.Tick", "=RTD(\"DnaCalc.Clock\",,\"Model\",\"tick\",B4,AND(B5,NOT(B6)),B7,B8)", "DNA Calc's clock counts up while it runs. Excel needs a server of that name to count"),
+        ("Tick", "Time.Tick", &tick, "DNA Calc's clock counts up while it runs. Excel needs the DNA Calc clock add-in for it"),
         ("Size of a tick", "Time.Step", "1", "How much time one tick stands for"),
         ("Ticks per second", "Time.Rate", "5", "How fast it runs"),
         ("Running", "Time.Running", "FALSE", ""),

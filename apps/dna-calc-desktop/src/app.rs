@@ -16,6 +16,7 @@ mod manage_addins;
 mod update;
 mod window;
 mod windows;
+mod workshop;
 #[cfg(windows)]
 mod classic_com;
 #[cfg(windows)]
@@ -100,6 +101,8 @@ struct Options {
     /// `--edit-macros`: the shown workbook's macros are in a folder that a code editor opens, and
     /// its edits come into the workbook.
     edit_macros: bool,
+    /// `--editor`: the program that opens macros in this run, whatever the person chose in the Workshop.
+    editor: Option<PathBuf>,
 }
 
 fn options(args: &[String]) -> Result<Options, String> {
@@ -126,6 +129,7 @@ fn options(args: &[String]) -> Result<Options, String> {
         macros: None,
         debug_vba: false,
         edit_macros: false,
+        editor: None,
     };
     let mut args = args.iter().enumerate();
     while let Some((position, arg)) = args.next() {
@@ -163,6 +167,13 @@ fn options(args: &[String]) -> Result<Options, String> {
             "--trust-macros" => o.trust_macros = true,
             "--debug-vba" => o.debug_vba = true,
             "--edit-macros" => o.edit_macros = true,
+            "--editor" => {
+                let program = PathBuf::from(value()?);
+                if !program.is_absolute() || !program.is_file() {
+                    return Err(format!("--editor needs the full path of a program, not {}", program.display()));
+                }
+                o.editor = Some(program);
+            }
             "--macros" => {
                 let text = value()?;
                 o.macros = Some(
@@ -270,6 +281,8 @@ struct App {
     vba_debugging: RefCell<Option<crate::vba_debug::VbaDebugging>>,
     vba_debug_tried: Cell<Option<calc_skin::WorkbookId>>,
     dna_kode_start: macro_tools::DnaKodeStart,
+    /// What opens once the person has chosen an editor in the Workshop.
+    waiting: RefCell<Option<workshop::Waiting>>,
     /// The page's messages that arrived while VBA was stopped and wait for the stopped call to return,
     /// in order, and whether they are being delivered now.
     break_held: RefCell<VecDeque<(Rc<Window>, String)>>,
@@ -1236,6 +1249,7 @@ Open the download page now?"
         vba_debugging: RefCell::new(None),
         vba_debug_tried: Cell::new(None),
         dna_kode_start: macro_tools::DnaKodeStart::default(),
+        waiting: RefCell::default(),
         break_held: RefCell::default(),
         replaying: Cell::new(false),
         updates: Rc::new(updates),

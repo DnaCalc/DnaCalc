@@ -671,6 +671,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "calc-clock"
+version = "0.3.0"
+dependencies = [
+ "wasm-bindgen",
+ "wasm-bindgen-test",
+]
+
+[[package]]
+name = "calc-clock-addin"
+version = "0.3.0"
+dependencies = [
+ "calc-clock",
+ "calc-xll-abi",
+ "windows 0.61.3",
+ "windows-core 0.61.2",
+]
+
+[[package]]
 name = "calc-com-host"
 version = "0.3.0"
 dependencies = [
@@ -867,6 +885,7 @@ name = "calc-host"
 version = "0.3.0"
 dependencies = [
  "calc-catalogue",
+ "calc-clock",
  "calc-doc",
  "calc-doc-model",
  "calc-engine",

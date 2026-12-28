@@ -38,6 +38,7 @@ Two things lie across the levels and hold no parts of their own:
 | Side panels | Dock | Tools and pages that stay open beside any view, on the right or below | |
 | Sheet tabs | `sheet-tabs` | The worksheets | |
 | Status bar | Strip | What the application is doing, figures about the selection, display mode and zoom | |
+| File page, Workshop | `file-page`, `workshop` (`full_page.rs`) | Pages over the whole window, left with Esc: the workbook as a file, and what the person writes macros and add-ins in | A view: neither shows the sheet |
 | Dialogs and menus | Overlay | What stands above everything until it is answered or closed | |
 
 ## Rules that keep it clear

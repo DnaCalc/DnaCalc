@@ -25,6 +25,7 @@ pub mod bridge;
 mod customize;
 mod document_chrome;
 pub mod file_page;
+mod full_page;
 mod host_desktop;
 mod landing;
 mod macros;
@@ -43,6 +44,7 @@ mod system_clipboard;
 mod toolbar_menu;
 mod update;
 mod view_menu;
+pub mod workshop;
 mod view_requests;
 
 pub use document_chrome::bar_shown;
@@ -354,6 +356,7 @@ pub fn start(registry: &Registry, session: Session, startup: dna_kit::arrange::S
     session.install(dna_kit::dialogs::settings_file::commands(session));
     session.install(suggestion::commands(session));
     session.install(update::commands(session));
+    session.install(dna_kit::workshop::commands(session));
     registry.arrange(session, startup);
     start_check::install(registry, session);
     chrome
@@ -747,6 +750,7 @@ pub fn probe(session: Session) -> serde_json::Value {
         "selection_targets": session.selection_targets(),
         "arranging": arranging::probe(session),
         "file": file_page::probe(session),
+        "workshop": workshop::probe(session),
         "view_menu": view_menu::probe(session),
         "customize": customize::probe(session),
         "suggestion": suggestion::probe(session),
@@ -1344,6 +1348,7 @@ pub fn workbook(
             </nav>
             {file_control}
             {file_page::view(session, stage_node)}
+            {workshop::view(session, stage_node)}
             {dna_kit::workbook_open::mount(session)}
             {dna_kit::command_bar::view_menu(session)}
             {toolbar_menu::mount(session)}
