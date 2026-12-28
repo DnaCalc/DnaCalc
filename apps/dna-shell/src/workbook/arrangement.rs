@@ -22,7 +22,7 @@ struct Outcome(RwSignal<Option<String>>);
 pub(super) fn commands(session: Session) -> Vec<ViewCommand> {
     let outcome = session.local::<Outcome>().0;
     vec![
-        ViewCommand::global(arrange::grid::MENUS, "Menus and toolbars instead of the ribbon", &[], move |_| arrange::grid::switch(session)),
+        ViewCommand::global(arrange::grid::MENUS, "Retro", &[], move |_| arrange::grid::switch(session)),
         ViewCommand::global(REPAIR, "Repair my saved views", &[], move |_| {
             let lost = arrange::repair(session)?;
             outcome.set(Some(match lost.as_slice() {

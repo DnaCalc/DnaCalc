@@ -13,9 +13,12 @@ workbook as the grid: a card is a row, a lane is a value, and moving a card ente
 
 The Board opens with the list on the active worksheet, else with the first.
 
+There is no Name Box, formula bar or row of sheet tabs around it. The List box goes to the lists of every worksheet, and the Row panel shows and
+changes all fields of a card; a formula's text shows when the mouse is on its value there.
+
 ## Where it starts
 
-1. **Nothing in the workbook.** Three ready boards (tasks, sales, hiring) or lanes of the person's own. Each is an Excel table with a list of
+1. **Nothing in the workbook.** Three ready boards (tasks, sales, Kanban) or lanes of the person's own. Each is an Excel table with a list of
    allowed values on its lane column, on the empty worksheet that is there. The field for the first card is open at once. The headers, their
    allowed values and the table over them are three steps of Undo, and a column that is added up from the start is a fourth.
 2. **A list with an obvious column.** A few typed values that repeat, best in a column called status, stage, state or the like. The Board opens

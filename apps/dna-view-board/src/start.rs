@@ -24,7 +24,7 @@ const READY: [Ready; 3] = [
         id: "sales", name: "Sales", what: "Deals by stage, with their value added up",
         columns: &["Deal", "Stage", "Company", "Value", "Closes"], lanes: &["Lead", "Proposal", "Negotiation", "Won", "Lost"], total: Some("Value"),
     },
-    Ready { id: "hiring", name: "Hiring", what: "Candidates by step", columns: &["Candidate", "Stage", "Role", "Interview"], lanes: &["Applied", "Interview", "Offer", "Hired", "Not now"], total: None },
+    Ready { id: "kanban", name: "Kanban", what: "Work that flows from an idea to done", columns: &["Card", "Status", "Type", "Owner", "Due"], lanes: &["Backlog", "Ready", "In progress", "Review", "Done"], total: None },
 ];
 
 /// A name for a table that Excel allows and no list has.

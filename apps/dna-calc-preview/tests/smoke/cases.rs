@@ -26618,7 +26618,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "(() => { const menu = document.querySelector('.dna-view-menu [role=menu]'); \
                  const all = [...menu.querySelectorAll('*')].filter(e => !e.children.length).map(e => e.textContent.trim()).filter(text => text); \
                  const at = text => all.indexOf(text); \
-                 return all.filter(text => /Grid|Retro/.test(text)).join() === 'Grid' && at('Board') === at('Grid') + 1 && at('Menus and toolbars instead of the ribbon') > at('Model map') && at('App builder') > at('Model map') \
+                 return all.filter(text => /Grid|Retro/.test(text)).join() === 'Grid,Retro' && at('Board') === at('Grid') + 1 && at('Retro') > at('Model map') && at('App builder') > at('Model map') \
                     && !!menu.querySelector('[role=separator]') && !all.includes('Views') && !all.includes('Apps in this workbook') && !all.includes('App') \
                     && !all.some(text => /^(Ctrl\\+Alt|Alt\\+Shift)\\+\\d$/.test(text)) && at('Panels') > at('Side by side with') && at('Customize…') > at('Panels'); })()")),
             Action::Click("[data-node='views.grid-menus']"),
@@ -29231,6 +29231,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='view.board']"),
             Action::Wait(Check::Rendered("[data-board=start]", true)),
             Action::Wait(Check::Count("[data-board-ready]", 3)),
+            Action::Wait(Check::Absent("formula-bar")),
+            Action::Wait(Check::Absent("name-box")),
+            Action::Wait(Check::Absent("[aria-label='Worksheets']")),
             Action::Click("[data-board-ready=sales]"),
             // The field for the first card is open, and stays open for the next.
             Action::Wait(Check::Focused("[data-board=new-card]")),

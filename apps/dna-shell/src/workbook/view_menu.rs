@@ -75,7 +75,7 @@ fn groups(session: Session) -> Vec<Vec<CommandNode>> {
         }
         // The Grid's other look is a switch, there while the Grid has the input.
         if grid::both(session) && is_grid(&session.view()) {
-            let label = "Menus and toolbars instead of the ribbon";
+            let label = "Retro";
             groups.insert(1.min(groups.len()), vec![CommandNode::toggle(LOOK, label, grid::MENUS)]);
         }
         let mut beside: Vec<_> = choices.iter().filter(listed)

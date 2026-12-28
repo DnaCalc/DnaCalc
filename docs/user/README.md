@@ -41,7 +41,7 @@ in; choose another there. Every view shows the same workbook, and what you chang
 | **Model map** | A model as blocks and wires: named cells, and which formula uses which. It can run through time and draw what happens. |
 
 **The grid without a ribbon.** If you prefer the menus and toolbars that Excel had before the ribbon, open the same menu in the grid and tick
-**Menus and toolbars instead of the ribbon**. It is off at first. DNA Calc remembers your choice for the next time; click it again to have the
+**Retro**. It is off at first. DNA Calc remembers your choice for the next time; click it again to have the
 ribbon back.
 
 **The Board.** Each row of a list is a card, and the cards stand in lanes. A list of jobs with a Status column shows one lane for each status.
