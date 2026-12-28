@@ -372,6 +372,7 @@ fn runs_from(it: &Try, name: &str) -> std::process::Child {
 /// Native-only: CalcVBA's service runs on after its last use. It is put aside, and goes once it has ended.
 #[cfg(unix)]
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "macOS does not say that a program runs, and DNA Calc has no updates for Macs yet")]
 fn a_helper_that_runs_is_put_aside() {
     let mut it = Try::new("helper");
     let mut helper = runs_from(&it, "calcvba-service.exe");
@@ -391,6 +392,7 @@ fn a_helper_that_runs_is_put_aside() {
 /// Native-only: DNA Kode is open. Its folder changes only once it is closed; a release that leaves it alone does not wait.
 #[cfg(unix)]
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "macOS does not say that a program runs, and DNA Calc has no updates for Macs yet")]
 fn an_open_program_in_a_folder_keeps_the_whole_folder() {
     let mut it = Try::new("inner");
     let mut editor = runs_from(&it, "DnaKode/DnaKode.IDE.exe");
@@ -526,6 +528,7 @@ fn stays() {
 /// Native-only: a DNA Calc that no lock file shows, such as one of another person of this computer, keeps all files, and the
 /// update takes them once it has ended. Windows Server 2025 itself would exchange the program.
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "macOS does not say that a program runs, and DNA Calc has no updates for Macs yet")]
 fn a_program_that_runs_keeps_its_file() {
     let mut it = Try::new("runs");
     let own = std::env::current_exe().unwrap();
