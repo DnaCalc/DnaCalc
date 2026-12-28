@@ -540,13 +540,6 @@ pub fn paginate_within(
     };
     let dimensions = |area: Area, scale: f64| -> Result<(Vec<Slice>, Vec<Slice>), String> {
         let a = area.area().ok_or_else(|| fail("Invalid print area"))?;
-        if title_rows.is_some_and(|(r, _)| r > a.first().row())
-            || title_columns.is_some_and(|(c, _)| c > a.first().column())
-        {
-            return Err(fail(
-                "Title bands after the start of the print area need Excel pagination measurements",
-            ));
-        }
         let rb = breaks(true, area)?;
         let cb = breaks(false, area)?;
         let d = device_metrics(&m, geometry, scale, a.last().row());
@@ -674,7 +667,10 @@ pub fn paginate_within(
     let mut column_breaks = BTreeMap::new();
     let record = |axis: &mut BTreeMap<u32, bool>, slices: &[Slice]| {
         for pair in slices.windows(2) {
-            let line = if pair[0].manual { pair[0].last + 1 } else { pair[1].first };
+            // A page that ends in the title band ends there, though the next one goes on after the band.
+            let after = pair[0].last + 1;
+            let in_titles = pair[1].title.is_some_and(|(first, last)| (first..=last).contains(&after));
+            let line = if pair[0].manual || in_titles { after } else { pair[1].first };
             *axis.entry(line).or_default() |= pair[0].manual;
         }
     };
@@ -835,6 +831,42 @@ mod tests {
         assert_eq!(q.pages[1].body.0.2, 1);
         assert_eq!(q.pages[1].body.0.3, 5);
         assert_eq!(q.pages[3].body.0.2, 21);
+    }
+    /// Where Excel 16.0.20729 ends the pages (28 Dec 2026, Letter, Aptos Narrow 11) when the print titles stand before,
+    /// at and after the start of what is printed: a page before the band has no titles, a page that begins in the band
+    /// has all of it. Data in A1:T200, rows 3 and 4 40 points high, column C 20 characters wide.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn titles_anywhere_in_the_print_area_end_the_pages_as_excel_does() {
+        let geometry = Geometry {
+            rows: vec![(3, Some(40.), false), (4, Some(40.), false)],
+            columns: vec![(3, 3, Some(20.7109375), false)],
+            default_font: Some("Aptos Narrow".into()),
+            ..Geometry::default()
+        };
+        let mut settings = PageSettings::default();
+        for (side, inches) in [("left", "0.7"), ("right", "0.7"), ("top", "0.75"), ("bottom", "0.75")] {
+            set(&mut settings, "pageMargins", side, inches);
+        }
+        let mut cases = 0;
+        for line in include_str!("titles-in-area.tsv").lines().skip(1) {
+            let [rows, columns, printed, expected] = line.split('\t').collect::<Vec<_>>()[..] else { panic!("{line}") };
+            let band = |text: &str| text.split_once(':').map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap()));
+            let printed = match printed {
+                "all" => area(1, 1, 200, 20),
+                "B2:S190" => area(2, 2, 190, 19),
+                "A4:T190" => area(4, 1, 190, 20),
+                other => panic!("{other}"),
+            };
+            let plan = paginate(&settings, &geometry, &[printed], band(rows), band(columns)).unwrap();
+            let breaks = plan.breaks();
+            let mut found: Vec<String> = breaks.rows.iter().map(|(row, _)| format!("r{row}")).collect();
+            found.extend(breaks.columns.iter().map(|(column, _)| format!("c{column}")));
+            found.push(format!("pages {}", plan.pages.len()));
+            assert_eq!(found.join(" "), expected, "{line}");
+            cases += 1;
+        }
+        assert_eq!(cases, 30);
     }
     // Measurements: UI27 q4-manual saved.xlsx SHA256
     // 16ca94926eb5f82ac4cdb73435eafec942cabcc55a827e4751b983746dcdff38.

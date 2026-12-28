@@ -641,6 +641,18 @@ impl WorkbookEvents {
         self.run_procedure_inner(session, request, arguments, Some(answers), None)
     }
 
+    /// Show the form `name` of the project, as a macro does, and take `steps` in it. Then it closes.
+    pub fn show_form(
+        self: &Rc<Self>, session: &mut HostSession, name: &str, steps: Vec<calc_vba::calcforms::FormStep>, answers: &DialogAnswers,
+    ) -> InvocationRecord {
+        use calc_vba::calcforms;
+        let name = ProcedureArg::Text(name.to_owned());
+        let ProcedureArg::Text(form) = &name else { unreachable!() };
+        calcforms::play(form, steps, || {
+            self.run_procedure_inner(session, calcforms::SHOW_FORM, std::slice::from_ref(&name), Some(answers), None)
+        })
+    }
+
     /// Deliver the drawing click from its saved assignment in a workbook with an enabled project.
     pub fn click_shape(
         self: &Rc<Self>,

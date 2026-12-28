@@ -1147,10 +1147,19 @@ impl WorkbookAutomation {
             });
         }
         on("ShapeRange", "ZOrder", Method, |m, t, c| {
-            match m.ranged(t)?.as_slice() {
-                [shape] => m.invoke_named(shape, "ZOrder", Method, &c.args),
-                _ => Err(AutoError::not_modelled("ShapeRange.ZOrder of several shapes", SHAPES)),
+            // One after the other, so that they keep their order among each other, as the commands of the ribbon do.
+            let mut shapes = Vec::new();
+            for shape in m.ranged(t)? {
+                shapes.push((geometry::integer(&m.invoke_named(&shape, "ZOrderPosition", Get, &[])?)?, shape));
             }
+            shapes.sort_by_key(|(position, _)| *position);
+            if matches!(geometry::integer(one(c)?)?, 1 | 2) {
+                shapes.reverse();
+            }
+            for (_, shape) in shapes {
+                m.invoke_named(&shape, "ZOrder", Method, &c.args)?;
+            }
+            Ok(AutoValue::Empty)
         });
         on("ShapeRange", "Select", Method, |m, t, c| {
             let shapes = m.ranged(t)?;

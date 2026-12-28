@@ -1185,7 +1185,7 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `view.close-companion` | Close the view beside this one | Closes the view beside the one on the stage. |  |  |  |  |  |  |
 | `view.companion` | Open a view beside this one | Opens the view with the given id beside the one on the stage. | `{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"}` |  |  |  |  |  |
 | `view.forms` | Show App builder | Puts the Forms maker on the stage. |  |  |  |  |  |  |
-| `view.grid-menus` | Menus and toolbars instead of the ribbon | Gives the grid menus and toolbars in place of the ribbon, or the ribbon in place of those, and remembers it for the next window. It needs the grid to be the view with the input. |  |  |  |  |  |  |
+| `view.grid-menus` | Retro | Gives the grid menus and toolbars in place of the ribbon, or the ribbon in place of those, and remembers it for the next window. It needs the grid to be the view with the input. |  |  |  |  |  |  |
 | `view.inspector` | Show Inspector | Puts the Inspector on the stage. |  |  |  |  |  |  |
 | `view.macro-back` | Previous view or cell | Goes back to the view, panel or cell that was there before a macro changed it. |  | !editing |  | Alt+ArrowLeft (component) |  |  |
 | `view.map` | Show Model map | Puts the Model map on the stage. |  |  |  |  |  |  |

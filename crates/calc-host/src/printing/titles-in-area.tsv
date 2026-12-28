@@ -1,0 +1,31 @@
+title rows	title columns	printed	Excel: first rows and columns of the pages after the first, pages
+-	-	all	r42 r86 r130 r174 c9 c18 pages 15
+-	-	B2:S190	r43 r87 r131 r175 c10 c19 pages 15
+-	-	A4:T190	r47 r91 r135 r179 c9 c18 pages 15
+1:2	-	all	r42 r84 r126 r168 c9 c18 pages 15
+1:2	-	B2:S190	r42 r84 r126 r168 c10 c19 pages 15
+1:2	-	A4:T190	r45 r87 r129 r171 c9 c18 pages 15
+3:4	-	all	r42 r81 r120 r159 r198 c9 c18 pages 18
+3:4	-	B2:S190	r43 r82 r121 r160 c10 c19 pages 15
+3:4	-	A4:T190	r44 r83 r122 r161 c9 c18 pages 15
+5:8	-	all	r42 r82 r122 r162 c9 c18 pages 15
+5:8	-	B2:S190	r43 r83 r123 r163 c10 c19 pages 15
+5:8	-	A4:T190	r47 r87 r127 r167 c9 c18 pages 15
+40:60	-	all	r42 r84 r107 r130 r153 r176 r199 c9 c18 pages 24
+40:60	-	B2:S190	r43 r84 r107 r130 r153 r176 c10 c19 pages 21
+40:60	-	A4:T190	r47 r84 r107 r130 r153 r176 c9 c18 pages 21
+60:62	-	all	r42 r86 r127 r168 c9 c18 pages 15
+60:62	-	B2:S190	r43 r87 r128 r169 c10 c19 pages 15
+60:62	-	A4:T190	r47 r91 r132 r173 c9 c18 pages 15
+-	1:1	all	r42 r86 r130 r174 c9 c17 pages 15
+-	1:1	B2:S190	r43 r87 r131 r175 c9 c17 pages 15
+-	1:1	A4:T190	r47 r91 r135 r179 c9 c17 pages 15
+-	3:3	all	r42 r86 r130 r174 c9 c16 pages 15
+-	3:3	B2:S190	r43 r87 r131 r175 c10 c17 pages 15
+-	3:3	A4:T190	r47 r91 r135 r179 c9 c16 pages 15
+-	12:13	all	r42 r86 r130 r174 c9 c18 pages 15
+-	12:13	B2:S190	r43 r87 r131 r175 c10 c19 pages 15
+-	12:13	A4:T190	r47 r91 r135 r179 c9 c18 pages 15
+3:4	3:3	all	r42 r81 r120 r159 r198 c9 c16 pages 18
+3:4	3:3	B2:S190	r43 r82 r121 r160 c10 c17 pages 15
+3:4	3:3	A4:T190	r44 r83 r122 r161 c9 c16 pages 15

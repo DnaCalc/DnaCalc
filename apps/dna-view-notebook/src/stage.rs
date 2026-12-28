@@ -860,7 +860,7 @@ fn prose_editor(state: State, id: AnchorId, markdown: Memo<String>) -> impl Into
         <form on:submit=move |event| {
             event.prevent_default();
             save(commands::AfterText::Stay);
-        } on:focusout=move |event| {
+        } on:mousedown=dna_kit::mac::pressed_button_takes_focus on:focusout=move |event| {
             // Pressing elsewhere keeps the words. The cell stays open, so nothing moves under the pointer.
             use leptos::wasm_bindgen::JsCast;
             let within = event.related_target()

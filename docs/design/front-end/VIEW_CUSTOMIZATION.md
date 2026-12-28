@@ -49,7 +49,7 @@ views. A workbook holds one App today, so there is no list by name and no "New A
   name for it, 24 Dec 2026; "Revert to factory settings" before). The version that came with DNA Calc is
   always underneath; undoing drops the person's version and nothing else.
 - **The Grid is one view with two looks (Govert, 28 Dec 2026).** The list of views has "Grid" once. While the Grid
-  has the input, the switch "Menus and toolbars instead of the ribbon" stands under the views. Underneath they
+  has the input, the switch "Retro" stands under the views. Underneath they
   stay two documents. `menus` in the person's settings remembers the look; the window opens on it where its
   arrangement opens on either. Manage views has one line for both, unless an arrangement has only one of them.
   The rules are in `workspace.rs` and `arrange/grid.rs`.

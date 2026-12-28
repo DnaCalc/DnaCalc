@@ -514,10 +514,10 @@ impl WorkbookAutomation {
     }
 
     /// An argument as the text a user would type: text as it is, numbers by their shortest
-    /// round-trip decimal, logicals as TRUE/FALSE, Empty as nothing (a clear).
+    /// round-trip decimal, logicals as TRUE/FALSE, Empty and Null as nothing (a clear).
     pub(super) fn entry_of(value: &AutoValue) -> Result<String, AutoError> {
         Ok(match value {
-            AutoValue::Empty | AutoValue::Missing => String::new(),
+            AutoValue::Empty | AutoValue::Missing | AutoValue::Null => String::new(),
             AutoValue::Text(t) => t.to_string_lossy(),
             AutoValue::R8(n) => n.to_string(),
             AutoValue::I4(n) => n.to_string(),

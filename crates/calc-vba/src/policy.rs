@@ -1,9 +1,10 @@
 //! The capability policy a VBA project runs under (CalcVBA `PolicyHost`).
 //!
 //! The policy belongs to the load: a [`LoadContext`] names it, and every host built for that load is
-//! wrapped. Guarded (CalcVBA's `PolicyMode::Safe` until the post-vx1 rename, dc-8ovd) denies the
-//! eight capabilities (files, processes, environment, settings, `Declare`, COM activation,
-//! `SendKeys`/`AppActivate`) with the VBA errors 70, 53 and 429, `Full` lets them reach the host,
+//! wrapped. Guarded (CalcVBA's `PolicyMode::Safe` until the post-vx1 rename, dc-8ovd) denies
+//! seven capabilities (files, processes, environment, `Declare`, COM activation,
+//! `SendKeys`/`AppActivate`) with the VBA errors 70, 53 and 429, and gives a project settings that
+//! only it sees and that end with it. `Full` lets all eight reach the host,
 //! and both write the context's audit log ([`LoadContext::audit`]). With no policy (the default),
 //! nothing is wrapped and behaviour is what it was before the policy existed.
 
@@ -70,6 +71,8 @@ pub(crate) fn wrap(context: &LoadContext, host: Arc<dyn HostServices>) -> Arc<dy
     } else {
         denied
     };
+    // `SaveSetting` and the like reach a store of the project's own there (`SpreadsheetHost::settings`).
+    let denied = denied.difference(CapabilitySet::of(&[Capability::Settings]));
     PolicyHost::with_denied(host, denied).with_audit(audit.clone()).into_host()
 }
 

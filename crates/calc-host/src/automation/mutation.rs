@@ -1652,6 +1652,8 @@ fn put_value(value: &AutoValue, date_system: Option<DateSystem>) -> Result<Put, 
             CalcValue::number(*raw)
         }
         AutoValue::Currency(units) if date_system.is_some() => return Ok(Put::Currency(*units)),
+        // Null empties the cell (Excel 16.0.20729, 28 Dec 2026).
+        AutoValue::Null => return Ok(Put::Input(None)),
         // Value2 stores the amount whole and leaves the format (dc-xepkm).
         AutoValue::Currency(units) => CalcValue::number(*units as f64 / 10_000.0),
         _ => worksheet_function::to_calc(value)?,

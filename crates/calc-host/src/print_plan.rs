@@ -65,6 +65,20 @@ pub fn page_settings(host: &HostState, sheet: SheetId) -> PageSettings {
     }
 }
 
+/// The rows or columns `spans` in order, those that touch as one.
+fn joined(spans: impl Iterator<Item = (u32, u32)>) -> Vec<(u32, u32)> {
+    let mut spans: Vec<_> = spans.collect();
+    spans.sort_unstable();
+    let mut out: Vec<(u32, u32)> = Vec::new();
+    for (first, last) in spans {
+        match out.last_mut() {
+            Some(before) if first <= before.1.saturating_add(1) => before.1 = before.1.max(last),
+            _ => out.push((first, last)),
+        }
+    }
+    out
+}
+
 /// The print ranges: the print area, else the used area, formatted cells and merges, extended to
 /// `extent` (the last row and column a drawing reaches; `(0, 0)` for none).
 pub fn print_areas(
@@ -136,12 +150,21 @@ pub fn print_areas(
             right = right.max(cell.column());
         }
     }
-    for r in crate::format_regions(host, GridArea::full_sheet(sheet))?
-        .into_iter()
-        .filter(|r| r.format != 0)
-    {
-        bottom = bottom.max(r.area.last().row());
-        right = right.max(r.area.last().column());
+    // The format of whole columns or rows prints where something else reaches, and adds no pages of its own. Where columns
+    // and rows cross, their format comes in pieces, of which only the last reaches the edge.
+    let mut regions = crate::format_regions(host, GridArea::full_sheet(sheet))?;
+    regions.retain(|region| region.format != 0);
+    let rows = joined(regions.iter().filter(|r| r.area.last().column() == calc_value::MAX_COLUMNS).map(|r| (r.area.first().row(), r.area.last().row())));
+    let columns = joined(regions.iter().filter(|r| r.area.last().row() == calc_value::MAX_ROWS).map(|r| (r.area.first().column(), r.area.last().column())));
+    let within = |spans: &[(u32, u32)], first: u32, last: u32| {
+        spans[..spans.partition_point(|span| span.0 <= first)].last().is_some_and(|span| last <= span.1)
+    };
+    for area in regions.iter().map(|region| &region.area) {
+        if within(&rows, area.first().row(), area.last().row()) || within(&columns, area.first().column(), area.last().column()) {
+            continue;
+        }
+        bottom = bottom.max(area.last().row());
+        right = right.max(area.last().column());
     }
     for a in &geometry.merges {
         bottom = bottom.max(a.1.2);

@@ -1959,6 +1959,30 @@ fn dc_wgh7b__controls_only_in_the_legacy_drawing_are_read() {
     assert_eq!((drop.range.as_deref(), drop.selected, drop.drop_lines), (Some("$D$2:$D$5"), Some(2), Some(8)));
 }
 
+/// Excel ends a line of a caption with `<br>` alone, and some files hold a place left of its cell. The other controls of the
+/// sheet are read as well, and cells under them can be sorted, for which every place must be known.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_legacy_caption_with_a_line_break_is_read() {
+    let drawing = LEGACY_2007.replacen("Make the\n", "Make the<br>\n", 1).replacen("2, 0, 10, 0", "2, -18600, 10, 0", 1);
+    assert!(drawing.contains("<br>") && drawing.contains("-18600"));
+    let loaded = load(&with_part(LEGACY_CONTROLS, "xl/drawings/vmlDrawing1.vml", drawing.as_bytes()));
+    let [button, _, _, drop] = &loaded.sheets()[0].shapes().controls[..] else { panic!("four controls") };
+    assert_eq!(button.caption.as_deref(), Some("Make the\nreport"));
+    let ChartAnchor::TwoCell { from, .. } = &drop.anchor else { panic!("anchored between two cells") };
+    assert_eq!((from.column, from.column_offset), (2, -18600 * 9525));
+    assert!(loaded.sheet_places(loaded.sheets()[0].id()).is_some());
+
+    // A new caption with lines is read again as written, and replaces a caption of several lines.
+    let sheet = first_sheet(&loaded);
+    let mut controls = loaded.model().definitions().controls(sheet).to_vec();
+    controls[0].caption = Some("Make\nthe\nweek".into());
+    controls[1].caption = Some("One\ntwo".into());
+    let (saved, _) = save_model(&loaded, &edited(&loaded, vec![WorkbookOp::SetControls { sheet, controls: controls.clone() }]));
+    assert!(stored_text(&saved, "xl/drawings/vmlDrawing1.vml").contains("Make<br>"));
+    assert_eq!(load(&saved).sheets()[0].shapes().controls, controls);
+}
+
 /// dc-wgh7b: the first change of such a sheet states all its controls in the worksheet too, as Excel does, and removing
 /// them leaves the other shapes of the legacy drawing.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

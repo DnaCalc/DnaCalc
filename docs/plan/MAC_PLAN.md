@@ -53,7 +53,7 @@ There are two programs to bring to the Mac:
 
 | Program | What it is | Mac state |
 |---|---|---|
-| `dnacalc` (`apps/dnacalc`) | A command line program. `dnacalc serve` also shows the full application in your browser | Runs: 1,436 of 1,436 formulas of the workbook of step 1 match. `serve` is untried in a browser |
+| `dnacalc` (`apps/dnacalc`) | A command line program. `dnacalc serve` also shows the full application in your browser | Runs: 1,436 of 1,436 formulas of the workbook of step 1 match. `serve` works in a browser. Of the page's 1,197 core cases on 2026-12-28 Safari passed all but 15: 9 press Option for Alt, which a Mac uses for characters, 4 paste (Safari's driver does not bring every Cmd+V to the page; by hand six of six arrived), 1 turns the wheel with Ctrl, which the driver leaves out, and 1 sends made-up key events that the cell's editor does not take |
 | `dna-calc-desktop` (`apps/dna-calc-desktop`) | The application with its own window. Runs on Windows and Linux | Runs in its own window. Steps 5 to 7 say what it still needs |
 
 **How the window program works.** The user interface is one web page (Rust compiled to WebAssembly, in
@@ -156,12 +156,17 @@ This shows the whole application on the Mac without our window, so it separates 
 window.
 
 ```sh
+rustup target add wasm32-wasip1                                   # rust-toolchain.toml does not name this one
 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 DNACALC_WEB_PROFILE=dev \
   cargo xtask app bundle classic-preview --out target/page        # 10 to 20 minutes the first time
 target/debug/dnacalc serve --assets target/page                   # prints an address; open it in Chrome, then in Safari
 ```
 
 Safari uses the same engine as our window will. Try the list of step 4 in it.
+
+The page's own cases run in Safari with `cargo xtask app smoke classic-preview --bundle target/page --browser safari --suite core`,
+in an hour. Allow it first (Safari's settings, Developer, "Allow remote automation"), quit Safari, and leave its window in front
+with the screen unlocked until the end: behind another window cases fail that otherwise pass.
 
 ### Step 4: the window
 
@@ -214,8 +219,11 @@ In order of how soon a person misses it:
 5. **Trackpad, Retina and dark mode.** Smooth scrolling, pinch, sharp text on a screen of scale 2, and the window moved
    between two screens of different scale.
 6. **Input methods.** Japanese or Chinese input in a cell and in the formula bar; press and hold for accents.
-7. **Fonts.** Workbooks name Calibri and Aptos, which a Mac lacks unless Office is installed. The page then takes
-   fonts of the same widths where we ship them. Compare column widths with Linux.
+7. **Fonts.** Workbooks name Calibri and Aptos, which a Mac lacks. Office keeps its fonts inside its own programs, so
+   other programs lack them there too. The page then takes fonts of the same widths where we ship them.
+   *Done: the page loads Carlito (`web/boot.js`), and Cambria, Consolas and Segoe UI have stand-ins that every Mac has. On a
+   Mac without them, AutoFit gave each text its room at 11 points and 100%, on a screen of scale 1. Not compared with a
+   Linux computer.*
 
 ### Step 6: macros, native libraries and add-ins
 

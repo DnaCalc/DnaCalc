@@ -99,7 +99,7 @@ exist in CalcVBA's HAL capability table.
 | `fs.read`, `fs.write` | `Open`, `Dir`, `FileCopy`, `Kill`, `MkDir`; file-reading members of any object |
 | `process` | `Shell`, `AppActivate`, starting another program |
 | `env` | `Environ` |
-| `settings` | `GetSetting`, `SaveSetting` and other registry access |
+| `settings` | `GetSetting`, `SaveSetting` and other registry access. In Guarded, and on a page, they are projected: the project has a store of its own in memory, which no other project sees and which ends with it |
 | `ffi` | `Declare`, and `AddressOf` passed to native code |
 | `com.activate` | Creating or binding an origin (c) or (d) object |
 | `ui.keys` | `SendKeys`: keys for DNA Calc's own window, never for another program |
