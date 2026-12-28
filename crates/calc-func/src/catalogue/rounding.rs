@@ -398,20 +398,24 @@ fn whole_reading_with(
 /// them (627 of 627 such bank rows). Excel shows such a value as 2E+308, ISNUMBER is TRUE, and
 /// arithmetic on it is #NUM!. A decimal of 2^1025 or more, which no reading reaches, is #NUM!.
 fn stored(site: &Site<'_>, decimal: &ExactDecimal) -> Step<f64> {
-    stored_with(site, decimal, ExactDecimal::scaled_pc64)
+    stored_with(site, decimal, true)
 }
 
 fn stored_at_exponent(site: &Site<'_>, decimal: &ExactDecimal) -> Step<f64> {
-    stored_with(site, decimal, ExactDecimal::scaled_pc64_at_exponent)
+    stored_with(site, decimal, false)
 }
 
 fn stored_with(
     site: &Site<'_>,
     decimal: &ExactDecimal,
-    scale: fn(&ExactDecimal) -> ExactDecimal,
+    strip: bool,
 ) -> Step<f64> {
+    if let Some(scaled) = decimal.scaled_binary64(strip) {
+        site.binary64()?;
+        return Ok(scaled);
+    }
     if site.nearest(decimal)?.is_normal() {
-        site.nearest(&scale(decimal))
+        site.nearest(&if strip { decimal.scaled_pc64() } else { decimal.scaled_pc64_at_exponent() })
     } else {
         stored_nearest(site, decimal)
     }

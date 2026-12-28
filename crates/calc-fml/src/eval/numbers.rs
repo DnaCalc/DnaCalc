@@ -65,6 +65,12 @@ impl CompiledPlan {
             at += 1;
             match instruction {
                 Instruction::Reference(_) | Instruction::Literal(Literal::Number(_)) => held += 1,
+                Instruction::Literal(Literal::Logical(_))
+                    if matches!(block.get(at), Some(Instruction::Call { target, argc: 2, .. })
+                        if target.0.ends_with_a_logical()) =>
+                {
+                    held += 1;
+                }
                 Instruction::Call { target, argc, retain, .. } if target.0.takes_ordinary_numbers(*argc) => {
                     held += 1;
                     if !retain {
@@ -140,6 +146,7 @@ impl FormulaInstance {
                     operands.push(0.0, Some(area.first()));
                 }
                 Instruction::Literal(Literal::Number(bits)) => operands.push(f64::from_bits(*bits), None),
+                Instruction::Literal(Literal::Logical(truth)) => operands.push(f64::from(u8::from(*truth)), None),
                 Instruction::Call { target, argc, retain, .. } => {
                     let given = operands.last(*argc, number)?;
                     let answer = match (target.0.of_ordinary_numbers(given, mode), given) {
@@ -154,7 +161,9 @@ impl FormulaInstance {
                 // IF: its condition, then the branch it takes, whose cell is read where its value is used.
                 Instruction::LazyCall { first_block, .. } => {
                     self.block_of_numbers(*first_block, mode, operands, number)?;
-                    let taken = if operands.last(1, number)?[0] != 0.0 { 1 } else { 2 };
+                    // The smallest numbers below the normal range count as 0 there.
+                    let condition = Some(operands.last(1, number)?[0]).filter(|condition| !condition.is_subnormal())?;
+                    let taken = if condition != 0.0 { 1 } else { 2 };
                     operands.count -= 1;
                     self.block_of_numbers(first_block + taken, mode, operands, number)?;
                 }

@@ -1349,13 +1349,19 @@ impl FunctionCallTarget<'_> {
     pub fn takes_ordinary_numbers(self, count: usize) -> bool {
         // Each reads numbers, gives a number, and asks for nothing but the numeric mode then.
         const KERNELS: &[&str] = &[
-            "ABS", "COS", "EXP", "INT", "LN", "LOG", "LOG10", "MOD", "ROUND", "ROUNDDOWN", "ROUNDUP", "SIN", "SQRT",
+            "ABS", "COS", "EXP", "INT", "LN", "LOG", "LOG10", "MOD", "NORM.S.DIST", "NORM.S.INV", "NORMSDIST",
+            "NORMSINV", "POWER", "ROUND", "ROUNDDOWN", "ROUNDUP", "SIGN", "SIN", "SQRT", "TRUNC", "^",
         ];
         crate::catalogue::arithmetic::takes_ordinary_numbers(self.entry.id, count)
             || matches!(self.entry.kernel, Kernel::Eager(_))
                 && (1..=2).contains(&count)
                 && self.accepts(count)
                 && KERNELS.contains(&self.spelling())
+    }
+
+    /// Whether the last of the two arguments is a logical that the entry reads as the number 1 or 0.
+    pub fn ends_with_a_logical(self) -> bool {
+        self.spelling() == "NORM.S.DIST"
     }
 
     /// Whether [`Self::compares_ordinary_numbers`] can answer.
@@ -1500,7 +1506,7 @@ mod tests {
         let mut direct = 0;
         let operators = calc_catalogue::operators::arithmetic::ENTRIES.iter().map(|entry| entry.id);
         let operators = operators.map(|id| crate::catalogue::catalogue().resolve(id).expect("an operator"));
-        let functions = ["MAX", "MIN", "ABS", "COS", "EXP", "INT", "LN", "LOG", "MOD", "ROUND", "ROUNDUP", "SQRT"]
+        let functions = ["MAX", "MIN", "ABS", "COS", "EXP", "INT", "LN", "LOG", "MOD", "NORM.S.DIST", "NORM.S.INV", "POWER", "ROUND", "ROUNDUP", "SQRT", "TRUNC"]
             .map(|name| crate::catalogue::catalogue().resolve_surface(calc_catalogue::Notation::Call, name).expect("a function"));
         for target in operators.chain(functions) {
             let pairs = numbers.iter().flat_map(|a| numbers.iter().map(move |b| vec![*a, *b]));
