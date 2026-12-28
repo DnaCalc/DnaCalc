@@ -8,7 +8,7 @@ const RECOVERY_WORKBOOK_READY: Action = Action::WaitWorkbook(Check::Js(
 ));
 
 /// Where the browser puts text that comes without a key press.
-const CARET_IN_SHEET: &str = "document.activeElement.matches('[data-dnacalc=grid]') && getSelection().rangeCount === 1 && getSelection().anchorNode.parentNode.closest('[data-dnacalc=grid]') !== null";
+const CARET_IN_SHEET: &str = "document.activeElement.matches('[data-dnacalc=grid]') && getSelection().rangeCount === 1 && document.activeElement.contains(getSelection().anchorNode)";
 /// The help card or the completion list of the formula being typed.
 const OPEN_CARD: &str = ".oc-float:popover-open";
 const CLASSIC_VIEWPORT_POINT: &str = r#"
@@ -26177,8 +26177,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "2\u{e007}4.5\u{e007}"),
             Action::Click("[data-cell=A1]"),
             Action::Keys("grid", "=DotnetAdd(2,3)\u{e007}=DotnetGreet(\"DNA\")\u{e007}=DotnetKind(B1)\u{e007}=INDEX(DotnetTranspose(B2:C3),2,1)\u{e007}=DotnetHostSum(2,40)\u{e007}=DotnetRefSum(B2:C3)\u{e007}=DotnetThrow()\u{e007}=DotnetLater(21)\u{e007}=A8+1\u{e007}"),
+            // While an entry is still being made, the ribbon takes no command.
+            Action::Wait(Check::Text("[data-cell=A9]", "#NAME?")),
             Action::Wait(Check::Text("[data-cell=A1]", "#NAME?")),
             Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
+            Action::Wait(Check::Rendered("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)", true)),
             Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
             Action::Wait(Check::Attr("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)", "aria-pressed", "true")),
             Action::KeyChord("", "\u{e00c}"),
@@ -27579,7 +27582,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the card stands under the text and inside the window", "(() => {
                 const card = document.querySelector('.oc-float:popover-open').getBoundingClientRect();
                 const cell = document.querySelector('[data-dna-editor] textarea').getBoundingClientRect();
-                return card.top >= cell.bottom && card.top < cell.bottom + 12 && card.left >= 0 && card.right <= innerWidth && card.bottom <= innerHeight;
+                // Its edge may lie on the edge of the cell, which Firefox puts a pixel lower.
+                return card.top >= cell.bottom - 1.5 && card.top < cell.bottom + 12 && card.left >= 0 && card.right <= innerWidth && card.bottom <= innerHeight;
             })()")),
             // A cell that is pointed at leaves the signature only.
             Action::Click("[data-cell=H5]"),
@@ -27742,6 +27746,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Count("[data-slicer]", 2)),
             Action::Click("[data-slicer=Product] [data-slicer-item=Nuts]"),
             Action::WaitWorkbook(Check::Text("[data-cell=B7]", "55")),
+            // The cells can come a moment before the slicer that offers to clear them.
+            Action::Wait(Check::Rendered("[data-slicer=Product] [data-slicer-clear]:not(:disabled)", true)),
             Action::Click("[data-slicer=Product] [data-slicer-clear]"),
             Action::WaitWorkbook(Check::Text("[data-cell=B7]", "20")),
             Action::ContextClick("[data-slicer=Product]", false),

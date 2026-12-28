@@ -1930,6 +1930,11 @@ mod tests {
         let policies: Vec<_> = addin.iter().filter(|h| h.starts_with("Content-Security-Policy:")).collect();
         assert_eq!(policies, ["Content-Security-Policy: default-src 'none'; script-src 'unsafe-eval' blob:"]);
         assert!(addin.contains(&"Cross-Origin-Embedder-Policy: require-corp".to_owned()));
+        // One answer for each file: another origin may load only a task pane's frame, whose sandbox makes it one.
+        for (path, own) in [(&page, true), (&asset, true), (&addin, true), (&names("/assets/0123456789abcdef/office-frame.html"), false)] {
+            let policies: Vec<_> = path.iter().filter(|h| h.starts_with("Cross-Origin-Resource-Policy:")).collect();
+            assert_eq!(policies, [if own { "Cross-Origin-Resource-Policy: same-origin" } else { "Cross-Origin-Resource-Policy: cross-origin" }]);
+        }
         // A task pane's frame is cut off from the page that shows it, and only that page can show it.
         let pane = names("/assets/0123456789abcdef/office-frame.html");
         let policies: Vec<_> = pane.iter().filter(|h| h.starts_with("Content-Security-Policy:")).collect();
