@@ -105,8 +105,8 @@ pub trait CellReader {
 
     /// The cells of `area` as an earlier complete read gave them, when that read left them with the reader
     /// ([`CellReader::keep_cells`]). `None`: the caller reads the area. An answer stands for that read in all
-    /// it records.
-    fn shared_cells(&mut self, _area: GridArea) -> Option<Arc<HeldCells>> {
+    /// it records, so for one that `stops_at_error` cells are given only when none of them holds an error.
+    fn shared_cells(&mut self, _area: GridArea, _stops_at_error: bool) -> Option<Arc<HeldCells>> {
         None
     }
 
@@ -138,13 +138,20 @@ pub trait CellReader {
 #[derive(Debug, Default)]
 pub struct HeldCells {
     cells: Vec<(u64, CalcValue)>,
+    holds_error: bool,
     first_alike: OnceLock<Vec<usize>>,
 }
 
 impl HeldCells {
     /// `cells` by their offsets in the range, row by row, in increasing order.
     pub(crate) fn new(cells: Vec<(u64, CalcValue)>) -> Self {
-        HeldCells { cells, first_alike: OnceLock::new() }
+        let holds_error = cells.iter().any(|(_, value)| matches!(value.core_ref(), CoreRef::Error(_)));
+        HeldCells { cells, holds_error, first_alike: OnceLock::new() }
+    }
+
+    /// Whether one of the cells holds an error, at which many functions stop reading.
+    pub fn holds_error(&self) -> bool {
+        self.holds_error
     }
 
     /// The cells that hold a value, each with its offset in the range, row by row.

@@ -3978,18 +3978,11 @@ impl HostSession {
         if self.host.calc_mode() != CalcMode::Manual {
             return Vec::new();
         }
-        let mut set = BTreeSet::new();
         let mut areas = Vec::new();
         for edit in edits {
             match edit {
-                CellEdit::Set { at, .. } => {
-                    set.insert(*at);
-                    areas.push(GridArea::cell(*at));
-                }
-                CellEdit::SetArray { array, .. } => {
-                    set.insert(array.anchor());
-                    areas.push(array.area());
-                }
+                CellEdit::Set { at, .. } => areas.push(GridArea::cell(*at)),
+                CellEdit::SetArray { array, .. } => areas.push(array.area()),
                 CellEdit::SetDataTable(table) => areas.push(table.area()),
                 CellEdit::Merges { sheet, areas: merges } => {
                     let before = self.host.merged_areas(*sheet);
@@ -3998,10 +3991,18 @@ impl HostSession {
                 _ => {}
             }
         }
-        let anchors: BTreeSet<CellKey> =
-            areas.into_iter().flat_map(|area| self.host.engine.spill_anchors_meeting(area)).collect();
+        let mut anchors: BTreeSet<CellKey> =
+            GridArea::join_all(areas).into_iter().flat_map(|area| self.host.engine.spill_anchors_meeting(area)).collect();
         // An anchor that gets something else holds no spill any more.
-        anchors.difference(&set).copied().collect()
+        for edit in edits {
+            match edit {
+                _ if anchors.is_empty() => break,
+                CellEdit::Set { at, .. } => anchors.remove(at),
+                CellEdit::SetArray { array, .. } => anchors.remove(&array.anchor()),
+                _ => false,
+            };
+        }
+        anchors.into_iter().collect()
     }
 
     /// However a formula comes into the workbook, Excel shows a value in it at once, under Manual calculation too:

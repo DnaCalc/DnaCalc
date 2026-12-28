@@ -3043,8 +3043,8 @@ impl ReferenceReader for WorkbookReader<'_> {
         }
     }
 
-    fn shared_cells(&mut self, _: calc_fml::ReadRequest, area: GridArea) -> Option<calc_fml::reference::AreaCells> {
-        let kept = self.sums(area)?.cells(area)?;
+    fn shared_cells(&mut self, _: calc_fml::ReadRequest, area: GridArea, stops_at_error: bool) -> Option<calc_fml::reference::AreaCells> {
+        let kept = self.sums(area)?.cells(area).filter(|kept| !stops_at_error || !kept.cells.holds_error())?;
         #[cfg(feature = "growth-counts")]
         crate::work_count::visit(1);
         crate::work_count::add(|work| work.shared_cells += 1);

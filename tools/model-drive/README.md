@@ -45,6 +45,8 @@ A write under automatic calculation calculates before it returns, so its time ho
 
 `--library` names the DNA Calc library, `--processor` the processor its functions follow, `--threads` the calculation threads, `--repeat` replaces the case's own count.
 
+With several rounds, each must give the first round's answers. Only where add-ins run on several threads is a difference noted instead (`differs_from_first`): Excel then calls a function registered with `#` sometimes before the cell it reads is calculated.
+
 `--addins` is the folder with the XLLs that cases name; without it these cases are left out. Only the COM routes load an XLL. The `xll` models use our own fixture, which runs unchanged in Excel: `cargo build --release -p calc-xll-fixture --target x86_64-pc-windows-msvc`, copied to that folder as `fixture.xll`.
 
 Use the PC's own processor model (3 for an AMD) when the values are compared with that PC's Excel, and the default when only time matters.

@@ -746,7 +746,7 @@ fn held_cells(services: &mut EvalServices<'_>, range: Range) -> Option<Arc<HeldC
     if let Some(known) = services.kept_ranges.iter().flatten().find(same) {
         return Some(known.held.clone());
     }
-    let held = services.cells().filter(|_| range.is_whole())?.shared_cells(range.area)?;
+    let held = services.cells().filter(|_| range.is_whole())?.shared_cells(range.area, false)?;
     if let Some(kept) = &mut services.kept_ranges {
         kept.push(KeptRange { area: range.area, width: range.width, held: held.clone() });
     }
