@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-visibility-self",
+  "shape": [
+    "visibility"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/functions/subtotal-function",
+    "section": "SUBTOTAL function",
+    "statement": "All subtotal modes skip filtered rows. Codes 101 to 111 also exclude manually hidden rows."
+  },
+  "description": "Hide the subtotal formula itself, then hide the source and reveal the formula first. Watch an external dependent.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "B1": "Value",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "A5": "y",
+          "A6": "x",
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "B5": 16,
+          "B6": 32,
+          "D3": "=SUBTOTAL(109,B2:B6)",
+          "D4": "=SUBTOTAL(9,B2:B6)",
+          "H1": "=D3+D4",
+          "I1": "=D3"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",3,2],
+    ["set","Grid!B2",11],
+    ["show-rows","Grid",3,1],
+    ["calculate"],
+    ["show-rows","Grid",4,1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

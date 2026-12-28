@@ -1,0 +1,66 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-visibility-pairs",
+  "shape": [
+    "visibility"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/functions/subtotal-function",
+    "section": "SUBTOTAL function",
+    "statement": "All subtotal modes skip filtered rows. Codes 101 to 111 also exclude manually hidden rows."
+  },
+  "description": "Run all eleven pairs of SUBTOTAL codes over identical rows. Hide every value and restore one row before the rest.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "B1": "Value",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "A5": "y",
+          "A6": "x",
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "B5": 16,
+          "B6": 32,
+          "D1": "=SUBTOTAL(1,B2:B6)",
+          "E1": "=SUBTOTAL(101,B2:B6)",
+          "D2": "=SUBTOTAL(2,B2:B6)",
+          "E2": "=SUBTOTAL(102,B2:B6)",
+          "D3": "=SUBTOTAL(3,B2:B6)",
+          "E3": "=SUBTOTAL(103,B2:B6)",
+          "D4": "=SUBTOTAL(4,B2:B6)",
+          "E4": "=SUBTOTAL(104,B2:B6)",
+          "D5": "=SUBTOTAL(5,B2:B6)",
+          "E5": "=SUBTOTAL(105,B2:B6)",
+          "D6": "=SUBTOTAL(6,B2:B6)",
+          "E6": "=SUBTOTAL(106,B2:B6)",
+          "D7": "=SUBTOTAL(7,B2:B6)",
+          "E7": "=SUBTOTAL(107,B2:B6)",
+          "D8": "=SUBTOTAL(8,B2:B6)",
+          "E8": "=SUBTOTAL(108,B2:B6)",
+          "D9": "=SUBTOTAL(9,B2:B6)",
+          "E9": "=SUBTOTAL(109,B2:B6)",
+          "D10": "=SUBTOTAL(10,B2:B6)",
+          "E10": "=SUBTOTAL(110,B2:B6)",
+          "D11": "=SUBTOTAL(11,B2:B6)",
+          "E11": "=SUBTOTAL(111,B2:B6)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",3,1],
+    ["hide-rows","Grid",2,5],
+    ["show-rows","Grid",4,1],
+    ["show-rows","Grid",5,1],
+    ["show-rows","Grid",2,5],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

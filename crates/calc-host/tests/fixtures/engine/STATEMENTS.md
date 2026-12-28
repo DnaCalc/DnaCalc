@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **499 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **522 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 499 or select a group](#run-from-the-repository-root).
+[Run all 522 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -54,6 +54,48 @@ This snapshot covers the first 429 workbooks on 28 December 2026. Only the cases
 | An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
 
 ## Further experiments
+
+### Hidden rows and filtered rows
+
+The Excel test script now performs the same visibility steps as the DNA runner. `hide-rows` and `show-rows` take a sheet, a one-based first row and a count. `filter` takes a range including its header, a one-based field and a condition. `filter-again` reapplies the sheet filter and `filter-off` removes it. The comparisons below measure formula results after each operation. They do not compare the row flags directly.
+
+- [Hide before filtering](creator-visibility-mixed/scenario.json). Row 4 contributes 8. Hiding it and then applying a filter that accepts it gives 42 in Excel and 34 in DNA Calc for `SUBTOTAL(109,B2:B6)`. Reapplying and removing the filter exposes further differences.
+- [Filter before hiding](creator-hiddenagg-filtered/scenario.json). Hiding a matching row under an active filter changes even `SUBTOTAL(9,B2:B6)` to 34 in Excel. DNA Calc keeps 42. After the filter is removed, Excel gives 69 and DNA Calc gives 61 for the four odd AGGREGATE options.
+- [Hide the last spill child](creator-hiddenagg-spill/scenario.json). At step 1, `SUBTOTAL(109,B2#)` still reads 15 in Excel and reads 10 in DNA Calc. The largest value via `B2#` reads 5 versus 4. The same ranking over `B2:B6` agrees. Hiding the anchor next brings the results together.
+
+The [eleven pairs of SUBTOTAL codes](creator-visibility-pairs/scenario.json) agree through hiding all rows and restoring a single row. The [eight AGGREGATE options](creator-hiddenagg-matrix/scenario.json) also agree when a hidden error is repaired.
+
+```text
+cargo xtask scenario --case creator-visibility-mixed --case creator-hiddenagg-filtered --case creator-hiddenagg-spill --out target/row-visibility
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 23 workbooks and 204 states. Of 1,301 formula readings, 1,279 matched and 22 differed. A fresh Excel session reproduced all 51 states in 6 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-areas](creator-hiddenagg-areas/scenario.json) | Use separate ranges, overlapping arguments and a union. Hide shared and unshared observations separately. | 0 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-average](creator-hiddenagg-average/scenario.json) | Compare all AVERAGE options when only a nested result remains visible, then when no input is visible. | 0 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-coerce](creator-hiddenagg-coerce/scenario.json) | Pass the same numbers directly, through arithmetic, through INDEX and through a reference operator to LARGE. | 0 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-filtered](creator-hiddenagg-filtered/scenario.json) | Run all SUM options on a filtered list. Apply a manual hide to a surviving row and compare before and after removing the filter. | 7 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-indirect](creator-hiddenagg-indirect/scenario.json) | Compare name, INDIRECT and OFFSET references with a direct reference to the hidden row. | 0 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-manual](creator-hiddenagg-manual/scenario.json) | Calculate the outer reader, then only one of two totals in manual mode. Recalculate the sheet after revealing a row. | 0 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-matrix](creator-hiddenagg-matrix/scenario.json) | Test all eight options for SUM. Hide the error, a subtotal containing it and an aggregate in turn. Repair the error while hidden. | 0 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-options](creator-hiddenagg-options/scenario.json) | Change the option cell while a nested result, a number and an error are hidden. Restore the error on its own. | 0 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-rank](creator-hiddenagg-rank/scenario.json) | Compare all eight options for second largest with errors and nested totals. Hide and restore them individually. | 0 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-spill](creator-hiddenagg-spill/scenario.json) | Compare a spill reference with its rectangle and an array generated inside LARGE. Hide a child, then the anchor and resize. | 2 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-statistics](creator-hiddenagg-statistics/scenario.json) | Compare median, inclusive percentile and exclusive quartile when hidden observations change the interpolation points. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-blocks](creator-visibility-blocks/scenario.json) | Hide overlapping blocks, show just the middle, edit the remaining hidden number and reveal it. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-counter](creator-visibility-counter/scenario.json) | Count empty text, a true blank, zero, a Boolean and an error. Hide the error before changing the other rows. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-filter](creator-visibility-filter/scenario.json) | Filter two rows out, edit their values and change a group while the filter is active. Reapply the same filter before removing it. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-function](creator-visibility-function/scenario.json) | Switch a live function code between manual-hide policies without unhiding the input. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-horizontal](creator-visibility-horizontal/scenario.json) | Hide the only row in a horizontal subtotal. Compare two single cells, a horizontal range and separate arguments. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-manual](creator-visibility-manual/scenario.json) | In manual mode calculate the downstream difference before the visibility-sensitive total. Reverse the process on reveal. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-manual-input](creator-visibility-manual-input/scenario.json) | Edit a visible input in manual mode, hide an unrelated row and then hide the edited input before calculating. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-mixed](creator-visibility-mixed/scenario.json) | Use manual hiding before a filter, while the filter is active and after removing it. | 13 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-multi](creator-visibility-multi/scenario.json) | Compare separate and overlapping range arguments, an intersection and a union while rows disappear. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-pairs](creator-visibility-pairs/scenario.json) | Run all eleven pairs of SUBTOTAL codes over identical rows. Hide every value and restore one row before the rest. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-self](creator-visibility-self/scenario.json) | Hide the subtotal formula itself, then hide the source and reveal the formula first. Watch an external dependent. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-sheet](creator-visibility-sheet/scenario.json) | Hide equal row numbers on the reader and source sheets separately. Compare the same total evaluated on both sheets. | 0 | 0 |
 
 ### Calculation after edits and circular spills
 
@@ -911,13 +953,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 499 cases against saved Excel readings.
+# Replay all 522 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 129 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 435 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 458 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.

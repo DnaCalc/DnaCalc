@@ -1,0 +1,54 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-hiddenagg-filtered",
+  "shape": [
+    "hiddenagg"
+  ],
+  "source": {
+    "author": "Excel Off The Grid",
+    "url": "https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/",
+    "section": "AGGREGATE options",
+    "statement": "Options 0 to 7 combine three choices about hidden rows, errors and nested totals."
+  },
+  "description": "Run all SUM options on a filtered list. Apply a manual hide to a surviving row and compare before and after removing the filter.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "B1": "Value",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "A5": "y",
+          "A6": "x",
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "B5": 16,
+          "B6": 32,
+          "D1": "=AGGREGATE(9,0,B2:B6)",
+          "D2": "=AGGREGATE(9,1,B2:B6)",
+          "D3": "=AGGREGATE(9,2,B2:B6)",
+          "D4": "=AGGREGATE(9,3,B2:B6)",
+          "D5": "=AGGREGATE(9,4,B2:B6)",
+          "D6": "=AGGREGATE(9,5,B2:B6)",
+          "D7": "=AGGREGATE(9,6,B2:B6)",
+          "D8": "=AGGREGATE(9,7,B2:B6)",
+          "E1": "=SUBTOTAL(9,B2:B6)",
+          "F1": "=SUBTOTAL(109,B2:B6)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:B6",1,"=x"],
+    ["hide-rows","Grid",4,1],
+    ["set","Grid!B3",11],
+    ["filter-off","Grid"],
+    ["show-rows","Grid",4,1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
