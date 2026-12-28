@@ -145,7 +145,7 @@ fn dc_b1l__nested_matrix_arguments_use_the_full_array() {
                     .expect("ordinary execution needs its result certificate");
                 assert!(!stamp.reads.uses_imported_cache && !stamp.reads.uses_boundary_cache);
                 assert!(matches!(
-                    stamp.computed_by,
+                    stamp.computed_by(),
                     calc_engine::contract::ComputationOrigin::Evaluated { .. }
                 ));
                 checked += 1;

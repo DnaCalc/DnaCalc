@@ -20,13 +20,18 @@ const WAIT: Duration = Duration::from_secs(1800);
 
 /// The cells and formulas of many cases on one sheet, each case in rows of its own. A case that cannot be
 /// laid out gives a formula with an error of its own.
+///
+/// One formula more stands below the last case. An answer of more rows than a case has meets the next formula and
+/// is `#SPILL!`; without that one the last case alone would show such an answer, and a case asked again at another
+/// place would seem to have changed.
 fn sheet(cases: &[Case]) -> (Map<String, Value>, Vec<(String, String)>) {
     let mut cells = Map::new();
     let formulas = cases.iter().enumerate().map(|(i, case)| {
         let top = i * BAND + 1;
         (format!("A{top}"), case.place("D!", top, &mut cells).unwrap_or_else(|_| "=NA()".to_owned()))
     });
-    let formulas = formulas.collect();
+    let mut formulas: Vec<_> = formulas.collect();
+    formulas.push((format!("A{}", cases.len() * BAND + 1), "=0".to_owned()));
     (cells, formulas)
 }
 
@@ -57,7 +62,10 @@ pub fn ours(cases: &[Case], settings: &Value) -> Vec<Value> {
             "processor": settings["processor"], "excel_build": settings["excel_build"]})
     };
     match guarded(|| evaluate_probes(&book(cases), locale.clone(), clock)) {
-        Ok(answers) => answers,
+        Ok(mut answers) => {
+            answers.truncate(cases.len());
+            answers
+        }
         Err(why) if cases.len() == 1 => vec![fault(why)],
         Err(_) => cases.iter().flat_map(|case| ours(std::slice::from_ref(case), settings)).collect(),
     }
@@ -248,7 +256,7 @@ impl Excel for Live {
         let readable = |answer: Value| {
             if spill_unread(&answer) { Err("a spill was not read back".to_owned()) } else { Ok(answer) }
         };
-        Ok(answers.into_iter().map(|answer| answer.and_then(readable)).collect())
+        Ok(answers.into_iter().take(cases.len()).map(|answer| answer.and_then(readable)).collect())
     }
 
     fn alone(&mut self, cells: &Map<String, Value>, formula: &str) -> Result<Reading, Failure> {
@@ -309,6 +317,20 @@ mod tests {
 
     fn case(function: &str, args: Vec<Value>) -> Case {
         Case { function: function.to_owned(), args, typed: 0, edge: false }
+    }
+
+    /// An answer of 71 rows was `#SPILL!` between other cases and an array as the last case of a sheet, so the search
+    /// reported a kept answer as changed (2026-12-28).
+    #[test]
+    fn an_answer_of_too_many_rows_is_the_same_at_every_place_on_a_sheet() {
+        let rows: Vec<Vec<Value>> = (0..=BAND).map(|i| vec![hex_f64(i as f64)]).collect();
+        let (tall, short) = (case("VSTACK", vec![json!({"range": rows})]), case("SUM", vec![hex_f64(1.0)]));
+        let settings = usual_settings();
+        for (cases, at) in [(vec![tall.clone(), short.clone()], 0), (vec![short, tall.clone()], 1), (vec![tall], 0)] {
+            let answers = ours(&cases, &settings);
+            assert_eq!(answers.len(), cases.len());
+            assert_eq!(answers[at]["value"], "error:Spill");
+        }
     }
 
     #[test]

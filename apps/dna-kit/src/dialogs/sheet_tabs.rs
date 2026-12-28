@@ -140,7 +140,7 @@ pub(super) static UNHIDE_FAMILY: Family = Family {
         tabs: vec![Tab {
             id: "unhide-sheet",
             label: "Unhide",
-            fields: vec![Field::new(HIDDEN, "&Unhide sheet:", Kind::List(Vec::new(), 8))],
+            fields: vec![Field::new(HIDDEN, "&Unhide sheet:", Kind::List(Vec::new(), 8)).accepts()],
         }],
     },
     begin: Family::no_read,

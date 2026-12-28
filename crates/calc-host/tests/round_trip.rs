@@ -1298,7 +1298,7 @@ fn recorded_overflow_round_trip(
             );
             let stamp = calculation.stamp().unwrap();
             assert!(matches!(
-                stamp.computed_by,
+                stamp.computed_by(),
                 calc_engine::contract::ComputationOrigin::Evaluated { .. }
             ));
             assert!(!stamp.reads.uses_imported_cache && !stamp.reads.uses_boundary_cache);
@@ -4725,11 +4725,11 @@ fn dc_hsa5_17__rebuild_keeps_targets_and_restores_all_dependency_kinds() {
             let stamp = calculation.stamp().unwrap();
             assert_eq!(&value, old_value, "{address}");
             assert_eq!(
-                stamp.target, old_stamp.target,
+                stamp.target(), old_stamp.target(),
                 "Rebuild keeps the live formula target"
             );
             assert_ne!(
-                stamp.computed_by, old_stamp.computed_by,
+                stamp.computed_by(), old_stamp.computed_by(),
                 "Rebuild actually calculates {address}"
             );
         }
@@ -5538,7 +5538,7 @@ fn contract_manual_range_keeps_only_its_targets_required_for_the_next_f9() {
         else {
             panic!("expected a calculated {address}")
         };
-        match &calculation.stamp().unwrap().computed_by {
+        match &calculation.stamp().unwrap().computed_by() {
             ComputationOrigin::Evaluated { root } => root.pass.command,
             _ => panic!("expected an evaluated origin"),
         }
@@ -6010,16 +6010,16 @@ fn contract_worker_sized_first_spill_reuse_retains_its_scope_origin_and_stale_qu
         assert_eq!(held.last_value(), Some(&CalcValue::number(expected)));
         let stamp = held.last_calculation().unwrap().stamp().unwrap();
         assert!(matches!(
-            stamp.computed_by,
+            stamp.computed_by(),
             calc_engine::contract::ComputationOrigin::Evaluated { .. }
         ));
         if address.starts_with('E') {
-            let calc_engine::contract::ComputationOrigin::Evaluated { root } = &stamp.computed_by
+            let calc_engine::contract::ComputationOrigin::Evaluated { root } = stamp.computed_by()
             else {
                 unreachable!()
             };
             assert_ne!(
-                root.pass.command, stamp.certification.command,
+                root.pass.command, stamp.certification().command,
                 "the installed spill retains its original evaluated identity after reuse"
             );
         }
@@ -7266,7 +7266,7 @@ fn contract_vba_cached_reads_keep_their_view_and_create_no_hidden_dependency() {
         );
         force(&mut book, "D1");
         assert_eq!(last(&book, "D1"), Some(CalcValue::number(11.0)));
-        assert_eq!(old_view.frontier().model, stamp.observed.model);
+        assert_eq!(old_view.frontier().model, stamp.observed().model);
     }
 }
 
@@ -7332,7 +7332,7 @@ fn contract_vba_vm_slices_resume_the_same_counted_cached_read_in_vm_and_jit() {
         );
         assert_eq!(
             stamp.reads.invocations[0].identity.pass,
-            stamp.certification.pass
+            stamp.certification().pass
         );
         assert_ne!(
             Some(stamp.reads.invocations[0].runtime),
@@ -9393,9 +9393,9 @@ mod async_contract {
             b.stamp().unwrap().reads.invocations[0].runtime,
             first.runtime
         );
-        assert_eq!(b.stamp().unwrap().certification.pass, first.invocation.pass);
+        assert_eq!(b.stamp().unwrap().certification().pass, first.invocation.pass);
         assert_eq!(
-            c.stamp().unwrap().certification.pass.reason,
+            c.stamp().unwrap().certification().pass.reason,
             calc_engine::contract::PassReason::AsyncDependents
         );
         assert_eq!(
@@ -9984,11 +9984,11 @@ mod async_contract {
                 else {
                     panic!("calculated")
                 };
-                let root = match &calculation.stamp().unwrap().computed_by {
+                let root = match calculation.stamp().unwrap().computed_by() {
                     calc_engine::contract::ComputationOrigin::Evaluated { root } => root,
                     _ => panic!("evaluated"),
                 };
-                assert_eq!(root, next);
+                assert_eq!(&root, next);
             }
         }
     }
