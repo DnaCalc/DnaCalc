@@ -4,6 +4,9 @@
 //! It publishes nothing. The packages stand in target/libraries/packages. A tool this machine lacks is named in the
 //! result as `not run`, never passed over. `--quick` is the part `cargo xtask check` runs after a change of these
 //! libraries: this machine's own unoptimised build, without WebAssembly and Windows.
+//!
+//! `--installed <folder> --source <folder>` builds nothing: it installs the published packages that lie in the first folder,
+//! on Linux, Windows or a Mac, and runs the samples of the second, a checkout of the release's own commit.
 use crate::cargo::{self, WASM_TARGET, Workspace};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -12,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::Instant;
 
-pub const USAGE: &str = "usage: cargo xtask libraries [--quick]";
+pub const USAGE: &str = "usage: cargo xtask libraries [--quick | --installed <packages> --source <checkout of their commit> [--out <dir>]]";
 
 /// The crates of the three libraries.
 pub const CRATES: [&str; 3] = ["calc-ffi-functions", "calc-ffi-formulas", "calc-hosting-ffi"];
@@ -32,6 +35,10 @@ const WINDOWS: [(&str, &str, &str, &str); 2] = [
 ];
 /// Printed between the examples of a page, which run as one program.
 const NEXT: &str = "~~ next example ~~";
+
+const PYTHON: &str = if cfg!(windows) { "python" } else { "python3" };
+/// Windows finds a program by its bare name only when it ends in .exe.
+const NPM: &str = if cfg!(windows) { "npm.cmd" } else { "npm" };
 
 /// What was tried and how it went.
 #[derive(Default)]
@@ -53,6 +60,17 @@ impl Outcome {
             line += &format!("; not run: {}", self.not_run.join(", "));
         }
         line
+    }
+
+    /// Leaves the outcome for `cargo xtask systems compare`.
+    fn keep(&self, dir: &Path) -> Result<(), String> {
+        let states = [(&self.passed, "ok"), (&self.failed, "FAILED"), (&self.not_run, "ignored")];
+        let table: String = states
+            .iter()
+            .flat_map(|(names, state)| names.iter().map(move |name| format!("published library\t{name}\t{state}\n")))
+            .collect();
+        write(&dir.join("tests.tsv"), table)?;
+        write(&dir.join("system.json"), serde_json::json!({"system": crate::systems::system(), "broken": []}).to_string())
     }
 
     fn note(&mut self, name: &str, result: Result<(), String>) {
@@ -123,6 +141,8 @@ struct Build<'a> {
     ws: &'a Workspace,
     version: String,
     quick: bool,
+    /// The packages are the published ones: they are tried, not made.
+    published: bool,
     /// target/libraries: `packages`, `stage` with their files, `try` where they are installed and run.
     out: PathBuf,
     outcome: Outcome,
@@ -325,12 +345,12 @@ impl Build<'_> {
 
     fn zip(&self, file: &str, folder: &str) -> Result<(), String> {
         let made = self.packages().join(file);
-        run(Command::new("python3").current_dir(self.stage()).args(["-m", "zipfile", "-c"]).arg(made).arg(folder)).map(|_| ())
+        run(Command::new(PYTHON).current_dir(self.stage()).args(["-m", "zipfile", "-c"]).arg(made).arg(folder)).map(|_| ())
     }
 
     fn wheel(&self, native: &Native, notices: &Path) -> Result<PathBuf, String> {
         let library = if native.platform == "linux-x64" { "libdnacalc.so" } else { "dnacalc.dll" };
-        let made = run(Command::new("python3")
+        let made = run(Command::new(PYTHON)
             .arg(self.home().join("python/wheel.py"))
             .args([&self.version, &native.wheel])
             .arg(native.folder.join(library))
@@ -396,7 +416,7 @@ impl Build<'_> {
         if package["version"] != self.version.as_str() {
             return Err(format!("js/package.json has another version than {}", self.version));
         }
-        run(Command::new("npm").args(["pack", "--silent", "--pack-destination"]).arg(self.packages()).arg(&staged))?;
+        run(Command::new(NPM).args(["pack", "--silent", "--pack-destination"]).arg(self.packages()).arg(&staged))?;
         Ok(self.packages().join(format!("dnacalc-{}.tgz", self.version)))
     }
 
@@ -409,7 +429,8 @@ impl Build<'_> {
         if read(&kept)? == said {
             return Ok(());
         }
-        Err(run(Command::new("diff").arg("-u").arg(&kept).arg(&got)).err().unwrap_or_else(|| "the output differs".into()))
+        let differs = run(Command::new("diff").arg("-u").arg(&kept).arg(&got)).err();
+        Err(differs.filter(|why| !why.starts_with("cannot start")).unwrap_or_else(|| format!("the output differs:\n{said}")))
     }
 
     /// Runs the examples of a page, which are one program, and compares what each prints with what the page says.
@@ -479,19 +500,19 @@ impl Build<'_> {
 
     fn try_python(&mut self, wheel: &Path) -> Result<(), String> {
         let folder = self.trial("python")?;
-        if self.quick || !has("python3", &["-m", "pip", "--version"]) {
+        if self.quick || !has(PYTHON, &["-m", "pip", "--version"]) {
             if !self.quick {
                 self.outcome.missing("pip (the wheel was unpacked by hand)");
             }
-            run(Command::new("python3").args(["-m", "zipfile", "-e"]).arg(wheel).arg(folder.join("installed")))?;
+            run(Command::new(PYTHON).args(["-m", "zipfile", "-e"]).arg(wheel).arg(folder.join("installed")))?;
         } else {
-            run(Command::new("python3")
+            run(Command::new(PYTHON)
                 .args(["-m", "pip", "install", "--quiet", "--no-index", "--no-deps", "--disable-pip-version-check", "--target"])
                 .arg(folder.join("installed"))
                 .arg(wheel))?;
         }
         let python = |script: &Path| {
-            run(Command::new("python3")
+            run(Command::new(PYTHON)
                 .current_dir(&folder)
                 .env_remove("DNACALC_LIBRARY")
                 .env("PYTHONPATH", folder.join("installed"))
@@ -570,8 +591,8 @@ impl Build<'_> {
                 .args(["-NoProfile", "-NonInteractive", "-Command"])
                 .arg(format!("$ErrorActionPreference = 'Stop'; {command}")))
         };
-        if self.quick {
-            run(Command::new("python3")
+        if self.quick || self.published {
+            run(Command::new(PYTHON)
                 .args(["-m", "zipfile", "-e"])
                 .arg(self.packages().join(format!("DnaCalc-PowerShell-{}.zip", self.version)))
                 .arg(folder.join("installed")))?;
@@ -611,7 +632,7 @@ impl Build<'_> {
     fn try_javascript(&mut self, package: &Path) -> Result<(), String> {
         let folder = self.trial("javascript")?;
         write(&folder.join("package.json"), "{ \"private\": true, \"type\": \"module\" }\n")?;
-        run(Command::new("npm").current_dir(&folder).args(["install", "--silent", "--offline", "--no-audit", "--no-fund"]).arg(package))?;
+        run(Command::new(NPM).current_dir(&folder).args(["install", "--silent", "--offline", "--no-audit", "--no-fund"]).arg(package))?;
         let node = |name: &str| run(Command::new("node").current_dir(&folder).arg(name));
         for sample in ["mortgage", "explain", "loan"] {
             let file = format!("{sample}.js");
@@ -625,6 +646,106 @@ impl Build<'_> {
                 node("guide.js")
             });
             self.outcome.note(name, result);
+        }
+        Ok(())
+    }
+
+    /// Tries the published packages in `packages`. None of them is for a Mac or for ARM yet, except JavaScript's.
+    fn installed(&mut self, packages: &Path) -> Result<(), String> {
+        let _ = fs::remove_dir_all(&self.out);
+        for name in fs::read_dir(packages).map_err(|e| format!("{}: {e}", packages.display()))?.flatten() {
+            copy(&name.path(), &self.packages().join(name.file_name()))?;
+        }
+        let wheel = match (std::env::consts::OS, std::env::consts::ARCH) {
+            ("linux", "x86_64") => Some("manylinux_2_28_x86_64"),
+            ("windows", "x86_64") => Some("win_amd64"),
+            _ => None,
+        };
+        if let Some(wheel) = wheel {
+            let result = if cfg!(windows) { self.try_windows() } else { self.try_c() };
+            if let Err(why) = result {
+                self.outcome.note("C", Err(why));
+            }
+            let wheel = self.packages().join(format!("dnacalc-{}-py3-none-{wheel}.whl", self.version));
+            if let Err(why) = self.try_python(&wheel) {
+                self.outcome.note("Python", Err(why));
+            }
+            if has("dotnet", &["--version"]) {
+                self.try_dotnet()?;
+            } else {
+                self.outcome.missing("C# (no dotnet)");
+            }
+            if has("pwsh", &["-NoProfile", "-Command", "if ($PSVersionTable.PSVersion -lt [version]'7.6') { exit 1 }"]) {
+                if let Err(why) = self.try_powershell() {
+                    self.outcome.note("PowerShell", Err(why));
+                }
+            } else {
+                self.outcome.missing("PowerShell (no pwsh 7.6)");
+            }
+        } else {
+            self.outcome.missing("C, Python, C# and PowerShell (no package for this system)");
+        }
+        if has(NPM, &["--version"]) {
+            self.try_javascript(&self.packages().join(format!("dnacalc-{}.tgz", self.version)))
+        } else {
+            self.outcome.missing("JavaScript (no npm)");
+            Ok(())
+        }
+    }
+
+    /// The C samples with Microsoft's compiler, and the COM server from C and from a script, each for 64 and for 32 bits.
+    fn try_windows(&mut self) -> Result<(), String> {
+        let folder = self.trial("c")?;
+        let programs = std::env::var("ProgramFiles(x86)").map_err(|e| e.to_string())?;
+        let studio = run(Command::new(format!("{programs}\\Microsoft Visual Studio\\Installer\\vswhere.exe"))
+            .args(["-latest", "-products", "*", "-property", "installationPath"]))?;
+        let scripts = Path::new(studio.trim()).join("VC\\Auxiliary\\Build");
+        let windows = PathBuf::from(std::env::var("SystemRoot").map_err(|e| e.to_string())?);
+        for (platform, tools, system) in [("win-x64", "vcvars64.bat", "System32"), ("win-x86", "vcvars32.bat", "SysWOW64")] {
+            let name = format!("dnacalc-libraries-{}-{platform}", self.version);
+            let zip = self.packages().join(format!("{name}.zip"));
+            run(Command::new(PYTHON).args(["-m", "zipfile", "-e"]).arg(zip).arg(&folder))?;
+            let installed = folder.join(&name);
+            let build = |source: &Path, library: Option<&str>| -> Result<PathBuf, String> {
+                let program = installed.join("bin").join(source.file_stem().unwrap_or_default()).with_extension("exe");
+                let library = library.map_or_else(String::new, |library| format!("\"{}\"", installed.join(format!("lib/lib{library}.dll.a")).display()));
+                // A batch file, because cmd reads quotes on its command line by rules of its own.
+                let batch = folder.join("compile.bat");
+                write(
+                    &batch,
+                    format!(
+                        "@call \"{}\" >nul || exit /b 1\r\n@cl /nologo /W3 /std:c11 \"/I{}\" \"{}\" \"/Fe{}\" /link {library} ole32.lib oleaut32.lib uuid.lib advapi32.lib\r\n",
+                        scripts.join(tools).display(),
+                        installed.join("include").display(),
+                        source.display(),
+                        program.display()
+                    ),
+                )?;
+                run(Command::new("cmd").arg("/c").arg(&batch).current_dir(&folder))?;
+                Ok(program)
+            };
+            for (sample, library) in [("mortgage", LIBRARIES[0]), ("explain", LIBRARIES[1]), ("loan", LIBRARIES[2])] {
+                let said = build(&installed.join(format!("examples/{sample}.c")), Some(library))
+                    .and_then(|program| run(Command::new(program).current_dir(&folder)));
+                let result = self.sample(&format!("{sample}.c"), said);
+                self.outcome.note(&format!("{platform} C {sample}"), result);
+            }
+            let server = installed.join("bin").join("dnacalc.dll");
+            let result = build(&self.home().join("tests/com_client.c"), None)
+                .and_then(|program| run(Command::new(program).arg(&server).current_dir(&folder)));
+            self.outcome.note(&format!("{platform} COM from C"), result.map(|_| ()));
+            let register = |arguments: &[&str]| run(Command::new(windows.join(system).join("regsvr32.exe")).args(arguments).arg(&server));
+            let result = register(&["/s"])
+                .and_then(|_| {
+                    run(Command::new(windows.join(system).join("cscript.exe")).arg("//nologo").arg(installed.join("examples/loan.vbs")))
+                })
+                .and_then(|said| {
+                    let payment = "Payment over 240 months: 2,330.33";
+                    if said.lines().any(|line| line.trim() == payment) { Ok(()) } else { Err(format!("no line {payment:?}:\n{said}")) }
+                });
+            self.outcome.note(&format!("{platform} COM from VBScript"), result);
+            let result = register(&["/s", "/u"]);
+            self.outcome.note(&format!("{platform} registration taken back"), result.map(|_| ()));
         }
         Ok(())
     }
@@ -658,7 +779,7 @@ impl Build<'_> {
         }
         if self.quick {
             self.outcome.missing("JavaScript (the full run has it)");
-        } else if has("npm", &["--version"]) {
+        } else if has(NPM, &["--version"]) {
             let package = self.npm(&notices)?;
             self.try_javascript(&package)?;
         } else {
@@ -756,34 +877,55 @@ fn examples(page: &str, language: &str) -> Vec<Example> {
 }
 
 pub fn execute(ws: &Workspace, quick: bool) -> Result<Outcome, String> {
+    let mut build = start(ws, ws.target_dir().join("libraries"), quick, false)?;
+    build.all()?;
+    Ok(build.outcome)
+}
+
+/// Tries the published packages in `packages` with the samples of `source`.
+pub fn installed(packages: &Path, source: &Path) -> Result<Outcome, String> {
+    let source = std::path::absolute(source).map_err(|e| e.to_string())?;
+    let out = std::path::absolute("target/libraries-installed").map_err(|e| e.to_string())?;
+    let ws = Workspace { root: source, members: Vec::new() };
+    let mut build = start(&ws, out, false, true)?;
+    build.installed(packages)?;
+    Ok(build.outcome)
+}
+
+fn start(ws: &Workspace, out: PathBuf, quick: bool, published: bool) -> Result<Build<'_>, String> {
     let version = read(&ws.root.join("Cargo.toml"))?
         .lines()
         .skip_while(|line| *line != "[workspace.package]")
         .find_map(|line| Some(line.strip_prefix("version = \"")?.strip_suffix('"')?.to_owned()))
         .ok_or("Cargo.toml has no version")?;
-    let out = ws.target_dir().join("libraries");
-    let mut build = Build { ws, version, quick, out, outcome: Outcome::default() };
-    build.all()?;
-    Ok(build.outcome)
+    Ok(Build { ws, version, quick, published, out, outcome: Outcome::default() })
 }
 
 pub fn run_command(raw: &[String]) -> ExitCode {
-    let quick = match raw {
-        [] => false,
-        [one] if one == "--quick" => true,
+    let result = match raw {
+        [flag, packages, source, folder, rest @ ..] if flag == "--installed" && source == "--source" => {
+            installed(Path::new(packages), Path::new(folder)).and_then(|outcome| match rest {
+                [] => Ok(outcome),
+                [out, dir] if out == "--out" => outcome.keep(Path::new(dir)).map(|()| outcome),
+                _ => Err(USAGE.into()),
+            })
+        }
+        _ if !cfg!(all(target_os = "linux", target_arch = "x86_64")) => Err("the packages are made on Linux, x86-64".into()),
         _ => {
-            eprintln!("{USAGE}");
-            return ExitCode::from(2);
+            let quick = match raw {
+                [] => false,
+                [one] if one == "--quick" => true,
+                _ => {
+                    eprintln!("{USAGE}");
+                    return ExitCode::from(2);
+                }
+            };
+            std::env::current_dir()
+                .map_err(|e| e.to_string())
+                .and_then(|at| Workspace::load(&at))
+                .and_then(|ws| execute(&ws, quick))
         }
     };
-    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-        eprintln!("xtask libraries: the packages are made on Linux, x86-64");
-        return ExitCode::FAILURE;
-    }
-    let result = std::env::current_dir()
-        .map_err(|e| e.to_string())
-        .and_then(|at| Workspace::load(&at))
-        .and_then(|ws| execute(&ws, quick));
     match result {
         Ok(outcome) => {
             println!("LIBRARIES {}", outcome.line());
