@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-detect-clear",
+  "shape": [
+    "detect"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/formulas/count-cells-that-contain-formulas",
+    "section": "Counting formulas",
+    "statement": "Aggregating the logical results of ISFORMULA can count formulas in a range."
+  },
+  "description": "Remove the entire legacy array and enter the same expression as a spill. Compare the count before and after, then switch to a single value.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": 4,
+          "C1": "=ISFORMULA(B1)",
+          "C2": "=ISFORMULA(B2)",
+          "C3": "=ISFORMULA(B3)",
+          "D1": "=FORMULATEXT(B1)",
+          "D2": "=FORMULATEXT(B2)",
+          "D3": "=FORMULATEXT(B3)",
+          "E1": "=SUM(B1:B3)",
+          "E2": "=SUMPRODUCT(--ISFORMULA(B1:B3))"
+        },
+        "arrays": [
+          [
+            "B1:B3",
+            "=A1:A3*10"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["clear","Grid!B1:B3"],
+    ["formula","Grid!B1","=A1:A3*10"],
+    ["set","Grid!B1",20],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

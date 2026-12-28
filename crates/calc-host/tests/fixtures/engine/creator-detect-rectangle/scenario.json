@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-detect-rectangle",
+  "shape": [
+    "detect"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/formulas/count-cells-that-contain-formulas",
+    "section": "Counting formulas",
+    "statement": "Aggregating the logical results of ISFORMULA can count formulas in a range."
+  },
+  "description": "Count a two-by-two array by row and column. Read the lower-right formula and expose the entire ISFORMULA result as an array.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": 4,
+          "A4": 5,
+          "E1": "=SUMPRODUCT(--ISFORMULA(B1:C2))",
+          "E2": "=SUMPRODUCT(--ISFORMULA(B2:C2))",
+          "E3": "=SUMPRODUCT(--ISFORMULA(C1:C2))",
+          "E4": "=FORMULATEXT(C2)",
+          "G1": "=ISFORMULA(B1:C2)"
+        },
+        "arrays": [
+          [
+            "B1:C2",
+            "=A1:A2*TRANSPOSE(A3:A4)"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3",2],
+    ["set","Grid!A2",7],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

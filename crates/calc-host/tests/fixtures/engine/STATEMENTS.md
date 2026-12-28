@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **420 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **429 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 The [48 cases on names and conditional counts](#names-and-conditional-counts)
 expose two differences. Excel includes a named subtotal in an outer total
@@ -23,9 +23,65 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 420 or select a group](#run-from-the-repository-root).
+[Run all 429 or select a group](#run-from-the-repository-root).
 
 ## Further experiments
+
+### Calculation model findings from 54 workbooks
+
+Thirty workbooks expose a difference. In 28, at least one calculated
+result mismatches. In five, DNA Calc cannot evaluate at least one formula.
+Three workbooks exhibit both. The counts below cover 485 states, including
+repeated readings of the same cell. All 30 affected workbooks reproduced
+their recorded states in a second Excel session.
+
+| Experiment | Workbooks | Affected | Formula readings | Matched | Mismatched | Refused |
+|---|---:|---:|---:|---:|---:|---:|
+| [What-if tables](#what-if-tables-and-partial-calculation) | 14 | 7 | 1,674 | 1,577 | 69 | 28 |
+| [Cross-sheet calculation](#which-sheet-owns-the-pending-calculation) | 12 | 0 | 1,063 | 1,063 | 0 | 0 |
+| [Legacy array dependencies](#when-one-array-result-feeds-the-next) | 7 | 6 | 515 | 321 | 36 | 158 |
+| [Order of trial inputs](#trial-inputs-that-depend-on-the-substituted-cell) | 12 | 11 | 1,136 | 733 | 403 | 0 |
+| [Detecting formulas](#which-cells-contain-formulas) | 9 | 6 | 591 | 414 | 177 | 0 |
+| **Total** | **54** | **30** | **4,979** | **4,108** | **685** | **186** |
+
+### Which cells contain formulas?
+
+Enter `=A1:A3*10` in B1:B3 as a legacy array, then repeat in a second
+workbook as a dynamic formula in B1. Both engines return 20, 30 and 40
+in both workbooks. The following queries distinguish them.
+
+| Query at open | [Excel legacy array](creator-detect-legacy/excel.json) | DNA Calc legacy array | [Dynamic spill](creator-detect-spill/excel.json), both engines |
+|---|---|---|---|
+| `ISFORMULA(B2)` | TRUE | FALSE | FALSE |
+| `FORMULATEXT(B1)` | `{=A1:A3*10}` | `=A1:A3*10` | `=A1:A3*10` |
+| `FORMULATEXT(B2)` | `{=A1:A3*10}` | #N/A | #N/A |
+| `SUMPRODUCT(--ISFORMULA(B1:B3))` | 3 | 1 | 1 |
+
+[Clearing the array and entering the same expression as a spill](creator-detect-clear/scenario.json)
+restores agreement. A [what-if table](creator-detect-table/excel.json)
+shows a similar distinction. For a table result Excel reports TRUE and
+`{=TABLE(,D5)}`, whereas DNA Calc reports FALSE and #N/A.
+These are values returned by functions. The recorded formula texts of the
+workbooks themselves match. The [rectangular array](creator-detect-rectangle/scenario.json)
+also yields 18 differing spill child readings, counted separately.
+
+```powershell
+cargo xtask scenario --case creator-detect-legacy --case creator-detect-spill --case creator-detect-table --out target/detect-formulas
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 9 workbooks and 60 states. Of 591 formula readings, 414 matched and 177 differed. A fresh Excel session reproduced all 60 states in 9 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Exceljet / FORMULATEXT](https://exceljet.net/functions/formulatext-function) | [creator-detect-address](creator-detect-address/scenario.json) | Pass the middle member through INDEX, OFFSET, a name and INDIRECT. Shift the requested row to the anchor and back. | 39 | 0 |
+| [Exceljet / Counting formulas](https://exceljet.net/formulas/count-cells-that-contain-formulas) | [creator-detect-clear](creator-detect-clear/scenario.json) | Remove the entire legacy array and enter the same expression as a spill. Compare the count before and after, then switch to a single value. | 6 | 0 |
+| [Exceljet / FORMULATEXT](https://exceljet.net/functions/formulatext-function) | [creator-detect-error](creator-detect-error/scenario.json) | Extend a two-value result into a third cell. Test whether the padding error is still identified as a formula. | 36 | 0 |
+| [Exceljet / ISFORMULA](https://exceljet.net/functions/isformula-function) | [creator-detect-individual](creator-detect-individual/scenario.json) | Fill the output with three separate formulas. Replace just the middle one by an equal constant, then restore its formula. | 0 | 0 |
+| [Exceljet / ISFORMULA](https://exceljet.net/functions/isformula-function) | [creator-detect-legacy](creator-detect-legacy/scenario.json) | Ask the same two questions of each member of a three-cell legacy array. Compare their sum with the count of formula cells. | 36 | 0 |
+| [Exceljet / Counting formulas](https://exceljet.net/formulas/count-cells-that-contain-formulas) | [creator-detect-rectangle](creator-detect-rectangle/scenario.json) | Count a two-by-two array by row and column. Read the lower-right formula and expose the entire ISFORMULA result as an array. | 30 | 0 |
+| [Exceljet / ISFORMULA](https://exceljet.net/functions/isformula-function) | [creator-detect-resize](creator-detect-resize/scenario.json) | Shrink and regrow a dynamic result. Leave the individual observers in place as their target cells alternate between empty and populated. | 0 | 0 |
+| [Exceljet / ISFORMULA](https://exceljet.net/functions/isformula-function) | [creator-detect-spill](creator-detect-spill/scenario.json) | Use the same expression as a dynamic spill instead of a fixed array. Keep all six individual checks unchanged. | 0 | 0 |
+| [Exceljet / FORMULATEXT](https://exceljet.net/functions/formulatext-function) | [creator-detect-table](creator-detect-table/scenario.json) | Test the result cells of a what-if data table, then compare a literal input with a formula producing the same trial value. | 30 | 0 |
 
 ### Trial inputs that depend on the substituted cell
 
@@ -702,13 +758,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 420 cases against saved Excel readings.
+# Replay all 429 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 129 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 356 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 365 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.
