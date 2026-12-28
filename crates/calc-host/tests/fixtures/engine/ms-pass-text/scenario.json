@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-pass-text",
+  "shape": [
+    "pass"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation",
+    "section": "What triggers recalculation",
+    "statement": "Excel lists data entry, structural edits, defined name changes and sheet operations among actions that can trigger calculation."
+  },
+  "description": "Repeat a text value, change only its case, then switch to Boolean and repeat.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "word",
+          "H1": "=H1+1"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1","word"],
+    ["set","Grid!A1","WORD"],
+    ["set","Grid!A1",true],
+    ["set","Grid!A1",true],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

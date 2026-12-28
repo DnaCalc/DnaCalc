@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-action-unused-manual",
+  "shape": [
+    "action"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://decisionmodels.com/calcsecretsi.htm",
+    "section": "Changing defined names",
+    "statement": "Williams reports recalculation when a name is added, changed or deleted, including changes to its RefersTo property."
+  },
+  "description": "Repeat a name definition in manual mode, calculate, then delete the unused name and resume automatic mode.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "H1": "=H1+1"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["name","RateHere","=1"],
+    ["name","RateHere","=1"],
+    ["calculate"],
+    ["delete-name","RateHere"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

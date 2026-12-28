@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-action-tabs",
+  "shape": [
+    "action"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://decisionmodels.com/calcsecretsi.htm",
+    "section": "Sheet names and positions",
+    "statement": "Williams reports automatic recalculation on renaming or moving a worksheet. References from other sheets matter in manual mode."
+  },
+  "description": "Add two sheets with requested names and delete each. Each add includes the Excel script assigning the requested name.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "H1": "=H1+1"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["add-sheet","North",1],
+    ["add-sheet","South",3],
+    ["delete-sheet","North"],
+    ["delete-sheet","South"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

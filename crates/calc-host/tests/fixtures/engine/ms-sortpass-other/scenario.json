@@ -1,0 +1,52 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-sortpass-other",
+  "shape": [
+    "sortpass"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort",
+    "section": "Range.Sort",
+    "statement": "The sort key identifies the field that determines row order. Order and header handling are separate parameters."
+  },
+  "description": "Sort an unrelated worksheet of constants. Observe a counter on a separate sheet.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "H1": "=H1+1"
+        }
+      },
+      {
+        "name": "Out",
+        "cells": {
+          "A1": "Key",
+          "B1": "Label",
+          "A2": 1,
+          "A3": 2,
+          "A4": 3,
+          "A5": 4,
+          "B2": "a",
+          "B3": "b",
+          "B4": "c",
+          "B5": "d"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["sort","Out!A1:B5",1,"asc",true],
+    ["sort","Out!A1:B5",1,"asc",true],
+    ["sort","Out!A1:B5",1,"desc",true],
+    ["sort","Out!A1:B5",1,"desc",true],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

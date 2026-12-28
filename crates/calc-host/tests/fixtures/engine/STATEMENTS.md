@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **577 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **663 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 577 or select a group](#run-from-the-repository-root).
+[Run all 663 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -54,6 +54,231 @@ This snapshot covers the first 429 workbooks on 28 December 2026. Only the cases
 | An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
 
 ## Further experiments
+
+### Further calculation triggers and calculated columns
+
+Across **86 workbooks and 681 states**, 36 workbooks produced different formula readings and two more encountered an unsupported edit in DNA Calc at `a881cec2d`. Of 2,930 formula readings, 2,420 matched, 415 differed and 95 were refused. One operation can affect several readers over many steps. The 23 formula text differences are tracked separately. A fresh Excel session for each batch reproduced the observations in all 38 affected workbooks and 16 controls.
+
+| Experiment | Workbooks | With a difference or refusal | Different readings | Refused readings |
+|---|---:|---:|---:|---:|
+| [Unchanged writes and sorts](#sorting-an-already-sorted-list) | 14 | 2 | 12 | 0 |
+| [Name and sheet operations](#assigning-the-same-name-definition-again) | 12 | 4 | 24 | 0 |
+| [Legacy and array entry](#identical-input-text-through-formula-and-formula2) | 12 | 7 | 41 | 0 |
+| [Table resizing](#extending-a-calculated-column-over-existing-data) | 12 | 5 | 42 | 95 |
+| [Sort boundaries](#which-sorts-advance-the-counter) | 11 | 7 | 41 | 0 |
+| [Calculation settings](#setting-automatic-mode-while-already-automatic) | 12 | 2 | 12 | 0 |
+| [Existing values in a new table row](#what-survives-in-a-new-table-row) | 13 | 11 | 243 | 0 |
+
+Three short examples show extra calculation passes in Excel. Try [assigning automatic mode again](cw-settings-automatic/scenario.json), [repeating a constant name definition](cw-action-name/scenario.json) and [sorting tied keys](ms-sortpass-ties/scenario.json). Each uses a one-iteration counter independent of the operation being tested. Its change reveals calculation passes even if an ordinary formula would return the same number.
+
+### What survives in a new table row?
+
+[The equal-value case](ms-expand-equal/scenario.json) starts with 35 just below a calculated column. The product for the new row is also 35. Extending the table gives the same number in both engines, but ISFORMULA already returns false in Excel and true in DNA Calc. Raising the rate from 7 to 11 leaves the Excel value at 35 and changes the DNA Calc value to 55. The [recorded Excel total](ms-expand-equal/excel.json) stays at 61 while DNA Calc reaches 81.
+
+- Excel keeps existing zero, false, text, empty-string formulas and errors in the new row. In [the mixed case](ms-expand-mixed/scenario.json), it fills the two blanks around an existing 99 and keeps the 99.
+- Even when [the existing formula computes the same product](ms-expand-same/scenario.json), FORMULATEXT distinguishes the original A1 references in Excel from the structured references in DNA Calc.
+- [A blank result](ms-expand-blank/scenario.json) and [a column with no calculated formula](ms-expand-no-column/scenario.json) agree. [Explicitly reassigning the whole column](ms-expand-repair/scenario.json) restores agreement after expansion.
+
+```text
+cargo xtask scenario --case ms-expand-equal --case ms-expand-blank --case ms-expand-repair --out target/table-overrides
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 13 workbooks and 96 states. Of 935 formula readings, 692 matched and 243 differed. A fresh Excel session reproduced all 96 states in 13 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-blank](ms-expand-blank/scenario.json) | Grow a calculated column into a blank cell. Change the price and check the value, formula text and result type. | 0 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-empty](ms-expand-empty/scenario.json) | Grow a calculated column into a formula returning empty text. Change the price and check the value, formula text and result type. | 25 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-equal](ms-expand-equal/scenario.json) | Grow a calculated column into a number equal to the expected product. Change the price and check the value, formula text and result type. | 23 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-error](ms-expand-error/scenario.json) | Grow a calculated column into a formula returning an error. Change the price and check the value, formula text and result type. | 25 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-false](ms-expand-false/scenario.json) | Grow a calculated column into a logical false. Change the price and check the value, formula text and result type. | 30 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-manual](ms-expand-manual/scenario.json) | Expand onto a numeric override in manual mode. Calculate the column first and then the total before resuming automatic mode. | 32 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-mixed](ms-expand-mixed/scenario.json) | Grow by three rows in one operation with only the middle result occupied. Inspect the formula on both sides of the existing constant. | 18 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-no-column](ms-expand-no-column/scenario.json) | Keep the initial table column ordinary. Add a row containing its own formula and test whether a later input change reaches it. | 0 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-repair](ms-expand-repair/scenario.json) | Grow onto an existing override, then explicitly reassign the entire calculated column. Compare the discrepancy before and after replacement. | 10 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-same](ms-expand-same/scenario.json) | Grow a calculated column into a formula computing the same product with ordinary references. Change the price and check the value, formula text and result type. | 5 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-sum](ms-expand-sum/scenario.json) | Grow a calculated column into a different formula using the same two inputs. Change the price and check the value, formula text and result type. | 20 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-text](ms-expand-text/scenario.json) | Grow a calculated column into a text label. Change the price and check the value, formula text and result type. | 30 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-zero](ms-expand-zero/scenario.json) | Grow a calculated column into a numeric zero. Change the price and check the value, formula text and result type. | 25 | 0 |
+
+### Setting automatic mode while already automatic
+
+[This workbook](cw-settings-automatic/scenario.json) consists of one counter, `=H1+1`, with iteration enabled and the limit set to one. In the [Excel recording](cw-settings-automatic/excel.json) assigning automatic mode twice advances H1 from 5 to 6 and then 7. DNA Calc stays at 5. An ordinary calculation advances both. Two more assignments increase the gap to four and it remains four after rebuild.
+
+[Switching modes](cw-settings-toggle/scenario.json) isolates the repeated assignment. The two manual assignments and the first switch back to automatic agree. The next automatic assignment gives 7 in Excel versus 6 in DNA Calc. In contrast, [repeating the iteration flag](cw-settings-enable/scenario.json) advances both engines. The maximum iteration and maximum change cases also match.
+
+```text
+cargo xtask scenario --case cw-settings-automatic --case cw-settings-toggle --case cw-settings-enable --out target/automatic-again
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 12 workbooks and 102 states. Of 169 formula readings, 157 matched and 12 differed. A fresh Excel session reproduced all 40 states in 5 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / Controlling Excel calculation](https://decisionmodels.com/calcsecretse.htm) | [cw-settings-automatic](cw-settings-automatic/scenario.json) | Assign automatic mode when already automatic, calculate explicitly, then assign automatic twice again. | 7 | 0 |
+| [Charles Williams / Controlling Excel calculation](https://decisionmodels.com/calcsecretse.htm) | [cw-settings-chain](cw-settings-chain/scenario.json) | Watch the counter and a two-stage reader chain when the iteration limit changes. Repeat the same setting and then calculate normally. | 0 | 0 |
+| [Charles Williams / Controlling Excel calculation](https://decisionmodels.com/calcsecretse.htm) | [cw-settings-enable](cw-settings-enable/scenario.json) | Set iteration on three times without changing the limit. Compare the counter after each property write. | 0 | 0 |
+| [Charles Williams / Controlling Excel calculation](https://decisionmodels.com/calcsecretse.htm) | [cw-settings-full](cw-settings-full/scenario.json) | Alternate ordinary, full and dependency-rebuilding calculations without intervening edits. Observe the counter and an external dependent. | 0 | 0 |
+| [Charles Williams / Controlling Excel calculation](https://decisionmodels.com/calcsecretse.htm) | [cw-settings-limit](cw-settings-limit/scenario.json) | Write the same iteration limit twice. Raise it to three, repeat and lower it to one. | 0 | 0 |
+| [Charles Williams / Controlling Excel calculation](https://decisionmodels.com/calcsecretse.htm) | [cw-settings-manual](cw-settings-manual/scenario.json) | Change the maximum iteration count and maximum change while in manual mode. Explicitly calculate before switching back. | 0 | 0 |
+| [Charles Williams / Controlling Excel calculation](https://decisionmodels.com/calcsecretse.htm) | [cw-settings-manual-range](cw-settings-manual-range/scenario.json) | In manual mode calculate a constant, the counter, an independent formula and a reader. Then ask for the entire sheet. | 0 | 0 |
+| [Charles Williams / Controlling Excel calculation](https://decisionmodels.com/calcsecretse.htm) | [cw-settings-mixed](cw-settings-mixed/scenario.json) | Combine different calculation settings with a second, converging loop. Compare the fixed-size increment and the halved residual. | 0 | 0 |
+| [Charles Williams / Controlling Excel calculation](https://decisionmodels.com/calcsecretse.htm) | [cw-settings-other](cw-settings-other/scenario.json) | Calculate a sheet with constants only twice and then a sheet containing a circular counter. Compare manual and automatic modes. | 0 | 0 |
+| [Charles Williams / Controlling Excel calculation](https://decisionmodels.com/calcsecretse.htm) | [cw-settings-row-major](cw-settings-row-major/scenario.json) | Compare row-major and ordinary range calculation over the same counter and its leftward dependent. | 0 | 0 |
+| [Charles Williams / Controlling Excel calculation](https://decisionmodels.com/calcsecretse.htm) | [cw-settings-threshold](cw-settings-threshold/scenario.json) | Change and repeat the convergence threshold below a unit increment. The one-step counter cannot converge at any of these thresholds. | 0 | 0 |
+| [Charles Williams / Controlling Excel calculation](https://decisionmodels.com/calcsecretse.htm) | [cw-settings-toggle](cw-settings-toggle/scenario.json) | Set manual mode twice, return to automatic twice and then toggle without intervening data edits. | 5 | 0 |
+
+### Which sorts advance the counter?
+
+[Four tied keys](ms-sortpass-ties/scenario.json) leave the distinct row labels in place. The Excel counter still runs from 5 to 9 across four sorts. DNA Calc stays at 5. Sorting [another sheet](ms-sortpass-other/scenario.json) also exposes a difference even though the sheet containing the counter has no reference to the sorted sheet.
+
+Three controls narrow the result. With [a header and one data row](ms-sortpass-single/scenario.json), neither counter advances during sorting. Both [manual mode](ms-sortpass-manual/scenario.json) and [editing a key before sorting in manual mode](ms-sortpass-manual-dirty/scenario.json) agree. Across the batch all 41 differing readings are the counter H1. The ordinary position readers, subtotals and lookup results agree.
+
+```text
+cargo xtask scenario --case ms-sortpass-ties --case ms-sortpass-single --case ms-sortpass-other --out target/tied-sort
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 11 workbooks and 87 states. Of 207 formula readings, 166 matched and 41 differed. A fresh Excel session reproduced all 77 states in 10 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Range.Sort](https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort) | [ms-sortpass-blank](ms-sortpass-blank/scenario.json) | Clear one sort key, repeat each direction, then restore a number at the final position. | 7 | 0 |
+| [Microsoft / Range.Sort](https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort) | [ms-sortpass-filtered](ms-sortpass-filtered/scenario.json) | Sort after filtering out small keys. Compare positions, subtotal and pass count when removing the filter. | 5 | 0 |
+| [Microsoft / Range.Sort](https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort) | [ms-sortpass-fixed](ms-sortpass-fixed/scenario.json) | Replace the iterative counter with ordinary formulas. Use the sorted order as the only input to a joined string and a lookup. | 0 | 0 |
+| [Microsoft / Range.Sort](https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort) | [ms-sortpass-hidden](ms-sortpass-hidden/scenario.json) | Hide a row by hand before reversing the order. Read the first label and both subtotal codes before revealing the row. | 5 | 0 |
+| [Microsoft / Range.Sort](https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort) | [ms-sortpass-manual](ms-sortpass-manual/scenario.json) | Repeat an unchanged sort in manual mode, calculate, then reverse twice before returning to automatic mode. | 0 | 0 |
+| [Microsoft / Range.Sort](https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort) | [ms-sortpass-manual-dirty](ms-sortpass-manual-dirty/scenario.json) | Edit the last key in manual mode and sort before recalculating a positional reader. Repeat the sort and calculate just the reader. | 0 | 0 |
+| [Microsoft / Range.Sort](https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort) | [ms-sortpass-other](ms-sortpass-other/scenario.json) | Sort an unrelated worksheet of constants. Observe a counter on a separate sheet. | 6 | 0 |
+| [Microsoft / Range.Sort](https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort) | [ms-sortpass-repeat-key](ms-sortpass-repeat-key/scenario.json) | Sort by different columns that produce the same row order. Then reverse the second key and repeat. | 6 | 0 |
+| [Microsoft / Range.Sort](https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort) | [ms-sortpass-single](ms-sortpass-single/scenario.json) | Use a header and a single data row. Neither direction can move any data. | 0 | 0 |
+| [Microsoft / Range.Sort](https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort) | [ms-sortpass-ties](ms-sortpass-ties/scenario.json) | Sort four equal numeric keys. Reverse the sort twice with distinct labels making any row movement visible. | 6 | 0 |
+| [Microsoft / Range.Sort](https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort) | [ms-sortpass-value-key](ms-sortpass-value-key/scenario.json) | A formula reads the first sorted key. Compare it with a position-independent total and the counter. | 6 | 0 |
+
+### Extending a calculated column over existing data
+
+[Growing a table](ms-columncalc-grow/scenario.json) gives a useful pair of observations. Both engines fill the first new blank result with 48. Extending the same table one more row reaches an existing 81 in C6. Excel keeps the constant. DNA Calc supplies the calculated column formula and returns 8. Changing the price then gives 81 versus 12. The totals are **273 versus 204** through rebuild. The [recording](ms-columncalc-grow/excel.json) includes an ISFORMULA reader so the test also distinguishes an equal-valued formula from an existing number.
+
+[Shrinking and restoring](ms-columncalc-shrink/scenario.json) has a similar consequence. Excel keeps the 45 entered while the row was outside the table. DNA Calc restores a calculated result. In [the counter case](ms-columncalc-resize/scenario.json), requesting the table's existing size advances DNA Calc's counter at step 1 while Excel's stays at 5.
+
+Two operations account for all 95 refused readings. DNA Calc declines [filtering a table](ms-columncalc-filter/scenario.json) and [assigning a multi-row array result to a calculated column](ms-columncalc-spill/scenario.json) at step 1. The shrink case also records three differences in formula text, counted separately from formula values.
+
+```text
+cargo xtask scenario --case ms-columncalc-grow --case ms-columncalc-shrink --case ms-columncalc-resize --out target/table-resize
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 12 workbooks and 96 states. Of 695 formula readings, 558 matched and 42 differed. DNA Calc refused 95 readings. A fresh Excel session reproduced all 53 states in 7 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-columncalc-exception](ms-columncalc-exception/scenario.json) | Override one calculated row with a constant. Edit its inputs, then replace the column formula and edit again. | 0 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-columncalc-filter](ms-columncalc-filter/scenario.json) | Filter out a row before setting the calculated column, then edit a hidden input. Compare a total and a visible subtotal. | 0 | 47 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-columncalc-grow](ms-columncalc-grow/scenario.json) | Extend a calculated column across existing inputs and then extend again over an explicit result. Read the new formulas and the total. | 12 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-columncalc-hole](ms-columncalc-hole/scenario.json) | Clear an interior result, change its precedent and extend the table over a populated row. Restore the formula across all rows. | 0 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-columncalc-manual](ms-columncalc-manual/scenario.json) | In manual mode change a price and then the column expression. Calculate the total alone before calculating the body. | 0 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-columncalc-relative](ms-columncalc-relative/scenario.json) | Assign an A1-style relative expression to the entire data area. Edit each end, then replace it with a mixed reference. | 0 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-columncalc-repeat](ms-columncalc-repeat/scenario.json) | Repeat the same calculated-column assignment, then change it to a mathematically equivalent expression. Count unrelated calculation passes. | 0 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-columncalc-resize](ms-columncalc-resize/scenario.json) | Resize a table to its current bounds, extend it, request the same bounds again and shrink. Count calculation passes. | 2 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-columncalc-rewrite](ms-columncalc-rewrite/scenario.json) | Change one member of a populated column to a different structured expression. Check whether the other rows follow. | 0 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-columncalc-shrink](ms-columncalc-shrink/scenario.json) | Shrink to one data row. Edit a former member, restore the rectangle and compare old formulas outside the table. | 28 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-columncalc-single](ms-columncalc-single/scenario.json) | Enter a structured formula into just the middle row of a blank table column. Change a different row and then replace the entire column. | 0 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-columncalc-spill](ms-columncalc-spill/scenario.json) | Assign a two-row result per table member, then return to a scalar expression. Observe table errors and the outside reader. | 0 | 48 |
+
+### Identical input text through Formula and Formula2
+
+The Excel script uses the legacy `Formula` property for `type` and the array-aware `Formula2` property for `formula`. In these cases D2 receives the same expression through both properties. H1 uses FORMULATEXT to read it back. All 41 disagreements in this batch are **values returned by H1**. The numeric results and spill children agree.
+
+- [A scalar function](ms-dialect-scalar/scenario.json). Following legacy entry Excel returns `=SQRT(@A1:A3)` and DNA Calc returns `=SQRT(A1:A3)`. Switching to Formula2 restores agreement and switching back reproduces the difference through rebuild.
+- [A nested scalar function](ms-dialect-nested/scenario.json). Excel inserts the operator inside SQRT even under SUM. In [the branch case](ms-dialect-branch/scenario.json), it appears before IF. In [the vector case](ms-dialect-vector/scenario.json), Excel inserts two operators.
+- [A bare range](ms-dialect-range/scenario.json) and [explicit intersection](ms-dialect-explicit/scenario.json) agree throughout. These controls help distinguish a difference in translating the expression from a general inability to apply intersection.
+
+```text
+cargo xtask scenario --case ms-dialect-scalar --case ms-dialect-nested --case ms-dialect-range --out target/formula-entry
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 12 workbooks and 107 states. Of 630 formula readings, 589 matched and 41 differed. A fresh Excel session reproduced all 79 states in 9 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-dialect-blocked](ms-dialect-blocked/scenario.json) | Leave an obstruction inside the potential output. Change the entry property, remove the obstruction and return to scalar evaluation. | 0 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-dialect-branch](ms-dialect-branch/scenario.json) | Select between a range and a scalar. Change the active branch before replacing the formula using the other property. | 5 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-dialect-explicit](ms-dialect-explicit/scenario.json) | Compare an explicit intersection with the one Excel inserts. Read the formula after replacing the same text twice. | 0 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-dialect-index](ms-dialect-index/scenario.json) | Use INDEX with row zero as a reference returning the whole range. Switch formula properties without changing the text. | 6 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-dialect-manual](ms-dialect-manual/scenario.json) | Rewrite a scalar as an array in manual mode, calculate just its readers and then its anchor. Reverse the switch before leaving manual mode. | 0 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-dialect-name](ms-dialect-name/scenario.json) | Repeat the property switch with a workbook name denoting a range. | 6 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-dialect-nested](ms-dialect-nested/scenario.json) | Contrast the intersection site inside a scalar function with the enclosing sum. | 6 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-dialect-offset](ms-dialect-offset/scenario.json) | Return a three-row reference from OFFSET, then compare implicit intersection with a dynamic spill. | 6 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-dialect-range](ms-dialect-range/scenario.json) | Enter the same reference through each Excel formula property. Read the inserted intersection operator and watch spill children disappear. | 0 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-dialect-row](ms-dialect-row/scenario.json) | Place the formula under the middle of a horizontal reference. Compare column selection with a horizontal spill. | 0 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-dialect-scalar](ms-dialect-scalar/scenario.json) | Pass a range to SQRT, switching between scalar and array evaluation before and after changing its inputs. | 6 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-dialect-vector](ms-dialect-vector/scenario.json) | Use an array constant in an arithmetic expression with a range. Check whether a scalar result or a spill survives each rewrite. | 6 | 0 |
+
+### Assigning the same name definition again
+
+[An unused constant name](cw-action-name/scenario.json) is enough. Adding `RateHere` with definition `=4` advances both counters from 5 to 6. Assigning `=4` twice more advances Excel to 8 and leaves DNA Calc at 6. Changing the value to 6 and deleting the name advance both. The gap remains through rebuild. [An existing name with a reader](cw-action-reader/scenario.json) shows a difference even when the very first edit repeats its definition. [Manual mode](cw-action-unused-manual/scenario.json) agrees throughout.
+
+Two sheet operations need a qualification. At step 2 of [moving a sheet](cw-action-move/scenario.json), the requested position is already current. The Excel test script skips the move and DNA Calc advances the counter. In [the add and delete case](cw-action-tabs/scenario.json), the first insertion at the front advances Excel by one and DNA Calc by two. An Excel add step includes assigning the new tab name. These are differences in the operation sequences as executed by the runners.
+
+The three distant edit controls match with and without names or cross-sheet references.
+
+```text
+cargo xtask scenario --case cw-action-name --case cw-action-reader --case cw-action-unused-manual --out target/name-passes
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 12 workbooks and 89 states. Of 143 formula readings, 119 matched and 24 differed. A fresh Excel session reproduced all 46 states in 6 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / Changing defined names](https://decisionmodels.com/calcsecretsi.htm) | [cw-action-alias](cw-action-alias/scenario.json) | Retarget an unused name to a different cell containing the same number. Rename the name and remove it. | 0 | 0 |
+| [Charles Williams / Inserting or deleting cells](https://decisionmodels.com/calcsecretsi.htm) | [cw-action-far-empty](cw-action-far-empty/scenario.json) | Edit empty axes on an unrelated second sheet, with no names or incoming references. | 0 | 0 |
+| [Charles Williams / Inserting or deleting cells](https://decisionmodels.com/calcsecretsi.htm) | [cw-action-far-name](cw-action-far-name/scenario.json) | Repeat the same distant axis edits with a defined name referring to the unchanged A1. | 0 | 0 |
+| [Charles Williams / Inserting or deleting cells](https://decisionmodels.com/calcsecretsi.htm) | [cw-action-far-reference](cw-action-far-reference/scenario.json) | Repeat the same distant axis edits with an incoming cross-sheet reference to the unchanged A1. | 0 | 0 |
+| [Charles Williams / Sheet names and positions](https://decisionmodels.com/calcsecretsi.htm) | [cw-action-linked](cw-action-linked/scenario.json) | Rename a referenced sheet, move it, then restore its name. Record formula text and the unrelated counter. | 0 | 0 |
+| [Charles Williams / Sheet names and positions](https://decisionmodels.com/calcsecretsi.htm) | [cw-action-manual](cw-action-manual/scenario.json) | In manual mode rename and move a referenced sheet, calculate the changed sheet alone and then the reader sheet. | 0 | 0 |
+| [Charles Williams / Sheet names and positions](https://decisionmodels.com/calcsecretsi.htm) | [cw-action-move](cw-action-move/scenario.json) | Move an unreferenced sheet across an adjacent sheet and back. Repeat the current position as a control. | 5 | 0 |
+| [Charles Williams / Changing defined names](https://decisionmodels.com/calcsecretsi.htm) | [cw-action-name](cw-action-name/scenario.json) | Create a constant name with no readers. Repeat its definition twice, change the value and delete it. | 6 | 0 |
+| [Charles Williams / Changing defined names](https://decisionmodels.com/calcsecretsi.htm) | [cw-action-reader](cw-action-reader/scenario.json) | Reassign and rename a name read by one cell, remove it and restore it. Compare the reader and independent counter. | 7 | 0 |
+| [Charles Williams / Sheet names and positions](https://decisionmodels.com/calcsecretsi.htm) | [cw-action-rename](cw-action-rename/scenario.json) | Rename an unreferenced sheet, assign its current spelling again, then restore the original name. | 0 | 0 |
+| [Charles Williams / Sheet names and positions](https://decisionmodels.com/calcsecretsi.htm) | [cw-action-tabs](cw-action-tabs/scenario.json) | Add two sheets with requested names and delete each. Each add includes the Excel script assigning the requested name. | 6 | 0 |
+| [Charles Williams / Changing defined names](https://decisionmodels.com/calcsecretsi.htm) | [cw-action-unused-manual](cw-action-unused-manual/scenario.json) | Repeat a name definition in manual mode, calculate, then delete the unused name and resume automatic mode. | 0 | 0 |
+
+### Sorting an already sorted list
+
+[An ordered block of constants](ms-pass-sort/scenario.json) and [a block with relative formulas](ms-pass-sort-formula/scenario.json) give the same result. H1 contains `=H1+1` with one iteration allowed. No sorted cell is a precedent of H1. Compare the change from the recorded starting value, since opening the workbook itself can advance a counter.
+
+| Operation | Excel H1 | DNA Calc H1 |
+|---|---:|---:|
+| Open | 5 | 5 |
+| Ascending, already ordered | 6 | 5 |
+| Ascending again | 7 | 5 |
+| Descending, rows move | 8 | 6 |
+| Descending again | 9 | 6 |
+| Full calculation | 10 | 7 |
+| Rebuild | 11 | 8 |
+
+Only the sort that moves rows advances DNA Calc's counter during these four sorts. The other twelve workbooks agree, including [writing an identical number](ms-pass-input/scenario.json) and [clearing empty cells](ms-pass-clear/scenario.json). These tests extend Microsoft's list of calculation triggers with operations whose effect on the grid can be empty.
+
+```text
+cargo xtask scenario --case ms-pass-sort --case ms-pass-sort-formula --case ms-pass-input --out target/sort-passes
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 14 workbooks and 104 states. Of 151 formula readings, 139 matched and 12 differed. A fresh Excel session reproduced all 30 states in 4 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-clear](ms-pass-clear/scenario.json) | Clear an empty cell, clear a populated one twice, then clear a larger empty block. | 0 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-copy](ms-pass-copy/scenario.json) | Copy an equal constant over an existing value, repeat, then copy into a blank and back. | 0 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-fill](ms-pass-fill/scenario.json) | Fill identical values down and across a populated rectangle twice in each direction. | 0 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-formula](ms-pass-formula/scenario.json) | Re-enter a formula, replace it by a different expression with the same result, then replace it by a number. | 0 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-input](ms-pass-input/scenario.json) | Write the same number twice, change it, then repeat the new number. No formulas depend on that input. | 0 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-manual](ms-pass-manual/scenario.json) | In manual mode, mix unchanged writes and clears with calculation and a return to automatic mode. | 0 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-paste](ms-pass-paste/scenario.json) | Repeat Paste Values, first over a formula with the same result, then over an identical constant. | 0 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-range](ms-pass-range/scenario.json) | Calculate a blank cell, a constant, an independent formula, and the whole sheet in automatic mode. | 0 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-reference](ms-pass-reference/scenario.json) | Change a precedent and then repeat the same value with an ordinary formula dependent and an independent counter. | 0 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-sort](ms-pass-sort/scenario.json) | Sort an already ordered block twice, reverse it, then repeat that sort. | 6 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-sort-formula](ms-pass-sort-formula/scenario.json) | Repeat both sorts with a relative formula column inside the range. | 6 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-text](ms-pass-text/scenario.json) | Repeat a text value, change only its case, then switch to Boolean and repeat. | 0 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-unused-axis](ms-pass-unused-axis/scenario.json) | Insert and remove empty rows and columns well outside the used range. | 0 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-unused-strip](ms-pass-unused-strip/scenario.json) | Insert and delete individual blank strips beyond the used range in each direction. | 0 | 0 |
 
 ### Row visibility and recalculation
 
@@ -1125,7 +1350,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 577 cases against saved Excel readings.
+# Replay all 663 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 129 cases from other implementations and conformance reports.

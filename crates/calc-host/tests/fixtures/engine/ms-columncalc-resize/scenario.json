@@ -1,0 +1,58 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-columncalc-resize",
+  "shape": [
+    "columncalc"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table",
+    "section": "Use calculated columns in a table",
+    "statement": "A calculated column can propagate a formula to other table rows when entered or changed."
+  },
+  "description": "Resize a table to its current bounds, extend it, request the same bounds again and shrink. Count calculation passes.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Units",
+          "B1": "Price",
+          "C1": "Amount",
+          "A2": 2,
+          "A3": 3,
+          "A4": 5,
+          "B2": 7,
+          "B3": 11,
+          "B4": 13,
+          "F1": "=SUM(Sales[Amount])",
+          "F2": "=COUNT(Sales[Amount])",
+          "F3": "=ISFORMULA(C3)",
+          "F4": "=IFERROR(FORMULATEXT(C3),\"none\")",
+          "H1": "=H1+1",
+          "A5": 7,
+          "B5": 3
+        },
+        "tables": [
+          {
+            "name": "Sales",
+            "ref": "A1:C4"
+          }
+        ]
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["table-resize","Sales","Grid!A1:C4"],
+    ["table-resize","Sales","Grid!A1:C5"],
+    ["table-resize","Sales","Grid!A1:C5"],
+    ["table-resize","Sales","Grid!A1:C4"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

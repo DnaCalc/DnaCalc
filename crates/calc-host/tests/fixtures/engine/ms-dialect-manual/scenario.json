@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dialect-manual",
+  "shape": [
+    "dialect"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2",
+    "section": "Range.Formula and Formula2",
+    "statement": "Formula applies implicit intersection and cannot spill. Formula2 uses array evaluation and may return multiple cells."
+  },
+  "description": "Rewrite a scalar as an array in manual mode, calculate just its readers and then its anchor. Reverse the switch before leaving manual mode.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "A2": 9,
+          "A3": 16,
+          "H1": "=IFERROR(FORMULATEXT(D2),\"none\")",
+          "H2": "=IFERROR(ROWS(D2#),0)",
+          "H3": "=D2",
+          "H4": "=D3",
+          "H5": "=D4"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!D2","=A1:A3"],
+    ["calc-mode","manual"],
+    ["set","Grid!A2",13],
+    ["formula","Grid!D2","=A1:A3"],
+    ["calculate-range","Grid!H1:H5"],
+    ["calculate-range","Grid!D2"],
+    ["calculate"],
+    ["type","Grid!D2","=A1:A3"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

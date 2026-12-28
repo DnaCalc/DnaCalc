@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-sortpass-ties",
+  "shape": [
+    "sortpass"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort",
+    "section": "Range.Sort",
+    "statement": "The sort key identifies the field that determines row order. Order and header handling are separate parameters."
+  },
+  "description": "Sort four equal numeric keys. Reverse the sort twice with distinct labels making any row movement visible.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Key",
+          "B1": "Label",
+          "A2": 1,
+          "A3": 1,
+          "A4": 1,
+          "A5": 1,
+          "B2": "a",
+          "B3": "b",
+          "B4": "c",
+          "B5": "d",
+          "H1": "=H1+1"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["sort","Grid!A1:B5",1,"asc",true],
+    ["sort","Grid!A1:B5",1,"asc",true],
+    ["sort","Grid!A1:B5",1,"desc",true],
+    ["sort","Grid!A1:B5",1,"desc",true],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

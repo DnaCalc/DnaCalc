@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-pass-range",
+  "shape": [
+    "pass"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation",
+    "section": "What triggers recalculation",
+    "statement": "Excel lists data entry, structural edits, defined name changes and sheet operations among actions that can trigger calculation."
+  },
+  "description": "Calculate a blank cell, a constant, an independent formula, and the whole sheet in automatic mode.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B1": "=A1+1",
+          "H1": "=H1+1"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["calculate-range","Grid!C1"],
+    ["calculate-range","Grid!A1"],
+    ["calculate-range","Grid!B1"],
+    ["calculate-sheet","Grid"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

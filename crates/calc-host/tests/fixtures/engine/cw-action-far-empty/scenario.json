@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-action-far-empty",
+  "shape": [
+    "action"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://decisionmodels.com/calcsecretsi.htm",
+    "section": "Inserting or deleting cells",
+    "statement": "Williams describes edits outside the used range marking cells with names or cross-sheet references for calculation."
+  },
+  "description": "Edit empty axes on an unrelated second sheet, with no names or incoming references.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "H1": "=H1+1"
+        }
+      },
+      {
+        "name": "Out",
+        "cells": {
+          "A1": 4
+        }
+      },
+      {
+        "name": "EndTab",
+        "cells": {
+          "A1": 17
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["insert-rows","Out",60,2],
+    ["delete-rows","Out",60,2],
+    ["insert-cols","Out",25,1],
+    ["delete-cols","Out",25,1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

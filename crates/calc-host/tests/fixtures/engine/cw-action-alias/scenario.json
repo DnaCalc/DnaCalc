@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-action-alias",
+  "shape": [
+    "action"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://decisionmodels.com/calcsecretsi.htm",
+    "section": "Changing defined names",
+    "statement": "Williams reports recalculation when a name is added, changed or deleted, including changes to its RefersTo property."
+  },
+  "description": "Retarget an unused name to a different cell containing the same number. Rename the name and remove it.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "H1": "=H1+1",
+          "A1": 3,
+          "B1": 3
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["name","RateHere","=Grid!$A$1"],
+    ["name","RateHere","=Grid!$B$1"],
+    ["rename-name","RateHere","NewRate"],
+    ["delete-name","NewRate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
