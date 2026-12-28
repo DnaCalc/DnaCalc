@@ -1760,6 +1760,10 @@ pub(crate) struct WorkbookReader<'a> {
     /// whether that formula may read a cell otherwise than others do (its own spill's cells are
     /// blank to it, its anchor 0), so that its lines are its own.
     pub(crate) lines: Option<(&'a crate::lines::Lines, bool)>,
+    /// The input cells of a what-if table while it tries its values: each holds its value then, and no formula.
+    /// ISFORMULA is FALSE, FORMULATEXT #N/A, and SUBTOTAL counts a subtotal that stood there (Excel 16.0.20729,
+    /// engine cases ms-trialinput-* and cw-trialinput-*).
+    pub(crate) tried: Option<&'a BTreeMap<CellKey, CalcValue>>,
 }
 
 /// What reading a cell leaves beside its value, each as it was before a read that an index makes.
@@ -1792,6 +1796,7 @@ impl<'a> WorkbookReader<'a> {
             manual_entry: false,
             iterative: None,
             lines: None,
+            tried: None,
         }
     }
 
@@ -3086,6 +3091,9 @@ impl ReferenceReader for WorkbookReader<'_> {
                 matches!(view.spill_at_any(*at), Ok(Some(filling)) if filling.anchor() == spill.anchor())
             }));
         }
+        if let Some(tried) = self.tried {
+            exclusions.nested_subtotals.retain(|at| !tried.contains_key(at));
+        }
         for (row, why) in view.inputs.definitions().hidden_rows(
             area.sheet(),
             area.first().row(),
@@ -3289,6 +3297,9 @@ impl HostFacts for WorkbookReader<'_> {
     /// `=TABLE(..)`, where of a spill the first cell alone holds the formula (Excel 16.0.20729, engine cases
     /// creator-detect-*).
     fn is_formula(&mut self, cell: CellKey) -> Option<bool> {
+        if self.tried.is_some_and(|tried| tried.contains_key(&cell)) {
+            return Some(false);
+        }
         let definitions = self.view.inputs.definitions();
         Some(
             matches!(self.view.inputs.cell(cell), Some(CellInput::Formula(_)))
@@ -3302,6 +3313,9 @@ impl HostFacts for WorkbookReader<'_> {
     /// or display text that exceeds the limit (dc-62krk). User-defined calls with `_xludf.`
     /// still require a model of their worksheet spelling.
     fn formula_text(&mut self, cell: CellKey) -> Option<Option<String>> {
+        if self.tried.is_some_and(|tried| tried.contains_key(&cell)) {
+            return Some(None);
+        }
         let definitions = self.view.inputs.definitions();
         let array = legacy_array(definitions, cell);
         let Some(CellInput::Formula(text)) = self.view.inputs.cell(array.unwrap_or(cell)) else {

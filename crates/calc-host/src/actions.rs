@@ -3181,72 +3181,7 @@ fn sort_rows(
     {
         return Err(unavailable("AutoFilter ranges with unread settings"));
     }
-    let notes_move = host.model().definitions().review_notes(area.sheet()).iter().any(|note| data.contains(note.at));
-    if !host.loaded.cell_sort_metadata_supported(area.sheet(), notes_move) {
-        return Err(unavailable("source cell decorations or worksheet objects"));
-    }
-    let Some(places) = host.loaded.sheet_places(area.sheet()) else {
-        return Err(unavailable("a sheet with drawings or settings that could not be read"));
-    };
-    // Excel moves an object along that lies within one row; a larger one can't follow its rows, and stays.
-    if host.current_areas(area.sheet(), &places.objects).iter().any(|object| object.row_count() == 1 && data.contains(object.first()) && data.contains(object.last())) {
-        return Err(unavailable("rows with a picture, shape or control in them"));
-    }
-    if host.current_areas(area.sheet(), &places.settings).iter().filter_map(|range| range.intersection(data)).any(|part| part.row_count() != data.row_count()) {
-        return Err(unavailable("a part of a range with sparklines or data bars"));
-    }
-    if host.axis_edits.iter().any(|e| e.sheet() == area.sheet())
-        && host
-            .model()
-            .definitions()
-            .review_notes(area.sheet())
-            .iter()
-            .any(|n| {
-                data.contains(n.at)
-                    && matches!(
-                        n.source.as_ref(),
-                        Some(calc_doc_model::ReviewSource::Note { .. })
-                    )
-            })
-    {
-        return Err(unavailable(
-            "notes after row or column edits; save and reopen first",
-        ));
-    }
-    let review = host.sheet_review(area.sheet());
-    if !review.unsupported.is_empty()
-        || host
-            .loaded
-            .check_sorted_links(host.model(), area.sheet(), &review.links)
-            .is_err()
-    {
-        return Err(unavailable("cells with unread review fields or hyperlinks"));
-    }
-    // Pointwise rules follow the same row permutation below; unread and population-based
-    // rules retain their refusal. No formula value is inferred from a saved cache.
-    // Excel's data bars carry an extension. One whose range holds every sorted row stays as it is.
-    let extensions_stay = || {
-        review
-            .conditional_extension_areas
-            .as_ref()
-            .is_some_and(|areas| {
-                host.current_areas(area.sheet(), areas)
-                    .iter()
-                    .filter_map(|area| area.intersection(data))
-                    .all(|part| part.row_count() == data.row_count())
-            })
-    };
-    if (review.conditional_extensions && !extensions_stay())
-        || host.loaded.sheet(area.sheet()).is_some_and(|sheet| {
-            sheet
-                .conditional_formats()
-                .iter()
-                .any(|block| block.unread_container)
-        })
-        || !crate::copy_metadata::conditional_sort_supported(host, area.sheet(), Some(data))
-    {
-        return Err(unavailable("a sheet with conditional formatting"));
-    }
+    sortable_extras(host, data, false).map_err(|what| unavailable(&what))?;
     let cells = (first..=data.last().row())
         .flat_map(|row| {
             keys.iter()
@@ -3338,7 +3273,8 @@ fn sort_rows(
                 .map_err(|e| e.to_string())?,
         );
     }
-    crate::copy_metadata::permute_rows(host, data, &rows, &mut edits).map_err(|e| e.to_string())?;
+    crate::copy::keep_borders(host, &mut edits);
+    crate::copy_metadata::permute_lines(host, data, &rows, false, &mut edits).map_err(|e| e.to_string())?;
     // A table remembers its last sort (Excel draws it on the header's arrows, and Reapply repeats it).
     if !matches!(order, RowOrder::Given(_)) {
         let plain = matches!(order, RowOrder::Values | RowOrder::Refiltered(..)) && !options.case_sensitive
@@ -3367,6 +3303,38 @@ fn sort_rows(
         }
     }
     Ok((edits, rows))
+}
+
+/// Whether a sort of `data` can move what stands on its cells besides their content, or what of it can't move. Rules stay.
+pub(crate) fn sortable_extras(host: &HostState, data: GridArea, across: bool) -> Result<(), String> {
+    let sheet = data.sheet();
+    let noted = |note: &calc_doc_model::ReviewNote| data.contains(note.at);
+    let notes = host.model().definitions().review_notes(sheet);
+    if !host.loaded.cell_sort_metadata_supported(sheet, notes.iter().any(noted)) {
+        return Err("source cell decorations or worksheet objects".into());
+    }
+    let Some(places) = host.loaded.sheet_places(sheet) else {
+        return Err("a sheet with drawings or settings that could not be read".into());
+    };
+    // What the model holds goes along; for the other objects of the file nothing says how.
+    let unknown = crate::shift::objects_outside_model(host, sheet, &places);
+    if unknown.iter().any(|object| crate::shift::on_one_line(*object, data, across)) {
+        return Err("cells with a control or an object that can't be read in full".into());
+    }
+    let whole = |part: GridArea| if across { part.column_count() == data.column_count() } else { part.row_count() == data.row_count() };
+    if host.current_areas(sheet, &places.settings).iter().filter_map(|range| range.intersection(data)).any(|part| !whole(part)) {
+        return Err("a part of a range with sparklines or data bars".into());
+    }
+    if host.axis_edits.iter().any(|edit| edit.sheet() == sheet)
+        && notes.iter().any(|note| noted(note) && matches!(note.source.as_ref(), Some(calc_doc_model::ReviewSource::Note { .. })))
+    {
+        return Err("notes after row or column edits; save and reopen first".into());
+    }
+    let review = host.sheet_review(sheet);
+    if !review.unsupported.is_empty() || host.loaded.check_sorted_links(host.model(), sheet, &review.links).is_err() {
+        return Err("cells with unread review fields or hyperlinks".into());
+    }
+    Ok(())
 }
 
 /// The data rows whose cell in `at`'s column shows the same color or icon as `at`, then the others, both in their

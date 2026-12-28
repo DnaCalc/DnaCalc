@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gc-trialspill-grow",
+  "shape": [
+    "trialspill"
+  ],
+  "source": {
+    "author": "gridcraft issue tracker",
+    "url": "https://github.com/storytold/gridcraft/issues/3919",
+    "section": "gridcraft #3919",
+    "statement": "GridCraft reports a what-if table writing over an existing spill and disturbing a dependent formula. Here the table results stay outside the spill. Only the trial input can intersect it."
+  },
+  "description": "Expand a spill into the trial input, change the trial, shrink the spill and expand again.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B1": "=SEQUENCE(A1)",
+          "D4": 7,
+          "E3": "=B2",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B2"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",2],
+    ["set","Grid!D4",11],
+    ["set","Grid!A1",1],
+    ["set","Grid!A1",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

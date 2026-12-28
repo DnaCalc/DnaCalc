@@ -58,16 +58,16 @@ fn dc_bvceo__classic_and_retro_pass_the_same_layout_check_in_one_window() {
     assert_eq!(classic.stage, ["grid", "chart-sheet", "print-preview"]);
     assert!(classic.ribbon);
     assert_eq!(classic.panel.as_deref(), Some("selection-pane"));
-    // Classic is its ribbon and adds no button. The shell's own bars stand for four commands.
-    let deck = dna_shell::workbook::deck_commands();
-    assert_eq!((classic.commands.len(), deck.len()), (4, 4));
+    // Classic is its ribbon and adds no button. The shell's own bars stand for three commands.
+    let deck = dna_shell::workbook::SHELL_BUTTONS;
+    assert_eq!((classic.commands.len(), deck.len()), (3, 3));
     assert_eq!(classic.commands[0], ("shell.deck[0]".to_owned(), "file.page".to_owned()));
 
     // Retro came from a document. The window holds the same kind of layout for it and checks it the same way.
     let retro = session.composed(&ViewId(RETRO.into()));
     assert_eq!(retro.profile, "excel-365-win-en-us");
     assert_eq!(retro.stage, ["grid", "chart-sheet", "print-preview"]);
-    assert_eq!((retro.panel, retro.commands.len()), (None, 4));
+    assert_eq!((retro.panel, retro.commands.len()), (None, 3));
 
     assert_eq!(faults(&page, "classic"), Vec::<String>::new());
     assert_eq!(faults(&page, RETRO), Vec::<String>::new());
@@ -80,9 +80,9 @@ fn dc_bvceo__classic_is_made_of_the_published_catalogue_alone() {
     let mut classic = dna_view_classic::COMPOSITION.composed();
     classic.commands.extend(dna_view_classic::COMPOSITION.key_tips.map(|command| ("key_tips".to_owned(), command.to_owned())));
     classic.commands.extend(
-        dna_shell::workbook::deck_commands().into_iter().enumerate().map(|(index, command)| (format!("shell.deck[{index}]"), command.to_owned())),
+        dna_shell::workbook::SHELL_BUTTONS.iter().enumerate().map(|(index, command)| (format!("shell.deck[{index}]"), (*command).to_owned())),
     );
-    assert_eq!(classic.commands.len(), 5);
+    assert_eq!(classic.commands.len(), 4);
     let found: Vec<String> = composed_faults(&classic, installed.known()).iter().map(ToString::to_string).collect();
     assert_eq!(found, Vec::<String>::new());
 
@@ -132,11 +132,11 @@ fn dc_bvceo__an_unknown_command_and_a_hidden_shell_button_are_found_in_a_window(
     assert_eq!(faults(&page, "custom.wrong"), ["contributions[1].command · command classic.mail-merge is not available"]);
 
     // A button the shell draws for a command the catalogue does not hold fails every view's check.
-    let mut deck = dna_shell::workbook::deck_commands();
+    let mut deck = dna_shell::workbook::SHELL_BUTTONS.to_vec();
     deck.push("shell.secret");
     page.session.install_shell_controls("shell.deck", &deck);
     for view in ["classic", "custom.ledger"] {
-        assert_eq!(faults(&page, view), ["shell.deck[4] · command shell.secret is not available"], "{view}");
+        assert_eq!(faults(&page, view), ["shell.deck[3] · command shell.secret is not available"], "{view}");
     }
 }
 
