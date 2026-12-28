@@ -99,7 +99,7 @@ const VIDEO: &[(&str, &str)] = &[
 const PAGES: &str = "docs/site/pages";
 /// The page about the libraries, and the version of the published release `libraries-v<version>` that it links to.
 const LIBRARIES: &str = "docs/site/developers/libraries.md";
-const LIBRARIES_RELEASE: &str = "0.3.0";
+const LIBRARIES_RELEASE: &str = "0.3.1";
 const LAYOUT: &str = "docs/site/layout.json";
 const WITNESS: &str = "crates/calc-func/witness-status.tsv";
 const FUZZ_STATUS: &str = crate::fuzz::smart::table::PATH;

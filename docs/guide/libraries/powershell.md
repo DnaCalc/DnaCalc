@@ -4,11 +4,13 @@ Excel's functions, formulas and workbooks in PowerShell, without Excel, on Windo
 [What holds in every language](https://github.com/DnaCalc/DnaCalc/blob/master/docs/guide/libraries/README.md) is on its own page.
 
 The module is not in the PowerShell Gallery yet. Download it from the [Releases page](https://github.com/DnaCalc/DnaCalc/releases)
-and unpack it in a folder of `$env:PSModulePath`, such as `~/.local/share/powershell/Modules` on Linux:
+and unpack it in your own folder for modules, the first one of `$env:PSModulePath`. This does so on Windows and on Linux:
 
-```sh
-unzip DnaCalc-PowerShell-*.zip -d ~/.local/share/powershell/Modules
+```pwsh
+Expand-Archive DnaCalc-PowerShell-*.zip ($env:PSModulePath -split [IO.Path]::PathSeparator)[0]
 ```
+
+Versions before 0.3.1 work on Linux only.
 
 ## Functions
 

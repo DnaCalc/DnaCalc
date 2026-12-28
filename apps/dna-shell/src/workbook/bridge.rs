@@ -11,6 +11,7 @@ use calc_skin::drafts_formula;
 use dna_formula_ui::editor::Popup;
 use dna_formula_ui::formula_field::{FormulaAssist, TextBinding};
 use dna_formula_ui::function_card::attach_functions;
+use dna_kit::dialogs::insert_function;
 use dna_kit::functions::known_functions;
 use dna_kit::{Registry, Seam, Session};
 use leptos::prelude::*;
@@ -146,9 +147,16 @@ pub fn formula_bar(session: Session) -> impl IntoView {
         }
     });
     let takes = Memo::new(move |_| writing.get() && part.get().is_some_and(|(_, part)| part.is_some()));
+    let insert = dna_kit::commands::CommandId::new(insert_function::OPEN);
     let picks = dna_kit::range_pick::FormulaPicks::new(session, field, takes, move |text| draft.set(Some(text)));
     view! {
-        <span class="dna-book-fx" aria-hidden="true">"ƒx"</span>
+        <button type="button" class="dna-book-fx" data-dnacalc="insert-function" aria-label="Insert Function" title="Insert Function"
+            disabled=move || !session.command_state(&insert).is_some_and(|state| state.enabled)
+            // The editor keeps the keyboard and its caret, where the function goes.
+            on:mousedown=move |event| event.prevent_default()
+            on:click=move |_| session.after_input(move || { let _ = session.command(insert_function::OPEN); })>
+            "ƒx"
+        </button>
         <textarea class="dna-book-formula" aria-label="Formula bar" data-dnacalc="formula-bar" node_ref=field
             rows="1" wrap=move || if size.get().expanded { "soft" } else { "off" }
             data-expanded=move || size.get().expanded.to_string()
@@ -264,6 +272,7 @@ pub fn block_specs() -> [BlockSpec; 2] {
         .example(json!({}), json!({}));
     // The session has one entry field outside the cell, and the worksheet's reference picker attaches to it.
     bar.cardinality = Cardinality::One;
+    // Insert Function belongs to the worksheet: without one its button is grey.
     bar.commands = vec![BlockCommand { id: TOGGLE_FORMULA_BAR.into(), args: None }];
     [name, bar]
 }
