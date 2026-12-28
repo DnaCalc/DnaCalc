@@ -1,0 +1,97 @@
+# DNA Calc on every system: Windows, Linux and Mac, each on Intel or AMD and on ARM, on GitHub's hosted machines, which are
+# free for this public repository (Govert, 2026-12-28). Only started by hand. What it runs is in tools/xtask/src/systems.rs;
+# how to start it and read it is in docs/maintenance/EVERY_SYSTEM.md.
+#
+# Only the standard machines, never the larger ones, which cost money. No secrets, nothing is published, and it never runs for
+# a pull request. At most two Macs at once: an account has five, and mac-numerics.yml takes three.
+name: every-system
+on:
+  workflow_dispatch:
+    inputs:
+      parts:
+        description: "What to run"
+        type: string
+        default: "tests"
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+jobs:
+  tests:
+    name: tests, ${{ matrix.machine }}, ${{ matrix.shard }} of 3
+    if: contains(inputs.parts, 'tests')
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [windows-2025, windows-11-arm, ubuntu-24.04, ubuntu-24.04-arm]
+        shard: [1, 2, 3]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 300
+    steps: &test-steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Two tests of the site read an older commit.
+          fetch-depth: 0
+          filter: blob:none
+      - name: Room on the disk
+        if: runner.os == 'Linux'
+        run: |
+          sudo rm -rf /usr/local/lib/android /opt/ghc /usr/share/swift /usr/share/dotnet
+          df -h /
+      - run: rustup toolchain install
+      - name: Python for the test that paints
+        shell: bash
+        run: |
+          python3 -m venv "$RUNNER_TEMP/paint" || python -m venv "$RUNNER_TEMP/paint"
+          python="$RUNNER_TEMP/paint/bin/python"
+          if [ "$RUNNER_OS" = Windows ]; then python="$RUNNER_TEMP/paint/Scripts/python.exe"; fi
+          "$python" -m pip install --quiet pillow numpy && echo "DNACALC_PAINT_PYTHON=$python" >> "$GITHUB_ENV"
+      - run: cargo xtask systems tests --shard ${{ matrix.shard }}/3 --out target/systems
+      - name: Disk left
+        if: always()
+        shell: bash
+        run: df -h . && du -sh target
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: tests-${{ matrix.machine }}-${{ matrix.shard }}
+          path: target/systems
+
+  tests-mac:
+    name: tests, ${{ matrix.machine }}, ${{ matrix.shard }} of 3
+    if: contains(inputs.parts, 'tests')
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        machine: [macos-26, macos-26-intel]
+        shard: [1, 2, 3]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 300
+    steps: *test-steps
+
+  compare:
+    name: the systems compared
+    needs: [tests, tests-mac]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          path: found
+      - run: rustup toolchain install
+      - run: cargo xtask systems compare found --out compared
+      - if: always()
+        shell: bash
+        run: if [ -f compared/summary.md ]; then head -c 900000 compared/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compared
+          path: compared

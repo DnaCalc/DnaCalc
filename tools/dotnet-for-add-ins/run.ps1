@@ -28,7 +28,8 @@ Get-Process dotnet, MSBuild, VBCSCompiler -ErrorAction SilentlyContinue | Stop-P
 Remove-Item Env:DOTNET_ROOT, Env:DOTNET_ROOT_X64 -ErrorAction SilentlyContinue
 Rename-Item $pc 'dotnet-hidden'
 if (Test-Path $person) { Remove-Item $person -Recurse -Force }
-function Install($folder, $channel) { & "$work\install.ps1" -Runtime windowsdesktop -Channel $channel -Architecture x64 -InstallDir $folder -NoPath; if (-not (Test-Path "$folder\shared\Microsoft.WindowsDesktop.App\$channel*")) { throw "$channel is not in $folder" } }
+# The script's windowsdesktop has only the desktop part: no hostfxr.dll and no plain runtime.
+function Install($folder, $channel) { foreach ($part in 'dotnet', 'windowsdesktop') { & "$work\install.ps1" -Runtime $part -Channel $channel -Architecture x64 -InstallDir $folder -NoPath }; if (-not (Test-Path "$folder\shared\Microsoft.WindowsDesktop.App\$channel*")) { throw "$channel is not in $folder" } }
 
 $class = '{6D0C2C1E-5B0F-4B43-9C3B-2B6B7F2E9A11}'; $classes = 'HKCU:\Software\Classes'
 New-Item "$classes\DnaCalcTest.WhichNet\CLSID" -Force -Value $class | Out-Null
@@ -36,13 +37,14 @@ $key = New-Item "$classes\CLSID\$class\InprocServer32" -Force -Value "$work\serv
 $key | New-ItemProperty -Name ThreadingModel -Value Both | Out-Null
 
 $failed = 0
+$env:DNACALC_ADDIN_LOG = "$work\log.txt"
 # A failed start shows a message box, which would wait for ever: so each run has a minute.
 function Run($name, $program, $test) {
     "== $name"
     $done = Start-Process $program "--ignored --nocapture $test" -NoNewWindow -PassThru -RedirectStandardOutput "$work\out.txt" -RedirectStandardError "$work\err.txt"
     $null = $done.Handle
     if (-not $done.WaitForExit(60000)) { $done.Kill(); $code = 'no end within a minute' } else { $code = $done.ExitCode }
-    Get-Content "$work\out.txt", "$work\err.txt"
+    Get-Content "$work\out.txt", "$work\err.txt"; if (Test-Path $env:DNACALC_ADDIN_LOG) { Select-String -Path $env:DNACALC_ADDIN_LOG -Pattern "\.NET from" -Raw; Remove-Item $env:DNACALC_ADDIN_LOG }
     if ($code -ne 0) { $script:failed++; "WRONG: $code" } elseif (-not (Select-String 'Microsoft.NETCore.App' "$work\out.txt")) { $script:failed++; 'WRONG: the test did not run' } else { 'right' }
 }
 function AddIns($name, $add_ins) { $env:DNACALC_DOTNET_XLLS = $add_ins; Run $name $xll 'excel_dna_add_ins_get' }
