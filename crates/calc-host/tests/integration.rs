@@ -154,6 +154,7 @@ mod stepping;
 
 #[path = "threads.rs"]
 mod threads;
+mod trials;
 
 #[path = "validation.rs"]
 mod validation;

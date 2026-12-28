@@ -5772,6 +5772,17 @@ fn schedule(
     })
 }
 
+/// The formulas of circular references among `roots` and what they reach, by what their formulas name.
+pub(crate) fn cyclic(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    roots: BTreeSet<NodeId>,
+    areas: &dyn Fn(NodeId) -> Vec<GridArea>,
+) -> BTreeSet<NodeId> {
+    // Without a limit a closure is never too large.
+    schedule(state, inputs, roots, None, areas, None, None, false).map(|scheduled| scheduled.cyclic).unwrap_or_default()
+}
+
 /// Whether one of the placed references of `reader` reads the cell `anchor` or a cell of `areas`.
 fn placed_reads(
     state: &EngineState,
@@ -8110,7 +8121,10 @@ fn stage(
         work.kept_spread |= work.kept.contains(&node) && state.spills.get(at).map(Spill::area) != Some(spill.area());
         work.spills.insert(spill);
     }
-    work.filled.insert(node, after);
+    // Nearly every formula fills no other cell and reads what its text names, now as before: nothing to keep.
+    if before.is_some() || after.is_some() || work.filled.get(node).is_some() {
+        work.filled.insert(node, after);
+    }
     work.progress.set_footprint(node, after);
     if work.iteration.enabled() {
         work.pass_start
@@ -8128,7 +8142,12 @@ fn stage(
     if !inputs.definitions().data_tables().is_empty() {
         work.table_sets.read(node, &done.dynamic);
     }
-    work.dynamic.insert(node, done.dynamic);
+    if !done.dynamic.is_empty()
+        || state.node(node).is_none_or(|record| !record.dynamic_prerequisites().is_empty())
+        || work.dynamic.get(node).is_some()
+    {
+        work.dynamic.insert(node, done.dynamic);
+    }
     if before != after {
         let mut readers = BTreeSet::new();
         for area in before.iter().chain(after.iter()) {

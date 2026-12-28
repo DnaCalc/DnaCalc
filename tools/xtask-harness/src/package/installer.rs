@@ -37,7 +37,7 @@ fn execute(raw: &[String]) -> Result<(), String> {
         Some(path) => path,
         None => {
             let path = ws.root.join("target/onecalc-package");
-            package(&ws, &path, false, true, None)?;
+            package(&ws, &path, false, true, false, None)?;
             path
         }
     };

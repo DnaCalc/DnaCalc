@@ -70,6 +70,9 @@ struct Affected {
     cells: Vec<(CellKey, NodeId)>,
     /// Those that are array formulas, each with the cells its result may fill.
     arrays: Vec<(NodeId, GridArea)>,
+    /// Data table cells that read an input cell: they keep their values, so no substitution tells what they, and
+    /// the formulas after them, would show ([`Trials`]).
+    tables: Vec<NodeId>,
 }
 
 impl Affected {
@@ -86,14 +89,14 @@ impl Affected {
         }
         loop {
             let areas = |node| crate::recalc::invalidation_areas(state, inputs, node);
-            let mut cells: Vec<_> = dirty_closure(state, inputs, roots.clone(), &areas)
+            // The cells of a table keep their values while another table sets its input cells (Excel
+            // 16.0.20729, engine case creator-trial-linked).
+            let (tables, mut cells): (Vec<_>, Vec<_>) = dirty_closure(state, inputs, roots.clone(), &areas)
                 .members()
                 .iter()
                 .map(|node| (live_anchor(state, *node), *node))
-                // The cells of a table keep their values while another table sets its input cells (Excel
-                // 16.0.20729, engine case creator-trial-linked).
-                .filter(|(at, _)| !is_table_cell(inputs, *at))
-                .collect();
+                .partition(|(at, _)| is_table_cell(inputs, *at));
+            let tables = tables.into_iter().map(|(_, node)| node).collect();
             cells.sort_unstable();
             let arrays = cells.iter().filter_map(|(at, node)| match state.bindings.get(node) {
                 Some(Binding::Placed(_, ArrayRole::Spill)) => Some((*node, crate::recalc::unknown_shape_reach(*at))),
@@ -101,7 +104,7 @@ impl Affected {
                 _ => None,
             });
             let arrays = arrays.collect();
-            let affected = Affected { cells, arrays };
+            let affected = Affected { cells, arrays, tables };
             let known = roots.len();
             roots.extend(
                 found
@@ -228,10 +231,12 @@ impl AffectedSets {
         state: &EngineState,
         inputs: &ModelRoot,
         overrides: &BTreeMap<CellKey, CalcValue>,
+        anew: bool,
     ) -> Arc<Affected> {
         let key = ReadersKey::of(state, inputs);
         let draws = self.draws.get_or_init(|| {
-            let draws = |node: &NodeId| match state.bindings.get(node) {
+            // The same sets are not asked for both ways.
+            let draws = |node: &NodeId| anew && match state.bindings.get(node) {
                 Some(Binding::Placed(instance, _)) => instance.plan().draws(),
                 _ => false,
             };
@@ -318,10 +323,10 @@ pub(crate) fn evaluate_cell(
         mode,
         environment,
         // The formulas that read an input cell, directly or through others.
-        affected: if overrides.is_empty() { Arc::default() } else { sets.get(state, inputs, &overrides) },
+        affected: if overrides.is_empty() { Arc::default() } else { sets.get(state, inputs, &overrides, true) },
         overrides,
         round,
-        draws: Some((seed, tick)),
+        draws: Draws::Anew { seed, tick },
         memo: RefCell::new(BTreeMap::new()),
         depth: Cell::new(0),
         deeper: Cell::new(None),
@@ -426,7 +431,6 @@ pub(crate) fn value_with(
         affected: Arc::default(),
         overrides,
         round: &|_, value| Ok(value),
-        draws: None,
         memo: RefCell::default(),
         depth: Cell::new(0),
         deeper: Cell::new(None),
@@ -434,9 +438,148 @@ pub(crate) fn value_with(
         uncomputed: &uncomputed,
         external: &external,
         observe: RefCell::default(),
+        draws: Draws::None,
     };
     let value = what_if.value(node);
     if uncomputed.get().is_some() { Ok(None) } else { value.map(Some) }
+}
+
+/// Why a trial has no value for a cell.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TrialRefusal {
+    /// A cell it reads has no value: it was not calculated yet.
+    Uncalculated(CellKey),
+    /// It is a cell of a data table that the changed cells reach, or reads one. Tables keep their values in a trial.
+    DataTable,
+    /// The formulas it goes through can't all be calculated once more: they reach a circular reference, call a macro
+    /// or an add-in, or use what the engine has no value for.
+    NotModeled(NotModeled),
+}
+
+/// The formulas after what a substitution does not calculate as a calculation does.
+#[derive(Debug, Default)]
+struct Behind {
+    /// Data tables that the changed cells reach.
+    tables: BTreeSet<NodeId>,
+    /// Circular references that the changed cells reach: their values depend on the ones before and on the order.
+    cycles: BTreeSet<NodeId>,
+}
+
+/// What cells would show if others held other values. Nothing is written, calculated or published.
+///
+/// Each state is worked out as a data table works out one of its cells: the formulas that read a changed cell,
+/// directly or through others, are evaluated again, and every other cell reads as the sheet shows it. A state that
+/// changes nothing gives what the cells show, and any other the bits an ordinary calculation gives after these values
+/// are entered, where every formula is calculated.
+pub struct Trials<'a> {
+    state: &'a EngineState,
+    inputs: &'a ModelRoot,
+    view: RecalcView<'a>,
+    mode: &'a NumericMode,
+    precision_as_displayed: bool,
+    sets: AffectedSets,
+    /// For the changed cells of a state, the formulas a substitution can't tell the value of.
+    behind: RefCell<Vec<(Vec<CellKey>, Arc<Behind>)>>,
+}
+
+impl<'a> Trials<'a> {
+    pub(crate) fn new(
+        state: &'a EngineState,
+        inputs: &'a ModelRoot,
+        view: RecalcView<'a>,
+        mode: &'a NumericMode,
+        precision_as_displayed: bool,
+    ) -> Self {
+        Self { state, inputs, view, mode, precision_as_displayed, sets: AffectedSets::default(), behind: RefCell::default() }
+    }
+
+    /// The values of `results` with the cells of `changed` set to these values. An input that stays as it is is left
+    /// out, so only what the others reach is evaluated.
+    pub fn values(&self, changed: BTreeMap<CellKey, CalcValue>, results: &[CellKey]) -> Vec<Result<CalcValue, TrialRefusal>> {
+        let affected = if changed.is_empty() { Arc::default() } else { self.sets.get(self.state, self.inputs, &changed, false) };
+        let behind = self.behind(&changed, &affected);
+        let round = |at: CellKey, value: CalcValue| self.rounded(at, value);
+        let (uncomputed, external) = (Cell::new(None), Cell::new(false));
+        let what_if = WhatIf {
+            state: self.state,
+            inputs: self.inputs,
+            view: self.view,
+            mode: self.mode,
+            environment: self.state.environment(),
+            affected,
+            overrides: changed,
+            round: &round,
+            memo: RefCell::default(),
+            depth: Cell::new(0),
+            deeper: Cell::new(None),
+            refused: RefCell::default(),
+            uncomputed: &uncomputed,
+            external: &external,
+            observe: RefCell::default(),
+            draws: Draws::Kept,
+        };
+        results.iter().map(|&at| {
+            if let Some(node) = self.state.node_at(at).filter(|_| !what_if.overrides.contains_key(&at)) {
+                if behind.cycles.contains(&node) {
+                    return Err(TrialRefusal::NotModeled(circular()));
+                }
+                if behind.tables.contains(&node) {
+                    return Err(TrialRefusal::DataTable);
+                }
+            }
+            // One result without a value is no reason for the next to have none.
+            uncomputed.set(None);
+            what_if.refused.borrow_mut().take();
+            let value = what_if.cell(at);
+            match (uncomputed.get(), value) {
+                (Some((cell, _)), _) => {
+                    // What was read without its value is not kept for the others.
+                    what_if.memo.borrow_mut().clear();
+                    Err(TrialRefusal::Uncalculated(cell))
+                }
+                (None, Ok(Some(value))) => Ok(value),
+                (None, Ok(None)) => Err(TrialRefusal::Uncalculated(at)),
+                (None, Err(refused)) => Err(TrialRefusal::NotModeled(refused)),
+            }
+        }).collect()
+    }
+
+    fn behind(&self, changed: &BTreeMap<CellKey, CalcValue>, affected: &Affected) -> Arc<Behind> {
+        if affected.cells.is_empty() {
+            return Arc::default();
+        }
+        if let Some((_, behind)) = self.behind.borrow().iter().find(|(cells, _)| cells.iter().eq(changed.keys())) {
+            return Arc::clone(behind);
+        }
+        let areas = |node| crate::recalc::invalidation_areas(self.state, self.inputs, node);
+        let after = |nodes: BTreeSet<NodeId>| {
+            if nodes.is_empty() {
+                return nodes;
+            }
+            dirty_closure(self.state, self.inputs, nodes, &areas).members().iter().copied().collect()
+        };
+        let cells = affected.cells.iter().map(|(_, node)| *node).collect();
+        let behind = Arc::new(Behind {
+            tables: after(affected.tables.iter().copied().collect()),
+            cycles: after(crate::recalc::cyclic(self.state, self.inputs, cells, &areas)),
+        });
+        self.behind.borrow_mut().push((changed.keys().copied().collect(), Arc::clone(&behind)));
+        behind
+    }
+
+    /// What a cell holds of a value under precision as displayed, as a calculation publishes it.
+    fn rounded(&self, at: CellKey, value: CalcValue) -> Result<CalcValue, NotModeled> {
+        if self.precision_as_displayed
+            && let calc_value::CoreRef::Number(number) = value.core_ref()
+            && number.is_finite()
+        {
+            return self.state.workbook_facts.as_ref()
+                .and_then(|facts| facts.displayed_precision_number(at, number))
+                .map(|rounded| if rounded.to_bits() == number.to_bits() { value } else { CalcValue::number(rounded) })
+                .ok_or_else(|| refusal("precision as displayed for this cell's number format"));
+        }
+        Ok(value)
+    }
 }
 
 /// The cell `at` of `table` and those that Excel works out before it with the same input cells, the last first: down
@@ -466,8 +609,6 @@ struct WhatIf<'a> {
     affected: Arc<Affected>,
     /// What a cell holds of a value it is given: under precision as displayed, the number it shows.
     round: &'a dyn Fn(CellKey, CalcValue) -> Result<CalcValue, NotModeled>,
-    /// The seed and the calculation RAND and its like draw from; without them they are refused.
-    draws: Option<(u64, u64)>,
     /// What each affected formula gives under the substitution: `None` while it is being evaluated.
     memo: RefCell<BTreeMap<NodeId, Option<Result<SpillOutcome, NotModeled>>>>,
     /// The affected formulas being evaluated, each read by the one before it.
@@ -482,6 +623,18 @@ struct WhatIf<'a> {
     external: &'a Cell<bool>,
     /// The observer shown the evaluation of the table's formula, as the table cell's.
     observe: RefCell<Option<TableObserver<'a>>>,
+    draws: Draws,
+}
+
+/// The numbers that random functions draw in a substitution.
+#[derive(Clone, Copy)]
+enum Draws {
+    /// None: they are refused.
+    None,
+    /// Those their cell's calculation drew.
+    Kept,
+    /// New ones, as in each cell of a data table.
+    Anew { seed: u64, tick: u64 },
 }
 
 /// The caller's observer, shown the evaluation of the data table's formula node `formula` under
@@ -687,8 +840,12 @@ impl WhatIf<'_> {
                 ArrayRole::LegacyFill(area) => services = services.filling(area.row_count(), area.column_count()),
                 ArrayRole::Cell | ArrayRole::Spill => {}
             }
-            let mut random =
-                self.draws.map(|(seed, tick)| RandomStream::new(seed, tick, live_anchor(self.state, node)));
+            let at = live_anchor(self.state, node);
+            let mut random = match self.draws {
+                Draws::None => None,
+                Draws::Kept => Some(crate::random::drawn_for(self.state, at)),
+                Draws::Anew { seed, tick } => Some(RandomStream::new(seed, tick, at)),
+            };
             if let Some(random) = &mut random {
                 services = services.with_random(random);
             }
@@ -1005,7 +1162,8 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
             return match self.what_if.outcome(node) {
                 Ok(SpillOutcome::Fills(spill)) if !spill.is_fixed() => SpillExtent::Area(spill.area()),
                 Ok(SpillOutcome::Scalar(_)) => SpillExtent::Area(GridArea::cell(anchor)),
-                Ok(SpillOutcome::Blocked { .. }) => SpillExtent::None,
+                // Its cell shows #SPILL!, and that is what a formula finds there.
+                Ok(SpillOutcome::Blocked { .. }) => SpillExtent::Area(GridArea::cell(anchor)),
                 Ok(SpillOutcome::Fills(_)) | Err(_) => SpillExtent::NotModelled,
             };
         }
@@ -1149,19 +1307,19 @@ mod tests {
         let c = |row, column| CellKey::new(sheet, row, column).unwrap();
         let over = |at| BTreeMap::from([(at, CalcValue::number(1.0))]);
         let sets = &work.table_sets;
-        let first = sets.get(&state, &root, &over(c(1, 1)));
+        let first = sets.get(&state, &root, &over(c(1, 1)), true);
         assert_eq!(first.at(c(1, 3)), state.node_at(c(1, 3)));
         assert!(first.at(c(1, 2)).is_none());
         assert!(Arc::ptr_eq(
             &first,
-            &sets.get(&state, &root, &over(c(1, 1)))
+            &sets.get(&state, &root, &over(c(1, 1)), true)
         ));
         // C1 no longer reads anything: A1 reaches it no more.
         let node = state.node_at(c(1, 3)).unwrap();
         state.set_prerequisites(&root, node, Vec::new()).unwrap();
-        let second = sets.get(&state, &root, &over(c(1, 1)));
+        let second = sets.get(&state, &root, &over(c(1, 1)), true);
         assert!(second.at(c(1, 3)).is_none());
-        let third = sets.get(&state, &root, &over(c(1, 2)));
+        let third = sets.get(&state, &root, &over(c(1, 2)), true);
         let mut held = sets.held.lock().unwrap();
         held.trim(second.cells.len() + third.cells.len());
         assert_eq!(held.sets.len(), 2);
@@ -1231,7 +1389,7 @@ mod tests {
                 }
             }
         }
-        let set = Affected { cells, arrays: Vec::new() };
+        let set = Affected { cells, arrays: Vec::new(), tables: Vec::new() };
         for sheet in sheets {
             for (top, left) in (1..=9).flat_map(|top| (1..=9).map(move |left| (top, left))) {
                 for (bottom, right) in [(top, left), (top, 9), (9, left), (9, 9)] {

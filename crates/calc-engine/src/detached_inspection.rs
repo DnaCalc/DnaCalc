@@ -7,7 +7,6 @@
 //! an add-in is not called again, since a call can have effects.
 
 use super::{DetachedEvaluationContext, DetachedFormula, DetachedReadPolicy, Services};
-use crate::contract::ComputationOrigin;
 use crate::random::RandomStream;
 use crate::read::SnapshotCatalog;
 use crate::recalc::PassWeek;
@@ -168,16 +167,6 @@ impl<'a> FormulaInspection<'a> {
     /// The numbers the cell's last calculation drew, from the first; for a cell not calculated here,
     /// numbers that stay the same from one inspection to the next.
     fn random(&self) -> RandomStream {
-        let state = self.context.state;
-        let (mut seed, mut tick) = (state.random_seed, 0);
-        if let Some(FormulaResult::Calculated { calculation, .. }) = state.result(self.at) {
-            tick = calculation.tick().get();
-            if let Some(stamp) = calculation.stamp()
-                && let ComputationOrigin::Evaluated { root } = stamp.computed_by()
-            {
-                seed = crate::random::evaluation_seed(seed, root.pass.ordinal, root.evaluation);
-            }
-        }
-        RandomStream::new(seed, tick, self.at)
+        crate::random::drawn_for(self.context.state, self.at)
     }
 }
