@@ -146,3 +146,112 @@ names-12-360	inside	31.85 33.09 313.15 86.8
 names-12-540	inside	24.35 33.09 500.65 86.8
 names-bar-180	inside	79.45 33.09 83.27 199.79
 names-bar-360	inside	133.88 33.09 208.84 199.79
+narrow-value-best	inside	118.9 42.82 114.2 114.2
+narrow-value-best	label 1.1	207.5 80 19.5 13.5 5
+narrow-value-best	label 1.2	135.5 125.75 19.5 13.5 5
+narrow-value-best	label 1.3	106.25 76.25 15 13.5 5
+narrow-value-best	label 1.4	113 62 10.5 13.5 5
+narrow-value-best	label 1.5	131 65 15 14.25 5
+narrow-value-best	label 1.6	150.5 50 19.5 14.25 5
+narrow-name-best	inside	118.9 42.82 114.2 114.2
+narrow-name-best	label 1.1	182 85.25 48 25.5 5
+narrow-name-best	label 1.2	120.5 98.75 57.75 13.5 5
+narrow-name-best	label 1.3	51.5 77 68.25 14.25 5
+narrow-name-best	label 1.4	58.25 55.25 48 13.5 5
+narrow-name-best	label 1.5	104.75 51.5 26.25 14.25 5
+narrow-name-best	label 1.6	108.5 30.5 65.25 13.5 5
+narrow-both-best	inside	118.9 42.82 114.2 114.2
+narrow-both-best	label 1.1	176.75 75.5 51.75 25.5 5
+narrow-both-best	label 1.2	130.25 108.5 43.5 24.75 5
+narrow-both-best	label 1.3	53 66.5 69.75 24.75 5
+narrow-both-best	label 1.4	26 41.75 57 13.5 5
+narrow-both-best	label 1.5	92 51.5 39 14.25 5
+narrow-both-best	label 1.6	108.5 21.5 47.25 24.75 5
+narrow-name-best-large	inside	123.42 55.03 285.16 285.16
+narrow-name-best-large	label 1.1	326.75 170.75 78 14.25 5
+narrow-name-best-large	label 1.2	154.25 260.75 57.75 13.5 5
+narrow-name-best-large	label 1.3	64.25 138.5 68.25 13.5 5
+narrow-name-best-large	label 1.4	89.75 123.5 48 14.25 5
+narrow-name-best-large	label 1.5	150.5 114.5 26.25 14.25 5
+narrow-name-best-large	label 1.6	188 80.75 66 14.25 5
+narrow-name-best-small	inside	92.53 38.01 46.94 46.94
+narrow-name-best-small	label 1.1	137.75 42.5 48 25.5 5
+narrow-name-best-small	label 1.2	59 74 36 24.75 5
+narrow-name-best-small	label 1.3	54.5 45.5 38.25 24.75 5
+narrow-name-best-small	label 1.4	20 23 48 14.25 5
+narrow-name-best-small	label 1.5	70.25 31.25 26.25 13.5 5
+narrow-name-best-small	label 1.6	60.5 2 40.5 24.75 5
+narrow-name-in	inside	109.17 33.09 133.66 133.66
+narrow-name-in	label 1.1	190.29 78.83 48.52 24.97 3
+narrow-name-in	label 1.2	110.59 134.25 58.1 13.99 3
+narrow-name-in	label 1.3	100.34 77.2 67.96 13.99 3
+narrow-name-in	label 1.4	108.66 72.65 47.98 13.99 3
+narrow-name-in	label 1.5	120.77 61 26.38 13.99 3
+narrow-name-in	label 1.6	122.66 39.89 65.72 13.99 3
+narrow-name-out	inside	118.9 42.82 114.2 114.2
+narrow-name-out	label 1.1	235.05 71.71 48.52 24.97 2
+narrow-name-out	label 1.2	77.68 144.5 58.1 13.99 2
+narrow-name-out	label 1.3	51.22 69.32 67.96 13.99 2
+narrow-name-out	label 1.4	73.19 64.49 47.98 13.99 2
+narrow-name-out	label 1.5	101.57 51.7 26.38 13.99 2
+narrow-name-out	label 1.6	88 30.54 65.72 13.99 2
+straight-out-0	inside	112.17 43.78 127.66 127.66
+straight-out-0	label 1.1	162.83 27.24 26.35 13.99 2
+straight-out-0	label 1.2	243.29 100.61 21.62 13.99 2
+straight-out-0	label 1.3	162.49 173.99 27.03 13.99 2
+straight-out-0	label 1.4	84.35 100.61 24.34 13.99 2
+straight-out-5	inside	112.17 43.78 127.66 127.66
+straight-out-5	label 1.1	172.2 27.49 26.35 13.99 2
+straight-out-5	label 1.2	243.03 107.01 21.62 13.99 2
+straight-out-5	label 1.3	153.02 173.74 27.03 13.99 2
+straight-out-5	label 1.4	84.61 94.22 24.34 13.99 2
+straight-out-10	inside	112.17 43.78 127.66 127.66
+straight-out-10	label 1.1	181.58 28.25 26.35 13.99 2
+straight-out-10	label 1.2	242.27 113.37 21.62 13.99 2
+straight-out-10	label 1.3	143.55 172.98 27.03 13.99 2
+straight-out-10	label 1.4	85.37 87.85 24.34 13.99 2
+straight-out-20	inside	112.17 43.78 127.66 127.66
+straight-out-20	label 1.1	199.2 31.24 26.35 13.99 2
+straight-out-20	label 1.2	239.24 125.86 21.62 13.99 2
+straight-out-20	label 1.3	125.76 169.99 27.03 13.99 2
+straight-out-20	label 1.4	88.4 75.37 24.34 13.99 2
+straight-out-30	inside	112.17 43.78 127.66 127.66
+straight-out-30	label 1.1	209.8 36.13 26.35 13.99 2
+straight-out-30	label 1.2	234.3 137.84 21.62 13.99 2
+straight-out-30	label 1.3	115.16 165.09 27.03 13.99 2
+straight-out-30	label 1.4	93.34 63.39 24.34 13.99 2
+straight-best	inside	112.17 43.78 127.66 127.66
+straight-best	label 1.1	162.5 48.5 26.25 14.25 5
+straight-best	label 1.2	216.5 101 21.75 13.5 5
+straight-best	label 1.3	161.75 152.75 27.75 14.25 5
+straight-best	label 1.4	113 101 24.75 13.5 5
+words-51-2-180	inside	22.27 33.09 142.73 126.84
+words-51-2-260	inside	22.27 33.09 222.73 137.82
+words-51-2-400	inside	22.27 33.09 362.73 148.81
+words-51-3-180	inside	22.27 33.09 142.73 104.87
+words-51-3-260	inside	22.27 33.09 222.73 137.82
+words-51-3-400	inside	22.27 33.09 362.73 148.81
+words-51-6-180	inside	54.05 33.09 110.95 90.2
+words-51-6-260	inside	15.37 33.09 229.63 93.88
+words-51-6-400	inside	15.37 33.09 369.63 126.84
+words-57-2-180	inside	84.34 33.09 78.38 159.79
+words-57-2-260	inside	113.78 33.09 128.94 159.79
+words-57-2-400	inside	186.49 33.09 192.78 159.79
+words-57-3-180	inside	84.34 33.09 78.38 159.79
+words-57-3-260	inside	125.02 33.09 117.7 159.79
+words-57-3-400	inside	195.3 33.09 183.97 159.79
+words-57-6-180	inside	84.34 33.09 78.38 159.79
+words-57-6-260	inside	125.02 33.09 117.7 159.79
+words-57-6-400	inside	195.3 33.09 187.42 159.79
+placed-51-20	inside	31.43 30 240 145.91
+placed-51-35	inside	31.43 30 240 145.91
+placed-51-60	inside	31.43 30 240 122
+placed-57-20	inside	144.25 30 143.47 160
+placed-57-35	inside	144.25 30 143.47 160
+placed-57-60	inside	144.25 30 143.47 160
+many-20	inside	16.82 33.09 328.18 141.22
+many-20	steps	1 -4105
+many-40	inside	21.19 33.09 320.41 141.22
+many-40	steps	2 -4105
+many-90	inside	15.37 33.09 329.63 139.96
+many-90	steps	3 -4105
