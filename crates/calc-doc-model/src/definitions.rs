@@ -931,6 +931,13 @@ impl Definitions {
     }
     pub(crate) fn with_rows_hidden_by_default(mut self, sheet: SheetId, hidden: bool) -> Self {
         self.axis_layouts.set_rows_hidden_by_default(sheet, hidden);
+        if !hidden {
+            // A row that a filter let go meanwhile was hidden as the others were.
+            let outlined = self.axis_layouts.outlined_sheet(sheet);
+            self.hidden_rows.retain(|(held, row), why| {
+                *held != sheet || *why == RowHidden::Filtered || outlined.get(sheet, crate::Axis::Rows, *row).hidden()
+            });
+        }
         self
     }
     pub(crate) fn with_default_column_width(

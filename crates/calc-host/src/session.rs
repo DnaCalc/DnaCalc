@@ -4108,7 +4108,11 @@ impl HostSession {
     /// manual-range-ops). The cells of the formulas `edits` enter then; none in the other modes, where the
     /// recalculation after the edit has them.
     fn formulas_entered(&self, edits: &[CellEdit]) -> Vec<CellKey> {
-        if self.host.calc_mode() != CalcMode::Manual || self.renames(edits) {
+        self.formulas_entered_as(edits, self.renames(edits))
+    }
+
+    fn formulas_entered_as(&self, edits: &[CellEdit], follows: bool) -> Vec<CellKey> {
+        if self.host.calc_mode() != CalcMode::Manual || follows {
             return Vec::new();
         }
         let entered = edits.iter().filter_map(|edit| match edit {
@@ -4505,6 +4509,9 @@ impl HostSession {
         }
         let taken = crate::history::shown_where(&self.host.engine, &self.host.model, &edits, &[]);
         let renames = self.renames(&edits);
+        // Beside a new name: the formulas in cells that held none, so they did not follow it.
+        let mut anew = self.formulas_entered_as(&edits, false);
+        anew.retain(|at| renames && !matches!(self.host.model.cell(*at), Some(calc_doc_model::CellInput::Formula(_))));
         let laid_out = if coordinates.is_empty() { crate::pivot::laid_out(&self.host, &edits) } else { Vec::new() };
         let earlier = (!laid_out.is_empty()).then(|| self.before_paste());
         self.commit_moves(&edits, &coordinates, None, receipt)?;
@@ -4525,6 +4532,7 @@ impl HostSession {
                 self.unshown.extend(self.formulas_entered(&edits));
                 self.replacing.extend(over_a_result);
             }
+            self.unshown.extend(anew);
         } else if !coordinates.is_empty() && self.host.model.definitions().iteration().enabled() {
             // A circle whose cells moved iterates on from the values it had (Excel 16.0.20729, engine cases
             // creator-relocate-cycle and creator-shift-cycle).

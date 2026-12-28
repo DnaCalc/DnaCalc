@@ -776,7 +776,12 @@ fn shown_rows(host: &HostState, filter: &AutoFilter) -> Vec<CellEdit> {
 pub(crate) fn hidden_under_filters(host: &HostState, sheet: SheetId, bands: &[(u32, u32)], hidden: bool) -> (Vec<CellEdit>, BTreeSet<u32>) {
     let definitions = host.model().definitions();
     let mut taken = BTreeSet::new();
-    let shows_already = |&(first, last): &(u32, u32)| definitions.hidden_rows(sheet, first, last).count() < (last - first + 1) as usize;
+    let shows_already = |&(first, last): &(u32, u32)| {
+        if definitions.axis_layouts().rows_hidden_by_default(sheet) {
+            return (first..=last).any(|row| !definitions.band_hidden(sheet, calc_doc_model::Axis::Rows, row));
+        }
+        definitions.hidden_rows(sheet, first, last).count() < (last - first + 1) as usize
+    };
     if !hidden && bands.iter().any(shows_already) {
         return (Vec::new(), taken);
     }

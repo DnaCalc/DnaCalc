@@ -518,7 +518,7 @@ pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
     let mut session = Some(session);
     checker.out.refused_entries = refused_entries;
     checker.out.slow = properties.len() > 1 && began.elapsed() > SLOW;
-    let reformatted = array_reformatted(case, &states);
+    let by_the_way = array_reformatted(case, &states) || spill_row_hidden(case, &states);
     for property in properties {
         if checker.out.slow
             && !matches!(
@@ -535,7 +535,7 @@ pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
         {
             continue;
         }
-        if reformatted
+        if by_the_way
             && !matches!(
                 property,
                 Property::Sound
@@ -659,6 +659,18 @@ pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
     checker.out.states = states;
     checker.out.states.truncate(own_steps + 1);
     checker.out
+}
+
+/// Whether a row was hidden or shown while a subtotal reads a spill as `B2#`: it keeps its value until its spill's first
+/// row is hidden or something calculates it (Excel 16.0.20729, engine cases creator-spillhide-*), so the values tell
+/// the way there.
+fn spill_row_hidden(case: &Case, states: &[State]) -> bool {
+    (case.steps.iter().zip(states)).any(|(step, before)| {
+        step[0].as_str().is_some_and(|op| ["hide-rows", "show-rows"].contains(&op) || op.starts_with("filter"))
+            && (before.book.sheets.iter().flat_map(|sheet| sheet.cells.values()))
+                .filter_map(|cell| cell.formula.as_deref())
+                .any(|text| text.contains('#') && ["SUBTOTAL(", "AGGREGATE("].iter().any(|name| text.contains(name)))
+    })
 }
 
 /// Whether a cell that an array fills got another number format under precision as displayed: it keeps the value
