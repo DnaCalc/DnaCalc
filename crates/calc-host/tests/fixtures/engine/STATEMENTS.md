@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **474 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **499 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 474 or select a group](#run-from-the-repository-root).
+[Run all 499 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -54,6 +54,54 @@ This snapshot covers the first 429 workbooks on 28 December 2026. Only the cases
 | An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
 
 ## Further experiments
+
+### Calculation after edits and circular spills
+
+Across these six batches, 29 of 70 new workbooks differed in a replay of 645 states. Of 2,698 formula readings, 2,390 matched, 274 returned different values and 34 were refused. Repeated readings of one difference can count many times. All 29 differing workbooks and 14 controls reproduced in fresh Excel sessions. The results below also cover [moving formulas](#moving-formulas-before-recalculation) and [name scope](#which-name-does-an-edit-change).
+
+### When a spill reads its own output
+
+These 25 follow-ups to [GridCraft #3401](https://github.com/storytold/gridcraft/issues/3401) separate the position of the anchor from the history of the formula. The original report motivated the experiments. The results here come from the new workbooks.
+
+- **Enter a formula inside its source.** In [the smallest horizontal case](gc-footprint-row/scenario.json), put 11 in A1 and enter `=A1:C1` in B1. Excel returns numeric zero with no children. DNA Calc returns 11 and spills. All 16 variations gave zero with no spill in Excel, including a vertical range, corners, edge positions, INDEX and OFFSET. The difference survives a rebuild and disappears when the source moves clear.
+- **Let only children overlap.** With [B3 reading C1:E5](gc-fringe-east/scenario.json), Excel records a spill but both `IFERROR` readers of `B3#` return their fallback of -1. After C1 changes from 11 to 21, B3 stays at 11 in Excel and becomes 21 in DNA Calc. In the [non-overlapping control](gc-fringe-separate/scenario.json), both update.
+- **Switch an existing spill to a circular source.** At step 2, [replacing the formula](gc-fringe-warm-direct/excel.json) clears the children and sets B3 to zero in Excel. Even then its reader H3 still shows 7. [Switching an IF branch](gc-fringe-warm-if/excel.json) instead retains B3 at 7 and C4 at 13 through the rebuild at step 5. DNA Calc then has 19 and 0. CHOOSE, INDIRECT and OFFSET reproduce the retained values.
+
+The spill comparisons also flag 1,270 different child readings. Keep these separate from the formula totals.
+
+```text
+cargo xtask scenario --case gc-footprint-row --case gc-fringe-east --case gc-fringe-warm-direct --case gc-fringe-warm-if --out target/spill-history
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 25 workbooks and 292 states. Of 615 formula readings, 377 matched and 238 differed. A fresh Excel session reproduced all 292 states in 25 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-arithmetic](gc-footprint-arithmetic/scenario.json) | Test the same centre with arithmetic on the source. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-bottom](gc-footprint-bottom/scenario.json) | Test a three by three square, bottom edge. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-centre](gc-footprint-centre/scenario.json) | Test a three by three square, centre. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-clean](gc-footprint-clean/scenario.json) | Test a three by five range, centre with no child readers. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-column](gc-footprint-column/scenario.json) | Test one column, middle row. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-corner](gc-footprint-corner/scenario.json) | Test a two by two square, bottom right. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-far](gc-footprint-far/scenario.json) | Test a three by five range, fourth row. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-index](gc-footprint-index/scenario.json) | Test the same centre with INDEX returning the whole range. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-left](gc-footprint-left/scenario.json) | Test a three by three square, left edge. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-near](gc-footprint-near/scenario.json) | Test a three by five range, second row. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-offset](gc-footprint-offset/scenario.json) | Test the same centre with OFFSET returning the whole range. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-readers](gc-footprint-readers/scenario.json) | Test a three by five range, centre with child readers. Change the first source cell from number to text, rebuild, then remove the overlap. | 21 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-right](gc-footprint-right/scenario.json) | Test a three by three square, right edge. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-row](gc-footprint-row/scenario.json) | Test one row, middle column. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-seed](gc-footprint-seed/scenario.json) | Test the reported three by eight shape, fifth row. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-footprint-top](gc-footprint-top/scenario.json) | Test a three by three square, top edge. Change the first source cell from number to text, rebuild, then remove the overlap. | 7 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-fringe-diagonal](gc-fringe-diagonal/scenario.json) | Anchor B3 stays outside the source and the source starts one row down and one column to the right. Watch the spill size, child and sum after editing a non-overlapping input. | 14 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-fringe-east](gc-fringe-east/scenario.json) | Anchor B3 stays outside the source and the source starts one column to the right. Watch the spill size, child and sum after editing a non-overlapping input. | 14 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-fringe-separate](gc-fringe-separate/scenario.json) | Anchor B3 stays outside the source and the source starts just beyond the output. Watch the spill size, child and sum after editing a non-overlapping input. | 0 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-fringe-south](gc-fringe-south/scenario.json) | Anchor B3 stays outside the source and the source starts one row below. Watch the spill size, child and sum after editing a non-overlapping input. | 14 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-fringe-warm-choose](gc-fringe-warm-choose/scenario.json) | Start with a populated spill, switch to a source containing its anchor via CHOOSE, then switch back twice. | 15 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-fringe-warm-direct](gc-fringe-warm-direct/scenario.json) | Start with a populated spill, switch to a source containing its anchor via formula replacement, then switch back twice. | 10 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-fringe-warm-if](gc-fringe-warm-if/scenario.json) | Start with a populated spill, switch to a source containing its anchor via IF, then switch back twice. | 15 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-fringe-warm-indirect](gc-fringe-warm-indirect/scenario.json) | Start with a populated spill, switch to a source containing its anchor via INDIRECT, then switch back twice. | 15 | 0 |
+| [gridcraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-fringe-warm-offset](gc-fringe-warm-offset/scenario.json) | Start with a populated spill, switch to a source containing its anchor via OFFSET, then switch back twice. | 15 | 0 |
 
 ### Moving formulas before recalculation
 
@@ -863,13 +911,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 474 cases against saved Excel readings.
+# Replay all 499 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 129 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 410 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 435 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.
