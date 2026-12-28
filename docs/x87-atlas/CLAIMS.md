@@ -332,11 +332,24 @@ then keep the crossings that also expose the next sum. Work backwards
 through the rounded products to bound the last two coefficients.
 Relative to 648598b5f in units of the 67th bit, the tenth power moves
 +12 and the eleventh moves −571. For the twelfth the interval was
-(−74464.46, −74449.50), so −74457 is provisional. The bounds assume
+(−74464.46, −74449.50), so the first fit used −74457. The bounds assume
 the current evaluation order and the other coefficients.
 The earlier 28 inputs agree after the change. On 31 further crossings
 (seeds 4981 and 4982), comparing all four rounding modes, 3 differed
 before and 0 after. See also `intel_f2xm1_small_inner_sums`.
+
+On 28 December we aimed at all four even sums together. At a
+midpoint of the innermost sum the square z is known. Split
+the midpoint index into blocks of 32,768 and an offset. Tabulate
+the two next phases by offset, then look up offsets that cancel
+the phases at the start of each block. Allow for curvature and
+check the outermost sum before inverting z for the operand.
+Test both signs and retain cases where changing the innermost
+rounding reaches the result. The cuts and midpoint parities
+give lower and upper bounds of −4.708 and −3.572 relative to
+27ac7dcb0. Only −4 fits, for a total of −74,461. Ten of 29
+distinct inputs exposed the old value. On five fresh crossings
+(seeds 8060 and 8061), two differed before and none after.
 
 ### Intel F2XM1 even table terms (2026-12-27)
 

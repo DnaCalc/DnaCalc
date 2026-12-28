@@ -1849,8 +1849,8 @@ const LN2_F2XM1_INTEL: u128 = 0xB172_17F7_D1CF_79AB_C000_0000_0000_0000;
 /// The Intel F2XM1 series below 1/4, `e^t - 1 = t + t^2/2 + c3 t^3 + ... + c12 t^12`: the odd
 /// coefficients c3 to c11, 67 bits each. The INTEL-6-207 fit is refined by
 /// the rounding intervals on INTEL-6-60 (dc-gj1cr.4, docs/x87-atlas/CLAIMS.md).
-/// Simultaneous Horner crossings constrain the highest terms. The
-/// coefficient of the twelfth power still has a range.
+/// Simultaneous crossings of all four even Horner sums distinguish
+/// the twelfth power from both its neighbours on the 67-bit grid.
 const F2XM1_INTEL_ODD: [Big; 5] = [
     Big { neg: false, e: -3, m: 0xAAAA_AAAA_AAAA_AAB1_C000_0000_0000_0000 },
     Big { neg: false, e: -7, m: 0x8888_8888_8887_B6C4_2000_0000_0000_0000 },
@@ -1865,7 +1865,7 @@ const F2XM1_INTEL_EVEN: [Big; 5] = [
     Big { neg: false, e: -10, m: 0xB60B_60B6_0B5F_A85E_8000_0000_0000_0000 },
     Big { neg: false, e: -16, m: 0xD00D_00D0_2BA3_6DB1_4000_0000_0000_0000 },
     Big { neg: false, e: -22, m: 0x93F2_7C1D_E83A_C10D_6000_0000_0000_0000 },
-    Big { neg: false, e: -29, m: 0x8F8B_6D2B_A1A2_5135_8000_0000_0000_0000 },
+    Big { neg: false, e: -29, m: 0x8F8B_6D2B_A1A2_5135_0000_0000_0000_0000 },
 ];
 
 /// Horner's rule in the Intel series. Only the leading coefficient enters a product
@@ -4436,6 +4436,11 @@ mod tests {
             (0x3ffc_a67c_c951_1bb6_736c, 0x173f, 0x3ffb_f44e_ef1e_6c81_4959),
             (0x3ffc_faa3_f6be_b59c_9f6d, 0x133f, 0x3ffc_bd56_987d_35bc_170b),
             (0x3ffc_ad82_e31e_9ee3_fcc4, 0x133f, 0x3ffb_ff3b_a183_50e2_9949),
+            // Crossing all four even sums isolates the twelfth power.
+            (0x3ffc_e2a8_7227_7f61_dcab, 0x133f, 0x3ffc_a9cc_da71_d864_3db0),
+            (0x3ffc_f9c5_a981_3148_5a97, 0x133f, 0x3ffc_bca0_1210_6f61_dae4),
+            (0xbffc_e8f5_da2c_952b_58ff, 0x133f, 0xbffc_9563_476f_0dcc_e7d4),
+            (0xbffc_eb4a_29f1_09aa_26e7, 0x133f, 0xbffc_96c4_0875_06b3_5197),
         ] {
             assert_eq!(intel::ext_f2xm1(&value(x), cw), value(expected), "{x:020x} {cw:04x}");
         }
