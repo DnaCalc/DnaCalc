@@ -303,6 +303,16 @@ pub struct ActiveXPlace {
     pub edits: usize,
     pub prints: Option<bool>,
     pub auto_load: Option<bool>,
+    /// How it follows its cells, as a drawing's `editAs` says it: none inside for one that moves and sizes with them.
+    pub edit_as: Option<Option<String>>,
+}
+
+/// The flags of a worksheet's `anchor` for `edit_as`.
+fn follow_flags(edit_as: Option<&str>) -> [(&'static str, Option<&'static str>); 2] {
+    [
+        ("moveWithCells", (edit_as != Some("absolute")).then_some("1")),
+        ("sizeWithCells", edit_as.is_none().then_some("1")),
+    ]
 }
 
 impl ActiveXPlace {
@@ -344,6 +354,10 @@ pub(super) fn place_active_x(
             anchor_edits(control, from, to, &mut edits);
         }
         let Some(place) = id.and_then(|id| places.get(&id)) else { continue };
+        if let Some(edit_as) = &place.edit_as {
+            let flags = follow_flags(edit_as.as_deref());
+            edits.extend(all(control, "anchor").into_iter().map(|anchor| retag(part.bytes(), anchor, &flags)));
+        }
         let text = |held: &Option<String>| held.as_ref().map(|held| Some(held.clone()).filter(|held| !held.is_empty()));
         // The file leaves out what is so without being said.
         let changes = [
@@ -379,8 +393,15 @@ pub(super) fn place_active_x(
             if let Some((from, to)) = points(id) {
                 edits.extend(all(shape, "Anchor").into_iter().map(|anchor| (inner(anchor), vml_points(from, to).into_bytes())));
             }
-            let place = places.get(&id).filter(|_| legacy.contains(&id));
-            let (Some(place), [data]) = (place, &all(shape, "ClientData")[..]) else { continue };
+            let (Some(place), [data]) = (places.get(&id), &all(shape, "ClientData")[..]) else { continue };
+            if let Some(edit_as) = &place.edit_as {
+                let flag = |on: bool| on.then(String::new);
+                let changes = vec![("MoveWithCells", flag(edit_as.as_deref() == Some("absolute"))), ("SizeWithCells", flag(edit_as.is_some()))];
+                data_edits(data, &data_prefix(part.bytes(), data), changes, &mut edits);
+            }
+            if !legacy.contains(&id) {
+                continue;
+            }
             let cell = |held: &Option<String>| held.as_ref().map(|held| Some(escape(held)).filter(|held| !held.is_empty()));
             let changes = [
                 ("PrintObject", place.prints.map(|prints| (!prints).then(|| "False".to_owned()))),
@@ -402,10 +423,14 @@ pub(super) fn place_active_x(
         for unit in &root.children {
             let [shape] = all(unit, "cNvPr")[..] else { continue };
             let id = shape.element.attribute("id").and_then(|id| id.parse().ok());
-            if shape.element.attribute("hidden") == Some("1")
-                && let Some((from, to)) = id.and_then(points)
-            {
+            if shape.element.attribute("hidden") != Some("1") {
+                continue;
+            }
+            if let Some((from, to)) = id.and_then(points) {
                 anchor_edits(unit, from, to, &mut edits);
+            }
+            if let Some(edit_as) = id.and_then(|id| places.get(&id)?.edit_as.as_ref()) {
+                edits.extend(all(unit, "twoCellAnchor").into_iter().map(|anchor| retag(part.bytes(), anchor, &[("editAs", edit_as.as_deref())])));
             }
         }
         if !edits.is_empty() {
@@ -538,6 +563,9 @@ fn change(
                 if old.disabled != new.disabled {
                     changes.push(("disabled", new.disabled.then_some("1")));
                 }
+                if old.description != new.description {
+                    changes.push(("altText", new.description.as_deref()));
+                }
                 if !changes.is_empty() {
                     edits.push(retag(source, properties, &changes));
                 }
@@ -546,10 +574,8 @@ fn change(
                     anchor_edits(properties, from, to, &mut edits);
                 }
                 if old.edit_as != new.edit_as {
-                    let moves = (new.edit_as.as_deref() != Some("absolute")).then_some("1");
-                    let sizes = new.edit_as.is_none().then_some("1");
-                    edits.extend(all(properties, "anchor").into_iter()
-                        .map(|anchor| retag(source, anchor, &[("moveWithCells", moves), ("sizeWithCells", sizes)])));
+                    let flags = follow_flags(new.edit_as.as_deref());
+                    edits.extend(all(properties, "anchor").into_iter().map(|anchor| retag(source, anchor, &flags)));
                 }
             }
         }
@@ -620,8 +646,11 @@ fn change(
             }
             kept += 1;
             let Some((old, new)) = changed.iter().find(|(o, _)| o.id == id) else { continue };
-            if old.hidden != new.hidden {
-                vml_edits.push(retag(vml_source, shape, &[("style", Some(&style_with(shape, new.hidden)))]));
+            let style = (old.hidden != new.hidden).then(|| style_with(shape, new.hidden));
+            let changes = [("style", style.as_deref().map(Some)), ("alt", (old.description != new.description).then_some(new.description.as_deref()))];
+            let changes: Vec<_> = changes.into_iter().filter_map(|(name, value)| Some((name, value?))).collect();
+            if !changes.is_empty() {
+                vml_edits.push(retag(vml_source, shape, &changes));
             }
             let Some(data) = all(shape, "ClientData").into_iter().next() else { continue };
             if old.lock_aspect != new.lock_aspect {

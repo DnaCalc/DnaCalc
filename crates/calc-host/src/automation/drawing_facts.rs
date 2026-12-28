@@ -577,12 +577,30 @@ impl WorkbookAutomation {
         });
         on("Shape", "AlternativeText", Get, |m, t, c| {
             no_args(c)?;
-            let id = Self::shape_only(t)?;
-            m.read_host(t, |session, sheet, _| Ok(AutoValue::text(Self::shape_of(session, sheet, id)?.description.as_deref().unwrap_or_default())))
+            let text = match Self::drawn(t)? {
+                Drawn::Shape(id) => m.read_host(t, |session, sheet, _| Ok(Self::shape_of(session, sheet, id)?.description))?,
+                Drawn::Control(id) => m.read_host(t, |session, sheet, _| {
+                    let control = Self::control_of(session, sheet, id)?;
+                    // A check box without one is told by its caption (Excel 16.0.20729).
+                    Ok(control.description.clone().or_else(|| control.caption.clone().filter(|_| control.kind == "CheckBox")))
+                })?,
+                Drawn::Chart(_) => m.real_chart(t, |chart| chart.description.clone())?,
+            };
+            Ok(AutoValue::text(text.as_deref().unwrap_or_default()))
         });
         on("Shape", "AlternativeText", Put, |m, t, c| {
-            let (id, text) = (Self::shape_only(t)?, text_arg(one(c)?)?);
-            m.shape_command(t, c, ShapeChange::Description { id, text: Some(text).filter(|text| !text.is_empty()) })
+            let text = Some(text_arg(one(c)?)?).filter(|text| !text.is_empty());
+            match Self::drawn(t)? {
+                Drawn::Shape(id) => m.shape_command(t, c, ShapeChange::Description { id, text }),
+                Drawn::Control(id) => m.change_control(t, c, id, |control| {
+                    control.description.clone_from(&text);
+                    Ok(())
+                }),
+                Drawn::Chart(_) => m.change_chart(t, c, |chart| {
+                    chart.description.clone_from(&text);
+                    Ok(())
+                }),
+            }
         });
         on("Shape", "Rotation", Get, |m, t, c| {
             no_args(c)?;
@@ -1566,12 +1584,21 @@ impl WorkbookAutomation {
             Drawn::Chart(_) => return self.place_chart(target, call, edit_as),
             Drawn::Control(id) => return self.place_control(target, call, id, edit_as),
         };
-        // An ActiveX control is kept as the file has it, so only another placement than its own is one we can't give it.
         let (now, wanted) = (self.drawing_placement(target, &call.with(Vec::new()))?, one(call)?);
         if matches!(now, AutoValue::I4(now) if geometry::integer(wanted)? == i64::from(now)) {
             return Ok(AutoValue::Empty);
         }
-        self.shape_command(target, call, ShapeChange::EditAs { id, edit_as })
+        let done = self.shape_command(target, call, ShapeChange::EditAs { id, edit_as: edit_as.clone() })?;
+        let (_, sheet, _) = Self::report_key(target)?;
+        self.with_write(|session| {
+            let host = session.host();
+            if host.active_x_controls(sheet).iter().any(|control| control.id == id) {
+                let place = calc_doc::ActiveXPlace { edit_as: Some(edit_as.clone()), ..host.active_x_place(sheet, id).cloned().unwrap_or_default() };
+                session.set_active_x_place(sheet, id, place);
+            }
+            Ok(AutoValue::Empty)
+        })?;
+        Ok(done)
     }
 
     /// How a Forms control follows its cells, from where it is now.
@@ -2244,23 +2271,13 @@ impl WorkbookAutomation {
     fn add_control(&self, target: &ObjectRef, call: &Call<'_>, class: ControlClass, place: [f64; 4]) -> Result<u32, AutoError> {
         let (_, sheet, _) = Self::report_key(target)?;
         let (_, kind, words) = control_class(class_number(class)).expect("a class has a kind");
+        let place = turned(place);
         let mut added = None;
         self.drawing_edits(call, |session| {
             self.guard_drawing_objects(session, sheet)?;
             let definitions = session.host().model().definitions();
             let mut controls = definitions.controls(sheet).to_vec();
-            // Each sheet's controls have identities of their own block of 1,024.
-            let host = session.host();
-            let active_x: std::collections::BTreeSet<u32> = host.model().sheets().iter()
-                .flat_map(|entry| host.active_x_controls(entry.id()))
-                .map(|control| control.id / 1024 * 1024)
-                .collect();
-            let id = match controls.iter().map(|control| control.id).max() {
-                Some(last) => last + 1,
-                None => (1..).map(|block: u32| block * 1024)
-                    .find(|block| !definitions.all_controls().any(|(_, held)| held.iter().any(|control| control.id / 1024 * 1024 == *block)) && !active_x.contains(block))
-                    .expect("a free block") + 1,
-            };
+            let id = session.host().next_control_id(sheet);
             added = Some(id);
             let name = format!("{words} {}", id % 1024);
             // A new button, label or spinner grows with its cells, the others only move (Excel 16.0.20729).
@@ -2299,6 +2316,7 @@ impl WorkbookAutomation {
                     ControlLook::default()
                 },
                 disabled: false,
+                description: None,
                 list: ControlList::default(),
             });
             Ok(vec![CellEdit::Controls { sheet, controls }])
@@ -2513,6 +2531,11 @@ fn collection_name(class: ControlClass) -> &'static str {
 }
 
 /// The anchor that the file states for a control in this place: rows and columns of this session move it there.
+/// A new chart or control of a negative size lies to the left of its place, or above it (Excel 16.0.20729).
+pub(super) fn turned([left, top, width, height]: [f64; 4]) -> [f64; 4] {
+    [left + width.min(0.0), top + height.min(0.0), width.abs(), height.abs()]
+}
+
 fn control_anchor(session: &HostSession, sheet: SheetId, [left, top, width, height]: [f64; 4], edit_as: Option<&str>) -> Result<ChartAnchor, AutoError> {
     if ![left, top, width, height].into_iter().all(|side| side.is_finite() && (0.0..=1.0e7).contains(&side)) {
         return Err(out_of_range());

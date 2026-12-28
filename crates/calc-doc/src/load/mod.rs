@@ -232,6 +232,8 @@ pub struct SheetActiveXControl {
     /// Whether its class is loaded when the workbook opens.
     pub auto_load: bool,
     pub anchor: Option<ChartAnchor>,
+    /// How it follows its cells, as a drawing's `editAs` says it.
+    pub edit_as: Option<String>,
 }
 
 impl LoadedSheet {

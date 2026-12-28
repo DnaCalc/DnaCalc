@@ -663,7 +663,14 @@ impl WorkbookAutomation {
                 Ok((area.sheet(), axis, OutlineChange::Auto(area)))
             })?;
         }
-        Ok(AutoValue::Bool(true))
+        self.with_range(target, |_, meta, range, _| {
+            let layouts = meta.model.definitions().axis_layouts();
+            let sheet = range.sheet();
+            if [Axis::Rows, Axis::Columns].into_iter().all(|axis| layouts.outline_groups(sheet, axis).is_empty()) {
+                return Err(AutoError::excel(1004, "Cannot create an outline."));
+            }
+            Ok(AutoValue::Bool(true))
+        })
     }
 
     /// The groups a summary row or column shows or hides.

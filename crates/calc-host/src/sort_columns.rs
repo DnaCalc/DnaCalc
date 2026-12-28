@@ -1,7 +1,7 @@
 //! A sort from left to right (dc-1g3je): the columns of a range in the order of the values in its key rows. What would
 //! have to go along with a column besides its cells (notes, links, tables, arrays) is refused.
 
-use crate::actions::{evaluate_shown, file_call_name, sort_formula_references_supported, sort_label};
+use crate::actions::{evaluate_shown, file_call_name, sort_formula_supported, sort_label};
 use crate::{CellEdit, HostState};
 use calc_value::{CellKey, CoreRef, GridArea};
 use std::collections::BTreeSet;
@@ -37,9 +37,9 @@ pub(crate) fn prepare(host: &HostState, area: GridArea, keys: &[(CellKey, bool)]
         for row in data.first().row()..=data.last().row() {
             let at = corner(row, from)?;
             if let Some(crate::CellInput::Formula(formula)) = host.model().cell(at)
-                && !sort_formula_references_supported(host, formula, at, true)
+                && !sort_formula_supported(formula)
             {
-                return Err(unavailable("qualified or unsupported formula references"));
+                return Err(unavailable("a formula that names a span of sheets"));
             }
         }
         edits.extend(crate::CopySnapshot::sorted_edits(host, band(from)?, band(to)?).map_err(|error| error.to_string())?);

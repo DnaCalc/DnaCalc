@@ -1,0 +1,6 @@
+copy 17 AutoOutline	error 1004 Cannot create an outline. mode 1 paste done 14
+Values = 	done Empty  =SERIES(,,,1)
+XValues = 	done Empty  =SERIES(,,,1)
+Name = 	done Series1 =SERIES(,,,1)
+a button of negative width	done 1 80 20
+FreezePanes at A1	done 19 10 of K20:T38 4

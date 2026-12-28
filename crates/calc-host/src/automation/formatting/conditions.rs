@@ -173,6 +173,18 @@ pub(super) fn condition_index(target: &ObjectRef) -> Result<u32, AutoError> {
     }
 }
 
+/// The edge of a rule's or a table style's format that `Borders(Index)` names: the macro recorder writes `xlLeft` and its
+/// like there, not `xlEdgeLeft`.
+fn recorded_edge(index: i32) -> i32 {
+    match index {
+        1 | -4131 => LEFT,
+        2 | -4152 => RIGHT,
+        3 | -4160 => TOP,
+        4 | -4107 => BOTTOM,
+        index => index,
+    }
+}
+
 /// True when `target` is the `Interior`, `Font`, `Borders` or `Border` of a `FormatCondition` or of a table style's element:
 /// both are differential formats.
 pub(in crate::automation) fn is_condition_part(target: &ObjectRef) -> bool {
@@ -987,7 +999,7 @@ impl WorkbookAutomation {
     ) -> Reply {
         format_arity(call, 1)?;
         if let ObjectKey::BookPart { workbook, part: BookPart::StyleElement(name, kind, _) } = &target.key {
-            let edge = integral_format_arg(call)?;
+            let edge = recorded_edge(integral_format_arg(call)?);
             if !(DIAGONAL_DOWN..=INSIDE_HORIZONTAL).contains(&edge) {
                 return Err(refused());
             }
@@ -1002,7 +1014,7 @@ impl WorkbookAutomation {
         else {
             return Err(geometry::type_mismatch());
         };
-        let edge = integral_format_arg(call)?;
+        let edge = recorded_edge(integral_format_arg(call)?);
         match edge {
             DIAGONAL_DOWN..=RIGHT => {
                 self.read_host(target, |session, sheet, _| {

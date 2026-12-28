@@ -1437,7 +1437,7 @@ pub(crate) fn conditional_sort_supported(
             )) else {
                 return false;
             };
-            if !crate::actions::sort_formula_references_supported(host, &formula, origin, true)
+            if !crate::actions::rule_references_supported(host, &formula, origin)
                 || calc_engine::relocate_formula_losslessly(host.model(), &formula, origin, origin)
                     .is_none()
             {

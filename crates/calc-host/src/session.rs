@@ -3089,7 +3089,7 @@ impl HostSession {
             }
             match result {
                 Ok(Some(success)) => Ok(success),
-                Ok(None) => Err(refused("the starting target is not numeric".into())),
+                Ok(None) => Err(AutoError::excel(1004, "Reference isn't valid.")),
                 Err(cause) if revision != model.revision() => Err(AutoError::AfterCommit {
                     revision: revision.get(),
                     cause: Box::new(cause),

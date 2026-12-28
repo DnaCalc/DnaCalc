@@ -330,6 +330,7 @@ impl WorkbookAutomation {
         for (i, slot) in place.iter_mut().enumerate() {
             *slot = number(call.arg(i))?;
         }
+        let place = super::drawing_facts::turned(place);
         self.command(call, |s| {
             // Excel numbers the new chart's series from the count of its automatic source (Q18).
             let unique_start =

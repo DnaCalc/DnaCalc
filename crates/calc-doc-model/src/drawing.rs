@@ -865,6 +865,8 @@ pub struct FormControl {
     pub locked: bool,
     /// `controlPr disabled`: it can't be used.
     pub disabled: bool,
+    /// `controlPr altText`: what a screen reader says of it.
+    pub description: Option<String>,
     /// The legacy drawing's `o:lock aspectratio`: one side changes with the other.
     pub lock_aspect: bool,
     /// How the caption is written.

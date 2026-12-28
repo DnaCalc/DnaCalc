@@ -1,0 +1,5 @@
+copy A1:B2>C:C	error 1004 Range.Insert failed: the paste area holds 2097152 cells, more than a copy writes at once mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+copy A1:B2>C:D	error 1004 Range.Insert failed: the paste area holds 2097152 cells, more than a copy writes at once mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+copy A1:C2>D:D	error 1004 Range.Insert failed: the paste area holds 3145728 cells, more than a copy writes at once mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+shift down>A1:B2>C:D	error 1004 Range.Insert failed: the paste area holds 2097152 cells, more than a copy writes at once mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 D7=d7
+one row on whole columns, values	error 1004 Range.PasteSpecial failed: the paste area holds 10485760 cells, more than a copy writes at once A1:H4
