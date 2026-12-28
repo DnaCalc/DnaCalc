@@ -628,10 +628,12 @@ impl WorkbookAutomation {
         Ok(lines.into_values().collect())
     }
 
-    /// How many of the breaks count: a break right behind the last used cell does, one further off doesn't
+    /// How many of the breaks count: a break right behind the last cell that prints does, one further off doesn't
     /// (Excel 16.0.20729).
     fn counted(s: &HostSession, sheet: SheetId, horizontal: bool, lines: &[BreakLine]) -> usize {
-        let used = s.host().used_area(sheet).map_or((0, 0), |used| (used.last().row(), used.last().column()));
+        let geometry = print_plan::print_geometry(s.host(), sheet);
+        let printed = print_plan::print_areas(s.host(), sheet, "", &geometry, (0, 0)).unwrap_or_default();
+        let used = printed.first().map_or((0, 0), |area| (area.last().row(), area.last().column()));
         let last = if horizontal { used.0 } else { used.1 };
         lines.iter().filter(|line| last > 0 && line.line <= last + 1).count()
     }

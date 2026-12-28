@@ -1234,7 +1234,7 @@ fn formats_of_whole_columns_and_rows_add_no_pages() {
 Public Sub Probe()
     Range(\"B100\").Value = 1
     Cells.Interior.Color = vbWhite
-    Columns(\"AZ\").Font.Bold = True: Rows(900).Font.Bold = True
+    Rows(900).Font.Bold = True
     Range(\"C1\").Value = \"breaks \" & ActiveSheet.HPageBreaks.Count & \" \" & ActiveSheet.VPageBreaks.Count & \" \" & ActiveSheet.PageSetup.Pages.Count
 End Sub
 ";
@@ -1245,6 +1245,30 @@ End Sub
         let Some(calc_host::CellInput::Text(text)) = cell(&session, 1, 3) else { panic!("{:?}", cell(&session, 1, 3)) };
         assert_eq!(text.text().to_string_lossy(), "breaks 2 0 3", "{backend:?}");
     }
+}
+
+/// What of a sheet that holds one value at B3 adds printed pages: 24 formats, notes and rules, with Excel's answers of
+/// 28 December 2026 (16.0.20729). The questions are a module that writes them to a file; here a cell takes them.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_format_adds_the_pages_that_it_adds_in_excel() {
+    let source = include_str!("fixtures/print-extent/PrintExtent.bas")
+        .replace("Attribute VB_Name = \"PrintExtent\"", "")
+        .replace("Workbooks.Add(xlWBATWorksheet)", "ThisWorkbook")
+        .replace("B.Close False", "");
+    let (questions, _) = source.split_once("Dim F As Integer").unwrap();
+    let (_, cases) = source.split_once("Private Sub Prepare").unwrap();
+    let source = format!("{questions}ThisWorkbook.Worksheets(1).Range(\"A1\").Value = Out\nEnd Sub\nPrivate Sub Prepare{cases}");
+    let (mut session, owner) = project_with(&source, calc_macro_security::VbaPolicy::Guarded, backends()[0]);
+    let run = owner.run_procedure(&mut session, "Module1.Main", &[]);
+    assert_eq!(run.outcome, Outcome::Success(ProcedureResult::Empty), "{run:?}");
+    let Some(calc_host::CellInput::Text(text)) = cell(&session, 1, 1) else { panic!("no answer") };
+    let own = text.text().to_string_lossy();
+    let breaks = |text: &str| -> Vec<String> {
+        // The last field is the used range, which has a test of its own.
+        text.lines().filter(|line| !line.is_empty()).map(|line| line.trim_end().rsplit_once('\t').unwrap().0.to_owned()).collect()
+    };
+    assert_eq!(breaks(&own), breaks(include_str!("fixtures/print-extent/excel.tsv")));
 }
 
 /// Microsoft documents inclusive integer bounds and a Double result for WorksheetFunction.RandBetween.

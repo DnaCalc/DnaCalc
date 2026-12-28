@@ -1,0 +1,24 @@
+01	nothing else	1	0	0	B3
+02	all cells white	1	0	0	B3
+03	all cells yellow	1	0	0	B3
+04	column AZ yellow	6	0	5	B3:AZ3
+05	row 500 yellow	1	0	0	B3:B500
+06	AZ500 yellow	72	11	5	B3:AZ500
+07	AZ500 white	72	11	5	B3:AZ500
+08	AZ500 border	72	11	5	B3:AZ500
+09	AZ500 number format	1	0	0	B3:AZ500
+10	AZ500 bold	1	0	0	B3:AZ500
+11	AZ500 centered	1	0	0	B3:AZ500
+12	AZ500 unlocked	1	0	0	B3:AZ500
+13	AY499:AZ500 merged	72	11	5	B3:AZ500
+14	AZ500 empty text	72	11	5	B3:AZ500
+15	AZ500 apostrophe	72	11	5	B3:AZ500
+16	AZ500 note	1	0	0	B3:AZ500
+17	AZ500 validation	1	0	0	B3
+18	AZ500 conditional fill, true	1	0	0	B3
+19	row 500 height 40	1	0	0	B3:B500
+20	column AZ width 20	1	0	0	B3
+21	C1:C20000 yellow	455	454	0	B1:C20000
+22	all white, then A500 number format	12	11	0	A3:B500
+23	column AZ right border	6	0	5	B3:AZ3
+24	row 500 bottom border	1	0	0	B3:B500
