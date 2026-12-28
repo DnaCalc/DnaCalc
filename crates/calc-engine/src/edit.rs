@@ -3,6 +3,7 @@
 //! IDs of the nodes it adds, changing no node or edge; `commit_edit` applies the prepared change
 //! and returns no error.
 
+use crate::graph::Prerequisite;
 use crate::state::{EngineState, issue_node_id};
 use calc_doc_model::{DataTable, 
     AuthoredRevision, Axis, CellInput, ModelRoot, OpBatch, SheetEdit, WorkbookOp, moved_area, moved_cell,
@@ -206,6 +207,8 @@ pub struct PreparedEngineChange<'s, 'r> {
     /// become pending when it commits.
     iteration_changed: bool,
     dimensions_pending: Option<BTreeSet<NodeId>>,
+    /// The formulas that read rows the batch hides, shows or filters. None of their inputs changes.
+    rows_pending: Vec<NodeId>,
     /// Under precision as displayed, the formulas whose cells take another number format.
     rounded_again: Vec<NodeId>,
     pivot_results: Option<crate::pivot::PivotResults>,
@@ -340,6 +343,7 @@ pub fn prepare_edit<'s, 'r>(
             tables_changed: false,
             iteration_changed: false,
             dimensions_pending: None,
+            rows_pending: Vec::new(),
             rounded_again: Vec::new(),
             pivot_results,
         });
@@ -666,11 +670,12 @@ pub fn prepare_edit<'s, 'r>(
     // Rows that are hidden, shown or filtered: what reads their cells is calculated (SUBTOTAL and AGGREGATE).
     // `B2#` reads its anchor alone, so it keeps its value when another row of the spill is hidden (Excel
     // 16.0.20729, engine cases creator-spillhide-*).
+    let mut rows_pending = Vec::new();
     for area in rows_shown_otherwise(inputs, change) {
-        seeds.push(InputSeed::Area {
-            area,
-            dependents: state.dependents_of_area(inputs, area, &leaving),
-        });
+        let mut dependents = state.dependents_of_area(inputs, area, &leaving);
+        dependents.retain(|node| !reads_only_spills_from_above(state, *node, area));
+        rows_pending.extend(dependents.iter().copied());
+        seeds.push(InputSeed::Area { area, dependents });
     }
 
     let mut node_changes: Vec<NodeChange> = adding
@@ -909,6 +914,7 @@ pub fn prepare_edit<'s, 'r>(
             .any(|op| matches!(op, WorkbookOp::SetFormat { .. } | WorkbookOp::SetStyles(_))),
         tables_changed,
         dimensions_pending,
+        rows_pending,
         rounded_again,
         pivot_results,
         iteration_changed: change.operations.iter().any(|op| {
@@ -935,6 +941,27 @@ fn deleted_area(op: &WorkbookOp) -> Option<GridArea> {
     }
 }
 
+/// Whether all that `node` reads in `rows` is the rest of spills whose anchors are not there, as `B2#` does when
+/// only a row below B2 is meant, or the cells that its own result fills.
+fn reads_only_spills_from_above(state: &EngineState, node: NodeId, rows: GridArea) -> bool {
+    let Some(record) = state.node(node) else { return false };
+    let (placed, dynamic) = (record.prerequisites().unwrap_or_default(), record.dynamic_prerequisites());
+    let anchors = || placed.iter().chain(dynamic).filter_map(|read| match read {
+        Prerequisite::Cell(at) if !rows.contains(*at) => Some(*at),
+        _ => None,
+    });
+    !placed.iter().any(|read| read.meets_area(rows))
+        && dynamic.iter().filter(|read| read.meets_area(rows)).all(|read| {
+            let area = match read {
+                Prerequisite::Area(area) => *area,
+                Prerequisite::Cell(at) => GridArea::cell(*at),
+                _ => return false,
+            };
+            let own = state.spill(record.anchor()).is_some_and(|spill| spill.area().intersection(area) == Some(area));
+            own || anchors().any(|at| state.spill(at).is_some_and(|spill| spill.area() == area))
+        })
+}
+
 /// The whole rows that a batch hides, shows or gives another height, and all rows of a list whose filter it
 /// sets, joined where they touch. A filter counts whole: Excel calculates the readers of the rows that stay too.
 fn rows_shown_otherwise(inputs: &ModelRoot, change: &OpBatch) -> Vec<GridArea> {
@@ -948,7 +975,15 @@ fn rows_shown_otherwise(inputs: &ModelRoot, change: &OpBatch) -> Vec<GridArea> {
     for op in &change.operations {
         match op {
             WorkbookOp::SetAxisFormat(edit) if edit.axis() == Axis::Rows => {
-                add(GridArea::cell(CellKey::new(edit.sheet(), edit.index(), 1).expect("a row of the sheet")));
+                let at = |row| CellKey::new(edit.sheet(), row, 1).expect("a row of the sheet");
+                let now = definitions.axis_layouts().get(edit.sheet(), Axis::Rows, edit.index());
+                let grouped = [now, edit.format()].iter().any(|row| row.outline_level() > 0 || row.collapsed() > 0);
+                // A group that opens or closes hides other rows than those the batch names.
+                add(if grouped || edit.summary_after().is_some() {
+                    GridArea::new(at(1), at(Axis::Rows.size())).expect("one sheet")
+                } else {
+                    GridArea::cell(at(edit.index()))
+                });
             }
             WorkbookOp::SetAutoFilter { sheet, filter } => {
                 definitions.auto_filter(*sheet).into_iter().chain(filter).for_each(|filter| add(filter.area));
@@ -1307,6 +1342,7 @@ pub fn commit_edit(mut change: PreparedEngineChange<'_, '_>) -> CommitReceipt {
         state.contract.invalidate(pending.iter().copied());
         state.pending = pending;
     }
+    state.contract.invalidate(std::mem::take(&mut change.rows_pending));
     state.pending.extend(std::mem::take(&mut change.rounded_again));
     state.format_edits += u64::from(change.formats_changed);
     for node in std::mem::take(&mut change.names_rebind) {
