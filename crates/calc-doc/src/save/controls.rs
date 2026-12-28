@@ -405,9 +405,14 @@ pub(super) fn div_side(control: &FormControl) -> &str {
     }
 }
 
+/// The caption of `control` as the text of a legacy drawing, which is HTML: a line ends with `<br>`, as Excel writes it.
+pub(super) fn vml_caption(control: &FormControl) -> String {
+    escape(control.caption.as_deref().unwrap_or_default()).replace("\r\n", "\n").replace('\n', "<br>\r\n")
+}
+
 /// What the `textbox` of the control's shape in the legacy drawing holds.
 pub(super) fn vml_text(control: &FormControl) -> String {
-    let mut text = escape(control.caption.as_deref().unwrap_or_default());
+    let mut text = vml_caption(control);
     let font = match &control.look.font {
         Some(font) => {
             for (on, name) in [(font.strike, "s"), (font.underline, "u"), (font.italic, "i"), (font.bold, "b")] {

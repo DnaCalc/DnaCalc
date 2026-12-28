@@ -663,6 +663,37 @@ End Sub
     std::fs::remove_dir_all(&directory).unwrap();
 }
 
+/// A Guarded project keeps settings of its own: it reads what it saved, and nothing reaches the person's settings.
+#[test]
+fn a_guarded_macro_has_settings_of_its_own() {
+    let directory = PathBuf::from(temp("guarded-settings"));
+    std::fs::create_dir_all(&directory).unwrap();
+    let book = dialog_workbook(
+        "guarded-settings.xlsm",
+        r#"
+Public Function KeepSettings() As String
+    Dim All As Variant
+    KeepSettings = GetSetting("DnaCalc Guarded", "Form", "Port", "1")
+    SaveSetting "DnaCalc Guarded", "Form", "Port", "7"
+    SaveSetting "DnaCalc Guarded", "Form", "Baud", "9600"
+    All = GetAllSettings("DnaCalc Guarded", "Form")
+    KeepSettings = KeepSettings & "," & GetSetting("DnaCalc Guarded", "Form", "Port", "1") & "," & UBound(All) & "," & All(1, 1)
+    DeleteSetting "DnaCalc Guarded", "Form"
+    KeepSettings = KeepSettings & "," & GetSetting("DnaCalc Guarded", "Form", "Port", "gone")
+End Function
+"#,
+    );
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_dnacalc"))
+        .env("HOME", &directory).env("XDG_CONFIG_HOME", directory.join("config"))
+        .args(["run", &book, "--macro", "KeepSettings", "--macro-level", "guarded", "--json"])
+        .output()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["result"]["value"], "1,7,1,9600,gone", "{report}");
+    assert!(!directory.join("config").exists());
+    std::fs::remove_dir_all(&directory).unwrap();
+}
+
 #[test]
 fn office_custom_functions_run_recalculate_and_diff() {
     let book = dialog_workbook(

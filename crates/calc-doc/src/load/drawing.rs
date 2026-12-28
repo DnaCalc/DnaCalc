@@ -49,6 +49,25 @@ impl Node {
     }
 }
 
+/// The mark of a `<br>` in the text of a legacy drawing.
+const LINE_BREAK: char = '\u{b}';
+
+/// The text of a legacy drawing's `textbox`. The line ends and indents of the markup are spaces, and a `<br>` ends a line.
+fn legacy_text(textbox: &Node) -> Option<String> {
+    fn text(node: &Node, out: &mut String) {
+        out.push_str(&node.text);
+        for child in &node.children {
+            text(child, out);
+        }
+    }
+    let mut whole = String::new();
+    text(textbox, &mut whole);
+    let lines: Vec<String> =
+        whole.split(LINE_BREAK).map(|line| line.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+    let text = lines.join("\n");
+    (!text.trim().is_empty()).then_some(text)
+}
+
 fn tree(events: &mut Events<'_>, start: crate::xml::XmlElement) -> Result<Node, LoadError> {
     let mut node = Node {
         local: start.name.local.as_str().to_owned(),
@@ -75,6 +94,11 @@ fn tree(events: &mut Events<'_>, start: crate::xml::XmlElement) -> Result<Node, 
     }
     loop {
         match events.next()? {
+            // A line break in the text of a legacy drawing, which is HTML: a mark in the text it breaks.
+            Some(XmlEvent::Start(child)) if child.name.namespace.is_none() && child.name.local == "br" => {
+                tree(events, child)?;
+                node.text.push(LINE_BREAK);
+            }
             Some(XmlEvent::Start(child)) => node.children.push(tree(events, child)?),
             Some(XmlEvent::Text(text)) => node.text.push_str(&text),
             Some(XmlEvent::End(_)) => return Ok(node),
@@ -276,11 +300,18 @@ fn vml_flag(data: &Node, name: &str) -> bool {
 }
 
 /// The cells between which the client data `data` puts its shape, and how the shape follows them.
+/// The numbers of an `x:Anchor`: left column, offset, top row, offset, right column, offset, bottom row, offset; the
+/// offsets in pixels. Some files hold an offset below zero.
+pub(crate) fn vml_anchor(text: &str) -> Option<[i64; 8]> {
+    let numbers = text.split(',').map(|part| part.trim().parse::<i64>().ok()).collect::<Option<Vec<_>>>()?;
+    numbers.try_into().ok()
+}
+
 fn vml_place(data: &Node) -> Option<(ChartAnchor, Option<String>)> {
-    // Left column, offset, top row, offset, right column, offset, bottom row, offset; the offsets in pixels.
-    let anchor = vml_text(data, "Anchor")?.split(',').map(|part| part.trim().parse::<u32>().ok()).collect::<Option<Vec<_>>>()?;
-    let [left, left_offset, top, top_offset, right, right_offset, bottom, bottom_offset] = anchor[..] else { return None };
-    let point = |column, x, row, y| DrawingPoint { column, column_offset: i64::from(x) * 9525, row, row_offset: i64::from(y) * 9525 };
+    let anchor = vml_anchor(&vml_text(data, "Anchor")?)?;
+    let [left, left_offset, top, top_offset, right, right_offset, bottom, bottom_offset] = anchor;
+    let cell = |number: i64| u32::try_from(number.max(0)).unwrap_or(u32::MAX);
+    let point = |column, x: i64, row, y: i64| DrawingPoint { column: cell(column), column_offset: x.saturating_mul(9525), row: cell(row), row_offset: y.saturating_mul(9525) };
     let anchor = ChartAnchor::TwoCell { from: point(left, left_offset, top, top_offset), to: point(right, right_offset, bottom, bottom_offset) };
     // Here the elements say that it does not.
     Some((anchor, with_cells(!vml_flag(data, "MoveWithCells"), !vml_flag(data, "SizeWithCells"))))
@@ -313,12 +344,6 @@ fn vml_relationships<'a>(package: &'a Package, sheet_part: &str) -> Option<&'a c
 
 /// The controls in the sheet's legacy drawing, in its order.
 fn vml_controls(package: &Package, sheet_part: &str) -> Vec<VmlControl> {
-    fn text(node: &Node, out: &mut String) {
-        out.push_str(&node.text);
-        for child in &node.children {
-            text(child, out);
-        }
-    }
     fn walk(node: &Node, shapes: &mut Vec<VmlControl>) {
         if node.local == "shape"
             && let Some(id) = node.attribute("o:spid").or_else(|| node.attribute("id"))
@@ -327,11 +352,7 @@ fn vml_controls(package: &Package, sheet_part: &str) -> Vec<VmlControl> {
             && let Some(data) = node.child("ClientData")
             && data.attribute("ObjectType") != Some("Note")
         {
-            let caption = node.child("textbox").and_then(|textbox| {
-                let mut caption = String::new();
-                text(textbox, &mut caption);
-                (!caption.is_empty()).then_some(caption)
-            });
+            let caption = node.child("textbox").and_then(legacy_text);
             let hidden = node.attribute("style").unwrap_or_default().split(';').any(|property| {
                 property.split_once(':').is_some_and(|(key, value)| {
                     key.trim().eq_ignore_ascii_case("visibility") && value.trim().eq_ignore_ascii_case("hidden")
@@ -462,15 +483,13 @@ fn vml_form_control(shape: &Node, data: &Node, id: u32, caption: Option<&str>, h
             };
             format!("{kind} {}", id % 1024)
         });
-    // The caption's line ends and indents belong to the markup.
-    let caption = caption.map(|caption| caption.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|caption| !caption.is_empty());
     Some(FormControl {
         id,
         name,
         anchor,
         edit_as,
         kind: kind.to_owned(),
-        caption: caption.filter(|_| matches!(kind, "Button" | "CheckBox" | "Radio" | "GBox" | "Label")),
+        caption: caption.filter(|_| matches!(kind, "Button" | "CheckBox" | "Radio" | "GBox" | "Label")).map(str::to_owned),
         hidden,
         checked: match text("Checked").as_deref() {
             Some("1") => Some("Checked".into()),

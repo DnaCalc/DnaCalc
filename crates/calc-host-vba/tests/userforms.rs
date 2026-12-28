@@ -333,6 +333,158 @@ fn dc_3ir9d_typing_and_clicking_runs_the_form_handlers_and_the_macro_goes_on() {
     }
 }
 
+/// `dnacalc run --show`: a form that no macro shows, what is typed and pressed in it, and its end when the steps do not close it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_run_that_nobody_watches_shows_a_form_and_presses_its_buttons() {
+    use calc_vba::calcforms::FormStep::{Press, Type};
+    let form = |name: &str, source: &str| ModuleSource { name: name.into(), target: ModuleTarget::Form, source: source.into() };
+    let stubborn = "Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)\n    Cancel = True\nEnd Sub\n";
+    let modules = [form("OrderForm", FORM_CODE), form("Stubborn", stubborn)];
+    let mut session = opened();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let designs = BTreeMap::from([("OrderForm".to_owned(), order_form()), ("Stubborn".to_owned(), order_form())]);
+    let project = prepare_with_forms(
+        &calc_host_vba::Placement::new_book_in(&runtime), session.host(), "Forms.xlsm", &modules, &designs, 1_000_000, None,
+    ).unwrap();
+    project.clone().install(&mut session);
+    let mut show = |form: &str, steps| {
+        let record = project.show_form(&mut session, form, steps, &calc_host_vba::DialogAnswers::default());
+        let finished = matches!(record.outcome, calc_host_vba::Outcome::Success(_));
+        (finished, format!("{:?}", record.outcome), cell(&session, 1), cell(&session, 2))
+    };
+    let steps = vec![Type("NameBox".into(), "Ada".into()), Press("rushcheck".into()), Press("OkButton".into())];
+    let (finished, outcome, name, rush) = show("orderform", steps);
+    assert!(finished, "{outcome}");
+    assert_eq!((name.as_deref(), rush.as_deref()), (Some("Ada"), Some("TRUE")));
+    // The same default instance again: the text typed over is the one it kept.
+    let (finished, outcome, name, _) = show("OrderForm", vec![Type("NameBox".into(), "Bo".into()), Press("OkButton".into())]);
+    assert!(finished, "{outcome}");
+    assert_eq!(name.as_deref(), Some("Bo"));
+    assert!(show("OrderForm", vec![]).0);
+    let (finished, outcome, ..) = show("OrderForm", vec![Press("Nothing".into())]);
+    assert!(!finished && outcome.contains("no control Nothing"), "{outcome}");
+    assert!(show("OrderForm", vec![]).0, "the form shows again after a step that failed");
+    assert!(!show("Other", vec![]).0);
+    let (finished, outcome, ..) = show("Stubborn", vec![]);
+    assert!(!finished && outcome.contains("refuses to close"), "{outcome}");
+}
+
+/// Forms of public workbooks name a frame "Font" and reach a control through a variable of a module that holds the form.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_control_hides_the_member_of_the_form_that_has_its_name() {
+    let mut font = control("Font", ControlKind::Frame, 4.0, "Letters");
+    font.height = 60.0;
+    let mut bold = control("Bold", ControlKind::CommandButton, 4.0, "Bold");
+    bold.parent = Some(0);
+    let design = FormDesign {
+        inside_width: 200.0,
+        inside_height: 120.0,
+        saved: SavedForm { controls: vec![font, bold, control("NumberBox", ControlKind::TextBox, 80.0, "")], ..Default::default() },
+        ..Default::default()
+    };
+    let module = |name: &str, target, source: &str| ModuleSource { name: name.into(), target, source: source.into() };
+    let modules = [
+        module("Letters", ModuleTarget::Form, "Private Sub Bold_Click()\n    Font.Caption = \"pressed\"\n    ThisWorkbook.Worksheets(1).Range(\"A4\").Value2 = Me.Font.Caption\nEnd Sub\n"),
+        module("Module1", ModuleTarget::Standard, "\
+Public Shown As Letters
+Public Sub Report()
+    Set Shown = New Letters
+    Shown.NumberBox.Value = 12
+    With ThisWorkbook.Worksheets(1)
+        .Range(\"A1\").Value2 = Letters.Font.Caption
+        .Range(\"A2\").Value2 = \"No \" & Shown.NumberBox.Value & \"_\" & Shown.Font.Caption
+        .Range(\"A3\").Value2 = Letters.Controls(\"Font\").Controls.Count
+    End With
+End Sub
+"),
+    ];
+    let mut session = opened();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let project = prepare_with_forms(
+        &calc_host_vba::Placement::new_book_in(&runtime), session.host(), "Forms.xlsm", &modules,
+        &BTreeMap::from([("Letters".to_owned(), design)]), 1_000_000, None,
+    ).unwrap();
+    project.clone().install(&mut session);
+    let steps = vec![calc_vba::calcforms::FormStep::Press("Bold".into())];
+    let shown = project.show_form(&mut session, "Letters", steps, &calc_host_vba::DialogAnswers::default());
+    assert!(matches!(shown.outcome, calc_host_vba::Outcome::Success(_)), "{:?}", shown.outcome);
+    let record = project.run_procedure(&mut session, "Module1.Report", &[]);
+    assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?}", record.outcome);
+    assert_eq!([1, 2, 3, 4].map(|row| cell(&session, row)), ["Letters", "No 12_Letters", "1", "pressed"].map(|text| Some(text.to_owned())));
+}
+
+/// A page is a member of its MultiPage too (Excel 16.0.20729, 28 Dec 2026: form-types Q08), in the form's code and outside.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_multipage_gives_its_pages_by_name() {
+    let mut book = control("Book", ControlKind::MultiPage, 4.0, "");
+    book.pages = ["First", "Second"].map(|name| calc_vba::calcforms::PersistedPage { name: name.into(), caption: name.into(), ..Default::default() }).into();
+    let design = FormDesign { saved: SavedForm { controls: vec![book], ..Default::default() }, ..Default::default() };
+    let module = |name: &str, target, source: &str| ModuleSource { name: name.into(), target, source: source.into() };
+    let modules = [
+        module("Letters", ModuleTarget::Form, "Private Sub UserForm_Initialize()\n    Book.second.Caption = \"Book.Second\" 'Book.First\nEnd Sub\n"),
+        module("Module1", ModuleTarget::Standard, "\
+Public Sub Report()
+    Letters.Book.First.Caption = \"changed\"
+    ThisWorkbook.Worksheets(1).Range(\"A1\").Value2 = Letters.Book.Pages(0).Caption & \" \" & Letters.Book.Pages(1).Caption
+End Sub
+"),
+    ];
+    let mut session = opened();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let project = prepare_with_forms(
+        &calc_host_vba::Placement::new_book_in(&runtime), session.host(), "Forms.xlsm", &modules,
+        &BTreeMap::from([("Letters".to_owned(), design)]), 1_000_000, None,
+    ).unwrap();
+    project.clone().install(&mut session);
+    let record = project.run_procedure(&mut session, "Module1.Report", &[]);
+    assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?}", record.outcome);
+    assert_eq!(cell(&session, 1).as_deref(), Some("changed Book.Second"));
+}
+
+/// A procedure asks for a `ByRef Control`, and a form gives it a control or a variable of the type Control. Excel's answers of
+/// 28 December 2026 (form-types Q01).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_procedure_takes_a_control_of_any_class() {
+    let design = FormDesign {
+        saved: SavedForm { controls: vec![control("Amount", ControlKind::TextBox, 4.0, ""), control("Paid", ControlKind::CheckBox, 40.0, "")], ..Default::default() },
+        ..Default::default()
+    };
+    let module = |name: &str, target, source: &str| ModuleSource { name: name.into(), target, source: source.into() };
+    let modules = [
+        module("Letters", ModuleTarget::Form, "\
+Private Sub UserForm_Initialize()
+    Dim Each_One As MSForms.Control
+    Mark Me.Amount
+    For Each Each_One In Me.Controls
+        Mark Each_One
+    Next
+End Sub
+"),
+        module("Module1", ModuleTarget::Standard, "\
+Public Sub Mark(Ctl As Control)
+    Ctl.Tag = Ctl.Tag & Ctl.Name & \" As Control\"
+End Sub
+Public Sub Report()
+    ThisWorkbook.Worksheets(1).Range(\"A1\").Value2 = Letters.Amount.Tag & \", \" & Letters.Paid.Tag
+End Sub
+"),
+    ];
+    let mut session = opened();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let project = prepare_with_forms(
+        &calc_host_vba::Placement::new_book_in(&runtime), session.host(), "Forms.xlsm", &modules,
+        &BTreeMap::from([("Letters".to_owned(), design)]), 1_000_000, None,
+    ).unwrap();
+    project.clone().install(&mut session);
+    let record = project.run_procedure(&mut session, "Module1.Report", &[]);
+    assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?}", record.outcome);
+    assert_eq!(cell(&session, 1).as_deref(), Some("Amount As ControlAmount As Control, Paid As Control"));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_3ir9d_enter_and_escape_press_the_default_and_cancel_buttons() {

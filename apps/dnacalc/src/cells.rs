@@ -4,6 +4,7 @@ use crate::session::{self, cell_json, provenance};
 use crate::{Cli, Failure, RunAction, fail};
 use calc_host::{HostSession, Selection, SkinIntent};
 use calc_host_vba::{DialogAnswer, DialogAnswers, DialogCall};
+use calc_host_vba::calcforms::FormStep;
 use serde_json::{Value, json};
 
 fn counts(session: &HostSession) -> (u64, u64, u64, u64) {
@@ -538,6 +539,17 @@ fn run_actions(book: &session::Book, level: calc_macro_security::MacroSecurity, 
                     None => project.run_procedure_with_dialog_answers(&mut session, name, &[], answers),
                 };
                 clicks.push(invocation_json(&record));
+                None
+            }
+            RunAction::Show(what) => {
+                let Some(project) = &book.project() else { return Err(fail("the file has no VBA project")) };
+                let mut steps = what.split('!');
+                let form = steps.next().unwrap_or_default();
+                let steps = steps.map(|step| match step.split_once('=') {
+                    Some((name, text)) => FormStep::Type(name.to_owned(), text.to_owned()),
+                    None => FormStep::Press(step.to_owned()),
+                }).collect();
+                clicks.push(invocation_json(&project.show_form(&mut book.session.borrow_mut(), form, steps, answers)));
                 None
             }
             RunAction::Calculate => Some(SkinIntent::Recalculate),

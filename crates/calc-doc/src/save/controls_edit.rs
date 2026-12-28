@@ -3,14 +3,11 @@
 //! shape in the legacy VML drawing, and the hidden shape Excel writes for it in the sheet's DrawingML drawing (its
 //! caption). A changed control has the changed fields written in each place as byte edits, everything else as stored;
 //! a removed control leaves all four (its ctrlProp part and relationship with it).
-//!
-//! Not edited here: a caption that has no
-//! single text run to replace (dc-wgh7b).
 
 use super::{
     SaveRefusal,
     author::Changes,
-    controls::{check, chosen, control_unit, div_side, escape, first_buttons, item_list, quoted, vml_anchor, vml_points, vml_shape, vml_side, vml_text, with_units},
+    controls::{check, chosen, control_unit, div_side, escape, first_buttons, item_list, quoted, vml_anchor, vml_caption, vml_points, vml_shape, vml_side, vml_text, with_units},
     parts,
     reader::Reader,
     text::{RawTag, Splice},
@@ -691,11 +688,12 @@ fn change(
             {
                 let fonts: Vec<&Node> = all(textbox, "font").into_iter().filter(|f| f.children.is_empty()).collect();
                 if let [font] = fonts[..] {
-                    vml_edits.push((inner(font), escape(new.caption.as_deref().unwrap_or_default()).into_bytes()));
-                    caption_carried.insert(id);
+                    vml_edits.push((inner(font), vml_caption(new).into_bytes()));
                 } else {
-                    return Err(refuse(vml_name, "A stored control's caption has no single text run in the legacy drawing"));
+                    // Several fonts or lines: the new caption takes the font that the old one starts in.
+                    vml_edits.push((inner(textbox), vml_text(new).into_bytes()));
                 }
+                caption_carried.insert(id);
             }
         }
         if !vml_edits.is_empty() {
@@ -738,12 +736,21 @@ fn change(
                         font_carried.insert(id);
                     }
                     if old.caption != new.caption {
-                        let texts = all(unit, "t");
-                        if let [text] = texts[..] {
-                            drawing_edits.push((inner(text), escape(new.caption.as_deref().unwrap_or_default()).into_bytes()));
+                        let holds_text = |node: &&Node| !all(node, "t").is_empty();
+                        let paragraphs = all(unit, "p");
+                        if let Some(paragraph) = paragraphs.iter().copied().find(|paragraph| holds_text(paragraph))
+                            && let Some(run) = paragraph.children.iter().find(|run| holds_text(run))
+                        {
+                            drawing_edits.push((inner(all(run, "t")[0]), escape(new.caption.as_deref().unwrap_or_default()).into_bytes()));
+                            // Several fonts or lines: the whole caption stands in the first run.
+                            let others = paragraphs.iter().filter(|other| other.start_tag != paragraph.start_tag).copied();
+                            let runs = paragraph.children.iter().filter(|other| {
+                                other.start_tag != run.start_tag && matches!(other.element.name.local.as_str(), "r" | "br" | "fld")
+                            });
+                            drawing_edits.extend(others.chain(runs).map(|node| (unit_range(node), Vec::new())));
                             caption_carried.insert(id);
                         } else {
-                            return Err(refuse(&drawing, "A stored control's caption has no single text run in the drawing"));
+                            return Err(refuse(&drawing, "A stored control's caption has no text in the drawing"));
                         }
                     }
                 }

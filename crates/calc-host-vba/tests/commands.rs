@@ -1170,6 +1170,83 @@ fn dc_711ye__application_answers_worksheet_function_names() {
     }
 }
 
+/// Null empties a cell, whatever member writes it (Excel 16.0.20729, 28 Dec 2026: form-types Q13). Public workbooks write
+/// the Value of a list box without a choice.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn null_empties_a_cell() {
+    let source = "\
+Public Sub Probe()
+    Dim s As String
+    Range(\"A1:A3\").Value = 5
+    Range(\"A1\").Value = Null: Range(\"A2\").Value2 = Null: Range(\"A3\").Formula = Null
+    Range(\"A4:B4\").Value = Array(1, Null)
+    s = TypeName(Range(\"A1\").Value) & TypeName(Range(\"A2\").Value) & TypeName(Range(\"A3\").Value) & TypeName(Range(\"B4\").Value)
+    Range(\"C1\").Value = s & Range(\"A4\").Value
+End Sub
+";
+    for backend in backends() {
+        let (mut session, owner) = project_with(source, calc_macro_security::VbaPolicy::Guarded, backend);
+        let run = owner.run_procedure(&mut session, "Module1.Probe", &[]);
+        assert_eq!(run.outcome, Outcome::Success(ProcedureResult::Empty), "{backend:?} {run:?}");
+        let Some(calc_host::CellInput::Text(text)) = cell(&session, 1, 3) else { panic!("{:?}", cell(&session, 1, 3)) };
+        assert_eq!(text.text().to_string_lossy(), "EmptyEmptyEmptyEmpty1", "{backend:?}");
+    }
+}
+
+/// Several shapes go to the front or the back together and keep their order among each other, whatever order they were
+/// named in.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn several_shapes_change_their_place_in_the_pile_together() {
+    let source = "\
+Private Function Pile() As String
+    Dim s As Shape
+    For Each s In ActiveSheet.Shapes: Pile = Pile & s.Name: Next
+    Pile = Pile & \" \"
+End Function
+Public Sub Probe()
+    Dim i As Long, r As String
+    For i = 1 To 5
+        ActiveSheet.Shapes.AddShape(1, 10 * i, 10, 20, 20).Name = Mid(\"abcde\", i, 1)
+    Next
+    ActiveSheet.Shapes.Range(Array(\"d\", \"b\")).ZOrder 0: r = r & Pile()
+    ActiveSheet.Shapes.Range(Array(\"d\", \"b\")).ZOrder 1: r = r & Pile()
+    ActiveSheet.Shapes.Range(Array(\"d\", \"b\")).ZOrder 2: r = r & Pile()
+    ActiveSheet.Shapes.Range(Array(\"d\", \"b\")).ZOrder 3: r = r & Pile()
+    Range(\"C1\").Value = r
+End Sub
+";
+    for backend in backends() {
+        let (mut session, owner) = project_with(source, calc_macro_security::VbaPolicy::Guarded, backend);
+        let run = owner.run_procedure(&mut session, "Module1.Probe", &[]);
+        assert_eq!(run.outcome, Outcome::Success(ProcedureResult::Empty), "{backend:?} {run:?}");
+        let Some(calc_host::CellInput::Text(text)) = cell(&session, 1, 3) else { panic!("{:?}", cell(&session, 1, 3)) };
+        assert_eq!(text.text().to_string_lossy(), "acebd bdace abdce bdace ", "{backend:?}");
+    }
+}
+
+/// Several public workbooks have all their cells or columns white. That adds no pages: they print what they hold.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn formats_of_whole_columns_and_rows_add_no_pages() {
+    let source = "\
+Public Sub Probe()
+    Range(\"B100\").Value = 1
+    Cells.Interior.Color = vbWhite
+    Columns(\"AZ\").Font.Bold = True: Rows(900).Font.Bold = True
+    Range(\"C1\").Value = \"breaks \" & ActiveSheet.HPageBreaks.Count & \" \" & ActiveSheet.VPageBreaks.Count & \" \" & ActiveSheet.PageSetup.Pages.Count
+End Sub
+";
+    for backend in backends() {
+        let (mut session, owner) = project_with(source, calc_macro_security::VbaPolicy::Guarded, backend);
+        let run = owner.run_procedure(&mut session, "Module1.Probe", &[]);
+        assert_eq!(run.outcome, Outcome::Success(ProcedureResult::Empty), "{backend:?} {run:?}");
+        let Some(calc_host::CellInput::Text(text)) = cell(&session, 1, 3) else { panic!("{:?}", cell(&session, 1, 3)) };
+        assert_eq!(text.text().to_string_lossy(), "breaks 2 0 3", "{backend:?}");
+    }
+}
+
 /// Microsoft documents inclusive integer bounds and a Double result for WorksheetFunction.RandBetween.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
