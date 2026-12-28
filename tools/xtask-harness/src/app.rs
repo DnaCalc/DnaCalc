@@ -3837,6 +3837,14 @@ fn desktop_skip(app: &App, group: &CaseGroup, _selected: &[usize]) -> Option<&'s
     None
 }
 
+/// Cases of the page that say what only a browser's page does, by the start of their name, with what the program does.
+const ONLY_IN_A_BROWSER: &[(&str, &str)] = &[
+    ("Classic recovers what was committed when the workbook engine stops", "the program calculates itself and has no worker to stop"),
+    ("The File page: New, Save As", "the program can save to the file, so Save is there"),
+    ("Classic runs a reviewed workbook macro at Guarded", "the program knows where a file came from and says so"),
+    ("Classic gives a macro the files a person chooses", "the program asks with the system's own dialog"),
+];
+
 /// Drive a manifest through the operator's Studio and confirm the workbook identity and
 /// model revision stay fixed. The images show the declared preview and the three base themes.
 fn run_skin_workbook(
@@ -4039,6 +4047,12 @@ fn run_browser(
             for index in group.start..=last {
                 let case = &app.cases[index];
                 let requested = selected.contains(&index);
+                let only = ONLY_IN_A_BROWSER.iter().find(|(name, _)| selection.attach.is_some() && case.name.starts_with(name));
+                if let Some((_, reason)) = only {
+                    skipped += usize::from(requested);
+                    println!("{} SMOKE {} skipped: {} ({reason})", app.label, browser.name, case.name);
+                    continue;
+                }
                 let case_started = Instant::now();
                 let failures = run_case(ws, app, &session, case);
                 if !requested {
@@ -4403,8 +4417,11 @@ fn smoke_selected(
         if let Some(dir) = &save_dir {
             command.arg("--save-dir").arg(dir).args(["--no-print-ui", "--one-window"]);
         }
+        // Settings of its own, as a first start has them: the cases choose their macro level, and no person's is changed.
         if app.key == "classic-preview" {
-            command.args(["--macros", "off"]);
+            let settings = ws.root.join("target/app-smoke-settings").join(std::process::id().to_string());
+            command.env("DNACALC_WEBVIEW2_DATA", settings.join("page"));
+            command.env(if cfg!(windows) { "LOCALAPPDATA" } else { "XDG_CONFIG_HOME" }, &settings);
         }
         let child = match command.stdin(Stdio::null()).spawn() {
             Ok(child) => child,

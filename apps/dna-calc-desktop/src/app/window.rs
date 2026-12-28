@@ -129,7 +129,9 @@ fn page(
         eprintln!("dna-calc-desktop: {why}");
     }
     // Paste from the ribbon or a menu reads the clipboard without a prompt, as Excel's does.
-    if let Err(why) = web.allow_clipboard_read(calc_platform_desktop::page_url(HOST, "").trim_end_matches('/')) {
+    let own = calc_platform_desktop::page_url(HOST, "");
+    let origin = options.url.as_deref().and_then(calc_platform_desktop::page_origin::origin_of);
+    if let Err(why) = web.allow_clipboard_read(origin.as_deref().unwrap_or(own.trim_end_matches('/'))) {
         eprintln!("dna-calc-desktop: clipboard read: {why}");
     }
     if options.no_print_ui {
