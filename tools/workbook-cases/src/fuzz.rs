@@ -270,6 +270,46 @@ pub(crate) fn built_book(scenario: &serde_json::Value) -> Result<Vec<u8>, String
 mod tests {
     use super::*;
 
+    /// Every fault that a run ever reported, shrunk (`found.jsonl`, a case a line), under the property it broke. The
+    /// `slow` ones fill a million cells or more and are for `cargo xtask workbook-fuzz check`.
+    #[test]
+    fn every_fault_found_is_gone_or_has_a_bead() {
+        quiet_panics();
+        let known = search::known();
+        let cases: Vec<Value> = include_str!("../found.jsonl")
+            .lines()
+            .map(|line| serde_json::from_str(line).expect("a case is JSON"))
+            .filter(|document: &Value| document["slow"] != true)
+            .collect();
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let trouble = std::sync::Mutex::new(Vec::new());
+        let judge = || {
+            while let Some(document) = cases.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                let name = document["fuzz"]["property"].as_str().expect("the property a case broke");
+                let property = Property::named(name).expect("the name of a property");
+                let case = Case::read(document).unwrap_or_else(|| panic!("{} is no case", document["case"]));
+                for failure in check(&case, &[property]).failures {
+                    let signature = search::signature(&case, &failure);
+                    if search::known_as(&known, &signature).is_none() {
+                        let told = format!("{}: {signature}\n    {}", document["case"], failure.detail);
+                        trouble.lock().expect("no judge panics").push(told);
+                    }
+                }
+            }
+        };
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                // A session's calculations go deeper than a thread's usual stack.
+                std::thread::Builder::new()
+                    .stack_size(64 << 20)
+                    .spawn_scoped(scope, judge)
+                    .expect("a thread");
+            }
+        });
+        let trouble = trouble.into_inner().expect("no judge panics");
+        assert!(trouble.is_empty(), "\n{}", trouble.join("\n"));
+    }
+
     #[test]
     fn committed_cases_hold_or_have_a_bead() {
         quiet_panics();

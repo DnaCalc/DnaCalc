@@ -4169,7 +4169,6 @@ impl HostSession {
         }
         // What reads the table waited for its values.
         if !manual && self.host.work.is_none() {
-            calculate(&mut self.host);
             self.recalculate(receipt);
         }
         receipt.deltas += self.deliver_changes(DeltaCause::Committed { revision: self.host.revision() }, false);
