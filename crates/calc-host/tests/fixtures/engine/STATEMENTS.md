@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **615 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **627 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 615 or select a group](#run-from-the-repository-root).
+[Run all 627 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -54,6 +54,35 @@ This snapshot covers the first 429 workbooks on 28 December 2026. Only the cases
 | An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
 
 ## Further experiments
+
+### Extending a calculated column over existing data
+
+[Growing a table](ms-columncalc-grow/scenario.json) gives a useful pair of observations. Both engines fill the first new blank result with 48. Extending the same table one more row reaches an existing 81 in C6. Excel keeps the constant. DNA Calc supplies the calculated column formula and returns 8. Changing the price then gives 81 versus 12. The totals are **273 versus 204** through rebuild. The [recording](ms-columncalc-grow/excel.json) includes an ISFORMULA reader so the test also distinguishes an equal-valued formula from an existing number.
+
+[Shrinking and restoring](ms-columncalc-shrink/scenario.json) has a similar consequence. Excel keeps the 45 entered while the row was outside the table. DNA Calc restores a calculated result. In [the counter case](ms-columncalc-resize/scenario.json), requesting the table's existing size advances DNA Calc's counter at step 1 while Excel's stays at 5.
+
+Two operations account for all 95 refused readings. DNA Calc declines [filtering a table](ms-columncalc-filter/scenario.json) and [assigning a multi-row array result to a calculated column](ms-columncalc-spill/scenario.json) at step 1. The shrink case also records three differences in formula text, counted separately from formula values.
+
+```text
+cargo xtask scenario --case ms-columncalc-grow --case ms-columncalc-shrink --case ms-columncalc-resize --out target/table-resize
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 12 workbooks and 96 states. Of 695 formula readings, 558 matched and 42 differed. DNA Calc refused 95 readings. A fresh Excel session reproduced all 53 states in 7 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-columncalc-exception](ms-columncalc-exception/scenario.json) | Override one calculated row with a constant. Edit its inputs, then replace the column formula and edit again. | 0 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-columncalc-filter](ms-columncalc-filter/scenario.json) | Filter out a row before setting the calculated column, then edit a hidden input. Compare a total and a visible subtotal. | 0 | 47 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-columncalc-grow](ms-columncalc-grow/scenario.json) | Extend a calculated column across existing inputs and then extend again over an explicit result. Read the new formulas and the total. | 12 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-columncalc-hole](ms-columncalc-hole/scenario.json) | Clear an interior result, change its precedent and extend the table over a populated row. Restore the formula across all rows. | 0 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-columncalc-manual](ms-columncalc-manual/scenario.json) | In manual mode change a price and then the column expression. Calculate the total alone before calculating the body. | 0 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-columncalc-relative](ms-columncalc-relative/scenario.json) | Assign an A1-style relative expression to the entire data area. Edit each end, then replace it with a mixed reference. | 0 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-columncalc-repeat](ms-columncalc-repeat/scenario.json) | Repeat the same calculated-column assignment, then change it to a mathematically equivalent expression. Count unrelated calculation passes. | 0 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-columncalc-resize](ms-columncalc-resize/scenario.json) | Resize a table to its current bounds, extend it, request the same bounds again and shrink. Count calculation passes. | 2 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-columncalc-rewrite](ms-columncalc-rewrite/scenario.json) | Change one member of a populated column to a different structured expression. Check whether the other rows follow. | 0 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-columncalc-shrink](ms-columncalc-shrink/scenario.json) | Shrink to one data row. Edit a former member, restore the rectangle and compare old formulas outside the table. | 28 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-columncalc-single](ms-columncalc-single/scenario.json) | Enter a structured formula into just the middle row of a blank table column. Change a different row and then replace the entire column. | 0 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-columncalc-spill](ms-columncalc-spill/scenario.json) | Assign a two-row result per table member, then return to a scalar expression. Observe table errors and the outside reader. | 0 | 48 |
 
 ### Identical input text through Formula and Formula2
 
@@ -1222,7 +1251,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 615 cases against saved Excel readings.
+# Replay all 627 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 129 cases from other implementations and conformance reports.
