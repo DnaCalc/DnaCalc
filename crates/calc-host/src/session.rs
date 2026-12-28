@@ -2459,6 +2459,9 @@ impl HostSession {
                         change: crate::TableChange::Resize { .. } | crate::TableChange::CalculatedColumn { .. },
                         ..
                     });
+                // A table given another size calculates twice (Excel 16.0.20729, engine case ms-columncalc-resize).
+                let calculates_twice = matches!(&command,
+                    crate::WorkbookCommand::Table { change: crate::TableChange::Resize { .. }, .. });
                 // Excel calculates once more though these change nothing: a name given the definition it had, rows hidden
                 // that are hidden, a filter applied again, and a sort that moves no row, but not over a single row
                 // (16.0.20729, engine cases cw-action-name, cw-rowpass-*, ms-pass-sort and ms-sortpass-*).
@@ -2524,6 +2527,9 @@ impl HostSession {
                             &mut receipt,
                         );
                         if done.is_ok() {
+                            if calculates_twice {
+                                self.calculate_again(&mut receipt);
+                            }
                             self.hold_shown(held, spills, &mut receipt);
                             self.show_zeros(results, &mut receipt);
                             self.collapse_spills(entered, &mut receipt);
