@@ -41,7 +41,7 @@
 //!    That has a column of its own and publishes nothing. It downloads .NET and the sources, so a file
 //!    ~/nightly-build/addins.hold, whose first line says why, keeps it off.
 //!
-//! 8. Then, when DNA Calc passed, it is compared with every kept Excel answer (`cargo xtask differences measure`), and the
+//! 8. Then DNA Calc is compared with every kept Excel answer (`cargo xtask differences measure`), and the
 //!    lists of what differs are pushed. A column of its own; it holds nothing back. docs/maintenance/RESULTS.md says
 //!    what happens to a difference.
 //!
@@ -475,13 +475,32 @@ needs.",
 fn push(root: &Path) -> Result<(), String> {
     let mut last = String::new();
     for _ in 0..3 {
-        git(root, &["pull", "--no-rebase", "--no-edit", "-q"])?;
+        if let Err(e) = git(root, &["pull", "--no-rebase", "--no-edit", "-q"]) {
+            let _ = git(root, &["merge", "--abort"]); // half a merge would stop every later step, and the next night
+            return Err(e);
+        }
         match git(root, &["push", "-q", "origin", "master"]) {
             Ok(_) => return Ok(()),
             Err(e) => last = e,
         }
     }
     Err(last)
+}
+
+/// Puts commits that the night could not push on a branch of their own, `unpushed-<date>`, so that master is origin's
+/// again and the steps after them still run. Names the branch when there were any. Changed files are somebody's work.
+fn set_aside(root: &Path, date: &str) -> Result<Option<String>, String> {
+    if git(root, &["branch", "--show-current"])? != "master" || !git(root, &["status", "--porcelain"])?.is_empty() {
+        return Err("the nightly clone is not a clean master".into());
+    }
+    git(root, &["fetch", "-q", "origin", "master"])?;
+    if git(root, &["rev-list", "--count", "FETCH_HEAD..HEAD"])? == "0" {
+        return Ok(None);
+    }
+    let branch = format!("unpushed-{date}");
+    git(root, &["branch", "-f", &branch])?;
+    git(root, &["reset", "--hard", "-q", "FETCH_HEAD"])?;
+    Ok(Some(branch))
 }
 
 /// The comparison with Excel. When it fails, the clone goes back to where it was: a half-made merge or commit would stop
@@ -906,8 +925,14 @@ fn start(raw: &[String]) -> Result<(), String> {
         .unwrap_or_else(|e| format!("did not run: {e}"));
     record(&nights, &run.night, false)?;
     run.clear_target();
-    if run.night.result == "green" {
-        run.night.differences = differences(&run.root, &run.dir, &run.log("differences.log"))
+    // Whatever the tests said: the figures name the commit they were taken at, and a missed night leaves old ones standing.
+    if run.night.result != "skipped" {
+        let aside = set_aside(&run.root, &run.night.date);
+        if let Ok(Some(branch)) = &aside {
+            run.night.note += &format!("; what could not be pushed is on the branch {branch} of the nightly clone");
+        }
+        run.night.differences = aside
+            .and_then(|_| differences(&run.root, &run.dir, &run.log("differences.log")))
             .unwrap_or_else(|e| format!("did not run: {e}"));
         record(&nights, &run.night, false)?;
         run.clear_target();
@@ -1040,5 +1065,48 @@ mod tests {
             say(&native, &none, "a::known"),
             "failed abc: the WebAssembly tests did not build or stopped"
         );
+    }
+
+    #[test]
+    fn a_commit_that_conflicts_is_set_aside_and_master_is_origins_again() {
+        let dir = std::env::temp_dir().join(format!("xtask-nightly-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let (night, other) = (dir.join("night"), dir.join("other"));
+        git(&dir, &["init", "-q", "--bare", "-b", "master", "origin"]).unwrap();
+        let clone = |name: &str| {
+            git(&dir, &["clone", "-q", "origin", name]).unwrap();
+            let root = dir.join(name);
+            git(&root, &["symbolic-ref", "HEAD", "refs/heads/master"]).unwrap();
+            git(&root, &["config", "user.name", "Fixture"]).unwrap();
+            git(&root, &["config", "user.email", "fixture@example.invalid"]).unwrap();
+        };
+        let commit = |root: &Path, text: &str| {
+            fs::write(root.join("file"), text).unwrap();
+            git(root, &["add", "file"]).unwrap();
+            git(root, &["commit", "-q", "-m", text]).unwrap();
+        };
+        clone("other");
+        commit(&other, "base");
+        git(&other, &["push", "-q", "origin", "master"]).unwrap();
+        clone("night");
+        git(&night, &["pull", "-q", "origin", "master"]).unwrap();
+        git(&night, &["branch", "-q", "--set-upstream-to", "origin/master"]).unwrap();
+        assert_eq!(set_aside(&night, "2026-12-27"), Ok(None));
+
+        commit(&night, "repair");
+        commit(&other, "newer");
+        git(&other, &["push", "-q", "origin", "master"]).unwrap();
+        let said = push(&night).unwrap_err();
+        assert!(said.contains("CONFLICT"), "{said}");
+        assert_eq!(git(&night, &["status", "--porcelain"]).unwrap(), "");
+        assert_eq!(set_aside(&night, "2026-12-27"), Ok(Some("unpushed-2026-12-27".into())));
+        assert_eq!(fs::read_to_string(night.join("file")).unwrap(), "newer");
+        assert_eq!(git(&night, &["show", "unpushed-2026-12-27:file"]).unwrap(), "repair");
+
+        fs::write(night.join("file"), "somebody's work").unwrap();
+        assert!(set_aside(&night, "2026-12-28").is_err());
+        assert_eq!(fs::read_to_string(night.join("file")).unwrap(), "somebody's work");
+        fs::remove_dir_all(&dir).unwrap();
     }
 }
