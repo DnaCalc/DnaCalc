@@ -5323,7 +5323,7 @@ impl CallableInvoker for Callables<'_, '_, '_> {
 }
 
 /// The evaluated arguments of an eager call.
-struct Evaluated<'v>(&'v [CalcValue]);
+pub(super) struct Evaluated<'v>(pub(super) &'v [CalcValue]);
 
 impl PreparedArguments for Evaluated<'_> {
     fn count(&self) -> usize {

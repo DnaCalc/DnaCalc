@@ -18,6 +18,8 @@ use std::{
 pub(crate) struct Script {
     pub(crate) inputs: RefCell<VecDeque<String>>,
     pub(crate) posts: RefCell<Vec<String>>,
+    /// The mouse pointers that the form asked for: MousePointer, or a picture as a CSS cursor.
+    pub(crate) pointers: RefCell<Vec<(i32, Option<String>)>>,
     /// What the form said of its RefEdit.
     picks: RefCell<Vec<serde_json::Value>>,
     /// Each window's StartUpPosition, Left and Top as it opened.
@@ -148,6 +150,10 @@ impl FormView for View {
     }
     fn post(&self, state: &str) -> Result<(), String> {
         self.0.posts.borrow_mut().push(state.to_owned());
+        Ok(())
+    }
+    fn show_pointer(&self, pointer: i32, picture: Option<String>) -> Result<(), String> {
+        self.0.pointers.borrow_mut().push((pointer, picture));
         Ok(())
     }
     fn picks(&self, told: &serde_json::Value) -> Result<(), String> {
@@ -1694,6 +1700,67 @@ fn dc_p1ef1__a_refedit_takes_the_cells_that_the_person_points_at() {
         assert!(told.contains(&expected), "{expected:?} in {told:?}");
     }
     assert_eq!(told.last(), Some(&(None, None)), "the button has the focus");
+}
+
+/// A control with a picture for the mouse, saved in the form's file, and a RefEdit that the form's code adds.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1__a_picture_is_the_mouse_pointer_and_code_adds_a_refedit() {
+    let modules = [
+        ModuleSource {
+            name: "PickForm".into(),
+            target: ModuleTarget::Form,
+            source: "Private WithEvents Cells As RefEdit.RefEdit\nPrivate Sub UserForm_Initialize()\n    \
+                Set Cells = Me.Controls.Add(\"RefEdit.Ctrl\", \"Source\")\n    \
+                Cells.Move 12, 6, 120, 18\nEnd Sub\n\
+                Private Sub Cells_Change()\n    ThisWorkbook.Worksheets(1).Range(\"A2\").Value2 = Cells.Value\nEnd Sub\n\
+                Private Sub OkButton_Click()\n    ThisWorkbook.Worksheets(1).Range(\"A1\").Value2 = TypeName(Me.Controls(\"Source\"))\n    Unload Me\nEnd Sub\n".into(),
+        },
+        ModuleSource {
+            name: "Module1".into(),
+            target: ModuleTarget::Standard,
+            source: "Public Sub Pick()\n    PickForm.Show\nEnd Sub\n".into(),
+        },
+    ];
+    let mut button = control("OkButton", ControlKind::CommandButton, 50.0, "OK");
+    // A cursor of one black point, which points at 3, 4 of its picture.
+    let mut cursor = vec![0, 0, 2, 0, 1, 0, 1, 1, 0, 0, 3, 0, 4, 0, 48, 0, 0, 0, 22, 0, 0, 0, 40, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 32, 0];
+    cursor.resize(22 + 40, 0);
+    cursor.extend([0, 0, 0, 255, 0, 0, 0, 0]);
+    button.mouse_icon = Some(cursor);
+    button.properties.push(("MousePointer", "99".into()));
+    let form = FormDesign {
+        caption: "Pick".into(),
+        inside_width: 200.0,
+        inside_height: 90.0,
+        saved: SavedForm { controls: vec![button], ..Default::default() },
+        ..Default::default()
+    };
+    let script = Rc::new(Script::default());
+    script.inputs.borrow_mut().extend([
+        "focus".to_owned(), "mouse\tmousedown\t30\t14\t1\t0".into(), "mouse\tmouseup\t30\t14\t1\t0".into(), "pick\t9\t$B$2:$B$4".into(),
+        "mouse\tmousemove\t30\t58\t0\t0".into(), "mouse\tmousemove\t190\t80\t0\t0".into(),
+        r#"{"event":"click","control":"OkButton"}"#.into(),
+    ]);
+    calc_vba::forms::set_form_presenter(Some(Rc::new(Presenter(script.clone()))));
+    let mut session = opened();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime);
+    let designs = BTreeMap::from([("PickForm".to_owned(), form)]);
+    let project = prepare_with_forms(
+        &placement, session.host(), "Pick.xlsm", &modules, &designs, 1_000_000, Some(calc_vba::Backend::Interpreter),
+    )
+    .unwrap();
+    project.clone().install(&mut session);
+    let record = project.run_procedure(&mut session, "Module1.Pick", &[]);
+    calc_vba::forms::set_form_presenter(None);
+    assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?}", record.outcome);
+    assert_eq!([1, 2].map(|row| cell(&session, row)), [Some("RefEdit".to_owned()), Some("$B$2:$B$4".to_owned())]);
+    let pointers = script.pointers.borrow();
+    let over = pointers.iter().position(|(pointer, _)| *pointer == 99).unwrap_or_else(|| panic!("{pointers:?}"));
+    let picture = pointers[over].1.as_deref().unwrap();
+    assert!(picture.starts_with("url(\"data:image/x-icon;base64,AAACAAEA") && picture.ends_with("\") 3 4, default"), "{picture}");
+    assert!(pointers[over + 1].1.is_none(), "{pointers:?}");
 }
 
 /// A form whose own code calls it by its name while it is made: that is the form itself when it was called by its name

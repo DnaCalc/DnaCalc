@@ -1410,6 +1410,30 @@ impl FunctionCallTarget<'_> {
         value.as_number().filter(|number| value.is_plain() && ordinary(number) && !status.is_raised())
     }
 
+    /// Whether [`invoke`] is all a call of this entry with `count` plain values needs: no cells, no host
+    /// and no other service than the numeric mode and the environment. An entry that asks for another
+    /// answers with a fault then. A cell can be given by its value where the parameter takes a value.
+    pub fn takes_plain_values(self, count: usize) -> bool {
+        use calc_catalogue::ContextFacility as Uses;
+        let traits = self.traits();
+        matches!(self.entry.kernel, Kernel::Eager(_))
+            && self.accepts(count)
+            && !traits.volatile
+            && !traits.computed_criteria
+            && !traits.lift_computed_array
+            && traits.paired_result == calc_catalogue::PairedResult::None
+            && !calc_catalogue::arguments::bounds_computed_text(self.spelling())
+            && (0..count).all(|index| self.entry.parameter_class(index) != ParameterClass::Reference)
+            && self.context_facilities().is_some_and(|uses| {
+                uses.iter().all(|uses| {
+                    matches!(
+                        uses,
+                        Uses::NumericMode | Uses::Environment | Uses::NumberSeparators | Uses::LotusEvaluation | Uses::Cells
+                    )
+                })
+            })
+    }
+
     /// Runs this entry through [`invoke`].
     pub fn invoke(
         self,
