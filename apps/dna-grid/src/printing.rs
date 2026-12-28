@@ -77,6 +77,7 @@ struct Job {
     preview: bool,
     /// The first and the last page it asks for.
     pages: (Option<u32>, Option<u32>),
+    copies: u32,
 }
 
 /// Where a sheet's pages stand among all pages that print together.
@@ -164,11 +165,11 @@ fn serve_macros(session: Session, preview: Preview) {
         let refuse = move |reason| services::answer(session, id, SurfaceAnswer::Refused(reason));
         let (sheet, areas, only_preview) = match service {
             Service::PrintSheet { sheet, preview, .. } => (Some(sheet), Vec::new(), preview),
-            Service::PrintSheets { sheets, from, to, preview: only_preview, .. } => {
+            Service::PrintSheets { sheets, from, to, copies, preview: only_preview, .. } => {
                 preview.begin();
                 preview.document.set(None);
                 preview.generation.update(|value| *value = value.wrapping_add(1));
-                let job = Job { id, preview: only_preview, pages: (from, to) };
+                let job = Job { id, preview: only_preview, pages: (from, to), copies };
                 return next_sheet(session, preview, job, sheets.into_iter().collect(), Vec::new(), None);
             }
             Service::Print { areas, copies: 1, .. } => (areas.first().map(|area| Sheet(area.0.0, area.0.1)), areas, false),
@@ -188,7 +189,7 @@ fn serve_macros(session: Session, preview: Preview) {
                 Ok(answer) => {
                     let scope = if cells.is_empty() { Scope::Sheet } else { Scope::Selection };
                     preview.selection.set(cells);
-                    preview.job.set(Some(Job { id, preview: only_preview, pages: (None, None) }));
+                    preview.job.set(Some(Job { id, preview: only_preview, pages: (None, None), copies: 1 }));
                     preview.document.set(Some((answer.stamp, Arc::new(answer.body), scope)));
                 }
                 Err(reason) => refuse(reason),
@@ -224,6 +225,10 @@ fn next_sheet(
         let total = first.plan.page_count() + ready.iter().map(|doc| doc.plan.page_count()).sum::<usize>();
         if job.pages.0.is_some_and(|from| from as usize > total) {
             return answer(SurfaceAnswer::Service(ServiceOutcome::Printed { pages: 0 }));
+        }
+        if total.saturating_mul(job.copies as usize) > MAX_PRINT_PAGES {
+            let what = format!("Printing {} copies of {total} pages", job.copies);
+            return answer(SurfaceAnswer::Refused(Refusal::NotModelled { owner: "dc-eqdas".into(), what }));
         }
         preview.selection.set(Vec::new());
         preview.job.set(Some(job));
@@ -1412,14 +1417,18 @@ pub fn mount(session: Session) -> impl IntoView {
 fn pages(session: Session, preview: Preview, first: &WorksheetPrint) -> AnyView {
     let others = preview.others.get_untracked();
     let images = (RwSignal::new(0usize), RwSignal::new(false));
-    let all = placed(first, &others).enumerate().map(|(at, (place, doc))| sheet_pages(session, preview, doc, at, place, images)).collect_view();
+    // The screen shows the first copy, the printer takes them all.
+    let copies = preview.job.get_untracked().map_or(1, |job| job.copies);
+    let all = (0..copies).flat_map(|copy| placed(first, &others).enumerate().map(move |(at, (place, doc))| {
+        sheet_pages(session, preview, doc, at, place, copy > 0, images)
+    })).collect_view();
     preview.images.set(Some(images));
     all.into_any()
 }
 
 /// The pages of the sheet that stands at `at` among those that print together.
 fn sheet_pages(
-    session: Session, preview: Preview, doc: &WorksheetPrint, at: usize, place: JobPlace, (pending, failed): (RwSignal<usize>, RwSignal<bool>),
+    session: Session, preview: Preview, doc: &WorksheetPrint, at: usize, place: JobPlace, again: bool, (pending, failed): (RwSignal<usize>, RwSignal<bool>),
 ) -> AnyView {
     let plan = &doc.plan;
     let paper = if at == 0 { String::new() } else { format!("dna-sheet-{at}") };
@@ -1474,7 +1483,7 @@ fn sheet_pages(
             view! { <div class="dna-print-body" style:left=px(plan.margins[0])
                 style:top=px(plan.margins[2])>{notes}</div> }.into_any()
         };
-        view! { <article class="dna-print-paper" data-print-page=place.number(doc, index)
+        view! { <article class="dna-print-paper" class:dna-print-again=again data-print-page=place.number(doc, index)
             style:page=(at > 0).then(|| paper.clone())
             hidden=move || !pages.get().is_some_and(|range| range.contains(&(place.before + index + 1)))
             style:width=px(plan.paper_width) style:height=px(plan.paper_height)

@@ -350,6 +350,16 @@ impl WorkbookAutomation {
             Some((address, inside)) if place.is_empty() => (address, inside),
             _ => (address, place),
         };
+        let on_the_web = address.split_once(':').is_some_and(|(kind, _)| ["http", "https", "mailto"].iter().any(|own| kind.eq_ignore_ascii_case(own)))
+            && !address.chars().any(char::is_control);
+        if on_the_web {
+            let whole = if place.is_empty() { address.to_owned() } else { format!("{address}#{place}") };
+            return self.host.open_address(&whole).unwrap_or(Err(AutoError::NotAvailableHere {
+                capability: calc_object_model::descriptor::Need::OpenExternal,
+                route: Some("DNA Calc in a browser or on the desktop"),
+                subject: "_Workbook.FollowHyperlink".into(),
+            })).map(|()| AutoValue::Empty);
+        }
         let mut shown = book.clone();
         if !address.is_empty() {
             let file = std::path::Path::new(address).extension().and_then(|end| end.to_str())

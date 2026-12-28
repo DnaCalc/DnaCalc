@@ -2316,6 +2316,12 @@ impl<'a> WorkbookReader<'a> {
     }
 }
 
+/// The first cell of the legacy array formula (Ctrl+Shift+Enter) that fills `cell`.
+fn legacy_array(definitions: &calc_doc_model::Definitions, cell: CellKey) -> Option<CellKey> {
+    let array = definitions.array_containing(cell)?;
+    (array.kind() == calc_doc_model::ArrayKind::Legacy).then(|| array.anchor())
+}
+
 /// One cell that holds an input or a formula node, as [`WorkbookReader::single`] reads it.
 enum Single<'a> {
     Formula(&'a CalcValue),
@@ -3095,38 +3101,42 @@ impl HostFacts for WorkbookReader<'_> {
         self.external_sheet(sheet).is_some()
     }
 
+    /// Every cell of a legacy array formula holds it, and every cell that a what-if table fills holds its
+    /// `=TABLE(..)`, where of a spill the first cell alone holds the formula (Excel 16.0.20729, engine cases
+    /// creator-detect-*).
     fn is_formula(&mut self, cell: CellKey) -> Option<bool> {
-        Some(matches!(
-            self.view.inputs.cell(cell),
-            Some(CellInput::Formula(_))
-        ))
+        let definitions = self.view.inputs.definitions();
+        Some(
+            matches!(self.view.inputs.cell(cell), Some(CellInput::Formula(_)))
+                || legacy_array(definitions, cell).is_some()
+                || definitions.data_table_containing(cell).is_some(),
+        )
     }
 
-    /// The worksheet spelling of the formula. FORMULATEXT returns #N/A for an absent formula
+    /// The worksheet spelling of the formula, in braces for a legacy array formula and a what-if table
+    /// ([`Self::is_formula`]). FORMULATEXT returns #N/A for an absent formula
     /// or display text that exceeds the limit (dc-62krk). User-defined calls with `_xludf.`
     /// still require a model of their worksheet spelling.
     fn formula_text(&mut self, cell: CellKey) -> Option<Option<String>> {
-        match self.view.inputs.cell(cell) {
-            Some(CellInput::Formula(text)) => {
-                let legacy = text.form() == calc_doc_model::FormulaForm::Legacy;
-                let text = String::from_utf16(text.text().utf16_code_units()).ok()?;
-                if text
-                    .to_ascii_lowercase()
-                    .contains(calc_catalogue::USER_DEFINED_FUNCTION_PREFIX)
-                {
-                    return None;
-                }
-                let tables = self.view.inputs.definitions().tables();
-                let own = tables.iter().find(|table| table.area.contains(cell));
-                let own = own.map(|table| table.display_name.as_str());
-                let bindings = &self.view.state.callables;
-                let loaded = |name: &str| bindings.bind(None, &format!("_xll.{name}")).is_some();
-                let text = format!("={text}");
-                let text = calc_fml::assist::shown_add_in_calls(&text, &loaded).unwrap_or(text);
-                Some(calc_fml::assist::worksheet_formula_display(&text, legacy, own))
-            }
-            _ => Some(None),
+        let definitions = self.view.inputs.definitions();
+        let array = legacy_array(definitions, cell);
+        let Some(CellInput::Formula(text)) = self.view.inputs.cell(array.unwrap_or(cell)) else {
+            let table = definitions.data_table_containing(cell);
+            return Some(table.map(|table| format!("{{{}}}", crate::data_table::shown_call(table.inputs()))));
+        };
+        let legacy = array.is_none() && text.form() == calc_doc_model::FormulaForm::Legacy;
+        let text = String::from_utf16(text.text().utf16_code_units()).ok()?;
+        if text.to_ascii_lowercase().contains(calc_catalogue::USER_DEFINED_FUNCTION_PREFIX) {
+            return None;
         }
+        let own = definitions.tables().iter().find(|table| table.area.contains(cell));
+        let own = own.map(|table| table.display_name.as_str());
+        let bindings = &self.view.state.callables;
+        let loaded = |name: &str| bindings.bind(None, &format!("_xll.{name}")).is_some();
+        let text = format!("={text}");
+        let text = calc_fml::assist::shown_add_in_calls(&text, &loaded).unwrap_or(text);
+        let shown = calc_fml::assist::worksheet_formula_display(&text, legacy, own);
+        Some(if array.is_some() { shown.map(|shown| format!("{{{shown}}}")) } else { shown })
     }
 
     fn sheet_index(&mut self, sheet: SheetId) -> Option<u32> {

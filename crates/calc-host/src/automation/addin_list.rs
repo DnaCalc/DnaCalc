@@ -81,6 +81,18 @@ impl WorkbookAutomation {
             handlers.on(list, "_Default", Get, Self::addin_item);
             handlers.on(list, "Add", Method, Self::addin_add);
         }
+        // A program that hosts COM add-ins answers for them itself. Everywhere else there are none.
+        handlers.on("Application", "COMAddIns", Get, |m, t, c| {
+            no_args(c)?;
+            m.with_app_target(t, |_| Ok(AutoValue::Object(object("COMAddIns", ObjectKey::Application))))
+        });
+        handlers.on("COMAddIns", "Count", Get, |_, _, c| no_args(c).map(|()| AutoValue::I4(0)));
+        handlers.on("COMAddIns", "Update", Method, |_, _, c| no_args(c).map(|()| AutoValue::Empty));
+        for kind in [Get, Method] {
+            if Descriptor::get().id("COMAddIns").is_some_and(|id| Descriptor::get().member(id, "Item", kind).is_some()) {
+                handlers.on("COMAddIns", "Item", kind, |_, _, _| Err(out_of_range()));
+            }
+        }
         for member in ["Name", "FullName", "Path", "Title", "Installed", "IsOpen", "progID", "CLSID"] {
             handlers.on("AddIn", member, Get, |m, t, c| {
                 no_args(c)?;

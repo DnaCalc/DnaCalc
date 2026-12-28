@@ -91,7 +91,7 @@ fn dc_1nbp_12__a_macro_sheet_refuses_axis_and_cell_edits_at_edit_time() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_1nbp_12__a_chart_or_dialog_sheet_refuses_axis_and_cell_edits_at_edit_time() {
+fn dc_1nbp_12__a_chart_or_dialog_sheet_refuses_cell_edits_and_lets_rows_be_inserted() {
     let mut book = session(PRESERVED);
     let data = sheet(&book, "Data");
     for (name, kind) in [("Chart1", "chart sheet"), ("Dialog1", "dialog sheet")] {
@@ -107,23 +107,14 @@ fn dc_1nbp_12__a_chart_or_dialog_sheet_refuses_axis_and_cell_edits_at_edit_time(
         let expected = SaveRefusal::PreservedSheetChanged { part, kind };
         assert_refused(&mut book, set(id, 1, 1, 5.0), &expected);
     }
-    // An axis edit of any sheet is refused with the first preserved sheet's part.
-    let chart_part = {
-        let id = sheet(&book, "Chart1");
-        book.host()
-            .loaded()
-            .sheet(id)
-            .unwrap()
-            .part()
-            .name()
-            .to_owned()
-    };
-    let expected = SaveRefusal::PreservedSheetChanged {
-        part: chart_part,
-        kind: "chart sheet",
-    };
+    // Rows of a worksheet go in, and the saved chart reads the cells where they are now.
     let insert = AxisEdit::new(data, Axis::Rows, AxisChange::Insert, 1, 1).unwrap();
-    assert_refused(&mut book, SkinIntent::EditAxis(insert), &expected);
+    assert!(book.dispatch(SkinIntent::EditAxis(insert)).accepted());
+    let mut bytes = Vec::new();
+    book.save(&SavePolicy::default(), &mut bytes).expect("the save");
+    let document = calc_doc::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default()).unwrap();
+    let chart = String::from_utf8(document.package().read_part("xl/charts/chart1.xml").unwrap()).unwrap();
+    assert!(chart.contains("Data!$A$2:$B$2") && !chart.contains("$1"), "{chart}");
     assert_unrelated_edit_saves(&mut book, data);
 }
 

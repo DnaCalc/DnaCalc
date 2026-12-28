@@ -1,8 +1,7 @@
 //! A cell's formula as the formula bar shows it.
 
 use calc_doc_model::value::CellKey;
-use calc_doc_model::{CellInput, DataTableInputs, FormulaForm, FormulaText, ModelRoot, NameScope};
-use calc_fml::reference::column_letters;
+use calc_doc_model::{CellInput, FormulaForm, FormulaText, ModelRoot, NameScope};
 
 /// The name of the table whose area holds the cell.
 pub(crate) fn own_table(model: &ModelRoot, at: CellKey) -> Option<&str> {
@@ -17,13 +16,7 @@ pub fn shown_formula(model: &ModelRoot, at: CellKey) -> Option<String> {
     if let input @ Some(CellInput::Formula(_)) = model.cell(at) {
         return Some(shown_formula_text(model, at, &crate::search::entry_text(input)));
     }
-    let name = |cell: CellKey| format!("{}{}", column_letters(cell.column()), cell.row());
-    // Excel 16.0.20625, engine case data-table: `=TABLE(A2,A1)`, `=TABLE(,A1)`.
-    Some(match model.definitions().data_table_containing(at)?.inputs() {
-        DataTableInputs::Row(row) => format!("=TABLE({},)", name(row)),
-        DataTableInputs::Column(column) => format!("=TABLE(,{})", name(column)),
-        DataTableInputs::Both { row, column } => format!("=TABLE({},{})", name(row), name(column)),
-    })
+    model.definitions().data_table_containing(at).map(|table| calc_engine::shown_call(table.inputs()))
 }
 
 /// Stored formula text, with its `=`, as Excel shows it in the cell `at`. The `@` of an ordinary formula is not

@@ -40,7 +40,11 @@ pub(crate) fn lines(cli: &Cli) -> Result<(Value, u8), Failure> {
             }
         }
     }
-    let modules = calc_host_vba::file_module_sources(host).map_err(|error| fail(error.to_string()))?;
+    // A locked project keeps its code to itself; the names and cells still compare.
+    let modules = calc_host_vba::file_module_sources(host).unwrap_or_else(|error| {
+        lines.push(format!("macros not shown: {error}"));
+        Vec::new()
+    });
     for (module, source) in modules.iter().filter(|(_, source)| !source.trim().is_empty()) {
         lines.push(format!("module {module}"));
         lines.extend(source.lines().map(|line| format!("  {}", line.trim_end())));
