@@ -24553,6 +24553,15 @@ fn dc_971p_41__calculated_columns_author_copy_resize_history_and_reopen() {
     use calc_host::TableChange as T;
     let mut book = session(&calc_host::blank_package());
     let (s, part) = create_test_table(&mut book);
+    // A cell that holds something keeps it when the table grows over it (Excel 16.0.20729, engine case ms-expand-text).
+    let grown = T::Resize { part: part.clone(), area: GridArea::new(at(s, "A1"), at(s, "B4")).unwrap() };
+    let formula = T::CalculatedColumn { part: part.clone(), column: 1, formula: Some("=[@Amount]*2".into()) };
+    assert!(table_action(&mut book, formula).accepted());
+    assert!(table_action(&mut book, grown).accepted());
+    assert_eq!(calc_host::search::entry_text(book.host().model().cell(at(s, "A4"))), "Third");
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    enter(&mut book, at(s, "A4"), "");
     let fill = |formula: Option<&str>| T::CalculatedColumn {
         part: part.clone(),
         column: 1,
@@ -24624,6 +24633,7 @@ fn dc_971p_41__calculated_columns_author_copy_resize_history_and_reopen() {
 fn dc_v3ikr_25__a_longer_table_calculates_its_new_formulas_under_manual_calculation() {
     let mut book = session(&calc_host::blank_package());
     let (s, _) = create_test_table(&mut book);
+    enter(&mut book, at(s, "A4"), "");
     let formula = calc_host::TableChange::CalculatedColumn {
         part: book.host().model().definitions().tables()[0].part.clone(),
         column: 1,
@@ -25304,12 +25314,13 @@ fn dc_971p_41__all_six_medium_presets_round_trip_with_their_flags() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_41__calculated_row_insert_fills_and_filtered_fill_refuses_atomically() {
+fn dc_971p_41__calculated_row_insert_fills_and_a_filtered_fill_takes_the_shown_rows() {
     use calc_host::{
         FilterChange as F, FilterCriteria as C, TableChange as T, WorkbookCommand as W,
     };
     let mut book = session(&calc_host::blank_package());
     let (s, part) = create_test_table(&mut book);
+    enter(&mut book, at(s, "A4"), "");
     assert!(
         table_action(
             &mut book,
@@ -25352,19 +25363,14 @@ fn dc_971p_41__calculated_row_insert_fills_and_filtered_fill_refuses_atomically(
     let grown = T::Resize { part: part.clone(), area: GridArea::new(at(s, "A1"), at(s, "B4")).unwrap() };
     assert!(table_action(&mut book, grown).accepted());
     assert!(book.dispatch(SkinIntent::Undo).accepted());
-    let before = book.host().revision();
-    assert!(
-        !table_action(
-            &mut book,
-            T::CalculatedColumn {
-                part: part.clone(),
-                column: 1,
-                formula: Some("=B2*3".into())
-            }
-        )
-        .accepted()
-    );
-    assert_eq!(book.host().revision(), before);
+    // The formula goes into the rows that show (Excel 16.0.20729, engine case ms-columncalc-filter).
+    let formula = T::CalculatedColumn { part: part.clone(), column: 1, formula: Some("=B2*3".into()) };
+    assert!(table_action(&mut book, formula).accepted());
+    for (cell, value) in [("A2", 10.), ("A3", 27.)] {
+        assert_eq!(calculated(book.host(), at(s, cell)), Some(CalcValue::number(value)), "{cell}");
+    }
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!(calculated(book.host(), at(s, "A3")), Some(CalcValue::number(18.)));
     let revision = book.host().revision().get();
     assert!(
         book.dispatch(SkinIntent::Command(W::TableFilter {

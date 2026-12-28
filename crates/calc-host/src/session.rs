@@ -2459,11 +2459,15 @@ impl HostSession {
                         change: crate::TableChange::Resize { .. } | crate::TableChange::CalculatedColumn { .. },
                         ..
                     });
-                // Excel calculates once more though these change nothing: a name given the definition it had and a sort
-                // that moves no row, but not over a single row (16.0.20729, engine cases cw-action-name, ms-pass-sort and
-                // ms-sortpass-*).
+                // Excel calculates once more though these change nothing: a name given the definition it had, rows hidden
+                // that are hidden, a filter applied again, and a sort that moves no row, but not over a single row
+                // (16.0.20729, engine cases cw-action-name, cw-rowpass-*, ms-pass-sort and ms-sortpass-*).
                 let calculates_again = match &command {
-                    crate::WorkbookCommand::Name(_) => true,
+                    crate::WorkbookCommand::Name(_)
+                    | crate::WorkbookCommand::AxisFormat { rows: true, hidden: Some(true), .. } => true,
+                    crate::WorkbookCommand::AutoFilter { change, .. } | crate::WorkbookCommand::TableFilter { change, .. } => {
+                        !matches!(change, crate::FilterChange::Remove)
+                    }
                     crate::WorkbookCommand::SortRows { area, header, .. }
                     | crate::WorkbookCommand::SortRowsWithOptions { area, header, .. } => area.row_count() > 1 + u32::from(*header),
                     _ => false,

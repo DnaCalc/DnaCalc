@@ -2011,6 +2011,15 @@ fn table_part(host: &HostState, table: &str) -> Result<String, String> {
         .ok_or_else(|| format!("the workbook holds no table {table:?}"))
 }
 
+/// Whether the table already has the area `range`.
+fn resizes_to_itself(host: &HostState, table: &str, range: &RangeRef) -> bool {
+    let (Ok(part), Ok(area)) = (table_part(host, table), area_of(host, range)) else {
+        return false;
+    };
+    let tables = host.model().definitions().tables();
+    tables.iter().any(|held| held.part == part && held.area == area)
+}
+
 fn change_table(
     session: &mut HostSession,
     change: TableChange,
@@ -2062,7 +2071,8 @@ fn iteration_put(host: &HostState, step: &Step) -> Result<IterationSettings, Str
 /// calculation of the workbook; before a calculation of a sheet or a range in manual mode (what
 /// it leaves pending stays stale, as it was); before leaving manual mode with formulas pending;
 /// and before any other step in automatic mode, whose commit recalculates. `idle` is a step
-/// known to commit nothing (an iteration property put of the value it has).
+/// known to commit nothing (an iteration property put of the value it has, a table resized to the
+/// area it has).
 fn moves_clock(step: &Step, manual: bool, pending: bool, idle: bool) -> bool {
     match step {
         Step::Calculate | Step::CalculateFull | Step::CalculateRebuild => true,
@@ -2177,7 +2187,8 @@ fn replay(
                         next.enabled() == held.enabled()
                             && next.max_iterations() == held.max_iterations()
                             && next.max_change().to_bits() == held.max_change().to_bits()
-                    });
+                    })
+                    || matches!(action, Step::TableResize { table, range } if resizes_to_itself(host, table, range));
                 // A step Excel refused calculates nothing, so the clock stays for it.
                 if !excel_refused(state) && moves_clock(action, manual, pending, idle) {
                     session.set_clock(Some(setup.clock + state as f64 * SECOND));
