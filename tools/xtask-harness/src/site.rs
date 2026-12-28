@@ -609,6 +609,7 @@ fn pack(
     };
     let dir = base.join(&release);
     let _ = fs::remove_dir_all(&dir);
+    leave_out_names(&staged_assets)?;
     add_small_copies(&staged_assets)?;
     let id = copy_assets(&staged_assets, &dir)?;
     let prefix = format!("/assets/{id}");
@@ -745,6 +746,53 @@ fn stage_app(ws: &Workspace, app: &App, out: &Path) -> Result<String, String> {
     let page = fs::read_to_string(&entry).map_err(|e| format!("{}: {e}", entry.display()))?;
     fs::remove_file(&entry).map_err(|e| format!("{}: {e}", entry.display()))?;
     Ok(page)
+}
+
+/// Leaves the list of function names out of every program: only a debugger reads it, and it was 13 MB of the 248 MB of a
+/// release (28 December 2026). `app bundle` keeps it, so a fault can be traced there.
+fn leave_out_names(staged: &Path) -> Result<(), String> {
+    for name in files_under(staged)? {
+        if name.ends_with(".wasm") {
+            let path = staged.join(&name);
+            let program = read(&path)?;
+            let short = without_names(&program).ok_or_else(|| format!("{name}: not a WebAssembly program"))?;
+            println!("SITE {name}: {} bytes of names left out", program.len() - short.len());
+            write(&path, &short)?;
+        }
+    }
+    Ok(())
+}
+
+/// A WebAssembly module without its custom section `name`.
+fn without_names(module: &[u8]) -> Option<Vec<u8>> {
+    fn length(bytes: &mut &[u8]) -> Option<usize> {
+        let mut value = 0;
+        for shift in (0..35).step_by(7) {
+            let (&byte, rest) = bytes.split_first()?;
+            *bytes = rest;
+            value |= usize::from(byte & 0x7f) << shift;
+            if byte < 0x80 {
+                return Some(value);
+            }
+        }
+        None
+    }
+    let (header, mut rest) = module.split_at_checked(8)?;
+    if !header.starts_with(b"\0asm") {
+        return None;
+    }
+    let mut out = header.to_vec();
+    while let Some((&kind, mut after)) = rest.split_first() {
+        let size = length(&mut after)?;
+        let (content, next) = after.split_at_checked(size)?;
+        let mut name = content;
+        let is_names = kind == 0 && length(&mut name).and_then(|n| name.get(..n)) == Some(&b"name"[..]);
+        if !is_names {
+            out.extend_from_slice(&rest[..rest.len() - next.len()]);
+        }
+        rest = next;
+    }
+    Some(out)
 }
 
 /// The smallest asset that gets a ready-compressed copy; the server compresses the others as it sends them.
@@ -1767,6 +1815,16 @@ fn rollback(ws: &Workspace, site: &Site, release: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_packed_program_has_no_list_of_names() {
+        let header = &b"\0asm\x01\0\0\0"[..];
+        let (code, names, producers) = (&b"\x0a\x02\x01\x00"[..], &b"\x00\x07\x04name\x01\x00"[..], &b"\x00\x05\x04abcd"[..]);
+        let all = [header, code, names, producers].concat();
+        assert_eq!(without_names(&all), Some([header, code, producers].concat()));
+        assert_eq!(without_names(&all[..all.len() - 1]), None);
+        assert_eq!(without_names(b"<html></html>"), None);
+    }
 
     #[test]
     fn the_record_names_the_smoke_that_passed() {
