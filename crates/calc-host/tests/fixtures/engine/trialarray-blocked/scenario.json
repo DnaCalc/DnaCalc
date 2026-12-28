@@ -1,0 +1,60 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "trialarray-blocked",
+  "shape": [
+    "trialspill"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions that followed gc-trialspill-*",
+    "statement": "A what-if table whose input cell belongs to a dynamic array shows #REF! in all its cells. Which other arrays do that?"
+  },
+  "description": "The input cell is the anchor of a spill that a value blocks, and a second table has the blocking cell itself as input. Free the way and block it again.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": "=SEQUENCE(2)",
+          "B2": 5,
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2",
+          "H4": 7,
+          "I3": "=B2",
+          "J3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ],
+          [
+            "H3:J4",
+            null,
+            "B2"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "clear",
+      "Grid!B2"
+    ],
+    [
+      "set",
+      "Grid!B2",
+      5
+    ],
+    [
+      "calculate-full"
+    ],
+    [
+      "calculate-rebuild"
+    ]
+  ]
+}

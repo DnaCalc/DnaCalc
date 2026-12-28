@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **710 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **715 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,11 +26,11 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 710 or select a group](#run-from-the-repository-root).
+[Run all 715 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
-This snapshot covers all 829 workbooks on 28 December 2026. Only the cases under "Open", two `fuzz-*` cases, two cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 843 workbooks on 28 December 2026. Only the cases under "Open", two `fuzz-*` cases, two cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -60,6 +60,7 @@ This snapshot covers all 829 workbooks on 28 December 2026. Only the cases under
 | A what-if table whose input cell is deleted | The table stays and shows `#REF!`, with `=TABLE(,#REF!)`. CalculateRowMajorOrder and Range.Calculate leave its cells. | `table-input-deleted*`, `table-range-calculate` |
 | Sums near zero in a name | The last addition of a name's formula is adjusted near zero, also in an array of one element. | `near-zero-lambda` |
 | The input cell of a what-if table during a trial | It holds the trial value and no formula: ISFORMULA is FALSE, FORMULATEXT #N/A, and SUBTOTAL counts it although a subtotal stands there. Hidden and filtered rows still count as such. | `ms-trialinput-*`, `cw-trialinput-*` |
+| A what-if table whose input cell belongs to an array | All its cells show `#REF!` for as long as the input cell holds an array formula (dynamic or Ctrl+Shift+Enter, also of one cell or blocked) or lies in what one fills. | `gc-trialspill-*`, `trialarray-*` |
 | Part of a spill copied under manual calculation | Until it is calculated the copy shows the values of all copied cells, as a spill of that size. | `other-spillpaste-*` |
 | Names that follow a formula cut to another sheet | The other sheet gets the name only when the formula uses it as a name without its sheet, and neither that sheet nor the workbook has one. A text, INDIRECT, `Grid!UnitPrice` and a variable of LET take nothing along. | `other-cutname-*` |
 | Long chains of spills that read each other's second cell | They all settle, however long the chain is. DNA Calc stopped after 32 rounds and refused the rest. | `gc-wave-*` |
@@ -70,6 +71,28 @@ This snapshot covers all 829 workbooks on 28 December 2026. Only the cases under
 | All data rows of a table deleted with their sheet rows | Excel deletes all rows but one, calculates, and empties the last without calculating. So a reader shows the last row's value until the next calculation. DNA Calc shows 0 at once. Automatic calculation only. | `list-rows-all-deleted` |
 
 ## Further experiments
+
+### What-if tables can keep the previous results after an input formula changes
+
+The [array check in DNA Calc](https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296) can return `#REF!` for every output when the table runs. These tests ask when Excel updates those outputs. Each table substitutes D4 (7) for B1 and evaluates both `=B1` and the independent `=40+2`.
+
+- In [direct](other-trialform-direct/scenario.json), both engines open with `#REF!` in E4 and F4. At step 1 replace `=INDIRECT("A1")` with `=A1`. Both read the new formula and B1 stays 1. Excel keeps both errors (`e:2023`) through ordinary calculation. DNA Calc immediately returns 7 (`n:401c000000000000`) and 42 (`n:4045000000000000`). Full calculation restores agreement.
+- The previous formula matters. Replace `=OFFSET(A1,0,0)` with `=INDIRECT("A1")` and Excel keeps 7 and 42 through ordinary calculation while DNA Calc returns two errors. Editing D4 to 11 brings both to `#REF!`. Start with `=A1` and the same replacement gives two errors immediately in both engines.
+- Switching from `=A1` to INDIRECT and back leaves Excel showing the errors until an edit to A1. Even changing B1 from INDIRECT to `=2` leaves the errors in place through ordinary calculation, despite B1 changing value. Editing D4 then gives 11 and 42 in both engines.
+
+```powershell
+cargo xtask scenario --case other-trialform-control --case other-trialform-direct --case other-trialform-offset --case other-trialform-roundtrip --case other-trialform-value --out target/trial-forms
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `4c3f82c16004` were compared across 5 workbooks and 30 states. Of 150 formula readings, 134 matched and 16 differed. A fresh Excel session reproduced all 30 states in 5 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [DNA Calc / What-if inputs and array formulas](https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296) | [other-trialform-control](other-trialform-control/scenario.json) | Start with a direct reference instead of OFFSET, then make exactly the same switch to INDIRECT and trial edit. | 0 | 0 |
+| [DNA Calc / What-if inputs and array formulas](https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296) | [other-trialform-direct](other-trialform-direct/scenario.json) | Replace a saved INDIRECT input with a direct reference to the same cell. Compare ordinary and full calculation. | 4 | 0 |
+| [DNA Calc / What-if inputs and array formulas](https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296) | [other-trialform-offset](other-trialform-offset/scenario.json) | Replace a saved OFFSET input with INDIRECT and change the trial value after ordinary calculation. | 4 | 0 |
+| [DNA Calc / What-if inputs and array formulas](https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296) | [other-trialform-roundtrip](other-trialform-roundtrip/scenario.json) | Switch a direct input to INDIRECT and back. Change its precedent after ordinary calculation. | 4 | 0 |
+| [DNA Calc / What-if inputs and array formulas](https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296) | [other-trialform-value](other-trialform-value/scenario.json) | Replace INDIRECT with a constant formula that changes the input value. | 4 | 0 |
 
 ### A spill at a what-if input changes even an independent result
 
@@ -1529,13 +1552,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 710 cases against saved Excel readings.
+# Replay all 715 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
-# Replay the 146 cases from other implementations and conformance reports.
+# Replay the 151 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 522 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 527 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.
@@ -1699,6 +1722,14 @@ Twenty-five more followed on the same day, on what the repairs left open:
 | [circle-part](circle-part/scenario.json), [circle-part-five](circle-part-five/scenario.json), [circle-part-off](circle-part-off/scenario.json), [table-range-calculate](table-range-calculate/scenario.json) | Range.Calculate on part of a circle, and on a what-if table. |
 | [show-rows-filter](show-rows-filter/scenario.json), [subtotal-nested](subtotal-nested/scenario.json), [near-zero-lambda](near-zero-lambda/scenario.json), [toolpak-shown](toolpak-shown/scenario.json), [signed-zeros](signed-zeros/scenario.json) | Rows shown under a filter, nested totals, sums near zero, and formula texts. |
 | [table-input-deleted](table-input-deleted/scenario.json), [table-input-deleted-manual](table-input-deleted-manual/scenario.json), [reference-deleted-manual](reference-deleted-manual/scenario.json), [list-rows-all-deleted](list-rows-all-deleted/scenario.json), [list-rows-all-deleted-manual](list-rows-all-deleted-manual/scenario.json), [transposed-whole-lines](transposed-whole-lines/scenario.json) | What stays when the cells a formula names are deleted, and whole rows and columns pasted transposed. |
+
+Six more followed on what-if tables, after the cases gc-trialspill-*:
+
+| Cases | What Excel answered |
+|---|---|
+| [trialarray-legacy-anchor](trialarray-legacy-anchor/scenario.json), [trialarray-legacy-child](trialarray-legacy-child/scenario.json), [trialarray-legacy-single](trialarray-legacy-single/scenario.json) | An input cell of a Ctrl+Shift+Enter array gives `#REF!` too, the only cell of one included. |
+| [trialarray-blocked](trialarray-blocked/scenario.json) | A blocked anchor as input gives `#REF!`; the blocking cell as input gives values until the way is free. |
+| [trialarray-two-inputs](trialarray-two-inputs/scenario.json), [trialarray-manual](trialarray-manual/scenario.json) | One of two input cells in a spill is enough. Under manual calculation the change shows at the next calculation. |
 
 What no workbook here can show: how often a function is called, which needs a
 function that counts, and what conditional formats do during a range calculation.

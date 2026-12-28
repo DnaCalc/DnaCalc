@@ -2781,6 +2781,7 @@ dependencies = [
  "dna-view-inspector",
  "dna-view-map",
  "dna-view-notebook",
+ "dna-view-whatif",
  "js-sys",
  "leptos",
  "serde_json",
@@ -2976,6 +2977,7 @@ dependencies = [
  "dna-view-inspector",
  "dna-view-map",
  "dna-view-notebook",
+ "dna-view-whatif",
  "leptos",
  "miniz_oxide 0.8.9",
  "serde",
@@ -3111,6 +3113,18 @@ dependencies = [
  "serde_json",
  "wasm-bindgen-test",
  "web-sys",
+]
+
+[[package]]
+name = "dna-view-whatif"
+version = "0.3.0"
+dependencies = [
+ "calc-skin",
+ "dna-kit",
+ "leptos",
+ "serde",
+ "serde_json",
+ "wasm-bindgen-test",
 ]
 
 [[package]]
