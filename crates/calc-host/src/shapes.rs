@@ -7,6 +7,7 @@
 
 use crate::{CellEdit, HostState};
 use calc_doc_model::{
+    DrawnObject,
     ChartAnchor, DrawingPoint, Shape, ShapeConnection, ShapeFill, ShapeFit, ShapeKind, ShapeLine, TextSpace,
 };
 use calc_value::SheetId;
@@ -757,7 +758,73 @@ impl HostState {
             items.push(((layer(&|(id, _)| *id == control.id), 0), DrawingItem::Control(control.id)));
         }
         items.sort_by_key(|(place, _)| *place);
-        items.into_iter().map(|(_, item)| item).collect()
+        let mut items: Vec<DrawingItem> = items.into_iter().map(|(_, item)| item).collect();
+        let stacking = definitions.stacking(sheet);
+        if !stacking.is_empty() {
+            // The shapes among themselves have the order of their list.
+            let place = |item: &DrawingItem| {
+                let object = self.drawn_object(sheet, *item);
+                stacking.iter().position(|held| *held == object).unwrap_or(stacking.len())
+            };
+            items.sort_by_key(place);
+            let mut shapes = shapes().filter(|id| stacking.contains(&DrawnObject::Shape(*id)));
+            for item in items.iter_mut().filter(|item| matches!(item, DrawingItem::Shape(id) if stacking.contains(&DrawnObject::Shape(*id)))) {
+                *item = DrawingItem::Shape(shapes.next().expect("one for each"));
+            }
+        }
+        items
+    }
+
+    /// The identity of a chart among the sheet's drawing objects. The file's charts keep it by their names alone, so there
+    /// is none where two objects have one name.
+    pub(crate) fn chart_identity(&self, sheet: SheetId, chart: &calc_doc_model::Chart) -> Option<u32> {
+        chart.drawing_id.or_else(|| {
+            let layers = self.loaded().sheet(sheet).map_or(&[][..], |own| own.shapes().layers.as_slice());
+            let mut same = layers.iter().filter(|(_, name)| *name == chart.name);
+            same.next().filter(|_| same.next().is_none()).map(|(id, _)| *id)
+        })
+    }
+
+    /// What [`calc_doc_model::Definitions::stacking`] calls `item`.
+    pub(crate) fn drawn_object(&self, sheet: SheetId, item: DrawingItem) -> DrawnObject {
+        match item {
+            DrawingItem::Chart(at) => DrawnObject::Chart(self.model().definitions().charts(sheet)[at].part.clone()),
+            DrawingItem::Shape(id) => DrawnObject::Shape(id),
+            DrawingItem::Control(id) => DrawnObject::Control(id),
+        }
+    }
+
+    /// The edits that put the object `moved` of `sheet` in another place among all the others. None where it is there already.
+    pub(crate) fn restack(&self, sheet: SheetId, moved: &DrawnObject, order: ShapeOrder) -> Vec<CellEdit> {
+        let mut objects: Vec<DrawnObject> = self.drawing_order(sheet).into_iter().map(|item| self.drawn_object(sheet, item)).collect();
+        let Some(at) = objects.iter().position(|object| object == moved) else { return Vec::new() };
+        let last = objects.len() - 1;
+        let to = match order {
+            ShapeOrder::Forward => (at + 1).min(last),
+            ShapeOrder::Backward => at.saturating_sub(1),
+            ShapeOrder::Front => last,
+            ShapeOrder::Back => 0,
+        };
+        if to == at {
+            return Vec::new();
+        }
+        let object = objects.remove(at);
+        objects.insert(to, object);
+        // The shapes' own list follows.
+        let mut shapes = self.shapes(sheet).to_vec();
+        let place = |id: u32| objects.iter().position(|object| *object == DrawnObject::Shape(id));
+        let mut sorted: Vec<Shape> = shapes.iter().filter(|shape| place(shape.id).is_some()).cloned().collect();
+        sorted.sort_by_key(|shape| place(shape.id));
+        let mut sorted = sorted.into_iter();
+        for shape in shapes.iter_mut().filter(|shape| place(shape.id).is_some()) {
+            *shape = sorted.next().expect("one for each");
+        }
+        let mut edits = Vec::new();
+        if shapes != self.shapes(sheet) {
+            edits.push(CellEdit::Shapes { sheet, shapes });
+        }
+        edits.push(CellEdit::Stacking { sheet, order: objects });
+        edits
     }
 
     /// The next shape identity of `sheet`: charts and shapes share one counter that starts at 2
@@ -765,7 +832,7 @@ impl HostState {
     /// deleted; in a reopened file the lowest free one is taken (dc-piw0.10 Q14).
     pub(crate) fn next_drawing_id(&self, sheet: SheetId) -> u32 {
         let charts = self.model().definitions().charts(sheet);
-        let anonymous = charts.iter().filter(|c| c.drawing_id.is_none()).count() as u32;
+        let anonymous = charts.iter().filter(|c| self.chart_identity(sheet, c).is_none()).count() as u32;
         // Every identity at any depth: a group's children have identities of their own in the drawing.
         fn all(shapes: &[Shape], out: &mut std::collections::BTreeSet<u32>) {
             for shape in shapes {
@@ -775,7 +842,7 @@ impl HostState {
         }
         let mut used: std::collections::BTreeSet<u32> = charts
             .iter()
-            .filter_map(|c| c.drawing_id)
+            .filter_map(|c| self.chart_identity(sheet, c))
             .chain(2..2 + anonymous)
             .collect();
         all(self.shapes(sheet), &mut used);

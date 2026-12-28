@@ -822,6 +822,17 @@ impl Shape {
     }
 }
 
+/// One object of a sheet's drawing, by what tells it from the others.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum DrawnObject {
+    /// A chart, by its part.
+    Chart(String),
+    /// A shape or picture, by its identity.
+    Shape(u32),
+    /// A Forms control, by its identity.
+    Control(u32),
+}
+
 /// A legacy form control (dc-zjsg.8): the worksheet's `control` with its `controlPr` anchor and its ctrlProp part's
 /// `formControlPr`, as the file states them; the caption is the text of the hidden drawing shape Excel writes beside
 /// it. Kept in the package as stored.

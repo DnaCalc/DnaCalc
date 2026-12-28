@@ -46,8 +46,9 @@ pub trait FormView {
     fn copy(&self, _text: &str) -> Result<(), String> {
         Ok(())
     }
-    /// Show this mouse pointer over the form, by the numbers of `fmMousePointer`; 0 is the arrow.
-    fn show_pointer(&self, _pointer: i32) -> Result<(), String> {
+    /// Show this mouse pointer over the form, by the numbers of `fmMousePointer`; 0 is the arrow. A pointer that is a
+    /// picture comes as a CSS cursor.
+    fn show_pointer(&self, _pointer: i32, _picture: Option<String>) -> Result<(), String> {
         Ok(())
     }
     /// The press that the person holds down repeats, as on a scroll bar's arrow: send a mouse turn

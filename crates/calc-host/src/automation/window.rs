@@ -241,18 +241,21 @@ impl WorkbookAutomation {
             })
         })
     }
-    /// `Window.Close`: closes one of a workbook's windows. Closing its last window closes the workbook (not modelled here).
+    /// `Window.Close`: closes one of a workbook's windows. Closing its last window closes the workbook, with the same arguments.
     fn window_close(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.len() > 2 {
             return Err(geometry::bad_count());
         }
         let window = self.live_window(target)?;
+        let mut closed = false;
         self.with_target(target, |_, _| {
-            if !self.runtime().windows.close(window) {
-                return Err(AutoError::not_modelled("Window.Close of a workbook's last window", REMAINDER));
-            }
-            Ok(AutoValue::Bool(true))
-        })
+            closed = self.runtime().windows.close(window);
+            Ok(AutoValue::Empty)
+        })?;
+        if !closed {
+            self.invoke_named(&object("Workbook", ObjectKey::Workbook(window.workbook)), "Close", InvokeKind::Method, &call.args)?;
+        }
+        Ok(AutoValue::Bool(true))
     }
 
     /// Index the application's or workbook's windows by active-first position or by caption.

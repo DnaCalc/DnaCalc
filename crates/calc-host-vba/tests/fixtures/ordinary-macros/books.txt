@@ -98,3 +98,11 @@ r = wb.Sheets.Count: For Each s In wb.Sheets: r = r & "/" & s.Name: Next
 r = r & "/" & ActiveSheet.Name & "/" & (ActiveWorkbook Is wb): wb.Close False
 Set wb = Workbooks.Add(xlWBATWorksheet): r = r & "/" & wb.Sheets.Count: wb.Close False
 Application.SheetsInNewWorkbook = a: On Error Resume Next: Application.SheetsInNewWorkbook = 0: r = r & "/" & Err.Number
+# b_window_close_of_the_last_window | 2/2/1/changed/9
+Dim wb, n: n = Workbooks.Count: Dim p: p = ThisWorkbook.Path & "\windowclose.xlsx": Set wb = Workbooks.Add(xlWBATWorksheet): wb.SaveAs p, 51: wb.NewWindow
+r = wb.Windows.Count: ActiveWindow.Close: r = r & "/" & Workbooks.Count - n + 1: wb.Worksheets(1).Range("A1").Value = "changed": wb.Activate: ActiveWindow.Close SaveChanges:=True: r = r & "/" & Workbooks.Count - n + 1
+Set wb = Workbooks.Open(p): r = r & "/" & wb.Worksheets(1).Range("A1").Value: wb.Windows(1).Close False: On Error Resume Next: Set wb = Workbooks("windowclose.xlsx"): r = r & "/" & Err.Number
+# b_a_new_series_without_values_is_saved | =SERIES(,,,1)/=SERIES("two",,,2)/0/=SERIES(,,,1)/=SERIES("two",,,2)/0
+Dim wb, c, i, k: Dim p: p = ThisWorkbook.Path & "\novalues.xlsx": Set wb = Workbooks.Add(xlWBATWorksheet): Set c = wb.Worksheets(1).ChartObjects.Add(10, 10, 200, 120).Chart: c.ChartType = xlColumnClustered: c.SeriesCollection.NewSeries: c.SeriesCollection.NewSeries.Name = "=""two"""
+For k = 1 To 2: For i = 1 To 2: r = r & c.SeriesCollection(i).Formula & "/": Next i: r = r & UBound(c.SeriesCollection(2).Values): If k = 1 Then r = r & "/": wb.SaveAs p, 51: wb.Close: Set wb = Workbooks.Open(p): Set c = wb.Worksheets(1).ChartObjects(1).Chart
+Next k: wb.Close False

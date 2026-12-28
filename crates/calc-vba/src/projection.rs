@@ -678,7 +678,9 @@ pub(crate) fn auto_to_variant(
         AutoValue::Array(arr) => {
             let (rows, columns) = arr.grid_size();
             let (row_count, column_count) = (rows as usize, columns as usize);
-            if rows == 0 || columns == 0 || row_count.checked_mul(column_count) != Some(arr.values.len()) {
+            // A list may have nothing in it, such as `Series.Values` of a new series: its upper bound is 0.
+            let nothing = matches!(arr.shape, AutoArrayShape::Vector { .. }) && columns == 0;
+            if rows == 0 || (columns == 0 && !nothing) || row_count.checked_mul(column_count) != Some(arr.values.len()) {
                 return Err(AutoError::not_modelled(
                     "malformed Automation array result",
                     "dc-piw0",
@@ -699,7 +701,7 @@ pub(crate) fn auto_to_variant(
                 ],
             };
             // Numbers that are all Single make an array of Single, as `Shape.Vertices` answers.
-            let single = arr.values.iter().all(|value| matches!(value, AutoValue::R4(_)));
+            let single = !nothing && arr.values.iter().all(|value| matches!(value, AutoValue::R4(_)));
             let safe = if single { SafeArray::from_typed_variants_nd(bounds, VT_R4_VALUE, cells) } else { SafeArray::from_shape_and_variants(bounds, cells) }
                 .map_err(|_| AutoError::not_modelled("SafeArray allocation", "dc-piw0"))?;
             Variant::from_safearray(safe)

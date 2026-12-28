@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **687 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **695 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,11 +26,11 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 687 or select a group](#run-from-the-repository-root).
+[Run all 695 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
-This snapshot covers all 814 workbooks on 28 December 2026. Only the cases under "Open", two `fuzz-*` cases, two cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 822 workbooks on 28 December 2026. Only the cases under "Open", two `fuzz-*` cases, two cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -59,6 +59,7 @@ This snapshot covers all 814 workbooks on 28 December 2026. Only the cases under
 | Its own cell in a record or an array criterion that is left out | DSUM and the other database functions read the field only in the records that meet the criteria, and SUMIF with a criterion for each cell reads only the rows that criterion selects. | `own-cell-left-out`, `own-cell-iterated` |
 | A what-if table whose input cell is deleted | The table stays and shows `#REF!`, with `=TABLE(,#REF!)`. CalculateRowMajorOrder and Range.Calculate leave its cells. | `table-input-deleted*`, `table-range-calculate` |
 | Sums near zero in a name | The last addition of a name's formula is adjusted near zero, also in an array of one element. | `near-zero-lambda` |
+| Part of a spill copied under manual calculation | Until it is calculated the copy shows the values of all copied cells, as a spill of that size. | `other-spillpaste-*` |
 | Names that follow a formula cut to another sheet | The other sheet gets the name only when the formula uses it as a name without its sheet, and neither that sheet nor the workbook has one. A text, INDIRECT, `Grid!UnitPrice` and a variable of LET take nothing along. | `other-cutname-*` |
 | Long chains of spills that read each other's second cell | They all settle, however long the chain is. DNA Calc stopped after 32 rounds and refused the rest. | `gc-wave-*` |
 | A minus directly before a zero | It is part of the number each time a formula is read: a file's `=--0` is `=-0` once opened. `=- 0` stays. | `signed-zeros` |
@@ -68,6 +69,33 @@ This snapshot covers all 814 workbooks on 28 December 2026. Only the cases under
 | All data rows of a table deleted with their sheet rows | Excel deletes all rows but one, calculates, and empties the last without calculating. So a reader shows the last row's value until the next calculation. DNA Calc shows 0 at once. Automatic calculation only. | `list-rows-all-deleted` |
 
 ## Further experiments
+
+### Copying part of a spill in manual mode changes the next total
+
+The [copy implementation](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1503-L1532) checks whether a selection reaches the last cell of a dynamic spill. That suggested checking what Excel shows at the destination before the copied formula recalculates.
+
+1. In the [one-formula workbook](other-spillpaste-prefix/scenario.json), A1 contains `=SEQUENCE(3)`. Switch to manual calculation and copy A1:A2 to E1. At step 2, E1 shows 1 in both engines. Excel reports a spill covering E1:E2 and shows 2 (`n:4000000000000000`) in E2. DNA Calc reports no spill at E1 and leaves E2 empty.
+2. [Calculate only H1](other-spillpaste-sum/scenario.json), which sums E1:G3. Excel returns 3 and DNA Calc returns 1. Ordinary workbook calculation produces E1:E3 in both engines and both totals become 6. Copying only the anchor, copying the entire spill or using automatic calculation gives matching readings throughout.
+3. Copying the [first column](other-spillpaste-column/scenario.json) or the [top left square](other-spillpaste-corner/scenario.json) of a three-by-three spill reproduces the difference in two dimensions. Excel shows just the copied rectangle until calculation. Even with [a pending shrink](other-spillpaste-dirty/scenario.json), calculating the source alone leaves the copied values in place in Excel. Workbook calculation restores agreement in all five affected cases.
+
+The comparison also records 16 missing spill cell readings separately from the formula differences. All formula texts matched.
+
+```text
+cargo xtask scenario --case other-spillpaste-prefix --case other-spillpaste-sum --case other-spillpaste-whole --out target/spill-copy
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `87706dc7dcb1` were compared across 8 workbooks and 55 states. Of 143 formula readings, 128 matched and 15 differed. A fresh Excel session reproduced all 55 states in 8 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [DNA Calc / Copying spill results](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1503-L1532) | [other-spillpaste-anchor](other-spillpaste-anchor/scenario.json) | Copy just the anchor in manual mode. Calculate the total before the workbook. | 0 | 0 |
+| [DNA Calc / Copying spill results](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1503-L1532) | [other-spillpaste-auto](other-spillpaste-auto/scenario.json) | Copy the same two rows in automatic mode. | 0 | 0 |
+| [DNA Calc / Copying spill results](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1503-L1532) | [other-spillpaste-column](other-spillpaste-column/scenario.json) | Take the entire first column of a square spill in manual mode. Calculate the destination total separately. | 3 | 0 |
+| [DNA Calc / Copying spill results](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1503-L1532) | [other-spillpaste-corner](other-spillpaste-corner/scenario.json) | Copy the upper left two by two square of a three by three spill in manual mode. Calculate the destination total separately. | 3 | 0 |
+| [DNA Calc / Copying spill results](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1503-L1532) | [other-spillpaste-dirty](other-spillpaste-dirty/scenario.json) | In manual mode request a shrink from three rows to one, then copy two rows. Calculate the total, the source and the workbook separately. | 5 | 0 |
+| [DNA Calc / Copying spill results](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1503-L1532) | [other-spillpaste-prefix](other-spillpaste-prefix/scenario.json) | In manual mode copy the first two of three rows, including the anchor. No other inputs or readers. | 1 | 0 |
+| [DNA Calc / Copying spill results](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1503-L1532) | [other-spillpaste-sum](other-spillpaste-sum/scenario.json) | Copy the first two rows in manual mode and calculate only the destination total before calculating the workbook. | 3 | 0 |
+| [DNA Calc / Copying spill results](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1503-L1532) | [other-spillpaste-whole](other-spillpaste-whole/scenario.json) | Copy all three rows in manual mode. Calculate the total before the workbook. | 0 | 0 |
 
 ### Cutting a text formula to another sheet changes what a name means
 
@@ -1447,13 +1475,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 687 cases against saved Excel readings.
+# Replay all 695 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
-# Replay the 138 cases from other implementations and conformance reports.
+# Replay the 146 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 506 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 514 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.

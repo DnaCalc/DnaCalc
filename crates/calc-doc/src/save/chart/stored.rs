@@ -1628,6 +1628,44 @@ pub(crate) fn arrange(xml: &XmlPart, layout: &[Slot], legacy: &BTreeSet<u32>, ne
     Ok(apply(ix.source, (0, ix.source.len()), patches))
 }
 
+/// One object of a drawing part's order.
+pub(crate) enum Placed<'a> {
+    /// The shape, picture or control of this identity.
+    Object(u32),
+    /// The chart whose frame links to one of these relationships.
+    Chart(&'a BTreeSet<String>),
+}
+
+/// The drawing part with its top-level objects in the order of `order`, those that it does not name over them in the order
+/// they have. `missing` are the elements of objects that the part does not hold yet, by their places in `order`.
+pub(crate) fn restack(xml: &XmlPart, order: &[Placed<'_>], missing: impl Fn(usize) -> Option<Vec<u8>>) -> Result<Vec<u8>, SaveRefusal> {
+    let ix = index(xml)?;
+    let top = ix.top();
+    let place = |&(child, id): &(usize, Option<u32>)| {
+        let end = ix.els[child].end;
+        let chart = ix.els[child..].iter().take_while(|e| e.start < end).find_map(|e| e.chart_rel.as_ref());
+        order.iter().position(|placed| match placed {
+            Placed::Object(own) => chart.is_none() && id == Some(*own),
+            Placed::Chart(links) => chart.is_some_and(|link| links.contains(link)),
+        })
+    };
+    let mut all: Vec<(usize, Vec<u8>)> = top.iter().map(|top| (place(top).unwrap_or(order.len()), ix.bytes(top.0).to_vec())).collect();
+    for at in 0..order.len() {
+        if !all.iter().any(|(held, _)| *held == at) && let Some(element) = missing(at) {
+            all.push((at, element));
+        }
+    }
+    all.sort_by_key(|(at, _)| *at);
+    let all: Vec<u8> = all.into_iter().flat_map(|(_, bytes)| bytes).collect();
+    let Some((&(first, _), rest)) = top.split_first() else {
+        return super::super::parts::append_root(xml, &all);
+    };
+    let span = |child: usize| (ix.els[child].start, ix.els[child].end);
+    let mut patches = vec![(span(first), all)];
+    patches.extend(rest.iter().map(|&(child, _)| (span(child), Vec::new())));
+    Ok(apply(ix.source, (0, ix.source.len()), patches))
+}
+
 #[cfg(test)]
 mod tests {
     use super::rewrite_c_nv_pr_tag;

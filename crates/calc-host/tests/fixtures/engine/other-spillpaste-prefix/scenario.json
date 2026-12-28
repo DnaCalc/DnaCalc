@@ -1,0 +1,31 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-spillpaste-prefix",
+  "shape": [
+    "spillpaste"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1503-L1532",
+    "section": "Copying spill results",
+    "statement": "DNA Calc checks whether a copied range includes the last cell of a dynamic spill when deciding whether to carry its displayed spill to the destination."
+  },
+  "description": "In manual mode copy the first two of three rows, including the anchor. No other inputs or readers.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SEQUENCE(3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["copy","Grid!A1:A2","Grid!E1"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

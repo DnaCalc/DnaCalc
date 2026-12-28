@@ -403,6 +403,10 @@ query!(
     /// The measured final pass of the latest observed iterative publication.
     CalcIteration => Evidence<crate::IterationFacts>, |_: &CalcIteration| WorkbookQuery::CalcIteration);
 query!(
+    /// How formulas answer to a small rise of one cell each reads, as pairs of the formula's cell and that cell.
+    ResponsesOf { of: Vec<(Key, Key)> } => Vec<crate::Response>,
+    |q: &ResponsesOf| WorkbookQuery::Responses { of: q.of.clone() });
+query!(
     /// Authored notes, optionally limited to a single anchor.
     NotesOf { anchor: Option<crate::AnchorId> } => Vec<crate::AnchoredNote>, |q: &NotesOf| WorkbookQuery::Notes { anchor: q.anchor });
 query!(

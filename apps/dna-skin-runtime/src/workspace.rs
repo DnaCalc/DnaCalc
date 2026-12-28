@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::blocks::Fault;
-use crate::skin::{Installation, InstalledStage, ResolvedArrangement, arrangement_faults, check_arrangement, resolve_arrangement};
+use crate::skin::{RETRO_VIEW, Installation, InstalledStage, ResolvedArrangement, arrangement_faults, check_arrangement, resolve_arrangement};
 use crate::strict::{self, Limits};
 
 /// The key a person's settings are kept under, which is also their schema.
@@ -173,6 +173,10 @@ pub struct Workspace {
     /// (`crate::factory`). Absent while every one is as it came.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changed: Vec<crate::factory::Changed>,
+    /// The Grid has menus and toolbars in place of the ribbon, or the ribbon in place of those. Absent while the
+    /// person has not used that switch: then the arrangement says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub menus: Option<bool>,
 }
 
 /// Saved settings that could not be read.
@@ -299,9 +303,16 @@ pub struct WindowArrangement {
     pub resolved: ResolvedArrangement,
     /// Every problem, each with its place. The window shows them; none of them stops it.
     pub notes: Vec<String>,
+    /// The Grid is shown with menus and toolbars where the window has both of its looks.
+    pub menus: bool,
 }
 
 impl WindowArrangement {
+    /// The window offers the Grid with the ribbon and with menus and toolbars: one view with a switch.
+    pub fn both_looks(&self) -> bool {
+        both_looks(&self.resolved)
+    }
+
     pub fn offers(&self, view: &ViewId) -> bool {
         self.resolved.stages().any(|id| id == view)
     }
@@ -418,6 +429,7 @@ pub fn resolve(deployment: Option<&Deployment>, workspace: Option<&Workspace>, r
         (None, None) => (Source::Default, Arrangement::default_preset().with_tools(registered.tools)),
     };
     let mut resolved = resolve_arrangement(&arrangement, &Installation { stages: &stages, tools: registered.tools, locked });
+    let menus = settle_grid(&mut resolved, workspace.filter(|_| !locked).and_then(|own| own.menus));
     resolved.can_configure &= !locked;
     // Default names every built-in view; a program that leaves one out has nothing to repair.
     if source == Source::Default {
@@ -426,7 +438,32 @@ pub fn resolve(deployment: Option<&Deployment>, workspace: Option<&Workspace>, r
         resolved.issues.clear();
     }
     notes.extend(resolved.issues.iter().map(ToString::to_string));
-    WindowArrangement { source, arrangement, resolved, notes }
+    WindowArrangement { source, arrangement, resolved, notes, menus }
+}
+
+/// The Grid is one view with two looks: the ribbon, or menus and toolbars. A window that opens on it opens on the
+/// look the person chose. The answer is whether that look is the menus.
+fn settle_grid(resolved: &mut crate::skin::ResolvedArrangement, chosen: Option<bool>) -> bool {
+    let opens_on = |look: &str| resolved.first.as_ref().is_some_and(|first| first.0 == look);
+    let menus = chosen.unwrap_or_else(|| opens_on(RETRO_VIEW));
+    if both_looks(resolved) && (opens_on(RETRO_VIEW) || opens_on(Arrangement::CLASSIC)) {
+        resolved.first = Some(grid_look(menus));
+    }
+    menus
+}
+
+fn both_looks(resolved: &crate::skin::ResolvedArrangement) -> bool {
+    [Arrangement::CLASSIC, RETRO_VIEW].iter().all(|look| resolved.stages().any(|id| id.0 == *look))
+}
+
+/// Whether this view is the Grid, with either look.
+pub fn is_grid(view: &ViewId) -> bool {
+    [Arrangement::CLASSIC, RETRO_VIEW].contains(&view.0.as_str())
+}
+
+/// The view that is the Grid with menus and toolbars, or with the ribbon.
+pub fn grid_look(menus: bool) -> ViewId {
+    ViewId(if menus { RETRO_VIEW } else { Arrangement::CLASSIC }.into())
 }
 
 /// The window of an installation whose own statement cannot be read. It might have been a lock, so nothing opens.
@@ -434,7 +471,7 @@ pub fn refused(reason: String) -> WindowArrangement {
     let arrangement = Arrangement { views: Vec::new(), switch: false, configure: false, ..Arrangement::classic_only() };
     let mut resolved = resolve_arrangement(&arrangement, &Installation { stages: &[], tools: &[], locked: true });
     resolved.issues.clear();
-    WindowArrangement { source: Source::Installation, arrangement, resolved, notes: vec![reason] }
+    WindowArrangement { source: Source::Installation, arrangement, resolved, notes: vec![reason], menus: false }
 }
 
 /// Check settings before they are saved: every view document, and every reference of the arrangement.

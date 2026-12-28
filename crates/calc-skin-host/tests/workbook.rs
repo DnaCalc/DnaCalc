@@ -3622,8 +3622,8 @@ fn worksheet_objects_keep_pictures_sparklines_and_linked_controls() {
     assert_eq!(check.caption.as_deref(), Some("Include tax"));
     assert_eq!(check.linked_cell, Some(Key(sheet.0, sheet.1, 2, 2)));
     assert_eq!(check.linked_value, Some(RawValue::Logical(true)));
-    assert!(objects.drawings.iter().any(|shape| shape.hidden && shape.text.as_ref()
-        .is_some_and(|text| text.iter().any(|line| line == "Include tax"))));
+    // The file's hidden shape of a control says the same once more and is no object of its own.
+    assert!(objects.drawings.iter().all(|shape| objects.controls.iter().all(|control| control.name != shape.name)));
     let list = objects.controls.iter().find(|control| control.id == 1029).unwrap();
     assert_eq!(list.items.len(), 4);
     assert_eq!(list.selected, Some(2));
@@ -12746,6 +12746,30 @@ fn dc_38964__a_table_takes_in_the_row_typed_under_it_and_rows_inserted_with_its_
     commit(&host, 4, enter(16, 1, "Total"));
     assert_eq!(held(&host).0, 13);
 
+    // A new row and what it holds are one change and one step back. Nothing else may come with the table's change.
+    let resize = ModelChange::ChangeTable { at: at(4, 1), change: calc_skin::TableEdit::Resize(Area(at(4, 1), at(13, 8))) };
+    for (first, conditional) in [(resize, 40), (shift(12, 12, TableShift::RowBelow), 41)] {
+        let host = jobs();
+        let send = |id: u64, changes: Vec<ModelChange>| {
+            let port = port(&host);
+            let stamp = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+            let mut request = batch(id, changes.into_iter().map(Change::Model).collect());
+            (request.base, request.workbook) = (Some(stamp.model), Some(stamp.workbook));
+            let done = port.commit(request);
+            while host.advance() {}
+            done
+        };
+        send(1, vec![first.clone(), enter(13, 1, "Harbour wall"), enter(13, 2, "Van Wyk")]).unwrap();
+        assert_eq!(held(&host), reads(13, 13, conditional));
+        assert_eq!([1, 2, 6].map(|column| text(&host, 13, column)), ["Harbour wall", "Van Wyk", "0"]);
+        assert_eq!(held(&open(saved(&host))), reads(13, 13, conditional));
+        port(&host).run(Operation::Undo).unwrap();
+        while host.advance() {}
+        assert_eq!((held(&host).0, text(&host, 13, 1)), (12, String::new()));
+        assert!(send(2, vec![enter(13, 1, "Harbour wall"), first.clone()]).is_err());
+        assert!(send(3, vec![first.clone(), first]).is_err());
+    }
+
     // Rows inserted and deleted take the rules along.
     for (top, bottom, how, expected, cell, shown) in [
         (12, 12, TableShift::RowBelow, reads(13, 13, 41), (13, 6), "0"),
@@ -14234,4 +14258,50 @@ fn registers_that_take_turns_keep_the_value_of_the_tick_before() {
         put(vec![enter(at(2), "FALSE"), enter(at(4), "1")]);
         assert_eq!((read(5), read(x), read(y)), (0.0, 10.0, 5.0));
     }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_hul4_a_formula_says_which_way_it_answers_to_a_cell() {
+    use calc_skin::Response::{self, Falls, Rises, Stays, Unknown};
+    let (host, sheet) = workbook();
+    let connection = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    // Level, Goal and Loss in A1:A3, a word in A4.
+    let mut first = batch(1, vec![enter(at(1, 1), "50"), enter(at(2, 1), "70"), enter(at(3, 1), "-2"), enter(at(4, 1), "word"), enter(at(5, 1), "=A1*2")]);
+    first.base = Some(connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model);
+    connection.commit(first).unwrap();
+    while host.advance() {}
+    let formulas: &[(&str, Response)] = &[
+        ("=(A2-A1)/4", Falls),
+        ("=A1*5%", Rises),
+        ("=A1*A3", Falls),
+        ("=A2/A1", Falls),
+        ("=MAX(0,A2-A1)", Falls),
+        ("=MAX(0,A1-A2)", Stays),
+        ("=-A1^2", Rises),
+        ("=A2*2", Stays),
+        ("=IF(A1>3,A1,-A1)", Rises),
+        ("=SUM(A1:A3)", Rises),
+        ("=INDEX(A1:A3,2)-OFFSET(A2,-1,0)", Falls),
+        ("=LET(gap,A2-A1,gap*gap)", Falls),
+        ("=VLOOKUP(70,A2:B3,1)+A1+A2-A1", Stays),
+        ("=A1&\"\"", Unknown),
+        ("=RAND()+A1", Unknown),
+        // Only what the cell does to this formula itself, and not what it does to A5.
+        ("=A5-A1", Falls),
+    ];
+    let mut second = batch(2, formulas.iter().zip(1..).map(|((formula, _), row)| enter(at(row, 4), formula)).collect());
+    second.base = Some(connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model);
+    connection.commit(second).unwrap();
+    while host.advance() {}
+    let before = connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let ask = |of: Vec<(Key, Key)>| connection.ask(query::ResponsesOf { of }.request(), BUDGET).map(|answer| query::ResponsesOf::decode(answer).unwrap().body);
+    let answers = ask((1..=formulas.len() as u32).map(|row| (at(row, 4), at(1, 1))).collect()).unwrap();
+    for ((formula, expected), answer) in formulas.iter().zip(answers) {
+        assert_eq!(answer, *expected, "{formula}");
+    }
+    // A word has no small rise, and a value answers to nothing.
+    assert_eq!(ask(vec![(at(1, 4), at(4, 1)), (at(1, 1), at(2, 1))]).unwrap(), [Unknown, Unknown]);
+    assert_eq!(connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp, before, "asking changes nothing");
 }

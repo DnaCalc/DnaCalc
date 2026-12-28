@@ -372,6 +372,40 @@ pub(crate) fn evaluate_cell(
     }
 }
 
+/// The value of the formula in the cell `at` if the cells of `overrides` held these values, and every other cell what
+/// it holds: no other formula is evaluated again, also none that reads those cells. `None` when it reads a formula
+/// cell without a value.
+pub(crate) fn value_with(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    view: RecalcView<'_>,
+    mode: &NumericMode,
+    at: CellKey,
+    overrides: BTreeMap<CellKey, CalcValue>,
+) -> Result<Option<CalcValue>, NotModeled> {
+    let node = state.node_at(at).ok_or_else(|| refusal("a changed input of a cell without a formula"))?;
+    let (uncomputed, external) = (Cell::new(None), Cell::new(false));
+    let what_if = WhatIf {
+        state,
+        inputs,
+        view,
+        mode,
+        environment: state.environment(),
+        affected: Arc::default(),
+        overrides,
+        round: &|_, value| Ok(value),
+        memo: RefCell::default(),
+        depth: Cell::new(0),
+        deeper: Cell::new(None),
+        refused: RefCell::default(),
+        uncomputed: &uncomputed,
+        external: &external,
+        observe: RefCell::default(),
+    };
+    let value = what_if.value(node);
+    if uncomputed.get().is_some() { Ok(None) } else { value.map(Some) }
+}
+
 /// The cell `at` of `table` and those that Excel works out before it with the same input cells, the last first: down
 /// the column for a column input, along the row for a row input, and row by row for both.
 fn before(table: &DataTable, at: CellKey) -> impl Iterator<Item = CellKey> + use<> {

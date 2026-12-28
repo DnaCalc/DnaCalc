@@ -1,6 +1,8 @@
 use super::*;
 
-use crate::studio::{NewMemory, Turn};
+use crate::blocks::Kind;
+use crate::clock::Turn;
+use crate::memories::NewMemory;
 use calc_skin::{Batch, Change, ModelChange, OperandSpan, Stamp};
 use dna_kit::{Invocation, Seam};
 use serde::de::DeserializeOwned;
@@ -24,34 +26,26 @@ fn chosen(session: Session, invocation: &Invocation) -> Result<Key, String> {
 }
 
 fn depth(session: Session, state: MapState) -> Result<Scope, String> {
-    let active = session.active().ok_or("Select a worksheet cell first.")?;
+    let active = session.active().ok_or("Select a block first.")?;
+    // The chosen block, when it has more in it.
+    let chosen = state.studio.picture().and_then(|picture| {
+        let block = &picture.blocks[picture.block_at(active)?];
+        Some(match block.kind {
+            Kind::Sheet => Scope::Sheet(Sheet(active.0, active.1)),
+            Kind::Region | Kind::Table => Scope::Block(block.area),
+            _ => return None,
+        })
+    });
+    if let Some(scope) = chosen {
+        return Ok(scope);
+    }
     Ok(match state.scope(session) {
         Scope::Book => Scope::Sheet(Sheet(active.0, active.1)),
-        Scope::Sheet(_) => match session.selection().map(|selection| selection.target) {
-            Some(SourceRef::Cells { areas, .. })
-                if areas.len() == 1 && areas[0].0 != areas[0].1 =>
-            {
-                Scope::Block(areas[0])
-            }
-            _ => Scope::Excerpt(excerpt_at(active)),
+        Scope::Sheet(_) | Scope::Block(_) => match session.selection().map(|selection| selection.target) {
+            Some(SourceRef::Cells { areas, .. }) if areas.len() == 1 && areas[0].0 != areas[0].1 => Scope::Block(areas[0]),
+            _ => return Err("This block has nothing more in it. Show it in the grid to see its cells.".into()),
         },
-        Scope::Block(area) => Scope::Excerpt(excerpt_at(if contains(area, active) {
-            active
-        } else {
-            area.0
-        })),
-        scope @ Scope::Excerpt(_) => scope,
     })
-}
-
-pub(super) fn excerpt_at(at: Key) -> Area {
-    let Key(slot, generation, row, column) = at;
-    let top = row.saturating_sub(3).clamp(1, 1_048_570);
-    let left = column.saturating_sub(5).clamp(1, 16_373);
-    Area(
-        Key(slot, generation, top, left),
-        Key(slot, generation, top + 6, left + 11),
-    )
 }
 
 pub(super) fn back(session: Session, state: MapState) -> bool {
@@ -65,7 +59,7 @@ pub(super) fn back(session: Session, state: MapState) -> bool {
     let scope = match state.scope(session) {
         Scope::Book => return false,
         Scope::Sheet(_) => Scope::Book,
-        Scope::Block(_) | Scope::Excerpt(_) => Scope::Sheet(state.scope(session).sheet().unwrap()),
+        Scope::Block(area) => Scope::Sheet(Sheet(area.0.0, area.0.1)),
     };
     state.set_scope(session, scope);
     true
@@ -125,9 +119,6 @@ pub(super) fn install(id: &dna_kit::view::Scope, session: Session, state: MapSta
                         }
                         session.navigate(Target::Source(area_source(area)));
                     }
-                    Scope::Excerpt(area) if !bounded_excerpt(area) => {
-                        return Err("A sheet excerpt can show up to 7 rows and 12 columns.".into());
-                    }
                     _ => {}
                 }
             }
@@ -138,10 +129,15 @@ pub(super) fn install(id: &dna_kit::view::Scope, session: Session, state: MapSta
         ViewCommand::new(
             id,
             "map.select",
-            "Select worksheet cell",
+            "Select a block or a cell",
             &[],
             move |invocation| {
-                session.select_cell(args(invocation)?);
+                // One cell, or the cells of a block.
+                if let Ok(area) = args::<Area>(invocation) {
+                    session.navigate(Target::Source(area_source(area)));
+                } else {
+                    session.select_cell(args(invocation)?);
+                }
                 Ok(())
             },
         )
@@ -164,26 +160,6 @@ pub(super) fn install(id: &dna_kit::view::Scope, session: Session, state: MapSta
         .when("mode:ready"),
         ViewCommand::new(
             id,
-            "map.expand-all",
-            "Expand all formulas",
-            &[],
-            move |_| {
-                state.expanded.set(true);
-                Ok(())
-            },
-        ),
-        ViewCommand::new(
-            id,
-            "map.inventory",
-            "Show sheet inventory",
-            &[],
-            move |_| {
-                state.inventory.update(|visible| *visible = !*visible);
-                Ok(())
-            },
-        ),
-        ViewCommand::new(
-            id,
             "map.connections",
             "Show connections list",
             &[],
@@ -202,66 +178,44 @@ pub(super) fn install(id: &dna_kit::view::Scope, session: Session, state: MapSta
                 Ok(())
             },
         ),
-        ViewCommand::new(
-            id,
-            "map.node-page",
-            "Page through map items",
-            &[],
-            move |invocation| {
-                state.node_page.set(args(invocation)?);
-                Ok(())
-            },
-        )
-            .args(dna_kit::commands::Args::Any),
-        ViewCommand::new(
-            id,
-            "map.wire-page",
-            "Page through connections",
-            &[],
-            move |invocation| {
-                state.wire_page.set(args(invocation)?);
-                Ok(())
-            },
-        )
-            .args(dna_kit::commands::Args::Any),
-        ViewCommand::new(id, "map.time", "Add time", &[], move |_| studio::add_time(session, studio, || {})).when("writable"),
-        ViewCommand::new(id, "map.run", "Run or pause the clock", &["R"], move |_| studio::turn(session, studio, Turn::Run))
+        ViewCommand::new(id, "map.time", "Add time", &[], move |_| clock::add_time(session, studio, || {})).when("writable"),
+        ViewCommand::new(id, "map.run", "Run or pause the clock", &["R"], move |_| clock::turn(session, studio, Turn::Run))
             .when("mode:ready")
             .when("writable"),
-        ViewCommand::new(id, "map.step", "Step the clock", &["S"], move |_| studio::turn(session, studio, Turn::Step))
+        ViewCommand::new(id, "map.step", "Step the clock", &["S"], move |_| clock::turn(session, studio, Turn::Step))
             .when("mode:ready")
             .when("writable"),
-        ViewCommand::new(id, "map.restart", "Clock back to the start", &["0"], move |_| studio::turn(session, studio, Turn::Start))
+        ViewCommand::new(id, "map.restart", "Clock back to the start", &["0"], move |_| clock::turn(session, studio, Turn::Start))
             .when("mode:ready")
             .when("writable"),
-        ViewCommand::new(id, "map.turn", "Set the clock", &[], move |invocation| studio::turn(session, studio, args(invocation)?))
+        ViewCommand::new(id, "map.turn", "Set the clock", &[], move |invocation| clock::turn(session, studio, args(invocation)?))
             .args(dna_kit::commands::Args::Any)
             .when("writable"),
         ViewCommand::new(id, "map.add-memory", "Add a stock or a memory", &[], move |invocation| {
-            studio::add_memory(session, state, args::<NewMemory>(invocation)?)
+            memories::add_memory(session, state, args::<NewMemory>(invocation)?)
         })
         .args(dna_kit::commands::Args::Any)
         .when("writable"),
         ViewCommand::new(id, "map.remember", "Make the block remember", &["M"], move |invocation| {
-            studio::remember(session, studio, chosen(session, invocation)?)
+            memories::remember(session, studio, chosen(session, invocation)?)
         })
         .args(dna_kit::commands::Args::Any)
         .when("mode:ready")
         .when("writable"),
         ViewCommand::new(id, "map.forget", "Make the block forget", &[], move |invocation| {
-            studio::forget(session, studio, chosen(session, invocation)?)
+            memories::forget(session, studio, chosen(session, invocation)?)
         })
         .args(dna_kit::commands::Args::Any)
         .when("writable"),
-        ViewCommand::new(id, "map.iterate", "Repeat circles until they settle", &[], move |_| studio::iterate(session)).when("writable"),
+        ViewCommand::new(id, "map.iterate", "Repeat circles until they settle", &[], move |_| clock::iterate(session)).when("writable"),
         ViewCommand::new(id, "map.connect", "Draw a wire", &[], move |invocation| {
             let (from, to) = args(invocation)?;
-            studio::connect(state, from, to)
+            add::connect(state, from, to)
         })
         .args(dna_kit::commands::Args::Any)
         .when("writable"),
         ViewCommand::new(id, "map.example", "Start from a model", &[], move |invocation| {
-            studio::example(session, state, &args::<String>(invocation)?)
+            examples::example(session, state, &args::<String>(invocation)?)
         })
         .args(dna_kit::commands::Args::Any)
         .when("writable"),
@@ -274,7 +228,7 @@ pub(super) fn install(id: &dna_kit::view::Scope, session: Session, state: MapSta
             studio.scope.update(|shown| *shown = !*shown);
             Ok(())
         }),
-        ViewCommand::new(id, "map.keep-recording", "Keep the recording on a worksheet", &[], move |_| studio::keep(session, studio)).when("writable"),
+        ViewCommand::new(id, "map.keep-recording", "Keep the recording on a worksheet", &[], move |_| keep::keep(session, studio)).when("writable"),
         ViewCommand::new(id, "map.zoom", "Size of the model on the canvas", &[], move |invocation| {
             canvas::zoom(state, &args::<String>(invocation)?);
             Ok(())
@@ -344,9 +298,4 @@ pub(super) fn install(id: &dna_kit::view::Scope, session: Session, state: MapSta
         .when("mode:ready")
         .when("writable"),
     ]
-}
-
-fn bounded_excerpt(area: Area) -> bool {
-    area.area()
-        .is_some_and(|area| area.row_count() <= 7 && area.column_count() <= 12)
 }

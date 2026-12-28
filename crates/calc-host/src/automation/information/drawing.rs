@@ -60,11 +60,7 @@ impl Asking<'_> {
                     let chart = charts.get(at)?;
                     Object {
                         name: chart.name.clone(),
-                        id: chart.drawing_id.or_else(|| {
-                            let layers = host.loaded().sheet(sheet).map_or(&[][..], |own| own.shapes().layers.as_slice());
-                            let mut same = layers.iter().filter(|(_, name)| *name == chart.name);
-                            same.next().filter(|_| same.next().is_none()).map(|(id, _)| *id)
-                        }),
+                        id: host.chart_identity(sheet, chart),
                         place: host.anchor_rectangle(sheet, &chart.anchor),
                         kind: Kind::Chart { prints: chart.prints, anchor: chart.anchor, edit_as: chart.edit_as.clone() },
                     }

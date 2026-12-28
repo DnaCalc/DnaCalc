@@ -1,45 +1,86 @@
-//! The modelling canvas: the whole of a small workbook as blocks and wires from left to right, with the time bar
-//! above it, the scope below and what is chosen beside it.
+//! The modelling canvas: blocks and wires from left to right, with the time bar
+//! above them, the scope below and what is chosen beside it.
 
 use super::*;
-use crate::blocks::{self, Block, Into, Kind, Picture, Wire};
+use crate::blocks::{self, Block, Into, Kind, Picture, Round, Wire};
+use crate::examples::EXAMPLES;
 use crate::layout::{self, WIDTH};
-use crate::model::Model;
-use crate::studio::{EXAMPLES, Form, NewMemory, Reading, Values, number};
-use crate::{add, director, recording, scope, side};
-use calc_skin::WorkbookCell;
+use crate::levels::Drawn;
+use crate::memories::NewMemory;
+use crate::model::{Level, Model, Role, Step};
+use crate::studio::{Form, Reading, Values, number};
+use crate::{add, captions, director, recording, scope, side};
+use calc_skin::{Interest, WorkbookCell};
 use leptos::web_sys;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-/// What the workbook answered about a model small enough for one picture.
-#[derive(Clone, Copy)]
-pub(super) struct Source {
-    pub model: Memo<Option<Arc<Model>>>,
-    pub cells: Memo<Option<Cells>>,
-}
+/// The most cells of one filled formula that its block draws as a line, and of all of them together.
+const LINE_CELLS: u64 = 120;
+const ALL_LINE_CELLS: u64 = 6_000;
 
 /// What the workbook answered about cells: which ones, and those of them that hold something.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct Cells {
+struct Cells {
+    pub workbook: Option<WorkbookId>,
     pub areas: Vec<Area>,
     pub values: Values,
 }
 
+/// The cells whose values the blocks show: single cells, the first or all cells of a filled formula, and the text
+/// beside cells without a name.
+fn shows(model: &Model) -> Vec<Area> {
+    let mut left = ALL_LINE_CELLS;
+    let mut areas = Vec::new();
+    for item in &model.items {
+        let Area(first, last) = item.area;
+        let count = u64::from(last.2 - first.2 + 1) * u64::from(last.3 - first.3 + 1);
+        match item.role {
+            Role::Run if count <= LINE_CELLS.min(left) => {
+                left -= count;
+                areas.push(item.area);
+            }
+            Role::Run => areas.push(Area(first, first)),
+            _ if first == last => areas.push(item.area),
+            _ => {}
+        }
+        areas.extend(captions::places(item));
+    }
+    areas
+}
+
 /// Joins the answers into the picture. It changes with an edit, and the values with each calculation.
-pub(super) fn read(session: Session, state: MapState, source: Source) -> Reading {
+pub(super) fn read(session: Session, state: MapState, source: Memo<Option<Drawn>>) -> Reading {
     let studio = state.studio;
+    let values = session.following::<query::Cells>();
+    let model = Memo::new(move |_| source.with(|drawn| drawn.as_ref().map(|drawn| (drawn.workbook, drawn.model.clone()))));
+    let cells = Memo::new(move |before: Option<&Option<Cells>>| {
+        let (workbook, model) = model.get()?;
+        let areas = shows(&model);
+        if areas.is_empty() {
+            values.at(None);
+            return Some(Cells { workbook, ..Cells::default() });
+        }
+        match values.at(Some(query::Cells { interest: Interest::Areas(areas) })) {
+            Live::Ready(answer) => Some(Cells {
+                workbook,
+                areas: answer.body.areas,
+                values: Arc::new(answer.body.cells.into_iter().map(|cell| (cell.at, cell)).collect()),
+            }),
+            _ => before.cloned().flatten().filter(|cells| cells.workbook == workbook),
+        }
+    });
     let entries = Memo::new(move |_| {
-        source.cells.get().map(|Cells { areas, values }| {
+        cells.get().map(|Cells { areas, values, .. }| {
             let failing: BTreeSet<Key> = values.values().filter(|cell| {
                 matches!(cell.shown.value, calc_skin::RawValue::Error(_)) && cell.text == "#NAME?"
             }).map(|cell| cell.at).collect();
             (areas, values.iter().map(|(at, cell)| (*at, cell.input.clone())).collect::<BTreeMap<_, _>>(), failing)
         })
     });
-    let drawn = Memo::new(move |before: Option<&Option<Arc<Picture>>>| {
-        let before = || before.cloned().flatten();
-        let Some(model) = source.model.get() else { return before() };
+    let drawn = Memo::new(move |before: Option<&Option<(Option<WorkbookId>, Arc<Picture>)>>| {
+        let (workbook, model) = model.get()?;
+        let before = || before.cloned().flatten().filter(|(held, _)| *held == workbook);
         entries.with(|entries| {
             let Some((areas, entries, failing)) = entries else { return before() };
             // The cells of a new model arrive after its shape.
@@ -49,14 +90,14 @@ pub(super) fn read(session: Session, state: MapState, source: Source) -> Reading
             let missing = blocks::missing(&model, entries, &|at| failing.contains(&at), &|_| false);
             let sheets = session.summary().map(|summary| summary.sheets).unwrap_or_default();
             let sheet = |name: &str| sheets.iter().find(|entry| entry.name.eq_ignore_ascii_case(name)).map(|entry| entry.sheet);
-            Some(Arc::new(blocks::picture(&model, entries, &missing, &sheet)))
+            Some((workbook, Arc::new(blocks::picture(&model, entries, &missing, &sheet))))
         })
     });
     // A cell that keeps its own value as text is no memory that the view can read. The engine tells which of them
     // waited for the clock.
     let iteration = session.following::<query::CalcIteration>();
     let delays = Memo::new(move |before: Option<&BTreeSet<Key>>| {
-        let circles = drawn.with(|picture| picture.as_ref().is_some_and(|picture| picture.clock.is_some() && picture.loops.iter().any(|circle| !circle.through_time)));
+        let circles = drawn.with(|drawn| drawn.as_ref().is_some_and(|(_, picture)| picture.clock.is_some() && picture.loops.iter().any(|circle| circle.round == Round::Calculation)));
         match iteration.at(circles.then_some(query::CalcIteration)) {
             Live::Ready(answer) => evidence(answer.body).map(|facts| facts.clock_delays.iter().map(|delay| delay.state).collect()).unwrap_or_default(),
             Live::Idle => BTreeSet::new(),
@@ -64,24 +105,30 @@ pub(super) fn read(session: Session, state: MapState, source: Source) -> Reading
         }
     });
     let picture = Memo::new(move |_| {
-        let picture = drawn.get()?;
+        let (_, picture) = drawn.get()?;
         let delays = delays.get();
         if delays.is_empty() {
             return Some(picture);
         }
         let mut picture = Picture::clone(&picture);
         for circle in &mut picture.loops {
-            circle.through_time |= circle.blocks.iter().any(|index| delays.contains(&picture.blocks[*index].at()));
+            if circle.blocks.iter().any(|index| delays.contains(&picture.blocks[*index].at())) {
+                circle.round = Round::Tick;
+            }
         }
         Some(Arc::new(picture))
     });
-    let values = Memo::new(move |_| source.cells.get().map(|cells| cells.values).unwrap_or_default());
+    let values = Memo::new(move |_| cells.get().map(|cells| cells.values).unwrap_or_default());
     let layout = Memo::new(move |_| {
         let Some(picture) = picture.get() else { return Arc::default() };
-        let moved = studio.moved.with(|moved| (0..picture.blocks.len()).filter_map(|index| Some((index, *moved.get(&word(&picture.blocks[index]))?))).collect());
+        let moved = studio.moved.with(|moved| (0..picture.blocks.len()).filter_map(|index| Some((index, *moved.get(&word(picture.level, &picture.blocks[index]))?))).collect());
         Arc::new(layout::layout(&picture, &moved))
     });
-    let reading = Reading { picture, values, layout };
+    let captions = Memo::new(move |_| {
+        let Some((_, model)) = model.get() else { return Arc::default() };
+        values.with(|values| Arc::new(model.items.iter().filter_map(|item| Some((item.area, captions::read(item, values)?))).collect::<HashMap<_, _>>()))
+    });
+    let reading = Reading { picture, values, layout, captions };
     studio.reading.set(Some(reading));
     on_cleanup(move || {
         if let Some(true) = studio.reading.try_with_untracked(|held| held.is_some_and(|held| held.picture == picture)) {
@@ -106,22 +153,33 @@ pub(super) fn read(session: Session, state: MapState, source: Source) -> Reading
     reading
 }
 
-/// How a block is known from one session to the next: its name, else its place.
-fn word(block: &Block) -> String {
-    block.name.clone().unwrap_or_else(|| format!("{}:{}", block.at().0, extent(block.area)))
+/// How a block is known from one session to the next: its name, else its place. On the picture of a worksheet it
+/// has a place of its own.
+fn word(level: Level, block: &Block) -> String {
+    let word = block.name.clone().unwrap_or_else(|| format!("{}:{}", block.at().0, extent(block.area)));
+    match level {
+        Level::Whole | Level::Sheets => word,
+        Level::Part(area) => format!("{}:{}/{word}", area.0.0, extent(area)),
+    }
 }
 
-pub(super) fn view(session: Session, state: MapState, reading: Reading, formulas: Signal<u64>) -> impl IntoView {
+pub(super) fn view(session: Session, state: MapState, reading: Reading, drawn: Memo<Option<Drawn>>) -> impl IntoView {
     let studio = state.studio;
+    let level = Memo::new(move |_| reading.picture.with(|picture| picture.as_ref().map(|picture| picture.level)));
+    let clock = Memo::new(move |_| reading.picture.with(|picture| picture.as_ref().is_some_and(|picture| picture.clock.is_some())));
+    let bare = Memo::new(move |_| drawn.with(|drawn| drawn.as_ref().is_none_or(|drawn| drawn.bare)));
+    let formulas = Signal::derive(move || drawn.with(|drawn| drawn.as_ref().map_or(0, |drawn| drawn.formulas)));
     let empty = Memo::new(move |_| reading.picture.with(|picture| picture.as_ref().is_none_or(|picture| picture.blocks.is_empty())));
     view! {
         <div class="dna-canvas" data-map-canvas>
-            {director::bar(session, state, reading)}
+            // Time belongs to the whole model. A part of a large workbook shows it only when the clock is in it.
+            <Show when=move || level.get() == Some(Level::Whole) || clock.get()>{director::bar(session, state, reading)}</Show>
             <div class="dna-canvas-middle">
                 <div class="dna-canvas-main">
-                    {tools(session, state)}
+                    {tools(session, state, level)}
                     {move || match empty.get() {
-                        true => start(session).into_any(),
+                        true if level.get() == Some(Level::Whole) => start(session, bare.get()).into_any(),
+                        true => view! { <p class="dna-map-status">"This part of the workbook has no formulas, tables or names."</p> }.into_any(),
                         false => board(session, state, reading, formulas).into_any(),
                     }}
                 </div>
@@ -133,30 +191,34 @@ pub(super) fn view(session: Session, state: MapState, reading: Reading, formulas
 }
 
 /// The row that adds to the model.
-fn tools(session: Session, state: MapState) -> impl IntoView {
+fn tools(session: Session, state: MapState, level: Memo<Option<Level>>) -> impl IntoView {
     let form = state.studio.form;
     let pick = move |kind: Form, title: &'static str, about: &'static str| view! {
         <button type="button" title=about data-map-add-kind=title aria-expanded=move || (form.get() == Some(kind)).to_string()
             on:click=move |_| form.update(|form| *form = if *form == Some(kind) { None } else { Some(kind) })>{title}</button>
     };
+    let writes = Memo::new(move |_| session.offers_command("map.add"));
+    let whole = move || writes.get() && level.get() == Some(Level::Whole);
     view! {
-        <Show when=move || session.offers_command("map.add")>
-            <div class="dna-canvas-tools">
-                {add::form(session, state)}
+        <div class="dna-canvas-tools">
+            <Show when=move || writes.get() && level.get() != Some(Level::Sheets)>{add::form(session, state)}</Show>
+            <Show when=whole>
                 {pick(Form::Stock, "Stock…", "Something that fills and drains over time: a tank, a balance, a population")}
                 {pick(Form::Memory, "Memory…", "Shows what another block was one tick ago: a sensor that is late, a delay")}
-                <span class="dna-canvas-zoom">
-                    <button type="button" data-command="map.zoom" aria-label="Smaller" on:click=move |_| invoke(session, "map.zoom", "out")>"−"</button>
-                    <button type="button" data-command="map.zoom" title="Fit the model in the window" on:click=move |_| invoke(session, "map.zoom", "fit")>
-                        {move || format!("{}%", (state.studio.zoom.get() * 100.0).round())}
-                    </button>
-                    <button type="button" data-command="map.zoom" aria-label="Larger" on:click=move |_| invoke(session, "map.zoom", "in")>"+"</button>
+            </Show>
+            <span class="dna-canvas-zoom">
+                <button type="button" data-command="map.zoom" aria-label="Smaller" on:click=move |_| invoke(session, "map.zoom", "out")>"−"</button>
+                <button type="button" data-command="map.zoom" title="Fit the model in the window" on:click=move |_| invoke(session, "map.zoom", "fit")>
+                    {move || format!("{}%", (state.studio.zoom.get() * 100.0).round())}
+                </button>
+                <button type="button" data-command="map.zoom" aria-label="Larger" on:click=move |_| invoke(session, "map.zoom", "in")>"+"</button>
+                <Show when=move || writes.get()>
                     <button type="button" data-command="map.tidy" title="Put every block back where the wires lead"
                         disabled=move || { state.studio.moved.with(BTreeMap::is_empty) } on:click=move |_| { let _ = session.command("map.tidy"); }>"Tidy up"</button>
-                </span>
-            </div>
-            {move || form.get().map(|kind| memory_form(session, state, kind))}
-        </Show>
+                </Show>
+            </span>
+        </div>
+        {move || form.get().filter(|_| whole()).map(|kind| memory_form(session, state, kind))}
     }
 }
 
@@ -188,11 +250,12 @@ fn memory_form(session: Session, state: MapState, kind: Form) -> impl IntoView {
     }
 }
 
-/// An empty workbook says how to begin, and has models to look at.
-fn start(session: Session) -> impl IntoView {
+/// A workbook without names and formulas says how to begin, and an empty one has models to look at.
+fn start(session: Session, bare: bool) -> impl IntoView {
     view! {
         <div class="dna-canvas-start" data-map-start>
             <h2>"Build a model from blocks and wires"</h2>
+            {(!bare).then(|| view! { <p>"This workbook has values, but no names, tables or formulas yet, so there is nothing to draw. Give a cell a name in the grid and it is a block here."</p> })}
             <p>"Type a line above, such as "<code>"Price = 120"</code>", and then "<code>"Revenue = Price * Units"</code>
                 ". Each line is a block, and each name a formula reads is a wire. The blocks are named cells of this workbook."</p>
             <p>"For something that changes over time, add a stock. The model then gets a clock that you run, pause and step."</p>
@@ -233,7 +296,7 @@ fn board(session: Session, state: MapState, reading: Reading, formulas: Signal<u
             Drag::Block { index, from, at, far } => {
                 let far = far || (to.0 - from.0).hypot(to.1 - from.1) > 5.0;
                 drag.set(Some(Drag::Block { index, from, at, far }));
-                if far && let Some(block) = reading.picture.with_untracked(|picture| picture.as_ref().and_then(|picture| picture.blocks.get(index).map(word))) {
+                if far && let Some(block) = reading.picture.with_untracked(|picture| picture.as_ref().and_then(|picture| picture.blocks.get(index).map(|block| word(picture.level, block)))) {
                     let place = ((at.0 + to.0 - from.0).max(4.0).round(), (at.1 + to.1 - from.1).max(4.0).round());
                     // A model that changes size under the hand is hard to arrange.
                     studio.fits.set(false);
@@ -312,13 +375,23 @@ fn board(session: Session, state: MapState, reading: Reading, formulas: Signal<u
     }
 }
 
+/// How a wire's value arrives, where that is not at once.
+fn told(wire: &Wire) -> Option<&'static str> {
+    match (wire.into, wire.step) {
+        (Into::Next, _) => Some(" (next tick)"),
+        (_, Some(Step::Before)) => Some(" (from the cell before)"),
+        (_, Some(Step::After)) => Some(" (from the cell after)"),
+        _ => None,
+    }
+}
+
 /// The wires as sentences, for reading without the picture.
 fn connections(reading: Reading) -> impl IntoView {
     let picture = reading.picture.get().unwrap_or_default();
     let label = |index: usize| picture.blocks[index].name.clone().unwrap_or_else(|| extent(picture.blocks[index].area));
     let count = picture.wires.len();
     let entries = picture.wires.iter().map(|wire| view! {
-        <li>{label(wire.from)}<span aria-label="feeds">" → "</span>{label(wire.to)}{(wire.into == Into::Next).then_some(" (next tick)")}</li>
+        <li>{label(wire.from)}<span aria-label="feeds">" → "</span>{label(wire.to)}{told(wire)}</li>
     }).collect_view();
     view! {
         <section class="dna-map-list dna-canvas-list" aria-label="Workbook connections"><h2>{format!("{count} connections")}</h2><ul>{entries}</ul></section>
@@ -349,7 +422,7 @@ fn wires(session: Session, state: MapState, reading: Reading) -> impl IntoView {
             {move || reading.picture.get().map(|picture| (0..picture.wires.len()).map(|index| {
                 let wire = picture.wires[index];
                 // A wire that closes a circle within one calculation looks different from one that waits for a tick.
-                let circle = picture.loops.iter().any(|held| !held.through_time && {
+                let circle = picture.loops.iter().any(|held| held.round == Round::Calculation && {
                     held.blocks.iter().position(|at| *at == wire.from).is_some_and(|at| held.blocks[(at + 1) % held.blocks.len()] == wire.to)
                 });
                 let path = Memo::new(move |_| reading.layout.with(|layout| layout.wires.get(index).cloned().unwrap_or_default()));
@@ -375,7 +448,12 @@ fn block<P: Fn(i32, i32) -> (f64, f64) + Copy + 'static>(
     let held = picture.blocks[index].clone();
     let at = held.at();
     let kind = held.kind;
-    let label = held.name.clone().unwrap_or_else(|| place(session, held.area));
+    let (area, fails) = (held.area, held.fails);
+    let known = held.name.clone().unwrap_or_else(|| place(session, held.area));
+    // What the block is called: its name, else the text beside its cells with their address after it.
+    let caption = Memo::new(move |_| reading.captions.with(|captions| captions.get(&held.area).cloned()));
+    let label = { let known = known.clone(); move || caption.get().unwrap_or_else(|| known.clone()) };
+    let beside = { let known = known.clone(); move || caption.get().map(|_| known.clone()) };
     let chosen = chosen(session, reading);
     let lit = move || studio.lit.get().is_some_and(|circle| {
         reading.picture.with(|picture| picture.as_ref().and_then(|picture| picture.loops.get(circle)).is_some_and(|held| held.blocks.contains(&index)))
@@ -387,19 +465,30 @@ fn block<P: Fn(i32, i32) -> (f64, f64) + Copy + 'static>(
     let under = described(picture, &held);
     let channel = Memo::new(move |_| studio.probes.with(|probes| probes.iter().position(|probe| *probe == at)));
     let missing = held.name.clone().filter(|_| kind == Kind::Missing);
-    let scope = matches!(kind, Kind::Run | Kind::Table).then_some(Scope::Block(held.area));
-    let command = match (&missing, scope) {
-        (Some(_), _) => "map.define",
-        (_, Some(_)) => "map.open",
-        _ => "map.select",
+    let scope = match kind {
+        Kind::Sheet => Some(Scope::Sheet(Sheet(at.0, at.1))),
+        Kind::Region | Kind::Table => Some(Scope::Block(held.area)),
+        _ => None,
     };
-    let title = format!("{label}\n{}", if missing.is_some() { "A formula reads this name. Press to add it.".into() } else if single { format!("{} · {}", place(session, held.area), held.entry) } else { under.clone() });
+    // A hidden worksheet can't be selected, so a press opens it.
+    let hidden = kind == Kind::Sheet && session.summary().is_some_and(|summary| summary.sheets.iter().any(|entry| entry.sheet == Sheet(at.0, at.1) && !entry.visible));
+    let command = if missing.is_some() { "map.define" } else if hidden { "map.open" } else { "map.select" };
+    let title = format!("{known}\n{}", if missing.is_some() { "A formula reads this name. Press to add it.".into() } else if single { format!("{} · {}", place(session, held.area), held.entry) } else { under.clone() });
     let spark = move || {
         let shows = kind.remembers() || channel.get().is_some();
-        let line = shows.then(|| studio.recording.with(|recording| recording.now.series.get(&at).map(|series| recording::spark(series)))).flatten();
+        let line = if kind == Kind::Run {
+            // A filled formula is a series of its own: along the row or down the column.
+            reading.values.with(|values| {
+                let cells = (held.area.0.2..=held.area.1.2).flat_map(|row| (held.area.0.3..=held.area.1.3).map(move |column| Key(at.0, at.1, row, column)));
+                let series: Vec<f64> = cells.take(LINE_CELLS as usize + 1).map(|at| values.get(&at).and_then(number).unwrap_or(f64::NAN)).collect();
+                (series.len() as u64 <= LINE_CELLS && series.iter().filter(|value| value.is_finite()).count() > 1).then(|| recording::spark(&series))
+            })
+        } else {
+            shows.then(|| studio.recording.with(|recording| recording.now.series.get(&at).map(|series| recording::spark(series)))).flatten()
+        };
         view! { <svg class="dna-block-spark" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><path d=line.unwrap_or_default()/></svg> }
     };
-    let name = label.clone();
+    let name = known.clone();
     view! {
         <div class=format!("dna-block dna-block-{}", kind.word()) role="listitem" class:dna-block-chosen=move || chosen.get() == Some(index) class:dna-block-lit=lit
             style:left=move || format!("{}px", spot.get().x) style:top=move || format!("{}px", spot.get().y)
@@ -410,22 +499,32 @@ fn block<P: Fn(i32, i32) -> (f64, f64) + Copy + 'static>(
                     let place = spot.get_untracked();
                     drag.set(Some(Drag::Block { index, from: point(event.client_x(), event.client_y()), at: (place.x, place.y), far: false }));
                 }
-                on:dblclick=move |_| if single && kind != Kind::Clock { let _ = session.command("map.edit"); }
+                on:dblclick=move |_| match scope {
+                    Some(scope) => invoke(session, "map.open", scope),
+                    None => if single && kind != Kind::Clock { let _ = session.command("map.edit"); },
+                }
                 on:click=move |_| match (&missing, scope) {
                     (Some(name), _) => invoke(session, "map.define", name),
-                    (_, Some(scope)) => invoke(session, "map.open", scope),
-                    _ => invoke(session, "map.select", at),
+                    (_, Some(scope)) if hidden => invoke(session, "map.open", scope),
+                    // A worksheet keeps the cell that is selected on it.
+                    (_, Some(Scope::Sheet(sheet))) => session.navigate(Target::Source(SourceRef::Sheet(sheet))),
+                    _ if single => invoke(session, "map.select", at),
+                    _ => invoke(session, "map.select", area),
                 }>
-                <span class="dna-block-head"><strong>{label}</strong>{mark(kind).map(|mark| view! { <i aria-hidden="true">{mark}</i> })}</span>
+                <span class="dna-block-head"><strong>{label}</strong>{move || beside().map(|place| view! { <small>{place}</small> })}{mark(kind).map(|mark| view! { <i aria-hidden="true">{mark}</i> })}</span>
                 {single.then(|| view! {
                     <b class="dna-map-value" class:dna-map-error=move || shown.get().is_some_and(|(_, error)| error) data-map-value>
                         {move || shown.get().map(|(text, _)| text)}
                     </b>
                 })}
-                <span class="dna-block-under">{under}</span>
-                {kind.remembers().then_some(spark)}
+                <span class="dna-block-under" class:dna-map-error=fails>{under}</span>
+                {(kind.remembers() || kind == Kind::Run).then_some(spark)}
             </button>
             {(!kind.remembers() && single && kind != Kind::Clock).then(|| view! { <span class="dna-block-corner">{spark}</span> })}
+            {scope.map(|scope| view! {
+                <button type="button" class="dna-block-open" data-command="map.open" title="Open it on a picture of its own (Enter)"
+                    aria-label=format!("Open {known}") on:click=move |_| invoke(session, "map.open", scope)>"⤢"</button>
+            })}
             {single.then(|| {
                 let own = held.name.clone().unwrap_or_else(|| a1(at));
                 view! {
@@ -443,9 +542,11 @@ fn block<P: Fn(i32, i32) -> (f64, f64) + Copy + 'static>(
     }
 }
 
+/// An address as the picture needs it: a picture of one worksheet doesn't repeat that worksheet's name on every block.
 fn place(session: Session, area: Area) -> String {
+    let whole = session.local::<MapState>().scope(session) == Scope::Book;
     let several = session.summary().is_some_and(|summary| summary.sheets.iter().filter(|entry| entry.worksheet).count() > 1);
-    if several { format!("{}!{}", sheet_name(session, Sheet(area.0.0, area.0.1)), extent(area)) } else { extent(area) }
+    if whole && several { format!("{}!{}", sheet_name(session, Sheet(area.0.0, area.0.1)), extent(area)) } else { extent(area) }
 }
 
 /// What the cell shows, and "Empty" for nothing. A long number has fewer digits, as Excel shows it in a narrow
@@ -466,6 +567,8 @@ fn mark(kind: Kind) -> Option<&'static str> {
         Kind::Memory => Some("z⁻¹"),
         Kind::Clock => Some("◷"),
         Kind::Formula => Some("ƒ"),
+        Kind::Run => Some("ƒ…"),
+        Kind::Table => Some("▤"),
         _ => None,
     }
 }
@@ -497,11 +600,12 @@ fn described(picture: &Picture, block: &Block) -> String {
         Kind::Memory => format!("was {} one tick ago", block.entry.trim_start_matches('=')),
         Kind::Clock => String::new(),
         Kind::Range => "Range".into(),
-        Kind::Run => match block.area.area() {
-            Some(area) => format!("Filled over {} cells", area.cell_count()),
-            None => "Filled formula".into(),
+        Kind::Run => match block.step {
+            Some(_) => format!("↻ {}", block.entry),
+            None => block.entry.clone(),
         },
-        Kind::Table => "Table".into(),
+        Kind::Table => format!("Table, {}", block.note.as_deref().unwrap_or_default()),
+        Kind::Sheet | Kind::Region => block.note.clone().unwrap_or_default(),
         Kind::Missing => "Not in the workbook yet".into(),
     }
 }

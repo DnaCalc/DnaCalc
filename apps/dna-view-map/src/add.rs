@@ -4,6 +4,8 @@
 
 use super::*;
 use calc_skin::{Batch, Budget, Change, ModelChange, NameChange, NameScope, PlacementKind, Refusal};
+use crate::blocks::Kind;
+use crate::memories;
 use dna_kit::Seam;
 use dna_kit::named_line::{Line, definition, line};
 use std::collections::VecDeque;
@@ -196,7 +198,7 @@ fn describe(session: Session, state: MapState, at: Key, then: impl FnOnce(Option
 /// Puts the selected box into the line, ready to be changed.
 pub(super) fn edit(session: Session, state: MapState) -> Result<(), String> {
     let at = session.active().ok_or("Select a block first.")?;
-    if studio::edit_memory(state, at) {
+    if memories::edit_memory(state, at) {
         return Ok(());
     }
     describe(session, state, at, move |name, input, _, _| {
@@ -216,7 +218,7 @@ pub(super) fn remove(session: Session, state: MapState) -> Result<(), String> {
         return Err("Finish the change in progress first.".into());
     }
     let at = session.active().ok_or("Select a block first.")?;
-    if studio::remove_memory(session, state.studio, at)? {
+    if memories::remove_memory(session, state.studio, at)? {
         return Ok(());
     }
     describe(session, state, at, move |name, _, left, model| {
@@ -235,6 +237,34 @@ pub(super) fn remove(session: Session, state: MapState) -> Result<(), String> {
         let label = format!("Remove {}", name.unwrap_or_else(|| a1(at)));
         send(session, state, at, label, model, changes);
     });
+    Ok(())
+}
+
+/// A wire drawn from one block to another starts the reader's formula in the line. Nothing changes before Enter.
+pub(super) fn connect(state: MapState, from: Key, to: Option<Key>) -> Result<(), String> {
+    let picture = state.studio.picture().ok_or("Open the Model map first.")?;
+    let source = picture.name_of(from).ok_or("Give the block a name first: a wire reads a name.")?;
+    let Some(to) = to else {
+        state.editing.set(None);
+        state.line.set(format!(" = {source}"));
+        focus_at(state, 0);
+        return Ok(());
+    };
+    let block = picture.block_at(to).map(|index| &picture.blocks[index]).ok_or("Drop the wire on a block.")?;
+    let target = block.memory.map_or(block.at(), |memory| memory.next);
+    if !block.single() || block.kind == Kind::Clock {
+        return Err("A wire can end at one cell. Change this block on the worksheet.".into());
+    }
+    let name = picture.name_of(target).ok_or("Give the block a name first.")?;
+    // A value makes place for the formula; a formula keeps what it has.
+    let text = match block.entry.strip_prefix('=') {
+        Some(formula) if crate::model::names_read(&block.entry).iter().any(|held| held.eq_ignore_ascii_case(source)) => formula.to_owned(),
+        Some(formula) => format!("{formula} + {source}"),
+        None => source.to_owned(),
+    };
+    state.editing.set(Some((target, Some(name.to_owned()))));
+    state.line.set(format!("{name} = {text}"));
+    focus(state);
     Ok(())
 }
 

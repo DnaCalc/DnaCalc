@@ -4,21 +4,3 @@ property 7	Last author type 4 Empty
 property 11	Creation date type 3 Empty []
 property 12	Last save time type 3 Empty []
 property 21	Company type 4 Empty
-Values 2 gave	=SERIES(,,{1},1) 1 done
-XValues 2	error 1004 Application-defined or object-defined error =SERIES(,,{1},1)
-Name 2	done =SERIES("2",,{1},1) 2
-Values 2,3 gave	=SERIES(,,{1},1) 1 done
-XValues 2,3	error 1004 Application-defined or object-defined error =SERIES(,,{1},1)
-Name 2,3	done =SERIES("2,3",,{1},1) 2,3
-Values J1:J3 gave	=SERIES(,,{1},1) 1 done
-XValues J1:J3	error 1004 Application-defined or object-defined error =SERIES(,,{1},1)
-Name J1:J3	done =SERIES("J1:J3",,{1},1) J1:J3
-Values =J1:J3 gave	=SERIES(,,{1},1) 1 done
-XValues =J1:J3	error 1004 Application-defined or object-defined error =SERIES(,,{1},1)
-Name =J1:J3	error 1004 Application-defined or object-defined error =SERIES(,,{1},1) Series1
-Values Other_ gave	=SERIES(,,{1},1) 1 done
-XValues Other_	error 1004 Application-defined or object-defined error =SERIES(,,{1},1)
-Name Other_	done =SERIES("Other_",,{1},1) Other_
-Values text gave	=SERIES(,,{1},1) 1 done
-XValues text	error 1004 Application-defined or object-defined error =SERIES(,,{1},1)
-Name text	done =SERIES("text",,{1},1) text
