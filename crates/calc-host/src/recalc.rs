@@ -502,7 +502,7 @@ impl calc_fml::RtdConnector for RecordingConnector {
         }
         // The model clock is the host's own, in process: no reach outside the workbook.
         let in_process = topic.server.is_empty()
-            && topic.progid.eq_ignore_ascii_case(crate::model_clock::PROG_ID);
+            && topic.progid.eq_ignore_ascii_case(calc_clock::PROG_ID);
         let allowed = if declared && !in_process {
             policy.decide_and_audit(
                 calc_object_model::descriptor::Capability::ComActivate,

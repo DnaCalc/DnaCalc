@@ -21,6 +21,8 @@ schedule-trace = ["calc-engine/schedule-trace"]
 # step is shown (HOST to FML).
 [dependencies]
 calc-catalogue = { path = "../calc-catalogue" }
+# The clock counts here as it does in the add-in for Excel.
+calc-clock = { path = "../calc-clock" }
 calc-value = { path = "../calc-value" }
 # The C API numbers and the workbook an add-in's command sees; no memory layout (dc-4oxcr).
 calc-xll-values = { path = "../calc-xll-values" }
