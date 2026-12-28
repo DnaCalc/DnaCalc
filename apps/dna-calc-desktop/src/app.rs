@@ -77,6 +77,8 @@ struct Options {
     /// Answer the page's print requests without the native print dialog, which blocks the page
     /// until a person closes it (a headless browser's `print()` also returns at once).
     no_print_ui: bool,
+    /// Show every workbook in the one window, as the page in a browser does, for tests that drive that window.
+    one_window: bool,
     /// A workbook file to open as the page starts (`--open FILE`, or a path as the first argument).
     open: Option<PathBuf>,
     automation: bool,
@@ -115,6 +117,7 @@ fn options(args: &[String]) -> Result<Options, String> {
         hidden: false,
         save_dir: None,
         no_print_ui: false,
+        one_window: false,
         open: None,
         automation: false,
         embedding: false,
@@ -154,6 +157,7 @@ fn options(args: &[String]) -> Result<Options, String> {
             "--webview-args" => o.webview_args = value()?,
             "--hidden" => o.hidden = true,
             "--no-print-ui" => o.no_print_ui = true,
+            "--one-window" => o.one_window = true,
             "--save-dir" => o.save_dir = Some(PathBuf::from(value()?)),
             "--open" => o.open = Some(PathBuf::from(value()?)),
             "--trust-macros" => o.trust_macros = true,
@@ -1210,7 +1214,7 @@ Open the download page now?"
         active: RefCell::new(window.clone()),
         serving: RefCell::default(),
         // A COM client's program shows its workbooks in the window that `Application.Hwnd` names.
-        own_windows: (!o.automation && !o.headless && o.probe.is_none()).then(windows::Windows::new),
+        own_windows: (!o.automation && !o.headless && !o.one_window && o.probe.is_none()).then(windows::Windows::new),
         options: o.clone(),
         addins: RefCell::new(addins),
         addin_list,
