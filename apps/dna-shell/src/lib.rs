@@ -62,7 +62,7 @@ pub fn formula(
         <div class="dna-fe-frame" data-skin0="frame">
             <header class="dna-fe-mast">
                 <span class="dna-fe-mark" aria-hidden="true"><i></i><i></i></span>
-                <span>"DNA Calc"</span>
+                <span>{calc_identity::THIS.name}</span>
                 <h1 class="dna-fe-mast-title">"Formula Explorer"</h1>
             </header>
             <main class="dna-fe-stage">{stage}</main>

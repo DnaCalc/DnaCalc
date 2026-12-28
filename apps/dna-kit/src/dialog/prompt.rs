@@ -15,7 +15,7 @@ use dna_forms::{Event, Handle, Value};
 use leptos::prelude::*;
 
 /// The title Excel gives a prompt without one is its own name.
-const APPLICATION: &str = "DNA Calc";
+const APPLICATION: &str = calc_identity::THIS.name;
 
 /// The caption of a `MsgBox` result, with its access key.
 fn button(code: i32) -> (&'static str, Option<char>) {

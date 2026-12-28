@@ -695,6 +695,7 @@ dependencies = [
  "base64 0.22.1",
  "calc-func",
  "calc-host",
+ "calc-identity",
  "calc-object-model",
  "calc-value",
  "calc-xll-abi",
@@ -957,6 +958,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "calc-identity"
+version = "0.3.0"
+dependencies = [
+ "wasm-bindgen-test",
+]
+
+[[package]]
 name = "calc-js-host"
 version = "0.3.0"
 dependencies = [
@@ -1039,6 +1047,7 @@ version = "0.3.0"
 dependencies = [
  "block2 0.6.2",
  "calc-glyphs",
+ "calc-identity",
  "calc-macro-security",
  "calc-surrogate-wire",
  "fontdb",
@@ -2740,6 +2749,7 @@ dependencies = [
  "calc-grid-draw",
  "calc-host",
  "calc-host-vba",
+ "calc-identity",
  "calc-js-host",
  "calc-macro-security",
  "calc-object-model",
@@ -2892,6 +2902,7 @@ dependencies = [
  "base64 0.22.1",
  "calc-catalogue",
  "calc-formula-kernel",
+ "calc-identity",
  "calc-skin",
  "dna-ext-sdk",
  "dna-forms",
@@ -2960,6 +2971,7 @@ version = "0.3.0"
 dependencies = [
  "calc-doc",
  "calc-host",
+ "calc-identity",
  "calc-macro-security",
  "calc-skin",
  "calc-skin-host",
@@ -3010,6 +3022,7 @@ name = "dna-terminal"
 version = "0.3.0"
 dependencies = [
  "calc-formula-kernel",
+ "calc-identity",
  "calc-skin",
  "crossterm",
  "dna-skin-runtime",
@@ -3141,6 +3154,7 @@ dependencies = [
  "calc-grid-draw",
  "calc-host",
  "calc-host-vba",
+ "calc-identity",
  "calc-macro-security",
  "calc-object-model",
  "calc-office-js",
@@ -9144,6 +9158,7 @@ dependencies = [
  "calc-func",
  "calc-host",
  "calc-host-vba",
+ "calc-identity",
  "calc-macro-security",
  "calc-object-model",
  "calc-oracle-excel",
