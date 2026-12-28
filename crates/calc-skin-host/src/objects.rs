@@ -142,6 +142,8 @@ pub(crate) fn worksheet_objects(
         let shape = shown.as_ref();
         let mut object = drawing(host, sheet, shape, meter)?;
         object.layer = shape_layers[&shape.id];
+        // A press on a control that waits for the file's macros says so, or starts them.
+        object.has_macro |= shape.kept.as_deref() == Some("ActiveX control") && !live.runs() && host.has_vba_project();
         if let Some(place) = moved {
             object.frame = Some(frame(place));
         }

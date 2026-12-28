@@ -106,6 +106,8 @@ pub struct CompiledPlan {
     /// Whether single cells that hold ordinary numbers are all an evaluation needs
     /// ([`FormulaInstance::over_ordinary_numbers`]).
     over_numbers: bool,
+    /// What [`CompiledPlan::has_user_calls`] answers: it is asked several times at each calculation.
+    user_calls: bool,
     name_bindings: Box<[crate::reference::NameBindingProof]>,
     callable_bindings: Box<[crate::CallableBindingProof]>,
     /// The C API add-ins' functions that the formula names bare: the register ID and the block that calls the function
@@ -324,11 +326,7 @@ impl CompiledPlan {
     /// Conservative effect boundary for pure-result reuse. A user function in any branch
     /// keeps the whole formula out of that path until callable capabilities are modeled.
     pub fn has_user_calls(&self) -> bool {
-        self.blocks.iter().any(|block| {
-            block
-                .iter()
-                .any(|instruction| matches!(instruction, Instruction::UserCall { .. }))
-        })
+        self.user_calls
     }
 
     /// Whether the plan may call a D function, whose criteria are formulas compiled as it runs.

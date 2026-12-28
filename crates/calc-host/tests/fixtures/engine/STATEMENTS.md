@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **678 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **687 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,11 +26,11 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 678 or select a group](#run-from-the-repository-root).
+[Run all 687 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
-This snapshot covers all 805 workbooks on 28 December 2026. Only the cases under "Open", two `fuzz-*` cases, two cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 814 workbooks on 28 December 2026. Only the cases under "Open", two `fuzz-*` cases, two cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -59,6 +59,7 @@ This snapshot covers all 805 workbooks on 28 December 2026. Only the cases under
 | Its own cell in a record or an array criterion that is left out | DSUM and the other database functions read the field only in the records that meet the criteria, and SUMIF with a criterion for each cell reads only the rows that criterion selects. | `own-cell-left-out`, `own-cell-iterated` |
 | A what-if table whose input cell is deleted | The table stays and shows `#REF!`, with `=TABLE(,#REF!)`. CalculateRowMajorOrder and Range.Calculate leave its cells. | `table-input-deleted*`, `table-range-calculate` |
 | Sums near zero in a name | The last addition of a name's formula is adjusted near zero, also in an array of one element. | `near-zero-lambda` |
+| Names that follow a formula cut to another sheet | The other sheet gets the name only when the formula uses it as a name without its sheet, and neither that sheet nor the workbook has one. A text, INDIRECT, `Grid!UnitPrice` and a variable of LET take nothing along. | `other-cutname-*` |
 | Long chains of spills that read each other's second cell | They all settle, however long the chain is. DNA Calc stopped after 32 rounds and refused the rest. | `gc-wave-*` |
 | A minus directly before a zero | It is part of the number each time a formula is read: a file's `=--0` is `=-0` once opened. `=- 0` stays. | `signed-zeros` |
 
@@ -67,6 +68,34 @@ This snapshot covers all 805 workbooks on 28 December 2026. Only the cases under
 | All data rows of a table deleted with their sheet rows | Excel deletes all rows but one, calculates, and empties the last without calculating. So a reader shows the last row's value until the next calculation. DNA Calc shows 0 at once. Automatic calculation only. | `list-rows-all-deleted` |
 
 ## Further experiments
+
+### Cutting a text formula to another sheet changes what a name means
+
+[HyperFormula #1411](https://github.com/handsontable/hyperformula/issues/1411) asks which changed cells a cut and paste reports. That prompted a check of cells outside the destination. The [DNA Calc move logic](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1683-L1726) and its [text search](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L2507-L2514) suggested testing which spellings cause a local name to travel. The experiments compare worksheet values and formula text. They do not inspect a change list or the name table.
+
+- [A quoted word](other-cutname-literal/scenario.json) is enough. Only Grid defines `UnitPrice`, pointing at A1 with value 2. On Out, C1 contains `=UnitPrice` and starts at `#NAME?` in both engines. At step 1 cut `="UnitPrice"` from Grid!B1 to Out!B1. The text agrees, yet C1 stays at `#NAME?` in Excel and becomes 2 (`n:4000000000000000`) in DNA Calc. A new reader in D1 reproduces the difference. Changing Grid!A1 to 11 changes both DNA Calc readers. [Joining two strings](other-cutname-joined/scenario.json) gives the same displayed text and the readers agree. A LET variable also leaves them in agreement.
+- [A qualified reference](other-cutname-qualified/scenario.json) still reads Grid in both engines, but only DNA Calc resolves the unqualified readers on Out. With [INDIRECT](other-cutname-indirect/scenario.json), the moved cell itself gives Excel `#REF!` and DNA Calc 2. Moving [an unqualified reference](other-cutname-direct/scenario.json) makes all three cells follow Grid in both engines.
+- [A workbook definition](other-cutname-global/scenario.json) changes the direct reference result. Excel follows Out!A1 from 7 to 17 while DNA Calc follows Grid!A1 from 2 to 11. Moving just the literal also redirects the two readers in DNA Calc. Giving Out its own local definition prevents that difference.
+
+All five divergences persist through full calculation and dependency rebuild. The formula texts match throughout.
+
+```text
+cargo xtask scenario --case other-cutname-literal --case other-cutname-joined --case other-cutname-global --out target/cut-names
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `87706dc7dcb1` were compared across 9 workbooks and 57 states. Of 153 formula readings, 93 matched and 60 differed. A fresh Excel session reproduced all 57 states in 9 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [DNA Calc / Cross-sheet cuts and local names](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1683-L1726) | [other-cutname-direct](other-cutname-direct/scenario.json) | Use the actual local name in the moved formula. Change the cell it refers to. | 0 | 0 |
+| [DNA Calc / Cross-sheet cuts and local names](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1683-L1726) | [other-cutname-global](other-cutname-global/scenario.json) | Give UnitPrice a workbook definition as well as a Grid definition. Move a direct reference and edit the two inputs separately. | 17 | 0 |
+| [DNA Calc / Cross-sheet cuts and local names](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1683-L1726) | [other-cutname-indirect](other-cutname-indirect/scenario.json) | Use the text as the address in INDIRECT. Check the moved formula and two unqualified readers. | 14 | 0 |
+| [DNA Calc / Cross-sheet cuts and local names](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1683-L1726) | [other-cutname-joined](other-cutname-joined/scenario.json) | Build the same text from two strings. Neither string contains the full name. | 0 | 0 |
+| [DNA Calc / Cross-sheet cuts and local names](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1683-L1726) | [other-cutname-let](other-cutname-let/scenario.json) | Bind UnitPrice inside LET and return that variable. Check whether unrelated readers can resolve UnitPrice. | 0 | 0 |
+| [DNA Calc / Cross-sheet cuts and local names](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1683-L1726) | [other-cutname-literal](other-cutname-literal/scenario.json) | Move a formula returning the name as text. Compare an existing Out reader with one entered after the cut. | 9 | 0 |
+| [DNA Calc / Cross-sheet cuts and local names](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1683-L1726) | [other-cutname-qualified](other-cutname-qualified/scenario.json) | Qualify the name with its original sheet. Compare the moved formula with unqualified readers. | 9 | 0 |
+| [DNA Calc / Cross-sheet cuts and local names](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1683-L1726) | [other-cutname-shadow](other-cutname-shadow/scenario.json) | With a workbook definition present, move only the literal text. Edit the two inputs separately. | 11 | 0 |
+| [DNA Calc / Cross-sheet cuts and local names](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1683-L1726) | [other-cutname-taken](other-cutname-taken/scenario.json) | Also define UnitPrice locally on Out. Check whether moving a literal changes which input the readers follow. | 0 | 0 |
 
 ### A spill chain can finish while its last reader is refused
 
@@ -1418,13 +1447,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 678 cases against saved Excel readings.
+# Replay all 687 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
-# Replay the 129 cases from other implementations and conformance reports.
+# Replay the 138 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 497 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 506 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.

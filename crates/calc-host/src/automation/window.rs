@@ -34,6 +34,11 @@ fn refused() -> AutoError {
     AutoError::excel(1004, "Application-defined or object-defined error")
 }
 
+/// `Windows("Book7.xlsx")` where no such book is open.
+fn missing() -> AutoError {
+    AutoError::excel(9, "Subscript out of range")
+}
+
 impl WorkbookAutomation {
     pub(super) fn register_window(handlers: &mut Handlers<Self>) -> Vec<String> {
         let mut pending = Vec::new();
@@ -267,12 +272,12 @@ impl WorkbookAutomation {
                         })
                     }
                     other => {
-                        let i = geometry::integer(other).map_err(|_| refused())?;
-                        let idx = usize::try_from(i.checked_sub(1).ok_or_else(refused)?).map_err(|_| refused())?;
+                        let i = geometry::integer(other).map_err(|_| missing())?;
+                        let idx = usize::try_from(i.checked_sub(1).ok_or_else(missing)?).map_err(|_| missing())?;
                         windows.get(idx)
                     }
                 };
-                Ok(Self::window_object(found.ok_or_else(refused)?.0))
+                Ok(Self::window_object(found.ok_or_else(missing)?.0))
             });
         }
         self.with_target(target, |_, meta| {
@@ -290,13 +295,13 @@ impl WorkbookAutomation {
                     })
                 }
                 other => {
-                    let i = geometry::integer(other).map_err(|_| refused())?;
-                    usize::try_from(i.checked_sub(1).ok_or_else(refused)?)
+                    let i = geometry::integer(other).map_err(|_| missing())?;
+                    usize::try_from(i.checked_sub(1).ok_or_else(missing)?)
                         .ok()
                         .and_then(|idx| numbers.get(idx).copied())
                 }
             };
-            let number = found.ok_or_else(refused)?;
+            let number = found.ok_or_else(missing)?;
             Ok(Self::window_object(WindowId { workbook: meta.workbook, number }))
         })
     }
@@ -946,7 +951,13 @@ impl WorkbookAutomation {
     }
 
     fn freeze_panes(&self, target: &ObjectRef, sheet: SheetId, freeze: bool) -> Reply {
-        let _ = target;
+        let mut shown = (28, 15);
+        if freeze && let Ok(AutoValue::Object(range)) = self.invoke_named(target, "VisibleRange", InvokeKind::Get, &[]) {
+            self.with_range(&range, |_, _, range, _| {
+                shown = (range.areas()[0].row_count(), range.areas()[0].column_count());
+                Ok(AutoValue::Empty)
+            })?;
+        }
         self.with_write(|session| {
             let (rows, columns) = if freeze {
                 let active = session.selection().active.ok_or_else(|| {
@@ -954,15 +965,11 @@ impl WorkbookAutomation {
                 })?;
                 let stored = session.host().sheet_view(sheet).unwrap_or_default();
                 let (top, left) = stored.top_left.unwrap_or((1, 1));
-                let rows = active.row().saturating_sub(top);
-                let columns = active.column().saturating_sub(left);
-                if rows == 0 && columns == 0 {
-                    return Err(AutoError::not_modelled(
-                        "Window.FreezePanes at the first visible cell (Excel freezes at the window's middle)",
-                        REMAINDER,
-                    ));
+                match (active.row().saturating_sub(top), active.column().saturating_sub(left)) {
+                    // At the first cell shown Excel freezes in the middle of the window.
+                    (0, 0) => (shown.0 / 2, shown.1 / 2),
+                    steps => steps,
                 }
-                (rows, columns)
             } else {
                 (0, 0)
             };

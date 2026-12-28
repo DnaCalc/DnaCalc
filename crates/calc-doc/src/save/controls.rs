@@ -274,14 +274,19 @@ pub(super) fn item_list(control: &FormControl) -> String {
     format!("<itemLst xmlns=\"{X14}\">{items}</itemLst>")
 }
 
-pub(crate) fn vml_shape(control: &FormControl, first: bool) -> String {
-    let (_, vml_anchor) = anchor(control);
-    // These elements say that it does not move or size with its cells.
-    let mut data = String::from(match control.edit_as.as_deref() {
+/// How a control follows its cells, in its client data: what is there says what it does not do.
+pub(super) fn vml_follows(edit_as: Option<&str>) -> &'static str {
+    match edit_as {
         None => "",
         Some("oneCell") => "<x:SizeWithCells/>",
         Some(_) => "<x:MoveWithCells/><x:SizeWithCells/>",
-    });
+    }
+}
+
+pub(crate) fn vml_shape(control: &FormControl, first: bool) -> String {
+    let (_, vml_anchor) = anchor(control);
+    // These elements say that it does not move or size with its cells.
+    let mut data = String::from(vml_follows(control.edit_as.as_deref()));
     data.push_str(&format!("<x:Anchor>{vml_anchor}</x:Anchor>{}", if control.locked { "" } else { "<x:Locked>False</x:Locked>" }));
     if let Some(macro_name) = &control.macro_name {
         data.push_str(&format!("<x:FmlaMacro>{}</x:FmlaMacro>", escape(&file_macro(macro_name))));
@@ -352,10 +357,11 @@ pub(crate) fn vml_shape(control: &FormControl, first: bool) -> String {
     let (fill, stroke) = if matches!(control.kind.as_str(), "Button" | "GBox") { ("", "") } else { (" filled=\"f\" fillcolor=\"window [65]\"", " stroked=\"f\" strokecolor=\"windowText [64]\"") };
     let visibility = if control.hidden { ";visibility:hidden" } else { "" };
     format!(
-        "<v:shape id=\"_x0000_s{id}\" type=\"#_x0000_t201\" style=\"position:absolute;margin-left:0;margin-top:0;width:15pt;height:60pt;z-index:1;mso-wrap-style:tight{visibility}\" o:insetmode=\"auto\"{fill}{stroke} o:preferrelative=\"t\"><v:path o:connecttype=\"none\"/>{text}<o:lock v:ext=\"edit\" rotation=\"t\"{shape}/><x:ClientData ObjectType=\"{kind}\">{data}</x:ClientData></v:shape>",
+        "<v:shape id=\"_x0000_s{id}\" type=\"#_x0000_t201\"{alt} style=\"position:absolute;margin-left:0;margin-top:0;width:15pt;height:60pt;z-index:1;mso-wrap-style:tight{visibility}\" o:insetmode=\"auto\"{fill}{stroke} o:preferrelative=\"t\"><v:path o:connecttype=\"none\"/>{text}<o:lock v:ext=\"edit\" rotation=\"t\"{shape}/><x:ClientData ObjectType=\"{kind}\">{data}</x:ClientData></v:shape>",
         id = control.id,
         kind = vml_kind(&control.kind),
         shape = if control.lock_aspect { " aspectratio=\"t\"" } else { "" },
+        alt = control.description.as_ref().map(|text| format!(" alt={}", quoted(text))).unwrap_or_default(),
     )
 }
 
@@ -542,9 +548,10 @@ pub(crate) fn control_markup(control: &FormControl, id: &str) -> String {
     let print = if control.prints { "" } else { " print=\"0\"" };
     let locked = if control.locked { "" } else { " locked=\"0\"" };
     let disabled = if control.disabled { " disabled=\"1\"" } else { "" };
+    let description = control.description.as_ref().map(|text| format!(" altText={}", quoted(text))).unwrap_or_default();
     let macro_attribute = control.macro_name.as_ref().map(|m| format!(" macro={}", quoted(&file_macro(m)))).unwrap_or_default();
     format!(
-        "<mc:AlternateContent xmlns:mc=\"{MC}\"><mc:Choice xmlns:x14=\"{X14}\" Requires=\"x14\"><control xmlns:r=\"{REL_ATTR}\" shapeId=\"{sid}\" r:id=\"{id}\" name={n}><controlPr defaultSize=\"0\" autoPict=\"0\"{macro_attribute}{print}{locked}{disabled}>{cell_anchor}</controlPr></control></mc:Choice></mc:AlternateContent>",
+        "<mc:AlternateContent xmlns:mc=\"{MC}\"><mc:Choice xmlns:x14=\"{X14}\" Requires=\"x14\"><control xmlns:r=\"{REL_ATTR}\" shapeId=\"{sid}\" r:id=\"{id}\" name={n}><controlPr defaultSize=\"0\" autoPict=\"0\"{macro_attribute}{print}{locked}{disabled}{description}>{cell_anchor}</controlPr></control></mc:Choice></mc:AlternateContent>",
         sid = control.id,
         n = quoted(&control.name),
     )

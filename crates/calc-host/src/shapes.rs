@@ -787,6 +787,21 @@ impl HostState {
         }
     }
 
+    /// The identity of a new Forms control on `sheet`: each sheet's controls have a block of 1,024 of their own, counted
+    /// apart from the shapes (Excel 16.0.20729).
+    pub(crate) fn next_control_id(&self, sheet: SheetId) -> u32 {
+        let definitions = self.model().definitions();
+        if let Some(last) = definitions.controls(sheet).iter().map(|control| control.id).max() {
+            return last + 1;
+        }
+        let block = |id: u32| id / 1024 * 1024;
+        let taken = |start: u32| {
+            definitions.all_controls().any(|(_, held)| held.iter().any(|control| block(control.id) == start))
+                || self.model().sheets().iter().any(|entry| self.active_x_controls(entry.id()).iter().any(|control| block(control.id) == start))
+        };
+        (1..).map(|n: u32| n * 1024).find(|start| !taken(*start)).expect("a free block") + 1
+    }
+
     /// The language tag Excel writes on every text run it creates (`a:rPr lang`): the machine's
     /// install/regional language, here the host's locale, `en-US` without one (dc-piw0.10 Q15).
     pub(crate) fn run_language(&self) -> String {
@@ -2179,7 +2194,8 @@ pub(crate) fn changed(
             (shape.locked, shape.prints) = (locked.unwrap_or(shape.locked), prints.unwrap_or(shape.prints));
         }
         ShapeChange::EditAs { id, edit_as } => {
-            let index = find_editable(&shapes, id)?;
+            let control = shapes.iter().position(|shape| shape.id == id && shape.kept.as_deref() == Some("ActiveX control"));
+            let index = control.map_or_else(|| find_editable(&shapes, id), Ok)?;
             if originals.holds(&shapes[index]) && !matches!(shapes[index].anchor, ChartAnchor::TwoCell { .. }) {
                 return Err(refusal("The file states this shape's place by one cell or none, which is kept"));
             }

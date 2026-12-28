@@ -899,6 +899,7 @@
     {"id":"inspector.trace.visibility","args":{},"label":"Set Trace panel visibility","enabled_when":"!editing"},
     {"id":"inspector.watch-topic","args":{},"label":"Watch RTD topic"},
     {"id":"macro.review","args":{"type":["null","string"]},"label":"Run macro…","enabled_when":"!editing","idMso":["MacroPlay","MenuMacros","PlayMacro"]},
+    {"id":"macro.run-held","args":null,"label":"Run Guarded","enabled_when":"block:grid && mode:ready"},
     {"id":"macro.security","args":null,"label":"Macro security…","enabled_when":"block:grid && mode:ready","idMso":["MacroSecurity"]},
     {"id":"macros.choose-editor","args":null,"label":"Choose the code editor for macros…","enabled_when":"!editing && !mode:key-tips"},
     {"id":"macros.debug","args":null,"label":"Let the code editor debug macros, or stop that","enabled_when":"!editing && !mode:key-tips"},

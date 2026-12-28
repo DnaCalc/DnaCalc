@@ -55,6 +55,7 @@ pub use books::{
 
 mod cells;
 pub(crate) mod clipboard;
+mod copy_marks;
 pub use crate::automation::clipboard::PageCopy;
 pub use crate::automation::find::FindSettings;
 pub use crate::runtime::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, MousePointer, RuntimeEvent, Subscription};
@@ -2560,7 +2561,9 @@ impl ObjectModel for WorkbookAutomation {
             return routed;
         }
         self.guard_objects(target, call)?;
-        self.answer(target, call)
+        let answer = self.answer(target, call)?;
+        self.end_marks_after(target, call);
+        Ok(answer)
     }
     fn invoke_with_observation(
         &self,

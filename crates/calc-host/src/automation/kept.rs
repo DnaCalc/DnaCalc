@@ -346,8 +346,8 @@ impl WorkbookAutomation {
         if call.member.name == "WindowState" && !matches!(value, AutoValue::I4(-4143 | -4137 | -4140)) {
             return Err(AutoError::excel(1004, "Method 'WindowState' of object '_Application' failed"));
         }
-        if call.member.name == "SheetsInNewWorkbook" && !matches!(value, AutoValue::I4(1)) {
-            return Err(AutoError::not_modelled("Application.SheetsInNewWorkbook other than 1", RANGES));
+        if call.member.name == "SheetsInNewWorkbook" && !matches!(value, AutoValue::I4(1..=255)) {
+            return Err(AutoError::excel(1004, "Unable to set the SheetsInNewWorkbook property of the Application class"));
         }
         self.with_app_target(target, |_| {
             self.runtime().app.kept.borrow_mut().insert(key, value);

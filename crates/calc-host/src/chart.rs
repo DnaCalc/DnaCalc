@@ -498,6 +498,9 @@ pub struct ChartView {
     /// clockwise), by the same keys.
     pub element_paint: std::collections::BTreeMap<String, PaintView>,
     pub element_turn: std::collections::BTreeMap<String, i32>,
+    /// The number formats of the value axes that have none of their own, by the axis: they write numbers as the first
+    /// cell of their first series does (Excel 16.0.20729).
+    pub linked_formats: std::collections::BTreeMap<u32, String>,
     /// Where someone put an element ([`calc_doc_model::Chart::element_place`]).
     pub element_place: std::collections::BTreeMap<String, calc_doc_model::ChartPlace>,
     /// The entries the legend leaves out, by their number.
@@ -1168,6 +1171,10 @@ impl HostState {
                     .collect(),
                 element_paint: chart.element_paint.iter().map(|(key, paint)| (key.clone(), painted(paint))).collect(),
                 element_turn: chart.element_turn.clone(),
+                linked_formats: chart.axes.iter()
+                    .filter(|axis| axis.kind == "valAx" && axis.number_format.is_none())
+                    .filter_map(|axis| Some((axis.id, self.source_format(chart, axis.id, origin)?)))
+                    .collect(),
                 element_place: chart.element_place.clone(),
                 legend_hidden: chart.legend_hidden.clone(),
                 body_font: self.theme_typeface(None),
@@ -1215,6 +1222,20 @@ impl HostState {
             });
         }
         (views, unread)
+    }
+
+    /// The number format of the cells that the value axis `axis` stands for, where it says more than General.
+    fn source_format(&self, chart: &calc_doc_model::Chart, axis: u32, origin: CellKey) -> Option<String> {
+        let formula = chart.plots.iter()
+            .filter(|plot| plot.axis_ids.contains(&axis) && plot.grouping.as_deref() != Some("percentStacked"))
+            .find_map(|plot| {
+                // The horizontal axis of points shows their x.
+                let of_x = matches!(plot.kind.as_str(), "scatterChart" | "bubbleChart") && plot.axis_ids.first() == Some(&axis);
+                plot.series.iter().filter(|series| !series.filtered)
+                    .find_map(|series| (if of_x { &series.categories } else { &series.values }).as_ref()?.formula.as_deref())
+            })?;
+        let code = self.number_format(self.chart_areas(formula, origin).first()?.first())?;
+        (!code.eq_ignore_ascii_case("general")).then(|| code.to_owned())
     }
 
     /// What a chart's series were made from (dc-piw0.11 Q22): whether they run along rows, and the

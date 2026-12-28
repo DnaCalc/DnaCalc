@@ -5566,7 +5566,7 @@ fn contract_successor_rejects_conflicts_and_reuses_independent_spill() {
     );
     assert_ne!(
         book.state.requirement_at(b).unwrap().required,
-        prior_c.reads.dependencies[0].versions.required
+        prior_c.reads.cells.required
     );
     let old = book.hold_candidates(calc_engine::EvalSelection::DirtyAndVolatile);
     let old_id = old.admission().command;

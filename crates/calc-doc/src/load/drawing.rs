@@ -490,6 +490,7 @@ fn vml_form_control(shape: &Node, data: &Node, id: u32, caption: Option<&str>, h
         prints: data.child("PrintObject").is_none() || flag("PrintObject"),
         locked: data.child("Locked").is_none() || flag("Locked"),
         disabled: flag("Disabled"),
+        description: shape.attribute("alt").map(str::to_owned),
         lock_aspect: false,
         look: ControlLook {
             font: None,
@@ -685,6 +686,10 @@ pub(super) fn active_x_controls(package: &Package, sheet_part: &str) -> Vec<supe
             },
             auto_load: properties.is_some_and(|own| own.flag("autoLoad")),
             anchor: anchor.or(place.map(|own| own.anchor)),
+            edit_as: match (properties.and_then(|own| own.child("anchor")), place) {
+                (Some(anchor), _) => with_cells(anchor.flag("moveWithCells"), anchor.flag("sizeWithCells")),
+                (None, place) => place.and_then(|own| own.edit_as.clone()),
+            },
         })
     }).collect()
 }
@@ -760,6 +765,7 @@ fn form_controls(package: &Package, relationships: Option<&crate::opc::Relations
             prints: !matches!(properties.attribute("print"), Some("0" | "false")),
             locked: !matches!(properties.attribute("locked"), Some("0" | "false")),
             disabled: properties.flag("disabled"),
+            description: properties.attribute("altText").map(str::to_owned),
             lock_aspect: false,
             look: ControlLook {
                 font: None,

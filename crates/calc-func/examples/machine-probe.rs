@@ -7,6 +7,7 @@
 //!   Where another way to the right answer exists, both are compared here and a difference is written out.
 //! - `machine-probe block NAME`: the answers of one block, to see which one differs.
 //! - `machine-probe system`: the answers of the system's own mathematics library, which differ between systems.
+//! - `machine-probe library FILE`: its answers to the questions of `tools/mac-numerics/aimed.py`.
 //! - `machine-probe excel-for-mac FILE`: which ways to calculate ASIN, ACOS and ACOTH with this system's library give the
 //!   answers of Excel for Mac (`tools/mac-batch/excel-for-mac.tsv`).
 
@@ -520,6 +521,41 @@ fn system() {
     }
 }
 
+/// The system library's answers to a file of questions: the function, the kind of question and the arguments' bits.
+fn library(file: &str) {
+    use std::io::Write;
+    let text = std::fs::read_to_string(file).expect("the file of questions");
+    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+    for line in text.lines() {
+        let fields: Vec<&str> = line.split('\t').collect();
+        let number = |at: usize| f64::from_bits(u64::from_str_radix(fields[at], 16).expect("the bits of a number"));
+        let x = black_box(number(2));
+        let answer = match fields[0] {
+            "sin" => x.sin(),
+            "cos" => x.cos(),
+            "tan" => x.tan(),
+            "asin" => x.asin(),
+            "acos" => x.acos(),
+            "atan" => x.atan(),
+            "sinh" => x.sinh(),
+            "cosh" => x.cosh(),
+            "tanh" => x.tanh(),
+            "exp" => x.exp(),
+            "exp2" => x.exp2(),
+            "expm1" => x.exp_m1(),
+            "log" => x.ln(),
+            "log2" => x.log2(),
+            "log10" => x.log10(),
+            "log1p" => x.ln_1p(),
+            "cbrt" => x.cbrt(),
+            "pow" => x.powf(black_box(number(3))),
+            "atan2" => x.atan2(black_box(number(3))),
+            other => panic!("{other}: not a function asked here"),
+        };
+        writeln!(out, "{line}\t{:016x}", answer.to_bits()).expect("written");
+    }
+}
+
 unsafe extern "C" {
     #[link_name = "asinh"]
     fn c_asinh(x: f64) -> f64;
@@ -666,9 +702,10 @@ fn main() -> std::process::ExitCode {
             all(Some(&args[1]), number(2, 100_000), number(3, 1));
         }
         Some("system") => system(),
+        Some("library") => library(&args[1]),
         Some("excel-for-mac") => excel_for_mac(&args[1]),
         _ => {
-            eprintln!("machine-probe same [ANSWERS A FUNCTION] [SEED] | block NAME [ANSWERS A FUNCTION] [SEED] | system | excel-for-mac FILE");
+            eprintln!("machine-probe same [ANSWERS A FUNCTION] [SEED] | block NAME [ANSWERS A FUNCTION] [SEED] | system | library FILE | excel-for-mac FILE");
             return std::process::ExitCode::FAILURE;
         }
     }

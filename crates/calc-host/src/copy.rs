@@ -691,6 +691,7 @@ impl CopySnapshot {
             None,
             false,
             false,
+            true,
             false,
             None,
         )
@@ -792,6 +793,7 @@ impl CopySnapshot {
             }),
             false,
             transpose,
+            false,
             true,
             whole,
         )
@@ -867,6 +869,7 @@ impl CopySnapshot {
                 lists: mode.lists,
             }),
             true,
+            false,
             false,
             true,
             None,
@@ -1684,32 +1687,40 @@ pub(crate) fn move_outside_references(
     // sheet, takes the name with it: the target sheet is given a name of that scope with the
     // same formula, unless it holds one already, as Excel does (Excel 16.0.20430, 2026-10-27:
     // =LocalIn*2 moved from Data to Other kept its text and Other gained LocalIn =
-    // Data!$A$2; tests/fixtures/dc_gf0/cut-excel.json, local-name-to-other).
+    // Data!$A$2; tests/fixtures/dc_gf0/cut-excel.json, local-name-to-other). A text, a name with
+    // its sheet and a variable of LET take none, and where the workbook has the name, the moved
+    // formula reads that one (Excel 16.0.20729, engine cases other-cutname-*).
     if from.sheet() != to.sheet() && [from, to].iter().all(|area| model.sheet_by_id(area.sheet()).is_some()) {
         let source = calc_doc_model::NameScope::Sheet(from.sheet());
         let target = calc_doc_model::NameScope::Sheet(to.sheet());
-        let moving: Vec<String> = model
-            .cells(from)
-            .into_iter()
-            .flatten()
-            .filter_map(|(_, input)| match input {
-                CellInput::Formula(formula) => {
-                    Some(fold_defined_name(&formula.text().to_string_lossy()))
-                }
-                _ => None,
-            })
-            .collect();
-        for name in definitions
-            .name_table()
+        let names = definitions.name_table();
+        let local: Vec<_> = names
             .definitions()
             .filter(|name| name.scope == source)
-        {
-            let lower = fold_defined_name(&name.name);
-            let taken = definitions
-                .name_table()
-                .lookup(target, &name.name)
-                .is_some();
-            if taken || !moving.iter().any(|text| uses_name(text, &lower)) {
+            .filter(|name| {
+                [target, calc_doc_model::NameScope::Workbook].iter().all(|scope| names.lookup(*scope, &name.name).is_none())
+            })
+            .filter_map(|name| Some((name, names.lookup(source, &name.name)?.id(), fold_defined_name(&name.name))))
+            .collect();
+        let mut used = BTreeSet::new();
+        for (at, input) in model.cells(from).into_iter().flatten().filter(|_| !local.is_empty()) {
+            let CellInput::Formula(formula) = input else { continue };
+            let text = fold_defined_name(&formula.text().to_string_lossy());
+            if !local.iter().any(|(_, id, name)| !used.contains(id) && mentions(&text, name)) {
+                continue;
+            }
+            let Some((text, uses)) = calc_engine::cell_name_uses(model, at, &host.user_function_bindings()) else {
+                continue;
+            };
+            let units: Vec<u16> = text.encode_utf16().collect();
+            let bang = u16::from(b'!');
+            let qualified = |span: calc_fml::syntax::TextSpan| {
+                units[..span.start].last() == Some(&bang) || units[span.start..span.end()].contains(&bang)
+            };
+            used.extend(uses.into_iter().filter(|name| !qualified(name.span)).filter_map(|name| Some(name.resolved?.id)));
+        }
+        for (name, id, _) in local {
+            if !used.contains(&id) {
                 continue;
             }
             let formula = moved_names
@@ -1739,6 +1750,7 @@ fn copy_edits_from(
     series: Option<FillSeries<'_>>,
     partial: bool,
     transpose: bool,
+    sorted: bool,
     include_metadata: bool,
     // The whole columns and rows that the copy stands for, and where they go.
     whole: Option<(&CopyShape, GridArea)>,
@@ -1887,8 +1899,10 @@ fn copy_edits_from(
         if arrives { between.cut(named_from, to.first()) } else { between }
     });
     let copies = std::cell::RefCell::new(calc_fml::reference::Relocator::default());
-    let relocate = |root: &_, formula: &_, source, target| {
-        if transpose {
+    let relocate = |root: &_, formula: &calc_doc_model::FormulaText, source, target| {
+        if sorted && formula.text().utf16_code_units().contains(&u16::from(b'!')) {
+            calc_engine::relocate_formula_sorted(root, formula, source, target)
+        } else if transpose {
             calc_engine::relocate_formula_transposed(root, formula, from, source, target)
         } else {
             calc_engine::relocate_formula_among(&mut copies.borrow_mut(), root, formula, source, target)
@@ -2500,11 +2514,9 @@ fn splice_format(
     (table.cell_formats.len() - 1) as u32
 }
 
-/// Whether the formula `text` holds `name` as a whole word, both folded as defined names are
-/// compared: a name a formula may use. A text or
-/// another name that holds it as a word counts too, which only sets a formula again that did not
-/// need it.
-fn uses_name(text: &str, name: &str) -> bool {
+/// Whether the formula `text` holds `name` as a whole word, both folded as defined names are compared: the formulas
+/// worth looking at more closely. A text or another name that holds it as a word counts too.
+fn mentions(text: &str, name: &str) -> bool {
     let word = |c: char| c.is_alphanumeric() || c == '_' || c == '.' || c == '\\';
     text.match_indices(name).any(|(at, _)| {
         let before = text[..at].chars().next_back();

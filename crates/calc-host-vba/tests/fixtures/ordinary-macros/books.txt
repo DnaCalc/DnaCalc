@@ -78,3 +78,23 @@ Dim p, wb: p = ThisWorkbook.Path & "\columns.xlsx": Application.DisplayAlerts = 
 Columns("C:D").Interior.Color = 255: Range("A1:B3").Value = 1: Rows(7).Interior.Color = 99: wb.SaveAs p, 51: wb.Close False: Set wb = Workbooks.Open(p)
 r = ActiveSheet.UsedRange.Address: Rows("300:9999").Delete: r = r & "/" & ActiveSheet.UsedRange.Address & "/" & Range("C1048576").Interior.Color
 Columns("A:K").Copy: Columns("L:L").PasteSpecial xlPasteValues: r = r & "/" & Range("L3").Value: wb.Close False
+# b_control_follows_its_cells | 2/1/3/1/3/2/1
+Dim p, wb, a, b: p = ThisWorkbook.Path & "\controls.xlsm": Application.DisplayAlerts = False
+Set a = ActiveSheet.OLEObjects.Add("Forms.CommandButton.1", Left:=10, Top:=20, Width:=60, Height:=20): Set b = ActiveSheet.OLEObjects.Add("Forms.CheckBox.1", Left:=10, Top:=60, Width:=60, Height:=20)
+r = a.Placement: a.Placement = 1: b.Placement = 3: r = r & "/" & a.Placement & "/" & b.Placement: ThisWorkbook.SaveCopyAs p
+Set wb = Workbooks.Open(p): Set a = wb.Worksheets(1).OLEObjects(1): Set b = wb.Worksheets(1).OLEObjects(2): r = r & "/" & a.Placement & "/" & b.Placement
+a.Placement = 2: b.Placement = 1: wb.SaveAs p, 52: wb.Close False: Set wb = Workbooks.Open(p): r = r & "/" & wb.Worksheets(1).OLEObjects(1).Placement & "/" & wb.Worksheets(1).OLEObjects(2).Placement: wb.Close False
+# b_alternative_texts_of_all_shapes | |box/first "one"/a <chart>/|/second/a <chart>/new
+Dim p, wb, s: p = ThisWorkbook.Path & "\texts.xlsx": Application.DisplayAlerts = False: Set wb = Workbooks.Add(xlWBATWorksheet): Range("A1:B3").Value = 1
+ActiveSheet.Shapes.AddShape(1, 10, 10, 50, 20).AlternativeText = "box": ActiveSheet.Buttons.Add 10, 50, 60, 20: ActiveSheet.Shapes("Button 1").AlternativeText = "first ""one"""
+ActiveSheet.Shapes.AddChart2 201, xlColumnClustered: ActiveSheet.Shapes("Chart 2").AlternativeText = "a <chart>"
+wb.SaveAs p, 51: wb.Close False: Set wb = Workbooks.Open(p): r = r & "|"
+For Each s In Array("Rectangle 1", "Button 1", "Chart 2"): r = r & ActiveSheet.Shapes(s).AlternativeText & "/": Next
+ActiveSheet.Shapes("Rectangle 1").Delete: ActiveSheet.Shapes("Button 1").AlternativeText = "second": ActiveSheet.Shapes.AddShape(9, 10, 90, 60, 20).Name = "Oval": ActiveSheet.Shapes("Oval").AlternativeText = "new": wb.Save: wb.Close False: Set wb = Workbooks.Open(p)
+r = r & "|": For Each s In Array("Button 1", "Chart 2", "Oval"): r = r & "/" & ActiveSheet.Shapes(s).AlternativeText: Next: wb.Close False
+# b_sheets_in_new_workbook | 3/Sheet1/Sheet2/Sheet3/Sheet1/True/1/1004
+Dim a, wb, s: a = Application.SheetsInNewWorkbook: Application.SheetsInNewWorkbook = 3: Set wb = Workbooks.Add
+r = wb.Sheets.Count: For Each s In wb.Sheets: r = r & "/" & s.Name: Next
+r = r & "/" & ActiveSheet.Name & "/" & (ActiveWorkbook Is wb): wb.Close False
+Set wb = Workbooks.Add(xlWBATWorksheet): r = r & "/" & wb.Sheets.Count: wb.Close False
+Application.SheetsInNewWorkbook = a: On Error Resume Next: Application.SheetsInNewWorkbook = 0: r = r & "/" & Err.Number

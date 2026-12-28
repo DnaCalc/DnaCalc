@@ -29,7 +29,7 @@ use calc_doc_model::{CellInput, DataTable, DataTableInputs, ModelRoot};
 use calc_fml::reference::{CellRun, ReferenceReader, SpillExtent};
 use calc_fml::{
     EvalFault, EvalFrame, EvalScratch, EvaluationObserver, EvaluationReport,
-    FormulaEvaluationContext, evaluate,
+    FormulaEvaluationContext, FormulaInstance, evaluate,
 };
 use calc_value::{CalcValue, CellKey, GridArea, NodeId, NumericMode};
 use std::cell::{Cell, RefCell};
@@ -605,6 +605,11 @@ impl WhatIf<'_> {
             }
             None => return Err(refusal("a data table whose formula is not bound")),
         };
+        let direct = self.over_ordinary_numbers(node, instance, role);
+        #[cfg(not(debug_assertions))]
+        if let Some(value) = direct {
+            return self.placed(live_anchor(self.state, node), role, value);
+        }
         let mut reader = WhatIfReader { what_if: self, denial: Cell::new(None) };
         let mut scratch = EvalScratch::new();
         let catalog = SnapshotCatalog::new(self.inputs);
@@ -658,6 +663,13 @@ impl WhatIf<'_> {
         if taken.is_some() {
             *self.observe.borrow_mut() = taken;
         }
+        #[cfg(debug_assertions)]
+        if let Some(direct) = direct {
+            let bits = |value: &CalcValue| value.as_number().map(f64::to_bits);
+            let value = evaluated.as_ref().ok();
+            debug_assert_eq!(Some(&direct), value, "{:?} without the evaluator", live_anchor(self.state, node));
+            debug_assert_eq!(Some(bits(&direct)), value.map(bits), "{:?}", live_anchor(self.state, node));
+        }
         match evaluated {
             Ok(value) => self.placed(live_anchor(self.state, node), role, value),
             Err(fault) => Err(self
@@ -666,6 +678,37 @@ impl WhatIf<'_> {
                 .clone()
                 .unwrap_or(NotModeled::Evaluation(fault))),
         }
+    }
+
+    /// The value of a formula over single cells that all hold numbers under the substitution
+    /// ([`FormulaInstance::over_ordinary_numbers`]), as a recalculation takes it. The table's own formula
+    /// has an observer, and the evaluator shows it what it does.
+    fn over_ordinary_numbers(&self, node: NodeId, instance: &FormulaInstance, role: ArrayRole) -> Option<CalcValue> {
+        let observed = |observe: &TableObserver<'_>| observe.formula == Some(node) && !observe.observer.is_silent();
+        if !instance.plan().over_numbers()
+            || role != ArrayRole::Cell
+            || self.view.iterates.is_some()
+            || self.view.range_refused.is_some_and(|nodes| !nodes.is_empty())
+            || !self.affected.arrays.is_empty()
+            || !self.state.pivot_results.cells.is_empty()
+            || !self.state.pivot_results.issues.is_empty()
+            || self.observe.borrow().as_ref().is_some_and(observed)
+        {
+            return None;
+        }
+        instance.over_ordinary_numbers(self.mode, |at| {
+            let plain = |value: &CalcValue| value.as_number().filter(|_| value.is_plain());
+            if let Some(value) = self.overrides.get(&at) {
+                return plain(value);
+            }
+            match self.affected.at(at) {
+                Some(node) => match self.outcome(node) {
+                    Ok(SpillOutcome::Scalar(value)) => plain(&value),
+                    _ => None,
+                },
+                None => self.view.plain_number(at).map(|(number, _)| number),
+            }
+        })
     }
 
     /// What `value`, the result of the formula at `anchor`, puts in the cells.

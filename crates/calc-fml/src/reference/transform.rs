@@ -1379,6 +1379,13 @@ pub fn relocated(text: &str, from: CellKey, to: CellKey, catalog: &dyn Reference
     convert_notation_impl(text, (from, to), a1, a1, None, catalog, Placing::Formula)
 }
 
+/// [`relocated`] for a formula that a sort moves: a reference that names a sheet, its own too, stays as it is
+/// (Excel 16.0.20729: `=Other!A1` sorted from row 1 to row 3 is still `=Other!A1`).
+pub fn relocated_sorted(text: &str, from: CellKey, to: CellKey, catalog: &dyn ReferenceCatalog) -> Option<String> {
+    let a1 = ReferenceNotation::A1;
+    convert_notation_impl(text, (from, to), a1, a1, None, catalog, Placing::Sorted)
+}
+
 /// [`relocated`] for a copy of the cells `source` that is pasted transposed: a relative reference keeps its distance
 /// from the formula with rows and columns exchanged, `=F1*2` in F2 pasted at C3 is `=B3*2`. One with a `$` stays as it
 /// is unless it reads some of the copied cells, which it then follows: `=SUM($G$9:$I$10)` in J10 of H9:J12 is
@@ -1483,6 +1490,8 @@ enum Placing {
     /// A formula's: an offset that leaves the grid is `#REF!`, and a reference that does not
     /// bind is left as written.
     Formula,
+    /// The same, except that a reference that names a sheet stays ([`relocated_sorted`]).
+    Sorted,
     /// The same with rows and columns exchanged ([`relocated_transposed`]), for a copy of these cells.
     Transposed(GridArea),
     /// A defined name's: offsets wrap round the grid's edge, and a reference that does not bind
@@ -1540,6 +1549,9 @@ fn convert_notation_impl(
             continue;
         }
         let (qualifier, selector) = if site.structured { split_table_qualifier(&written) } else { split_qualifier(&written) };
+        if placing == Placing::Sorted && !site.structured && !qualifier.is_empty() {
+            continue;
+        }
         // A table selector keeps its authored membership and current-row semantics
         // through a copy. Converting its bound area would freeze it to old cells.
         if super::structured::is_selector(selector)
