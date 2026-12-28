@@ -248,7 +248,12 @@ pub(crate) struct Rect {
 
 impl Ord for Rect {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        let key = |rect: &Rect| (rect.line(), if rect.wide() { rect.right } else { rect.bottom });
+        let key = |rect: &Rect| {
+            (
+                rect.line(),
+                if rect.wide() { rect.right } else { rect.bottom },
+            )
+        };
         key(self).cmp(&key(other))
     }
 }
@@ -268,7 +273,12 @@ impl Rect {
     /// What the ranges that grow from the same cells in one direction share: where they begin, the
     /// direction, and the side that stays. In order, each covers the ones before it.
     fn line(self) -> (u32, u32, bool, u32) {
-        (self.top, self.left, self.wide(), if self.wide() { self.bottom } else { self.right })
+        (
+            self.top,
+            self.left,
+            self.wide(),
+            if self.wide() { self.bottom } else { self.right },
+        )
     }
 
     /// The range of its line that grows to `end`, no nearer than its own.
@@ -276,7 +286,10 @@ impl Rect {
         if self.wide() {
             Rect { right: end, ..self }
         } else {
-            Rect { bottom: end, ..self }
+            Rect {
+                bottom: end,
+                ..self
+            }
         }
     }
 
@@ -296,7 +309,11 @@ impl Rect {
     /// it is wide, of those with its level and direction.
     fn beside(self) -> impl Iterator<Item = Self> {
         let turned = self.turned();
-        let end = if self.wide() { turned.right } else { turned.bottom };
+        let end = if self.wide() {
+            turned.right
+        } else {
+            turned.bottom
+        };
         [end.checked_add(1), end.checked_sub(1)]
             .into_iter()
             .flatten()
@@ -437,11 +454,7 @@ struct Block {
 impl Block {
     /// Both maps, each with the cell at `row` and `column` as its rectangles see it, and whether they
     /// are turned.
-    fn sides(
-        &self,
-        row: u32,
-        column: u32,
-    ) -> [(&BTreeMap<Rect, NodeSet>, u32, u32, bool); 2] {
+    fn sides(&self, row: u32, column: u32) -> [(&BTreeMap<Rect, NodeSet>, u32, u32, bool); 2] {
         [
             (&self.growing, row, column, false),
             (&self.shrinking, !row, !column, true),
@@ -451,9 +464,14 @@ impl Block {
 
 /// Whether `rects` holds another rectangle of the line of `rect`.
 fn has_line(rects: &BTreeMap<Rect, NodeSet>, rect: Rect) -> bool {
-    let same = |other: Option<(&Rect, &NodeSet)>| other.is_some_and(|(o, _)| o.line() == rect.line());
+    let same =
+        |other: Option<(&Rect, &NodeSet)>| other.is_some_and(|(o, _)| o.line() == rect.line());
     same(rects.range(..rect).next_back())
-        || same(rects.range((Bound::Excluded(rect), Bound::Unbounded)).next())
+        || same(
+            rects
+                .range((Bound::Excluded(rect), Bound::Unbounded))
+                .next(),
+        )
 }
 
 /// The blocks a rectangle meets: at most four.
@@ -683,7 +701,10 @@ impl ReverseIndex {
                 .get(&block_of(sheet, level, rect.top, rect.left))
                 .is_none_or(|block| !has_line(&block.growing, rect))
         };
-        if let Some(block) = self.rect_blocks.get(&block_of(sheet, level, rect.top, rect.left)) {
+        if let Some(block) = self
+            .rect_blocks
+            .get(&block_of(sheet, level, rect.top, rect.left))
+        {
             if block.growing.contains_key(&rect) {
                 return false;
             }
@@ -691,7 +712,10 @@ impl ReverseIndex {
                 return true;
             }
         }
-        let Some(end) = self.rect_blocks.get(&block_of(sheet, level, rect.bottom, rect.right)) else {
+        let Some(end) = self
+            .rect_blocks
+            .get(&block_of(sheet, level, rect.bottom, rect.right))
+        else {
             return false;
         };
         let line = has_line(&end.shrinking, rect.turned());
@@ -704,8 +728,14 @@ impl ReverseIndex {
         }
         for other in beside {
             for key in blocks_met(sheet, other) {
-                let block = self.rect_blocks.get_mut(&key).expect("the neighbour is filed");
-                let nodes = block.growing.remove(&other).expect("the neighbour is filed");
+                let block = self
+                    .rect_blocks
+                    .get_mut(&key)
+                    .expect("the neighbour is filed");
+                let nodes = block
+                    .growing
+                    .remove(&other)
+                    .expect("the neighbour is filed");
                 block.shrinking.insert(other.turned(), nodes);
             }
         }
@@ -858,7 +888,11 @@ impl ReverseIndex {
                             break;
                         }
                         let (stays, end, at) = if rect.wide() {
-                            (rect.left <= column && rect.bottom >= row, rect.right, column)
+                            (
+                                rect.left <= column && rect.bottom >= row,
+                                rect.right,
+                                column,
+                            )
                         } else {
                             ((rect.left..=rect.right).contains(&column), rect.bottom, row)
                         };
@@ -923,11 +957,15 @@ impl ReverseIndex {
             let mut after = rects.range((Bound::Excluded(rect), Bound::Included(end)));
             after.next().map(|(next, _)| *next)
         };
-        let begin = self.rect_blocks.get(&block_of(sheet, level, rect.top, rect.left))?;
+        let begin = self
+            .rect_blocks
+            .get(&block_of(sheet, level, rect.top, rect.left))?;
         let next = if begin.growing.contains_key(&rect) {
             next(&begin.growing, rect)?
         } else {
-            let end = self.rect_blocks.get(&block_of(sheet, level, rect.bottom, rect.right))?;
+            let end = self
+                .rect_blocks
+                .get(&block_of(sheet, level, rect.bottom, rect.right))?;
             next(&end.shrinking, rect.turned())?.turned()
         };
         Some(ReadGroup::Rect(sheet, next))
@@ -939,14 +977,10 @@ impl ReverseIndex {
         match group {
             ReadGroup::Rect(sheet, rect) => {
                 let block = block_of(sheet, level_of(rect), rect.top, rect.left);
-                if let Some(nodes) = self
-                    .rect_blocks
-                    .get(&block)
-                    .and_then(|block| {
-                        let growing = block.growing.get(&rect);
-                        growing.or_else(|| block.shrinking.get(&rect.turned()))
-                    })
-                {
+                if let Some(nodes) = self.rect_blocks.get(&block).and_then(|block| {
+                    let growing = block.growing.get(&rect);
+                    growing.or_else(|| block.shrinking.get(&rect.turned()))
+                }) {
                     out.extend(nodes.iter().copied());
                 }
             }
@@ -1299,7 +1333,9 @@ mod tests {
         let at = |row, column| CellKey::new(sheet, row, column).unwrap();
         let mut seed = 7u64;
         let mut random = |below: u32| {
-            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
             ((seed >> 33) as u32) % below
         };
         const SIZE: u32 = 60;
@@ -1307,7 +1343,13 @@ mod tests {
         for round in 0..60 {
             // Half the rounds along a row: rows and columns change places.
             let area = |one: (u32, u32), other: (u32, u32)| {
-                let cell = |(line, across)| if round % 2 == 0 { at(line, across) } else { at(across, line) };
+                let cell = |(line, across)| {
+                    if round % 2 == 0 {
+                        at(line, across)
+                    } else {
+                        at(across, line)
+                    }
+                };
                 GridArea::new(cell(one), cell(other)).unwrap()
             };
             let mut ranges = Vec::new();
@@ -1339,7 +1381,11 @@ mod tests {
                 }
             }
             for line in 1..=SIZE {
-                let cell = if round % 2 == 0 { at(line, 1) } else { at(1, line) };
+                let cell = if round % 2 == 0 {
+                    at(line, 1)
+                } else {
+                    at(1, line)
+                };
                 let mut groups = Vec::new();
                 index.groups_of_cell(&root, cell, &mut groups);
                 if matches!(round / 2 % 5, 0..=2) && round % 3 == 0 {
@@ -1355,13 +1401,20 @@ mod tests {
                         next = index.larger_group(group);
                     }
                 }
-                let holding: Vec<_> = filed.iter().filter(|(_, range)| range.contains(cell)).collect();
-                let expected: BTreeSet<_> =
-                    holding.iter().map(|(_, range)| ReadGroup::Rect(sheet, Rect::of(*range))).collect();
+                let holding: Vec<_> = filed
+                    .iter()
+                    .filter(|(_, range)| range.contains(cell))
+                    .collect();
+                let expected: BTreeSet<_> = holding
+                    .iter()
+                    .map(|(_, range)| ReadGroup::Rect(sheet, Rect::of(*range)))
+                    .collect();
                 assert_eq!(every, expected);
                 apart += every.len();
                 let mut readers = Vec::new();
-                every.iter().for_each(|group| index.group_readers(*group, &mut readers));
+                every
+                    .iter()
+                    .for_each(|group| index.group_readers(*group, &mut readers));
                 readers.sort_unstable();
                 let mut nodes: Vec<_> = holding.iter().map(|(node, _)| *node).collect();
                 nodes.sort_unstable();
@@ -1376,7 +1429,10 @@ mod tests {
             }
             assert!(index.rect_blocks.is_empty());
         }
-        assert!(together * 3 < apart, "{together} groups of cells for {apart} ranges");
+        assert!(
+            together * 3 < apart,
+            "{together} groups of cells for {apart} ranges"
+        );
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

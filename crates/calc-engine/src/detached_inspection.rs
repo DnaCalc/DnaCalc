@@ -44,7 +44,11 @@ impl<'a> FormulaInspection<'a> {
     ) -> Result<Self, NotModeled> {
         let context =
             DetachedEvaluationContext::new(state, inputs, DetachedReadPolicy::DisplayedValues)?;
-        Ok(Self { context, functions, at })
+        Ok(Self {
+            context,
+            functions,
+            at,
+        })
     }
 
     /// The cell's result as the sheet holds it, the whole array of a formula that fills several cells.
@@ -128,7 +132,9 @@ impl<'a> FormulaInspection<'a> {
             self.at,
             Services {
                 random: Some(&mut random),
-                week: week.as_mut().map(|week| week as &mut dyn calc_fml::WeekState),
+                week: week
+                    .as_mut()
+                    .map(|week| week as &mut dyn calc_fml::WeekState),
                 observer: whole.then_some(&mut recorder as &mut dyn calc_fml::EvaluationObserver),
                 placed: whole,
                 lotus: inputs

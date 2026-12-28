@@ -40,34 +40,63 @@ impl Spill {
         let row = at.row() + self.area.row_count() - 1;
         let column = at.column() + self.area.column_count() - 1;
         let area = GridArea::new(at, CellKey::new(at.sheet(), row, column).ok()?).ok()?;
-        Some(Self { area, values: self.values.clone(), fixed: self.fixed })
+        Some(Self {
+            area,
+            values: self.values.clone(),
+            fixed: self.fixed,
+        })
     }
 
     /// The values of the cells of `part`, which the area holds, from the anchor `at`; `None` where they leave the grid.
     pub fn part_at(&self, part: GridArea, at: CellKey) -> Option<Self> {
-        let shape = ArrayShape { rows: part.row_count() as usize, cols: part.column_count() as usize };
+        let shape = ArrayShape {
+            rows: part.row_count() as usize,
+            cols: part.column_count() as usize,
+        };
         let cell = |row: usize, column: usize| {
-            CellKey::new(part.sheet(), part.first().row() + row as u32, part.first().column() + column as u32)
-                .expect("a cell of the part")
+            CellKey::new(
+                part.sheet(),
+                part.first().row() + row as u32,
+                part.first().column() + column as u32,
+            )
+            .expect("a cell of the part")
         };
         let values = (0..shape.rows)
             .flat_map(|row| (0..shape.cols).map(move |column| cell(row, column)))
             .map(|cell| self.value_at(cell).clone())
             .collect();
         let values = CalcArray::new(shape, values)?;
-        Self { area: part, values, fixed: self.fixed }.moved_to(at)
+        Self {
+            area: part,
+            values,
+            fixed: self.fixed,
+        }
+        .moved_to(at)
     }
 
     /// The spill with the value `round` gives each of its cells, or the first refusal of it.
-    pub(crate) fn rounded<E>(self, round: impl Fn(CellKey, CalcValue) -> Result<CalcValue, E>) -> Result<Self, E> {
+    pub(crate) fn rounded<E>(
+        self,
+        round: impl Fn(CellKey, CalcValue) -> Result<CalcValue, E>,
+    ) -> Result<Self, E> {
         let shape = self.values.shape();
         let first = self.area.first();
         let mut cells = Vec::with_capacity(shape.rows * shape.cols);
         for row in 0..shape.rows {
             for column in 0..shape.cols {
-                let at = CellKey::new(first.sheet(), first.row() + row as u32, first.column() + column as u32)
-                    .expect("a cell of the spill");
-                cells.push(round(at, self.values.get(row, column).expect("one value per cell").clone())?);
+                let at = CellKey::new(
+                    first.sheet(),
+                    first.row() + row as u32,
+                    first.column() + column as u32,
+                )
+                .expect("a cell of the spill");
+                cells.push(round(
+                    at,
+                    self.values
+                        .get(row, column)
+                        .expect("one value per cell")
+                        .clone(),
+                )?);
             }
         }
         let values = CalcArray::new(shape, cells).expect("one value per cell of the area");
@@ -189,10 +218,12 @@ const FILL_LIMIT: u64 = 1 << 24;
 /// refused: a file of one tag can declare one over the whole sheet.
 pub(crate) fn fill_of(area: GridArea, value: &CalcValue) -> Result<Spill, crate::NotModeled> {
     if area.cell_count() > FILL_LIMIT {
-        return Err(crate::NotModeled::Evaluation(calc_fml::EvalFault::NotModelled {
-            construct: "an array formula over more than 2^24 cells",
-            owner: "dc-b1l",
-        }));
+        return Err(crate::NotModeled::Evaluation(
+            calc_fml::EvalFault::NotModelled {
+                construct: "an array formula over more than 2^24 cells",
+                owner: "dc-b1l",
+            },
+        ));
     }
     let rows = area.row_count() as usize;
     let columns = area.column_count() as usize;
@@ -306,14 +337,21 @@ pub(crate) struct AreaIndex<K> {
 
 impl<K> Default for AreaIndex<K> {
     fn default() -> Self {
-        Self { sheets: BTreeMap::new(), blocks: BTreeMap::new(), wide: BTreeMap::new() }
+        Self {
+            sheets: BTreeMap::new(),
+            blocks: BTreeMap::new(),
+            wide: BTreeMap::new(),
+        }
     }
 }
 
 impl<K: Copy + Ord> AreaIndex<K> {
     /// Files `area` under `key`, which has none.
     pub(crate) fn insert(&mut self, key: K, area: GridArea) {
-        self.sheets.entry(area.sheet()).or_default().insert(key, area);
+        self.sheets
+            .entry(area.sheet())
+            .or_default()
+            .insert(key, area);
         if block_count(area) > MAX_BLOCKS {
             self.wide.entry(area.sheet()).or_default().insert(key);
             return;
@@ -321,7 +359,10 @@ impl<K: Copy + Ord> AreaIndex<K> {
         let (rows, columns) = blocks(area);
         for row in rows {
             for column in columns.clone() {
-                self.blocks.entry((area.sheet(), column, row)).or_default().insert(key, area);
+                self.blocks
+                    .entry((area.sheet(), column, row))
+                    .or_default()
+                    .insert(key, area);
             }
         }
     }
@@ -361,7 +402,11 @@ impl<K: Copy + Ord> AreaIndex<K> {
     /// The first key whose area holds `at`.
     pub(crate) fn covering(&self, at: CellKey) -> Option<K> {
         let areas = self.sheets.get(&at.sheet())?;
-        let block = (at.sheet(), (at.column() - 1) / COLUMN_BLOCK, (at.row() - 1) / ROW_BLOCK);
+        let block = (
+            at.sheet(),
+            (at.column() - 1) / COLUMN_BLOCK,
+            (at.row() - 1) / ROW_BLOCK,
+        );
         let held = self.blocks.get(&block).into_iter().flatten();
         let wide = self.wide.get(&at.sheet()).into_iter().flatten();
         held.chain(wide.filter_map(|key| areas.get_key_value(key)))
@@ -378,12 +423,23 @@ impl<K: Copy + Ord> AreaIndex<K> {
         let (rows, columns) = blocks(area);
         // The sheet's areas themselves, when they are fewer than the columns of blocks to look in.
         if u64::from(columns.end() - columns.start() + 1) >= areas.len() as u64 {
-            return areas.iter().filter(|(_, held)| meets(**held, area)).map(|(key, _)| *key).collect();
+            return areas
+                .iter()
+                .filter(|(_, held)| meets(**held, area))
+                .map(|(key, _)| *key)
+                .collect();
         }
         let mut found = Vec::new();
         for column in columns {
-            for (_, held) in self.blocks.range((sheet, column, *rows.start())..=(sheet, column, *rows.end())) {
-                found.extend(held.iter().filter(|(_, held)| meets(**held, area)).map(|(key, _)| *key));
+            for (_, held) in self
+                .blocks
+                .range((sheet, column, *rows.start())..=(sheet, column, *rows.end()))
+            {
+                found.extend(
+                    held.iter()
+                        .filter(|(_, held)| meets(**held, area))
+                        .map(|(key, _)| *key),
+                );
             }
         }
         let wide = self.wide.get(&sheet).into_iter().flatten();
@@ -439,7 +495,9 @@ impl SpillIndex {
     /// The spills whose areas meet `area`, each once, in the order of their anchors.
     pub(crate) fn meeting(&self, area: GridArea) -> Vec<&Spill> {
         let anchors = self.areas.meeting(area).into_iter();
-        anchors.filter_map(|anchor| self.by_anchor.get(&anchor)).collect()
+        anchors
+            .filter_map(|anchor| self.by_anchor.get(&anchor))
+            .collect()
     }
 }
 
@@ -477,7 +535,10 @@ impl Footprints {
 
     /// The nodes whose areas meet `area`, each once and in order, with their areas.
     pub(crate) fn meeting(&self, area: GridArea) -> impl Iterator<Item = (NodeId, GridArea)> + '_ {
-        self.areas.meeting(area).into_iter().filter_map(|node| Some((node, self.get(node)?)))
+        self.areas
+            .meeting(area)
+            .into_iter()
+            .filter_map(|node| Some((node, self.get(node)?)))
     }
 }
 
@@ -553,11 +614,18 @@ mod tests {
                     index.insert(key, filed);
                     held.insert(key, filed);
                 }
-                let all: Vec<u32> = held.iter().filter(|(_, area)| meets(**area, asked)).map(|(key, _)| *key).collect();
+                let all: Vec<u32> = held
+                    .iter()
+                    .filter(|(_, area)| meets(**area, asked))
+                    .map(|(key, _)| *key)
+                    .collect();
                 assert_eq!(index.meeting(asked), all);
                 let at = asked.first();
                 let covering = index.covering(at);
-                assert_eq!(covering.is_some(), held.values().any(|area| area.contains(at)));
+                assert_eq!(
+                    covering.is_some(),
+                    held.values().any(|area| area.contains(at))
+                );
                 assert!(covering.is_none_or(|key| held[&key].contains(at)));
             }
         }

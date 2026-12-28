@@ -163,7 +163,10 @@ fn owner(source: Source) -> Option<NameId> {
         _ => None,
     }
 }
-fn rule_text(rule: &mut calc_doc_model::ConditionalRuleSource, formula: usize) -> Option<&mut String> {
+fn rule_text(
+    rule: &mut calc_doc_model::ConditionalRuleSource,
+    formula: usize,
+) -> Option<&mut String> {
     let conditions = rule.formulas.len();
     match formula.checked_sub(conditions) {
         None => rule.formulas.get_mut(formula),
@@ -187,11 +190,19 @@ fn text_at(model: &ModelRoot, source: Source) -> Option<String> {
         ),
         Source::Rule(sheet, rule, formula) => {
             let rule = model.definitions().conditional_rules(sheet).get(rule)?;
-            rule.formulas.iter().chain(&rule.threshold_formulas).nth(formula).cloned()
+            rule.formulas
+                .iter()
+                .chain(&rule.threshold_formulas)
+                .nth(formula)
+                .cloned()
         }
         Source::Validation(sheet, rule, second) => {
             let rule = model.definitions().validations(sheet).get(rule)?;
-            if second { rule.formula2.clone() } else { rule.formula1.clone() }
+            if second {
+                rule.formula2.clone()
+            } else {
+                rule.formula1.clone()
+            }
         }
     }
 }
@@ -269,7 +280,12 @@ impl EngineState {
                 .iter()
                 .enumerate()
             {
-                for (f, text) in rule.formulas.iter().chain(&rule.threshold_formulas).enumerate() {
+                for (f, text) in rule
+                    .formulas
+                    .iter()
+                    .chain(&rule.threshold_formulas)
+                    .enumerate()
+                {
                     if relevant(text) {
                         push_source(
                             &mut sources,
@@ -285,12 +301,24 @@ impl EngineState {
             }
         }
         for sheet in model.sheets() {
-            for (r, rule) in model.definitions().validations(sheet.id()).iter().enumerate() {
+            for (r, rule) in model
+                .definitions()
+                .validations(sheet.id())
+                .iter()
+                .enumerate()
+            {
                 for (second, text) in [(false, &rule.formula1), (true, &rule.formula2)] {
                     if text.as_deref().is_some_and(relevant) {
-                        let anchor = rule.areas.first().and_then(|&(row, column, _, _)| CellKey::new(sheet.id(), row, column).ok());
-                        let anchor = anchor.ok_or(Error::NotModelled("A data validation has no evaluation anchor"))?;
-                        push_source(&mut sources, (Source::Validation(sheet.id(), r, second), anchor))?;
+                        let anchor = rule.areas.first().and_then(|&(row, column, _, _)| {
+                            CellKey::new(sheet.id(), row, column).ok()
+                        });
+                        let anchor = anchor.ok_or(Error::NotModelled(
+                            "A data validation has no evaluation anchor",
+                        ))?;
+                        push_source(
+                            &mut sources,
+                            (Source::Validation(sheet.id(), r, second), anchor),
+                        )?;
                     }
                 }
             }
@@ -489,14 +517,19 @@ impl EngineState {
                     let rules = rules
                         .entry(sheet)
                         .or_insert_with(|| model.definitions().conditional_rules(sheet).to_vec());
-                    *rule_text(&mut rules[r], f).ok_or(Error::NotModelled("A conditional rule lost its formula"))? = text;
+                    *rule_text(&mut rules[r], f)
+                        .ok_or(Error::NotModelled("A conditional rule lost its formula"))? = text;
                     rules[r].authored = true;
                 }
                 Source::Validation(sheet, r, second) => {
                     let rules = validations
                         .entry(sheet)
                         .or_insert_with(|| model.definitions().validations(sheet).to_vec());
-                    let slot = if second { &mut rules[r].formula2 } else { &mut rules[r].formula1 };
+                    let slot = if second {
+                        &mut rules[r].formula2
+                    } else {
+                        &mut rules[r].formula1
+                    };
                     *slot = Some(text);
                 }
                 Source::Name(_) => {}

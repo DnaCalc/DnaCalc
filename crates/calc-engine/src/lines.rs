@@ -117,18 +117,31 @@ impl Lines {
             return;
         }
         let few = read.blanks.len() <= MOST_BLANKS && self.admit(read.cells.cells().len());
-        cells.insert(area, if few { Cells::Kept(read) } else { Cells::TooMuch });
+        cells.insert(
+            area,
+            if few {
+                Cells::Kept(read)
+            } else {
+                Cells::TooMuch
+            },
+        );
     }
 
     /// The line `area`, from its second search on.
-    pub(crate) fn searched(&self, area: GridArea, reader: Option<NodeId>) -> Option<Arc<Mutex<Line>>> {
+    pub(crate) fn searched(
+        &self,
+        area: GridArea,
+        reader: Option<NodeId>,
+    ) -> Option<Arc<Mutex<Line>>> {
         if area.cell_count() <= SHORT {
             return None;
         }
         let mut lines = self.lines.lock().expect("no search panics");
         let room = lines.len() < MOST_LINES;
         match lines.entry((area, reader)) {
-            Entry::Occupied(mut line) => Some(line.get_mut().get_or_insert_with(Arc::default).clone()),
+            Entry::Occupied(mut line) => {
+                Some(line.get_mut().get_or_insert_with(Arc::default).clone())
+            }
             Entry::Vacant(first) => {
                 if room {
                     first.insert(None);
@@ -141,7 +154,9 @@ impl Lines {
     /// Whether `more` values may be added, which they then count as.
     pub(crate) fn admit(&self, more: usize) -> bool {
         let counted = |held: usize| held.checked_add(more).filter(|held| *held <= MOST_CELLS);
-        self.held.fetch_update(Ordering::Relaxed, Ordering::Relaxed, counted).is_ok()
+        self.held
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, counted)
+            .is_ok()
     }
 
     /// Drops every line: a value one of them was made from may have changed.
@@ -175,7 +190,10 @@ impl Line {
     }
 
     pub(crate) fn close(&mut self) {
-        *self = Line { closed: true, ..Line::default() };
+        *self = Line {
+            closed: true,
+            ..Line::default()
+        };
     }
 
     /// Adds a run of values and says where the search for `key` from the start ends in it. The
