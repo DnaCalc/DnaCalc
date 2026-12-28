@@ -156,7 +156,8 @@ fn field(
         <label class="dna-row-field" style:border-inline-start-color=fill data-row-field=mark>
             <span>{name}</span>
             {move || match kind.get() {
-                "formula" => view! { <output>{text}</output> }.into_any(),
+                // The formula itself is a hover away: the Board has no formula bar.
+                "formula" => view! { <output title=move || cell.with(|cell| cell.as_ref().map(|cell| cell.input.clone()))>{text}</output> }.into_any(),
                 "checkbox" => view! {
                     <input type="checkbox"
                         prop:checked=move || cell.with(|cell| cell.as_ref().and_then(|cell| cell.mark.as_ref()?.checkbox)).unwrap_or(false)

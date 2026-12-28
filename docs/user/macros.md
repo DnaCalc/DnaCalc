@@ -34,7 +34,7 @@ later in four ways:
 - Press **Alt+Q** and type `macro security`.
 - On the **Developer** tab press **Macro Security**. The desktop app shows this tab. In a browser, right-click the ribbon, choose
   **Customize the Ribbon…** and tick it.
-- With menus and toolbars instead of the ribbon choose **Tools**, **Macro**, **Security…**.
+- With **Retro** on (menus and toolbars in place of the ribbon) choose **Tools**, **Macro**, **Security…**.
 
 The Windows and Linux apps remember your choice for that file on your computer. The next time you open the file, it has that level. **Use the
 default** forgets the choice. A file cannot choose or raise its own level.

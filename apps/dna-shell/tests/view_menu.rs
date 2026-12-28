@@ -79,10 +79,10 @@ fn dc_u103c__the_menu_follows_the_arrangement_and_marks_what_is_shown() {
     assert_eq!(menu(session)["label"], "Grid");
     // The views, what belongs to the workbook, what stands beside a view, and what can be changed, with a line
     // between them and no headings. This workbook has no App, so only the builder is listed.
-    assert_eq!(entries(session), ["*Grid", "Notebook", "Model map", "Menus and toolbars instead of the ribbon", "App builder", "Side by side with", "Panels", "Customize…"]);
+    assert_eq!(entries(session), ["*Grid", "Notebook", "Model map", "Retro", "App builder", "Side by side with", "Panels", "Customize…"]);
     // The help page for people who know Excel names each view as the menu does.
     let help = std::str::from_utf8(include_bytes!("../../../docs/user/README.md")).unwrap();
-    for view in entries(session).iter().map(|entry| entry.trim_start_matches('*')).take_while(|entry| *entry != "Menus and toolbars instead of the ribbon") {
+    for view in entries(session).iter().map(|entry| entry.trim_start_matches('*')).take_while(|entry| *entry != "Retro") {
         assert!(help.contains(&format!("| **{view}** |")), "docs/user/README.md has no row for the view {view}");
     }
     assert_eq!(menu(session)["lines"], 4);
@@ -114,7 +114,7 @@ fn dc_u103c__the_menu_follows_the_arrangement_and_marks_what_is_shown() {
 fn dc_u103c__the_grid_is_one_view_with_a_switch_for_its_menus() {
     let page = start(None, false);
     let session = page.session;
-    let switch = "Menus and toolbars instead of the ribbon";
+    let switch = "Retro";
     assert!(entries(session).contains(&switch.to_owned()));
     session.command("view.grid-menus").unwrap();
     assert_eq!((session.view(), menu(session)["label"].as_str()), (id("custom.retro"), Some("Grid")));

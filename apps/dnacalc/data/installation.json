@@ -1088,7 +1088,7 @@
     {"id":"view.close-companion","args":null,"label":"Close the view beside this one"},
     {"id":"view.companion","args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"label":"Open a view beside this one"},
     {"id":"view.forms","args":null,"label":"Show App builder"},
-    {"id":"view.grid-menus","args":null,"label":"Menus and toolbars instead of the ribbon"},
+    {"id":"view.grid-menus","args":null,"label":"Retro"},
     {"id":"view.inspector","args":null,"label":"Show Inspector"},
     {"id":"view.macro-back","args":null,"label":"Previous view or cell","enabled_when":"!editing","chords":[{"chord":"Alt+ArrowLeft","when":"!editing","layer":"component"}]},
     {"id":"view.map","args":null,"label":"Show Model map"},
