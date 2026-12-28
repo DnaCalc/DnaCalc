@@ -1271,3 +1271,34 @@ fn dc_1nbp_23__dotted_names_bind_as_excel_and_name_cycles_are_name_errors() {
     assert!(differ.is_empty(), "{} of {compared} differ:\n{}", differ.len(), differ.join("\n"));
     assert_eq!(compared, 51);
 }
+
+/// The names are searched for the macro language's functions once per set of names, not once per edit: a
+/// name defined after plain edits still gets its function, and keeps it through later edits.
+#[test]
+fn a_name_that_calls_get_cell_after_plain_edits_follows_its_cells() {
+    let mut host = open();
+    let sheet = host.sheets()[0].id();
+    let cell = |row, column| CellKey::new(sheet, row, column).expect("a cell");
+    let (a1, a2, a3, b1) = (cell(1, 1), cell(2, 1), cell(3, 1), cell(1, 2));
+    let set = |at, entry: &str| CellEdit::Set { at, input: interpret_entry(entry).expect("an entry").expect("not empty") };
+    let calculated = |host: &mut HostState, edits| {
+        commit(host, edits);
+        while matches!(step(host, WorkBudget::UNLIMITED, &mut Unobserved), HostProgress::Calculating { .. } | HostProgress::Published(_)) {}
+        let projection = project(host, &ProjectionRequest { cells: vec![b1] }).expect("projected");
+        match projection.cells()[0].value() {
+            ProjectedValue::Calculated { value, .. } => value.as_number(),
+            _ => None,
+        }
+    };
+    assert_eq!(calculated(&mut host, vec![set(a1, "3"), set(b1, "=A1+1")]), Some(4.0));
+    assert_eq!(calculated(&mut host, vec![set(a1, "4")]), Some(5.0));
+    let name = define("Own", "GET.CELL(5,Sheet1!$A$1)");
+    assert_eq!(calculated(&mut host, vec![name, set(b1, "=Own")]), Some(4.0));
+    assert_eq!(calculated(&mut host, vec![set(b1, "=Own+1")]), Some(5.0));
+    // The name's formula follows from the cell it asks about, as from any other reference.
+    assert_eq!(calculated(&mut host, vec![set(a1, "9")]), Some(10.0));
+    let name = define("Own", "GET.CELL(5,INDIRECT(\"A\"&Sheet1!$A$3))");
+    assert_eq!(calculated(&mut host, vec![name, set(a3, "1")]), Some(10.0));
+    assert_eq!(calculated(&mut host, vec![set(a2, "20"), set(a3, "2")]), Some(21.0));
+    assert_eq!(calculated(&mut host, vec![set(a2, "30")]), Some(31.0));
+}
