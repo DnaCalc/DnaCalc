@@ -349,6 +349,7 @@ pub(crate) fn reasoned(step: &[Value], before: &State, why: &str) -> bool {
             && step.get(2).and_then(Value::as_u64).is_some_and(|place| place as usize > sheets.len())
         || why.contains("move cells in a table") && facts.tables.len() > 1
         || why.contains("enable AutoFilter first") && op == "filter-again"
+        || why.contains("please remove AutoFilters") && op == "table-add"
         || op == "data-table"
             && (why.contains("Input cell reference is not valid") || why.contains("the cells to fill"))
         || why.contains("copy and paste areas don't overlap") && never_taken(step, before).is_some()

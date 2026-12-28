@@ -16,7 +16,7 @@ A case without a cause is *new*. Everything else follows from these two files; t
 
 ## The routine
 
-1. **Find.** Every night after a green build, dna-koderbot compares master with every answer we have kept from Excel: the
+1. **Find.** Every night after the build, dna-koderbot compares master, whatever the tests said, with every answer we have kept from Excel: the
    function bank, the workbooks and the cell cases. That includes everything the fuzzers, the sweep and people's
    reports found, because each of those keeps Excel's answer. It writes `differences.tsv`.
 2. **Doubt the test first.** Before our code is blamed, look at how the answer was recorded: was the whole result

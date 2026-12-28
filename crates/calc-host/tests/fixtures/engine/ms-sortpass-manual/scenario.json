@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-sortpass-manual",
+  "shape": [
+    "sortpass"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort",
+    "section": "Range.Sort",
+    "statement": "The sort key identifies the field that determines row order. Order and header handling are separate parameters."
+  },
+  "description": "Repeat an unchanged sort in manual mode, calculate, then reverse twice before returning to automatic mode.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Key",
+          "B1": "Label",
+          "A2": 1,
+          "A3": 2,
+          "A4": 3,
+          "A5": 4,
+          "B2": "a",
+          "B3": "b",
+          "B4": "c",
+          "B5": "d",
+          "H1": "=H1+1"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["sort","Grid!A1:B5",1,"asc",true],
+    ["sort","Grid!A1:B5",1,"asc",true],
+    ["calculate"],
+    ["sort","Grid!A1:B5",1,"desc",true],
+    ["sort","Grid!A1:B5",1,"desc",true],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-columncalc-hole",
+  "shape": [
+    "columncalc"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table",
+    "section": "Use calculated columns in a table",
+    "statement": "A calculated column can propagate a formula to other table rows when entered or changed."
+  },
+  "description": "Clear an interior result, change its precedent and extend the table over a populated row. Restore the formula across all rows.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Units",
+          "B1": "Price",
+          "C1": "Amount",
+          "A2": 2,
+          "A3": 3,
+          "A4": 5,
+          "B2": 7,
+          "B3": 11,
+          "B4": 13,
+          "F1": "=SUM(Sales[Amount])",
+          "F2": "=COUNT(Sales[Amount])",
+          "F3": "=ISFORMULA(C3)",
+          "F4": "=IFERROR(FORMULATEXT(C3),\"none\")",
+          "A5": 6,
+          "B5": 8,
+          "F5": "=ISFORMULA(C5)"
+        },
+        "tables": [
+          {
+            "name": "Sales",
+            "ref": "A1:C4"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["table-column-formula","Sales","Amount","[@Units]*[@Price]"],
+    ["clear","Grid!C3"],
+    ["set","Grid!A3",10],
+    ["table-resize","Sales","Grid!A1:C5"],
+    ["table-column-formula","Sales","Amount","[@Units]*[@Price]"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

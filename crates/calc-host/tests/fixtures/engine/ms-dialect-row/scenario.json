@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dialect-row",
+  "shape": [
+    "dialect"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2",
+    "section": "Range.Formula and Formula2",
+    "statement": "Formula applies implicit intersection and cannot spill. Formula2 uses array evaluation and may return multiple cells."
+  },
+  "description": "Place the formula under the middle of a horizontal reference. Compare column selection with a horizontal spill.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "A2": 9,
+          "A3": 16,
+          "H1": "=IFERROR(FORMULATEXT(D2),\"none\")",
+          "H2": "=IFERROR(COLUMNS(D2#),0)",
+          "H3": "=D2",
+          "H4": "=E2",
+          "H5": "=F2",
+          "C1": 3,
+          "D1": 5,
+          "E1": 7
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!D2","=C1:E1"],
+    ["set","Grid!D1",8],
+    ["formula","Grid!D2","=C1:E1"],
+    ["set","Grid!E1",22],
+    ["type","Grid!D2","=C1:E1"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

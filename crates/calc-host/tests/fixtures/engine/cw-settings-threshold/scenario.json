@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-settings-threshold",
+  "shape": [
+    "settings"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://decisionmodels.com/calcsecretse.htm",
+    "section": "Controlling Excel calculation",
+    "statement": "Calculation mode, iteration, maximum iterations and maximum change are Excel calculation settings. Manual mode permits explicit calculation requests."
+  },
+  "description": "Change and repeat the convergence threshold below a unit increment. The one-step counter cannot converge at any of these thresholds.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "H1": "=H1+1"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["max-change",0.000001],
+    ["max-change",0.000001],
+    ["max-change",0.01],
+    ["max-change",0.01],
+    ["max-change",0.000001],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,45 @@
+{
+ "case": "entered-together-in-a-ring",
+ "description": "Formulas entered together under manual calculation that read one another.",
+ "format": "dnacalc-engine-scenario/1",
+ "shape": [
+  "fuzz"
+ ],
+ "steps": [
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "table-rename",
+   "Stock",
+   "Orders"
+  ],
+  [
+   "enter",
+   "S!E3:E8",
+   "=Orders[Qty]*2"
+  ],
+  [
+   "set",
+   "S!C5",
+   1
+  ]
+ ],
+ "workbook": {
+  "sheets": [
+   {
+    "cells": {
+     "E1": "Qty"
+    },
+    "name": "S",
+    "tables": [
+     {
+      "name": "Stock",
+      "ref": "E1:G4"
+     }
+    ]
+   }
+  ]
+ }
+}
