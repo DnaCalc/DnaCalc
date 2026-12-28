@@ -1,0 +1,53 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-spillhide-input",
+  "shape": [
+    "spillhide"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/functions/subtotal-function",
+    "section": "SUBTOTAL function",
+    "statement": "All subtotal modes skip filtered rows. Codes 101 to 111 also exclude manually hidden rows."
+  },
+  "description": "Hide a spill child, edit the original source at the matching position, then restore visibility. Compare the source subtotal too.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "B1": "Series",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "A5": "y",
+          "A6": "x",
+          "B2": "=J2:J6",
+          "C1": 5,
+          "D1": "=SUBTOTAL(109,B2#)",
+          "E1": "=SUBTOTAL(109,B2:B6)",
+          "F1": "=AGGREGATE(14,5,B2#,1)",
+          "G1": "=AGGREGATE(14,5,B2:B6,1)",
+          "H1": "=D1-E1",
+          "J2": 1,
+          "J3": 2,
+          "J4": 3,
+          "J5": 4,
+          "J6": 5,
+          "K1": "=SUBTOTAL(109,J2:J6)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",6,1],
+    ["set","Grid!J6",31],
+    ["show-rows","Grid",6,1],
+    ["set","Grid!J3",44],
+    ["hide-rows","Grid",3,1],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

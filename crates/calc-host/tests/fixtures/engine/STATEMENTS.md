@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **544 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **556 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 544 or select a group](#run-from-the-repository-root).
+[Run all 556 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -54,6 +54,41 @@ This snapshot covers the first 429 workbooks on 28 December 2026. Only the cases
 | An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
 
 ## Further experiments
+
+### A hidden spill child and two addresses for the same range
+
+[Five consecutive numbers](creator-spillhide-rebuild/scenario.json) isolate a difference in when the two totals update. B2 contains `=SEQUENCE(C1)` with C1 set to 5. Hiding row 6 hides the 5. The [Excel recording](creator-spillhide-rebuild/excel.json) shows the following results.
+
+| Step | Excel SUBTOTAL(109,B2#) | Excel SUBTOTAL(109,B2:B6) | DNA Calc for both |
+|---|---:|---:|---:|
+| Open | 15 | 15 | 15 |
+| Hide row 6 | 15 | 10 | 10 |
+| Calculate | 15 | 10 | 10 |
+| Calculate full | 10 | 10 | 10 |
+| Rebuild | 10 | 10 | 10 |
+
+The corresponding AGGREGATE maximum is 5 versus 4 until full calculation. Even [calculating the reader directly](creator-spillhide-range/scenario.json) leaves the discrepancy in Excel. [Clearing a blocked spill while hidden](creator-spillhide-blocked/scenario.json) reverses the direction on reveal. Excel keeps 10 while DNA Calc returns 15. The [control without spill operators](creator-spillhide-nohash/scenario.json) agrees throughout.
+
+```text
+cargo xtask scenario --case creator-spillhide-rebuild --case creator-spillhide-blocked --case creator-spillhide-nohash --out target/hidden-child
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 12 workbooks and 99 states. Of 643 formula readings, 561 matched and 82 differed. A fresh Excel session reproduced all 99 states in 12 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-anchor](creator-spillhide-anchor/scenario.json) | Hide the anchor first. Hide two more children and show the anchor while its children remain hidden. | 6 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-blocked](creator-spillhide-blocked/scenario.json) | Start with the spill blocked. Hide the blocking row, clear the obstruction while hidden, then reveal it. | 3 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-filter](creator-spillhide-filter/scenario.json) | Filter the adjacent group column so only children are excluded. Reapply, remove and switch to manual hiding of the same rows. | 6 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-indirect](creator-spillhide-indirect/scenario.json) | Compare INDIRECT, INDEX and OFFSET references reaching the same child whose visibility changes. | 10 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-input](creator-spillhide-input/scenario.json) | Hide a spill child, edit the original source at the matching position, then restore visibility. Compare the source subtotal too. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-manual](creator-spillhide-manual/scenario.json) | Hide a child in manual mode, calculate the rectangle, then the spill reference. Show the child and calculate normally. | 6 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-matrix](creator-spillhide-matrix/scenario.json) | Hide a row of a rectangular spill. Compare the spill sum with an explicit two-column region. | 4 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-name](creator-spillhide-name/scenario.json) | Compare a name for the spill and a name for the fixed rectangle with their direct counterparts. | 14 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-nohash](creator-spillhide-nohash/scenario.json) | Compare only explicit ranges and a single child reference, without any spill operators in the readers. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-range](creator-spillhide-range/scenario.json) | Calculate the downstream difference, the spill reader and the child range separately after hiding a child. | 18 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-rebuild](creator-spillhide-rebuild/scenario.json) | Hide only a child and leave it hidden through ordinary calculation, full calculation and rebuild. | 6 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-resize](creator-spillhide-resize/scenario.json) | Shrink the spill past a hidden child and grow back across it. Then change only the hidden state. | 9 | 0 |
 
 ### Visibility through helper formulas
 
@@ -1007,13 +1042,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 544 cases against saved Excel readings.
+# Replay all 556 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 129 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 468 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 480 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.

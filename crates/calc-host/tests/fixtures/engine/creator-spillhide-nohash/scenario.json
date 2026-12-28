@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-spillhide-nohash",
+  "shape": [
+    "spillhide"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/functions/subtotal-function",
+    "section": "SUBTOTAL function",
+    "statement": "All subtotal modes skip filtered rows. Codes 101 to 111 also exclude manually hidden rows."
+  },
+  "description": "Compare only explicit ranges and a single child reference, without any spill operators in the readers.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "B1": "Series",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "A5": "y",
+          "A6": "x",
+          "B2": "=SEQUENCE(C1)",
+          "C1": 5,
+          "D1": "=SUBTOTAL(109,B6)",
+          "E1": "=SUBTOTAL(109,B2:B6)",
+          "F1": "=AGGREGATE(14,5,B6,1)",
+          "G1": "=AGGREGATE(14,5,B2:B6,1)",
+          "H1": "=D1-E1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",6,1],
+    ["calculate"],
+    ["hide-rows","Grid",3,1],
+    ["show-rows","Grid",6,1],
+    ["show-rows","Grid",3,1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
