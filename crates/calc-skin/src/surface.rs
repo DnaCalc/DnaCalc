@@ -274,6 +274,9 @@ pub struct Alert {
     pub default: i32,
     /// Why the host asks, for the record: `overwrite`, `delete-sheet`.
     pub reason: String,
+    /// The web or mail address that the page opens when the person takes the default choice, since minor 114.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opens: Option<String>,
 }
 
 /// A property or value of a control.
@@ -436,8 +439,19 @@ pub enum Service {
         from: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         to: Option<u32>,
+        /// How many times the job prints (new in 1.114), one whole copy after another.
+        #[serde(default = "one_copy", skip_serializing_if = "is_one")]
+        copies: u32,
         preview: bool,
     },
+}
+
+fn one_copy() -> u32 {
+    1
+}
+
+fn is_one(copies: &u32) -> bool {
+    *copies == 1
 }
 
 impl Service {

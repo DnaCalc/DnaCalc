@@ -255,6 +255,12 @@ pub trait AutomationHost: ApplicationHost {
         None
     }
 
+    /// Shows the person a web or mail address that a macro wants to open, and opens it when they agree. `None` where
+    /// no page runs the macro. As with a question, the error may be that the answer comes later.
+    fn open_address(&self, _address: &str) -> Option<Result<(), AutoError>> {
+        None
+    }
+
     /// The sizes `Range.AutoFit` gives the rows or columns of `area`, from a page that measures displayed text:
     /// points for a row, characters for a column. `None` when no page runs the macro. As with a question, the error
     /// may be that the answer comes later.

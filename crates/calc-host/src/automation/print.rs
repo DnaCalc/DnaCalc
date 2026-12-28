@@ -25,24 +25,25 @@ pub struct PrintJob {
     pub areas: Vec<calc_doc_model::value::GridArea>,
     /// The first and the last page of the whole job.
     pub pages: (Option<u32>, Option<u32>),
+    /// How many times the job prints, one whole copy after another.
+    pub copies: u32,
     /// Show the pages and leave printing to the person.
     pub preview: bool,
 }
 
-/// Whether the call asks for a preview, and its first and last page.
-fn output_mode(call: &Call<'_>) -> Result<(bool, (Option<u32>, Option<u32>)), AutoError> {
+/// Whether the call asks for a preview, its first and last page, and how many copies.
+fn output_mode(call: &Call<'_>) -> Result<(bool, (Option<u32>, Option<u32>), u32), AutoError> {
     let unsupported = || AutoError::not_modelled(format!("{} output options", call.label()), "dc-eqdas");
     if call.member.name == "PrintPreview" {
         return match call.arg(0) {
-            AutoValue::Missing | AutoValue::Bool(_) => Ok((true, (None, None))),
+            AutoValue::Missing | AutoValue::Bool(_) => Ok((true, (None, None), 1)),
             _ => Err(unsupported()),
         };
     }
     for (index, value) in call.args.iter().enumerate() {
         match (index, value) {
-            (0 | 1, _)
+            (0..=2, _)
             | (_, AutoValue::Missing)
-            | (2, AutoValue::I2(1) | AutoValue::I4(1) | AutoValue::R4(1.0) | AutoValue::R8(1.0))
             | (3 | 6, AutoValue::Bool(_))
             | (5 | 8, AutoValue::Bool(false)) => {}
             _ => return Err(unsupported()),
@@ -52,7 +53,7 @@ fn output_mode(call: &Call<'_>) -> Result<(bool, (Option<u32>, Option<u32>)), Au
         AutoValue::Missing | AutoValue::Empty => Ok(None),
         given => u32::try_from(geometry::integer(given)?).ok().filter(|page| *page > 0).map(Some).ok_or_else(refused),
     };
-    Ok((matches!(call.arg(3), AutoValue::Bool(true)), (page(0)?, page(1)?)))
+    Ok((matches!(call.arg(3), AutoValue::Bool(true)), (page(0)?, page(1)?), page(2)?.unwrap_or(1)))
 }
 
 const XL_PAGE_BREAK_MANUAL: i64 = -4135;
@@ -317,15 +318,15 @@ impl WorkbookAutomation {
             };
             // The workbook hears of a job that this carrier then cannot do.
             let asked = output_mode(call).and_then(|asked| match asked {
-                (_, (None, None)) => Ok(asked),
+                (_, (None, None), 1) => Ok(asked),
                 _ if areas.is_empty() => Ok(asked),
-                _ => Err(AutoError::not_modelled("Range.PrintOut of some pages", "dc-eqdas")),
+                _ => Err(AutoError::not_modelled("Range.PrintOut of some pages, or several copies,", "dc-eqdas")),
             });
-            let (preview, pages) = match asked {
+            let (preview, pages, copies) = match asked {
                 Ok(asked) => asked,
                 Err(error) => return if begin() { Err(error) } else { Ok(AutoValue::Empty) },
             };
-            let job = PrintJob { sheets: sheets.to_vec(), areas: areas.to_vec(), pages, preview };
+            let job = PrintJob { sheets: sheets.to_vec(), areas: areas.to_vec(), pages, copies, preview };
             if let Some(printed) = self.host.print_sheets(&job, &mut begin) {
                 return printed.map(|()| AutoValue::Empty);
             }
