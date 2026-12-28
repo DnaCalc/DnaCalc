@@ -1,0 +1,55 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "circle-spill-readers",
+ "shape": [
+  "circle"
+ ],
+ "description": "The same with arrays that spill, one over the circle itself.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Loop",
+    "cells": {
+     "A5": "=SUMIF($A$2:$A$22,\">1\")",
+     "A6": 2,
+     "C3": "=$A$1:$A$22",
+     "E1": "=SUM(C3#)"
+    }
+   },
+   {
+    "name": "Blocked",
+    "cells": {
+     "A6": "=A7:C8>A12",
+     "B7": "=SUM(C:D)",
+     "C3": "=A7:C8",
+     "H3": "=$A$4:A8"
+    }
+   },
+   {
+    "name": "Match",
+    "cells": {
+     "B2": "=C2",
+     "C2": "=$B$1:$B$41",
+     "E1": "=XMATCH($C$10,F$1:G1)"
+    }
+   }
+  ],
+  "iteration": [
+   false,
+   100,
+   0.001
+  ]
+ },
+ "steps": [
+  [
+   "iteration",
+   true
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "calculate"
+  ]
+ ]
+}

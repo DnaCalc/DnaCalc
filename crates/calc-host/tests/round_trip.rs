@@ -6260,6 +6260,32 @@ fn contract_p06_semiautomatic_save_calculates_and_writes_table_caches_even_when_
     }
 }
 
+/// The table stays without its input cell and shows #REF!, and the file says that the cell is gone (Excel
+/// 16.0.20729, engine case table-input-deleted).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_data_table_keeps_a_deleted_input_cell_in_the_file() {
+    let bytes = package_with_part("xl/worksheets/sheet1.xml", |_| {
+        r#"<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>1</v></c><c r="H1"><f>SUM(5)</f><v>5</v></c></row><row r="2"><c r="G2"><v>2</v></c><c r="H2"><f t="dataTable" ref="H2:H3" r1="A1"/><v>5</v></c></row><row r="3"><c r="G3"><v>3</v></c><c r="H3"><v>5</v></c></row></sheetData></worksheet>"#.into()
+    });
+    let reference = Some(CalcValue::error(calc_value::WorksheetErrorCode::Ref));
+    let mut book = session(&bytes);
+    let s = book.host().sheets()[0].id();
+    let gone = AxisEdit::new(s, Axis::Columns, AxisChange::Delete, 1, 1).unwrap();
+    assert!(book.dispatch(SkinIntent::EditAxis(gone)).accepted());
+    assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+    assert_eq!(session_calculated(&book, at(s, "G3")), reference);
+    for _ in 0..2 {
+        let saved = saved_bytes(&mut book);
+        let part = part_text(&saved, "xl/worksheets/sheet1.xml");
+        assert!(part.contains("ref=\"G2:G3\"") && part.contains("del1=\"1\""), "{part}");
+        book = session(&saved);
+        let s = book.host().sheets()[0].id();
+        assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+        assert_eq!(session_calculated(&book, at(s, "G2")), reference);
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn contract_p06_handlers_precede_the_pin_and_copy_skips_them() {

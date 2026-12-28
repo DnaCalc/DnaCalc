@@ -409,6 +409,8 @@ pub enum DataTableInputs {
 pub struct DataTable {
     area: GridArea,
     inputs: DataTableInputs,
+    /// Whether its first and its second input cell (`r1`, `r2`) were deleted.
+    deleted: [bool; 2],
 }
 
 impl DataTable {
@@ -421,7 +423,7 @@ impl DataTable {
     /// [`Self::CELL_LIMIT`] cells. `None` otherwise.
     pub fn new(area: GridArea, inputs: DataTableInputs) -> Option<DataTable> {
         (area.first().row() > 1 && area.first().column() > 1 && area.cell_count() <= Self::CELL_LIMIT)
-            .then_some(DataTable { area, inputs })
+            .then_some(DataTable { area, inputs, deleted: [false; 2] })
     }
 
     /// The cells the table's results fill.
@@ -431,6 +433,17 @@ impl DataTable {
 
     pub fn inputs(&self) -> DataTableInputs {
         self.inputs
+    }
+
+    /// This table with its first or second input cell deleted, as the file's `del1` and `del2` say: every result is
+    /// #REF! then, and [`Self::inputs`] still names the cell that was last there (Excel 16.0.20729, engine case
+    /// table-input-deleted).
+    pub fn with_deleted(self, deleted: [bool; 2]) -> DataTable {
+        DataTable { deleted, ..self }
+    }
+
+    pub fn deleted(&self) -> [bool; 2] {
+        self.deleted
     }
 
     /// The results with the row above and the column left of them, which hold the values and the formulas.
@@ -470,22 +483,29 @@ impl DataTable {
         })
     }
 
-    /// This table after its cells and input cells move by `moved_area` and `moved_cell`; `None`
-    /// when any of them is deleted.
+    /// This table after its cells and input cells move by `moved_area` and `moved_cell`; `None` when its cells are
+    /// deleted. Without an input cell it stays ([`Self::with_deleted`]).
     pub fn moved(
         &self,
         moved_area: impl Fn(GridArea) -> Option<GridArea>,
         moved_cell: impl Fn(CellKey) -> Option<CellKey>,
     ) -> Option<DataTable> {
-        let inputs = match self.inputs {
-            DataTableInputs::Row(input) => DataTableInputs::Row(moved_cell(input)?),
-            DataTableInputs::Column(input) => DataTableInputs::Column(moved_cell(input)?),
-            DataTableInputs::Both { row, column } => DataTableInputs::Both {
-                row: moved_cell(row)?,
-                column: moved_cell(column)?,
-            },
+        let mut deleted = self.deleted;
+        let mut moved = |index: usize, input: CellKey| match moved_cell(input).filter(|_| !self.deleted[index]) {
+            Some(moved) => moved,
+            None => {
+                deleted[index] = true;
+                input
+            }
         };
-        DataTable::new(moved_area(self.area)?, inputs)
+        let inputs = match self.inputs {
+            DataTableInputs::Row(input) => DataTableInputs::Row(moved(0, input)),
+            DataTableInputs::Column(input) => DataTableInputs::Column(moved(0, input)),
+            DataTableInputs::Both { row, column } => {
+                DataTableInputs::Both { row: moved(0, row), column: moved(1, column) }
+            }
+        };
+        Some(DataTable::new(moved_area(self.area)?, inputs)?.with_deleted(deleted))
     }
 }
 
@@ -911,6 +931,13 @@ impl Definitions {
     }
     pub(crate) fn with_rows_hidden_by_default(mut self, sheet: SheetId, hidden: bool) -> Self {
         self.axis_layouts.set_rows_hidden_by_default(sheet, hidden);
+        if !hidden {
+            // A row that a filter let go meanwhile was hidden as the others were.
+            let outlined = self.axis_layouts.outlined_sheet(sheet);
+            self.hidden_rows.retain(|(held, row), why| {
+                *held != sheet || *why == RowHidden::Filtered || outlined.get(sheet, crate::Axis::Rows, *row).hidden()
+            });
+        }
         self
     }
     pub(crate) fn with_default_column_width(

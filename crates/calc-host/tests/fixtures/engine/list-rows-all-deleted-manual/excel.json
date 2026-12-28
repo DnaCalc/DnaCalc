@@ -1,0 +1,17 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"list-rows-all-deleted-manual",
+ "scenario_sha256":"5dff0581b71a2921bd2c7a1c7e07a4c855915fb13b94a209ad715b89e7d71bf7","book_sha256":"faae2fe5d3f2b65f7296a2caa1dfda4fb485442112c33304d78ed8808301aa78",
+ "environment":{"excel_version":"16.0","excel_build":"20729","excel_file_version":"16.0.20729.20116","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"eg2","time":"2026-12-28T07:42:12Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"Auto","cells":{"B1":"n:4028000000000000","B2":"n:4000000000000000","B3":"s:Name","C3":"s:Fee","J8":"s:Name","K8":"s:Fee","J9":"s:a","K9":"n:4014000000000000","J10":"s:b","K10":"n:401c000000000000","G12":"n:4028000000000000","G13":"n:4000000000000000"},"formulas":{"B1":"=SUM(Stock[Fee])","B2":"=ROWS(Stock[Fee])","B3":"=Stock[#Headers]","G12":"=SUM(Stock[Fee])","G13":"=ROWS(Stock)"},"spills":{"B3":"B3:C3"}}],
+   "counts":{"cells":12,"formulas":5,"spills":1},"digest":"597096c359c253c346ed9b3d31cc49eae55c4780189b438622d7c1f452b00720"},
+  {"step":1,"op":["calc-mode","manual"],"calculation_state":0,"sheets":[
+   {"name":"Auto","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":12,"formulas":5,"spills":1},"digest":"597096c359c253c346ed9b3d31cc49eae55c4780189b438622d7c1f452b00720"},
+  {"step":2,"op":["delete-rows","Auto",9,2],"calculation_state":2,"sheets":[
+   {"name":"Auto","cells":{"G11":"n:4028000000000000","G12":"n:4000000000000000"},"cells_gone":["J9","K9","J10","K10","G13"],"formulas":{"G11":"=SUM(Stock[Fee])","G12":"=ROWS(Stock)"},"formulas_gone":["G13"],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":8,"formulas":5,"spills":1},"digest":"33a33b99204f8bc7c16c41211bfe0d98c17c0301ee158776dc1c8e1024215158"},
+  {"step":3,"op":"calculate","calculation_state":0,"sheets":[
+   {"name":"Auto","cells":{"B1":"n:0000000000000000","B2":"n:3ff0000000000000","G11":"n:0000000000000000","G12":"n:3ff0000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":8,"formulas":5,"spills":1},"digest":"cde99b9d333721e8b7c0a34f1445e5e74f3c193da3a8c2aa6dc6f5a502667f55"}
+ ]}

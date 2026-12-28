@@ -1,0 +1,58 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "table-range-calculate",
+ "shape": [
+  "table"
+ ],
+ "description": "What-if tables under Range.CalculateRowMajorOrder, a range that holds the table and its readers.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A1": 3,
+     "A2": 10,
+     "B1": "=A1*A2",
+     "C2": 1,
+     "C3": 2,
+     "C4": 4,
+     "D1": "=B1",
+     "G1": "=SUM(D2:D4)"
+    },
+    "data_tables": [
+     [
+      "C1:D4",
+      null,
+      "A1"
+     ]
+    ]
+   }
+  ]
+ },
+ "steps": [
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "set",
+   "Grid!A2",
+   6
+  ],
+  [
+   "calculate-row-major",
+   "Grid!C1:D4"
+  ],
+  [
+   "calculate-range",
+   "Grid!A1:G4"
+  ],
+  [
+   "calculate-sheet",
+   "Grid"
+  ],
+  [
+   "calculate"
+  ]
+ ]
+}

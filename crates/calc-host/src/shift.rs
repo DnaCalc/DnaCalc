@@ -328,6 +328,10 @@ fn prepare_shift(
             }
         }
     }
+    // A what-if table outside the shifted cells follows its input cell, or loses it.
+    for held in model.definitions().data_tables().iter().filter(|held| held.area().sheet() == area.sheet()) {
+        edits.extend(held.moved(Some, |at| edit.cell(at)).filter(|moved| moved != held).map(CellEdit::SetDataTable));
+    }
     for name in model.definitions().name_table().definitions() {
         let sheet = match name.scope {
             calc_doc_model::NameScope::Workbook => model.sheets()[0].id(),
