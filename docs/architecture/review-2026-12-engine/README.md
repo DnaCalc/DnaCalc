@@ -416,7 +416,9 @@ runs (one for 65f64401 before):
   as before, within a few per cent of noise.
 - **Array formulas, and waiting first (dc-h25d7.10):** an array formula whose last result is one value keeps it too.
   And a formula that comes to one not calculated yet, after everything it read before is as it was, waits for that one
-  before it starts. An entry then takes 2.6 s in 4be1cbbb and 4c44e222 (from 4.4) and 1.8 s in 65f64401 (from 2.8).
+  before it starts. On the master of 28 December an entry then
+  takes 2.4 s in 4be1cbbb and 4c44e222 (from 4.1) and 1.3 s in 65f64401 (from 2.5). Six growth shapes with 100,000
+  formulas take about as long as without it, on one thread and on eight.
   Results that fill several cells, and formulas in a circle, are still calculated each time.
 
 **WEEKNUM beside another WEEKNUM** (F3, Excel 16.0.20729): what `=WEEKNUM(45000,30)` gives depends on the order. With
