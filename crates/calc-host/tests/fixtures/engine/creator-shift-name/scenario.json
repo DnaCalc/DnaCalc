@@ -1,0 +1,56 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-shift-name",
+  "shape": [
+    "shift"
+  ],
+  "source": {
+    "author": "Allen Wyatt",
+    "url": "https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html",
+    "section": "Adding Rows without Changing a Cell Reference",
+    "statement": "Inserting at the start of a sum can move even an absolute reference. A string passed to INDIRECT stays unchanged."
+  },
+  "description": "Insert inside a named column and delete the original first member. Compare a range name and a fixed-size OFFSET.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 4,
+          "B1": 8,
+          "B2": 16,
+          "B3": 32,
+          "C1": 64,
+          "C2": 128,
+          "C3": 256,
+          "H1": "=SUM($A$1:$C$3)",
+          "H2": "=SUM(B$1:B3)",
+          "H3": "=B2",
+          "H4": "=INDIRECT(\"B2\")",
+          "I1": "=FORMULATEXT(H1)",
+          "I2": "=FORMULATEXT(H2)",
+          "I3": "=FORMULATEXT(H3)",
+          "H5": "=SUM(Parts)",
+          "H6": "=ROWS(Parts)",
+          "H7": "=SUM(OFFSET(B1,0,0,3,1))"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Parts",
+        "refers_to": "=Grid!$B$1:$B$3"
+      }
+    ]
+  },
+  "steps": [
+    ["insert-cells","Grid!B2","rows"],
+    ["set","Grid!B2",7],
+    ["delete-cells","Grid!B1","rows"],
+    ["set","Grid!B1",11],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

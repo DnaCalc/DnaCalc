@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-transpose-locks",
+  "shape": [
+    "transpose"
+  ],
+  "source": {
+    "author": "Journal of Accountancy",
+    "url": "https://www.journalofaccountancy.com/issues/2012/apr/transpositionerrors/",
+    "section": "Transposition errors in Excel",
+    "statement": "Transposing a row of formulas can change its references. Locking both coordinates keeps references fixed."
+  },
+  "description": "Compare the four combinations of row and column locks after transposing a formula row. Read each rewritten formula.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B2": "=A1",
+          "C2": "=$A1",
+          "D2": "=A$1",
+          "E2": "=$A$1",
+          "E4": 8,
+          "E5": 12,
+          "F1": 5,
+          "A5": 7,
+          "H1": "=SUM(F5:F8)",
+          "H2": "=FORMULATEXT(F5)",
+          "H3": "=FORMULATEXT(F6)",
+          "H4": "=FORMULATEXT(F7)",
+          "H5": "=FORMULATEXT(F8)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["paste-transposed","Grid!B2:E2","Grid!F5"],
+    ["set","Grid!A1",9],
+    ["set","Grid!E4",13],
+    ["set","Grid!E5",20],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
