@@ -29630,6 +29630,1199 @@
       "states": 7,
       "step_refused": null
     },
+    "cw-rowpass-again": {
+      "book_sha256": "d7f40af576a8743332bf2319f2564095430bab7cb6d0f2b2939b540f6909a43f",
+      "counts": {
+        "constants": 117,
+        "constants_differing": 0,
+        "fail": 28,
+        "formula_cells": 36,
+        "formula_texts": 36,
+        "formula_texts_differing": 0,
+        "matched": 8,
+        "matched_held": 0,
+        "mismatched": 28,
+        "pass": 8,
+        "pass_rate": "22.22%",
+        "refused": 0,
+        "sheet_lists": 9,
+        "sheet_lists_differing": 0,
+        "spilled": 0,
+        "spilled_differing": 0
+      },
+      "failures": {
+        "value": 28
+      },
+      "kinds": {
+        "calc-control": {
+          "counts": {
+            "constants": 26,
+            "constants_differing": 0,
+            "fail": 8,
+            "formula_cells": 8,
+            "formula_texts": 8,
+            "formula_texts_differing": 0,
+            "matched": 0,
+            "matched_held": 0,
+            "mismatched": 8,
+            "pass": 0,
+            "pass_rate": "0.00%",
+            "refused": 0,
+            "sheet_lists": 2,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 2
+        },
+        "edit": {
+          "counts": {
+            "constants": 65,
+            "constants_differing": 0,
+            "fail": 16,
+            "formula_cells": 20,
+            "formula_texts": 20,
+            "formula_texts_differing": 0,
+            "matched": 4,
+            "matched_held": 0,
+            "mismatched": 16,
+            "pass": 4,
+            "pass_rate": "20.00%",
+            "refused": 0,
+            "sheet_lists": 5,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 5
+        },
+        "edit-input": {
+          "counts": {
+            "constants": 13,
+            "constants_differing": 0,
+            "fail": 4,
+            "formula_cells": 4,
+            "formula_texts": 4,
+            "formula_texts_differing": 0,
+            "matched": 0,
+            "matched_held": 0,
+            "mismatched": 4,
+            "pass": 0,
+            "pass_rate": "0.00%",
+            "refused": 0,
+            "sheet_lists": 1,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 1
+        },
+        "open": {
+          "counts": {
+            "constants": 13,
+            "constants_differing": 0,
+            "fail": 0,
+            "formula_cells": 4,
+            "formula_texts": 4,
+            "formula_texts_differing": 0,
+            "matched": 4,
+            "matched_held": 0,
+            "mismatched": 0,
+            "pass": 4,
+            "pass_rate": "100.00%",
+            "refused": 0,
+            "sheet_lists": 1,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 1
+        }
+      },
+      "locale": {
+        "decimal_separator": ".",
+        "thousands_separator": " ",
+        "user_culture": "en-ZA"
+      },
+      "locale_note": null,
+      "scenario_sha256": "19ad1dd2e7fb6912c9d4c03c980e3d8f1dda0a8c2ff21b11473d6dec5b70ce3b",
+      "states": 9,
+      "step_refused": null
+    },
+    "cw-rowpass-all": {
+      "book_sha256": "5faa2e5f829223a2d483028e9ccf053a9c5641903d1cde17909753ccbdc4cfb7",
+      "counts": {
+        "constants": 104,
+        "constants_differing": 0,
+        "fail": 24,
+        "formula_cells": 32,
+        "formula_texts": 32,
+        "formula_texts_differing": 0,
+        "matched": 8,
+        "matched_held": 0,
+        "mismatched": 24,
+        "pass": 8,
+        "pass_rate": "25.00%",
+        "refused": 0,
+        "sheet_lists": 8,
+        "sheet_lists_differing": 0,
+        "spilled": 0,
+        "spilled_differing": 0
+      },
+      "failures": {
+        "value": 24
+      },
+      "kinds": {
+        "calc-control": {
+          "counts": {
+            "constants": 39,
+            "constants_differing": 0,
+            "fail": 12,
+            "formula_cells": 12,
+            "formula_texts": 12,
+            "formula_texts_differing": 0,
+            "matched": 0,
+            "matched_held": 0,
+            "mismatched": 12,
+            "pass": 0,
+            "pass_rate": "0.00%",
+            "refused": 0,
+            "sheet_lists": 3,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 3
+        },
+        "edit": {
+          "counts": {
+            "constants": 52,
+            "constants_differing": 0,
+            "fail": 12,
+            "formula_cells": 16,
+            "formula_texts": 16,
+            "formula_texts_differing": 0,
+            "matched": 4,
+            "matched_held": 0,
+            "mismatched": 12,
+            "pass": 4,
+            "pass_rate": "25.00%",
+            "refused": 0,
+            "sheet_lists": 4,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 4
+        },
+        "open": {
+          "counts": {
+            "constants": 13,
+            "constants_differing": 0,
+            "fail": 0,
+            "formula_cells": 4,
+            "formula_texts": 4,
+            "formula_texts_differing": 0,
+            "matched": 4,
+            "matched_held": 0,
+            "mismatched": 0,
+            "pass": 4,
+            "pass_rate": "100.00%",
+            "refused": 0,
+            "sheet_lists": 1,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 1
+        }
+      },
+      "locale": {
+        "decimal_separator": ".",
+        "thousands_separator": " ",
+        "user_culture": "en-ZA"
+      },
+      "locale_note": null,
+      "scenario_sha256": "c5f53d527b273dd63e3b0076c288998603cc1651cef646129c06fc43589a7f02",
+      "states": 8,
+      "step_refused": null
+    },
+    "cw-rowpass-block": {
+      "book_sha256": "3fe62add0b3322155bbb5030043bddace3f48fb2891e7261bdad6a78e6308baf",
+      "counts": {
+        "constants": 117,
+        "constants_differing": 0,
+        "fail": 28,
+        "formula_cells": 36,
+        "formula_texts": 36,
+        "formula_texts_differing": 0,
+        "matched": 8,
+        "matched_held": 0,
+        "mismatched": 28,
+        "pass": 8,
+        "pass_rate": "22.22%",
+        "refused": 0,
+        "sheet_lists": 9,
+        "sheet_lists_differing": 0,
+        "spilled": 0,
+        "spilled_differing": 0
+      },
+      "failures": {
+        "value": 28
+      },
+      "kinds": {
+        "calc-control": {
+          "counts": {
+            "constants": 26,
+            "constants_differing": 0,
+            "fail": 8,
+            "formula_cells": 8,
+            "formula_texts": 8,
+            "formula_texts_differing": 0,
+            "matched": 0,
+            "matched_held": 0,
+            "mismatched": 8,
+            "pass": 0,
+            "pass_rate": "0.00%",
+            "refused": 0,
+            "sheet_lists": 2,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 2
+        },
+        "edit": {
+          "counts": {
+            "constants": 78,
+            "constants_differing": 0,
+            "fail": 20,
+            "formula_cells": 24,
+            "formula_texts": 24,
+            "formula_texts_differing": 0,
+            "matched": 4,
+            "matched_held": 0,
+            "mismatched": 20,
+            "pass": 4,
+            "pass_rate": "16.66%",
+            "refused": 0,
+            "sheet_lists": 6,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 6
+        },
+        "open": {
+          "counts": {
+            "constants": 13,
+            "constants_differing": 0,
+            "fail": 0,
+            "formula_cells": 4,
+            "formula_texts": 4,
+            "formula_texts_differing": 0,
+            "matched": 4,
+            "matched_held": 0,
+            "mismatched": 0,
+            "pass": 4,
+            "pass_rate": "100.00%",
+            "refused": 0,
+            "sheet_lists": 1,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 1
+        }
+      },
+      "locale": {
+        "decimal_separator": ".",
+        "thousands_separator": " ",
+        "user_culture": "en-ZA"
+      },
+      "locale_note": null,
+      "scenario_sha256": "3b618dac478259f4357ce990432054e35a0be63f747b98103fab9be3a55798a8",
+      "states": 9,
+      "step_refused": null
+    },
+    "cw-rowpass-count": {
+      "book_sha256": "7fad92bb74093d5b489ec9d3e2c05d068dd28f89154808e3f9b8c84b2fffec70",
+      "counts": {
+        "constants": 0,
+        "constants_differing": 0,
+        "fail": 7,
+        "formula_cells": 9,
+        "formula_texts": 9,
+        "formula_texts_differing": 0,
+        "matched": 2,
+        "matched_held": 0,
+        "mismatched": 7,
+        "pass": 2,
+        "pass_rate": "22.22%",
+        "refused": 0,
+        "sheet_lists": 9,
+        "sheet_lists_differing": 0,
+        "spilled": 0,
+        "spilled_differing": 0
+      },
+      "failures": {
+        "value": 7
+      },
+      "kinds": {
+        "calc-control": {
+          "counts": {
+            "constants": 0,
+            "constants_differing": 0,
+            "fail": 3,
+            "formula_cells": 3,
+            "formula_texts": 3,
+            "formula_texts_differing": 0,
+            "matched": 0,
+            "matched_held": 0,
+            "mismatched": 3,
+            "pass": 0,
+            "pass_rate": "0.00%",
+            "refused": 0,
+            "sheet_lists": 3,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 3
+        },
+        "edit": {
+          "counts": {
+            "constants": 0,
+            "constants_differing": 0,
+            "fail": 4,
+            "formula_cells": 5,
+            "formula_texts": 5,
+            "formula_texts_differing": 0,
+            "matched": 1,
+            "matched_held": 0,
+            "mismatched": 4,
+            "pass": 1,
+            "pass_rate": "20.00%",
+            "refused": 0,
+            "sheet_lists": 5,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 5
+        },
+        "open": {
+          "counts": {
+            "constants": 0,
+            "constants_differing": 0,
+            "fail": 0,
+            "formula_cells": 1,
+            "formula_texts": 1,
+            "formula_texts_differing": 0,
+            "matched": 1,
+            "matched_held": 0,
+            "mismatched": 0,
+            "pass": 1,
+            "pass_rate": "100.00%",
+            "refused": 0,
+            "sheet_lists": 1,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 1
+        }
+      },
+      "locale": {
+        "decimal_separator": ".",
+        "thousands_separator": " ",
+        "user_culture": "en-ZA"
+      },
+      "locale_note": null,
+      "scenario_sha256": "c31cebf17588b618f038f015b99916954946430abadbfefeaa5356cb967c56bf",
+      "states": 9,
+      "step_refused": null
+    },
+    "cw-rowpass-direct": {
+      "book_sha256": "47e4f19c681cc2bfd5e4144b8531c2e45946f88f3c75786482e78b395c34c1b5",
+      "counts": {
+        "constants": 0,
+        "constants_differing": 0,
+        "fail": 6,
+        "formula_cells": 8,
+        "formula_texts": 8,
+        "formula_texts_differing": 0,
+        "matched": 2,
+        "matched_held": 0,
+        "mismatched": 6,
+        "pass": 2,
+        "pass_rate": "25.00%",
+        "refused": 0,
+        "sheet_lists": 8,
+        "sheet_lists_differing": 0,
+        "spilled": 0,
+        "spilled_differing": 0
+      },
+      "failures": {
+        "value": 6
+      },
+      "kinds": {
+        "calc-control": {
+          "counts": {
+            "constants": 0,
+            "constants_differing": 0,
+            "fail": 3,
+            "formula_cells": 3,
+            "formula_texts": 3,
+            "formula_texts_differing": 0,
+            "matched": 0,
+            "matched_held": 0,
+            "mismatched": 3,
+            "pass": 0,
+            "pass_rate": "0.00%",
+            "refused": 0,
+            "sheet_lists": 3,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 3
+        },
+        "edit": {
+          "counts": {
+            "constants": 0,
+            "constants_differing": 0,
+            "fail": 3,
+            "formula_cells": 4,
+            "formula_texts": 4,
+            "formula_texts_differing": 0,
+            "matched": 1,
+            "matched_held": 0,
+            "mismatched": 3,
+            "pass": 1,
+            "pass_rate": "25.00%",
+            "refused": 0,
+            "sheet_lists": 4,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 4
+        },
+        "open": {
+          "counts": {
+            "constants": 0,
+            "constants_differing": 0,
+            "fail": 0,
+            "formula_cells": 1,
+            "formula_texts": 1,
+            "formula_texts_differing": 0,
+            "matched": 1,
+            "matched_held": 0,
+            "mismatched": 0,
+            "pass": 1,
+            "pass_rate": "100.00%",
+            "refused": 0,
+            "sheet_lists": 1,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 1
+        }
+      },
+      "locale": {
+        "decimal_separator": ".",
+        "thousands_separator": " ",
+        "user_culture": "en-ZA"
+      },
+      "locale_note": null,
+      "scenario_sha256": "2a674910a75208df97420208686ac7b6902c06e41f58aa111db4279c80198afe",
+      "states": 8,
+      "step_refused": null
+    },
+    "cw-rowpass-empty": {
+      "book_sha256": "71bc728e15e7aea5d2992295bd0dc63ec7481d239c2a32480e046d608b7616b0",
+      "counts": {
+        "constants": 104,
+        "constants_differing": 0,
+        "fail": 24,
+        "formula_cells": 32,
+        "formula_texts": 32,
+        "formula_texts_differing": 0,
+        "matched": 8,
+        "matched_held": 0,
+        "mismatched": 24,
+        "pass": 8,
+        "pass_rate": "25.00%",
+        "refused": 0,
+        "sheet_lists": 8,
+        "sheet_lists_differing": 0,
+        "spilled": 0,
+        "spilled_differing": 0
+      },
+      "failures": {
+        "value": 24
+      },
+      "kinds": {
+        "calc-control": {
+          "counts": {
+            "constants": 39,
+            "constants_differing": 0,
+            "fail": 12,
+            "formula_cells": 12,
+            "formula_texts": 12,
+            "formula_texts_differing": 0,
+            "matched": 0,
+            "matched_held": 0,
+            "mismatched": 12,
+            "pass": 0,
+            "pass_rate": "0.00%",
+            "refused": 0,
+            "sheet_lists": 3,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 3
+        },
+        "edit": {
+          "counts": {
+            "constants": 52,
+            "constants_differing": 0,
+            "fail": 12,
+            "formula_cells": 16,
+            "formula_texts": 16,
+            "formula_texts_differing": 0,
+            "matched": 4,
+            "matched_held": 0,
+            "mismatched": 12,
+            "pass": 4,
+            "pass_rate": "25.00%",
+            "refused": 0,
+            "sheet_lists": 4,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 4
+        },
+        "open": {
+          "counts": {
+            "constants": 13,
+            "constants_differing": 0,
+            "fail": 0,
+            "formula_cells": 4,
+            "formula_texts": 4,
+            "formula_texts_differing": 0,
+            "matched": 4,
+            "matched_held": 0,
+            "mismatched": 0,
+            "pass": 4,
+            "pass_rate": "100.00%",
+            "refused": 0,
+            "sheet_lists": 1,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 1
+        }
+      },
+      "locale": {
+        "decimal_separator": ".",
+        "thousands_separator": " ",
+        "user_culture": "en-ZA"
+      },
+      "locale_note": null,
+      "scenario_sha256": "e3e6fc50d54b4b900f7280ea429c43e4e4f85544f8e9020f31b8ff5a1ce708c8",
+      "states": 8,
+      "step_refused": null
+    },
+    "cw-rowpass-equivalent": {
+      "book_sha256": "e0db617d0c4ff1c9a9776c44f2594170954d8d170a1a8683a2c1cb43765a8473",
+      "counts": {
+        "constants": 104,
+        "constants_differing": 0,
+        "fail": 20,
+        "formula_cells": 32,
+        "formula_texts": 32,
+        "formula_texts_differing": 0,
+        "matched": 12,
+        "matched_held": 0,
+        "mismatched": 20,
+        "pass": 12,
+        "pass_rate": "37.50%",
+        "refused": 0,
+        "sheet_lists": 8,
+        "sheet_lists_differing": 0,
+        "spilled": 0,
+        "spilled_differing": 0
+      },
+      "failures": {
+        "value": 20
+      },
+      "kinds": {
+        "calc-control": {
+          "counts": {
+            "constants": 39,
+            "constants_differing": 0,
+            "fail": 12,
+            "formula_cells": 12,
+            "formula_texts": 12,
+            "formula_texts_differing": 0,
+            "matched": 0,
+            "matched_held": 0,
+            "mismatched": 12,
+            "pass": 0,
+            "pass_rate": "0.00%",
+            "refused": 0,
+            "sheet_lists": 3,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 3
+        },
+        "edit": {
+          "counts": {
+            "constants": 52,
+            "constants_differing": 0,
+            "fail": 8,
+            "formula_cells": 16,
+            "formula_texts": 16,
+            "formula_texts_differing": 0,
+            "matched": 8,
+            "matched_held": 0,
+            "mismatched": 8,
+            "pass": 8,
+            "pass_rate": "50.00%",
+            "refused": 0,
+            "sheet_lists": 4,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 4
+        },
+        "open": {
+          "counts": {
+            "constants": 13,
+            "constants_differing": 0,
+            "fail": 0,
+            "formula_cells": 4,
+            "formula_texts": 4,
+            "formula_texts_differing": 0,
+            "matched": 4,
+            "matched_held": 0,
+            "mismatched": 0,
+            "pass": 4,
+            "pass_rate": "100.00%",
+            "refused": 0,
+            "sheet_lists": 1,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 1
+        }
+      },
+      "locale": {
+        "decimal_separator": ".",
+        "thousands_separator": " ",
+        "user_culture": "en-ZA"
+      },
+      "locale_note": null,
+      "scenario_sha256": "9fa2b970084f55ba9fd959b2ef11ddef7544d4a2becdb0a19c2fa51474872c25",
+      "states": 8,
+      "step_refused": null
+    },
+    "cw-rowpass-manual": {
+      "book_sha256": "194c7d5f2ba7a7742f681deb60a2260f8fee1d499d01769147b6219e7e86c34d",
+      "counts": {
+        "constants": 143,
+        "constants_differing": 0,
+        "fail": 0,
+        "formula_cells": 44,
+        "formula_texts": 44,
+        "formula_texts_differing": 0,
+        "matched": 44,
+        "matched_held": 16,
+        "mismatched": 0,
+        "pass": 44,
+        "pass_rate": "100.00%",
+        "refused": 0,
+        "sheet_lists": 11,
+        "sheet_lists_differing": 0,
+        "spilled": 0,
+        "spilled_differing": 0
+      },
+      "failures": {},
+      "kinds": {
+        "calc-control": {
+          "counts": {
+            "constants": 78,
+            "constants_differing": 0,
+            "fail": 0,
+            "formula_cells": 24,
+            "formula_texts": 24,
+            "formula_texts_differing": 0,
+            "matched": 24,
+            "matched_held": 0,
+            "mismatched": 0,
+            "pass": 24,
+            "pass_rate": "100.00%",
+            "refused": 0,
+            "sheet_lists": 6,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 6
+        },
+        "edit": {
+          "counts": {
+            "constants": 52,
+            "constants_differing": 0,
+            "fail": 0,
+            "formula_cells": 16,
+            "formula_texts": 16,
+            "formula_texts_differing": 0,
+            "matched": 16,
+            "matched_held": 16,
+            "mismatched": 0,
+            "pass": 16,
+            "pass_rate": "100.00%",
+            "refused": 0,
+            "sheet_lists": 4,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 4
+        },
+        "open": {
+          "counts": {
+            "constants": 13,
+            "constants_differing": 0,
+            "fail": 0,
+            "formula_cells": 4,
+            "formula_texts": 4,
+            "formula_texts_differing": 0,
+            "matched": 4,
+            "matched_held": 0,
+            "mismatched": 0,
+            "pass": 4,
+            "pass_rate": "100.00%",
+            "refused": 0,
+            "sheet_lists": 1,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 1
+        }
+      },
+      "locale": {
+        "decimal_separator": ".",
+        "thousands_separator": " ",
+        "user_culture": "en-ZA"
+      },
+      "locale_note": null,
+      "scenario_sha256": "402198b7b66ec613e1dc6fa9a2b0818de2f4fa668e8227656d92c8330bec1064",
+      "states": 11,
+      "step_refused": null
+    },
+    "cw-rowpass-manual-filter": {
+      "book_sha256": "130bbd974b02197a439acd8e870069b01dec3dc90a92b129091ff81554dd5a6e",
+      "counts": {
+        "constants": 143,
+        "constants_differing": 0,
+        "fail": 0,
+        "formula_cells": 44,
+        "formula_texts": 44,
+        "formula_texts_differing": 0,
+        "matched": 44,
+        "matched_held": 12,
+        "mismatched": 0,
+        "pass": 44,
+        "pass_rate": "100.00%",
+        "refused": 0,
+        "sheet_lists": 11,
+        "sheet_lists_differing": 0,
+        "spilled": 0,
+        "spilled_differing": 0
+      },
+      "failures": {},
+      "kinds": {
+        "calc-control": {
+          "counts": {
+            "constants": 78,
+            "constants_differing": 0,
+            "fail": 0,
+            "formula_cells": 24,
+            "formula_texts": 24,
+            "formula_texts_differing": 0,
+            "matched": 24,
+            "matched_held": 0,
+            "mismatched": 0,
+            "pass": 24,
+            "pass_rate": "100.00%",
+            "refused": 0,
+            "sheet_lists": 6,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 6
+        },
+        "edit": {
+          "counts": {
+            "constants": 52,
+            "constants_differing": 0,
+            "fail": 0,
+            "formula_cells": 16,
+            "formula_texts": 16,
+            "formula_texts_differing": 0,
+            "matched": 16,
+            "matched_held": 12,
+            "mismatched": 0,
+            "pass": 16,
+            "pass_rate": "100.00%",
+            "refused": 0,
+            "sheet_lists": 4,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 4
+        },
+        "open": {
+          "counts": {
+            "constants": 13,
+            "constants_differing": 0,
+            "fail": 0,
+            "formula_cells": 4,
+            "formula_texts": 4,
+            "formula_texts_differing": 0,
+            "matched": 4,
+            "matched_held": 0,
+            "mismatched": 0,
+            "pass": 4,
+            "pass_rate": "100.00%",
+            "refused": 0,
+            "sheet_lists": 1,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 1
+        }
+      },
+      "locale": {
+        "decimal_separator": ".",
+        "thousands_separator": " ",
+        "user_culture": "en-ZA"
+      },
+      "locale_note": null,
+      "scenario_sha256": "622f0910a3e1addaca44b0d18fcb2607253a00e65c796b6cbafc564ca5b17784",
+      "states": 11,
+      "step_refused": null
+    },
+    "cw-rowpass-other": {
+      "book_sha256": "ebea5aaf2ccbe768507407600a74740aeddfbcb955e36894b60399dd02411a32",
+      "counts": {
+        "constants": 200,
+        "constants_differing": 0,
+        "fail": 24,
+        "formula_cells": 32,
+        "formula_texts": 32,
+        "formula_texts_differing": 0,
+        "matched": 8,
+        "matched_held": 0,
+        "mismatched": 24,
+        "pass": 8,
+        "pass_rate": "25.00%",
+        "refused": 0,
+        "sheet_lists": 8,
+        "sheet_lists_differing": 0,
+        "spilled": 0,
+        "spilled_differing": 0
+      },
+      "failures": {
+        "value": 24
+      },
+      "kinds": {
+        "calc-control": {
+          "counts": {
+            "constants": 75,
+            "constants_differing": 0,
+            "fail": 12,
+            "formula_cells": 12,
+            "formula_texts": 12,
+            "formula_texts_differing": 0,
+            "matched": 0,
+            "matched_held": 0,
+            "mismatched": 12,
+            "pass": 0,
+            "pass_rate": "0.00%",
+            "refused": 0,
+            "sheet_lists": 3,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 3
+        },
+        "edit": {
+          "counts": {
+            "constants": 100,
+            "constants_differing": 0,
+            "fail": 12,
+            "formula_cells": 16,
+            "formula_texts": 16,
+            "formula_texts_differing": 0,
+            "matched": 4,
+            "matched_held": 0,
+            "mismatched": 12,
+            "pass": 4,
+            "pass_rate": "25.00%",
+            "refused": 0,
+            "sheet_lists": 4,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 4
+        },
+        "open": {
+          "counts": {
+            "constants": 25,
+            "constants_differing": 0,
+            "fail": 0,
+            "formula_cells": 4,
+            "formula_texts": 4,
+            "formula_texts_differing": 0,
+            "matched": 4,
+            "matched_held": 0,
+            "mismatched": 0,
+            "pass": 4,
+            "pass_rate": "100.00%",
+            "refused": 0,
+            "sheet_lists": 1,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 1
+        }
+      },
+      "locale": {
+        "decimal_separator": ".",
+        "thousands_separator": " ",
+        "user_culture": "en-ZA"
+      },
+      "locale_note": null,
+      "scenario_sha256": "cb7f63a76d0152b5d0f7ccd014ee0348a3eedf293f846e84284140b778b806ff",
+      "states": 8,
+      "step_refused": null
+    },
+    "cw-rowpass-sheet": {
+      "book_sha256": "7293fafce93f110535332d6b4ac62c397671c087153b1b579d99eb47fbcd069c",
+      "counts": {
+        "constants": 120,
+        "constants_differing": 0,
+        "fail": 24,
+        "formula_cells": 32,
+        "formula_texts": 32,
+        "formula_texts_differing": 0,
+        "matched": 8,
+        "matched_held": 0,
+        "mismatched": 24,
+        "pass": 8,
+        "pass_rate": "25.00%",
+        "refused": 0,
+        "sheet_lists": 8,
+        "sheet_lists_differing": 0,
+        "spilled": 0,
+        "spilled_differing": 0
+      },
+      "failures": {
+        "value": 24
+      },
+      "kinds": {
+        "calc-control": {
+          "counts": {
+            "constants": 45,
+            "constants_differing": 0,
+            "fail": 12,
+            "formula_cells": 12,
+            "formula_texts": 12,
+            "formula_texts_differing": 0,
+            "matched": 0,
+            "matched_held": 0,
+            "mismatched": 12,
+            "pass": 0,
+            "pass_rate": "0.00%",
+            "refused": 0,
+            "sheet_lists": 3,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 3
+        },
+        "edit": {
+          "counts": {
+            "constants": 60,
+            "constants_differing": 0,
+            "fail": 12,
+            "formula_cells": 16,
+            "formula_texts": 16,
+            "formula_texts_differing": 0,
+            "matched": 4,
+            "matched_held": 0,
+            "mismatched": 12,
+            "pass": 4,
+            "pass_rate": "25.00%",
+            "refused": 0,
+            "sheet_lists": 4,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 4
+        },
+        "open": {
+          "counts": {
+            "constants": 15,
+            "constants_differing": 0,
+            "fail": 0,
+            "formula_cells": 4,
+            "formula_texts": 4,
+            "formula_texts_differing": 0,
+            "matched": 4,
+            "matched_held": 0,
+            "mismatched": 0,
+            "pass": 4,
+            "pass_rate": "100.00%",
+            "refused": 0,
+            "sheet_lists": 1,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 1
+        }
+      },
+      "locale": {
+        "decimal_separator": ".",
+        "thousands_separator": " ",
+        "user_culture": "en-ZA"
+      },
+      "locale_note": null,
+      "scenario_sha256": "fd06fe19c6250b2965438ee1bd696e502db6a3978ad20f4ea996da821a253d99",
+      "states": 8,
+      "step_refused": null
+    },
+    "cw-rowpass-visible": {
+      "book_sha256": "166ab59a50edec2474277a0aa3181f79038ca57a28402ff5c1aba9cab30f9a7f",
+      "counts": {
+        "constants": 104,
+        "constants_differing": 0,
+        "fail": 16,
+        "formula_cells": 32,
+        "formula_texts": 32,
+        "formula_texts_differing": 0,
+        "matched": 16,
+        "matched_held": 0,
+        "mismatched": 16,
+        "pass": 16,
+        "pass_rate": "50.00%",
+        "refused": 0,
+        "sheet_lists": 8,
+        "sheet_lists_differing": 0,
+        "spilled": 0,
+        "spilled_differing": 0
+      },
+      "failures": {
+        "value": 16
+      },
+      "kinds": {
+        "calc-control": {
+          "counts": {
+            "constants": 26,
+            "constants_differing": 0,
+            "fail": 8,
+            "formula_cells": 8,
+            "formula_texts": 8,
+            "formula_texts_differing": 0,
+            "matched": 0,
+            "matched_held": 0,
+            "mismatched": 8,
+            "pass": 0,
+            "pass_rate": "0.00%",
+            "refused": 0,
+            "sheet_lists": 2,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 2
+        },
+        "edit": {
+          "counts": {
+            "constants": 65,
+            "constants_differing": 0,
+            "fail": 8,
+            "formula_cells": 20,
+            "formula_texts": 20,
+            "formula_texts_differing": 0,
+            "matched": 12,
+            "matched_held": 0,
+            "mismatched": 8,
+            "pass": 12,
+            "pass_rate": "60.00%",
+            "refused": 0,
+            "sheet_lists": 5,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 5
+        },
+        "open": {
+          "counts": {
+            "constants": 13,
+            "constants_differing": 0,
+            "fail": 0,
+            "formula_cells": 4,
+            "formula_texts": 4,
+            "formula_texts_differing": 0,
+            "matched": 4,
+            "matched_held": 0,
+            "mismatched": 0,
+            "pass": 4,
+            "pass_rate": "100.00%",
+            "refused": 0,
+            "sheet_lists": 1,
+            "sheet_lists_differing": 0,
+            "spilled": 0,
+            "spilled_differing": 0
+          },
+          "states": 1
+        }
+      },
+      "locale": {
+        "decimal_separator": ".",
+        "thousands_separator": " ",
+        "user_culture": "en-ZA"
+      },
+      "locale_note": null,
+      "scenario_sha256": "d90931c826d59c44cf75d1a0e021f09324be49ad1ec06a451bc2995172737cc4",
+      "states": 8,
+      "step_refused": null
+    },
     "cw-sheet-clean": {
       "book_sha256": "3f097b6744068d49a5c44709b1226a72e63d42190fd811414c8594e4e87efbab",
       "counts": {
@@ -71486,24 +72679,24 @@
     },
     "calc-control": {
       "counts": {
-        "constants": 13209,
+        "constants": 13680,
         "constants_differing": 0,
-        "fail": 498,
-        "formula_cells": 57224,
-        "formula_texts": 57196,
+        "fail": 588,
+        "formula_cells": 57362,
+        "formula_texts": 57334,
         "formula_texts_differing": 56,
-        "matched": 56726,
+        "matched": 56774,
         "matched_held": 4813,
-        "mismatched": 364,
-        "pass": 56726,
-        "pass_rate": "99.12%",
+        "mismatched": 454,
+        "pass": 56774,
+        "pass_rate": "98.97%",
         "refused": 134,
-        "sheet_lists": 2152,
+        "sheet_lists": 2191,
         "sheet_lists_differing": 0,
         "spilled": 3436,
         "spilled_differing": 601
       },
-      "states": 2155
+      "states": 2194
     },
     "data-table": {
       "counts": {
@@ -71528,24 +72721,24 @@
     },
     "edit": {
       "counts": {
-        "constants": 2439,
+        "constants": 3067,
         "constants_differing": 0,
-        "fail": 178,
-        "formula_cells": 1637,
-        "formula_texts": 1627,
+        "fail": 285,
+        "formula_cells": 1822,
+        "formula_texts": 1812,
         "formula_texts_differing": 0,
-        "matched": 1459,
-        "matched_held": 102,
-        "mismatched": 168,
-        "pass": 1459,
-        "pass_rate": "89.12%",
+        "matched": 1537,
+        "matched_held": 130,
+        "mismatched": 275,
+        "pass": 1537,
+        "pass_rate": "84.35%",
         "refused": 10,
-        "sheet_lists": 251,
+        "sheet_lists": 304,
         "sheet_lists_differing": 0,
         "spilled": 279,
         "spilled_differing": 14
       },
-      "states": 253
+      "states": 306
     },
     "edit-formula": {
       "counts": {
@@ -71570,24 +72763,24 @@
     },
     "edit-input": {
       "counts": {
-        "constants": 48458,
+        "constants": 48471,
         "constants_differing": 0,
-        "fail": 248,
-        "formula_cells": 236611,
-        "formula_texts": 236583,
+        "fail": 252,
+        "formula_cells": 236615,
+        "formula_texts": 236587,
         "formula_texts_differing": 59,
         "matched": 236363,
         "matched_held": 112719,
-        "mismatched": 161,
+        "mismatched": 165,
         "pass": 236363,
         "pass_rate": "99.89%",
         "refused": 87,
-        "sheet_lists": 2823,
+        "sheet_lists": 2824,
         "sheet_lists_differing": 0,
         "spilled": 4432,
         "spilled_differing": 591
       },
-      "states": 2826
+      "states": 2827
     },
     "iteration": {
       "counts": {
@@ -71633,24 +72826,24 @@
     },
     "open": {
       "counts": {
-        "constants": 4846,
+        "constants": 4990,
         "constants_differing": 0,
         "fail": 38,
-        "formula_cells": 11275,
-        "formula_texts": 11275,
+        "formula_cells": 11317,
+        "formula_texts": 11317,
         "formula_texts_differing": 8,
-        "matched": 11237,
+        "matched": 11279,
         "matched_held": 0,
         "mismatched": 0,
-        "pass": 11237,
+        "pass": 11279,
         "pass_rate": "99.66%",
         "refused": 38,
-        "sheet_lists": 658,
+        "sheet_lists": 670,
         "sheet_lists_differing": 0,
         "spilled": 727,
         "spilled_differing": 38
       },
-      "states": 658
+      "states": 670
     },
     "range-op": {
       "counts": {
@@ -71738,21 +72931,21 @@
     }
   },
   "total": {
-    "cases": 658,
+    "cases": 670,
     "counts": {
-      "constants": 82672,
+      "constants": 83928,
       "constants_differing": 16,
-      "fail": 1109,
-      "formula_cells": 358548,
-      "formula_texts": 358445,
+      "fail": 1310,
+      "formula_cells": 358917,
+      "formula_texts": 358814,
       "formula_texts_differing": 224,
-      "matched": 357439,
-      "matched_held": 135358,
-      "mismatched": 779,
-      "pass": 357439,
-      "pass_rate": "99.69%",
+      "matched": 357607,
+      "matched_held": 135386,
+      "mismatched": 980,
+      "pass": 357607,
+      "pass_rate": "99.63%",
       "refused": 330,
-      "sheet_lists": 6903,
+      "sheet_lists": 7008,
       "sheet_lists_differing": 0,
       "spilled": 10632,
       "spilled_differing": 1543
@@ -71777,9 +72970,9 @@
       "step refused: step 1 (insert-cells): Shifting cells with merged, array, table, rule, chart, hidden or unloaded metadata is not modelled (dc-971p); nothing changed": 30,
       "step refused: step 6 (rename-name): The destination name already exists in that scope (dc-hsa5.6)": 73,
       "type": 80,
-      "value": 636
+      "value": 837
     },
-    "states": 6913
+    "states": 7018
   },
   "unjudged": {}
 }

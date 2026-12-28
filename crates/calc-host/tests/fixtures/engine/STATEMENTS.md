@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **556 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **568 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 556 or select a group](#run-from-the-repository-root).
+[Run all 568 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -54,6 +54,47 @@ This snapshot covers the first 429 workbooks on 28 December 2026. Only the cases
 | An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
 
 ## Further experiments
+
+### Which visibility commands trigger another calculation?
+
+[One cell is enough](cw-rowpass-count/scenario.json). Set the iteration limit to one and enter `=A3+1` in A3. Compare changes from the saved opening state. Nothing else in this workbook depends on row visibility.
+
+| Command | Excel A3 | DNA Calc A3 |
+|---|---:|---:|
+| Open | 5 | 5 |
+| Hide row 3 | 6 | 6 |
+| Hide again | 7 | 6 |
+| Hide a third time | 8 | 6 |
+| Show row 3 | 9 | 7 |
+| Show again | 9 | 7 |
+| Calculate | 10 | 8 |
+| Full calculation | 11 | 9 |
+| Rebuild | 12 | 10 |
+
+In this [Excel recording](cw-rowpass-count/excel.json), repeating Hide advances the counter and repeating Show leaves it alone. The gap persists because subsequent calculations advance both engines by the same amount. A [converging formula](cw-rowpass-direct/scenario.json) also gives different values.
+
+The effect reaches beyond the selected rows. Repeatedly hiding [an unused row](cw-rowpass-empty/scenario.json) or [a row on another sheet](cw-rowpass-sheet/scenario.json) changes the iterative formulas on Grid. The two manual calculation controls match throughout. This narrows the discrepancy to when calculation runs in these examples.
+
+```text
+cargo xtask scenario --case cw-rowpass-count --case cw-rowpass-sheet --case cw-rowpass-manual --out target/visibility-passes
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 12 workbooks and 105 states. Of 369 formula readings, 168 matched and 201 differed. A fresh Excel session reproduced all 105 states in 12 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-again](cw-rowpass-again/scenario.json) | Reapply a filter with no edits, then after changing a filtered value without changing its group. All iterative cells lie outside the filter columns. | 28 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-all](cw-rowpass-all/scenario.json) | Choose a numeric filter that accepts every value twice. Reapply it and then remove it. | 24 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-block](cw-rowpass-block/scenario.json) | Repeat a two-row hide and then hide a partially overlapping block. Show a subset twice. | 28 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-count](cw-rowpass-count/scenario.json) | Repeat a hide operation with a nonconverging counter as the sole formula. Each iteration adds exactly one. | 7 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-direct](cw-rowpass-direct/scenario.json) | Change visibility with neither a subtotal nor a dependent of the iterative formula. Observe the circular cell itself. | 6 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-empty](cw-rowpass-empty/scenario.json) | Hide and show an unused row well below the used range twice. No visibility functions are present. | 24 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-equivalent](cw-rowpass-equivalent/scenario.json) | Switch between two different filter criteria that leave the same rows visible, then reapply and remove the filter. | 20 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-manual](cw-rowpass-manual/scenario.json) | Issue repeated hide and show commands in manual mode. Calculate once for each pair of commands. | 0 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-manual-filter](cw-rowpass-manual-filter/scenario.json) | Apply and reapply the same criterion in manual mode. Calculate before and after removing the filter. | 0 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-other](cw-rowpass-other/scenario.json) | Filter a second sheet containing only constants. Repeat the filter and reapply it while reading first-sheet iterations. | 24 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-sheet](cw-rowpass-sheet/scenario.json) | Hide a row on a second sheet containing only constants. The first sheet holds all iterative formulas. | 24 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-visible](cw-rowpass-visible/scenario.json) | Start by showing an already visible populated row twice, then hide it twice and show it again. | 16 | 0 |
 
 ### A hidden spill child and two addresses for the same range
 
@@ -1042,7 +1083,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 556 cases against saved Excel readings.
+# Replay all 568 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 129 cases from other implementations and conformance reports.
