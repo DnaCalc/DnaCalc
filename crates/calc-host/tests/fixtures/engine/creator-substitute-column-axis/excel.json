@@ -1,0 +1,23 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"creator-substitute-column-axis",
+ "scenario_sha256":"cb1f32b2190e4e37ec1ec1d17cc900baa8db7896fd3c6a70bcc797c0f20286e0","book_sha256":"c9ff19034b27801f34f1e42171520ff81546c0e9e333e265a98df9edd5d7053d",
+ "environment":{"excel_version":"16.0","excel_build":"20729","excel_file_version":"16.0.20729.20116","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"statements","time":"2026-12-27T23:57:40Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"A1":"n:4024000000000000","C1":"n:408f500000000000","D1":"n:4014000000000000","E1":"n:4018000000000000","F1":"n:401c000000000000","H1":"n:40b53c0000000000","A2":"n:4000000000000000","C2":"n:4008000000000000","D2":"n:407f700000000000","E2":"n:4082d80000000000","F2":"n:4085f80000000000","H2":"n:408f500000000000","C3":"n:4008000000000000","D3":"n:407f800000000000","E3":"n:4082e00000000000","F3":"n:4086000000000000","C4":"n:4008000000000000","D4":"n:407f900000000000","E4":"n:4082e80000000000","F4":"n:4086080000000000"},"formulas":{"C1":"=A1*100+A2","H1":"=SUM(D2:F4)","C2":"=A2+1","D2":"=TABLE(A1,A2)","E2":"=TABLE(A1,A2)","F2":"=TABLE(A1,A2)","H2":"=A1*100+A2","C3":"=A2+1","D3":"=TABLE(A1,A2)","E3":"=TABLE(A1,A2)","F3":"=TABLE(A1,A2)","C4":"=A2+1","D4":"=TABLE(A1,A2)","E4":"=TABLE(A1,A2)","F4":"=TABLE(A1,A2)"},"spills":{}}],
+   "counts":{"cells":20,"formulas":15,"spills":0},"digest":"e449844e291e18aab443bc6a5b9f2e69760ccf68db10edfc97d7e5d9769c92d8"},
+  {"step":1,"op":["set","Grid!A2",4],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"C1":"n:408f600000000000","H1":"n:40b54e0000000000","A2":"n:4010000000000000","C2":"n:4014000000000000","D2":"n:407f900000000000","E2":"n:4082e80000000000","F2":"n:4086080000000000","H2":"n:408f600000000000","C3":"n:4014000000000000","D3":"n:407fa00000000000","E3":"n:4082f00000000000","F3":"n:4086100000000000","C4":"n:4014000000000000","D4":"n:407fb00000000000","E4":"n:4082f80000000000","F4":"n:4086180000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":20,"formulas":15,"spills":0},"digest":"6476eb29887554a97914f8afb636636bdd5bdf44cd7e09f16670b2ec4f4b2113"},
+  {"step":2,"op":["set","Grid!A2",1],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"C1":"n:408f480000000000","H1":"n:40b5330000000000","A2":"n:3ff0000000000000","C2":"n:4000000000000000","D2":"n:407f600000000000","E2":"n:4082d00000000000","F2":"n:4085f00000000000","H2":"n:408f480000000000","C3":"n:4000000000000000","D3":"n:407f700000000000","E3":"n:4082d80000000000","F3":"n:4085f80000000000","C4":"n:4000000000000000","D4":"n:407f800000000000","E4":"n:4082e00000000000","F4":"n:4086000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":20,"formulas":15,"spills":0},"digest":"3e89dcb23547adc1d517bc1ccfb19ebd5e7ac77d8a67a90337a660884e3ac470"},
+  {"step":3,"op":"calculate","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":20,"formulas":15,"spills":0},"digest":"3e89dcb23547adc1d517bc1ccfb19ebd5e7ac77d8a67a90337a660884e3ac470"},
+  {"step":4,"op":"calculate-full","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":20,"formulas":15,"spills":0},"digest":"3e89dcb23547adc1d517bc1ccfb19ebd5e7ac77d8a67a90337a660884e3ac470"},
+  {"step":5,"op":"calculate-rebuild","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":20,"formulas":15,"spills":0},"digest":"3e89dcb23547adc1d517bc1ccfb19ebd5e7ac77d8a67a90337a660884e3ac470"}
+ ]}
