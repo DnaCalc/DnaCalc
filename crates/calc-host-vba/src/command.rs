@@ -492,7 +492,8 @@ impl WorkbookEvents {
     }
 
     /// A qualified name can also name a public procedure on an attached document. A private Sub or Function of a module
-    /// is found where no public one has the name: Excel runs it from Application.Run, OnTime and a button.
+    /// is found where no public one has the name: Excel runs it from Application.Run, OnTime and a button. One of a sheet
+    /// needs the sheet's name before it (Excel 16.0.20729).
     fn resolve(&self, request: &str) -> Result<ProcedureEntry, String> {
         let (module, name) = request.split_once('.')
             .map_or((None, request), |(module, name)| (Some(module), name));
@@ -508,7 +509,7 @@ impl WorkbookEvents {
         let public = named.iter().any(|procedure| procedure.public);
         let mut matches = named.into_iter().filter(|procedure| {
             procedure.public == public
-                && (public || self.module_kinds.get(&procedure.module.to_ascii_lowercase()) == Some(&calc_vba::events::ModuleKind::Standard))
+                && (public || module.is_some() || self.module_kinds.get(&procedure.module.to_ascii_lowercase()) == Some(&calc_vba::events::ModuleKind::Standard))
         });
         match (matches.next(), matches.next()) {
             (Some(one), None) => Ok(one),

@@ -15430,7 +15430,7 @@ fn dc_oxh8w_33_border_edge_of_a_range_marks_only_that_side_and_the_neighbour() {
         AutoValue::I4(255),
     )
     .unwrap();
-    for bad in [3, 99] {
+    for bad in [14, 99] {
         assert_eq!(
             excel_error(put_font(&model, &bottom, "LineStyle", AutoValue::I4(bad))).0,
             1004

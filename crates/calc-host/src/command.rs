@@ -683,15 +683,36 @@ pub(crate) fn displayed_number(
         })
 }
 
-/// Whether an edit changes how the workbook looks and none of what volatile formulas are calculated for: Microsoft
-/// names entries, inserted and deleted cells, names, sheets, and rows hidden or shown. A formula that reads the format
-/// itself, as CELL does, is pending after the edit and calculates anyway.
+/// Whether Excel leaves its volatile formulas as they are after an edit under automatic calculation (Excel 16.0.20729,
+/// 113 actions of macros: calc-host-vba tests/fixtures/real-macros-6). A formula that reads the format itself, as CELL
+/// does, is pending after the edit and calculates anyway.
 fn changes_only_looks(before: &ModelRoot, op: &WorkbookOp) -> bool {
+    let definitions = before.definitions();
+    let shows_all = |filter: Option<&calc_doc_model::AutoFilter>| filter.is_none_or(|filter| filter.filtered_rows.is_empty());
     match op {
         WorkbookOp::SetAxisFormat(edit) if edit.axis() == calc_doc_model::Axis::Rows => {
-            let row = before.definitions().axis_layouts().get(edit.sheet(), edit.axis(), edit.index());
-            row.hidden() == edit.format().hidden()
+            let row = definitions.axis_layouts().get(edit.sheet(), edit.axis(), edit.index());
+            row.hidden() == edit.format().hidden() && row.collapsed() == edit.format().collapsed() && edit.summary_after().is_none()
         }
+        // The other settings of a page calculate, a page break doesn't.
+        WorkbookOp::SetPageSetup { sheet, setup } => {
+            let mut now = definitions.page_setup(*sheet);
+            now.row_breaks.clone_from(&setup.row_breaks);
+            now.column_breaks.clone_from(&setup.column_breaks);
+            now == *setup
+        }
+        WorkbookOp::SetAutoFilter { sheet, filter } => shows_all(definitions.auto_filter(*sheet)) && shows_all(filter.as_ref()),
+        WorkbookOp::SetTables(next) => {
+            let now = definitions.tables();
+            calc_engine::same_table_bindings(now, next) && now.iter().chain(next).all(|table| shows_all(table.filter.as_ref()))
+        }
+        WorkbookOp::RestoreNames(names) => names.iter().all(|name| {
+            let mut shown = name.clone();
+            for record in &mut shown.records {
+                record.definition.hidden = !record.definition.hidden;
+            }
+            !definitions.name_table().restoration_changes(&shown)
+        }),
         _ => matches!(
             op,
             WorkbookOp::SetStyles(_)
@@ -700,8 +721,11 @@ fn changes_only_looks(before: &ModelRoot, op: &WorkbookOp) -> bool {
                 | WorkbookOp::SetDefaultColumnWidth { .. }
                 | WorkbookOp::SetTabColor { .. }
                 | WorkbookOp::SetShapes { .. }
+                | WorkbookOp::SetCharts { .. }
                 | WorkbookOp::SetReviewNotes { .. }
-                | WorkbookOp::SetPageSetup { .. }
+                | WorkbookOp::SetReviewLinks { .. }
+                | WorkbookOp::SetValidations { .. }
+                | WorkbookOp::SetConditionalRules { .. }
                 | WorkbookOp::SetFrozenPanes { .. }
                 | WorkbookOp::SetPaneLayout { .. }
                 | WorkbookOp::EditSkinLayout(_)
@@ -1347,7 +1371,7 @@ fn stage_slice<T>(
             let read = |rule: &calc_doc_model::ConditionalRuleSource| calc_doc::conditional_rule(rule).err();
             let refused = if host.loaded.sheet(*sheet).is_some_and(|s| s.conditional_formats().iter().any(|b| b.unread_container)) {
                 Some("the worksheet's file has rules that were not read".to_owned())
-            } else if host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet()) || host.sheet_edit_refused(*sheet) {
+            } else if host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet()) || host.protection_refuses(*sheet, crate::ProtectedEdit::Format).unwrap_or(true) {
                 Some("the worksheet cannot be edited".to_owned())
             } else if rules.len() > MOST_RULES {
                 Some(format!("{} rules, more than 65,536", rules.len()))

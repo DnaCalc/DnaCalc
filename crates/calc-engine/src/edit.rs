@@ -699,9 +699,8 @@ pub fn prepare_edit<'s, 'r>(
                 op,
                 WorkbookOp::SetDefaultRowHeight { .. }
                     | WorkbookOp::SetRowsHiddenByDefault { .. }
-                    | WorkbookOp::SetDefaultColumnWidth { .. }
                     | WorkbookOp::SetDataModel(_)
-            ) || matches!(op, WorkbookOp::SetAxisFormat(edit) if edit.axis() == Axis::Columns)
+            )
         })
         .then(|| state.nodes().map(|node| node.id()).collect());
     let relinked_books: Vec<_> = change.operations.iter().filter_map(|op| match op {
@@ -977,6 +976,10 @@ fn rows_shown_otherwise(inputs: &ModelRoot, change: &OpBatch) -> Vec<GridArea> {
             WorkbookOp::SetAxisFormat(edit) if edit.axis() == Axis::Rows => {
                 let at = |row| CellKey::new(edit.sheet(), row, 1).expect("a row of the sheet");
                 let now = definitions.axis_layouts().get(edit.sheet(), Axis::Rows, edit.index());
+                // A height or a level alone shows and hides nothing.
+                if now.hidden() == edit.format().hidden() && now.collapsed() == 0 && edit.format().collapsed() == 0 && edit.summary_after().is_none() {
+                    continue;
+                }
                 let grouped = [now, edit.format()].iter().any(|row| row.outline_level() > 0 || row.collapsed() > 0);
                 // A group that opens or closes hides other rows than those the batch names.
                 add(if grouped || edit.summary_after().is_some() {
@@ -986,7 +989,11 @@ fn rows_shown_otherwise(inputs: &ModelRoot, change: &OpBatch) -> Vec<GridArea> {
                 });
             }
             WorkbookOp::SetAutoFilter { sheet, filter } => {
-                definitions.auto_filter(*sheet).into_iter().chain(filter).for_each(|filter| add(filter.area));
+                // Arrows alone hide and show nothing (Excel 16.0.20729).
+                let filters = || definitions.auto_filter(*sheet).into_iter().chain(filter);
+                if filters().any(|filter| !filter.filtered_rows.is_empty()) {
+                    filters().for_each(|filter| add(filter.area));
+                }
             }
             WorkbookOp::SetTables(next) => {
                 let now = definitions.tables();

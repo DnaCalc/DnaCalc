@@ -873,7 +873,10 @@ impl ModelObject {
             && member.arguments().next().is_none()
             && let Some(item) = Descriptor::get().member(self.object.interface, "Item", InvokeKind::Method)
         {
-            return self.invoke_member(item, values, names);
+            return self.invoke_member(item, values, names).map_err(|mut fault| {
+                fault.description = fault.description.replace("get the Item property", "get the _Default property");
+                fault
+            });
         }
         let space = self.model.identity_space();
         let control = self.control_key(member);
@@ -1436,6 +1439,17 @@ impl ModelObject {
 
     fn enumerate_items(&self) -> Result<Vec<Variant>, api::TypedFault> {
         let d = Descriptor::get();
+        // Numbers in `CheckBoxes(Array("two", "three"))` count all check boxes of the sheet, `For Each` only gives these two
+        // (Excel 16.0.20729).
+        if matches!(self.object.key, ObjectKey::Report { item: ReportItem::ShapeRange(_), .. })
+            && !matches!(d.ty(self.object.interface).name.as_str(), "ShapeRange" | "DrawingObjects" | "GroupShapes")
+            && let Some(drawings) = d.id("DrawingObjects")
+        {
+            let mut object = self.object.clone();
+            object.interface = d.default_interface(drawings);
+            let these = Rc::new_cyclic(|weak| ModelObject { self_weak: weak.clone(), model: self.model.clone(), object, lease: self.lease, of: None });
+            return these.enumerate_items();
+        }
         let count = self.collection_count()?;
         let mut items = Vec::with_capacity(count as usize);
         // The axes of a chart have no numbers of their own: a kind, and the group of series they belong to.

@@ -13830,8 +13830,12 @@ fn dc_971p_73__clipboard_merges_follow_the_captured_cells_across_gaps_and_transp
     let start = GridArea::cell(at(sheet, "F2"));
     for mode in [PasteMode::All, PasteMode::AllExceptBorders, PasteMode::AllMergingConditionalFormats] {
         let before = book.host().revision();
-        assert!(book.host().prepare_range_transfer(&split, start, false, false, mode).is_err());
+        // The part of a merged area that is copied is one merged area again (Excel 16.0.20729).
+        let part = book.host().prepare_range_transfer(&split, start, false, false, mode).unwrap();
         assert_eq!(book.host().revision(), before);
+        assert!(book.dispatch(SkinIntent::Command(W::Paste(part))).accepted());
+        assert_eq!(book.host().merged_areas(sheet), [area("F2", "G2")]);
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
         let plan = book.host().prepare_range_transfer(&snapshot, start, false, true, mode).unwrap();
         assert_eq!(plan.target(), area("F2", "G4"));
         assert!(book.dispatch(SkinIntent::Command(W::Paste(plan))).accepted());
@@ -36458,9 +36462,10 @@ fn dc_d260j__a_constant_is_rounded_as_its_format_changes() {
     let edits = calc_host::prepare_cell_style(book.host(), &[GridArea::cell(at(s, "A1"))], "Percent").unwrap();
     assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
     assert_eq!(held(&book, at(s, "A1")), 1.23);
-    // Excel rounds to the two decimals of the style Comma, too; accounting formats are dc-oxh8w.64's.
-    let comma = calc_host::prepare_cell_style(book.host(), &[GridArea::cell(at(s, "A2"))], "Comma");
-    assert!(comma.unwrap_err().contains("dc-oxh8w.64"));
+    // Excel rounds to the two decimals of the style Comma, too.
+    let edits = calc_host::prepare_cell_style(book.host(), &[GridArea::cell(at(s, "A2"))], "Comma").unwrap();
+    assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
+    assert_eq!(held(&book, at(s, "A2")), 2.35);
     // Formats alone, pasted.
     let (mut book, s) = start(false);
     format(&mut book, at(s, "C1"), at(s, "C1"), "0.0");

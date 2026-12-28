@@ -1,0 +1,114 @@
+action	RAND drawn again	on the other sheet	calls of a volatile function	calls of a plain function	SUBTOTAL	error
+1 nothing	False	False	0	0	21	
+2 enter a number	True	True	1	0	21	
+3 enter the same number again	True	True	1	0	21	
+4 clear an empty cell	True	True	1	0	21	
+5 clear a used cell	True	True	1	0	21	
+6 fill colour	False	False	0	0	21	
+7 font bold	False	False	0	0	21	
+8 border	False	False	0	0	21	
+9 alignment	False	False	0	0	21	
+10 number format of an empty cell	False	False	0	0	21	
+11 number format of a used cell	False	False	0	0	21	
+12 number format of a volatile cell	False	False	0	0	21	
+13 style	False	False	0	0	21	
+14 clear formats	True	True	1	0	21	
+15 locked	False	False	0	0	21	
+16 column width	False	False	0	0	21	
+17 column autofit	False	False	0	0	21	
+18 row height	False	False	0	0	21	
+19 row autofit	False	False	0	0	21	
+20 hide a column	False	False	0	0	21	
+21 show a column	False	False	0	0	21	
+22 hide a row	True	True	1	0	21	
+23 hide a hidden row	True	True	1	0	21	
+24 show a row	True	True	1	0	21	
+25 hide a row under SUBTOTAL	True	True	1	0	18	
+26 show a row under SUBTOTAL	True	True	1	0	21	
+27 hide a row on another sheet	True	True	1	0	21	
+28 hide a row by its height	True	True	1	0	21	
+29 show it by its height	True	True	1	0	21	
+30 hide a sheet	False	False	0	0	21	
+31 show a sheet	False	False	0	0	21	
+32 sheet very hidden	False	False	0	0	21	
+33 show it	False	False	0	0	21	
+34 rename a sheet	True	True	1	0	21	
+35 move a sheet	True	True	1	0	21	
+36 tab colour	False	False	0	0	21	
+37 add a sheet	True	True	1	0	21	
+38 copy a sheet	True	True	3	2	21	
+39 delete a sheet	True	True	1	0	21	
+40 activate a sheet	False	False	0	0	21	
+41 activate back	False	False	0	0	21	
+42 select	False	False	0	0	21	
+43 add a name for a cell	True	True	1	0	21	
+44 change that name	True	True	1	0	21	
+45 hide that name	False	False	0	0	21	
+46 delete that name	True	True	1	0	21	
+47 add a comment	False	False	0	0	21	
+48 delete a comment	False	False	0	0	21	
+49 add a shape	False	False	0	0	21	
+50 move a shape	False	False	0	0	21	
+51 text of a shape	False	False	0	0	21	
+52 delete a shape	False	False	0	0	21	
+53 add a chart	False	False	0	0	21	
+54 source of a chart	False	False	0	0	21	
+55 delete a chart	False	False	0	0	21	
+56 add a hyperlink	True	True	1	0	21	
+57 delete a hyperlink	False	False	0	0	21	
+58 add a validation	False	False	0	0	21	
+59 delete a validation	False	False	0	0	21	
+60 add a conditional format	False	False	0	0	21	
+61 delete a conditional format	False	False	0	0	21	
+62 merge	True	True	1	0	21	
+63 unmerge	True	True	1	0	21	
+64 insert a row below everything	True	True	1	2	21	
+65 delete a row below everything	True	True	1	2	21	
+66 insert a column right of everything	True	True	1	2	21	
+67 insert a cell	True	True	1	2	21	
+68 copy a cell	True	True	1	0	21	
+69 paste formats	True	True	1	0	21	
+70 cut a cell	True	True	1	1	21	
+71 sort	True	True	1	1	21	
+72 filter on	False	False	0	0	21	
+73 filter a value	True	True	1	1	18	
+74 show all	True	True	1	1	21	
+75 filter off	False	False	0	0	21	
+76 group rows	False	False	0	0	21	
+77 close the group	True	True	1	2	21	
+78 open the group	True	True	1	2	21	
+79 ungroup	False	False	0	0	21	
+80 protect	False	False	0	0	21	
+81 unprotect	False	False	0	0	21	
+82 page setup	True	True	2	0	21	
+83 print area	True	True	1	0	21	
+84 page break	False	False	0	0	21	
+85 gridlines off	False	False	0	0	21	
+86 freeze	False	False	0	0	21	
+87 zoom	False	False	0	0	21	
+88 scroll	False	False	0	0	21	
+89 screen updating off	False	False	0	0	21	
+90 screen updating on	False	False	0	0	21	
+91 a list object	False	False	0	0	21	
+92 style of the list	False	False	0	0	21	
+93 list back to cells	True	True	1	2	21	
+94 text to columns	True	True	2	0	21	
+95 replace without a find	True	True	1	0	21	
+96 document property	False	False	0	0	21	
+97 Saved = True	False	False	0	0	21	
+98 manual	False	False	0	0	21	
+99 fill colour while manual	False	False	0	0	21	
+100 back to automatic	True	True	1	0	21	
+101 manual and back, nothing between	True	True	1	0	21	
+102 Range.Calculate of an empty cell	True	True	1	0	21	
+103 Worksheet.Calculate of the other sheet	False	True	0	0	21	
+104 Application.Calculate	True	True	1	0	21	
+105 save	False	False	0	0	21	
+106 events off and on	False	False	0	0	21	
+107 a number while events are off	True	True	1	0	21	
+108 enter text	True	True	1	0	21	
+109 enter a formula	True	True	1	0	21	
+110 three cells at once	True	True	1	0	21	
+111 three cells one by one	True	True	3	0	21	
+112 evaluate	False	False	0	0	21	
+113 read a volatile cell	False	False	0	0	21	

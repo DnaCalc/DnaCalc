@@ -68,6 +68,9 @@ impl WorkbookAutomation {
                     BookPart::Xml(XmlPlace::Part(_)) => ("CustomXMLParts", BookPart::Xml(XmlPlace::Parts(None))),
                     BookPart::Xml(_) => return self.xml_parent(target),
                     BookPart::Connection(_) if matches!(class_name(target), "TextConnection" | "OLEDBConnection" | "ODBCConnection" | "Ranges") => ("WorkbookConnection", part.clone()),
+                    BookPart::FrozenPane(number, _) => {
+                        return Ok(AutoValue::Object(object("Panes", ObjectKey::BookWindow { workbook: *workbook, number: *number })));
+                    }
                     BookPart::TableStyle(_) => ("TableStyles", BookPart::TableStyles),
                     BookPart::StyleElements(name) => ("TableStyle", BookPart::TableStyle(name.clone())),
                     BookPart::StyleElement(name, _, StylePart::Itself) => ("TableStyleElements", BookPart::StyleElements(name.clone())),
@@ -89,6 +92,10 @@ impl WorkbookAutomation {
                 };
                 let key = ObjectKey::BookPart { workbook: *workbook, part: collection };
                 self.with_target(target, |_, _| Ok(AutoValue::Object(object(class, key.clone()))))
+            }
+            // The page breaks of several sheets.
+            _ if matches!(class_name(target), "HPageBreaks" | "VPageBreaks") && !matches!(target.key, ObjectKey::Report { .. }) => {
+                self.with_target(target, |_, _| Ok(AutoValue::Object(object("Sheets", target.key.clone()))))
             }
             ObjectKey::Worksheet { workbook, .. }
             | ObjectKey::PivotCache { workbook, .. }

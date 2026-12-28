@@ -1,0 +1,7 @@
+12 one column of a table sorted		kind,first,second,k1,3,7,k1,4,6,k1,5,5,k1,6,4,k0,7,3,k0,8,2,
+13 some rows of a table sorted		kind,first,second,k1,3,7,k1,4,6,k1,5,5,k1,6,4,k0,7,3,k0,8,2,
+16 a table with its header, xlNo		kind,first,second,k1,3,7,k1,4,6,k1,5,5,k1,6,4,k0,7,3,k0,8,2,
+18 a cell of a table, Sort		kind,first,second,k1,3,7,k1,4,6,k1,5,5,k1,6,4,k0,7,3,k0,8,2,
+19 table and a column beside it		kind,first,second,Column1,k1,3,7,5,k1,4,6,5,k1,5,5,5,k1,6,4,5,k0,7,3,5,k0,8,2,5,
+25 PasteSpecial SkipBlanks 0 Transpose 1		kind,first,second,
+53 icon 1 none, value hidden, column fitted		66.75 set -1, reversed False, icons -1 11 10

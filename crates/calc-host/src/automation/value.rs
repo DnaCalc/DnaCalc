@@ -67,7 +67,7 @@ impl Formats {
         let code = self.code(styles, id).ok_or_else(unknown)?;
         // The built-in currency formats are in the region's own currency (dc-xepkm); the codes known
         // here for them are the American ones. A code the file declares is read like any other.
-        if matches!(id, 5..=8 | 42 | 44)
+        if matches!(calc_doc_model::number_format_like(id), 5..=8 | 42 | 44)
             && !styles.number_formats.iter().any(|f| f.id == id)
             && !self.builtin.contains_key(&id)
         {
@@ -325,6 +325,10 @@ fn section(code: &str, symbol: Option<&str>) -> Result<(Class, bool), AutoError>
             // and b1 and b2 say which calendar the year is of.
             'e' | 'g' => next,
             'b' if lower[next..].starts_with(['1', '2']) => next + 1,
+            // Nor do a year of the Buddhist era and the weekday of a Chinese or Japanese format (Excel 16.0.20729).
+            'b' => next,
+            'a' if rest.starts_with("aaa") => next + 2,
+            'a' if code[..at].to_ascii_lowercase().ends_with("aaa") => next,
             c if c.is_ascii_alphabetic() => return Err(unknown()),
             _ => next,
         };

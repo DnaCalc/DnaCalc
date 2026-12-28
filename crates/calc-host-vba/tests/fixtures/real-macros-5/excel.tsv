@@ -1,0 +1,118 @@
+rows 0	done
+rows 0 A5	6/General/False/15/
+rows 0 B5	6/General/False/15/1
+rows 0 B6	-4142/0.00/False/30/=B5+1
+rows 0 C6	-4142/0.00/True/30/
+rows 0 F8	-4142/0.00/False/30/
+rows 0 D400	-4142/0.00/False/30/
+rows 0 B404	-4142/0.00/False/30/=B403+1
+rows 0 XFD5	6/General/False/15/
+rows 0 XFD6	-4142/0.00/False/30/
+rows 0 XFD403	6/General/False/15/
+rows 0 ZZ404	-4142/0.00/False/30/
+rows 0 A405	-4142/General/False/15/
+rows 0 rules	B5:C404 =B5>5;B1:C2 =B1>5;
+rows 0 used	B1:C404
+rows -4122	done
+rows -4122 A5	6/General/False/15/
+rows -4122 B5	6/General/False/15/
+rows -4122 B6	-4142/0.00/False/30/
+rows -4122 C6	-4142/0.00/True/30/
+rows -4122 F8	-4142/0.00/False/30/
+rows -4122 D400	-4142/0.00/False/30/old
+rows -4122 B404	-4142/0.00/False/30/
+rows -4122 XFD5	6/General/False/15/
+rows -4122 XFD6	-4142/0.00/False/30/
+rows -4122 XFD403	6/General/False/15/
+rows -4122 ZZ404	-4142/0.00/False/30/
+rows -4122 A405	-4142/General/False/15/
+rows -4122 rules	B5:C404 =B5>5;B1:C2 =B1>5;
+rows -4122 used	B1:D404
+rows -4163	done
+rows -4163 A5	-4142/General/False/15/
+rows -4163 B5	-4142/General/False/15/1
+rows -4163 B6	-4142/General/False/15/2
+rows -4163 C6	-4142/General/False/15/
+rows -4163 F8	3/General/False/15/
+rows -4163 D400	-4142/General/False/15/
+rows -4163 B404	-4142/General/False/15/2
+rows -4163 XFD5	-4142/General/False/15/
+rows -4163 XFD6	-4142/General/False/15/
+rows -4163 XFD403	-4142/General/False/15/
+rows -4163 ZZ404	-4142/General/False/15/
+rows -4163 A405	-4142/General/False/15/
+rows -4163 rules	B1:C2 =B1>5;
+rows -4163 used	B1:F404
+rows -4123	done
+rows -4123 A5	-4142/General/False/15/
+rows -4123 B5	-4142/General/False/15/1
+rows -4123 B6	-4142/General/False/15/=B5+1
+rows -4123 C6	-4142/General/False/15/
+rows -4123 F8	3/General/False/15/
+rows -4123 D400	-4142/General/False/15/
+rows -4123 B404	-4142/General/False/15/=B403+1
+rows -4123 XFD5	-4142/General/False/15/
+rows -4123 XFD6	-4142/General/False/15/
+rows -4123 XFD403	-4142/General/False/15/
+rows -4123 ZZ404	-4142/General/False/15/
+rows -4123 A405	-4142/General/False/15/
+rows -4123 rules	B1:C2 =B1>5;
+rows -4123 used	B1:F404
+many	done
+many rules	A4:M4500 =$A4>5;B4:B4500 =3;A1:M1 =$A1>5;B1 =3;
+wide colon	error 1004 Method 'Range' of object '_Global' failed nothing
+wide colon of a sheet	error 1004 Application-defined or object-defined error nothing
+wide comma	error 1004 Method 'Range' of object '_Global' failed nothing
+wide A1	error 1004 Method 'Range' of object '_Global' failed nothing
+wide colon in a formula	done 49 #NAME?
+language	1033 27
+Values = 2	error 1004 Application-defined or object-defined error
+Values = 2 gives	Double 1, =SERIES(,,{1},1)
+XValues = 2	error 1004 Application-defined or object-defined error
+XValues = 2 gives	String 1, =SERIES(,{1},{1},1)
+Values = 2,3	error 1004 Application-defined or object-defined error
+Values = 2,3 gives	Double 1, =SERIES(,{1},{1},1)
+XValues = 2,3	error 1004 Application-defined or object-defined error
+XValues = 2,3 gives	String 1, =SERIES(,{1},{1},1)
+Values = ={2}	done
+Values = ={2} gives	Double 2, =SERIES(,{1},{2},1)
+XValues = ={2}	done
+XValues = ={2} gives	String 2, =SERIES(,{2},{2},1)
+Values = ={2,3}	done
+Values = ={2,3} gives	Double 2,Double 3, =SERIES(,{2},{2,3},1)
+XValues = ={2,3}	done
+XValues = ={2,3} gives	String 2,String 3, =SERIES(,{2,3},{2,3},1)
+Values = text	error 1004 Application-defined or object-defined error
+Values = text gives	Double 1, =SERIES(,{2,3},{1},1)
+XValues = text	error 1004 Application-defined or object-defined error
+XValues = text gives	String 1, =SERIES(,{1},{1},1)
+Values = A1:A3	error 1004 Application-defined or object-defined error
+Values = A1:A3 gives	Double 1, =SERIES(,{1},{1},1)
+XValues = A1:A3	error 1004 Application-defined or object-defined error
+XValues = A1:A3 gives	String 1, =SERIES(,{1},{1},1)
+Values = 'Sheet7'!A1:A3	done
+Values = 'Sheet7'!A1:A3 gives	Double 7,Double 7,Double 7, =SERIES(,{1},Sheet7!$A$1:$A$3,1)
+XValues = 'Sheet7'!A1:A3	done
+XValues = 'Sheet7'!A1:A3 gives	Double 7,Double 7,Double 7, =SERIES(,Sheet7!$A$1:$A$3,Sheet7!$A$1:$A$3,1)
+Values = ='Sheet7'!A1:A3	done
+Values = ='Sheet7'!A1:A3 gives	Double 7,Double 7,Double 7, =SERIES(,Sheet7!$A$1:$A$3,Sheet7!$A$1:$A$3,1)
+XValues = ='Sheet7'!A1:A3	done
+XValues = ='Sheet7'!A1:A3 gives	Double 7,Double 7,Double 7, =SERIES(,Sheet7!$A$1:$A$3,Sheet7!$A$1:$A$3,1)
+Values = 5	done
+Values = 5 gives	Double 5, =SERIES(,Sheet7!$A$1:$A$3,{5},1)
+XValues = 5	done
+XValues = 5 gives	String 5, =SERIES(,{5},{5},1)
+Values = 	done
+Values =  gives	 =SERIES(,{5},,1)
+XValues = 	done
+XValues =  gives	 =SERIES(,,,1)
+locked 1	0 done
+lock 1	0 done
+height 1	120 60 done
+width 1	60 30 done
+scale 1	120 30 done
+locked 2	0 done
+lock 2	0 done
+height 2	120 60 done
+width 2	60 30 done
+scale 2	120 30 done
