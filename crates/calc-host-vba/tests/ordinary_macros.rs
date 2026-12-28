@@ -647,22 +647,37 @@ fn copy_mark_questions() {
 
 /// More of what ends the marks of copied cells, sorted formulas that name a sheet, the values of a series given as text, the
 /// sides of cells by their old numbers, sheets protected twice, and a few small ones, as Excel 16.0.20729 answered on
-/// 28 December 2026 (dc-3zb90). The order of shapes, buttons and charts is not asked yet.
+/// 28 December 2026, and the order of shapes, buttons and charts before and after saving (dc-3zb90).
 #[test]
 fn marks_sorts_and_locks_questions() {
-    let code = include_str!("fixtures/real-macros-13/RealQuestions13.bas").replace("    Ordered\n", "");
-    let calls = ["    Ends\n", "    InsertsAgain\n", "    Sorted\n", "    Charted\n", "    Bordered\n", "    Locks\n", "    Others\n"];
+    let code = include_str!("fixtures/real-macros-13/RealQuestions13.bas");
+    let calls = ["    Ends\n", "    InsertsAgain\n", "    Sorted\n", "    Charted\n", "    Bordered\n", "    Locks\n", "    Ordered\n", "    Others\n"];
     // Two parts, because all of them are more than one macro may do here.
     let ours: String = [&calls[..2], &calls[2..]].iter().map(|part| {
-        let own = calls.iter().filter(|call| !part.contains(call)).fold(code.clone(), |code, other| code.replace(other, ""));
+        let own = calls.iter().filter(|call| !part.contains(call)).fold(code.to_owned(), |code, other| code.replace(other, ""));
         answers(&own, "Call AskReal13", "real-macros-13.tsv", calc_vba::Backend::Jit) + "\n"
     }).collect();
     let ours: Vec<_> = ours.lines().filter(|line| !line.is_empty() && !line.starts_with("version")).collect();
     let excel: Vec<_> = include_str!("fixtures/real-macros-13/excel.tsv").lines().collect();
-    let (first, last) = ("names\t", "saved and opened again\t");
-    let place = |label: &str| excel.iter().position(|line| line.starts_with(label)).expect("an answer");
-    let excel: Vec<_> = excel[..place(first)].iter().chain(&excel[place(last) + 1..]).copied().collect();
     let wrong = different(&ours, &excel, include_str!("fixtures/real-macros-13/known.txt"));
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Values, categories and names of a series given as text, the axes of a chart without values, copied cells pasted by a
+/// clipboard format, a workbook closed by its last window, and the order and numbers of objects in a saved file, as Excel
+/// 16.0.20729 answered on 28 December 2026 (dc-3zb90).
+#[test]
+fn chart_texts_and_last_windows_questions() {
+    let code = include_str!("fixtures/real-macros-14/RealQuestions14.bas");
+    let calls = ["    Texts\n", "    Axes\n", "    Pasted\n", "    Windowed\n"];
+    // Two parts, because all of them are more than one macro may do here.
+    let ours: String = [&calls[..1], &calls[1..]].iter().map(|part| {
+        let own = calls.iter().filter(|call| !part.contains(call)).fold(code.to_owned(), |code, other| code.replace(other, ""));
+        answers(&own, "Call AskReal14", "real-macros-14.tsv", calc_vba::Backend::Jit) + "\n"
+    }).collect();
+    let ours: Vec<_> = ours.lines().filter(|line| !line.is_empty()).collect();
+    let excel: Vec<_> = include_str!("fixtures/real-macros-14/excel.tsv").lines().collect();
+    let wrong = different(&ours, &excel, include_str!("fixtures/real-macros-14/known.txt"));
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 

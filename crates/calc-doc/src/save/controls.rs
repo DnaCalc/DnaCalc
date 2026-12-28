@@ -158,6 +158,30 @@ pub(super) fn first_buttons(controls: &[FormControl]) -> Vec<u32> {
     out
 }
 
+/// The hidden shape of a control in the sheet's drawing, as Excel writes it: its place there is the control's place in the
+/// order of all the sheet's objects.
+pub(super) fn twin(control: &FormControl) -> Vec<u8> {
+    let ChartAnchor::TwoCell { from, to } = &control.anchor else { return Vec::new() };
+    let point = |tag: &str, p: &calc_doc_model::DrawingPoint| {
+        format!(
+            "<xdr:{tag}><xdr:col>{}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff></xdr:{tag}>",
+            p.column, p.column_offset, p.row, p.row_offset
+        )
+    };
+    let edit_as = control.edit_as.as_deref().map_or_else(String::new, |how| format!(" editAs={}", quoted(how)));
+    let print = if control.prints { "" } else { " fPrintsWithSheet=\"0\"" };
+    format!(
+        "<mc:AlternateContent xmlns:mc=\"{MC}\"><mc:Choice xmlns:a14=\"http://schemas.microsoft.com/office/drawing/2010/main\" Requires=\"a14\">\
+         <xdr:twoCellAnchor xmlns:xdr=\"{XDR}\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"{edit_as}>{}{}\
+         <xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"{id}\" name={} hidden=\"1\"><a:extLst>\
+         <a:ext uri=\"{{63B3BB69-23CF-44E3-9099-C40C66FF867C}}\"><a14:compatExt spid=\"_x0000_s{id}\"/></a:ext></a:extLst></xdr:cNvPr>\
+         <xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></a:xfrm>\
+         <a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr></xdr:sp><xdr:clientData{print}/></xdr:twoCellAnchor></mc:Choice>\
+         <mc:Fallback/></mc:AlternateContent>",
+        point("from", from), point("to", to), quoted(&control.name), id = control.id,
+    ).into_bytes()
+}
+
 fn anchor(control: &FormControl) -> (String, String) {
     let ChartAnchor::TwoCell { from, to } = &control.anchor else { unreachable!("checked") };
     (sheet_anchor(from, to, control.edit_as.as_deref()), vml_points(from, to))

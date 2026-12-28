@@ -458,7 +458,7 @@ pub enum WorkbookQuery {
     CalcExecution,
     CalcIteration,
     /// For each formula cell and one cell that it reads: whether the formula gives more or less when that cell's
-    /// number goes up a little and the others stay. At most [`MOST_RESPONSES`]. New in 1.116.
+    /// number goes up a little and the others stay. At most [`MOST_RESPONSES`]. New in 1.117.
     Responses { of: Vec<(Key, Key)> },
     ViewPart,
     Notes {
@@ -2090,12 +2090,12 @@ pub enum ModelChange {
         style: String,
     },
     /// The table entries of Home's Insert and Delete menus, on the rows and columns that `selected` covers. New in 1.30.
-    /// Since 1.116 a batch may enter cells after a `RowBelow`, so that a new row and what it holds are one step.
+    /// Since 1.117 a batch may enter cells after a `RowBelow`, so that a new row and what it holds are one step.
     ShiftTable {
         selected: Area,
         shift: TableShift,
     },
-    /// Table Design: changes the table that holds `at`. New in 1.41. Since 1.116 a batch may enter cells after a `Resize`.
+    /// Table Design: changes the table that holds `at`. New in 1.41. Since 1.117 a batch may enter cells after a `Resize`.
     ChangeTable { at: Key, change: TableEdit },
     /// Chart Design: changes the one chart of that name on the sheet. New in 1.41.
     ChangeChart { sheet: Sheet, name: String, change: ChartEdit },
@@ -3294,7 +3294,7 @@ pub enum ScenarioChange {
 /// The most pairs of cells that one [`WorkbookQuery::Responses`] asks about.
 pub const MOST_RESPONSES: usize = 1_000;
 
-/// How a formula answers to a small rise of one cell that it reads. New in 1.116.
+/// How a formula answers to a small rise of one cell that it reads. New in 1.117.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Response {
     Rises,

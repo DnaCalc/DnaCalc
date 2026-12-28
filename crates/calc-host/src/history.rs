@@ -467,6 +467,7 @@ pub(crate) fn touched(edits: &[CellEdit]) -> Vec<GridArea> {
             | CellEdit::Charts { .. }
             | CellEdit::Shapes { .. }
             | CellEdit::Controls { .. }
+            | CellEdit::Stacking { .. }
             | CellEdit::Sparklines { .. }
             | CellEdit::PageSetup { .. }
             | CellEdit::TabColor { .. }
@@ -734,6 +735,17 @@ pub(crate) fn inverse(
             inverse.push(CellEdit::Controls {
                 sheet: *sheet,
                 controls: definitions.controls(*sheet).to_vec(),
+            });
+        }
+    }
+    let mut stacking_sheets = BTreeSet::new();
+    for edit in edits {
+        if let CellEdit::Stacking { sheet, .. } = edit
+            && stacking_sheets.insert(*sheet)
+        {
+            inverse.push(CellEdit::Stacking {
+                sheet: *sheet,
+                order: definitions.stacking(*sheet).to_vec(),
             });
         }
     }

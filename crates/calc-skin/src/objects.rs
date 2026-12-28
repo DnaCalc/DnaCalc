@@ -579,6 +579,9 @@ pub struct LiveControl {
     pub focused: bool,
     /// The mouse pointer over it, as VBA's MousePointer numbers it.
     pub pointer: i32,
+    /// The CSS cursor of its own picture where `pointer` is 99 and it has one. New in 1.116.
+    #[serde(default)]
+    pub pointer_picture: Option<String>,
     /// After how many ms the arrow that the mouse holds goes a step further: the skin then sends
     /// [`ControlMouse::Repeat`].
     pub repeat: Option<u32>,

@@ -79,9 +79,13 @@ fn colour_to_rgb(hex: u32) -> i64 {
 /// The list that a recorded macro writes as text: `={1,2.5}`, `={"a","b"}` or one number alone.
 fn written_list(text: &str) -> Option<Vec<AutoValue>> {
     let text = text.trim();
+    let equals = text.starts_with('=');
     let text = text.strip_prefix('=').unwrap_or(text).trim();
     let number = |text: &str| text.trim().parse::<f64>().ok().filter(|number| number.is_finite()).map(AutoValue::R8);
-    let mut rest = text.strip_prefix('{')?.strip_suffix('}')?;
+    // `="FO 1"` is a list of one text; without the equals sign the quotation marks are an error (Excel 16.0.20729).
+    let Some(mut rest) = text.strip_prefix('{').and_then(|text| text.strip_suffix('}')) else {
+        return written_text(text).filter(|_| equals).map(|text| vec![AutoValue::text(&text)]);
+    };
     let mut list = Vec::new();
     loop {
         rest = rest.trim_start();
@@ -107,6 +111,13 @@ fn written_list(text: &str) -> Option<Vec<AutoValue>> {
         }
         rest = after.strip_prefix([',', ';'])?;
     }
+}
+
+/// The text that `text` is as a constant of a formula: `"FO 1"`.
+pub(super) fn written_text(text: &str) -> Option<String> {
+    let inside = text.strip_prefix('"')?.strip_suffix('"')?;
+    let doubled = inside.replace("\"\"", "");
+    (!doubled.contains('"')).then(|| inside.replace("\"\"", "\""))
 }
 
 /// The areas of a reference as text: several stand in brackets with commas between them.
@@ -1274,9 +1285,7 @@ impl WorkbookAutomation {
             };
             Ok(Some(written().or_else(|| read(&series.categories)).or_else(shared).unwrap_or_else(counted)))
         })??;
-        let Some(points) = result.filter(|points| !points.is_empty()) else {
-            return Ok(AutoValue::Empty);
-        };
+        let points = result.unwrap_or_default();
         let values = points
             .iter()
             .map(|p| match p {
@@ -2077,7 +2086,7 @@ impl WorkbookAutomation {
         no_args(call)?;
         if let Some(part) = Self::chart_shape_part(target) {
             return self
-                .real_chart(target, |c| c.drawing_id)?
+                .real_chart_in(target, |host, sheet, chart| host.chart_identity(sheet, chart))?
                 .map(|id| AutoValue::I4(id as i32))
                 .ok_or_else(|| {
                     AutoError::not_modelled(

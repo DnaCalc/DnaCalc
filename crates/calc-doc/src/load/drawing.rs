@@ -206,6 +206,8 @@ pub(crate) fn read_shapes(package: &Package, sheet_part: &str) -> SheetShapes {
             control
         })
         .collect();
+    let controls = &read.controls;
+    read.shapes.retain(|shape| !(shape.hidden && controls.iter().any(|control| control.id == shape.id)));
     finish_controls(package, sheet_part, &mut read.controls);
     read
 }

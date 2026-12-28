@@ -1992,6 +1992,13 @@ impl WorkbookAutomation {
                 return Some(no_args(call).map(|()| value));
             }
         }
+        // The last window takes its workbook along, which closes from outside its own session.
+        if let ObjectKey::BookWindow { workbook, number } = target.key
+            && call.member.name == "Close"
+            && self.runtime().windows.is_last(crate::runtime::window_table::WindowId { workbook, number })
+        {
+            return Some(self.close_book(&book, call).map(|_| AutoValue::Bool(true)));
+        }
         if let Some(automation) = book.automation.as_ref().filter(|a| a.is_lent()) {
             return Some(automation.invoke_in(target, call));
         }

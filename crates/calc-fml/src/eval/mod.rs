@@ -42,6 +42,7 @@ mod entry;
 mod legacy;
 mod lift;
 mod numbers;
+mod plain;
 mod reading;
 mod refops;
 mod run;
@@ -106,6 +107,9 @@ pub struct CompiledPlan {
     /// Whether single cells that hold ordinary numbers are all an evaluation needs
     /// ([`FormulaInstance::over_ordinary_numbers`]).
     over_numbers: bool,
+    /// Whether single cells that hold plain values are all the formula needs
+    /// ([`FormulaInstance::over_plain_values`]).
+    over_plain: bool,
     /// What [`CompiledPlan::has_user_calls`] answers: it is asked several times at each calculation.
     user_calls: bool,
     name_bindings: Box<[crate::reference::NameBindingProof]>,

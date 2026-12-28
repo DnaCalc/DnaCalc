@@ -3622,8 +3622,8 @@ fn worksheet_objects_keep_pictures_sparklines_and_linked_controls() {
     assert_eq!(check.caption.as_deref(), Some("Include tax"));
     assert_eq!(check.linked_cell, Some(Key(sheet.0, sheet.1, 2, 2)));
     assert_eq!(check.linked_value, Some(RawValue::Logical(true)));
-    assert!(objects.drawings.iter().any(|shape| shape.hidden && shape.text.as_ref()
-        .is_some_and(|text| text.iter().any(|line| line == "Include tax"))));
+    // The file's hidden shape of a control says the same once more and is no object of its own.
+    assert!(objects.drawings.iter().all(|shape| objects.controls.iter().all(|control| control.name != shape.name)));
     let list = objects.controls.iter().find(|control| control.id == 1029).unwrap();
     assert_eq!(list.items.len(), 4);
     assert_eq!(list.selected, Some(2));

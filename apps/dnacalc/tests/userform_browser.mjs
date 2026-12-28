@@ -228,6 +228,18 @@ async function refedit() {
   const folded = () => js(`Boolean(document.querySelector(".dnacalc-uf-window[data-folded]"))`);
   await holds("A1", "RefEdit A1:B2");
   await shot("01-refedit-shown.png");
+  // The form's own picture is the mouse pointer over it, and the browser can draw it.
+  const pointer = () => js(`document.querySelector(".dnacalc-uf-client canvas").style.cursor`);
+  await mouse("mouseMoved", await place(20, 20));
+  await until("the form's picture is the mouse pointer", async () => /^url\("data:image\/x-icon;.*"\) 3 4, default$/.test(await pointer()), 50);
+  await until("the browser draws the picture", () => js(`(async () => {
+    const picture = new Image();
+    picture.src = document.querySelector(".dnacalc-uf-client canvas").style.cursor.split('"')[1];
+    await picture.decode();
+    return picture.naturalWidth === 16;
+  })()`), 5);
+  await mouse("mouseMoved", await place(60, 69));
+  await until("the box has the pointer for texts", async () => (await pointer()) === "text", 50);
   await click('[data-cell="C5"]');
   await holds("A2", "Sheet1!$C$5 has 1 cells");
   // Over more cells the form keeps out of the way of the mouse, and comes back.

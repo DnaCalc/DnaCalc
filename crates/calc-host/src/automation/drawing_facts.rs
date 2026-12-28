@@ -9,7 +9,7 @@ use super::shape_looks::{style_fill, text_colour};
 use super::*;
 use crate::{CellEdit, ControlUse, Points, SessionCommand, ShapeChange, ShapeOrder, WorkbookCommand};
 use InvokeKind::{Get, Method, Put};
-use calc_doc_model::{ChartAnchor, ControlFont, ControlList, ControlLook, FormControl, Shape, ShapeBody, ShapeColour, ShapeFit, ShapeKind};
+use calc_doc_model::{ChartAnchor, ControlFont, ControlList, ControlLook, DrawnObject, FormControl, Shape, ShapeBody, ShapeColour, ShapeFit, ShapeKind};
 use calc_object_model::{ControlClass, Handler, ReportItem};
 
 const SHAPES: &str = "dc-zjsg";
@@ -1493,19 +1493,38 @@ impl WorkbookAutomation {
     }
 
     fn order(&self, target: &ObjectRef, call: &Call<'_>, order: ShapeOrder) -> Reply {
-        let id = Self::shape_only(target)?;
-        let there = self.read_host(target, |session, sheet, _| {
-            let shapes = session.host().shapes_beside(sheet, id);
-            Ok(match order {
-                ShapeOrder::Front | ShapeOrder::Forward => shapes.last(),
-                ShapeOrder::Back | ShapeOrder::Backward => shapes.first(),
-            }.is_some_and(|shape| shape.id == id))
-        })?;
-        // A shape that is there already stays.
-        if there {
-            return Ok(AutoValue::Empty);
+        let (_, sheet, _) = Self::report_key(target)?;
+        let drawn = Self::drawn(target)?;
+        if let Drawn::Shape(id) = drawn {
+            let (there, alone) = self.read_host(target, |session, sheet, _| {
+                let host = session.host();
+                let shapes = host.shapes_beside(sheet, id);
+                let there = match order {
+                    ShapeOrder::Front | ShapeOrder::Forward => shapes.last(),
+                    ShapeOrder::Back | ShapeOrder::Backward => shapes.first(),
+                }.is_some_and(|shape| shape.id == id);
+                let inside = !host.shapes(sheet).iter().any(|shape| shape.id == id);
+                Ok((there, inside || host.drawing_order(sheet).iter().all(|item| matches!(item, crate::DrawingItem::Shape(_)))))
+            })?;
+            // Among shapes alone, or inside a group.
+            if alone {
+                return if there { Ok(AutoValue::Empty) } else { self.shape_command(target, call, ShapeChange::Order { id, order }) };
+            }
         }
-        self.shape_command(target, call, ShapeChange::Order { id, order })
+        // An object that is there already stays. A shape moves on a protected sheet too (Excel 16.0.20729).
+        let free = matches!(drawn, Drawn::Shape(_));
+        let moved = match drawn {
+            Drawn::Shape(id) => DrawnObject::Shape(id),
+            Drawn::Control(id) => DrawnObject::Control(id),
+            Drawn::Chart(part) => DrawnObject::Chart(part),
+        };
+        self.drawing_edits(call, |session| {
+            let edits = session.host().restack(sheet, &moved, order);
+            if !free && !edits.is_empty() {
+                self.guard_drawing_objects(session, sheet)?;
+            }
+            Ok(edits)
+        })
     }
 
     fn book_name(&self) -> Result<String, AutoError> {
@@ -2319,7 +2338,11 @@ impl WorkbookAutomation {
                 description: None,
                 list: ControlList::default(),
             });
-            Ok(vec![CellEdit::Controls { sheet, controls }])
+            // It lies over all the others.
+            let host = session.host();
+            let order = host.drawing_order(sheet).into_iter().map(|item| host.drawn_object(sheet, item));
+            let order = order.chain([DrawnObject::Control(id)]).collect();
+            Ok(vec![CellEdit::Controls { sheet, controls }, CellEdit::Stacking { sheet, order }])
         })?;
         added.ok_or_else(gone)
     }

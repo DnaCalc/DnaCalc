@@ -205,6 +205,7 @@ pub fn compose(module: &ProjectModule, design: &FormDesign) -> Result<ProjectMod
     let saved = design.saved.clone();
     form.back_color = saved.back_color;
     form.picture = saved.picture;
+    form.mouse_icon = saved.mouse_icon;
     form.properties = saved.properties;
     form.controls = saved.controls;
     form.missing = saved.missing;
@@ -722,7 +723,7 @@ fn pump(member: &str, args: &[Variant], context: &mut TypedContext) -> Result<Va
         }
         "pointer" => {
             if let Some(view) = view(whole(0)) {
-                view.show_pointer(whole(1))?;
+                view.show_pointer(whole(1), text(2).parse().ok().and_then(drawing::cursor))?;
             }
             Ok(Variant::empty())
         }
@@ -1022,6 +1023,8 @@ pub struct SheetDrawing {
     pub focus: String,
     /// The mouse pointer over them, as MousePointer numbers them.
     pub pointer: i32,
+    /// The CSS cursor of the picture that is the pointer where that is 99.
+    pub pointer_picture: Option<String>,
     /// After how many ms the arrow that the mouse holds goes a step further.
     pub repeat: Option<u32>,
 }
@@ -1055,6 +1058,7 @@ pub(crate) fn draw_sheet(
     DRAWN.set(false);
     let mut drawing =
         SheetDrawing { scene: now.scene, focus: now.focus, pointer: now.pointer, repeat: now.repeat, ..SheetDrawing::default() };
+    drawing.pointer_picture = now.pointer_picture.and_then(|picture| drawing::cursor(picture.0));
     match (scene, known) {
         (Some(scene), _) => {
             let places = sheet::SheetPlace::read(&call(sheet::PLACE_SHEET_CONTROLS, &[module.clone()])?)?;

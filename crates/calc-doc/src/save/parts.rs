@@ -739,6 +739,27 @@ pub(super) fn put_part(
         out.added.push((name.into(), bytes));
     }
 }
+/// The relationships of `from` as this save plan has them so far: each identity with the part it leads to. Those of `kind`,
+/// or all of them where that is empty.
+pub(super) fn relationship_targets(package: &crate::opc::Package, out: &super::author::Changes, from: &str, kind: &str) -> Result<Vec<(String, String)>, SaveRefusal> {
+    let (parent, file) = from.rsplit_once('/').map_or(("", from), |(p, f)| (p, f));
+    let name = if parent.is_empty() { format!("_rels/{file}.rels") } else { format!("{parent}/_rels/{file}.rels") };
+    let empty = format!("<Relationships xmlns=\"{RELATIONSHIPS_NAMESPACE}\"/>");
+    let xml = current_part(package, out, &name, empty.as_bytes())?;
+    let mut reader = Reader::new(&xml);
+    let mut found = Vec::new();
+    while let Some((event, _)) = reader.next()? {
+        if let XmlEvent::Start(e) = event
+            && e.name.is(RELATIONSHIPS_NAMESPACE, "Relationship")
+            && (kind.is_empty() || e.attribute("Type") == Some(kind))
+            && e.attribute("TargetMode") != Some("External")
+            && let (Some(id), Some(target)) = (e.attribute("Id"), e.attribute("Target"))
+        {
+            found.extend(crate::opc::resolve_target(Some(from), target).map(|target| (id.to_owned(), target)));
+        }
+    }
+    Ok(found)
+}
 /// Remove the relationships with these ids from the relationships part of `from` (a frame left the drawing, so its
 /// link to the chart part must go too).
 pub(super) fn remove_relationship_ids(

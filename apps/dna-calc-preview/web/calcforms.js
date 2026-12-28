@@ -596,7 +596,8 @@
 
     return {
       describe: reader.describe,
-      point: function (pointer) { canvas.style.cursor = POINTERS[pointer] || "default"; },
+      // One of the numbers, or a CSS cursor.
+      point: function (pointer) { canvas.style.cursor = typeof pointer === "string" ? pointer : POINTERS[pointer] || "default"; },
       // The runtime says so after each turn while the press repeats. The next repeat waits for that, so
       // that they never pile up.
       repeat: function (delay) {

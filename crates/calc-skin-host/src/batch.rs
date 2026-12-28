@@ -3481,7 +3481,7 @@ fn prepare_one(
         let drawn = match edit {
             CellEdit::Charts { sheet, .. } => Some((*sheet, ModelProperty::Charts)),
             CellEdit::Sparklines { sheet, .. } => Some((*sheet, ModelProperty::Sparklines)),
-            CellEdit::Shapes { sheet, .. } => Some((*sheet, ModelProperty::Shapes)),
+            CellEdit::Shapes { sheet, .. } | CellEdit::Stacking { sheet, .. } => Some((*sheet, ModelProperty::Shapes)),
             _ => None,
         };
         if let Some((sheet, property)) = drawn {
