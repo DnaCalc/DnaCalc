@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **650 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **663 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 650 or select a group](#run-from-the-repository-root).
+[Run all 663 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -54,6 +54,52 @@ This snapshot covers the first 429 workbooks on 28 December 2026. Only the cases
 | An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
 
 ## Further experiments
+
+### Further calculation triggers and calculated columns
+
+Across **86 workbooks and 681 states**, 36 workbooks produced different formula readings and two more encountered an unsupported edit in DNA Calc at `a881cec2d`. Of 2,930 formula readings, 2,420 matched, 415 differed and 95 were refused. One operation can affect several readers over many steps. The 23 formula text differences are tracked separately. A fresh Excel session for each batch reproduced the observations in all 38 affected workbooks and 16 controls.
+
+| Experiment | Workbooks | With a difference or refusal | Different readings | Refused readings |
+|---|---:|---:|---:|---:|
+| [Unchanged writes and sorts](#sorting-an-already-sorted-list) | 14 | 2 | 12 | 0 |
+| [Name and sheet operations](#assigning-the-same-name-definition-again) | 12 | 4 | 24 | 0 |
+| [Legacy and array entry](#identical-input-text-through-formula-and-formula2) | 12 | 7 | 41 | 0 |
+| [Table resizing](#extending-a-calculated-column-over-existing-data) | 12 | 5 | 42 | 95 |
+| [Sort boundaries](#which-sorts-advance-the-counter) | 11 | 7 | 41 | 0 |
+| [Calculation settings](#setting-automatic-mode-while-already-automatic) | 12 | 2 | 12 | 0 |
+| [Existing values in a new table row](#what-survives-in-a-new-table-row) | 13 | 11 | 243 | 0 |
+
+Three short examples show extra calculation passes in Excel. Try [assigning automatic mode again](cw-settings-automatic/scenario.json), [repeating a constant name definition](cw-action-name/scenario.json) and [sorting tied keys](ms-sortpass-ties/scenario.json). Each uses a one-iteration counter independent of the operation being tested. Its change reveals calculation passes even if an ordinary formula would return the same number.
+
+### What survives in a new table row?
+
+[The equal-value case](ms-expand-equal/scenario.json) starts with 35 just below a calculated column. The product for the new row is also 35. Extending the table gives the same number in both engines, but ISFORMULA already returns false in Excel and true in DNA Calc. Raising the rate from 7 to 11 leaves the Excel value at 35 and changes the DNA Calc value to 55. The [recorded Excel total](ms-expand-equal/excel.json) stays at 61 while DNA Calc reaches 81.
+
+- Excel keeps existing zero, false, text, empty-string formulas and errors in the new row. In [the mixed case](ms-expand-mixed/scenario.json), it fills the two blanks around an existing 99 and keeps the 99.
+- Even when [the existing formula computes the same product](ms-expand-same/scenario.json), FORMULATEXT distinguishes the original A1 references in Excel from the structured references in DNA Calc.
+- [A blank result](ms-expand-blank/scenario.json) and [a column with no calculated formula](ms-expand-no-column/scenario.json) agree. [Explicitly reassigning the whole column](ms-expand-repair/scenario.json) restores agreement after expansion.
+
+```text
+cargo xtask scenario --case ms-expand-equal --case ms-expand-blank --case ms-expand-repair --out target/table-overrides
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 13 workbooks and 96 states. Of 935 formula readings, 692 matched and 243 differed. A fresh Excel session reproduced all 96 states in 13 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-blank](ms-expand-blank/scenario.json) | Grow a calculated column into a blank cell. Change the price and check the value, formula text and result type. | 0 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-empty](ms-expand-empty/scenario.json) | Grow a calculated column into a formula returning empty text. Change the price and check the value, formula text and result type. | 25 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-equal](ms-expand-equal/scenario.json) | Grow a calculated column into a number equal to the expected product. Change the price and check the value, formula text and result type. | 23 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-error](ms-expand-error/scenario.json) | Grow a calculated column into a formula returning an error. Change the price and check the value, formula text and result type. | 25 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-false](ms-expand-false/scenario.json) | Grow a calculated column into a logical false. Change the price and check the value, formula text and result type. | 30 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-manual](ms-expand-manual/scenario.json) | Expand onto a numeric override in manual mode. Calculate the column first and then the total before resuming automatic mode. | 32 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-mixed](ms-expand-mixed/scenario.json) | Grow by three rows in one operation with only the middle result occupied. Inspect the formula on both sides of the existing constant. | 18 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-no-column](ms-expand-no-column/scenario.json) | Keep the initial table column ordinary. Add a row containing its own formula and test whether a later input change reaches it. | 0 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-repair](ms-expand-repair/scenario.json) | Grow onto an existing override, then explicitly reassign the entire calculated column. Compare the discrepancy before and after replacement. | 10 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-same](ms-expand-same/scenario.json) | Grow a calculated column into a formula computing the same product with ordinary references. Change the price and check the value, formula text and result type. | 5 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-sum](ms-expand-sum/scenario.json) | Grow a calculated column into a different formula using the same two inputs. Change the price and check the value, formula text and result type. | 20 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-text](ms-expand-text/scenario.json) | Grow a calculated column into a text label. Change the price and check the value, formula text and result type. | 30 | 0 |
+| [Microsoft / Use calculated columns in a table](https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table) | [ms-expand-zero](ms-expand-zero/scenario.json) | Grow a calculated column into a numeric zero. Change the price and check the value, formula text and result type. | 25 | 0 |
 
 ### Setting automatic mode while already automatic
 
@@ -1304,7 +1350,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 650 cases against saved Excel readings.
+# Replay all 663 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 129 cases from other implementations and conformance reports.
