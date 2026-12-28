@@ -1316,7 +1316,8 @@ pub fn workbook(
                 <span class="dna-fe-mark" aria-hidden="true"><i></i><i></i></span>
                 <strong>"DNA Calc"</strong>
                 <span class="dna-book-title">{move || session.summary().map(|book| book.name).unwrap_or_default()}</span>
-                <span>{move || session.summary().map(|book| if book.capabilities.read_only { "Read-only" } else if book.edited { "Edited" } else if book.layout_edited { "Layout edited" } else { "Unchanged" }).unwrap_or("")}</span>
+                <span class="dna-book-state">{move || session.summary().map(|book| if book.capabilities.read_only { "Read-only" } else if book.edited { "Edited" } else if book.layout_edited { "Layout edited" } else { "Unchanged" }).unwrap_or("")}</span>
+                {move || (!own_chrome.get()).then(|| view! { <i class="dna-book-divider" aria-hidden="true"></i> })}
                 {move || (!own_chrome.get() && !own_ribbon.get()).then(|| view! {
                     {command_button(session, dna_kit::files::PAGE, "File")}
                     {move || session.summary().filter(|book| book.macros).map(|_| command_button(session, macros::COMMAND, "Run macro…"))}
