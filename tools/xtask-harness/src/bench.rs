@@ -99,7 +99,7 @@ pub use growth::USAGE as GROWTH_USAGE;
 
 // The workbooks that tools/model-drive drives (`cargo xtask bench --models`).
 #[path = "bench_models.rs"]
-mod models;
+pub(crate) mod models;
 pub use models::USAGE as MODELS_USAGE;
 
 #[derive(Debug, PartialEq)]

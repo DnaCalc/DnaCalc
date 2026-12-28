@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **710 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **715 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 710 or select a group](#run-from-the-repository-root).
+[Run all 715 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -71,6 +71,28 @@ This snapshot covers all 843 workbooks on 28 December 2026. Only the cases under
 | All data rows of a table deleted with their sheet rows | Excel deletes all rows but one, calculates, and empties the last without calculating. So a reader shows the last row's value until the next calculation. DNA Calc shows 0 at once. Automatic calculation only. | `list-rows-all-deleted` |
 
 ## Further experiments
+
+### What-if tables can keep the previous results after an input formula changes
+
+The [array check in DNA Calc](https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296) can return `#REF!` for every output when the table runs. These tests ask when Excel updates those outputs. Each table substitutes D4 (7) for B1 and evaluates both `=B1` and the independent `=40+2`.
+
+- In [direct](other-trialform-direct/scenario.json), both engines open with `#REF!` in E4 and F4. At step 1 replace `=INDIRECT("A1")` with `=A1`. Both read the new formula and B1 stays 1. Excel keeps both errors (`e:2023`) through ordinary calculation. DNA Calc immediately returns 7 (`n:401c000000000000`) and 42 (`n:4045000000000000`). Full calculation restores agreement.
+- The previous formula matters. Replace `=OFFSET(A1,0,0)` with `=INDIRECT("A1")` and Excel keeps 7 and 42 through ordinary calculation while DNA Calc returns two errors. Editing D4 to 11 brings both to `#REF!`. Start with `=A1` and the same replacement gives two errors immediately in both engines.
+- Switching from `=A1` to INDIRECT and back leaves Excel showing the errors until an edit to A1. Even changing B1 from INDIRECT to `=2` leaves the errors in place through ordinary calculation, despite B1 changing value. Editing D4 then gives 11 and 42 in both engines.
+
+```powershell
+cargo xtask scenario --case other-trialform-control --case other-trialform-direct --case other-trialform-offset --case other-trialform-roundtrip --case other-trialform-value --out target/trial-forms
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `4c3f82c16004` were compared across 5 workbooks and 30 states. Of 150 formula readings, 134 matched and 16 differed. A fresh Excel session reproduced all 30 states in 5 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [DNA Calc / What-if inputs and array formulas](https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296) | [other-trialform-control](other-trialform-control/scenario.json) | Start with a direct reference instead of OFFSET, then make exactly the same switch to INDIRECT and trial edit. | 0 | 0 |
+| [DNA Calc / What-if inputs and array formulas](https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296) | [other-trialform-direct](other-trialform-direct/scenario.json) | Replace a saved INDIRECT input with a direct reference to the same cell. Compare ordinary and full calculation. | 4 | 0 |
+| [DNA Calc / What-if inputs and array formulas](https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296) | [other-trialform-offset](other-trialform-offset/scenario.json) | Replace a saved OFFSET input with INDIRECT and change the trial value after ordinary calculation. | 4 | 0 |
+| [DNA Calc / What-if inputs and array formulas](https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296) | [other-trialform-roundtrip](other-trialform-roundtrip/scenario.json) | Switch a direct input to INDIRECT and back. Change its precedent after ordinary calculation. | 4 | 0 |
+| [DNA Calc / What-if inputs and array formulas](https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296) | [other-trialform-value](other-trialform-value/scenario.json) | Replace INDIRECT with a constant formula that changes the input value. | 4 | 0 |
 
 ### A spill at a what-if input changes even an independent result
 
@@ -1530,13 +1552,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 710 cases against saved Excel readings.
+# Replay all 715 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
-# Replay the 146 cases from other implementations and conformance reports.
+# Replay the 151 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 522 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 527 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.

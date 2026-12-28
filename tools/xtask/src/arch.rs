@@ -1194,6 +1194,9 @@ mod tests {
     /// processor. The CPUID reads in `soft87.rs` (module `hardware`) and `excel_numeric/mod.rs`
     /// are in `#[cfg(test)]` code, which decides whether a test compares against the processor,
     /// so the scan of the non-test code of `excel_numeric` and everything it declares finds none.
+    ///
+    /// `sure.rs` is left out: it chooses no backend, and asks only whether a fused multiplication can find the
+    /// error of a product sooner. Its test `a_polynomial_is_the_one_of_stored_steps` has the same bits both ways.
     #[test]
     fn calc_func_x87_backends_ask_the_processor_only_in_tests() {
         let config = real_config();
@@ -1203,8 +1206,11 @@ mod tests {
         assert!(soft87.contains("core::arch::x86_64::__cpuid(0)"));
         let files = rust_source::crate_sources(&workspace, &[dir.join("mod.rs")]).unwrap();
         assert!(files.iter().any(|file| file.rel.ends_with("excel_numeric/soft87.rs")));
+        let sure = fs::read_to_string(dir.join("sure.rs")).unwrap();
+        assert_eq!(sure.matches("is_x86_feature_detected!").count(), sure.matches("is_x86_feature_detected!(\"fma\")").count());
         let found: Vec<String> = files
             .iter()
+            .filter(|file| !file.rel.ends_with("excel_numeric/sure.rs"))
             .flat_map(|file| os_import_findings(file, &config))
             .collect();
         assert_eq!(found, Vec::<String>::new());
