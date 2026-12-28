@@ -1,0 +1,56 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "trialarray-two-inputs",
+  "shape": [
+    "trialspill"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions that followed gc-trialspill-*",
+    "statement": "A what-if table whose input cell belongs to a dynamic array shows #REF! in all its cells. Which other arrays do that?"
+  },
+  "description": "A table with two input cells: only one of them lies in a spill. Shrink the spill and let it grow again.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "B1": "=SEQUENCE(A1)",
+          "D3": "=A2*10+B2",
+          "E3": 1,
+          "F3": 2,
+          "D4": 7,
+          "D5": 8
+        },
+        "data_tables": [
+          [
+            "D3:F5",
+            "A2",
+            "B2"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "set",
+      "Grid!A1",
+      1
+    ],
+    [
+      "set",
+      "Grid!A1",
+      2
+    ],
+    [
+      "calculate-full"
+    ],
+    [
+      "calculate-rebuild"
+    ]
+  ]
+}
