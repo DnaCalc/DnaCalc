@@ -1,0 +1,17 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"toolpak-shown",
+ "scenario_sha256":"ee317f0ec7e934cf70c0a3bb3ec80448815af64d53c6df34fc23e68c8aea3e7f","book_sha256":"e72be37fb199145ee74630ee35d86b03e80593d7ebcd1b94bb8f6a11d2683575",
+ "environment":{"excel_version":"16.0","excel_build":"20729","excel_file_version":"16.0.20729.20116","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"eg2","time":"2026-12-28T07:44:29Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"A1":"n:40e5f90000000000","B1":"n:3ff0000000000000","D1":"e:2015","A2":"n:40e5fce000000000","B2":"n:4000000000000000","D2":"e:2015","A3":"n:40e600a000000000","B3":"n:4008000000000000","D3":"e:2015","D4":"e:2015","D5":"n:3ff0000000000000","D6":"n:42d4c305ab0ad600","D7":"e:2015","D8":"e:2015","D9":"e:2015","D10":"e:2015","D11":"n:c0df63c000000000","D12":"e:2015","D13":"e:2045","D14":"e:2015","D15":"e:2015","D16":"e:2015","D17":"e:2015","D18":"s:135092","D19":"e:2015","D20":"e:2015","D21":"e:2015","D22":"e:2015","D23":"e:2045","D24":"e:2015","D25":"e:2015","D26":"e:2045","D27":"s:","D28":"n:40e5f90000000000","D29":"e:2015","D30":"e:2015","D31":"e:2015","D32":"e:2015"},"formulas":{"D1":"=WEEKNUM(A1:A3)","D2":"=YEARFRAC(A1:A3,B1)","D3":"=QUOTIENT(A1:A3,2)","D4":"=MROUND(A1:A3,2)","D5":"=GCD(A1:A3)","D6":"=LCM(A1:A3,2)","D7":"=ISEVEN(A1:A3)","D8":"=DEC2BIN(B1:B3)","D9":"=CONVERT(A1:A3,\"m\",\"m\")","D10":"=NETWORKDAYS(A1:A3,B1)","D11":"=NETWORKDAYS(A1,B1,A2:A3)","D12":"=WORKDAY(A1:A3,B1)","D13":"=WORKDAY.INTL(A1,B1,B1:B2)","D14":"=COUPDAYS(A1:A3,A1,2)","D15":"=RANDBETWEEN(A1:A3,A3)*0","D16":"=ERF(B1:B3)","D17":"=BESSELJ(B1:B3,1)","D18":"=IMSUM(A1:A3)","D19":"=IMABS(A1:A3)","D20":"=SERIESSUM(B1:B3,1,1,A1:A3)","D21":"=XNPV(B1:B3,A1:A3,A1:A3)","D22":"=EDATE(Days,B1)","D23":"=EDATE(A1:A3*1,B1)","D24":"=EDATE(A1,B1:B3)","D25":"=EFFECT(B1:B3,2)","D26":"=ABS(A1:A3)","D27":"=T(A1:A3)","D28":"=N(A1:A3)","D29":"=SUM(EDATE(A1:A3,B1))","D30":"=SUMPRODUCT(EDATE(A1:A3,B1))","D31":"=EDATE(A:A,B1)","D32":"=EDATE(OFFSET(A1,0,0,3),B1)"},"spills":{}}],
+   "counts":{"cells":38,"formulas":32,"spills":0},"digest":"0a4043879052bb05714cfd3f1481753171c526a572a37088caa1d41ada2073f2"},
+  {"step":1,"op":["formula","Grid!F1","=EDATE(A1:A3,B1)"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"F1":"e:2015"},"cells_gone":[],"formulas":{"F1":"=EDATE(A1:A3,B1)"},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":39,"formulas":33,"spills":0},"digest":"97407813a729864259ae7cf25957641969377061204c85579fc2d6780cec5709"},
+  {"step":2,"op":["formula","Grid!F2","=EDATE(@A1:A3,B1)"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"F2":"n:40e600a000000000"},"cells_gone":[],"formulas":{"F2":"=EDATE(@A1:A3,B1)"},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":40,"formulas":34,"spills":0},"digest":"186bbd09d6d4630289b99fea35d62ffe1844de1189bc649df3ae50d95b0aafb2"},
+  {"step":3,"op":"calculate-full","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":40,"formulas":34,"spills":0},"digest":"186bbd09d6d4630289b99fea35d62ffe1844de1189bc649df3ae50d95b0aafb2"}
+ ]}

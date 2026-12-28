@@ -1040,7 +1040,7 @@ fn unique(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<C
     let [by_col, exactly_once] = flags;
     let array = if cells && !by_col {
         // Every row below the last held one is the same blank row: two of them stand for all.
-        let (g, _) = kit::used_grid(site, a, 0, 2, sv)?;
+        let (g, _) = kit::used_grid(site, a, 0, 2, false, sv)?;
         let shape = ArrayShape {
             rows: g.rows,
             cols: g.cols,

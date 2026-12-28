@@ -1372,9 +1372,10 @@ impl HostState {
             .name
             .as_ref()
             .map(|data| self.data_values(data, origin).0)
-            .and_then(|names| names.into_iter().flatten().next())
-            .map(|value| self.source_text(series.name.as_ref(), origin, &value))
-            .unwrap_or_else(|| format!("Series{}", place as u64 + 1))
+            // The texts of several cells stand beside each other (Excel 16.0.20729).
+            .map(|names| names.iter().flatten().map(|value| self.source_text(series.name.as_ref(), origin, value)).collect::<Vec<_>>())
+            .filter(|names| !names.is_empty())
+            .map_or_else(|| format!("Series{}", place as u64 + 1), |names| names.join(" "))
     }
 
     /// The text of the cell that a series' name, a label or a title reads: a number under a number format shows as the cell shows it (Q22:
@@ -2223,11 +2224,9 @@ pub(crate) fn put_series(
         }
     });
     let origin = CellKey::new(sheet, 1, 1).unwrap();
-    let range = |text: &str, numeric: bool, single: bool| {
-        range_data(host, origin, text, numeric, single)
-    };
+    let range = |text: &str, numeric: bool| range_data(host, origin, text, numeric, false);
     let source_data = |source: crate::ChartSeriesSource, numeric| match source {
-        crate::ChartSeriesSource::Reference(text) => range(&text, numeric, false),
+        crate::ChartSeriesSource::Reference(text) => range(&text, numeric),
         crate::ChartSeriesSource::Literal(data) => {
             if data.formula.is_some()
                 || data.cache.is_empty()
@@ -2253,7 +2252,8 @@ pub(crate) fn put_series(
         changed.name = if text.is_empty() {
             None
         } else if text.starts_with('=') {
-            Some(range(&text, false, true)?)
+            // A name may stand in several cells.
+            Some(range(&text, false)?)
         } else {
             Some(ChartData {
                 cache: vec![Some(text)],
@@ -3758,7 +3758,7 @@ fn range_data(
         || (area.row_count() > 1 && area.column_count() > 1)
         || (single && count != 1)
     {
-        return Err("Chart ranges must be one row or column with at most 32,767 cells; a name reference must be one cell (dc-zjsg)".into());
+        return Err("Chart ranges must be one row or column with at most 32,767 cells; a title reference must be one cell (dc-zjsg)".into());
     }
     // Canonical absolute references keep edits independent of the selected cell.
     Ok(ChartData {

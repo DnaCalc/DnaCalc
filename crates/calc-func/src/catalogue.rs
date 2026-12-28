@@ -28,7 +28,7 @@ mod aggregate;
 pub(crate) mod arithmetic;
 mod arrays;
 mod bonds;
-mod comparison;
+pub(crate) mod comparison;
 pub(crate) use comparison::{text_bucket, text_order};
 pub(crate) mod conditional;
 pub use conditional::{ConditionalObserver, CriterionVerdict};

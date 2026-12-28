@@ -1203,7 +1203,7 @@ impl WorkbookAutomation {
                 })
             }
             "Underline" => {
-                let keyword = format_enum_keyword(super::font::UNDERLINES, call)?;
+                let keyword = format_enum_keyword(super::font::UNDERLINES, &[], call)?;
                 self.condition_edit(target, move |dxf| {
                     dxf.font.get_or_insert_with(Default::default).underline = Some(keyword.clone());
                     Ok(())

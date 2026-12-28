@@ -596,7 +596,7 @@ fn dc_971p_46__invalid_series_sources_do_not_mutate() {
         *revision += 1;
     }
     assert!(!book.dispatch(SkinIntent::Command(command)).accepted());
-    let command = series_command(&book, 0, Some(0), Some("=Data!B1:B2"), None, None, false);
+    let command = series_command(&book, 0, Some(0), Some("=Missing!B1:B2"), None, None, false);
     assert!(!book.dispatch(SkinIntent::Command(command)).accepted());
     assert_eq!(book.host().revision(), revision);
     assert_eq!(book.history_depth(), history);

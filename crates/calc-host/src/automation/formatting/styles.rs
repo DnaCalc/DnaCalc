@@ -710,25 +710,10 @@ impl WorkbookAutomation {
         let member = call.member.name.as_str();
         let (mut horizontal, mut vertical, mut indent, mut rotation) = (None, None, None, None);
         match member {
-            "HorizontalAlignment" => horizontal = Some(format_enum_keyword(HORIZONTAL, call)?),
-            "VerticalAlignment" => vertical = Some(format_enum_keyword(VERTICAL, call)?),
-            "IndentLevel" => {
-                let level = integral_format_arg(call)?;
-                if !(0..=15).contains(&level) {
-                    return Err(format_error());
-                }
-                indent = Some(level as u16);
-            }
-            "Orientation" => {
-                rotation = Some(match integral_format_arg(call)? {
-                    n @ -90..=90 => n as i16,
-                    -4128 => 0,
-                    -4171 => 90,
-                    -4170 => -90,
-                    XL_VERTICAL_TEXT => 255,
-                    _ => return Err(format_error()),
-                });
-            }
+            "HorizontalAlignment" => horizontal = Some(format_enum_keyword(HORIZONTAL, OLD_HORIZONTAL, call)?),
+            "VerticalAlignment" => vertical = Some(format_enum_keyword(VERTICAL, OLD_VERTICAL, call)?),
+            "IndentLevel" => indent = Some(indent_arg(call)?),
+            "Orientation" => rotation = Some(rotation_arg(call)?),
             _ => unreachable!("registered style alignment property"),
         }
         self.with_write(|session| {

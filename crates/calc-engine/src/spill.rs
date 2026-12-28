@@ -180,6 +180,13 @@ pub(crate) fn cached_spill(area: GridArea, values: CalcArray, fixed: bool) -> Sp
     }
 }
 
+/// The cells of an old array formula over `area`, each with what `value` gives for its place.
+pub(crate) fn cells_of(area: GridArea, value: impl Fn(usize) -> CalcValue) -> Spill {
+    let shape = ArrayShape { rows: area.row_count() as usize, cols: area.column_count() as usize };
+    let values = CalcArray::new(shape, (0..shape.rows * shape.cols).map(value).collect()).expect("a value for each cell");
+    Spill { area, values, fixed: true }
+}
+
 /// The most cells an array formula fills, as the largest range lifted as an array.
 const FILL_LIMIT: u64 = 1 << 24;
 

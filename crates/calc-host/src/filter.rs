@@ -770,10 +770,14 @@ fn shown_rows(host: &HostState, filter: &AutoFilter) -> Vec<CellEdit> {
 }
 
 /// `bands` of rows of `sheet` hidden or shown under the filters that are on: which rows a filter now hides, as edits,
-/// where that changes. The rows it has are not hidden by hand.
+/// where that changes. The rows it has are not hidden by hand. Under a filter Excel shows one row that is named alone;
+/// of several rows shown at once it leaves those that the filter hides (16.0.20729, engine case show-rows-filter).
 pub(crate) fn hidden_under_filters(host: &HostState, sheet: SheetId, bands: &[(u32, u32)], hidden: bool) -> (Vec<CellEdit>, BTreeSet<u32>) {
     let definitions = host.model().definitions();
     let mut taken = BTreeSet::new();
+    if !hidden && !matches!(bands, [(first, last)] if first == last) {
+        return (Vec::new(), taken);
+    }
     let mut changed = |filter: &AutoFilter| {
         if filter.columns.is_empty() || filter.unsupported || filter.area.sheet() != sheet {
             return None;

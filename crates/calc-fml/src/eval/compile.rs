@@ -562,7 +562,9 @@ fn compile_analyzed_as(
         },
         form,
         indirect_spill_anchor: form == FormulaForm::Dynamic,
+        over_numbers: false,
     };
+    plan.over_numbers = plan.is_over_numbers();
     if plan.calls().any(|call| matches!(call.spelling(), "OFFSET" | "INDEX"))
         && let Some(array) = super::legacy::indirect_spill_anchor(expression)
     {
@@ -2410,7 +2412,10 @@ impl<'c> Lowering<'c> {
         // `=MAX(Owed)`, `=INDEX(Owed,2)` and `=ROWS(Owed)` entered through `Range.Formula` take all of
         // it, 10030, 4012, 2006 and 4).
         let form = std::mem::replace(&mut self.form, FormulaForm::Dynamic);
-        let lowered = self.lower_root(expression, sites, block, false, Place::Unknown);
+        // Its final `+` or `-` is adjusted near zero as a formula's is, also below another operation: with
+        // `=A1+A2` in Total, 1E15 and -1E15 with 0.125 more, `=Total` and `=1*Total` are 0 (Excel 16.0.20729,
+        // engine case near-zero-lambda).
+        let lowered = self.lower_root(expression, sites, block, true, Place::Unknown);
         self.form = form;
         self.nesting -= 1;
         self.name_ranges.push((block, self.blocks.len()));

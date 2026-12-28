@@ -331,6 +331,8 @@ pub struct HostState {
     pub(crate) calculation_interest: Vec<calc_doc_model::value::GridArea>,
     pub(crate) full_calculate_requested: bool,
     pub(crate) transformed_calculation_scope: Option<calc_engine::CalcScope>,
+    /// Whether the edits being committed are an undo's or a redo's.
+    pub(crate) replaying: bool,
     pub(crate) requested_calculation: Option<(calc_engine::CalcScope, calc_engine::EvalSelection)>,
     pub(crate) observe_requested_calculation: bool,
     pub(crate) calculation_source: Option<calc_engine::contract::CommandId>,
@@ -338,6 +340,9 @@ pub struct HostState {
     pub(crate) calc_events: Vec<calc_engine::CalcEvent>,
     /// The revision the last published generation calculated; `None` before the first.
     pub(crate) published: Option<AuthoredRevision>,
+    /// The last edit changed only looks, so the formulas that call a volatile function wait for the next entry even
+    /// when the clock has gone on.
+    pub(crate) volatile_rests: bool,
     /// Why the last recalculation published nothing, with the revision it was of, until one
     /// publishes.
     pub(crate) last_failure: Option<(AuthoredRevision, RecalcFailed)>,
@@ -936,6 +941,7 @@ impl HostState {
             calculation_interest: Vec::new(),
             full_calculate_requested: false,
             transformed_calculation_scope: None,
+            replaying: false,
             calculation_endings: Default::default(),
             requested_calculation: None,
             observe_requested_calculation: false,
@@ -946,6 +952,7 @@ impl HostState {
             resume_requested: false,
             calc_events: Vec::new(),
             published: None,
+            volatile_rests: false,
             last_failure: None,
             inputs_changed_since_open: false,
             issued: Default::default(),
@@ -1315,7 +1322,15 @@ impl HostState {
             || !self.calculation_cancelled
                 && self.calc_mode() != CalcMode::Manual
                 && self.last_failure.is_none()
-                && (self.engine.needs_recalc(&self.model) || self.resumes())
+                && (self.formulas_need_calculation() || self.resumes())
+    }
+
+    /// Whether automatic calculation has something to calculate.
+    pub(crate) fn formulas_need_calculation(&self) -> bool {
+        self.engine.needs_recalc(&self.model)
+            && !(self.volatile_rests
+                && self.published == Some(self.model.revision())
+                && !self.engine.needs_recalc_beyond_volatile())
     }
     /// How much of the calculation in progress is done, in percent of its formulas; `None` while none runs. One that
     /// only waits for an outside answer does not run.

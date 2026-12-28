@@ -1,5 +1,6 @@
 //! Insert Function: finds a worksheet function by what it does, its category or its name, and enters it.
 
+use super::function_arguments;
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use crate::functions::{self, RECENT, Recent};
 use calc_skin::{FunctionArgument, FunctionFacts, FunctionList, query, site::handbook_page};
@@ -30,7 +31,8 @@ const FOUND: &str = "Recommended";
 #[derive(Clone, Copy, Default)]
 struct At(RwSignal<Option<String>>);
 
-pub(crate) fn open_at(session: Session, category: &str) -> Result<(), String> {
+/// Opens the list of functions at `category`, whatever the active cell holds.
+pub fn open_at(session: Session, category: &str) -> Result<(), String> {
     session.local::<At>().0.set(Some(category.into()));
     session.command(OPEN).map_err(|error| {
         session.local::<At>().0.set(None);
@@ -42,7 +44,7 @@ pub static FAMILY: Family = Family {
     id: "insert-function",
     command: OPEN,
     label: "Insert Function",
-    chords: &[],
+    chords: &["Shift+F3"],
     when: WHEN,
     target: Target::selection,
     spec: |_| Spec {
@@ -127,8 +129,18 @@ fn own(state: &State) -> FunctionList {
     serde_json::from_str(state.text(OWN)).unwrap_or_default()
 }
 
+/// Opens the dialog, or Function Arguments where the caret or the active cell is at a function already. A category that
+/// was asked for always opens the list.
+pub(crate) fn open(session: Session) -> Result<(), String> {
+    let listed = session.local::<At>().0.with_untracked(Option::is_some);
+    if let Some((at, call, typed)) = (!listed).then(|| function_arguments::here(session)).flatten() {
+        return function_arguments::open(session, at, call, typed);
+    }
+    crate::dialog::open_with_target(session, &FAMILY, || Target::selection(session))
+}
+
 /// A built-in function in the form of the others.
-fn facts(function: DeclarationRef) -> FunctionFacts {
+pub(super) fn facts(function: DeclarationRef) -> FunctionFacts {
     FunctionFacts {
         name: function.spelling().to_owned(),
         description: function.help().map(|help| help.description().to_owned()).unwrap_or_default(),
@@ -151,10 +163,13 @@ fn chosen(state: &State) -> Option<FunctionFacts> {
 
 /// The page that explains the chosen function, the one that the help card of a formula links to.
 fn help_page(state: &State) -> Option<String> {
-    let name = state.choice(FUNCTION)?;
+    page_of(state.choice(FUNCTION)?, &chosen(state)?)
+}
+
+pub(super) fn page_of(name: &str, facts: &FunctionFacts) -> Option<String> {
     match named(name) {
         Some(function) => handbook_page(name).map(|page| page.url).or_else(|| function.help()?.source).map(str::to_owned),
-        None => chosen(state)?.web_help().map(str::to_owned),
+        None => facts.web_help().map(str::to_owned),
     }
 }
 

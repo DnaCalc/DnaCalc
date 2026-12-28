@@ -708,6 +708,10 @@ impl WorkbookAutomation {
             let formula = formula.as_text().unwrap_or_default();
             return self.change_name(target, call, |definition| definition.formula.clone_from(&formula));
         }
+        let formula = self.with_name(target, &call.with(Vec::new()), |_, meta, _| {
+            Ok(AutoValue::text(&self.book_active(meta).map_or_else(|| formula.clone(), |at| super::structure::own_sheet(&meta.model, &formula, at.sheet()))))
+        })?;
+        let formula = formula.as_text().unwrap_or_default();
         self.change_name(target, call, |definition| definition.formula.clone_from(&formula))
     }
 

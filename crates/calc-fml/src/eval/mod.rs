@@ -41,6 +41,7 @@ mod compile;
 mod entry;
 mod legacy;
 mod lift;
+mod numbers;
 mod reading;
 mod refops;
 mod run;
@@ -55,7 +56,7 @@ pub(crate) use compile::{binding_call, file_unprefixed, without_prefix};
 pub(crate) use reading::{Names, names};
 pub(crate) use entry::MAX_ENTRY_NUMBER_DISPLAY_LEN;
 pub use entry::{
-    EntryRejection, GrammarRule, Rejection, canonicalize_entry_numbers, check_entry, check_entry_in, entry_notation,
+    EntryRejection, GrammarRule, Rejection, canonicalize_entry_numbers, check_entry, check_entry_in, entry_notation, without_signed_zeros,
     literal_forced_calls, saved_forced_calls,
 };
 pub use legacy::{
@@ -102,6 +103,9 @@ pub struct CompiledPlan {
     /// ([`Self::reads_whole`]); empty where the formula names no function whose cells can hold one, nor INDEX.
     whole: Box<[bool]>,
     indirect_spill_anchor: bool,
+    /// Whether single cells that hold ordinary numbers are all an evaluation needs
+    /// ([`FormulaInstance::over_ordinary_numbers`]).
+    over_numbers: bool,
     name_bindings: Box<[crate::reference::NameBindingProof]>,
     callable_bindings: Box<[crate::CallableBindingProof]>,
     /// The C API add-ins' functions that the formula names bare: the register ID and the block that calls the function

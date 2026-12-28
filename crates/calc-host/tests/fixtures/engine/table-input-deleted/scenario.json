@@ -1,0 +1,141 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "table-input-deleted",
+ "shape": [
+  "table"
+ ],
+ "description": "What-if tables whose input cell is deleted with its row or column: what the results show, and what Calculate gives.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Column",
+    "cells": {
+     "B2": 3,
+     "A2": 10,
+     "C1": "=B2*A2",
+     "D5": 2,
+     "D6": 4,
+     "E4": "=B2*A2",
+     "G5": "=E5+E6"
+    },
+    "data_tables": [
+     [
+      "D4:E6",
+      null,
+      "B2"
+     ]
+    ]
+   },
+   {
+    "name": "Row",
+    "cells": {
+     "B2": 3,
+     "A2": 10,
+     "C1": "=B2*A2",
+     "D5": 2,
+     "D6": 4,
+     "E4": "=B2*A2",
+     "G5": "=E5+E6"
+    },
+    "data_tables": [
+     [
+      "D4:E6",
+      null,
+      "B2"
+     ]
+    ]
+   },
+   {
+    "name": "Cells",
+    "cells": {
+     "B2": 3,
+     "A2": 10,
+     "C1": "=B2*A2",
+     "D5": 2,
+     "D6": 4,
+     "E4": "=B2*A2",
+     "G5": "=E5+E6"
+    },
+    "data_tables": [
+     [
+      "D4:E6",
+      null,
+      "B2"
+     ]
+    ]
+   },
+   {
+    "name": "Empty",
+    "cells": {},
+    "data_tables": [
+     [
+      "D4:E6",
+      null,
+      "B2"
+     ]
+    ]
+   },
+   {
+    "name": "Two",
+    "cells": {
+     "B1": 2,
+     "B2": 3,
+     "D4": "=B1*B2",
+     "E4": 5,
+     "F4": 6,
+     "D5": 7,
+     "D6": 8
+    },
+    "data_tables": [
+     [
+      "D4:F6",
+      "B1",
+      "B2"
+     ]
+    ]
+   }
+  ]
+ },
+ "steps": [
+  [
+   "delete-cols",
+   "Column",
+   2,
+   1
+  ],
+  [
+   "delete-rows",
+   "Row",
+   2,
+   1
+  ],
+  [
+   "delete-cells",
+   "Cells!B2",
+   "rows"
+  ],
+  [
+   "delete-cols",
+   "Empty",
+   2,
+   1
+  ],
+  [
+   "delete-rows",
+   "Two",
+   1,
+   1
+  ],
+  [
+   "set",
+   "Column!A2",
+   20
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "calculate-full"
+  ]
+ ]
+}

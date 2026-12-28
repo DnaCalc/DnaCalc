@@ -1,0 +1,55 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "signed-zeros",
+ "shape": [
+  "signed"
+ ],
+ "description": "How a sign before a zero is kept in the text of a formula, typed once and typed again.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A1": "=--0",
+     "A2": "=-0",
+     "A3": "=1--0",
+     "A4": "=--1",
+     "A5": "=- 0",
+     "A6": "=-(-0)",
+     "A7": "=--0.5",
+     "A8": "=2^-0",
+     "A9": "=+0",
+     "A10": "=---0",
+     "A11": "=-0%",
+     "A12": "=1-0",
+     "A13": "=-+0",
+     "A14": "=+-0",
+     "A15": "={-0,1}",
+     "A17": "=--0+1"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "formula",
+   "Grid!C1",
+   "=--0"
+  ],
+  [
+   "formula",
+   "Grid!C2",
+   "=1--0"
+  ],
+  [
+   "formula",
+   "Grid!C3",
+   "=---0"
+  ],
+  [
+   "formula",
+   "Grid!C4",
+   "=-(-0)"
+  ]
+ ]
+}

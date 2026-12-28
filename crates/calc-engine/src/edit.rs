@@ -1204,7 +1204,7 @@ fn structural_moves(
             | WorkbookOp::SetFrozenPanes { .. } => unreachable!("refused above"),
             WorkbookOp::EditAxis(edit) => {
                 require_sheet(inputs, operation, edit.sheet())?;
-                // A data table that loses an input cell goes, and its cells are left without one (dc-v3ikr.52).
+                // A data table whose cells are deleted goes; one that loses an input cell stays, and gives #REF!.
                 tables.retain_mut(|table| {
                     let moved = table.moved(|area| moved_area(*edit, area), |at| moved_cell(*edit, at));
                     match moved {
@@ -1361,9 +1361,11 @@ pub fn commit_edit(mut change: PreparedEngineChange<'_, '_>) -> CommitReceipt {
         }
     }
     // New iteration settings (dc-y2o.2): the formulas the last recalculation found on a circular
-    // reference are calculated again under them.
+    // reference are calculated again under them, except those whose evaluation never met the circle
+    // (a blocked spill beside its reader): their results do not depend on the settings.
     if change.iteration_changed {
-        let members: Vec<NodeId> = state.cycle_members.iter().copied().collect();
+        let members: Vec<NodeId> =
+            state.cycle_members.difference(&state.cycle_unmet).copied().collect();
         state.pending.extend(members);
     }
     if let Some(moves) = change.moves.take() {

@@ -1491,6 +1491,9 @@ pub(crate) fn settled(state: &State) -> bool {
     // The cells on a circle are left out one by one.
     (!state.circular
         || !state.circle.is_empty()
+            // While circles are iterated a formula before the circle shows what the pass before the last one gave
+            // (Excel 20729, engine cases array-own-cells-iterated and circle-spill-readers).
+            && !state.iterates
             && !(sheets.iter().flat_map(|sheet| sheet.cells.values())).any(refused))
         && !state.displayed_precision
         && state.trouble.is_none()
