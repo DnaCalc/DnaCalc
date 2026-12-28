@@ -1462,7 +1462,7 @@ pub(crate) fn copy_edits(
 /// Under Manual calculation Excel places a copied or filled formula together with the value its source
 /// cell shows, stale or not (Excel 16.0.20625.20108, engine case manual-range-ops, states 3 to 6;
 /// dc-brv78). The source's published result, for each destination cell the source tiles onto. A formula that spills
-/// comes with its first value, and with its spill when all of that is copied (dc-v3ikr.43).
+/// comes with the values of the cells copied (dc-v3ikr.43).
 pub(crate) fn shown_values_of_sources(
     host: &HostState,
     from: GridArea,
@@ -1528,8 +1528,12 @@ fn show_value_of_source(
             held.extend(shown.filter(|_| spill.is_fixed()).map(|shown| (at, shown)));
             return;
         }
-        if !spill.is_fixed() && !transposed && from.contains(spill.area().last()) {
-            spills.extend(spill.moved_to(at));
+        // Of a spill the copied cells show until the formula is calculated, and no others (engine cases
+        // other-spillpaste-*).
+        if !spill.is_fixed() && !transposed
+            && let Some(part) = spill.area().intersection(from).filter(|part| part.cell_count() > 1 || *part == spill.area())
+        {
+            spills.extend(spill.part_at(part, at));
         }
     }
     if let Some(result @ (Calculated { .. } | FileCached(_))) =
