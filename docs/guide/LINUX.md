@@ -165,7 +165,7 @@ first, which shows whether DNA Calc agrees with the values Excel stored, and wri
 | You see | Do |
 |---|---|
 | `error while loading shared libraries: libwebkit2gtk-4.1.so.0` | install WebKitGTK 4.1, see section 1 |
-| `#NAME?` in a cell that calls a macro or an add-in | macros are off at the start: choose **View**, **Macros**, **Guarded** and open the workbook again. Then look in the Add-ins window, which says why an add-in did not load |
+| `#NAME?` in a cell that calls a macro or an add-in | macros are off at the start: press **Run Guarded** in the line above the cells. Then look in the Add-ins window, which says why an add-in did not load |
 | An empty or black window | start it as `WEBKIT_DISABLE_DMABUF_RENDERER=1 dna-calc`: some graphics drivers need it |
 | A formula is refused | `dnacalc get book.xlsx Sheet1!A1 --json` gives the reason |
 

@@ -66,7 +66,8 @@ fn display_unit(axis: Option<&calc_host::chart::ChartAxis>) -> Option<(f64, Stri
 fn axis_label(chart: &ChartView, axis_id: u32, value: f64, step: f64) -> String {
     let unit = display_unit(chart.axes.iter().find(|axis| axis.id == axis_id)).map_or(1., |(unit, _)| unit);
     let (value, step) = (value / unit, step / unit);
-    let format = chart.axes.iter().find(|axis| axis.id == axis_id).and_then(|axis| axis.number_format.as_deref());
+    let format = chart.axes.iter().find(|axis| axis.id == axis_id).and_then(|axis| axis.number_format.as_deref())
+        .or_else(|| chart.linked_formats.get(&axis_id).map(String::as_str));
     format.and_then(|code| calc_func::cell_text(&chart.format_profile, chart.date_system,
         &calc_value::CalcValue::number(value), code).ok())
         .unwrap_or_else(|| {

@@ -157,6 +157,8 @@ pub(crate) fn read(xml: &XmlPart, geometry: &mut SheetGeometry) -> Result<(), Lo
                     .attribute("summaryRight")
                     .map(|s| matches!(s, "1" | "true"));
             }
+            // Neither the cells nor what stands in them says anything about the outline.
+            Some(XmlEvent::Start(e)) if e.name.is(MAIN_NAMESPACE, "sheetData") => events.skip()?,
             Some(XmlEvent::Start(e)) if e.name.is(NAMESPACE, "state") => {
                 let parsed = (|| {
                     Some(OutlineState {

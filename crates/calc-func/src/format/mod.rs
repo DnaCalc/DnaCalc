@@ -612,7 +612,7 @@ fn decimal_digit(character: char, digits: Option<&str>) -> char {
 }
 
 /// The code compiled with the decimal and group tokens the profile reads in codes.
-fn compiled(code: &str, profile: &FormatProfile) -> Result<code::Code, Failure> {
+fn compiled(code: &str, profile: &FormatProfile) -> Result<std::rc::Rc<code::Code>, Failure> {
     let decimal = profile.format_code_decimal_token.chars().next().unwrap_or('.');
     let group = profile.format_code_group_token.chars().next();
     code::compile(code, decimal, group)
@@ -2994,12 +2994,7 @@ fn render_code(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
         (stripped.name_locale, stripped.name_lcid, stripped.locale_declared, stripped.numbering);
     let (sublanguage, tagged) = (stripped.sublanguage, stripped.tagged);
     let decimal_digits = numbering.map(|style| style.digits);
-    let code_decimal = profile
-        .format_code_decimal_token
-        .chars()
-        .next()
-        .unwrap_or('.');
-    let mut date_format = datetime::classify_datetime_format(&stripped.body, code_decimal);
+    let mut date_format = stripped.dated;
     // An exponent made entirely of literal digits can leave no placeholders for the
     // date classifier. Use the numeric lexer to distinguish its E token from an era.
     if date_format == DateTime

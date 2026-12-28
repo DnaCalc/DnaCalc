@@ -113,7 +113,8 @@ not exist yet.
    waits. Press **Load it** if you trust where it came from. DNA Calc remembers that for this add-in and loads it again the next
    time it starts.
 
-In the browser, first set [macro security](macros.md) to **Guarded** under **View**, **Macros**. Every add-in there needs it.
+In the browser, first open the **Macro security** window (press **Alt+Q** and type `macro security`) and choose **Guarded** as the
+default. Every add-in there needs it. [Macros in DNA Calc](macros.md) says what the levels mean.
 
 **Make your own…** opens the [Workshop](workshop.md), where you choose the editor you write add-ins in.
 

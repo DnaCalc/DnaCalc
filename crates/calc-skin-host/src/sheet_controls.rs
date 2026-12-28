@@ -35,6 +35,11 @@ fn address(svg: &str) -> String {
 }
 
 impl SheetControls {
+    /// Whether the file's macros run, and its controls with them.
+    pub(crate) fn runs(&self) -> bool {
+        self.project.strong_count() > 0
+    }
+
     /// Where code put the control `name` of `sheet`, in points. `None` for one that stands where the file has it.
     pub(crate) fn moved(&self, sheet: SheetId, name: &str) -> Option<[f32; 4]> {
         let own = self.drawings.get(&sheet)?.controls.iter().find(|control| control.name.eq_ignore_ascii_case(name))?;
@@ -70,7 +75,7 @@ impl SheetControls {
 impl State {
     /// The person uses a Forms control, or clicks a drawing that has a macro. The macro runs after the control's change.
     pub(crate) fn use_object(&mut self, sheet: Sheet, id: u32, how: ObjectUse) -> Result<Vec<calc_skin::ViewRequest>, Refusal> {
-        let (sheet, edits, button, assigned) = {
+        let (sheet, edits, button, assigned, active_x) = {
             let session = self.session();
             let host = session.host();
             let sheet = crate::query::checked_sheet(host, sheet)?;
@@ -88,7 +93,8 @@ impl State {
                 Some(control) => control.macro_name.clone(),
                 None => shape.and_then(|shape| shape.macro_name.clone()),
             };
-            if edits.is_none() && assigned.is_none() {
+            let active_x = shape.filter(|shape| control.is_none() && shape.kept.as_deref() == Some("ActiveX control")).map(|shape| shape.name.clone());
+            if edits.is_none() && assigned.is_none() && active_x.is_none() {
                 return Err(invalid("This object is no longer on the sheet."));
             }
             for edit in edits.iter().flatten() {
@@ -96,10 +102,13 @@ impl State {
                     crate::batch::rules(&session, *at)?;
                 }
             }
-            (sheet, edits.unwrap_or_default(), control.is_none_or(|control| control.kind == "Button"), assigned)
+            (sheet, edits.unwrap_or_default(), control.is_none_or(|control| control.kind == "Button"), assigned, active_x)
         };
         if !edits.is_empty() {
             super::dispatch(self, SkinIntent::Edit { edits })?;
+        }
+        if let Some(name) = active_x {
+            return self.press_active_x(sheet, &name);
         }
         let Some(assigned) = assigned else { return Ok(Vec::new()) };
         if self.runtime.ask_object_command(self.workbook, &assigned) {
@@ -107,12 +116,29 @@ impl State {
         }
         let Some(project) = self.macros.project.clone() else {
             // Its value has changed all the same.
-            return if button { Err(invalid("Its macro runs when the file's macros are on.")) } else { Ok(Vec::new()) };
+            return if button { Err(invalid(calc_skin::MACRO_IS_OFF)) } else { Ok(Vec::new()) };
         };
         let before = self.stamp();
         let pressed = project.press_object(&mut self.session.borrow_mut(), sheet, id);
         self.record_macro_changes(before, "Macro");
         pressed.map_err(|reason| Refusal::Excel { reason })
+    }
+
+    /// A press on an ActiveX control that the page had no running control for: the file's macros were off. When they run
+    /// now, it is a click in the middle of the control.
+    fn press_active_x(&mut self, sheet: SheetId, name: &str) -> Result<Vec<calc_skin::ViewRequest>, Refusal> {
+        self.draw_sheet_controls();
+        if self.macros.project.is_none() {
+            return Err(invalid(calc_skin::MACRO_IS_OFF));
+        }
+        let own = self.controls.drawings.get(&sheet)
+            .and_then(|drawing| drawing.controls.iter().find(|own| own.name.eq_ignore_ascii_case(name)));
+        let Some([_, _, width, height]) = own.filter(|own| own.visible).map(|own| own.place) else { return Ok(Vec::new()) };
+        for action in [ControlMouse::Down, ControlMouse::Up] {
+            let (x, y) = (f64::from(width) / 2.0, f64::from(height) / 2.0);
+            self.sheet_control_input(Sheet::of(sheet), name, ControlInput::Mouse { action, x, y, button: 1, shift: 0 })?;
+        }
+        Ok(Vec::new())
     }
 
     /// Draw the controls again where the workbook or their code changed since. While a macro runs or holds the

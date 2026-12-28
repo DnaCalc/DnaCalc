@@ -158,6 +158,39 @@ compare)
   done
   exit $failed
   ;;
+excel-for-mac)
+  # What a setting "like Excel for Mac" would give (like-excel-for-mac/README.md): this system's library asked aimed
+  # questions, and a changed COPY of DNA Calc asked what Excel for Mac answered.
+  python3 -m venv target/python
+  target/python/bin/pip install --quiet gmpy2==2.3.2
+  target/python/bin/python tools/mac-numerics/aimed.py questions "$out/aimed-questions.tsv"
+  cksum "$out/aimed-questions.tsv"
+  copy=${RUNNER_TEMP:-/tmp}/like-excel-for-mac
+  rm -rf "$copy"
+  mkdir "$copy"
+  git archive HEAD | tar -x -C "$copy"
+  python3 tools/mac-numerics/like-excel-for-mac/apply.py "$copy"
+  builds=("own=")
+  if [[ $apple == yes ]]; then
+    with_rosetta
+    builds+=("rosetta=$rosetta")
+  fi
+  for build in "${builds[@]}"; do
+    name=${build%%=*}
+    target=${build#*=}
+    column=mac_rosetta
+    [[ $apple == yes && $name == own ]] && column=mac_arm
+    cargo build --release -p calc-func --example machine-probe ${target:+--target $target}
+    "target/${target:+$target/}release/examples/machine-probe" library "$out/aimed-questions.tsv" | gzip >"$out/$name-aimed.tsv.gz"
+    (cd "$copy" && cargo build --release -p xtask-harness ${target:+--target $target} --target-dir "$root/target/trial")
+    program=target/trial/${target:+$target/}release/xtask-harness
+    python3 tools/mac-numerics/like-excel-for-mac/ask.py "$program" tools/mac-batch/excel-for-mac.tsv \
+      "$out/$name-recorded.tsv" $column | tee "$out/$name-recorded.txt"
+    python3 tools/mac-numerics/like-excel-for-mac/ask.py "$program" tools/mac-batch/questions.tsv "$out/$name-questions.tsv"
+  done
+  sysctl -n machdep.cpu.brand_string 2>/dev/null || true
+  sw_vers 2>/dev/null || true
+  ;;
 hunt)
   # The fuzzer looks for a question to which the ARM build and the Intel build under Rosetta answer otherwise, both as Intel.
   with_rosetta

@@ -317,7 +317,7 @@ fn reads(result: Option<&FormulaResult>) -> [BTreeSet<(u32, u32)>; 2] {
         (first.row()..=last.row().min(100))
             .flat_map(move |row| (first.column()..=last.column()).map(move |column| (row, column)))
     };
-    let read = stamp.reads.dependencies.iter().flat_map(|read| cells(read.region)).collect();
+    let read = stamp.reads.regions().flat_map(cells).collect();
     let mut blank = BTreeSet::new();
     for absence in stamp.reads.absences.iter().filter(|absence| absence.kind == AbsenceKind::ReadBlank) {
         let width = u64::from(absence.region.column_count());

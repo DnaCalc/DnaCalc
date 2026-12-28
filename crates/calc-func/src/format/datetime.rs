@@ -49,7 +49,7 @@ enum DateTimePart {
     },
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DateTimeFormat {
     DateTime,
     NamedDateTime,

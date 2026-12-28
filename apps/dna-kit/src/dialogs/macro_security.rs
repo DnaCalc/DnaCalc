@@ -11,6 +11,7 @@ const OUTSIDE: FieldId = "macro-security.outside";
 const WINDOWS: FieldId = "macro-security.windows";
 const DEFAULT: FieldId = "macro-security.default";
 const EVERY_TIME: FieldId = "macro-security.every-time";
+const IN_PAGE: FieldId = "macro-security.in-page";
 const WARNING: FieldId = "macro-security.warning";
 const CODE: FieldId = "macro-security.code";
 const CODE_WARNING: FieldId = "macro-security.code-warning";
@@ -19,6 +20,8 @@ const PINNED: FieldId = "macro-security.pinned";
 /// command line decides, and there is a choice of Windows compatibility.
 const BLOCKED: FieldId = "macro-security.blocked";
 const FIXED: FieldId = "macro-security.fixed";
+/// The program is a web page, which never offers Unguarded.
+const PAGE: FieldId = "macro-security.page";
 const OFFERS_WINDOWS: FieldId = "macro-security.offers-windows";
 
 const WORKBOOK: &str = "This workbook";
@@ -56,6 +59,13 @@ pub static FAMILY: Family = Family {
                 Field::new(
                     EVERY_TIME,
                     "It holds for each file until you choose a level for that file. DNA Calc remembers your choices.",
+                    Kind::Note,
+                )
+                .in_group(OTHERS),
+                Field::new(
+                    IN_PAGE,
+                    "This holds for add-ins, and for macros that you read and run one at a time. A workbook's own macros wait \
+                     until you choose a level for that workbook. A web page remembers no choice after you leave it.",
                     Kind::Note,
                 )
                 .in_group(OTHERS),
@@ -144,6 +154,7 @@ fn poll(session: Session, _: &Target, state: &mut State) -> Live<()> {
             state.set_flag(OFFERS_WINDOWS, true);
         }
     }
+    state.set_flag(PAGE, !fixed && !review.available_modes.contains(&MacroSecurity::Unguarded));
     let offered = if fixed { vec![default] } else { review.available_modes };
     state.set_choices(DEFAULT, offered.into_iter().map(|level| Choice::new(level.key(), level.label())).collect());
     state.set_choice(DEFAULT, default.key());
@@ -162,6 +173,8 @@ fn shown(state: &State, id: FieldId) -> bool {
         CODE => state.flag(CODE).is_some(),
         CODE_WARNING => state.flag(CODE) == Some(true),
         WARNING => unguarded(DEFAULT) && state.flag(FIXED) != Some(true),
+        EVERY_TIME => state.flag(PAGE) != Some(true),
+        IN_PAGE => state.flag(PAGE) == Some(true),
         PINNED => state.flag(FIXED) == Some(true),
         _ => true,
     }

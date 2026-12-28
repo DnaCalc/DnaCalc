@@ -366,7 +366,16 @@ it on a Mac: `cargo run --release -p calc-func --example processor-speed`.
 | AMD | 625 | 554 | 681 | 663 | 531 | 754 | 1,816 | 1,978 | 7,434 | the same |
 | Native, estimated | 180 | 180 | 185 | 185 | 190 | 185 | not known | not known | not known | not known |
 
-So 100,000 cells of LN or TAN take 0.1 to 0.2 seconds as Intel, and about 0.02 as native. Sums, products and lookups do not
+The same on the M3 Ultra (27 December 2026, issue 6), the middle one of three runs. Here "native" is the call of ABS on that Mac (about 0.1
+microseconds) and Apple's library function (2 to 4 ns), so it is an estimate too:
+
+| | LN | EXP | SIN | COS | TAN | ATAN | PMT | NORM.S.DIST | BINOM.DIST | SUM of three |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Intel | 384 | 955 | 1,121 | 1,124 | 1,026 | 1,586 | 1,610 | 1,779 | 4,415 | 154 |
+| AMD | 308 | 292 | 378 | 384 | 284 | 430 | 1,016 | 1,272 | 3,105 | 155 |
+| Native, estimated | 100 | 100 | 100 | 100 | 100 | 100 | not known | not known | not known | not known |
+
+So on the M3 100,000 cells of LN take 0.04 seconds as Intel and of TAN 0.1, against about 0.01 as native. Sums, products and lookups do not
 reach the four instructions and cost the same as Intel and as AMD.
 
 ### One Mac holds several witnesses
@@ -586,5 +595,7 @@ Add a line for each step you did: date, macOS version, Mac model, commit, what y
 | 2026-12-26 | step 7 | Mac with M3 Ultra, macOS 27.3 | a5d8dbbf5, with changes | `deploy/mac/package.sh`, in a pull request of its own, makes the program and a disk image of 83 MB, with the local signature. That build starts and quits; the one of the day before, from bc1ca910d, also calculated, ran the form of step 4 and saved. Not tried: any other Mac |
 | 2026-12-26 | section 4, steps 2 and 3 | Mac with M3 Ultra, macOS 27.3 | 6d376b280 | AMD and Intel: 51,882 of 51,882 the same as under Rosetta; Default: 133 differ in the last bits. Rosetta takes about 1.8 times the processor time of ARM (issue 6) |
 | 2026-12-26 | section 4, steps 4 to 6 | the same, Excel for Mac 16.118.1 | 6d376b280 | Excel for Mac rounds once and has Apple's elementary functions, native and under Rosetta (issue 6) |
+| 2026-12-28 | tests and values, `every-system` | GitHub's machines: M Mac (macOS 15), Intel Mac (macOS 26), Linux and Windows, each on x64 and ARM | 638c58ea5 (values), 9473b9aad (tests) | the same questions on all six: 2.6 million answers of the engine, functions, macros and models, and 38 printed pages; no answer and no page differs. All tests pass on the Intel Mac in run 52246197915; on the M Mac two of three parts so far, because no machine was free for the third |
+| 2026-12-28 | the page in Safari | the same Mac with macOS 15 | c5a55689b | not usable there: the machine has no graphics chip, and Safari waits 15 seconds for each drawing |
 
 The project's own work item is dc-17spk.23. Commit messages of its own people begin with it; yours need not.
