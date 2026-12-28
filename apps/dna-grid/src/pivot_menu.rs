@@ -165,12 +165,8 @@ pub(super) fn shows() -> Vec<(&'static str, &'static str)> {
 /// Asks what the active cell shows, for a command that needs it.
 pub(super) fn with_cell(session: Session, then: impl FnOnce(PivotCell) + 'static) -> Result<(), String> {
     let at = session.active().ok_or("Select a cell of a PivotTable.")?;
-    session.ask_once(query::PivotCellAt { at }, move |answer| match answer {
-        Ok(answer) if session.stamp() == Some(answer.stamp) && session.active() == Some(at) => {
-            then(answer.body.unwrap_or_default());
-        }
-        Ok(_) => {}
-        Err(reason) => session.refuse(reason),
+    super::pivot_detail::ask_here(session, at, query::PivotCellAt { at }, dna_kit::PAGE_BUDGET, move |answer| {
+        then(answer.body.unwrap_or_default());
     });
     Ok(())
 }
