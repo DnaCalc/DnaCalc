@@ -71,7 +71,7 @@ pub(super) fn layout(picture: &Picture, moved: &BTreeMap<usize, (f64, f64)>) -> 
     for (&at, spot) in held.iter().zip(&drawn.places) {
         places[at] = *spot;
     }
-    let across = ((drawn.width / (WIDTH + GAP_Y)) as usize).max((loose.len() as f64 * 1.6).sqrt().ceil() as usize).clamp(4, 8);
+    let across = ((drawn.width / (WIDTH + GAP_Y)) as usize).max((loose.len() as f64 * 1.2).sqrt().ceil() as usize).clamp(4, 7);
     let mut y = drawn.height.max(MARGIN);
     for row in loose.chunks(across) {
         let tall = row.iter().map(|&at| height(picture.blocks[at].kind)).fold(0.0, f64::max);

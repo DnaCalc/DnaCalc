@@ -77,7 +77,7 @@ pub(crate) struct State {
     /// The lane of the card that last had the keyboard.
     pub here: RwSignal<Option<Spot>>,
     pub dragging: RwSignal<Option<u32>>,
-    /// The row whose card takes the keyboard when it is drawn again.
+    /// The row whose card has the keyboard, and takes it again when it is drawn anew.
     pub follow: RwSignal<Option<u32>>,
     /// The search field takes the keyboard.
     pub find: RwSignal<u32>,

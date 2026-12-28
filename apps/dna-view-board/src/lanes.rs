@@ -162,7 +162,7 @@ fn cards(
         .map(|card| self::card(session, state, drawn, at, band.map(|(index, _)| index), card)).collect_view();
     let rest = place.count.saturating_sub(place.rows.len() as u32);
     let key = lane.map_or_else(|| OTHER.to_owned(), |lane| lane.text.clone());
-    let now = place.rows.len() as u32;
+    let (now, last) = (place.rows.len() as u32, place.rows.last().copied());
     let first = at == 0 && band.is_none_or(|(index, _)| index == 0);
     let room = lane.is_some() && band.is_none_or(|(_, band)| band.is_some()) && drawn.source.kind != Kind::Named
         && !drawn.plan.lanes.month && edits::writable(session);
@@ -174,12 +174,12 @@ fn cards(
                 {format!("Show {} more of {}", grouped(rest.min(MORE)), grouped(rest))}
             </button>
         })}
-        {room.then(|| new_card(session, state, drawn.clone(), lane.cloned().unwrap_or_default(), band.and_then(|(_, band)| band.cloned()), first))}
+        {room.then(|| new_card(session, state, drawn.clone(), lane.cloned().unwrap_or_default(), band.and_then(|(_, band)| band.cloned()), first, last))}
     }
 }
 
 /// The end of a lane: a button, and the field it opens. Enter adds the card and leaves the field open for the next.
-fn new_card(session: Session, state: State, drawn: Arc<Drawn>, lane: Group, band: Option<Group>, first: bool) -> impl IntoView {
+fn new_card(session: Session, state: State, drawn: Arc<Drawn>, lane: Group, band: Option<Group>, first: bool, last: Option<u32>) -> impl IntoView {
     let spot = (lane.text.clone(), band.as_ref().map(|band| band.text.clone()).unwrap_or_default());
     let known = |spot: &(String, String)| drawn.lanes.iter().any(|lane| lane.text == spot.0)
         && (drawn.plan.bands.is_none() || drawn.bands.iter().any(|band| band.text == spot.1));
@@ -216,7 +216,12 @@ fn new_card(session: Session, state: State, drawn: Arc<Drawn>, lane: Group, band
                 event.stop_propagation();
                 match event.key().as_str() {
                     "Enter" => { event.prevent_default(); add(); }
-                    "Escape" => { event.prevent_default(); state.adding.set(None); }
+                    // The keys go on from the last card of the lane.
+                    "Escape" => {
+                        event.prevent_default();
+                        state.follow.set(last);
+                        state.adding.set(None);
+                    }
                     _ => {}
                 }
             } />
@@ -274,12 +279,12 @@ fn card(session: Session, state: State, drawn: &Arc<Drawn>, at: usize, band: Opt
     let active = Memo::new(move |_| session.active().is_some_and(|own| (own.0, own.1, own.2) == (cell.0, cell.1, cell.2)));
     let element = NodeRef::<leptos::html::Article>::new();
     Effect::new(move |_| {
-        if let Some(element) = element.get() && state.follow.get() == Some(row) {
-            // A person who types one card after the other keeps the keys in the field.
-            if state.adding.get_untracked().is_none() {
-                let _ = element.focus();
-            }
-            state.follow.set(None);
+        // The card may be drawn more than once for a change. Each time the element that has the keys goes, or becomes another card.
+        // A person who types one card after the other, or is in the Row panel, keeps them where they are.
+        if let Some(element) = element.get() && state.follow.get() == Some(row) && state.adding.get_untracked().is_none()
+            && document().active_element().is_none_or(|active| active.tag_name() == "BODY" || active.has_attribute("data-board-card"))
+        {
+            let _ = element.focus();
         }
     });
     let spot = (
@@ -292,6 +297,7 @@ fn card(session: Session, state: State, drawn: &Arc<Drawn>, at: usize, band: Opt
             draggable=(!fixed).to_string() style:border-inline-start-color=fill aria-current=move || active.get().to_string()
             on:focus=move |_| {
                 state.here.set(Some(spot.clone()));
+                state.follow.set(Some(row));
                 session.select_cell(cell);
             }
             on:dblclick=move |_| row::open(session)

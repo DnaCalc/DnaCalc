@@ -29194,7 +29194,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-board=row-panel]"),
             Action::Into("[data-row-field=Value] input", "1200\u{e007}"),
             Action::Wait(Check::Text("[data-board-lane=Proposal] [data-board-total]", "1200")),
-            Action::Wait(Check::Count("[data-row-field=Stage] option", 7)),
+            Action::Wait(Check::Count("[data-row-field=Stage] option", 6)),
             // In the grid it is a table like any other.
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.classic']"),
@@ -29245,7 +29245,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-board-column=Region] [data-board-value=South]"),
             Action::WaitWorkbook(Check::Text("[data-board=rows]", "1,000 of 3,000 rows")),
             Action::Click("[data-board=only]"),
-            Action::Choose("[data-board=across]", "Size"),
+            Action::Choose("[data-board=across]", "value:Size"),
             Action::WaitWorkbook(Check::Count("[data-board-band]", 2)),
             Action::Wait(Check::TextContains("[data-board-band='5']", "2,000")),
         ],
@@ -29267,7 +29267,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 743;
+const DIALOG_CASES: usize = 745;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.

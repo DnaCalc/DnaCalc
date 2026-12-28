@@ -19,6 +19,8 @@ use dna_kit::page::blocks::{BlockFocus, BlockSpec, Region, props};
 use dna_kit::view::{Located, PartContext};
 use dna_kit::{Composition, Registry, Session, StripContents, ViewCommand, ViewLayout};
 use leptos::prelude::*;
+use leptos::wasm_bindgen::JsCast;
+use leptos::web_sys;
 use serde_json::json;
 use state::{Named, State};
 
@@ -121,7 +123,13 @@ fn board(part: PartContext) -> impl IntoView {
     let over = Memo::new(move |_| state.overview.get() || reading.plan.with(Option::is_none));
     let ready = Memo::new(move |_| reading.read.with(Option::is_some));
     view! {
-        <section class="dna-board" data-dnacalc="board" aria-label=part.label tabindex="-1">
+        <section class="dna-board" data-dnacalc="board" aria-label=part.label tabindex="-1"
+            on:focusin=move |event| {
+                let card = event.target().and_then(|target| target.dyn_into::<web_sys::Element>().ok()).is_some_and(|target| target.has_attribute("data-board-card"));
+                if !card {
+                    state.follow.set(None);
+                }
+            }>
             {move || match (empty.get(), making.get()) {
                 (None, _) => reading_note("Reading the lists of this workbook"),
                 (_, true) => start::page(session, state, reading).into_any(),

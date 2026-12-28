@@ -200,6 +200,7 @@
 .dna-block-port::before { content: ""; position: absolute; inset: 6px; border: 1.6px solid var(--dna-ink-3); border-radius: 50%; background: var(--dna-paper); }
 .dna-block-port:hover::before { inset: 3px; border-color: var(--dna-accent-ink); }
 .dna-block-port[aria-pressed=true]::before { inset: 4px; border-color: var(--dna-paper); background: var(--channel); box-shadow: 0 0 0 1.5px var(--channel); }
+.dna-block:has(> .dna-block-open) .dna-block-under { padding-inline-end: 1.2rem; }
 .dna-workbook .dna-map .dna-block-open {
     position: absolute;
     right: 4px;
