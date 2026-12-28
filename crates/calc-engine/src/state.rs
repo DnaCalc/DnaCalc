@@ -451,6 +451,9 @@ pub struct EngineState {
     pub(crate) rtd_readers: BTreeMap<calc_fml::TopicKey, BTreeSet<NodeId>>,
     pub(crate) certificate_candidates: BTreeSet<NodeId>,
     pub(crate) certificate_context: Option<(u64, u64)>,
+    /// The formulas whose published result came about otherwise than the one before, from a held value and
+    /// no longer from calculated ones or the reverse: their readers are candidates too.
+    pub(crate) origin_changed: BTreeSet<NodeId>,
     revision: AuthoredRevision,
     pub(crate) callables: calc_fml::CallableBindings,
     pub(crate) ids: Option<IdAllocator<NodeId>>,
@@ -746,7 +749,7 @@ impl EngineState {
         };
         let calculated = |before: &&FormulaResult| matches!(before, FormulaResult::Calculated { .. });
         if self.results.of(node).filter(calculated).is_some_and(|before| origin(before) != origin(&result)) {
-            self.certificate_context = None;
+            self.origin_changed.insert(node);
         }
         let array = self.cached_arrays.remove(at);
         let group = self.result_group(node, at);
@@ -863,6 +866,7 @@ impl EngineState {
             rtd_readers: self.rtd_readers.clone(),
             certificate_candidates: self.certificate_candidates.clone(),
             certificate_context: self.certificate_context,
+            origin_changed: self.origin_changed.clone(),
             revision: self.revision,
             callables: self.callables.clone(),
             ids: None,
@@ -1074,6 +1078,7 @@ impl EngineState {
             rtd_readers: BTreeMap::new(),
             certificate_candidates: BTreeSet::new(),
             certificate_context: None,
+            origin_changed: BTreeSet::new(),
             callables: calc_fml::CallableBindings::default(),
             revision: inputs.revision(),
             ids: Some(IdAllocator::new()),
@@ -1486,9 +1491,12 @@ impl EngineState {
             return self.nodes().map(|node| node.id()).collect();
         }
         let mut nodes: BTreeSet<NodeId> = self.certificate_candidates.union(&self.certificate_watch).copied().collect();
-        if !self.contract.facility_roots.is_empty() {
+        let mut roots = self.contract.facility_roots.clone();
+        roots.extend(&self.origin_changed);
+        roots.retain(|node| self.node(*node).is_some());
+        if !roots.is_empty() {
             let areas = |node| crate::recalc::invalidation_areas(self, inputs, node);
-            nodes.extend(dirty_closure(self, inputs, self.contract.facility_roots.clone(), &areas).members());
+            nodes.extend(dirty_closure(self, inputs, roots, &areas).members());
         }
         nodes
     }
