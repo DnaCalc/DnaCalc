@@ -1,5 +1,5 @@
-// What WebKit leaves to the program on a Mac: reading the clipboard without a question, and the paper that a page prints
-// on. Runs in the program's own page, not in a frame of it, and `view.rs` answers.
+// What WebKit leaves to the program on a Mac: reading the clipboard without a question, the Edit menu, and the paper that a
+// page prints on. Runs in the program's own page, not in a frame of it, and `view.rs` answers.
 (function () {
   "use strict";
   var ipc = window.ipc;
@@ -34,6 +34,30 @@
       value: function () { return held().then(function (found) { return found.text; }); }
     });
   }
+
+  // An item of the Edit menu does what its key does: the page has the key first, and WebKit when the page leaves it.
+  // `shell.rs` asks here and acts for WebKit when the answer is false. That a key press the page left comes here too is known
+  // by `left`.
+  var left = "";
+  window.addEventListener("keydown", function (event) {
+    if (!event.isTrusted || !event.metaKey) { return; }
+    var key = event.key.toLowerCase();
+    left = key;
+    setTimeout(function () { if (event.defaultPrevented && left === key) { left = ""; } }, 0);
+    setTimeout(function () { if (left === key) { left = ""; } }, 500);
+  }, true);
+  Object.defineProperty(window, "__dnacalcEdit", {
+    value: function (key) {
+      var pressed = left === key;
+      left = "";
+      var at = document.activeElement || document.body;
+      while (at.shadowRoot && at.shadowRoot.activeElement) { at = at.shadowRoot.activeElement; }
+      if (pressed || at.tagName === "IFRAME") { return false; }
+      return !at.dispatchEvent(new KeyboardEvent("keydown", {
+        key: key, code: "Key" + key.toUpperCase(), metaKey: true, bubbles: true, cancelable: true, composed: true
+      }));
+    }
+  });
 
   // WebKit prints on the paper of the print job and does not read the size in `@page`.
   function paper() {
