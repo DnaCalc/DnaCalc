@@ -198,8 +198,8 @@ correction for cosine. Atlas seed 7175 exposed differences on all
 four. In units of the 67th bit relative to ca15448818, solving the
 intervals on INTEL-6-60 gives −70 for P[2] and between −1,596,387
 and −1,595,636 inclusive for the magnitude of P[3], holding P[0]
-and P[1] fixed. The first refinement used −1,596,012. The sine cubic Q is unchanged.
-The probes leave its last magnitude between −2,681 and +10 steps
+and P[1] fixed. The first refinement used −1,596,012. The sine cubic Q initially stayed unchanged.
+Those probes left its last magnitude between −2,681 and +10 steps
 with the preceding coefficients fixed.
 
 For P the ratio of successive phase speeds is nearly 15/4. Walk
@@ -230,6 +230,19 @@ two witnesses rejecting the adjacent values. On 14 new crossings
 (seed 7860), differences on FPTAN, FSIN, FCOS and FSINCOS fell from
 7, 2, 2 and 4 to 0 each under the four modes. The 4,117 earlier
 inputs replayed across these four instructions lost no answers.
+
+### Intel table sine crossings (2026-12-28)
+
+The Q cubic has another rounding to get through. At three simultaneous
+Horner midpoints solve also for a rounding boundary of the sine of
+the displacement. Predict the drift from 21/8 and include the curvature
+in mapping the predicted square back to a displacement. Check the
+neighbouring 64-bit outcomes before choosing a table centre.
+On INTEL-6-60 the magnitude of Q[3] needs a change between −2,329.496
+and −2,328.681 units of its 67th bit relative to 27ac7dcb0. Only
+−2,329 fits. `intel_table_sine_final_term` includes the two limiting
+probes. On 23 additional inputs (7980), differences for FPTAN, FSIN,
+FCOS and FSINCOS fell from 8, 6, 2 and 8 to 0 each under the four modes.
 
 ### Intel FPATAN inner cuts (2026-12-27)
 

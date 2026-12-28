@@ -2514,7 +2514,7 @@ fn reduce_quadrant_66(u: &Unpacked) -> (Big, u8) {
 /// (cos d and sin(d)/d), fix the first coefficient on that grid and recompute
 /// the others. See docs/x87-atlas/CLAIMS.md for the rounding intervals used
 /// to constrain P and G on INTEL-6-60 (dc-gj1cr.7). Successive
-/// midpoints constrain P[2] and P[3] on both sides at 67 bits.
+/// midpoints constrain P[2], P[3] and Q[3] on both sides at 67 bits.
 const FPTAN_TABLE_P: [Big; 4] = [
     Big { neg: false, e: -2, m: 0xFFFF_FFFF_FFFF_FF45_0000_0000_0000_0000 },
     Big { neg: true, e: -5, m: 0xAAAA_AAAA_AA73_9F5C_C000_0000_0000_0000 },
@@ -2525,7 +2525,7 @@ const FPTAN_TABLE_Q: [Big; 4] = [
     Big { neg: false, e: -3, m: 0xAAAA_AAAA_AAAA_AA88_A000_0000_0000_0000 },
     Big { neg: true, e: -7, m: 0x8888_8888_8874_7FB6_C000_0000_0000_0000 },
     Big { neg: false, e: -13, m: 0xD00D_00C1_6408_9D35_C000_0000_0000_0000 },
-    Big { neg: true, e: -19, m: 0xB8EA_E2DC_C1E6_436B_2000_0000_0000_0000 },
+    Big { neg: true, e: -19, m: 0xB8EA_E2DC_C1E6_4248_0000_0000_0000_0000 },
 ];
 // Shared by the split and single-chain evaluations. Their independent
 // midpoint bounds pin the final two terms of each series at 67 bits.
@@ -4356,6 +4356,23 @@ mod tests {
             (0x3ffa_9769_c196_3fd4_978a, 0x3fff_8132_83cf_0fca_651e, 0x173f, 0x3ffa_95f1_612f_2d31_98dc),
         ] {
             assert_eq!(intel::ext_fpatan(&value(y), &value(x), cw), value(expected));
+        }
+    }
+
+    /// INTEL-6-60. The sine correction must survive three Horner
+    /// midpoints and the final rounding of the displacement's sine.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_table_sine_final_term() {
+        let value = |h: u128| pack_raw(false, (h >> 64) as u16, h as u64);
+        let x = value(0x3ffe_9ef0_66da_c0d1_0749);
+        assert_eq!(intel::ext_tan(&x, 0x133f), value(0x3ffe_b717_750a_612c_57ed));
+        for (x, cw, s, c) in [
+            (0x3ffe_9f1e_bd61_61b0_40c7, 0x133f, 0x3ffe_9512_07ee_d9eb_617a, 0x3ffe_d01e_c391_7e26_1576),
+            (0x3ffe_9fa5_1020_0422_ffd1, 0x173f, 0x3ffe_957f_26c3_d8ba_3cc1, 0x3ffe_cfd0_6f50_0e3e_ef19),
+        ] {
+            assert_eq!(intel::ext_sin(&value(x), cw), value(s));
+            assert_eq!(intel::ext_sincos(&value(x), cw), (value(s), value(c)));
         }
     }
 
