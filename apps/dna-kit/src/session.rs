@@ -80,6 +80,14 @@ impl DraftInsertion {
             && session.edit().is_some_and(|edit| edit.at == self.at)
     }
 
+    /// The cell, its draft and what is selected there.
+    pub(crate) fn place(&self, session: Session) -> Option<(Key, String, (usize, usize))> {
+        let text = session.edit().filter(|_| self.current(session))?.text;
+        let end = text.encode_utf16().count();
+        let bounds = self.editor.as_ref().map_or((end, end), |selection| selection.bounds);
+        Some((self.at, text, (bounds.0.min(end), bounds.1.min(end))))
+    }
+
     pub(crate) fn insert(self, session: Session, value: &str) -> Result<(), String> {
         let edit = session.edit().filter(|_| self.current(session))
             .ok_or("The formula draft changed. Reopen Paste Name.")?;
@@ -1808,6 +1816,12 @@ impl Session {
         } else {
             self.update(Client::cancel);
         }
+    }
+
+    /// Ends the draft for a dialog that has its text.
+    pub(crate) fn drop_draft(self) {
+        self.inner().opening.take();
+        self.update(Client::cancel);
     }
 
     pub fn commit_edit(self) {

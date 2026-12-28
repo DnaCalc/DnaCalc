@@ -53,8 +53,16 @@ pub struct DocumentProperties {
     pub created: Option<String>,
     pub modified: Option<String>,
     pub last_printed: Option<String>,
+    pub revision: Option<String>,
+    pub content_type: Option<String>,
+    pub language: Option<String>,
+    pub version: Option<String>,
     /// The program that wrote the file.
     pub application: Option<String>,
+    pub template: Option<String>,
+    /// Excel calls it Format.
+    pub presentation_format: Option<String>,
+    pub hyperlink_base: Option<String>,
     /// In the file's order.
     pub custom: Vec<CustomProperty>,
 }
@@ -232,7 +240,14 @@ impl DocumentProperties {
             "created" => &mut self.created,
             "modified" => &mut self.modified,
             "lastPrinted" => &mut self.last_printed,
+            "revision" => &mut self.revision,
+            "contentType" => &mut self.content_type,
+            "language" => &mut self.language,
+            "version" => &mut self.version,
             "Application" => &mut self.application,
+            "Template" => &mut self.template,
+            "PresentationFormat" => &mut self.presentation_format,
+            "HyperlinkBase" => &mut self.hyperlink_base,
             _ => return,
         };
         let text = child.text.trim();

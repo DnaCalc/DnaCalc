@@ -3336,7 +3336,7 @@ impl LoadedWorkbook {
         let before = self.model().definitions().review_notes(sheet);
         if let Some((_, drawing)) = drawing {
             let xml = self.package.read_xml(drawing).map_err(|_| invalid())?;
-            crate::save::review::check_note_shapes(&xml, before, notes)
+            crate::save::review::check_note_shapes(&xml, before, notes).map(|_| ())
         } else if before.iter().any(|n| {
             !n.source
                 .as_ref()

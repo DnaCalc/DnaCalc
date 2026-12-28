@@ -293,7 +293,13 @@ impl WorkbookAutomation {
         let button = if given(4) { geometry::boolean(call.arg(4))? } else { true };
         let (field, criteria) = match call.arg(0) {
             AutoValue::Missing | AutoValue::Empty => (FilterField::Toggle, None),
-            other => (FilterField::Relative(geometry::integer(other)?), Self::criterion(call)?),
+            other => {
+                let field = geometry::integer(other)?;
+                if field < 1 {
+                    return Err(refused());
+                }
+                (FilterField::Relative(field), Self::criterion(call)?)
+            }
         };
         self.apply_range_filter(target, call, field, criteria.unwrap_or(CriteriaRequest::Comparison(None)), button)
     }
@@ -324,6 +330,10 @@ impl WorkbookAutomation {
                 area = crate::filter::current_region(session.host().model(), area.first());
                 // The widened region is what the filter's header buttons and hidden rows touch.
                 self.guard_area(session, area)?;
+            }
+            // Cells of which only some are a table's have no filter (Excel 16.0.20729).
+            if table.is_none() && definitions.tables().iter().any(|table| table.area.intersection(area).is_some()) {
+                return Err(refused());
             }
             // On a protected sheet Excel refuses a macro every Range.AutoFilter (on, off or a criterion), AllowFiltering
             // or not; AllowFiltering is for a person's drop-down arrows. Only UserInterfaceOnly lets it through

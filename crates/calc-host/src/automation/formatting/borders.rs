@@ -110,8 +110,8 @@ fn border_change(call: &Call<'_>) -> Result<EdgeChange, AutoError> {
     format_arity(call, 1)?;
     let mut change = EdgeChange::default();
     match call.member.name.as_str() {
-        "LineStyle" => change.line = Some(pick(LINES, integral_format_arg(call)?)?),
-        "Weight" => change.weight = Some(pick(WEIGHTS, integral_format_arg(call)?)?),
+        "LineStyle" => change.line = Some(pick(LINES, super::listed_format_arg(&[(0, NO_LINE), (2, -4115)], call)?)?),
+        "Weight" => change.weight = Some(pick(WEIGHTS, super::listed_format_arg(&[(3, -4138)], call)?)?),
         "Color" => change.color = Some(rgb_color(integral_format_arg(call)?)?),
         "ThemeColor" => change.color = Some(FillColor::Theme(super::theme_color_arg(call)?)),
         "TintAndShade" => change.tint = Some(super::tint_arg(call)?),

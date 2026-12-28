@@ -12728,6 +12728,8 @@ fn dc_971p__whole_axes_and_large_ranges_are_sparse_and_round_trip() {
         },
     );
     let final_styles = book.host().styles().clone();
+    // Excel's help for CELL: after another format is applied, the sheet has to be calculated.
+    book.dispatch(SkinIntent::Recalculate);
     assert_eq!(session_calculated(&book, at(s, "E1")), fact("F2"));
     let samples = [
         "A5", "B5", "B1048576", "C99", "C100", "D20100", "D20101", "XFD5", "XFD6",
@@ -12752,10 +12754,12 @@ fn dc_971p__whole_axes_and_large_ranges_are_sparse_and_round_trip() {
     for _ in 0..3 {
         assert!(book.dispatch(SkinIntent::Undo).accepted());
     }
+    book.dispatch(SkinIntent::Recalculate);
     assert_eq!(session_calculated(&book, at(s, "E1")), fact("G"));
     for _ in 0..3 {
         assert!(book.dispatch(SkinIntent::Redo).accepted());
     }
+    book.dispatch(SkinIntent::Recalculate);
     assert_eq!(session_calculated(&book, at(s, "E1")), fact("F2"));
     let mut saved = Vec::new();
     book.save(&SavePolicy::default(), &mut saved).unwrap();

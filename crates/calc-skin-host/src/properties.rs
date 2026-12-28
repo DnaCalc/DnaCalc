@@ -6,7 +6,7 @@ use calc_skin::{CustomWorkbookProperty, Refusal, WorkbookProperties, WorkbookPro
 pub(crate) fn facts(host: &HostState) -> Result<WorkbookProperties, Refusal> {
     let DocumentProperties {
         title, subject, author, manager, company, category, keywords, description, status, last_modified_by, created,
-        modified, last_printed, application, custom,
+        modified, last_printed, application, custom, ..
     } = host.document_properties()
         .map_err(|error| crate::invalid(format!("The file's properties cannot be read: {error}")))?;
     let custom = custom.into_iter().map(|property| CustomWorkbookProperty {

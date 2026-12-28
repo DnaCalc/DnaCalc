@@ -9615,6 +9615,17 @@ fn evaluate_unstamped(
         local.observation = Some(pin);
     }
     local.entered_evaluator = true;
+    // Most formulas calculate with single cells that hold numbers, which needs none of what follows.
+    let direct = (observer.is_silent() && local.activation.is_none())
+        .then(|| over_ordinary_numbers(state, inputs, shared, local, instance, role))
+        .flatten();
+    #[cfg(not(debug_assertions))]
+    if let Some(value) = direct {
+        return place_value(state, inputs, shared, local, node, formula, role, value, Vec::new(), calculation);
+    }
+    // A build with checks evaluates it as any other formula too, and compares.
+    #[cfg(debug_assertions)]
+    let direct = direct.map(|value| (value, std::mem::take(&mut local.value_reads)));
     let reference_view = local.references.clone();
     let rtd_connector = local.rtd_connector.clone();
     let observation_pin = local.observation.clone();
@@ -9998,6 +10009,14 @@ fn evaluate_unstamped(
     let dynamic = dynamic_prerequisites(state, node, instance, areas.areas());
     areas.clear();
     local.footprint = areas;
+    #[cfg(debug_assertions)]
+    if let Some((value, reads)) = direct {
+        assert_eq!(outcome.as_ref(), Ok(&value), "the formula at {formula:?} over ordinary numbers");
+        assert_eq!(outcome.as_ref().ok().and_then(CalcValue::as_number).map(f64::to_bits), value.as_number().map(f64::to_bits));
+        assert!(outcome.as_ref().is_ok_and(CalcValue::is_plain) && dynamic.is_empty());
+        assert_eq!(local.value_reads, reads);
+        assert!(local.fact_reads.is_empty() && local.blank_reads.is_empty() && local.name_reads.is_empty());
+    }
     let value = match outcome {
         Ok(value) => value,
         Err(EvalFault::ReadContract(error)) => {
@@ -10030,6 +10049,45 @@ fn evaluate_unstamped(
         dynamic,
         calculation,
     )
+}
+
+/// The value of a formula that calculates only with single cells, each holding an ordinary number
+/// that is there to be read ([`calc_fml::FormulaInstance::over_ordinary_numbers`]), with its reads in
+/// `local`; `None`, and nothing left there, for any other formula.
+fn over_ordinary_numbers(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    shared: &EvalShared<'_>,
+    local: &mut EvalLocal,
+    instance: &FormulaInstance,
+    role: ArrayRole,
+) -> Option<CalcValue> {
+    if !instance.plan().over_numbers()
+        || role != ArrayRole::Cell
+        || shared.iterates.is_some()
+        || !shared.range_refused.is_empty()
+        || !state.pivot_results.cells.is_empty()
+        || !state.pivot_results.issues.is_empty()
+    {
+        return None;
+    }
+    let mut reads = std::mem::take(&mut local.value_reads);
+    let view = shared.view(state, inputs, local);
+    let value = instance.over_ordinary_numbers(shared.calculation.mode(), |at| {
+        // Where the evaluation that is compared with this one counts its reads, they count once.
+        #[cfg(not(debug_assertions))]
+        crate::work_count::add(|work| work.cell_reads += 1);
+        #[cfg(all(feature = "growth-counts", not(debug_assertions)))]
+        crate::work_count::visit(1);
+        let number = view.plain_number(at)?;
+        reads.push((calc_fml::ReadRequest::DEPENDENCY, GridArea::cell(at)));
+        Some(number)
+    });
+    if value.is_none() {
+        reads.clear();
+    }
+    local.value_reads = reads;
+    value
 }
 
 fn precision_refusal(construct: &'static str) -> NotModeled {

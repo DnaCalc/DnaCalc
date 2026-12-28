@@ -173,6 +173,15 @@ pub fn read_entry_in_r1c1(root: &ModelRoot, text: &str, at: CellKey) -> Option<S
     calc_fml::reference::read_entry_in_r1c1(text, at, &SnapshotCatalog::new(root))
 }
 
+/// The formula `text` (without `=`) with `sheet` in front of each reference that names no worksheet; unchanged where every
+/// reference names one.
+pub fn with_own_sheet(root: &ModelRoot, text: &str, sheet: SheetId) -> String {
+    let named = root.sheet_by_id(sheet).map(|sheet| sheet.name().text().to_string_lossy());
+    let at = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
+    named.and_then(|name| calc_fml::reference::with_own_sheet(text, at, &name, &SnapshotCatalog::new(root)))
+        .unwrap_or_else(|| text.to_owned())
+}
+
 /// Convert an invariant R1C1 defined-name formula into the document's A1 notation.
 pub fn convert_defined_name_r1c1(root: &ModelRoot, text: &str, sheet: SheetId) -> Option<String> {
     calc_fml::reference::convert_defined_name_r1c1(text, sheet, &SnapshotCatalog::new(root))

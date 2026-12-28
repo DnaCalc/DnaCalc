@@ -1184,6 +1184,13 @@ impl EngineState {
         })
     }
 
+    /// [`EngineState::needs_recalc`] for more than the formulas that call a volatile function, which a new clock alone
+    /// makes pending.
+    pub fn needs_recalc_beyond_volatile(&self) -> bool {
+        let required = self.pending.iter().chain(&self.contract.demanded).chain(&self.range_redemand);
+        required.into_iter().any(|node| !self.volatile.contains(node))
+    }
+
     /// Whether a formula's shown value waits for a calculation, one that has been asked for or not: also a data
     /// table's cell while tables are deferred, and a reader outside a calculation's sheet or range. The cells of a
     /// circular reference and their readers do not count, which every calculation calculates again.

@@ -323,7 +323,7 @@ fn apply(session: Session, invocation: &Invocation) -> Result<(), String> {
     if let Some(totals) = choices.totals {
         // The last entry, after the functions, is More Functions.
         let Some((_, formula)) = totals.functions.into_iter().nth(selected) else {
-            let _ = session.command(dna_kit::dialogs::insert_function::OPEN);
+            let _ = dna_kit::dialogs::insert_function::open_at(session, dna_kit::functions::RECENT);
             return Ok(());
         };
         let change = if formula.is_empty() {

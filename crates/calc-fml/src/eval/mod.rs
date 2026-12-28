@@ -41,6 +41,7 @@ mod compile;
 mod entry;
 mod legacy;
 mod lift;
+mod numbers;
 mod reading;
 mod refops;
 mod run;
@@ -102,6 +103,9 @@ pub struct CompiledPlan {
     /// ([`Self::reads_whole`]); empty where the formula names no function whose cells can hold one, nor INDEX.
     whole: Box<[bool]>,
     indirect_spill_anchor: bool,
+    /// Whether single cells that hold ordinary numbers are all an evaluation needs
+    /// ([`FormulaInstance::over_ordinary_numbers`]).
+    over_numbers: bool,
     name_bindings: Box<[crate::reference::NameBindingProof]>,
     callable_bindings: Box<[crate::CallableBindingProof]>,
     /// The C API add-ins' functions that the formula names bare: the register ID and the block that calls the function

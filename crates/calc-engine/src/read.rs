@@ -1432,6 +1432,29 @@ impl<'a> RecalcView<'a> {
         }
     }
 
+    /// The number the cell `at` holds, written there or calculated, when it is there to be read and
+    /// reading it does nothing else; `None` for any other cell, which [`WorkbookReader`] reads. Not
+    /// asked in an iterating sweep, for refused ranges or beside a pivot table.
+    pub(crate) fn plain_number(&self, at: CellKey) -> Option<f64> {
+        let Some(node) = self.state.node_at(at) else {
+            return match self.inputs.cell(at)? {
+                CellInput::Number(number) => Some(number.get()),
+                _ => None,
+            };
+        };
+        if self.scope.is_some_and(|scope| !scope.contains(at)) {
+            return None;
+        }
+        let result = match self.standing_at(node, at) {
+            NodeStanding::Pending => return None,
+            NodeStanding::Staged(_) if self.kept.is_some_and(|(kept, _)| kept.contains(&node)) => return None,
+            NodeStanding::Staged(result) => result,
+            NodeStanding::Published(result) => result?,
+        };
+        let (value, calculation) = result.calculated()?;
+        value.as_number().filter(|_| value.is_plain() && !calculation.reads_external_links())
+    }
+
     /// [`RecalcView::standing_at`] for a reader of the extent of `node`'s result. A formula of the
     /// iterating sweep that is still to be calculated in it holds the extent of the last sweep for a
     /// reader before it in cell order, as it holds its value ([`crate::recalc::Sweep::reads_start`]):

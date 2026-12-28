@@ -235,7 +235,7 @@ fn step_inner(
                 if host.calc_mode() == CalcMode::Manual {
                     return HostProgress::Manual;
                 }
-                if host.published == Some(current) && !resumes && !host.engine.needs_recalc(&host.model) {
+                if host.published == Some(current) && !resumes && !host.formulas_need_calculation() {
                     return HostProgress::Current;
                 }
             }

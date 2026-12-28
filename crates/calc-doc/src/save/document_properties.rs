@@ -53,6 +53,10 @@ pub(super) fn write(package: &Package, before: &DocumentProperties, after: &Docu
         ("category", "cp", CP, &before.category, &after.category),
         ("contentStatus", "cp", CP, &before.status, &after.status),
         ("lastModifiedBy", "cp", CP, &before.last_modified_by, &after.last_modified_by),
+        ("revision", "cp", CP, &before.revision, &after.revision),
+        ("contentType", "cp", CP, &before.content_type, &after.content_type),
+        ("language", "dc", DC, &before.language, &after.language),
+        ("version", "cp", CP, &before.version, &after.version),
     ];
     for (local, prefix, namespace, _, value) in core.into_iter().filter(|(.., old, new)| old != new) {
         let element = value.as_ref().map(|value| {
@@ -60,7 +64,13 @@ pub(super) fn write(package: &Package, before: &DocumentProperties, after: &Docu
         });
         change(package, &CORE, local, element, out)?;
     }
-    let extended = [("Manager", &before.manager, &after.manager), ("Company", &before.company, &after.company)];
+    let extended = [
+        ("Manager", &before.manager, &after.manager),
+        ("Company", &before.company, &after.company),
+        ("Template", &before.template, &after.template),
+        ("PresentationFormat", &before.presentation_format, &after.presentation_format),
+        ("HyperlinkBase", &before.hyperlink_base, &after.hyperlink_base),
+    ];
     for (local, _, value) in extended.into_iter().filter(|(_, old, new)| old != new) {
         let element = value.as_ref().map(|value| {
             format!("<{local} xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\">{}</{local}>", escape(value))

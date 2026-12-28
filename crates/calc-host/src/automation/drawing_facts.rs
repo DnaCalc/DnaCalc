@@ -2249,11 +2249,13 @@ impl WorkbookAutomation {
             };
             added = Some(id);
             let name = format!("{words} {}", id % 1024);
+            // A new button, label or spinner grows with its cells, the others only move (Excel 16.0.20729).
+            let follows = if matches!(kind, "Button" | "Label" | "Spin") { "twoCell" } else { "oneCell" };
             controls.push(FormControl {
                 id,
                 name: name.clone(),
-                anchor: control_anchor(session, sheet, place, Some("oneCell"))?,
-                edit_as: Some("oneCell".into()),
+                anchor: control_anchor(session, sheet, place, Some(follows))?,
+                edit_as: Some(follows.into()),
                 kind: kind.to_owned(),
                 caption: matches!(kind, "Button" | "CheckBox" | "Radio" | "GBox" | "Label").then_some(name),
                 hidden: false,

@@ -2213,8 +2213,12 @@ impl Run<'_, '_> {
         quantum: usize,
     ) -> Result<bool, EvalFault> {
         if !lifted
-            && let Some(value) = target.0.of_ordinary_numbers(&arguments, self.numeric, self.float_status)
+            && let [left, right] = &arguments[..]
+            && let (Some(left), Some(right)) = (left.as_number().filter(|_| left.is_plain()), right.as_number().filter(|_| right.is_plain()))
+            && !self.float_status.is_some_and(calc_func::FloatStatus::is_raised)
+            && let Some(answer) = target.0.of_ordinary_numbers(&[left, right], self.numeric)
         {
+            let value = CalcValue::number(answer);
             self.show_call(target, synthetic);
             self.complete_call(start, retain, &arguments, value);
             arguments.clear();

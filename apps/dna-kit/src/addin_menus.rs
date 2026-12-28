@@ -90,8 +90,9 @@ pub(crate) fn numbered(number: u32) -> BTreeSet<String> {
     }
 }
 
-/// The one lasting copy of a name. The names are those of add-ins' controls, so they come back and stay few.
-fn lasting(name: &str) -> &'static str {
+/// The one lasting copy of a name. The names are those of add-ins' controls and of functions' arguments, so they come
+/// back and stay few.
+pub(crate) fn lasting(name: &str) -> &'static str {
     thread_local! { static NAMES: RefCell<BTreeSet<&'static str>> = const { RefCell::new(BTreeSet::new()) }; }
     NAMES.with_borrow_mut(|names| match names.get(name) {
         Some(known) => known,
