@@ -1904,6 +1904,16 @@ fn begin_with_scope(
         mut cyclic,
         mut swept,
     } = scheduled?;
+    // Manual `Range.Calculate` on some cells of a circle works each out once, from what the others hold. A whole
+    // circle in the range stays as it is (Excel 16.0.20729, engine cases other-ic-range-* and other-ic-interest-partial).
+    if iteration.enabled()
+        && selection == EvalSelection::ForceAll
+        && poststate == RangePostState::StillRequired
+        && matches!(&scope, CalcScope::Range(_))
+        && divides_cycles(state, inputs, &scope, &cyclic)
+    {
+        return begin_with_scope(state, inputs, mode, scope, EvalSelection::SinglePass, empty_successor, poststate);
+    }
     order.retain(|node| scope.contains(live_anchor(state, *node)));
     cyclic.retain(|node| scope.contains(live_anchor(state, *node)));
     swept.retain(|node| scope.contains(live_anchor(state, *node)));
@@ -7566,6 +7576,41 @@ fn defer(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork, node: N
 fn pure_range_scalar(state: &EngineState, inputs: &ModelRoot, node: NodeId) -> bool {
     measured_range_scalar(state, inputs, node)
         && !matches!(state.bindings.get(&node), Some(Binding::Placed(instance, _)) if instance.plan().has_user_calls())
+}
+
+/// Whether `scope` meets circles and holds none of them whole. `cyclic` are the formulas on circles. Beside a whole
+/// circle Excel leaves the formula of a divided one too (engine case row-major-circle-fresh, state 11).
+fn divides_cycles(state: &EngineState, inputs: &ModelRoot, scope: &CalcScope, cyclic: &BTreeSet<NodeId>) -> bool {
+    let inside = |node: &NodeId| scope.contains(live_anchor(state, *node));
+    if cyclic.iter().all(inside) || !cyclic.iter().any(inside) {
+        return false;
+    }
+    let (mut readers, mut read) = (BTreeMap::<NodeId, Vec<NodeId>>::new(), BTreeMap::<NodeId, Vec<NodeId>>::new());
+    for &node in cyclic {
+        let mut found = Vec::new();
+        readers_into(state, inputs, node, &published_areas(state, inputs, node), &mut found);
+        for reader in found.into_iter().filter(|reader| cyclic.contains(reader)) {
+            readers.entry(node).or_default().push(reader);
+            read.entry(reader).or_default().push(node);
+        }
+    }
+    let reached = |from: NodeId, edges: &BTreeMap<NodeId, Vec<NodeId>>| {
+        let (mut seen, mut next) = (BTreeSet::from([from]), vec![from]);
+        while let Some(node) = next.pop() {
+            next.extend(edges.get(&node).into_iter().flatten().copied().filter(|node| seen.insert(*node)));
+        }
+        seen
+    };
+    let mut done = BTreeSet::new();
+    cyclic.iter().filter(|node| inside(node)).all(|&node| {
+        if done.contains(&node) {
+            return true;
+        }
+        let circle: BTreeSet<_> = reached(node, &readers).intersection(&reached(node, &read)).copied().collect();
+        let divided = !circle.iter().all(inside);
+        done.extend(circle);
+        divided
+    })
 }
 
 fn measured_range_scalar(state: &EngineState, inputs: &ModelRoot, node: NodeId) -> bool {
