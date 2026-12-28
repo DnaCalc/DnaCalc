@@ -207,6 +207,8 @@ fn tools(session: Session, state: MapState, level: Memo<Option<Level>>) -> impl 
                 {pick(Form::Memory, "Memory…", "Shows what another block was one tick ago: a sensor that is late, a delay")}
             </Show>
             <span class="dna-canvas-zoom">
+                <button type="button" data-command="map.connections" title="Every connection as a list"
+                    aria-pressed=move || state.listing.get().to_string() on:click=move |_| { let _ = session.command("map.connections"); }>"Connections"</button>
                 <button type="button" data-command="map.zoom" aria-label="Smaller" on:click=move |_| invoke(session, "map.zoom", "out")>"−"</button>
                 <button type="button" data-command="map.zoom" title="Fit the model in the window" on:click=move |_| invoke(session, "map.zoom", "fit")>
                     {move || format!("{}%", (state.studio.zoom.get() * 100.0).round())}

@@ -28,16 +28,16 @@ Two things lie across the levels and hold no parts of their own:
 
 | Plain name | Code name | What it is for | What it is not |
 |---|---|---|---|
-| Title bar | Mast | The workbook's name and state, the Quick Access Toolbar, the view menu, search and help | A place for a view's own commands |
+| Title bar | Mast | The workbook's name and state, File (where the view has no ribbon), the Quick Access Toolbar, the view menu, search and help | A place for a view's own commands |
 | Quick Access Toolbar | `qat` | The person's own few commands, the same in every built-in view. Save, Undo and Redo until they change it | A second ribbon |
 | View menu | `view-menu` | Which view is in the work area, a second view beside it, the panels, the look, and the list of views | A list of commands that change the workbook |
-| Command bar | Deck | The commands of the view in the work area. Classic has the ribbon. The other built-in views have one short toolbar: File, Calculate, then the view's own commands (`ViewLayout::contributions`) | A second home for Save and Undo |
+| Command bar | Deck | The commands of the view in the work area. Classic has the ribbon. The other built-in views have only commands of their own here (`ViewLayout::contributions`), and no row at all without them | A second home for Save and Undo |
 | Formula bar row | Bridge | The Name Box and the formula bar | |
 | Work area | Stage | The view itself | |
 | Second view | Companion | Another view of the same workbook and the same selection, beside the work area | A second workbook window |
 | Side panels | Dock | Tools and pages that stay open beside any view, on the right or below | |
 | Sheet tabs | `sheet-tabs` | The worksheets | |
-| Status bar | Strip | What the application is doing, figures about the selection, display mode and zoom | |
+| Status bar | Strip | What the application is doing and the way to act on it (press **Calculate** while formulas wait), figures about the selection, display mode and zoom | |
 | File page, Workshop | `file-page`, `workshop` (`full_page.rs`) | Pages over the whole window, left with Esc: the workbook as a file, and what the person writes macros and add-ins in | A view: neither shows the sheet |
 | Dialogs and menus | Overlay | What stands above everything until it is answered or closed | |
 
@@ -51,6 +51,24 @@ Two things lie across the levels and hold no parts of their own:
 4. **All places run the same command.** A button, a key, a menu entry, the search box and an agent give the same command id with the same condition. A place never has a handler of its own.
 5. **Every edit is one batch** that the host previews and commits. That gives one undo step, whichever view it came from.
 
+## The menus of a view that is not the grid
+
+Govert, 28 December 2026: "We need a bit [of a] principles approach to the menu in these other views." Every button on the screen answers one question: what does it act on? That decides its place, and a button with no answer goes.
+
+| It acts on | It stands | In every view |
+|---|---|---|
+| The workbook or the window: File, Save, Undo, Redo, Run macro (only in a workbook with macros), the view menu, Go to, Help | In the title bar | The same place |
+| What this view shows: a new cell of the Notebook, the lanes of the Board, the time of the Model map | In one row directly above it. The view draws the row where it changes with what is shown; else it names the commands and the window draws them. Never both | Its own, and no row when it has none |
+| One thing on the screen: a card, a block, a cell | On that thing, in its right-click menu and on a key | Its own |
+| A state that wants an answer: formulas that wait, macros that are off, a proposal | In the status bar, on the words that tell it, and only while it lasts | The same place |
+
+1. **No button for what happens by itself.** DNA Calc calculates after each entry, so Calculate is no standing button. With manual calculation the status bar says **Calculate** when formulas wait, and a press on the word calculates, as in Excel. F9 always works.
+2. **Nothing twice.** What the view menu does (the grid beside a view) has no button in a view.
+3. **Everything else is found by name** with Go to (Alt+Q), which also tells its key.
+4. **The grid is the exception, on purpose.** Its ribbon is Excel's, with File and Calculate Now where Excel has them. A view document (`dna.view/1`) brings bars of its own.
+
+Before adding a button to a view, find its row in the table. If it fits none, it is not a button of that view.
+
 What every view must keep to, and where we differ from Excel on purpose, is in [UI_RULES.md](UI_RULES.md).
 
 ## What was cleaned up on 2026-12-23
@@ -61,13 +79,14 @@ What every view must keep to, and where we differ from Excel on purpose, is in [
 - "Second view" is "Open beside Classic" (or whichever view is in the work area).
 - The Details pane is gone. It repeated the Name Box and the formula bar.
 - The ribbon folds with the arrow at its right end and with Ctrl+F1, as in Excel.
-- Notebook, Model map and Inspector drew a row of buttons inside the work area. Those buttons are on the toolbar of the window now, after File and Calculate. They follow the view that has the input.
+- Notebook, Model map and Inspector drew a row of buttons inside the work area as well as on the window's toolbar. Since 28 December the Notebook's stand on the window's row, and the Model map and the Board have theirs in the work area only.
 
 ## What still overlaps
 
 These are known and not wrong enough to change without a decision.
 
-- **"Classic companion"** in Model map draws a small worksheet inside the map. "Open beside" in the view menu does nearly the same with the real Classic view.
+- **"Grid companion"** in Model map (Ctrl+Alt+0, no button) draws a small worksheet inside the map. "Side by side with" in the view menu does nearly the same with the real grid.
+- **A person's changed version of the Notebook or the Model map** is a view document, so File and the Quick Access Toolbar are not around it unless its text names them.
 - **The word "page"** means an App page (`dna.page/1`), the File page, and a panel that shows a page. In the product, say "App page", "File page" and "panel".
 - **"Skin" and "look".** The file format says skin, and earlier plans use skin for a whole view. The product says "colors" and "view".
 - **"Tool" and "panel".** Both open at the side. A tool keeps its own place, and a panel can move between the right and the bottom. The view menu lists them together because a person has no need of the difference.

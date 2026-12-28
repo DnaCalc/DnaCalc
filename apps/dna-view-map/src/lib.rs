@@ -26,7 +26,7 @@ mod time;
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, Census};
 use calc_skin::{Budget, Evidence, Selection, SourceRef, Target, WorkbookId};
-use dna_kit::{Composition, Fit, Live, Located, Registry, Session, StripContents, ViewCommand, view::{Contribution, ViewLayout}};
+use dna_kit::{Composition, Fit, Live, Located, Registry, Session, StripContents, ViewCommand, view::ViewLayout};
 use dna_kit::page::blocks::{BlockFocus, BlockSpec, Region};
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -44,20 +44,12 @@ const SURVEY: Budget = Budget {
 /// The work area as a block: a view document places it like any other.
 pub const BLOCK: &str = "model-map";
 
-/// The view's own commands on the toolbar of the window.
-const TOOLS: &[Contribution] = &[
-    Contribution { command: "map.back", label: "One level out" },
-    Contribution { command: "map.drill", label: "One level in" },
-    Contribution { command: "map.connections", label: "Connections" },
-    Contribution { command: "map.companion", label: "Grid companion" },
-];
-
-/// The view is its work area and a toolbar, with no code of its own.
+/// The view is its work area, with no code of its own. Its tools stand in it, on the canvas they act on.
 const COMPOSITION: Composition = Composition {
     id: ID,
     title: "Model map",
     profile: "excel-365-win-en-us",
-    layout: ViewLayout { stage: &[BLOCK], strip: StripContents::General, contributions: TOOLS, ribbon: false, own_entry: true },
+    layout: ViewLayout { stage: &[BLOCK], strip: StripContents::General, contributions: &[], ribbon: false, own_entry: true },
     key_tips: None,
     panel: None,
 };

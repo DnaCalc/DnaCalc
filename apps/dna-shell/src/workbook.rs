@@ -296,19 +296,11 @@ pub fn install_blocks(registry: &mut Registry) {
     strip::install_blocks(registry);
 }
 
-/// The shell's own buttons on the toolbar of a built-in view that has no ribbon, each the command it stands for
-/// and its label. The view's own commands follow them. A ribbon holds these commands itself, so a view with one
-/// has no such toolbar: a command has one place on a view's bars, and Undo and Redo are on the Quick Access
-/// Toolbar of every view. A view's composition is checked with them, so the shell has no button that the
-/// catalogue does not know.
-pub const DECK: &[(&str, &str)] = &[(dna_kit::files::PAGE, "File"), ("calc.calculate", "Calculate")];
-/// The button that is there only for a workbook with macros, and the ribbon's fold.
-pub const DECK_AT_TIMES: &[&str] = &[macros::COMMAND, dna_kit::command_bar::FOLD_RIBBON];
-
-/// Every command a control of the shell's bars stands for, in the order they are declared.
-pub fn deck_commands() -> Vec<&'static str> {
-    DECK.iter().map(|(command, _)| *command).chain(DECK_AT_TIMES.iter().copied()).collect()
-}
+/// Every command a button of the shell's bars stands for. File, and Run macro in a workbook with macros, belong to
+/// the workbook and stand in the title bar of a built-in view without a ribbon: a ribbon holds them itself. The row
+/// below the title bar has only the view's own commands, or the ribbon and its fold. A view's composition is
+/// checked with these, so the shell has no button that the catalogue does not know.
+pub const SHELL_BUTTONS: &[&str] = &[dna_kit::files::PAGE, macros::COMMAND, dna_kit::command_bar::FOLD_RIBBON];
 
 /// Registers the shell's defaults and then the view commands, for a window that nothing arranges but Default.
 pub fn install(registry: &Registry, session: Session) -> Chrome {
@@ -336,7 +328,7 @@ pub fn start(registry: &Registry, session: Session, startup: dna_kit::arrange::S
         tips: NodeRef::new(),
     };
     register(session, chrome, &views);
-    session.install_shell_controls("shell.deck", &deck_commands());
+    session.install_shell_controls("shell.deck", SHELL_BUTTONS);
     session.install(strip::commands(session));
     session.install(dna_kit::addin_ribbon::commands(session));
     session.install(document_chrome::commands(session));
@@ -932,12 +924,12 @@ fn keyboard_component(event: &leptos::ev::KeyboardEvent) -> Option<String> {
         .get_attribute("data-dna-key-component")
 }
 
-/// A button of the shell's: its label, its state and its key come from the command.
-/// The commands that the view with the input puts on the toolbar. One that an arrangement withholds is not there.
+/// The commands that the view with the input puts on the row below the title bar. One that an arrangement withholds
+/// is not there.
 fn own_tools(session: Session) -> Option<impl IntoView> {
     let tools = session.layout().contributions;
     (!tools.is_empty()).then(|| view! {
-        <div class="dna-book-view-tools" role="group" data-dnacalc="view-tools"
+        <div class="dna-book-view-tools" role="toolbar" data-dnacalc="view-tools"
             aria-label=session.view_name(&session.view())>
             {tools.iter().map(|tool| view! {
                 <Show when=move || session.offers_command(tool.command)>
@@ -948,6 +940,7 @@ fn own_tools(session: Session) -> Option<impl IntoView> {
     })
 }
 
+/// A button of the shell's: its label and its key come from the command.
 fn command_button(session: Session, id: &'static str, label: &'static str) -> impl IntoView {
     let command = CommandId::new(id);
     let hint = {
@@ -1095,6 +1088,11 @@ pub fn workbook(
     let stage = stage::areas(session, chrome.studio, census);
     let own_chrome = Memo::new(move |_| session.document().is_some());
     let own_ribbon = Memo::new(move |_| session.layout().ribbon && !own_chrome.get());
+    // Nothing stands on the row below the title bar, so it takes no room. Key tips still open there.
+    let bare_row = Memo::new(move |_| {
+        !own_ribbon.get() && !quick_access::is_below(session)
+            && !session.layout().contributions.iter().any(|tool| session.offers_command(tool.command))
+    });
     // The name of the ribbon the view shows, where it shows one.
     let ribbon_profile = move || {
         let profile = own_ribbon.get().then(|| chrome.views.with_value(|views| views.iter()
@@ -1319,6 +1317,10 @@ pub fn workbook(
                 <strong>"DNA Calc"</strong>
                 <span class="dna-book-title">{move || session.summary().map(|book| book.name).unwrap_or_default()}</span>
                 <span>{move || session.summary().map(|book| if book.capabilities.read_only { "Read-only" } else if book.edited { "Edited" } else if book.layout_edited { "Layout edited" } else { "Unchanged" }).unwrap_or("")}</span>
+                {move || (!own_chrome.get() && !own_ribbon.get()).then(|| view! {
+                    {command_button(session, dna_kit::files::PAGE, "File")}
+                    {move || session.summary().filter(|book| book.macros).map(|_| command_button(session, macros::COMMAND, "Run macro…"))}
+                })}
                 {quick_access::bar(session, dna_skin_runtime::qat::QatPosition::Above)}
                 {update::button(session)}
                 {view_menu::view(session)}
@@ -1330,14 +1332,9 @@ pub fn workbook(
             {document_chrome::bars(session, chrome.deck_folded, move || key_tip_deck(session, chrome, stage_node))}
             // A view document says what stands around it, and the shell's own commands are not part of that.
             <nav class="dna-book-deck" aria-label="Workbook commands" hidden=move || own_chrome.get()
+                data-empty=move || bare_row.get().then_some("true")
                 data-compact=move || chrome.studio.compact_deck(session).to_string()>
-                {move || (!own_ribbon.get()).then(|| view! {
-                    <div class="dna-book-own" role="toolbar" aria-label="Commands of this view" data-dnacalc="view-toolbar">
-                        {DECK.iter().map(|(command, label)| command_button(session, command, label)).collect_view()}
-                        {own_tools(session)}
-                        {move || session.summary().filter(|book| book.macros).map(|_| command_button(session, macros::COMMAND, "Run macro…"))}
-                    </div>
-                })}
+                {move || (!own_ribbon.get()).then(|| own_tools(session))}
                 {move || own_ribbon.get().then(|| {
                     // With what the person changed of it, and its key tips with it.
                     let profile = ribbon_profile()?;
