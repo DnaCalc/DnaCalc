@@ -166,6 +166,8 @@ fn run(task: &Task, early: bool, backend: Backend) -> String {
 #[test]
 fn common_libraries_work_early_and_late_on_both_engines() {
     let mut wrong = Vec::new();
+    // Windows on ARM has ADO for its own programs alone, and this one is for Intel.
+    let no_ado = cfg!(target_arch = "x86_64") && std::env::var("PROCESSOR_IDENTIFIER").is_ok_and(|name| name.starts_with("ARM"));
     for task in TASKS {
         for backend in [Backend::Interpreter, Backend::Jit] {
             let late = run(task, false, backend);
@@ -175,7 +177,7 @@ fn common_libraries_work_early_and_late_on_both_engines() {
                 println!("{row}");
                 let installed = if cfg!(windows) {
                     // A library that answers late must also bind early.
-                    task.with_windows || late != MISSING
+                    task.with_windows && !(no_ado && task.name.starts_with("ADODB")) || late != MISSING
                 } else if early {
                     task.linux.1
                 } else {

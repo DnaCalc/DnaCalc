@@ -502,8 +502,12 @@ fn wrong_entry(asked: Asked, text: &'static str, handle: Handle) -> impl IntoVie
     };
     let close = move || {
         asked.wrong.set(None);
-        // Nothing behind an open modal dialog takes the focus, and this one goes first.
-        request_animation_frame(move || handle.choose_text(ENTRY));
+        // Nothing behind an open modal dialog takes the focus, and this one goes first. A frame would be too long: what is
+        // typed at once would stand behind the entry and not replace it.
+        leptos::task::spawn_local(async move {
+            leptos::task::tick().await;
+            handle.choose_text(ENTRY);
+        });
     };
     let on_event = Callback::new(move |event| if let Event::Pressed { .. } = event { close() });
     alert_dialog("entry-message", "dna-entry", Signal::stored(question), on_event, close)

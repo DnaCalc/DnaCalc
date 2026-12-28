@@ -91,6 +91,7 @@ jobs:
           name: tests-${{ matrix.machine }}-${{ matrix.shard }}
           path: target/systems
 
+  # Often no macos-26 is to be had for 15 minutes and the job is given up; macos-15 is older and freer.
   tests-mac:
     name: tests, ${{ matrix.machine }}, ${{ matrix.shard }} of 3
     if: contains(inputs.parts || 'tests,values', 'tests') && !inputs.only
@@ -98,7 +99,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        machine: [macos-26, macos-26-intel]
+        machine: [macos-15, macos-26-intel]
         shard: [1, 2, 3]
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 300
@@ -135,7 +136,6 @@ jobs:
           name: values-${{ matrix.machine }}
           path: target/systems
 
-  # Sometimes no macos-26 is to be had and the job is given up; macos-15 is older and freer. The tests take the newer one.
   values-mac:
     name: values, ${{ matrix.machine }}
     if: contains(inputs.parts || 'tests,values', 'values')
