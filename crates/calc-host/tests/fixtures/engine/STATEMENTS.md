@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **715 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **721 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 715 or select a group](#run-from-the-repository-root).
+[Run all 721 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -73,6 +73,29 @@ This snapshot covers all 856 workbooks on 28 December 2026. Only the cases under
 | All data rows of a table deleted with their sheet rows | Excel deletes all rows but one, calculates, and empties the last without calculating. So a reader shows the last row's value until the next calculation. DNA Calc shows 0 at once. Automatic calculation only. | `list-rows-all-deleted` |
 
 ## Further experiments
+
+### Sorting a formula can shorten its range at the edge of a sheet
+
+[Peter Lo, section 2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) warns about relative references to cells outside the sorted area. We tested what happens when sorting moves only part of a referenced range past the first or last row.
+
+- In [clip](creator-sortrefs-clip/scenario.json), the first sort moves B3 up to B2. Excel changes `=SUM(F1:F3)` to `=SUM(F1:F2)` and returns 33 (`n:4040800000000000`). DNA Calc writes `=SUM(#REF!)` and returns `e:2023`. In Excel, editing F3 has no effect and editing F2 changes the sum to 36. Sorting back gives `=SUM(F2:F3)` and 61. The difference survives full calculation and rebuild.
+- Excel keeps even a single surviving cell as `F1:F1`. If both cells leave the sheet, both engines return `#REF!`. Fixing the first row with `F$1` also gives agreement. At the bottom edge Excel shortens the range to `F1048575:F1048576` and counts two rows. DNA Calc returns `#REF!`.
+- In [manual mode](creator-sortrefs-manual/scenario.json), both engines move the saved 66 with the formula at step 2. The formula texts already differ. Calculating B2 alone reveals 33 versus `#REF!` at step 3. The dependent C1 still shows 1 until ordinary calculation gives 34 versus `#REF!`. Across the six books, 20 formula texts differ in addition to the value comparisons below.
+
+```powershell
+cargo xtask scenario --case creator-sortrefs-bottom --case creator-sortrefs-clip --case creator-sortrefs-fixed --case creator-sortrefs-gone --case creator-sortrefs-manual --case creator-sortrefs-one --out target/sort-refs
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `3231776f0e1b` were compared across 6 workbooks and 37 states. Of 45 formula readings, 22 matched and 23 differed. A fresh Excel session reproduced all 37 states in 6 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Peter Lo / Sorting cells that contain formulas, §2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) | [creator-sortrefs-bottom](creator-sortrefs-bottom/scenario.json) | Move a formula down one row across the lower sheet boundary. Count the surviving rows and sort back. | 4 | 0 |
+| [Peter Lo / Sorting cells that contain formulas, §2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) | [creator-sortrefs-clip](creator-sortrefs-clip/scenario.json) | Move a sum up one row. Edit a cell that left the range and a cell still in it, then reverse the sort. | 6 | 0 |
+| [Peter Lo / Sorting cells that contain formulas, §2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) | [creator-sortrefs-fixed](creator-sortrefs-fixed/scenario.json) | Fix only the first row of the same range and repeat the edits and reverse sort. | 0 | 0 |
+| [Peter Lo / Sorting cells that contain formulas, §2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) | [creator-sortrefs-gone](creator-sortrefs-gone/scenario.json) | Move the same sum up two rows so neither cell of the reference remains on the sheet. | 0 | 0 |
+| [Peter Lo / Sorting cells that contain formulas, §2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) | [creator-sortrefs-manual](creator-sortrefs-manual/scenario.json) | Sort in manual mode, calculate just the moved formula, then calculate its dependent. | 9 | 0 |
+| [Peter Lo / Sorting cells that contain formulas, §2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) | [creator-sortrefs-one](creator-sortrefs-one/scenario.json) | Leave just one cell of the range on the sheet and sort back. | 4 | 0 |
 
 ### What-if tables can keep the previous results after an input formula changes
 
@@ -1554,13 +1577,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 715 cases against saved Excel readings.
+# Replay all 721 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 151 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 527 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 533 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.
