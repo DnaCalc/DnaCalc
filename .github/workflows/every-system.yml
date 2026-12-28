@@ -26,7 +26,7 @@ on:
       source:
         description: "The libraries: the tag of their release, or with 'build' any commit"
         type: string
-        default: libraries-v0.3.0
+        default: libraries-v0.3.1
       build:
         description: "The libraries: make the packages of that commit first, to try them before a release"
         type: boolean
