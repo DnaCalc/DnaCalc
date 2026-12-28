@@ -75,15 +75,15 @@ pub fn is_added(module: &str, name: &str) -> bool {
         || [stand_in::MODULE, calcforms::LIFETIME_MODULE, shared_projects::RECORDS].contains(&module)
 }
 
-/// The engine of a load that names none: the JIT on x86-64 (dc-irxz8), and in a browser where a macro
-/// on it can wait for the page: the browser has JSPI and the load came through `enter_from_page`.
+/// The engine of a load that names none: the JIT on x86-64 (dc-irxz8) and on a Mac with an Apple processor, and in a
+/// browser where a macro on it can wait for the page: the browser has JSPI and the load came through `enter_from_page`.
 /// CalcVBA's JIT is not tested on other processors, so those keep the interpreter.
 fn default_backend() -> Backend {
     #[cfg(all(feature = "browser-jit", target_arch = "wasm32"))]
     if calcvba_host::wasm_code::coroutine::available() {
         return Backend::Jit;
     }
-    if cfg!(target_arch = "x86_64") { Backend::Jit } else { Backend::Interpreter }
+    if cfg!(any(target_arch = "x86_64", all(target_os = "macos", target_arch = "aarch64"))) { Backend::Jit } else { Backend::Interpreter }
 }
 
 /// Process-local diagnostics for the current thread's bounded immutable-code cache.
@@ -1088,7 +1088,7 @@ mod tests {
             load_module_with_backend("Fallback", source, 1000, Backend::Interpreter).unwrap();
         #[cfg(not(target_arch = "wasm32"))]
         let jit = load_module_with_backend("Fallback", source, 1000, Backend::Jit).unwrap();
-        let usual = if cfg!(target_arch = "x86_64") { "Jit" } else { "Interpreter" };
+        let usual = if cfg!(any(target_arch = "x86_64", all(target_os = "macos", target_arch = "aarch64"))) { "Jit" } else { "Interpreter" };
         assert!(format!("{selected:?}").contains(usual), "{selected:?}");
         for n in 1..=2 {
             let expected = CalcValue::text(ExcelText::from_utf16_code_units(

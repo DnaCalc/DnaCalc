@@ -1972,7 +1972,7 @@ fn the_report_names_the_engine_and_why_the_jit_declines_a_project() {
     };
 
     // The JIT where DNA Calc uses it, the interpreter elsewhere.
-    let usual = if cfg!(target_arch = "x86_64") { "jit" } else { "vm3" };
+    let usual = if cfg!(any(target_arch = "x86_64", all(target_os = "macos", target_arch = "aarch64"))) { "jit" } else { "vm3" };
     let (report, code, text) = run(&plain, &[]);
     assert_eq!((code, &report["macros"]["engine"]), (0, &usual.into()), "{text}");
     assert!(report["macros"].get("jit_declines").is_none(), "{text}");
