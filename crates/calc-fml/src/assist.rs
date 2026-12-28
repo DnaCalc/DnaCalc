@@ -947,6 +947,38 @@ pub fn call_in(tree: &SyntaxTree, caret: usize, scope: &Scope) -> Option<CallSit
     })
 }
 
+/// The arguments of the call that covers `call`, as [`CallSite::call_span`] gives it: what stands between its commas, with
+/// the spaces around it. A call with nothing between its parentheses has none.
+pub fn argument_spans(tree: &SyntaxTree, call: TextSpan) -> Vec<TextSpan> {
+    let mut pending = vec![tree.root()];
+    while let Some(node) = pending.pop() {
+        if node.kind() == SyntaxKind::CallExpr && node.span() == call && let Some(arguments) = argument_list(node) {
+            let from = |start: usize, end: usize| TextSpan { start, len: end.saturating_sub(start) };
+            let mut found = Vec::new();
+            let mut start = arguments.span().start;
+            let mut empty = true;
+            for (at, child) in arguments.children().iter().enumerate() {
+                match child {
+                    SyntaxChild::Token(token) if at == 0 && token.kind() == TokenKind::LParen => start = token.span().end(),
+                    SyntaxChild::Token(token) if token.kind() == TokenKind::Comma => {
+                        found.push(from(start, token.span().start));
+                        start = token.span().end();
+                        empty = false;
+                    }
+                    SyntaxChild::Token(_) => {}
+                    SyntaxChild::Node(node) => empty &= node.span().len == 0,
+                }
+            }
+            if !empty {
+                found.push(from(start, closing_paren(arguments).map_or(call.end(), |close| close.start)));
+            }
+            return found;
+        }
+        pending.extend(node.child_nodes());
+    }
+    Vec::new()
+}
+
 fn argument_list(call: &SyntaxNode) -> Option<&SyntaxNode> {
     call.child_nodes()
         .find(|node| node.kind() == SyntaxKind::ArgumentList)
@@ -967,6 +999,22 @@ fn closing_paren(arguments: &SyntaxNode) -> Option<TextSpan> {
 mod tests {
     use super::*;
     use crate::parse_formula;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_sei2d__a_call_says_where_each_of_its_arguments_stands() {
+        let arguments = |text: &str, caret: usize| {
+            let tree = parse_formula(text);
+            let call = call_at(&tree, caret).unwrap();
+            argument_spans(&tree, call.call_span).into_iter().map(|span| text[span.start..span.end()].to_owned()).collect::<Vec<_>>()
+        };
+        assert_eq!(arguments("=1+SUM(A1:A3, IF(B1,2,3),{1,2})*2", 7), ["A1:A3", " IF(B1,2,3)", "{1,2}"]);
+        assert_eq!(arguments("=SUM(A1:A3, IF(B1,2,3))", 15), ["B1", "2", "3"]);
+        assert_eq!(arguments("=IF(A1,,\"a,b\")", 4), ["A1", "", "\"a,b\""]);
+        assert_eq!(arguments("=IF(A1,", 7), ["A1", ""]);
+        assert_eq!(arguments("=SUM((A1,B2)", 5), ["(A1,B2)"]);
+        assert!(arguments("=SUM(", 5).is_empty() && arguments("=PI()", 4).is_empty());
+    }
 
     fn roles(text: &str) -> Vec<(String, TokenRole)> {
         highlight(text)

@@ -166,11 +166,11 @@ pub fn formula_bar(session: Session) -> impl IntoView {
             }
             prop:value=move || match object() {
                 Some((_, formula)) => draft.get().unwrap_or(formula),
-                None => session.entry() + bar.suffix().unwrap_or_default(),
+                None => bar.building().unwrap_or_else(|| session.entry() + bar.suffix().unwrap_or_default()),
             }
             // The cell under an object is not what is selected.
             prop:readOnly=move || session.summary().is_some_and(|book| book.capabilities.read_only)
-                || part.get().is_some_and(|(_, part)| part.is_none())
+                || part.get().is_some_and(|(_, part)| part.is_none()) || bar.building().is_some()
             on:input=move |event| {
                 let field: leptos::web_sys::HtmlTextAreaElement = event_target(&event);
                 if untrack(object).is_some() {
