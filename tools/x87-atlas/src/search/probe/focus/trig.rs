@@ -39,6 +39,41 @@ fn reaches_outer(c: &[Big], z: Big, v: &[Big; 6], depth: usize) -> bool {
     true
 }
 
+// At successive outer midpoints the inner phase advances by ratio.
+// A continued-fraction convergent p/q lets us jump to the offset
+// in each block of q whose phase is closest to the inner midpoint.
+// The previous denominator, with the appropriate sign, is the inverse
+// of p modulo q. The phase drift over a block is less than 1/q.
+fn phase_jumps(base: f64, ratio: f64, width: f64) -> impl Iterator<Item = f64> {
+    let (mut prev_p, mut prev_q, mut p, mut q) = (1i64, 0i64, 0i64, 1i64);
+    let mut rem = ratio;
+    let limit = (0.35 / width).min(1e6) as i64;
+    while rem > 0. {
+        rem = 1. / rem;
+        if rem.floor() > ((limit - prev_q) / q) as f64 {
+            break;
+        }
+        let a = rem.floor() as i64;
+        rem -= a as f64;
+        (prev_p, prev_q, p, q) = (p, q, p * a + prev_p, q * a + prev_q);
+    }
+    let inverse = if p * prev_q - prev_p * q == 1 {
+        prev_q
+    } else {
+        -prev_q
+    };
+    let drift = ratio * q as f64 - p as f64;
+    (0..64).flat_map(move |block| {
+        let start = base + block as f64 * drift;
+        let target = (-start * q as f64).round() as i64;
+        (-1..=1).filter_map(move |j| {
+            let offset = ((target + j) * inverse).rem_euclid(q);
+            let error = start + offset as f64 * ratio;
+            ((error - error.round()).abs() <= width).then_some((block * q + offset) as f64)
+        })
+    })
+}
+
 // On the direct path the single instructions use two quadratics in
 // the fourth power. Target a midpoint of one half and walk the inner
 // sum against it. The paired instructions instead use the full chain.
@@ -54,7 +89,7 @@ fn split(rng: &mut Rng, sine: bool) -> Option<crate::Ext80> {
             ..z
         }));
         let h = c[i + 2].add(cut(v.mul(c[i + 4])));
-        let g = c[i].add(cut(v.mul(rn(h))));
+        let g = c[i].add(cut(v.mul(h)));
         (t, v, h, g)
     };
     let (t, v, h, g) = at(x);
@@ -65,10 +100,10 @@ fn split(rng: &mut Rng, sine: bool) -> Option<crate::Ext80> {
         * (magnitude(c[i + 2]) + 2. * magnitude(v) * magnitude(c[i + 4]))
         * 2f64.powi(t.e - g.e);
     let inner = rate * magnitude(c[i + 4]) * 2f64.powi(t.e - h.e);
-    for (d, _) in Crossings::new(phase(g), speed, phase(h), inner, 0.002 + inner) {
-        let x = inputs::step(x, d.round() as i64);
+    let candidate = |d: i64| {
+        let x = inputs::step(x, d);
         if crate::parts(&x).0 != 16380 {
-            continue;
+            return None;
         }
         let (_, v, h, _) = at(x);
         let low = Big {
@@ -76,11 +111,27 @@ fn split(rng: &mut Rng, sine: bool) -> Option<crate::Ext80> {
             ..h
         };
         let add = |u| rn(c[i].add(cut(v.mul(u)))).m;
-        if add(low) != add(next(low, 64, true)) {
-            return Some(x);
-        }
+        (add(low) != add(next(low, 64, true))).then_some(x)
+    };
+    if rng.below(4) != 0 {
+        return Crossings::new(phase(g), speed, phase(h), inner, 0.002 + inner)
+            .find_map(|(d, _)| candidate(d.round() as i64));
     }
-    None
+    // A change of 64 last-place units in the last coefficient moves
+    // h by only a few millionths of a unit. Allow also for rounding
+    // h before the outer sum. Invert the smooth quadratic in x^4
+    // to second order, then inspect the neighbouring grid points.
+    let ratio = inner / speed;
+    let w = magnitude(v);
+    let width =
+        4e-8 + w * (64. * 2f64.powi(c[i + 4].e - h.e - 3) + 0.66 * ratio * 2f64.powi(h.e - g.e));
+    let curvature =
+        1.5 + 4. * w * magnitude(c[i + 4]) / (magnitude(c[i + 2]) + 2. * w * magnitude(c[i + 4]));
+    phase_jumps(phase(h) - ratio * phase(g), ratio, width).find_map(|n| {
+        let d = (n - phase(g)) / speed;
+        let step = (d - curvature * d * d / crate::parts(&x).1 as f64).round() as i64;
+        (step - 1..=step + 1).find_map(candidate)
+    })
 }
 
 pub(super) fn draw(rng: &mut Rng, name: &str, small: bool) -> Option<crate::Ext80> {

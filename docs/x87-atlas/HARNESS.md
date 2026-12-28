@@ -182,6 +182,19 @@ FPTAN table Q[2] +8 escaped 20,000 attempts and was detected at
 300,000. Small H[4] +64 escaped even 300,000 attempts. Check
 the control for the particular term and path under investigation.
 
+For split FSIN and FCOS, a continued fraction now gives the
+offsets at which both sums approach a midpoint. Invert the
+quadratic in the fourth power there and check neighbouring
+operands. To reproduce the H[4] control, increase the magnitude
+of `FPTAN_SMALL_H[4]` by 64 units of the 67th bit in a test
+copy and rebuild. With the new search this gives 542 distinct
+FCOS inputs that differ on INTEL-6-60. Without the change
+the same search bounds H[4] on both sides and finds no differences.
+
+```text
+search --only FCOS --path small --seed 8070 --draws 5000 --focus 100000
+```
+
 `bound` gives remaining steps down and up in the coefficient's magnitude,
 holding the others fixed. `open` means unbounded by this run within 2^50
 steps. `target` counts extra questions distinguishing the current endpoints.
