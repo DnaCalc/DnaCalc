@@ -239,10 +239,11 @@ fn countif(
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(COUNTIF, services);
     Site::finish(single(&site, arguments, services, false).and_then(|plan| {
-        if let Some(rows) = plan.rows_from_kept(&site, services) {
+        let mut kept = Vec::new();
+        if let Some(rows) = plan.rows_from_kept(&site, services, &mut kept) {
             return site.number(rows.len() as f64);
         }
-        let conditions = plan.read_conditions(&site, services)?;
+        let conditions = plan.read_conditions(&site, services, &kept)?;
         count(&site, &conditions, plan.size)
     }))
 }
@@ -254,11 +255,12 @@ fn countifs(
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(COUNTIFS, services);
     Site::finish(pairs(&site, arguments, services, false).and_then(|plan| {
-        if let Some(rows) = plan.rows_from_kept(&site, services) {
+        let mut kept = Vec::new();
+        if let Some(rows) = plan.rows_from_kept(&site, services, &mut kept) {
             return site.number(rows.len() as f64);
         }
         plan.admit_observation(&site, services)?;
-        let conditions = plan.read_conditions(&site, services)?;
+        let conditions = plan.read_conditions(&site, services, &kept)?;
         plan.observe(&site, services, &conditions)?;
         count(&site, &conditions, plan.size)
     }))
@@ -603,14 +605,21 @@ impl Plan {
 
     /// The offsets, in order, of the rows that every criterion matches, where earlier calls left the cells of all
     /// criteria ranges: each value there is tested once, and only the rows that the first criterion matches are
-    /// looked at. `None`, whatever was asked, where a verdict is not known or blank cells match the first.
-    fn rows_from_kept(&self, site: &Site<'_>, services: &mut EvalServices<'_>) -> Option<Vec<u64>> {
+    /// looked at. `None` where a verdict is not known or blank cells match the first. The cells asked for are put
+    /// in `kept`, in argument order: asked for again they would count as read twice.
+    fn rows_from_kept(
+        &self,
+        site: &Site<'_>,
+        services: &mut EvalServices<'_>,
+        kept: &mut Vec<Arc<HeldCells>>,
+    ) -> Option<Vec<u64>> {
         if services.conditional_observer().is_some() {
             return None;
         }
         let mut rows: Option<Vec<u64>> = None;
         for (range, criterion) in &self.conditions {
             let held = held_cells(services, *range)?;
+            kept.push(held.clone());
             let (cells, alike) = (held.cells(), held.alike());
             let test = |value: &CalcValue| match criterion.verdict(site, range.index, value) {
                 Ok(Match::Yes) => Some(true),
@@ -636,15 +645,16 @@ impl Plan {
         rows
     }
 
-    /// Reads every criteria range, in argument order, into its verdicts.
+    /// Reads every criteria range, in argument order, into its verdicts; the first ones are `kept` already.
     fn read_conditions(
         &self,
         site: &Site<'_>,
         services: &mut EvalServices<'_>,
+        kept: &[Arc<HeldCells>],
     ) -> Step<Vec<Verdicts>> {
         let mut all = Vec::with_capacity(self.conditions.len());
-        for (range, criterion) in &self.conditions {
-            let read = verdicts(site, services, *range, criterion, &all, None)?;
+        for (index, (range, criterion)) in self.conditions.iter().enumerate() {
+            let read = verdicts(site, services, *range, kept.get(index).cloned(), criterion, &all, None)?;
             all.push(read);
         }
         Ok(all)
@@ -660,9 +670,16 @@ impl Plan {
         take: &mut dyn FnMut(f64, Option<&CalcValue>) -> Step<()>,
     ) -> Step<()> {
         let target = self.target.expect("a function with a target range");
-        if let Some(rows) = self.rows_from_kept(site, services)
-            && let Some(cells) = held_cells(services, target).filter(|cells| cells.is_plain())
-        {
+        let mut asked = Vec::new();
+        let rows = self.rows_from_kept(site, services, &mut asked);
+        // The target may be one of the criteria ranges, which are read already.
+        let same = self.conditions.iter().position(|(range, _)| range.area == target.area);
+        let cells = match (&rows, same) {
+            (None, _) => None,
+            (Some(_), Some(same)) => Some(asked[same].clone()),
+            (Some(_), None) => held_cells(services, target),
+        };
+        if let (Some(rows), Some(cells)) = (rows, cells.as_ref().filter(|cells| cells.is_plain())) {
             for at in rows {
                 match cells.at(at).map(|cell| used(site, target.index, &cells.cells()[cell].1)).transpose()?.flatten() {
                     Some(Used::Number(n)) => take(n, None)?,
@@ -675,10 +692,11 @@ impl Plan {
         self.admit_observation(site, services)?;
         let mut used: Option<Vec<(u64, Used)>> = None;
         let mut conditions = Vec::with_capacity(self.conditions.len());
-        for (range, criterion) in &self.conditions {
+        for (index, (range, criterion)) in self.conditions.iter().enumerate() {
             let keep = used.is_none() && range.area == target.area;
             let mut kept = Vec::new();
-            let read = verdicts(site, services, *range, criterion, &conditions, keep.then_some(&mut kept))?;
+            let known = asked.get(index).cloned();
+            let read = verdicts(site, services, *range, known, criterion, &conditions, keep.then_some(&mut kept))?;
             conditions.push(read);
             if keep {
                 used = Some(kept);
@@ -686,7 +704,7 @@ impl Plan {
         }
         let used = match used {
             Some(used) => used,
-            None => target_cells(site, services, target, &conditions)?,
+            None => target_cells(site, services, target, cells, &conditions)?,
         };
         self.observe(site, services, &conditions)?;
         let mut cursors = vec![0usize; conditions.len()];
@@ -899,13 +917,14 @@ pub(crate) fn alike(cells: &[(u64, CalcValue)]) -> Alike {
     Alike::new(group, groups.len())
 }
 
-/// Reads a criteria range into its verdicts under `criterion`; with `kept`, also keeps the cells
+/// Reads a criteria range, whose cells may be `known`, into its verdicts under `criterion`; with `kept`, also keeps the cells
 /// a target uses, when the target is this range. When a cell of it is not worked out yet, only the rows
 /// that the criteria `before` it leave open are read ([`open_cells`]).
 fn verdicts(
     site: &Site<'_>,
     services: &mut EvalServices<'_>,
     range: Range,
+    known: Option<Arc<HeldCells>>,
     criterion: &Criterion,
     before: &[Verdicts],
     mut kept: Option<&mut Vec<(u64, Used)>>,
@@ -920,7 +939,7 @@ fn verdicts(
         Ok(())
     };
     // Of the cells of an earlier read, those that hold the same value are tested once.
-    if let Some(known) = held_cells(services, range) {
+    if let Some(known) = known.or_else(|| held_cells(services, range)) {
         held.reserve_exact(known.cells().len());
         let alike = known.alike();
         let mut tested = vec![None; alike.groups()];
@@ -961,7 +980,7 @@ fn verdicts(
     })
 }
 
-/// Reads the target range: the cells a matched row would use, by offset. A target cut at the
+/// Reads the target range, whose cells may be `known`: the cells a matched row would use, by offset. A target cut at the
 /// sheet's last column counts its offsets in the criteria range's columns ([`Range::width`]), so
 /// each cell keeps its place among the criteria cells. When one of them is not worked out yet, only the
 /// rows that `conditions` leave open are read ([`open_cells`]).
@@ -969,6 +988,7 @@ fn target_cells(
     site: &Site<'_>,
     services: &mut EvalServices<'_>,
     target: Range,
+    known: Option<Arc<HeldCells>>,
     conditions: &[Verdicts],
 ) -> Step<Vec<(u64, Used)>> {
     let mut kept = Vec::new();
@@ -978,7 +998,7 @@ fn target_cells(
         }
         Ok(())
     };
-    if let Some(held) = held_cells(services, target) {
+    if let Some(held) = known.or_else(|| held_cells(services, target)) {
         held.cells().iter().try_for_each(|(at, value)| keep(&mut kept, *at, value))?;
         return Ok(kept);
     }
