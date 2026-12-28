@@ -123,6 +123,7 @@ mod span_memo;
 mod spill;
 mod state;
 mod structural;
+mod table_waits;
 mod work_count;
 mod written;
 #[cfg(feature = "schedule-trace")]

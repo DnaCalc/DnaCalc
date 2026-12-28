@@ -174,6 +174,8 @@ impl std::error::Error for PrepareError {}
 #[must_use = "a prepared change applies nothing until commit_edit, and dropping it releases its node IDs"]
 #[derive(Debug)]
 pub struct PreparedEngineChange<'s, 'r> {
+    /// The cells of what-if tables whose own formulas, or row or column values, change.
+    tables_touched: Vec<NodeId>,
     state: &'s mut EngineState,
     invalidated: Vec<NodeId>,
     /// Those of the reached formulas that the edit reaches only through others; `invalidated` has the rest.
@@ -322,6 +324,7 @@ pub fn prepare_edit<'s, 'r>(
         });
         let pivot_results = moved_pivot_results(&state.pivot_results, change);
         return Ok(PreparedEngineChange {
+            tables_touched: Vec::new(),
             invalidated,
             downstream: Vec::new(),
             reached,
@@ -904,7 +907,9 @@ pub fn prepare_edit<'s, 'r>(
             None
         }
     }));
+    let tables_touched = areas.as_deref().map_or_else(Vec::new, |areas| crate::table_waits::touched(state, inputs, areas));
     Ok(PreparedEngineChange {
+        tables_touched,
         invalidated,
         reached,
         downstream,
@@ -1406,6 +1411,7 @@ pub fn commit_edit(mut change: PreparedEngineChange<'_, '_>) -> CommitReceipt {
             removed,
         };
     }
+    crate::table_waits::touch(state, std::mem::take(&mut change.tables_touched));
     let mut added = Vec::new();
     let mut replaced = Vec::new();
     let mut removed = Vec::new();

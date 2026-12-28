@@ -1,8 +1,6 @@
 # Keep a fork of DNA Calc current
 
-**This guide is a start, not an answer.** It holds the little that is known and the questions that a proper guide has to settle. Govert asked on
-28 December 2026 for a guide of its own, because this matters for every kind of customization and isn't simple. Agent guidance for customizing
-DNA Calc should point here and nowhere else.
+**This guide is a start, not an answer.** It holds what was tried, what we propose and what is open. Agent guidance for customizing DNA Calc points here.
 
 A fork is welcome and needs nobody's permission: DNA Calc is MIT licensed. The hard part comes later. Our master gets many changes each day, so
 a fork that isn't kept current loses the repairs, and one that is kept current can break.
@@ -20,33 +18,83 @@ The less that is forked, the less there is to keep.
 
 ## What is known
 
-From making our own views, not yet from a fork that lived for months:
+### Tried on 28 December 2026
 
-- **Add, don't change.** A crate, a CSS file and the few lines that register them should merge easily. A change inside another view or `dna-kit`
-  won't for long.
-- **Copy a view to change it**, under another crate name and another ID. Both then stand in the menu.
-- **Give IDs a prefix of yours** (`acme.what-if`). Ours have none, so a later view of ours can't take your name.
-- **Lean on the contract** (`calc-skin`). A variant isn't changed once it is out, only added to, and each says since which version it exists.
-  `dna-kit` is not stable, and nothing says yet what changed in it.
+Three forks were made at older commits of ours: 14 days old (7,500 of our commits behind), 3 days (2,000) and 2 days (1,300). Each had one
+added view, a copy of the Model map in a crate of its own, and was merged with that day's master.
+
+| Step | What happened |
+|---|---|
+| Merge | The 2 and 3 day old forks merged without a conflict. The 14 day old one had conflicts in five files, all of them lists in which views are registered. |
+| Compile the view | Two errors in the oldest fork and one in each of the others: a field of `dna-kit` that had changed its type or was new. The compiler named each. |
+| Start a window with it | **It stopped at once, after compiling without an error**: the copy still had our names for its block and its commands (`Block model-map is registered twice`). |
+| After giving block and commands a prefix | The 152 window tests of `dna-shell` passed, in the 2 day old fork. |
+
+An ordinary four-core machine needed under five minutes for the first compile of the view, seconds for the next ones, and six minutes to build the window
+tests. The view was not looked at in a browser, and three forks made in an afternoon are not one that lived for months.
+
+**Changing our files is another matter.** This is the share of lines that we changed ourselves, or that stand next to such a line. An edit
+there conflicts with ours.
+
+| Part | in 3 days | in 14 days |
+|---|---|---|
+| The Model map | 69% | 88% |
+| The Notebook | 24% | 42% |
+| `dna-grid`, the worksheet | 5% | 47% |
+| `dna-kit` | 5% | 31% |
+| `dna-shell`, the frame | 4% | 16% |
+| `calc-engine` | 6% | 14% |
+| `calc-skin`, the contract | 2% | 8% |
+
+These were busy weeks for the views, so take the order as the lesson, not the numbers.
+
+### What follows from it
+
+- **Add, don't change.** A crate, a CSS file and the few lines that register them.
+- **Copy a view to change it**, under another crate name. Give a prefix of yours to its ID, its block, its panels and every one of its commands (`acme.map`,
+  `acme.model-map`, `acme.map.add`). Without it the window doesn't start. Ours have no prefix, so a later view of ours can't take your names.
+- **In a list of registrations, keep both sides** of a conflict. A list that a program writes, such as `apps/dnacalc/data/installation.json`, is
+  written again, never merged by hand.
+- **Lean on the contract** (`calc-skin`). A variant isn't changed once it is out, only added to: all 253 entries of 25 December were still there three
+  days later, among 358. `dna-kit` is not stable.
+- **Don't take a number of the contract.** It went from 1.72 to 1.118 in those three days. A fork that adds a variant as 1.119 will soon meet a 1.119 of ours
+  that means something else.
+- **Start a window before you believe a merge.** Compiling is not enough.
 - **What a view keeps in a workbook** stands under its ID, and a DNA Calc without that view carries it along.
 
-## What has to be figured out
+### If you give your fork to other people
 
-1. **What to follow.** Master, a release, or a branch made for forks? How often?
-2. **What we promise.** Which parts are stable, for how long, and where a change that breaks a fork is announced. Is there a list of such changes
-   that an agent can read?
-3. **How to merge.** Merge or rebase, and one commit per customization or a set of patches. The lists that every view must be put in (about ten
-   places) are where two forks and we would meet; can they become one?
-4. **How to know that it still works.** Which checks a fork runs after a merge, how long they take on an ordinary computer, and how the fork's own
-   scenarios are played with them.
-5. **What an agent does by itself.** A routine that fetches, merges, repairs, checks, shows pictures and asks, with a clear point where it stops.
-   Where does the fork write down what it changed and why, so that the next agent knows?
-6. **How people get it.** Building and signing, the name of the program, and the updater: a fork must not be replaced by our next version, nor
-   offer ours as its own.
-7. **What goes back.** From other people's agents we take reports and suggestions, not code. So how does a fork that needs a new question in the
-   contract get it?
-8. **Files between forks.** A workbook with formulas, views or contract additions that only one fork has.
-9. **When a fork ends.** Going back to our version without losing workbooks or settings.
+A build that you start yourself never updates itself. One made with `cargo xtask package` does, and it is **still ours in five respects** (read in the code, not tried):
+
+| What | Where | What goes wrong |
+|---|---|---|
+| Updates | `SITE` in `apps/dna-calc-desktop/src/updates.rs`, `update-keys.txt` beside `src` | It offers our next release as its update, and one click replaces your fork with DNA Calc. Empty `update-keys.txt`, or put your own keys and address |
+| Fault reports | `REPORTS` in `crates/calc-skin/src/site.rs` | Reports about your changes come to us |
+| Settings and recovery | `platform/calc-platform-desktop/src/folders.rs` | It shares them with an installed DNA Calc |
+| COM registration on Windows | `CLSID`, `LIBID` in `crates/calc-com-host/src/registration.rs` | The two take it from each other |
+| The name | "DNA Calc" in several places | People can't tell which one they have |
+
+## Proposed, not yet agreed
+
+1. **What to follow: our releases.** Each has a tag (`windows-v…`, `linux-v…`). To have a repair sooner, take the commit that dnacalc.com runs on. It is
+   the field `commit` of <https://dnacalc.com/build.json>, and it passed a night of all tests. Not master, which is sometimes red.
+2. **Merge, never rebase.** Merging answers each conflict once, and the fork's history stays true for whoever works from it.
+3. **`FORK.md` in the root of the fork**, a name that we never use: what was changed and why, one entry for each customization, how to see that it
+   still works, and the release last merged. One line in our `AGENTS.md` sends an agent there first, because the rest of that file is about our own work.
+4. **What an agent does by itself:** fetch, merge on a branch, repair, compile, test, start a window, make pictures of each customization before
+   and after. **Where it stops:** the person looks at the pictures, and only then the fork moves. It also stops when a customization no longer makes sense because ours
+   now does the same, or when a repair would change what the customization does.
+5. **What we promise: the contract, and nothing else.** No list of changes that break forks: the compiler names them, and `git log -S<name>` finds the commit that explains
+   each. Such a list would be wrong the first day that somebody forgot it.
+6. **One file for who a build is**, in place of the five above. A build whose file isn't ours then has no updates and sends us no reports, until its maker says where to.
+7. **What goes back:** an issue that asks for the general question which the contract lacks. A fork that can't wait adds it under a feature name of its own, with no
+   number. `contract.rs` needs a small change to allow that.
+
+## Still open
+
+- **Files between forks.** A workbook with a formula or view that only one fork has.
+- **When a fork ends.** Going back to our version without losing workbooks or settings.
+- **A fork of the engine.** It gives other results than Excel on purpose. How does it keep our tests useful, and how does a workbook say who calculated it?
 
 The guide is ready when a fork with one added view and one changed view has been brought over several weeks of our changes by an agent that had
 only this page.

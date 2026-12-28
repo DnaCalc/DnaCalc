@@ -1,0 +1,174 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "trialdue-rows",
+  "shape": [
+    "trialstale"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions that followed other-trialform-*",
+    "statement": "A what-if table keeps its results when a volatile formula in its input cell is replaced. When does it calculate again?"
+  },
+  "description": "Tables of two rows made stale by replacing OFFSET with INDIRECT in the input cell: how much of the table one change calculates again, with one and with two input cells.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Row",
+        "cells": {
+          "A1": 1,
+          "A2": 5,
+          "B1": "=OFFSET(A1,0,0)",
+          "D4": 7,
+          "D5": 8,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F5",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Formula",
+        "cells": {
+          "A1": 1,
+          "A2": 5,
+          "B1": "=OFFSET(A1,0,0)",
+          "D4": 7,
+          "D5": 8,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F5",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "TwoRow",
+        "cells": {
+          "A1": 1,
+          "A2": 5,
+          "B1": "=OFFSET(A1,0,0)",
+          "D4": 7,
+          "D5": 8,
+          "E3": 1,
+          "F3": 2,
+          "D3": "=A2+B1"
+        },
+        "data_tables": [
+          [
+            "D3:F5",
+            "A2",
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "TwoColumn",
+        "cells": {
+          "A1": 1,
+          "A2": 5,
+          "B1": "=OFFSET(A1,0,0)",
+          "D4": 7,
+          "D5": 8,
+          "E3": 1,
+          "F3": 2,
+          "D3": "=A2+B1"
+        },
+        "data_tables": [
+          [
+            "D3:F5",
+            "A2",
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "TwoCorner",
+        "cells": {
+          "A1": 1,
+          "A2": 5,
+          "B1": "=OFFSET(A1,0,0)",
+          "D4": 7,
+          "D5": 8,
+          "E3": 1,
+          "F3": 2,
+          "D3": "=A2+B1"
+        },
+        "data_tables": [
+          [
+            "D3:F5",
+            "A2",
+            "B1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "formula",
+      "Row!B1",
+      "=INDIRECT(\"A1\")"
+    ],
+    [
+      "formula",
+      "Formula!B1",
+      "=INDIRECT(\"A1\")"
+    ],
+    [
+      "formula",
+      "TwoRow!B1",
+      "=INDIRECT(\"A1\")"
+    ],
+    [
+      "formula",
+      "TwoColumn!B1",
+      "=INDIRECT(\"A1\")"
+    ],
+    [
+      "formula",
+      "TwoCorner!B1",
+      "=INDIRECT(\"A1\")"
+    ],
+    [
+      "set",
+      "Row!D5",
+      9
+    ],
+    [
+      "formula",
+      "Formula!F3",
+      "=40+3"
+    ],
+    [
+      "set",
+      "TwoRow!E3",
+      3
+    ],
+    [
+      "set",
+      "TwoColumn!D4",
+      9
+    ],
+    [
+      "formula",
+      "TwoCorner!D3",
+      "=A2*B1"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

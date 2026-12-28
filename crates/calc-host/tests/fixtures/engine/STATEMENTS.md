@@ -30,7 +30,7 @@ The [15 follow-up cases](#questions-that-followed) run with the full engine corp
 
 ## Where the differences stand
 
-This snapshot covers all 843 workbooks on 28 December 2026. Only the cases under "Open", two `fuzz-*` cases, two cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 856 workbooks on 28 December 2026. Only the cases under "Open", two `fuzz-*` cases, two cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -61,6 +61,8 @@ This snapshot covers all 843 workbooks on 28 December 2026. Only the cases under
 | Sums near zero in a name | The last addition of a name's formula is adjusted near zero, also in an array of one element. | `near-zero-lambda` |
 | The input cell of a what-if table during a trial | It holds the trial value and no formula: ISFORMULA is FALSE, FORMULATEXT #N/A, and SUBTOTAL counts it although a subtotal stands there. Hidden and filtered rows still count as such. | `ms-trialinput-*`, `cw-trialinput-*` |
 | A what-if table whose input cell belongs to an array | All its cells show `#REF!` for as long as the input cell holds an array formula (dynamic or Ctrl+Shift+Enter, also of one cell or blocked) or lies in what one fills. | `gc-trialspill-*`, `trialarray-*` |
+| When a what-if table calculates again | The input cell is no precedent of the table, and a change does not travel through cells that a volatile input cell makes calculate every time. The table keeps its values until its formulas or its row or column values are entered, a change reaches them another way, or everything is calculated. Then the whole table is calculated. | `other-trialform-*`, `trialstale-*`, `trialdue-*` |
+| A what-if table over RAND | It was refused. Each cell draws its own numbers now, also through cells that do not read the input cell. | tests/acceptance.rs of calc-engine |
 | Part of a spill copied under manual calculation | Until it is calculated the copy shows the values of all copied cells, as a spill of that size. | `other-spillpaste-*` |
 | Names that follow a formula cut to another sheet | The other sheet gets the name only when the formula uses it as a name without its sheet, and neither that sheet nor the workbook has one. A text, INDIRECT, `Grid!UnitPrice` and a variable of LET take nothing along. | `other-cutname-*` |
 | Long chains of spills that read each other's second cell | They all settle, however long the chain is. DNA Calc stopped after 32 rounds and refused the rest. | `gc-wave-*` |
@@ -1730,6 +1732,20 @@ Six more followed on what-if tables, after the cases gc-trialspill-*:
 | [trialarray-legacy-anchor](trialarray-legacy-anchor/scenario.json), [trialarray-legacy-child](trialarray-legacy-child/scenario.json), [trialarray-legacy-single](trialarray-legacy-single/scenario.json) | An input cell of a Ctrl+Shift+Enter array gives `#REF!` too, the only cell of one included. |
 | [trialarray-blocked](trialarray-blocked/scenario.json) | A blocked anchor as input gives `#REF!`; the blocking cell as input gives values until the way is free. |
 | [trialarray-two-inputs](trialarray-two-inputs/scenario.json), [trialarray-manual](trialarray-manual/scenario.json) | One of two input cells in a spill is enough. Under manual calculation the change shows at the next calculation. |
+
+Eight more asked when such a table calculates again, after the cases other-trialform-*. One rule fits all answers:
+a change stops at cells that are calculated every time anyway, and a table is no such cell when its input cell alone
+is volatile.
+
+| Cases | What Excel answered |
+|---|---|
+| [trialstale-from](trialstale-from/scenario.json), [trialstale-to](trialstale-to/scenario.json) | A volatile formula in the input cell (OFFSET, RAND, NOW, an IF with RAND in the branch not taken), or in a cell it reads, keeps its replacement from the table. An ordinary one does not. |
+| [trialstale-refresh](trialstale-refresh/scenario.json), [trialdue-rows](trialdue-rows/scenario.json) | Entering a formula or a row or column value of the table calculates the whole table. The input cell, its precedents, Range.Calculate, Worksheet.Calculate and F9 do not. |
+| [trialstale-header](trialstale-header/scenario.json), [trialdue-changes](trialdue-changes/scenario.json) | A volatile cell that reaches the table past its input cell makes it calculate every time. |
+| [trialdue-unread](trialdue-unread/scenario.json) | A table whose formulas do not read the input cell does not notice its change, not even to an array. |
+| [trialstale-manual](trialstale-manual/scenario.json) | Under manual calculation the same holds at the next calculation. |
+
+`trialstale-draws` of the same set is not here, because its RAND cells never compare.
 
 What no workbook here can show: how often a function is called, which needs a
 function that counts, and what conditional formats do during a range calculation.
