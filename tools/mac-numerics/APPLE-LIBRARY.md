@@ -106,6 +106,8 @@ differ. Among the 336 chosen without that aim it has 329.
 `aimed.py` asks where two versions of a library would differ first: right answers that lie almost in the middle between two
 numbers, the edges of tables, multiples of pi/2, the ends of the range. That is 306,564 questions to 19 functions.
 
+- **macOS 15 and macOS 26 give the same bits in every answer**: on an M processor, under Rosetta and on an Intel Mac. The changed
+  copy above gives the same answers on both, too.
 - The M half and the Intel half differ in 17,523 of them, Rosetta and the Intel Mac in 5,344. Every function asked here except
   `log` and `atan2` has at least one difference between two of the three.
 - **`tan` is `sin` divided by `cos`.** In the Intel half this holds for all 10,909 arguments of which we have all three, and in the
