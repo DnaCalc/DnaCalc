@@ -2514,12 +2514,12 @@ fn reduce_quadrant_66(u: &Unpacked) -> (Big, u8) {
 /// (cos d and sin(d)/d), fix the first coefficient on that grid and recompute
 /// the others. See docs/x87-atlas/CLAIMS.md for the rounding intervals used
 /// to constrain P and G on INTEL-6-60 (dc-gj1cr.7). Successive
-/// midpoints refine P[2] and bound the still provisional P[3].
+/// midpoints constrain P[2] and P[3] on both sides at 67 bits.
 const FPTAN_TABLE_P: [Big; 4] = [
     Big { neg: false, e: -2, m: 0xFFFF_FFFF_FFFF_FF45_0000_0000_0000_0000 },
     Big { neg: true, e: -5, m: 0xAAAA_AAAA_AA73_9F5C_C000_0000_0000_0000 },
     Big { neg: false, e: -10, m: 0xB60B_60A1_E636_5CE2_6000_0000_0000_0000 },
-    Big { neg: true, e: -16, m: 0xD007_311A_ADC7_7FCD_0000_0000_0000_0000 },
+    Big { neg: true, e: -16, m: 0xD007_311A_ADC7_7FE2_0000_0000_0000_0000 },
 ];
 const FPTAN_TABLE_Q: [Big; 4] = [
     Big { neg: false, e: -3, m: 0xAAAA_AAAA_AAAA_AA88_A000_0000_0000_0000 },
@@ -4311,6 +4311,31 @@ mod tests {
             (0x3ffa_9769_c196_3fd4_978a, 0x3fff_8132_83cf_0fca_651e, 0x173f, 0x3ffa_95f1_612f_2d31_98dc),
         ] {
             assert_eq!(intel::ext_fpatan(&value(y), &value(x), cw), value(expected));
+        }
+    }
+
+    /// INTEL-6-60. Opposite displacements from one centre expose
+    /// P[3] through the quotient or sine. The final pair of inputs
+    /// distinguishes both one-unit neighbours of its magnitude.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_table_cosine_final_term() {
+        let value = |neg, h: u128| pack_raw(neg, (h >> 64) as u16, h as u64);
+        for neg in [false, true] {
+            let x = value(neg, 0x3ffe_be8c_2729_4b7f_80c8);
+            assert_eq!(intel::ext_tan(&x, 0x133f), value(neg, 0x3ffe_ebca_3007_9d38_93d9));
+            let x = value(neg, 0x3ffe_a173_d8d6_b480_7f38);
+            let cw = if neg { 0x173f } else { 0x1b3f };
+            let s = value(neg, 0x3ffe_96f5_dec9_35d6_fa78);
+            let c = value(false, 0x3ffe_cec0_dba5_2b4d_5643 - u128::from(neg));
+            assert_eq!(intel::ext_sin(&x, cw), s);
+            assert_eq!(intel::ext_sincos(&x, cw), (s, c));
+        }
+        for (x, expected) in [
+            (0x3ffe_c167_6462_f231_9f5c, 0x3ffe_f11f_dba6_a29b_03fa),
+            (0x3ffe_bd68_94b6_b449_7cbb, 0x3ffe_e9b1_7587_b177_60e4),
+        ] {
+            assert_eq!(intel::ext_tan(&value(false, x), 0x133f), value(false, expected));
         }
     }
 

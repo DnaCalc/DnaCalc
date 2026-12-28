@@ -178,7 +178,7 @@ correction for cosine. Atlas seed 7175 exposed differences on all
 four. In units of the 67th bit relative to ca15448818, solving the
 intervals on INTEL-6-60 gives −70 for P[2] and between −1,596,387
 and −1,595,636 inclusive for the magnitude of P[3], holding P[0]
-and P[1] fixed. We use −1,596,012. The sine cubic Q is unchanged.
+and P[1] fixed. The first refinement used −1,596,012. The sine cubic Q is unchanged.
 The probes leave its last magnitude between −2,681 and +10 steps
 with the preceding coefficients fixed.
 
@@ -191,18 +191,25 @@ that differed fell from 77, 33, 27 and 60 respectively to 0 each.
 See `intel_trig_table_cosine_crossings`. The two small polynomials
 use a different evaluation below 1/4 and need separate checks.
 
-**Open table cosine regression.** Raising the focus budget to
+**Table cosine regression resolved on 2026-12-28.** Raising the focus budget to
 200,000 at seed 7175 exposed a new difference that was correct
 before the P change. At `3ffe:be8c27294b7f80c8` FPTAN under RN
 gives `3ffe:ebca30079d3893d9` on INTEL-6-60 and
-`3ffe:ebca30079d3893d8` in the model. At the opposite displacement
+`3ffe:ebca30079d3893d8` in 27ac7dcb0. At the opposite displacement
 from the same centre, `3ffe:a173d8d6b4807f38`, FSIN and the sine
 of FSINCOS under RU give `3ffe:96f5dec935d6fa78` on the processor
-and `3ffe:96f5dec935d6fa77` in the model. Both signs expose it.
-Reversing the inner midpoint gives a new lower bound on the magnitude
-of P[3]. With P[2] held fixed, the remaining interval is +144 through
-+376 units relative to the provisional P[3]. This needs an independent
-crossing before a further change.
+and `3ffe:96f5dec935d6fa77` in 27ac7dcb0. Both signs expose it.
+
+Aim at all three Horner midpoints together. A displacement has to
+survive the spacing of the input after adding the centre. Reverse
+the three roundings for each surviving observation. With P[2] fixed,
+the bounds on the change in P[3] magnitude are +167.564 and +168.037
+in units of its 67th bit relative to 27ac7dcb0. Only +168 survives.
+`intel_table_cosine_final_term` includes the six signed results and
+two witnesses rejecting the adjacent values. On 14 new crossings
+(seed 7860), differences on FPTAN, FSIN, FCOS and FSINCOS fell from
+7, 2, 2 and 4 to 0 each under the four modes. The 4,117 earlier
+inputs replayed across these four instructions lost no answers.
 
 ### Intel FPATAN inner cuts (2026-12-27)
 
