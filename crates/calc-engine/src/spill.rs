@@ -438,6 +438,18 @@ impl SpillIndex {
         Some(spill)
     }
 
+    /// Puts in the spills that moved with their cells, each unless it meets another. Deleted rows or columns can
+    /// bring a spill onto one above or left of it, or onto an array over fixed cells, which keeps its cells whichever
+    /// stands first.
+    pub(crate) fn insert_apart(&mut self, mut moved: Vec<Spill>) {
+        moved.sort_by_key(|spill| !spill.is_fixed());
+        for spill in moved {
+            if self.meeting(spill.area()).is_empty() {
+                self.insert(spill);
+            }
+        }
+    }
+
     /// The spill whose area holds `at`, its anchor included.
     pub(crate) fn covering(&self, at: CellKey) -> Option<&Spill> {
         self.by_anchor.get(&self.areas.covering(at)?)

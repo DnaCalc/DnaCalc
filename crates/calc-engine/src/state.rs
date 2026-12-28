@@ -1923,6 +1923,7 @@ impl EngineState {
         moved: &dyn Fn(CellKey) -> Option<CellKey>,
     ) -> EngineState {
         let mut state = self.rebuilt(inputs);
+        let mut spills = Vec::new();
         for old in self.nodes() {
             let at = old.anchor();
             let Some(to) = moved(at) else {
@@ -1936,17 +1937,14 @@ impl EngineState {
                     .results
                     .publish(node, to, result.clone().without_stamp(), None);
             }
-            if let Some(spill) = self.spills.get(at).and_then(|spill| spill.moved_to(to))
-                && state.spills.meeting(spill.area()).is_empty()
-            {
-                state.spills.insert(spill);
-            }
+            spills.extend(self.spills.get(at).and_then(|spill| spill.moved_to(to)));
             if let Some(spill) = self.cached_arrays.get(at).and_then(|spill| spill.moved_to(to))
                 && state.cached_arrays.meeting(spill.area()).is_empty()
             {
                 state.cached_arrays.insert(spill);
             }
         }
+        state.spills.insert_apart(spills);
         state
     }
 
@@ -2697,12 +2695,7 @@ impl EngineState {
         self.retired.clear();
         self.released_spills.clear();
         self.spills = SpillIndex::default();
-        for spill in held_spills {
-            // Deleted rows or columns can bring a spill onto one above or left of it.
-            if self.spills.meeting(spill.area()).is_empty() {
-                self.spills.insert(spill);
-            }
-        }
+        self.spills.insert_apart(held_spills);
         self.cached_arrays = cached_arrays;
         self.blocked_spills.clear();
         self.spill_epoch = self
