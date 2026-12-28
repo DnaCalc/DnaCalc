@@ -42,6 +42,16 @@ const CLASSIC_VIEWPORT_POINT: &str = r#"
 /// JavaScript that reads which line a cell paints along one of its sides. A thick or double line has three pixels:
 /// the cell before the grid line paints two of them and the next cell one (`share`), or a cell paints all three
 /// where nothing is drawn beyond it.
+/// The chart on the sheet has this title, and its first column is orange or as the file has it.
+macro_rules! shown_chart {
+    ($title:literal, $orange:literal) => {
+        Check::Js(concat!("the chart shows ", $title), concat!(
+            "(() => { const image = document.querySelector(\"[data-worksheet-chart='Region chart'] img\"); ",
+            "if (!image?.naturalWidth) return false; const svg = atob(image.src.split(',')[1]); ",
+            "return svg.includes('", $title, "') && /#ED7D31/i.test(svg) === ", $orange, "; })()"))
+    };
+}
+
 macro_rules! reading_lines {
     ($js:expr) => {
         concat!(
@@ -20138,10 +20148,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::WriteDownload("ReviewedMacro.xlsm", include_bytes!("../fixtures/reviewed-macro.xlsm")),
             Action::UploadDownloadTo("ReviewedMacro.xlsm", "open-file"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "ReviewedMacro.xlsm")),
-            Action::Wait(Check::TextContains("[data-dnacalc=macro-bar]", "Macros disabled for this workbook.")),
-            Action::Wait(Check::TextContains("[data-dnacalc=macro-bar]", "The file origin could not be verified")),
-            Action::Wait(Check::Absent("[data-dnacalc=enable-file-macros]")),
-            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-bar]", "Macros are off.")),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-bar]", "A web page cannot tell where a file came from.")),
+            Action::Wait(Check::Text("[data-dnacalc=run-guarded]", "Run Guarded")),
+            Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
             Action::Into("[data-dnacalc=macro-card] input", "Module1.Fill"),
             Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
             Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Macro security is Off.")),
@@ -20168,7 +20178,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::WriteDownload("MacroCallbacks.xlsm", include_bytes!("../fixtures/macro-callbacks.xlsm")),
             Action::UploadDownloadTo("MacroCallbacks.xlsm", "open-file"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "MacroCallbacks.xlsm")),
-            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
             Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
             Action::Wait(Check::Js(
                 "Guarded is chosen",
@@ -20328,7 +20338,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::WriteDownload("MacroPrompts.xlsm", include_bytes!("../fixtures/macro-prompts.xlsm")),
             Action::UploadDownloadTo("MacroPrompts.xlsm", "open-file"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "MacroPrompts.xlsm")),
-            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
             Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
             Action::Wait(Check::Js(
                 "Guarded is chosen",
@@ -20562,7 +20572,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[aria-label='Worksheets'] button[aria-current=true]", "Sheet2")),
             Action::Click("[aria-label='Worksheets'] button[data-sheet-tab]"),
             Action::Wait(Check::Text("[aria-label='Worksheets'] button[aria-current=true]", "Data")),
-            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
             Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
             Action::Wait(Check::Js(
                 "Guarded is chosen",
@@ -20694,7 +20704,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "the browser's print dialog is replaced by a count of the pages it would get",
                 "(window.__printed = [], window.print = () => window.__printed.push(document.querySelectorAll('[data-print-page]:not([hidden])').length), true)",
             )),
-            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
             Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
             Action::Wait(Check::Js(
                 "Guarded is chosen",
@@ -21197,7 +21207,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::WriteDownload("second.csv", b"two\r\nmore\r\n"),
             Action::UploadDownloadTo("MacroFiles.xlsm", "open-file"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "MacroFiles.xlsm")),
-            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
             Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
             Action::Wait(Check::Js(
                 "Guarded is chosen",
@@ -26273,7 +26283,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::WriteDownload("MacroEndless.xlsm", include_bytes!("../fixtures/macro-endless.xlsm")),
             Action::UploadDownloadTo("MacroEndless.xlsm", "open-file"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "MacroEndless.xlsm")),
-            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
             Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
             Action::Wait(Check::Js(
                 "Guarded is chosen",
@@ -27194,7 +27204,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::UploadDownloadTo("MacroBooks.xlsm", "open-file"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "MacroBooks.xlsm")),
             Action::Wait(Check::Js("one workbook closes without a question", "dispatchEvent(new Event('beforeunload', { cancelable: true }))")),
-            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
             Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
             Action::Wait(Check::Js(
                 "Guarded is chosen",
@@ -27348,7 +27358,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::WriteDownload("GroupedButtons.xlsm", include_bytes!("../fixtures/grouped-buttons.xlsm")),
             Action::UploadDownloadTo("GroupedButtons.xlsm", "open-file"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "GroupedButtons.xlsm")),
-            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
             Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
             Action::Wait(Check::Js(
                 "Guarded is chosen",
@@ -29164,6 +29174,53 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // The shot of the introduction film: a workbook's own button changes its chart in a page. The file is made by
+    // tools described in tests/fixtures/README.md.
+    Case {
+        name: "A workbook's button updates its chart after one press on Run Guarded, and works again in the saved copy",
+        actions: &[
+            Action::ClearDownloads,
+            Action::WriteDownload("ChartButton.xlsm", include_bytes!("../fixtures/chart-button.xlsm")),
+            Action::UploadDownloadTo("ChartButton.xlsm", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ChartButton.xlsm")),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-bar]", "Macros are off.")),
+            Action::Wait(Check::Text("[data-dnacalc=strip] [data-dnacalc=macro-security]", "Macros: Off")),
+            Action::Wait(shown_chart!("Sales of North", false)),
+            // A press before anybody decided asks, and nothing runs when the answer is no.
+            Action::Click("[data-worksheet-control]"),
+            Action::Wait(Check::Rendered("[data-dialog='held-macro'][data-dialog-ready='true']", true)),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dialog='held-macro']")),
+            Action::Wait(shown_chart!("Sales of North", false)),
+            Action::Wait(Check::Rendered("[data-dnacalc=run-guarded]", true)),
+            // The answer yes starts the macros and does what the press was for.
+            Action::Click("[data-worksheet-control]"),
+            Action::Wait(Check::Rendered("[data-dialog='held-macro'][data-dialog-ready='true']", true)),
+            Action::Click("dialog-ok"),
+            Action::Wait(shown_chart!("Sales of South", true)),
+            Action::Wait(Check::Absent("[data-dnacalc=macro-bar]")),
+            Action::Wait(Check::Absent("[data-dnacalc=refusal]")),
+            Action::Wait(Check::Text("[data-dnacalc=strip] [data-dnacalc=macro-security]", "Macros: Guarded")),
+            Action::Click("[data-worksheet-control]"),
+            Action::Wait(shown_chart!("Sales of East", true)),
+            // The copy has the button and the chart as they are now. It is another file, so it waits again.
+            Action::Click("[data-command='file.page']"),
+            Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='file.save-as']", true)),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.save-as']"),
+            Action::UploadDownloadTo("ChartButton (copy).xlsm", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ChartButton (copy).xlsm")),
+            Action::Wait(shown_chart!("Sales of East", true)),
+            Action::Click("[data-dnacalc=run-guarded]"),
+            Action::Wait(Check::Absent("[data-dnacalc=macro-bar]")),
+            Action::Wait(shown_chart!("Sales of East", true)),
+            Action::Click("[data-worksheet-control]"),
+            Action::Wait(shown_chart!("Sales of West", true)),
+        ],
+        checks: &[
+            Check::Text("[data-cell=H1]", "7"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -29176,7 +29233,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 743;
+const DIALOG_CASES: usize = 744;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29613,7 +29670,7 @@ const GREET: &[Action] = &[
     ),
     Action::UploadDownloadTo("Greeter.xlsm", "open-file"),
     Action::Wait(Check::Text("[class~='dna-book-title']", "Greeter.xlsm")),
-    Action::Click("review-file-macro"),
+    Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
     Action::Click("[data-dnacalc=macro-levels] button:nth-of-type(2)"),
     Action::Wait(Check::Attr(
         "[data-dnacalc=macro-levels] button:nth-of-type(2)",
@@ -33950,4 +34007,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("function-arguments", 740),
     dialog_single_case("map-time", 741),
     dialog_single_case("map-feedback", 742),
+    dialog_single_case("chart-button", 743),
 ];

@@ -511,7 +511,7 @@ fn reader(session: Session, place: Place, items: Memo<Vec<StripItem>>, item: Str
         StripItem::Macros => Memo::new(move |_| {
             let file = session.summary().and_then(|book| book.file_macros).filter(|file| !file.levels.is_empty());
             let Some(file) = file else { return Vec::new() };
-            let level = file.policy.level();
+            let level = file.runs_at();
             let marks = vec![mark("data-command", dna_kit::dialogs::macro_security::OPEN)];
             vec![Part { marks, ..Part::button(MACROS, level.meaning(), format!("Macros: {}", level.label())) }]
         }),
