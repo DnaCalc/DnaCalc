@@ -35,7 +35,7 @@ in; choose another there. Every view shows the same workbook, and what you chang
 | **Retro Grid** | The same grid with menus and toolbars, as Excel had before the ribbon. |
 | **Board** | The rows of a table as cards in columns, for example one column for each status. |
 | **Notebook** | Formulas one below the other, each with its result under it, and room for text. It works with the keys of Jupyter. |
-| **Model map** | Sheets, tables and named cells as boxes, with lines that show which uses which. |
+| **Model map** | A model as blocks and wires: named cells, and which formula uses which. It can run through time and draw what happens. |
 
 **The Notebook.** In a notebook you work down a page instead of across a grid: type a formula, see its result under it, and go on with the next.
 Open it from the same menu and type `Flights = 4 * 850`. The result shows while you type. Shift+Enter keeps it and opens the next cell, where
@@ -44,6 +44,14 @@ Open it from the same menu and type `Flights = 4 * 850`. The result shows while 
 cell, Esc leaves it, A and B add a cell above or below, M makes it text, D twice deletes it. The panel beside the page lists all of them and has
 buttons to insert the rest, such as a slider or a chart. The formulas are kept in the workbook on a hidden worksheet, so Excel can open the
 file and calculate it.
+
+**The Model map.** Here a model is a drawing: each block is a named cell, and a wire runs to each block that reads it. Type `Price = 120`, then
+`Revenue = Price * 1000`, and the second block is wired to the first. To model something that changes over time, press **Stock…**: a tank that
+starts at 20 and gains `Tap - Leak`. The model then has a clock, and the bar at the top runs it, pauses it, takes one step or goes back to the
+start. A condition such as `Level > 30` stops it by itself. The dot on the edge of a block puts its value on the scope, which draws it while the
+model runs. **Feedback** lists every loop in the model and says whether it strengthens a change or works against it. When a circle of formulas
+has no answer in Excel, it says that too, with ways to solve it. All of it is in ordinary cells, on worksheets you can open. In Excel the clock
+itself stands still, because it is a part of DNA Calc. An empty workbook offers three small models to try.
 
 **Apps.** An App is a page that belongs to one workbook: fields to fill in and the results, for people who use the model and don't need to see
 its cells. You make one with the **App builder** in the same menu.

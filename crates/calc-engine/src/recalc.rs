@@ -1681,6 +1681,7 @@ fn begin_with_scope(
     let empty = Progress::new(0);
     let candidates = state.certificates_in_doubt(inputs);
     state.certificate_candidates.clear();
+    state.origin_changed.clear();
     let invalid: Vec<_> = candidates
         .into_iter()
         .filter(|node| {
@@ -1732,7 +1733,12 @@ fn begin_with_scope(
         let epoch = state.contract.advance();
         state.contract.reach_at(invalid, epoch);
     }
-    let demanded = state.contract.demanded.clone();
+    // One entered formula is calculated alone, whatever else is due: only what follows from it can lead
+    // back to it. With iteration on it also matters whether it stands below another cycle.
+    let alone = requested_selection == EvalSelection::FormulaEntry
+        && !inputs.definitions().iteration().enabled()
+        && !state.tables_deferred;
+    let demanded = if alone { BTreeSet::new() } else { state.contract.demanded.clone() };
     let mut unbound: Vec<(NodeId, CellKey, Option<&FormulaText>)> = Vec::new();
     for &node in &state.pending {
         #[cfg(feature = "growth-counts")]
@@ -1806,14 +1812,13 @@ fn begin_with_scope(
     } else {
         requested_selection
     };
-    let force_roots: BTreeSet<NodeId> = if selection.forces_all() {
-        state
-            .nodes()
+    let force_roots: BTreeSet<NodeId> = match &scope {
+        _ if !selection.forces_all() => BTreeSet::new(),
+        CalcScope::Range(areas) => areas.iter().flat_map(|area| state.nodes_anchored_in(*area)).collect(),
+        _ => (state.nodes())
             .filter(|node| scope.contains(node.anchor()))
             .map(|node| node.id())
-            .collect()
-    } else {
-        BTreeSet::new()
+            .collect(),
     };
     if !force_roots.is_empty() {
         let affected = if force_roots.len() == state.node_count() {
@@ -1850,6 +1855,7 @@ fn begin_with_scope(
         }
     }
     let mut roots = match &state.published_mode {
+        _ if alone => BTreeSet::new(),
         Some(published) if *published != mode => state.by_anchor.values().copied().collect(),
         _ => {
             let mut roots = state.pending.clone();
@@ -1919,7 +1925,7 @@ fn begin_with_scope(
         .collect();
     }
     let mut cache = std::mem::take(&mut state.readers_cache);
-    cache.validate(state, inputs);
+    cache.validate(state, inputs, roots.len());
     let cone_reach = |node: NodeId, reader: NodeId| {
         !volatile_cone.contains(&node) || !reads_unread_only(state, inputs, node, reader)
     };
@@ -1950,6 +1956,18 @@ fn begin_with_scope(
         && divides_cycles(state, inputs, &scope, &cyclic)
     {
         return begin_with_scope(state, inputs, mode, scope, EvalSelection::SinglePass, empty_successor, poststate);
+    }
+    #[cfg(debug_assertions)]
+    if alone {
+        let mut due: BTreeSet<_> = state.pending.union(&state.contract.demanded).copied().collect();
+        due.retain(|node| state.node(*node).is_some());
+        due.extend(&order);
+        let areas = |node| published_areas(state, inputs, node);
+        if let Ok(all) = schedule(state, inputs, due, None, &areas, None, Some(state.closure_edge_limit), false) {
+            let here = |node: &&NodeId| scope.contains(live_anchor(state, **node));
+            debug_assert!(all.order.iter().filter(here).eq(order.iter().filter(here)), "the entered formula alone");
+            debug_assert!(all.cyclic.iter().filter(here).eq(cyclic.iter().filter(here)), "its cycle");
+        }
     }
     order.retain(|node| scope.contains(live_anchor(state, *node)));
     cyclic.retain(|node| scope.contains(live_anchor(state, *node)));
@@ -5075,11 +5093,12 @@ impl PartialEq for ReadersKey {
 #[derive(Debug, Default)]
 pub(crate) struct ReadersCache {
     key: Option<ReadersKey>,
-    entries: Vec<Option<CachedReaders>>,
+    entries: crate::slots::Slots<CachedReaders>,
     /// Each group's readers, as [`group_readers_into`] found them.
     groups: HashMap<ReadGroup, Box<[NodeId]>, BuildHasherDefault<crate::graph::BlockHasher>>,
     /// Each live node's place in cell order (sheet ID, then row, then column), by slot: the ready
     /// queue orders by it (dc-dxm: a u32 compares faster than a cell, and the order is the same).
+    /// Empty until a closure is large enough to gain from it.
     ranks: Vec<u32>,
     /// The order of the last recalculation of every formula, when it found no cycle (dc-dxm):
     /// with the key unchanged, the next one of every formula has the same closure and the same
@@ -5104,22 +5123,31 @@ pub(crate) struct Levels {
 }
 
 impl ReadersCache {
-    /// Empties the cache unless it was filled under what `state` and `inputs` now hold.
-    pub(crate) fn validate(&mut self, state: &EngineState, inputs: &ModelRoot) {
+    /// Empties the cache unless it was filled under what `state` and `inputs` now hold, for a closure
+    /// of `expected` nodes.
+    pub(crate) fn validate(&mut self, state: &EngineState, inputs: &ModelRoot, expected: usize) {
         let key = ReadersKey::of(state, inputs);
         if self.key.as_ref() != Some(&key) {
-            self.entries.clear();
+            self.entries = crate::slots::Slots::new(state.nodes.len(), expected);
             self.groups.clear();
             self.full_order = None;
             self.full_levels = std::sync::OnceLock::new();
             self.ranks.clear();
+            self.key = Some(key);
+        }
+    }
+
+    /// Whether [`Self::rank`] answers: always for a closure of a good share of the nodes. For a few
+    /// nodes numbering them all costs more than comparing cells.
+    fn ranks(&mut self, state: &EngineState, members: usize) -> bool {
+        if self.ranks.is_empty() && members >= state.node_count() / 16 {
             self.ranks.resize(state.nodes.len(), u32::MAX);
             for (rank, node) in state.by_anchor.values().enumerate() {
                 self.ranks[node.slot() as usize] =
                     u32::try_from(rank).expect("fewer than 2^32 formula nodes");
             }
-            self.key = Some(key);
         }
+        !self.ranks.is_empty()
     }
 
     /// The place of the live node `node` in cell order.
@@ -5129,8 +5157,8 @@ impl ReadersCache {
 
     /// The direct readers and the groups of `node` at `anchor`, when found before.
     fn get(&self, node: NodeId, anchor: CellKey) -> Option<(&[NodeId], &[ReadGroup])> {
-        match self.entries.get(node.slot() as usize) {
-            Some(Some(held)) if held.node == node && held.anchor == anchor => {
+        match self.entries.get(node.slot()) {
+            Some(held) if held.node == node && held.anchor == anchor => {
                 Some((&held.direct, &held.groups))
             }
             _ => None,
@@ -5138,16 +5166,8 @@ impl ReadersCache {
     }
 
     fn insert(&mut self, node: NodeId, anchor: CellKey, direct: &[NodeId], groups: &[ReadGroup]) {
-        let slot = node.slot() as usize;
-        if slot >= self.entries.len() {
-            self.entries.resize_with(slot + 1, || None);
-        }
-        self.entries[slot] = Some(CachedReaders {
-            node,
-            anchor,
-            direct: direct.into(),
-            groups: groups.into(),
-        });
+        let (direct, groups) = (direct.into(), groups.into());
+        self.entries.insert(node.slot(), CachedReaders { node, anchor, direct, groups });
     }
 
     /// The readers of `group`, when found before.
@@ -5557,11 +5577,12 @@ fn schedule(
             }
             let closure =
                 bounded_closure(state, inputs, &roots, Some(&mut *cache), areas, reach, limit)?;
-            let ordered = order(
-                &closure,
-                |node| cache.rank(node),
-                |node| live_anchor(state, node),
-            );
+            let cell = |node| live_anchor(state, node);
+            let ordered = if cache.ranks(state, closure.members.len()) {
+                order(&closure, |node| cache.rank(node), cell)
+            } else {
+                order(&closure, cell, cell)
+            };
             if every && let Ok(kept) = &ordered {
                 cache.full_order = Some(kept.clone());
                 cache.full_levels = std::sync::OnceLock::new();
@@ -8842,7 +8863,7 @@ fn evaluate_with(
                 Vec::new()
             };
             if local.boundary_used.get()
-                && let Some(span) = shared.boundary_caches.span(region)
+                && let Some(span) = shared.boundary_caches.span(state, inputs, region)
             {
                 if !boundary_caches.contains(&span) {
                     boundary_caches.push(span);
@@ -11595,7 +11616,7 @@ mod closure_tests {
         // A second full recalculation orders every formula through the filled readers cache.
         let every: BTreeSet<NodeId> = state.by_anchor.values().copied().collect();
         let mut cache = std::mem::take(&mut state.readers_cache);
-        cache.validate(&state, &root);
+        cache.validate(&state, &root, every.len());
         let areas = |node| published_areas(&state, &root, node);
         let scheduled = schedule(
             &state,

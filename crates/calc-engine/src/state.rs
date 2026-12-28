@@ -451,6 +451,9 @@ pub struct EngineState {
     pub(crate) rtd_readers: BTreeMap<calc_fml::TopicKey, BTreeSet<NodeId>>,
     pub(crate) certificate_candidates: BTreeSet<NodeId>,
     pub(crate) certificate_context: Option<(u64, u64)>,
+    /// The formulas whose published result came about otherwise than the one before, from a held value and
+    /// no longer from calculated ones or the reverse: their readers are candidates too.
+    pub(crate) origin_changed: BTreeSet<NodeId>,
     revision: AuthoredRevision,
     pub(crate) callables: calc_fml::CallableBindings,
     pub(crate) ids: Option<IdAllocator<NodeId>>,
@@ -482,8 +485,6 @@ pub struct EngineState {
     /// P02 Manual range calculation fulfils its own command but asks the next authorized
     /// calculation that includes these nodes to evaluate them again. This is demand, not an
     /// assertion that the just-published scoped value was computed from changed inputs.
-    /// The results as the sheets show them, kept from one evaluated text to the next: a macro calls Evaluate in a loop.
-    pub(crate) shown_results: std::sync::Mutex<Option<(crate::read::ShownVersion, Arc<crate::read::BoundarySnapshot>)>>,
     pub(crate) range_redemand: BTreeSet<NodeId>,
     /// The anchors of nodes removed since the last publication, whose results it removes.
     pub(crate) retired: BTreeSet<CellKey>,
@@ -748,7 +749,7 @@ impl EngineState {
         };
         let calculated = |before: &&FormulaResult| matches!(before, FormulaResult::Calculated { .. });
         if self.results.of(node).filter(calculated).is_some_and(|before| origin(before) != origin(&result)) {
-            self.certificate_context = None;
+            self.origin_changed.insert(node);
         }
         let array = self.cached_arrays.remove(at);
         let group = self.result_group(node, at);
@@ -837,7 +838,6 @@ impl EngineState {
             + 1
     }
     pub(crate) fn advance_view(&mut self) {
-        *self.shown_results.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         self.generation = self
             .view_sequence
             .fetch_update(
@@ -866,6 +866,7 @@ impl EngineState {
             rtd_readers: self.rtd_readers.clone(),
             certificate_candidates: self.certificate_candidates.clone(),
             certificate_context: self.certificate_context,
+            origin_changed: self.origin_changed.clone(),
             revision: self.revision,
             callables: self.callables.clone(),
             ids: None,
@@ -881,7 +882,6 @@ impl EngineState {
             bindings: self.bindings.clone(),
             results: self.results.clone(),
             pending: self.pending.clone(),
-            shown_results: std::sync::Mutex::new(None),
             range_redemand: self.range_redemand.clone(),
             retired: self.retired.clone(),
             last_tick: self.last_tick,
@@ -1078,6 +1078,7 @@ impl EngineState {
             rtd_readers: BTreeMap::new(),
             certificate_candidates: BTreeSet::new(),
             certificate_context: None,
+            origin_changed: BTreeSet::new(),
             callables: calc_fml::CallableBindings::default(),
             revision: inputs.revision(),
             ids: Some(IdAllocator::new()),
@@ -1093,7 +1094,6 @@ impl EngineState {
             bindings: Bindings::default(),
             results: Results::default(),
             pending: BTreeSet::new(),
-            shown_results: std::sync::Mutex::new(None),
             range_redemand: BTreeSet::new(),
             retired: BTreeSet::new(),
             last_tick: 0,
@@ -1491,9 +1491,12 @@ impl EngineState {
             return self.nodes().map(|node| node.id()).collect();
         }
         let mut nodes: BTreeSet<NodeId> = self.certificate_candidates.union(&self.certificate_watch).copied().collect();
-        if !self.contract.facility_roots.is_empty() {
+        let mut roots = self.contract.facility_roots.clone();
+        roots.extend(&self.origin_changed);
+        roots.retain(|node| self.node(*node).is_some());
+        if !roots.is_empty() {
             let areas = |node| crate::recalc::invalidation_areas(self, inputs, node);
-            nodes.extend(dirty_closure(self, inputs, self.contract.facility_roots.clone(), &areas).members());
+            nodes.extend(dirty_closure(self, inputs, roots, &areas).members());
         }
         nodes
     }
