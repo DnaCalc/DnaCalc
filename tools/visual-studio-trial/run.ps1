@@ -104,6 +104,11 @@ function Trial($name) {
         Start-Sleep 3; Get-Process devenv, dna-calc-desktop -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     }
 }
+# The very first start asks the person to sign in, unless a program made it.
+$first = New-Object -ComObject "VisualStudio.DTE.$($version.Split('.')[0]).0"
+Ask { $first.MainWindow.Visible = $true }; Start-Sleep 20; Ask { $first.Quit() }
+$first = $null; [GC]::Collect(); $null = Until { -not (Get-Process devenv -ErrorAction SilentlyContinue) } 40
+
 if ($Part -ne 'templates') {
     $name = "Try$($Part.Split('.')[0])"; Project $name $Part
     Trial $name *>&1 | Tee-Object "$result\$log"
@@ -116,7 +121,7 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $new = Start-Process $studio.productPath -PassThru; Start-Sleep 45; Picture 'start'
 try {
     $root = [Windows.Automation.AutomationElement]::FromHandle((Get-Process -Id $new.Id).MainWindowHandle)
-    function Named($from) { $from.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -Unique -First 60 }
+    function Named($from) { $from.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -Unique }
     'window: ' + ((Named $root) -join ' | ')
     $button = $root.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match 'new project' } | Select-Object -First 1
     if ($button) {
@@ -125,7 +130,7 @@ try {
         ($root.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match 'Search for templates' } | Select-Object -First 1).SetFocus()
         [Windows.Forms.SendKeys]::SendWait('Excel'); Start-Sleep 10; Picture 'new-project-excel'
         $root = [Windows.Automation.AutomationElement]::FromHandle((Get-Process -Id $new.Id).MainWindowHandle)
-        'window: ' + ((Named $root) -join ' | ')
+        'found: ' + ((Named $root | Where-Object { $_ -match 'Excel' }) -join ' | ')
     }
 } catch { "the New Project window was not read: $_" }
 Stop-Process $new -Force -ErrorAction SilentlyContinue
