@@ -65,6 +65,75 @@ fn parts(t: Big, c: &[Big]) -> (Big, Big, Big, Big, Big) {
     (z, even, odd, product, g)
 }
 
+// With v = z² the even half is c0 + v RN64(c2 + v c4).
+// Its outer cut can only see the last coefficient if the rounded
+// inner sum changes too. Walk crossings of the smooth outer sum,
+// predicting the inner phase and the residue of the cubic correction.
+// Only invert the quotient if both choices survive to the angle.
+fn direct_inner(t0: Big, rng: &mut Rng) -> Option<Args> {
+    let c = FPATAN_SMALL.map(abs);
+    let (z0, _, _, _, g) = parts(t0, &FPATAN_SMALL);
+    let v0 = cut(z0.mul(z0));
+    let inner = c[2].add(cut(v0.mul(c[4])));
+    let outer = c[0].add(cut(v0.mul(inner)));
+    let t = magnitude(t0);
+    let z = magnitude(z0);
+    let rate = 4. * t * z;
+    let speed =
+        rate * (magnitude(c[2]) + 2. * magnitude(v0) * magnitude(c[4])) * 2f64.powi(t0.e - outer.e);
+    let inner_speed = rate * magnitude(c[4]) * 2f64.powi(t0.e - inner.e - 3);
+    let tail = residue(t0.mul(z0).mul(rn(g)), t0.e);
+    let tail_speed = z
+        * (3. * magnitude(c[0]) - 5. * z * magnitude(c[1]) + 7. * z * z * magnitude(c[2])
+            - 9. * z.powi(3) * magnitude(c[3]));
+    for (delta, _) in Crossings::new(
+        residue(outer, outer.e),
+        speed,
+        phase(inner),
+        inner_speed,
+        0.003,
+    ) {
+        let f = tail + delta * tail_speed;
+        if (f - f.round()).abs() > 0.05 {
+            continue;
+        }
+        // Truncating the second copy of t in z creates plateaus.
+        // Look a full 64-bit unit on either side of the estimate.
+        for j in -9..=9 {
+            let m = (t0.m >> 61).checked_add_signed(delta.round() as i128 + j)?;
+            if !(1 << 66..3 << 65).contains(&m) {
+                continue;
+            }
+            let t = Big { m: m << 61, ..t0 };
+            let z = rn(t.mul(Big {
+                m: t.m >> 64 << 64,
+                ..t
+            }));
+            let v = cut(z.mul(z));
+            let h = c[2].add(cut(v.mul(c[4])));
+            let lo = Big {
+                m: h.m >> 64 << 64,
+                ..h
+            };
+            let half = |h| cut(c[0].add(cut(v.mul(h))));
+            let (a, b) = (half(lo), half(next(lo, 64, true)));
+            if a.m == b.m {
+                continue;
+            }
+            let p = parts(t, &FPATAN_SMALL).3;
+            let cube = cut(t.mul(z));
+            let angle = |e: Big| t.sub(cut(cube.mul(rn(e.sub(cut(p))))));
+            let (a, b) = (angle(a), angle(b));
+            if (a.m >> 63, a.m << 65 == 0) != (b.m >> 63, b.m << 65 == 0)
+                && let Some(pair) = invert(t, 0, rng)
+            {
+                return Some(pair);
+            }
+        }
+    }
+    None
+}
+
 pub(super) fn draw(rng: &mut Rng, small: bool) -> Option<Args> {
     let c: &[Big] = if small { &FPATAN_SMALL } else { &FPATAN_TABLE };
     let t0 = Big {
@@ -72,6 +141,9 @@ pub(super) fn draw(rng: &mut Rng, small: bool) -> Option<Args> {
         e: if small { -5 } else { -7 },
         m: (1 << 127) | ((rng.word() as u128) << if small { 62 } else { 63 }),
     };
+    if small && rng.below(3) == 0 {
+        return direct_inner(t0, rng);
+    }
     let t = magnitude(t0);
     if !small && t > 0.01557 {
         return None;
@@ -95,7 +167,11 @@ pub(super) fn draw(rng: &mut Rng, small: bool) -> Option<Args> {
     let tail = t0.mul(z0).mul(rn(g));
     let rate = z * (3. * magnitude(c[0]) - 5. * z * magnitude(c[1]) + 7. * z * z * magnitude(c[2]));
     let width = rate * 0.75 + t * z / scale * 1.35 + 0.00005;
-    let offset = if which == 0 && rng.sign() {
+    let offset = if small && which == 2 && rng.sign() {
+        // Small changes to c3 and c5 move the cut of the odd half
+        // by about z²/2 per unit of c3. Sample both sides of it.
+        (rng.below(129) as f64 - 64.) * 0.5 * z * z
+    } else if which == 0 && rng.sign() {
         (rng.below(201) as f64 - 100.) * 0.005 * z * z
     } else {
         0.

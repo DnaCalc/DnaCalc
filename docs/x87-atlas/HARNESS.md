@@ -158,18 +158,29 @@ With the same seed use `--focus 200000` to expose that control.
 For Intel FPATAN solve in 67-bit quotient units. Aim at the cut
 or nearest rounding in one half of the series while the cubic correction is crossing
 a unit of the quotient. Invert the table transform, then vary x
-until a representable y gives that same quotient. Reproduce the
-table and direct probes with these arguments.
+until a representable y gives that same quotient. On the direct
+path also walk successive cuts of the even sum in v = z². Predict
+both the phase of c2 + v c4 and the cubic residue at each cut,
+then check neighbouring quotient values and both inner roundings.
+This exposes the direct c4 error in 27ac7dcb0 with seed 7800.
+Reproduce the table and direct probes with these arguments.
 
 ```text
 search --only FPATAN --path table --seed 6250 --draws 5000 --focus 10000
-search --only FPATAN --path small --seed 6251 --draws 5000 --focus 100000
+search --only FPATAN --path small --seed 7800 --draws 5000 --focus 400000
 ```
 
 `--focus N` controls these extra attempts per path (default four
 times the draw budget). The
 `focus` line gives attempts and candidates passed to the usual
 stage checks. Their questions are already in the stage counts.
+
+A zero from a short run is weak evidence. With planted changes,
+the independent INTEL-6-207 review missed direct FPATAN c3 +40
+at 100,000 focused attempts and found it once at 1,500,000.
+FPTAN table Q[2] +8 escaped 20,000 attempts and was detected at
+300,000. Small H[4] +64 escaped even 300,000 attempts. Check
+the control for the particular term and path under investigation.
 
 `bound` gives remaining steps down and up in the coefficient's magnitude,
 holding the others fixed. `open` means unbounded by this run within 2^50
