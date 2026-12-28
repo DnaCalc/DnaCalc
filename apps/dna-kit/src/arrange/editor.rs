@@ -120,7 +120,7 @@ pub fn shown(session: Session) -> Option<Shown> {
         } else {
             (id.0.clone(), None, Some("This program does not have it".to_owned()))
         };
-        Row { id: id.clone(), name, origin, included: entry.is_some(), first: would.resolved.first.as_ref() == Some(id), problem }
+        Row { id: id.clone(), name, origin, included: entry.is_some(), first: would.resolved.first.as_ref() == Some(id), problem, looks: false }
     };
     let mut rows: Vec<Row> = would.resolved.entries.iter().map(|entry| row(&entry.id)).collect();
     // The rest of what is installed stands below, to be added.
@@ -132,6 +132,7 @@ pub fn shown(session: Session) -> Option<Shown> {
             rows.push(row(id));
         }
     }
+    one_grid(&mut rows);
     let docks = session.docks();
     let tools = tools.into_iter().map(|command| {
         let label = docks.iter().find(|dock| dock.command == command).map_or_else(|| command.clone(), |dock| dock.label.to_string());
@@ -139,6 +140,19 @@ pub fn shown(session: Session) -> Option<Shown> {
         (command, label, on)
     }).collect();
     Some(Shown { open: would.can_amend(), changed, draft, would, rows, tools, asks, said })
+}
+
+/// The Grid with the ribbon and the Grid with menus are one line, as they are one entry in the menu. Where an
+/// arrangement has only one of them, each keeps its own line.
+fn one_grid(rows: &mut Vec<Row>) {
+    let at = |menus| rows.iter().position(|row| row.id == workspace::grid_look(menus) && row.problem.is_none());
+    let (Some(ribbon), Some(menus)) = (at(false), at(true)) else { return };
+    if rows[ribbon].included != rows[menus].included {
+        return;
+    }
+    rows[ribbon].first |= rows[menus].first;
+    rows[ribbon].looks = true;
+    rows.remove(menus);
 }
 
 /// Changes the draft. What it says is shown with it, and a refused step leaves the draft as it was.

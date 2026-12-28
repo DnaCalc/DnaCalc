@@ -36,10 +36,13 @@ in; choose another there. Every view shows the same workbook, and what you chang
 | View | What it is for |
 |---|---|
 | **Grid** | Excel's grid, ribbon and keys. DNA Calc opens in it. |
-| **Retro Grid** | The same grid with menus and toolbars, as Excel had before the ribbon. |
 | **Board** | The rows of a table as cards in columns, for example one column for each status. |
 | **Notebook** | Formulas one below the other, each with its result under it, and room for text. It works with the keys of Jupyter. |
 | **Model map** | A model as blocks and wires: named cells, and which formula uses which. It can run through time and draw what happens. |
+
+**The grid without a ribbon.** If you prefer the menus and toolbars that Excel had before the ribbon, open the same menu in the grid and tick
+**Menus and toolbars instead of the ribbon**. It is off at first. DNA Calc remembers your choice for the next time; click it again to have the
+ribbon back.
 
 **The Notebook.** In a notebook you work down a page instead of across a grid: type a formula, see its result under it, and go on with the next.
 Open it from the same menu and type `Flights = 4 * 850`. The result shows while you type. Shift+Enter keeps it and opens the next cell, where
@@ -55,7 +58,11 @@ starts at 20 and gains `Tap - Leak`. The model then has a clock, and the bar at 
 start. A condition such as `Level > 30` stops it by itself. The dot on the edge of a block puts its value on the scope, which draws it while the
 model runs. **Feedback** lists every loop in the model and says whether it strengthens a change or works against it. When a circle of formulas
 has no answer in Excel, it says that too, with ways to solve it. All of it is in ordinary cells, on worksheets you can open. For Excel
-the clock is a [small add-in](add-ins.md#models-with-a-clock-in-excel) that comes with DNA Calc for Windows; its test in Excel is not finished. An empty workbook offers three small models to try.
+the clock is a [small add-in](add-ins.md#models-with-a-clock-in-excel) that comes with DNA Calc for Windows. An empty workbook offers three small models to try.
+
+The Model map also shows a workbook you were given. A large one starts with a block for each worksheet, and a wire where one reads another.
+Double-click a worksheet to see its formulas; a formula that was filled down a column is one block, however long the column is. The path at
+the top leads back.
 
 **Apps.** An App is a page that belongs to one workbook: fields to fill in and the results, for people who use the model and don't need to see
 its cells. You make one with the **App builder** in the same menu.

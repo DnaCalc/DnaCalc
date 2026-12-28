@@ -20907,12 +20907,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views.arrange']"),
             Action::Wait(Check::Rendered("arrange-views", true)),
             Action::Keys("[id='arrange-map-up']", "\u{e007}"),
-            Action::Wait(Check::TextContains("[data-arrange=summary]", "offers Retro Grid, Board, Model map, Notebook")),
+            Action::Wait(Check::TextContains("[data-arrange=summary]", "opens on Grid and offers Board, Model map, Notebook")),
             Action::Click("[id='arrange-classic-offer']"),
             Action::Wait(Check::Js("the keys are on the question", "document.activeElement?.id === 'arrange-ask'")),
             Action::Wait(Check::Js("the window is as it was", "window.__dnaProbe().arrangement.views[3] === 'notebook' && window.__dnaProbe().arranging.asks === 'classic'")),
             Action::Click("[data-arrange=replace]"),
-            Action::Wait(Check::TextContains("[data-arrange=summary]", "opens on Retro Grid")),
+            Action::Wait(Check::TextContains("[data-arrange=summary]", "opens on Board")),
             Action::Keys("[id='arrange-notebook-down']", "\u{e00c}"),
             Action::Wait(Check::Absent("[data-dnacalc=arrange-views]")),
             Action::Wait(Check::Js("cancel kept what was there",
@@ -20942,9 +20942,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         name: "Retro starts from the window, and its nine menus and two toolbars work by mouse and by key",
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
-            // Retro comes with DNA Calc: a person picks it from the list of views.
+            // Retro is a look of the Grid: a switch under the views.
             Action::Click("[data-node='views']"),
-            Action::Click("[data-node='views.custom.retro']"),
+            Action::Wait(Check::Attr("[data-node='views.grid-menus']", "aria-checked", "false")),
+            Action::Click("[data-node='views.grid-menus']"),
             Action::Wait(Check::Js("Retro is the view", "window.__dnaProbe().view === 'custom.retro'")),
             // Each menu by the mouse, passing from one to the next, then by its letter; Escape gives the keys back.
             Action::Click("[data-node='file']"),
@@ -21125,10 +21126,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.custom.retro']"),
             Action::Wait(Check::Js("Retro is the view again", "window.__dnaProbe().view === 'custom.retro'")),
-            // Beside it, Classic is as it always was.
+            // The Grid is not offered beside itself, and the switch brings the ribbon back.
             Action::Click("[data-node='views']"),
+            Action::Wait(Check::Attr("[data-node='views.grid-menus']", "aria-checked", "true")),
             Action::Click("[data-node='views.beside']"),
-            Action::Click("[data-node='views.beside.classic']"),
+            Action::Wait(Check::Rendered("[data-node='views.beside.notebook']", true)),
+            Action::Wait(Check::Absent("[data-node='views.beside.classic']")),
+            Action::Click("[data-node='views.grid-menus']"),
             Action::Wait(Check::Js("Classic has the keys and its own ribbon", "window.__dnaProbe().view === 'classic' && !document.querySelector('[data-dnacalc=view-bars]') && !document.querySelector('.dna-book-deck').hidden")),
         ],
         checks: &[
@@ -26599,7 +26603,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     },
     // dc-1eqyi: a view that came with DNA Calc is changed in place, and Manage views brings it back.
     Case {
-        name: "Retro Grid is changed in place, Manage views says so, and Undo customization brings it back at Apply",
+        name: "The Grid with menus is changed in place, Manage views says so, and Undo customization brings it back at Apply",
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Click("[data-node='views']"),
@@ -26607,10 +26611,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "(() => { const menu = document.querySelector('.dna-view-menu [role=menu]'); \
                  const all = [...menu.querySelectorAll('*')].filter(e => !e.children.length).map(e => e.textContent.trim()).filter(text => text); \
                  const at = text => all.indexOf(text); \
-                 return at('Retro Grid') === at('Grid') + 1 && at('Board') === at('Grid') + 2 && at('App builder') > at('Model map') \
+                 return all.filter(text => /Grid|Retro/.test(text)).join() === 'Grid' && at('Board') === at('Grid') + 1 && at('Menus and toolbars instead of the ribbon') > at('Model map') && at('App builder') > at('Model map') \
                     && !!menu.querySelector('[role=separator]') && !all.includes('Views') && !all.includes('Apps in this workbook') && !all.includes('App') \
                     && !all.some(text => /^(Ctrl\\+Alt|Alt\\+Shift)\\+\\d$/.test(text)) && at('Panels') > at('Side by side with') && at('Customize…') > at('Panels'); })()")),
-            Action::Click("[data-node='views.custom.retro']"),
+            Action::Click("[data-node='views.grid-menus']"),
             Action::Wait(Check::Rendered("[data-node='window']", true)),
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.customize']"),
@@ -26632,7 +26636,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.customize']"),
             Action::Click("[data-node='views.arrange']"),
-            Action::Wait(Check::Js("the row says customized", "window.__dnaProbe().arranging.rows.filter(row => row.customized).map(row => row.id).join() === 'custom.retro'")),
+            Action::Wait(Check::Js("the row says customized", "window.__dnaProbe().arranging.rows.filter(row => row.customized).map(row => row.id).join() === 'classic'")),
             Action::Wait(Check::TextContains("arrange-views", "customized")),
             Action::Click("[data-arrange=undo]"),
             Action::Wait(Check::Js("the draft has it as it came, the window not yet",

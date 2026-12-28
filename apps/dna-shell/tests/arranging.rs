@@ -139,7 +139,7 @@ fn dc_ukuui__order_first_tools_and_switching_are_applied_together() {
     step(&|draft, now| draft.shift(now, &id("notebook"), true));
     step(&|draft, now| draft.offer_tool(now, Arrangement::EXPLORER_TOOL, false));
     step(&|draft, now| draft.offer_tool(now, "inspector.dock", false));
-    assert_eq!(included(session)[..4], ["classic", "notebook", "custom.retro", "app"]);
+    assert_eq!(included(session)[..4], ["notebook", "classic", "custom.retro", "app"]);
     session.command("arrange.apply").unwrap();
     page.settle();
     let again = start(None, &store).session;
@@ -152,6 +152,35 @@ fn dc_ukuui__order_first_tools_and_switching_are_applied_together() {
     editor::edit(again, |draft, now| draft.let_switch(now, false)).unwrap();
     again.command("arrange.apply").unwrap();
     assert_eq!(offered(again), ["notebook"]);
+}
+
+/// Native-only: opens workbooks through the real workbook service.
+#[test]
+fn dc_ukuui__the_grid_and_its_other_look_are_one_line() {
+    let store = Store::default();
+    let page = start(None, &store);
+    let session = page.session;
+    session.command("view.grid-menus").unwrap();
+    session.command("arrange.open").unwrap();
+    let grid = |session| shown(session).rows.into_iter().filter(|row| row.name.contains("Grid")).collect::<Vec<_>>();
+    let rows = grid(session);
+    assert_eq!((rows.len(), rows[0].id.clone(), rows[0].first, rows[0].looks), (1, id("classic"), true, true));
+    // It goes as one, after another view is chosen to open first, and new views are still offered by themselves.
+    editor::drop_view(session, &id("classic"), false).unwrap();
+    assert!(shown(session).asks.unwrap().instead.iter().all(|row| !row.name.contains("Grid")));
+    editor::replace_with(session, &id("map")).unwrap();
+    assert!(shown(session).would.arrangement.include_installed);
+    assert!(!included(session).iter().any(|view| view == "classic" || view == "custom.retro"));
+    session.command("arrange.apply").unwrap();
+    page.settle();
+    assert_eq!(session.view(), id("map"));
+    // The next window keeps the look the person chose, for when the Grid is offered again.
+    let again = start(None, &store).session;
+    again.command("arrange.open").unwrap();
+    editor::follow(again, None).unwrap();
+    assert_eq!(shown(again).would.resolved.first, Some(id("classic")), "Reset is as it came");
+    again.command("arrange.cancel").unwrap();
+    assert!(again.arrangement().unwrap().menus);
 }
 
 /// Native-only: opens workbooks through the real workbook service.
@@ -174,7 +203,7 @@ fn dc_ukuui__a_view_that_opens_first_goes_only_after_another_is_chosen() {
     // A file under the bare ID of one of DNA Calc's own views does not come in as a view of the person's own.
     assert!(editor::import(session, &ledger("Mine").replace("custom.ledger", "map")).is_err());
     let own = |session| shown(session).rows.into_iter().filter(|row| row.id.0.starts_with("custom.")).map(|row| row.name).collect::<Vec<_>>();
-    assert_eq!(own(session), ["Retro Grid", "Ledger", "Other ledger", "Third"]);
+    assert_eq!(own(session), ["Ledger", "Other ledger", "Third"]);
     let text = editor::export(session, Some(&id("custom.ledger-3"))).unwrap();
     assert!(text.contains(r#""name": "Third""#), "{text}");
 
@@ -202,7 +231,7 @@ fn dc_ukuui__a_view_that_opens_first_goes_only_after_another_is_chosen() {
     page.settle();
     assert_eq!((session.view(), offered(session)), (id("custom.ledger-2"), vec!["custom.ledger-2".to_owned()]));
     session.command("arrange.open").unwrap();
-    assert_eq!(own(session), ["Other ledger", "Retro Grid", "Third"]);
+    assert_eq!(own(session), ["Other ledger", "Third"]);
     // A view that Default takes in by itself goes without a trace in the arrangement.
     editor::follow(session, None).unwrap();
     editor::drop_view(session, &id("custom.ledger-3"), true).unwrap();
