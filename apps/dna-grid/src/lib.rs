@@ -394,8 +394,9 @@ fn subtract_selection(session: Session, active: Key, previous: &[Area], removed:
 
 /// Look for the stroke on the outside of the selected rectangle at the pointer.
 fn selected_border(session: Session, drawn: Area, event: &leptos::ev::MouseEvent) -> Option<Direction> {
-    // On a Mac Cmd is the key that copies what is dragged.
-    if !matches!(event.button(), 0 | 2) || event.meta_key() && !dna_kit::mac::on_mac() || event.alt_key()
+    // On a Mac Cmd is the key that copies what is dragged. Alt, which takes the drag to another sheet's tab, can be held
+    // before the press or come after it.
+    if !matches!(event.button(), 0 | 2) || event.meta_key() && !dna_kit::mac::on_mac()
         || session.mode() != InputMode::Ready
     {
         return None;
@@ -4070,7 +4071,7 @@ fn worksheet(
                             let Some(CellHit { key, drawn, on_checkbox, on_button, .. }) = hit(&event) else { return };
                             // Its two clicks have ticked and cleared the checkbox, or used the button of a label.
                             if editable && !on_checkbox && on_button.is_none() && session.mode() != InputMode::Point {
-                                if let Some(direction) = selected_border(session, drawn, &event).filter(|_| !dna_kit::mac::control_held(&event)) {
+                                if let Some(direction) = selected_border(session, drawn, &event).filter(|_| !dna_kit::mac::control_held(&event) && !event.alt_key()) {
                                     let _ = session.run(&Invocation {
                                         command: CommandId::new(data_edge_command(direction, event.shift_key())),
                                         args: serde_json::Value::Null,
