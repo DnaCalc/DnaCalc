@@ -53,7 +53,9 @@ also updates the MSI hashes in `installer-manifest.json` and regenerates `SHA256
 `calcvba-service.exe` and `calcvba-cli.exe` once beside `dna-calc-desktop.exe`. These two are built from the CalcVBA commit that DNA Calc is built
 with. DNA Calc names them to the editor it opens (`CALCVBA_SERVICE`, `CALCVBA_CLI`). `package installer` then puts all of it into DNA Calc's MSI, with a
 component for each folder; uninstalling also removes what an update added to these folders. This needs `msibuild`, which comes with `wixl` or `msitools`.
-Neither the MSI nor DNA Calc brings .NET, which DNA Kode needs. A package without `--dna-kode` is as before. Signing keeps the signatures that
+Neither the MSI nor DNA Calc brings .NET, which DNA Kode needs. DNA Calc starts `DnaKode.Loader.exe` where the
+folder has it (code_editor.rs has its exit codes), and that one looks for .NET and offers it. The MSI then has a Start menu entry for DNA Kode; where an
+update brought the loader, DNA Calc makes that entry at its next start, once. A package without `--dna-kode` is as before. Signing keeps the signatures that
 Microsoft and others have on their libraries in `DnaKode`, and signs only the files there that have none.
 
 `cargo xtask package onecalc-clean-run --package DNA-OneCalc --work EMPTY --out DIR --x1 X1.xll --x5 X5Native64.xll`

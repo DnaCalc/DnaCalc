@@ -91,7 +91,9 @@ DNA Calc has no code editor of its own, where Excel has its Visual Basic window.
 you like, and your edits come back into the workbook while it is open. This works in DNA Calc on your computer, not in a browser page.
 
 The first time, DNA Calc asks which program is your editor. If you answer No, it shows the folder with the macros, and you open the files
-yourself. On Windows, DNA Kode opens without a question where it was installed with DNA Calc or stands beside it. To choose another editor later, search for the
+yourself. On Windows, DNA Kode opens without a question where it was installed with DNA Calc or stands beside it. DNA Kode needs Microsoft's .NET,
+which DNA Calc doesn't install: if your computer has none that fits, DNA Kode asks before it installs it, and you can choose another editor there
+instead. To choose another editor later, search for the
 command **Choose the code editor for macros**. On Linux programs are often in `/usr/bin`: type the path, such as
 `/usr/bin/code`. An editor that runs in a terminal needs a small script that starts the terminal: choose the
 script.
