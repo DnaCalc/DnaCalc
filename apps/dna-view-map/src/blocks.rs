@@ -1,8 +1,9 @@
-//! The model as blocks and wires: what a small workbook's items are once the cells of a clock and of each memory
+//! The model as blocks and wires: what the items of a picture are once the cells of a clock and of each memory
 //! are one block each. The rules here are pure; `canvas` draws the result.
 
 use super::*;
-use crate::model::{Model, Role, names_read};
+use crate::model::{Level, Model, Role, Step, names_read};
+use calc_skin::Response;
 use crate::time::{self, Clock, Memory, Words};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -24,6 +25,10 @@ pub(super) enum Kind {
     Range,
     Run,
     Table,
+    /// A closed worksheet.
+    Sheet,
+    /// A closed part of a worksheet.
+    Region,
     /// A name that formulas read and the workbook doesn't have.
     Missing,
 }
@@ -39,12 +44,19 @@ impl Kind {
             Self::Range => "range",
             Self::Run => "run",
             Self::Table => "table",
+            Self::Sheet => "sheet",
+            Self::Region => "region",
             Self::Missing => "missing",
         }
     }
 
     pub fn remembers(self) -> bool {
         matches!(self, Self::Stock | Self::Memory)
+    }
+
+    /// It has more in it, on a picture of its own.
+    pub fn opens(self) -> bool {
+        matches!(self, Self::Sheet | Self::Region | Self::Table)
     }
 }
 
@@ -54,12 +66,21 @@ pub(super) struct Block {
     /// The cells it stands for. For a clock or a memory, the cell that shows its value.
     pub area: Area,
     pub name: Option<String>,
-    /// What its cell holds as entered. For a memory, what it becomes with each tick.
+    /// What its cell holds as entered: the first cell of a filled formula. For a memory, what it becomes with each tick.
     pub entry: String,
     pub memory: Option<Memory>,
+    /// What a closed block holds, in words.
+    pub note: Option<String>,
+    pub fails: bool,
+    /// Each cell of a filled formula reads the one before or after it.
+    pub step: Option<Step>,
 }
 
 impl Block {
+    pub fn new(kind: Kind, area: Area) -> Self {
+        Self { kind, area, name: None, entry: String::new(), memory: None, note: None, fails: false, step: None }
+    }
+
     pub fn at(&self) -> Key {
         self.area.0
     }
@@ -86,18 +107,30 @@ pub(super) struct Wire {
     pub to: usize,
     pub into: Into,
     pub dynamic: bool,
+    pub step: Option<Step>,
+}
+
+/// What one round of a loop takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Round {
+    /// Nothing: the circle is within one calculation.
+    Calculation,
+    /// The loop runs along filled formulas, from one row or column to the next. It is no circle of cells.
+    Row,
+    /// It passes a memory.
+    Tick,
 }
 
 /// Blocks that feed each other in a circle, in the direction of the wires.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Loop {
     pub blocks: Vec<usize>,
-    /// It passes a memory, so each round takes a tick. Otherwise the circle is within one calculation.
-    pub through_time: bool,
+    pub round: Round,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Picture {
+    pub level: Level,
     pub blocks: Vec<Block>,
     pub wires: Vec<Wire>,
     pub loops: Vec<Loop>,
@@ -110,7 +143,9 @@ pub(super) struct Picture {
 impl Picture {
     pub fn block_at(&self, at: Key) -> Option<usize> {
         let part = |block: &Block| block.memory.is_some_and(|held| [Some(held.next), held.start, Some(held.odd), Some(held.even)].contains(&Some(at)));
-        self.blocks.iter().position(|block| contains(block.area, at) || part(block))
+        // The smallest of the blocks with this cell: a range can take in formulas that stand in it.
+        let size = |Area(first, last): Area| u64::from(last.2 - first.2 + 1) * u64::from(last.3 - first.3 + 1);
+        (0..self.blocks.len()).filter(|&index| contains(self.blocks[index].area, at) || part(&self.blocks[index])).min_by_key(|&index| size(self.blocks[index].area))
             .or_else(|| self.clock.filter(|clock| clock.cells().any(|cell| cell == at)).and_then(|_| self.blocks.iter().position(|block| block.kind == Kind::Clock)))
     }
 
@@ -122,21 +157,18 @@ impl Picture {
         self.names.iter().find(|(held, _)| held.eq_ignore_ascii_case(name)).map(|(_, at)| *at)
     }
 
-    /// Whether a change that goes round this loop comes back in its own direction (`true`) or the other way. `None`
-    /// where a formula has more in it than the view reads, or a cell has no name.
-    pub fn feeds_itself(&self, circle: &Loop, value: &dyn Fn(Key) -> Option<f64>) -> Option<bool> {
-        let values = |name: &str| self.cell_of(name).and_then(value);
-        let mut up = true;
-        for (index, &from) in circle.blocks.iter().enumerate() {
-            let to = circle.blocks[(index + 1) % circle.blocks.len()];
-            let watched = self.name_of(self.blocks[from].at())?;
-            match crate::sense::direction(&self.blocks[to].entry, watched, &values)? {
-                std::cmp::Ordering::Greater => {}
-                std::cmp::Ordering::Less => up = !up,
-                std::cmp::Ordering::Equal => return None,
-            }
+    /// The formulas of this loop, each with the cell it takes the change from. `None` where the loop runs along filled
+    /// formulas: there each round is about other cells.
+    pub fn steps_of(&self, circle: &Loop) -> Option<Vec<(Key, Key)>> {
+        // A range hands on what stands in it.
+        let blocks: Vec<_> = circle.blocks.iter().map(|&at| &self.blocks[at]).filter(|block| block.kind != Kind::Range).collect();
+        if blocks.is_empty() || blocks.iter().any(|block| !block.single() || block.kind == Kind::Clock) {
+            return None;
         }
-        Some(up)
+        Some((0..blocks.len()).map(|index| {
+            let to = blocks[(index + 1) % blocks.len()];
+            (to.memory.map_or(to.at(), |memory| memory.next), blocks[index].at())
+        }).collect())
     }
 
     /// The cells whose values the picture shows or records.
@@ -148,7 +180,16 @@ impl Picture {
     }
 }
 
-/// The blocks of a small workbook. `entries` holds what each single cell of the model holds, and `missing` the
+/// Whether a change that goes round these formulas comes back in its own direction (`true`) or the other way.
+pub(super) fn feeds_itself(answers: &[Response]) -> Option<bool> {
+    answers.iter().try_fold(true, |up, answer| match answer {
+        Response::Rises => Some(up),
+        Response::Falls => Some(!up),
+        Response::Stays | Response::Unknown => None,
+    })
+}
+
+/// The blocks of a picture. `entries` holds what each single cell of the model holds, and `missing` the
 /// names that formulas read and the workbook doesn't have, with the items that read them.
 pub(super) fn picture(model: &Model, entries: &BTreeMap<Key, String>, missing: &[(String, Vec<usize>)], sheet: &dyn Fn(&str) -> Option<Sheet>) -> Picture {
     let single = |index: usize| {
@@ -192,7 +233,7 @@ pub(super) fn picture(model: &Model, entries: &BTreeMap<Key, String>, missing: &
             }
         }
         let name = find(shown).and_then(|index| model.items[index].name.clone());
-        blocks.push(Block { kind: Kind::Clock, area: Area(shown, shown), name, entry: entries.get(&clock.tick).cloned().unwrap_or_default(), memory: None });
+        blocks.push(Block { name, entry: entries.get(&clock.tick).cloned().unwrap_or_default(), ..Block::new(Kind::Clock, Area(shown, shown)) });
     }
     for (at, memory) in &memories {
         let place = blocks.len();
@@ -204,29 +245,34 @@ pub(super) fn picture(model: &Model, entries: &BTreeMap<Key, String>, missing: &
         }
         let next = entries.get(&memory.next).cloned().unwrap_or_default();
         let kind = if name.as_ref().is_some_and(|name| added(&next, name).is_some()) { Kind::Stock } else { Kind::Memory };
-        blocks.push(Block { kind, area: Area(*at, *at), name, entry: next, memory: Some(*memory) });
+        blocks.push(Block { name, entry: next, memory: Some(*memory), ..Block::new(kind, Area(*at, *at)) });
     }
     for (index, item) in model.items.iter().enumerate() {
         if places[index].is_some() {
             continue;
         }
         places[index] = Some((blocks.len(), Part::Own));
+        let kind = match item.role {
+            Role::Input if single(index).is_some() => Kind::Value,
+            Role::Input => Kind::Range,
+            Role::Formula => Kind::Formula,
+            Role::Run => Kind::Run,
+            Role::Table => Kind::Table,
+            Role::Sheet => Kind::Sheet,
+            Role::Region => Kind::Region,
+        };
+        let shows = single(index).or((kind == Kind::Run).then_some(item.area.0));
         blocks.push(Block {
-            kind: match item.role {
-                Role::Input if single(index).is_some() => Kind::Value,
-                Role::Input => Kind::Range,
-                Role::Formula => Kind::Formula,
-                Role::Run => Kind::Run,
-                Role::Table => Kind::Table,
-            },
-            area: item.area,
             name: item.name.clone(),
-            entry: single(index).and_then(|at| entries.get(&at)).cloned().unwrap_or_default(),
-            memory: None,
+            entry: shows.and_then(|at| entries.get(&at)).cloned().unwrap_or_default(),
+            note: item.note.clone(),
+            fails: item.fails,
+            step: item.step,
+            ..Block::new(kind, item.area)
         });
     }
 
-    let mut wires = BTreeMap::<(usize, usize, Into), bool>::new();
+    let mut wires = BTreeMap::<(usize, usize, Into), (bool, Option<Step>)>::new();
     for link in &model.links {
         let (Some((from, source)), Some((to, reader))) = (places[link.source], places[link.reader]) else { continue };
         let into = match reader {
@@ -242,22 +288,22 @@ pub(super) fn picture(model: &Model, entries: &BTreeMap<Key, String>, missing: &
         if own || within_clock {
             continue;
         }
-        wires.entry((from, to, into)).and_modify(|held| *held &= link.dynamic).or_insert(link.dynamic);
+        wires.entry((from, to, into)).and_modify(|(held, _)| *held &= link.dynamic).or_insert((link.dynamic, link.step));
     }
     for (name, readers) in missing {
         let from = blocks.len();
         let nowhere = Key(u32::MAX, from as u32, 1, 1);
-        blocks.push(Block { kind: Kind::Missing, area: Area(nowhere, nowhere), name: Some(name.clone()), entry: String::new(), memory: None });
+        blocks.push(Block { name: Some(name.clone()), ..Block::new(Kind::Missing, Area(nowhere, nowhere)) });
         for &reader in readers {
             if let Some((to, part)) = places[reader] {
-                wires.insert((from, to, if part == Part::Next { Into::Next } else { Into::Formula }), true);
+                wires.insert((from, to, if part == Part::Next { Into::Next } else { Into::Formula }), (true, None));
             }
         }
     }
-    let wires: Vec<_> = wires.into_iter().map(|((from, to, into), dynamic)| Wire { from, to, into, dynamic }).collect();
-    let loops = loops(blocks.len(), &wires);
+    let wires: Vec<_> = wires.into_iter().map(|((from, to, into), (dynamic, step))| Wire { from, to, into, dynamic, step }).collect();
+    let loops = loops(&blocks, &wires);
     let names = (0..model.items.len()).filter_map(|index| Some((model.items[index].name.clone()?, single(index)?))).collect();
-    Picture { blocks, wires, loops, clock, names, notes: model.notes.clone() }
+    Picture { level: model.level, blocks, wires, loops, clock, names, notes: model.notes.clone() }
 }
 
 /// What a memory adds to itself with each tick, when its formula is its own name and then a sum: `=Level+In-Out`.
@@ -281,41 +327,54 @@ pub(super) fn added(formula: &str, name: &str) -> Option<String> {
     Some(rest.to_owned())
 }
 
-/// The circles of the wires, the shortest first, each once.
-fn loops(count: usize, wires: &[Wire]) -> Vec<Loop> {
-    let mut readers = vec![Vec::new(); count];
-    for wire in wires {
-        readers[wire.from].push((wire.to, wire.into));
+/// The circles of the wires, each once: those within one calculation first, and then the shortest.
+fn loops(blocks: &[Block], wires: &[Wire]) -> Vec<Loop> {
+    // A worksheet, a part of one or a table that reads another and is read by it says nothing of its cells.
+    let closed = |at: usize| blocks[at].kind.opens();
+    let mut readers = vec![Vec::new(); blocks.len()];
+    for wire in wires.iter().filter(|wire| !closed(wire.from) && !closed(wire.to)) {
+        readers[wire.from].push(wire);
     }
+    let round = |path: &[(usize, Option<&Wire>, usize)], last: &Wire| {
+        let passed: Vec<&Wire> = path.iter().filter_map(|(_, wire, _)| *wire).chain([last]).collect();
+        let steps: BTreeSet<Step> = passed.iter().filter_map(|wire| wire.step).collect();
+        if passed.iter().any(|wire| wire.into == Into::Next) {
+            Round::Tick
+        } else if steps.len() == 1 && path.iter().all(|&(at, ..)| blocks[at].kind == Kind::Run) {
+            Round::Row
+        } else {
+            Round::Calculation
+        }
+    };
     let mut found = Vec::<Loop>::new();
     let mut steps = 0;
     // Each circle is found from the first of its blocks, passing only later ones.
-    for first in 0..count {
-        let mut path = vec![(first, false, 0)];
-        while let Some((at, timed, next)) = path.last_mut() {
+    for first in 0..blocks.len() {
+        let mut path: Vec<(usize, Option<&Wire>, usize)> = vec![(first, None, 0)];
+        while let Some((at, _, next)) = path.last_mut() {
             steps += 1;
             if steps > LOOP_STEPS {
                 break;
             }
-            let Some(&(to, into)) = readers[*at].get(*next) else {
+            let Some(&wire) = readers[*at].get(*next) else {
                 path.pop();
                 continue;
             };
             *next += 1;
-            let timed = *timed || into == Into::Next;
-            if to == first {
+            if wire.to == first {
+                let round = round(&path, wire);
                 let blocks: Vec<_> = path.iter().map(|(at, ..)| *at).collect();
                 match found.iter_mut().find(|held| held.blocks == blocks) {
                     // The same blocks can be joined twice; the circle within one calculation is the one to name.
-                    Some(held) => held.through_time &= timed,
-                    None => found.push(Loop { blocks, through_time: timed }),
+                    Some(held) => held.round = held.round.min(round),
+                    None => found.push(Loop { blocks, round }),
                 }
-            } else if to > first && !path.iter().any(|(at, ..)| *at == to) {
-                path.push((to, timed, 0));
+            } else if wire.to > first && !path.iter().any(|(at, ..)| *at == wire.to) {
+                path.push((wire.to, Some(wire), 0));
             }
         }
     }
-    found.sort_by_key(|held| (held.through_time, held.blocks.len(), held.blocks.clone()));
+    found.sort_by_key(|held| (held.round, held.blocks.len(), held.blocks.clone()));
     found.truncate(MAX_LOOPS);
     found
 }
@@ -349,14 +408,14 @@ mod tests {
 
     /// Named cells in rows, and which rows read which.
     fn small(cells: &[(&str, &str)], reads: &[(&str, &str)]) -> Picture {
-        let items: Vec<_> = (1..).zip(cells).map(|(row, (name, entry))| Item {
-            area: Area(at(row), at(row)), name: Some((*name).into()), role: if entry.starts_with('=') { Role::Formula } else { Role::Input },
+        let items: Vec<_> = (1..).zip(cells).map(|(row, (name, entry))| {
+            Item::new(Area(at(row), at(row)), if entry.starts_with('=') { Role::Formula } else { Role::Input }).named(*name)
         }).collect();
         let place = |name: &str| cells.iter().position(|(held, _)| *held == name).unwrap();
-        let mut links: Vec<_> = reads.iter().map(|(reader, source)| Link { source: place(source), reader: place(reader), dynamic: false }).collect();
+        let mut links: Vec<_> = reads.iter().map(|(reader, source)| Link { source: place(source), reader: place(reader), dynamic: false, step: None }).collect();
         links.sort_unstable();
         let entries = (1..).zip(cells).map(|(row, (_, entry))| (at(row), (*entry).to_owned())).collect();
-        let model = Model { rows: vec![0; items.len()], items, links, notes: vec![] };
+        let model = Model { rows: vec![0; items.len()], items, links, ..Model::default() };
         picture(&model, &entries, &[], &|_| None)
     }
 
@@ -387,10 +446,12 @@ mod tests {
         assert_eq!(shown, [(Kind::Clock, "Time"), (Kind::Stock, "Level"), (Kind::Formula, "Drain")]);
         let wires: Vec<_> = picture.wires.iter().map(|wire| (wire.from, wire.to, wire.into)).collect();
         assert_eq!(wires, [(1, 0, Into::Stop), (1, 2, Into::Formula), (2, 1, Into::Next)]);
-        assert_eq!(picture.loops, [Loop { blocks: vec![1, 2], through_time: true }]);
+        assert_eq!(picture.loops, [Loop { blocks: vec![1, 2], round: Round::Tick }]);
         assert_eq!(picture.block_at(at(9)), Some(1), "a part of the memory leads to its block");
-        let value = |held: Key| Some(if held == at(7) { 5.0 } else { 1.0 });
-        assert_eq!(picture.feeds_itself(&picture.loops[0], &value), Some(false), "what drains works against the level");
+        assert_eq!(picture.steps_of(&picture.loops[0]), Some(vec![(at(12), at(7)), (at(9), at(12))]), "the drain reads the level, and the next level the drain");
+        assert_eq!(feeds_itself(&[Response::Rises, Response::Falls]), Some(false), "what drains works against the level");
+        assert_eq!(feeds_itself(&[Response::Falls, Response::Falls]), Some(true));
+        assert_eq!(feeds_itself(&[Response::Rises, Response::Unknown]), None);
         assert_eq!(tank("=Drain").blocks[1].kind, Kind::Memory);
     }
 
@@ -402,9 +463,26 @@ mod tests {
             &[("Interest", "Average"), ("Average", "Open"), ("Average", "Close"), ("Close", "Open"), ("Close", "Interest"), ("Self", "Self")],
         );
         assert_eq!(picture.loops, [
-            Loop { blocks: vec![4], through_time: false },
-            Loop { blocks: vec![0, 2, 1], through_time: false },
+            Loop { blocks: vec![4], round: Round::Calculation },
+            Loop { blocks: vec![0, 2, 1], round: Round::Calculation },
         ]);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn filled_formulas_that_wait_for_the_row_before_are_no_circle() {
+        let run = |column: u32| Item::new(Area(Key(0, 0, 3, column), Key(0, 0, 20, column)), Role::Run);
+        let link = |source: usize, reader: usize, step: Option<Step>| Link { source, reader, dynamic: false, step };
+        let drawn = |links: Vec<Link>, last: Item| {
+            let model = Model { items: vec![run(2), last], links, ..Model::default() };
+            picture(&model, &BTreeMap::new(), &[], &|_| None).loops
+        };
+        // Interest reads the balance of the row before, and the balance the interest of its own row.
+        let rows = vec![link(0, 1, None), link(1, 0, Some(Step::Before))];
+        assert_eq!(drawn(rows.clone(), run(3)), [Loop { blocks: vec![0, 1], round: Round::Row }]);
+        assert_eq!(drawn(vec![link(0, 1, None), link(1, 0, None)], run(3)), [Loop { blocks: vec![0, 1], round: Round::Calculation }]);
+        // Two worksheets or tables that read each other say nothing of their cells.
+        assert_eq!(drawn(rows, Item::new(Area(at(3), at(9)), Role::Table)), []);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

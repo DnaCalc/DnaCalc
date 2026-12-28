@@ -6,6 +6,7 @@ pub mod arrange;
 mod assistant;
 pub mod border_pen;
 pub mod shapes;
+pub mod changes;
 pub mod charts;
 pub mod checkboxes;
 pub mod pivots;

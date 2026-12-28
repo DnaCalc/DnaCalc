@@ -63,7 +63,7 @@ pub(super) fn commands(session: Session) -> Vec<ViewCommand> {
 
 /// Everything is typed in the work area itself.
 fn own_entry(session: Session) -> bool {
-    session.layout().own_entry || session.local::<dna_kit::view::OwnEntry>().0.get()
+    session.layout().own_entry
 }
 
 /// The parts of the band above the stage, in order. A view the window was built with has both, unless

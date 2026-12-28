@@ -8,7 +8,7 @@ Clusters: `CL-07-01`–`CL-07-12` · Governing decisions: `D-03`, `D-59`–`D-64
 
 Govert, 28 December 2026: "It should be a different world in the same universe. Again, do research about these modelling environments, get the time director easy to set up, figure out how feedback systems should be presented... Logging and charting hooked into ports for debugging and oscilloscoping, Geek out a bit, but keep it honest on top of the spreadsheet engine."
 
-This section says what the Model map is for a workbook small enough to draw whole: up to 150 formulas and 150 items, on the page **Workbook**. Larger workbooks open as the sheets and blocks of the sections below. Where this section and an older one differ, this one holds.
+This section says what the Model map is, for a workbook of any size. There is one canvas (Govert, 28 December 2026: "clean up the two maps"). Where this section and an older one differ, this one holds.
 
 **The rule.** Everything on the canvas is a cell, a name, a formula or a setting that Excel has, and the panel beside it names each one. The view writes formulas and draws values. It calculates nothing: only the engine does. A scope draws what the engine answered.
 
@@ -66,7 +66,9 @@ There are two kinds and they never look alike.
 
 The two ways out are different models, and the text says so. Repeating looks for values that agree with each other. Remembering makes the circle a history.
 
-R or B is read from the formulas with the present values: the view follows the sign of each step with sums, products, quotients, `MIN`, `MAX`, `IF` and the like. Where it can't tell, it shows a question mark. It never tells which loop is stronger.
+R or B comes from the engine. It calculates each formula of the loop twice more, with the value before it a little higher and a little lower, and says whether the result went up, went down or stayed (`WorkbookQuery::Responses`). Nothing in the workbook changes. Every function is covered, because it is the engine's own calculation. Where a formula does not respond at the present values, the loop has a question mark. It never tells which loop is stronger.
+
+A filled formula in which each cell reads the one before it, such as a running balance, is a third kind: one round takes a row or a column. It is no circle, and it is listed as such.
 
 ### Ports, scope and log
 
@@ -79,14 +81,32 @@ R or B is read from the formulas with the present values: the view follows the s
 
 ### The canvas
 
-Blocks place themselves from left to right in the direction of the wires. A block that a person drags stays there; the workbook keeps that as a view document that Excel ignores, and **Tidy up** clears it. The canvas has no Name Box, formula bar or sheet tabs, because everything is typed in its own line; the maps of single sheets keep them. An empty workbook offers three models that run: a thermostat with a late sensor, foxes and rabbits, and interest on the average balance (a circle without time).
+Blocks place themselves from left to right in the direction of the wires. A block that a person drags stays there; the workbook keeps that as a view document that Excel ignores, and **Tidy up** clears it. The canvas has no Name Box, formula bar or sheet tabs, because everything is typed in its own line. An empty workbook offers three models that run: a thermostat with a late sensor, foxes and rabbits, and interest on the average balance (a circle without time).
+
+### Workbooks of any size
+
+A workbook with up to 150 formulas is drawn whole. A larger one has three levels, all on the same canvas with the same blocks, wires, scope and panel:
+
+| Level | Blocks | Opened by |
+|---|---|---|
+| Workbook | One for each worksheet, with how many formulas it has and which errors | The start. A workbook with one worksheet in use starts at that one |
+| Worksheet | Named cells, single formulas, filled formulas as one block each with a small line of their values, tables, and what they read from other worksheets | Double-click, Enter or ⤢ on a worksheet |
+| A part | The same, for a table, a region or the range that is selected | The same on a region or a table |
+
+- **A filled formula is one block**, however many cells it has. It is one idea, and Excel's users fill it as one.
+- A worksheet with more than about 60 blocks is folded into regions: cells that stand together. Each is a block that opens. When that is not enough, the first 120 are drawn and a line says how many are left.
+- A block without a name takes the text beside or above its cells as its caption, with the address after it. It is what a person would call it.
+- What feeds nothing and is fed by nothing stands in rows below the model, so that it does not stretch it.
+- The path above the canvas says where you are and leads back. The panel lists every worksheet, what the chosen block reads and what reads it.
+- The time bar stays with the whole model. A part shows it when the clock is in that part.
+- A picture never says less than it knows: errors in a folded block are told on it.
 
 ### Not done
 
 - More than 20 ticks a second, or a run of a thousand ticks at once.
 - Sensitivity runs over many values of an input, and which loop dominates.
 - A scope that records while another view is on the screen.
-- Groups of blocks on the canvas.
+- Groups of blocks that a person makes and names.
 
 ---
 

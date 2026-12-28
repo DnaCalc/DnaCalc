@@ -255,7 +255,7 @@ pub enum StripContents {
 /// Text is being typed in a field of the view that is no cell entry of the workbook yet: a new cell of the Notebook,
 /// or its Markdown. The view says so, and the status strip then shows Edit.
 #[derive(Clone, Copy, Default)]
-pub struct FieldEntry(pub leptos::prelude::RwSignal<bool>);
+pub struct FieldEntry(pub RwSignal<bool>);
 
 /// The fixed layout a view declares: the public blocks it places on the stage and what it asks of the
 /// shell around it. The shell and the kit decide from this what to offer, never from a view's identity,
@@ -275,11 +275,6 @@ pub struct ViewLayout {
     /// they belong to a worksheet's selection, which it doesn't show.
     pub own_entry: bool,
 }
-
-/// Set while a view that shows worksheets in some of its places shows one where everything is typed in place, as
-/// [`ViewLayout::own_entry`] says for a whole view.
-#[derive(Clone, Copy, Default)]
-pub struct OwnEntry(pub RwSignal<bool>);
 
 /// The layout of a view as the session holds it, the same for a compiled view and an installed document.
 #[derive(Clone, Debug, PartialEq, Eq)]

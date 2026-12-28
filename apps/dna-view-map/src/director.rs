@@ -3,7 +3,8 @@
 
 use super::*;
 use crate::recording::short;
-use crate::studio::{Reading, Turn, is_true, number};
+use crate::clock::Turn;
+use crate::studio::{Reading, is_true, number};
 
 /// The clock ticks at most this often: it is looked at every 50 milliseconds.
 const RATES: [&str; 5] = ["1", "2", "5", "10", "20"];
