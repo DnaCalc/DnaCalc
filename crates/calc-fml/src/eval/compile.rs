@@ -562,7 +562,9 @@ fn compile_analyzed_as(
         },
         form,
         indirect_spill_anchor: form == FormulaForm::Dynamic,
+        over_numbers: false,
     };
+    plan.over_numbers = plan.is_over_numbers();
     if plan.calls().any(|call| matches!(call.spelling(), "OFFSET" | "INDEX"))
         && let Some(array) = super::legacy::indirect_spill_anchor(expression)
     {
