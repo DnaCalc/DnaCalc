@@ -19439,6 +19439,20 @@ fn dc_e5t02_8__a_collapsed_mark_without_a_group_stops_no_row_edit_and_custom_vie
     }
 }
 
+/// An empty consolidation is no reason to refuse a copy of the worksheet; one with ranges is (dc-3zb90).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3zb90__an_empty_consolidation_goes_with_a_copied_sheet() {
+    for (element, copied) in [("<dataConsolidate/>", true), (r#"<dataConsolidate><dataRefs count="1"><dataRef ref="A1" sheet="Sheet1"/></dataRefs></dataConsolidate>"#, false)] {
+        let bytes = package_with_part_from(&calc_host::blank_package(), "xl/worksheets/sheet1.xml", |xml| {
+            xml.replace("<sheetData/>", &format!("<sheetData/>{element}"))
+        });
+        let book = session(&bytes);
+        let sheet = book.host().sheets()[0].id();
+        assert_eq!(book.host().loaded().sheet_content_outside_model(sheet).is_none(), copied, "{element}");
+    }
+}
+
 /// A list from another sheet stands in the file's extension list. It follows shifted and sorted cells as any other does.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

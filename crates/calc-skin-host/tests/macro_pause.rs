@@ -2418,6 +2418,7 @@ fn a_click_runs_the_macro_of_an_object() {
         prints: true,
         locked: true,
         disabled: false,
+        lock_aspect: false,
         look: Default::default(),
         list: Default::default(),
     };

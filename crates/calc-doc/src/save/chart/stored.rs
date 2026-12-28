@@ -1578,9 +1578,12 @@ fn child_patches(
 
 /// The drawing part with its shape anchors put in the order `layout` gives: each stored top-level object's place
 /// in the part takes the object next in that order, a new one written where it comes (`new[n]`); what else the
-/// part holds (charts, controls) keeps its place. New ones after the last stored one, and `tail`, go at the end.
-pub(crate) fn arrange(xml: &XmlPart, layout: &[Slot], new: &[Vec<u8>], tail: &[u8]) -> Result<Vec<u8>, SaveRefusal> {
+/// part holds (charts, controls) keeps its place; one of `legacy` may be missing. New ones after the last stored one, and `tail`, go at the end.
+pub(crate) fn arrange(xml: &XmlPart, layout: &[Slot], legacy: &BTreeSet<u32>, new: &[Vec<u8>], tail: &[u8]) -> Result<Vec<u8>, SaveRefusal> {
     let ix = index(xml)?;
+    // Controls and embedded objects may stand in the legacy drawing only, which has no order with this one.
+    let held: BTreeSet<u32> = ix.top().iter().filter_map(|&(_, id)| id).collect();
+    let layout: Vec<Slot> = layout.iter().copied().filter(|slot| !matches!(slot, Slot::Stored(id) if legacy.contains(id) && !held.contains(id))).collect();
     let stored: BTreeSet<u32> = layout.iter().filter_map(|s| if let Slot::Stored(id) = s { Some(*id) } else { None }).collect();
     let top = ix.top();
     let by_id: BTreeMap<u32, usize> = top.iter().filter_map(|&(c, id)| id.filter(|id| stored.contains(id)).map(|id| (id, c))).collect();

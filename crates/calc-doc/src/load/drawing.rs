@@ -222,7 +222,7 @@ fn finish_controls(package: &Package, sheet_part: &str, controls: &mut Vec<FormC
     let stated = controls.len();
     for shape in vml_controls(package, sheet_part) {
         if let Some(control) = controls[..stated].iter_mut().find(|control| control.id == shape.id) {
-            control.hidden = shape.hidden;
+            (control.hidden, control.lock_aspect) = (shape.hidden, shape.lock_aspect);
             if control.caption.is_none() {
                 control.caption = shape.caption;
             }
@@ -231,6 +231,7 @@ fn finish_controls(package: &Package, sheet_part: &str, controls: &mut Vec<FormC
             }
         } else if let Some(mut control) = shape.form {
             control.look.font = shape.font.filter(|_| control.kind == "Button");
+            control.lock_aspect = shape.lock_aspect;
             controls.push(control);
         }
     }
@@ -243,6 +244,8 @@ struct VmlControl {
     /// The font its caption starts in.
     font: Option<ControlFont>,
     hidden: bool,
+    /// Whether it keeps its proportions.
+    lock_aspect: bool,
     /// The whole control, when it is a Forms control.
     form: Option<FormControl>,
     /// Another object, such as an ActiveX control: where it stands and what else only this drawing says of it in a file
@@ -342,7 +345,8 @@ fn vml_controls(package: &Package, sheet_part: &str) -> Vec<VmlControl> {
                 list_fill_range: vml_text(data, "FmlaRange"),
                 prints: data.child("PrintObject").is_none() || vml_flag(data, "PrintObject"),
             });
-            shapes.push(VmlControl { id, caption, font, hidden, form, place });
+            let lock_aspect = node.child("lock").is_some_and(|lock| matches!(lock.attribute("aspectratio"), Some("t" | "true")));
+            shapes.push(VmlControl { id, caption, font, hidden, lock_aspect, form, place });
         }
         for child in &node.children {
             walk(child, shapes);
@@ -486,6 +490,7 @@ fn vml_form_control(shape: &Node, data: &Node, id: u32, caption: Option<&str>, h
         prints: data.child("PrintObject").is_none() || flag("PrintObject"),
         locked: data.child("Locked").is_none() || flag("Locked"),
         disabled: flag("Disabled"),
+        lock_aspect: false,
         look: ControlLook {
             font: None,
             across: text("TextHAlign").map(|side| side.to_ascii_lowercase()),
@@ -755,6 +760,7 @@ fn form_controls(package: &Package, relationships: Option<&crate::opc::Relations
             prints: !matches!(properties.attribute("print"), Some("0" | "false")),
             locked: !matches!(properties.attribute("locked"), Some("0" | "false")),
             disabled: properties.flag("disabled"),
+            lock_aspect: false,
             look: ControlLook {
                 font: None,
                 across: pr.attribute("textHAlign").map(str::to_ascii_lowercase),

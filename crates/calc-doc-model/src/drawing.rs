@@ -865,6 +865,8 @@ pub struct FormControl {
     pub locked: bool,
     /// `controlPr disabled`: it can't be used.
     pub disabled: bool,
+    /// The legacy drawing's `o:lock aspectratio`: one side changes with the other.
+    pub lock_aspect: bool,
     /// How the caption is written.
     pub look: ControlLook,
     /// What a list or combo box shows and how much of it can be chosen.

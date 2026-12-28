@@ -1579,6 +1579,7 @@ fn scroll_bar() -> calc_doc::model::FormControl {
         prints: true,
         locked: true,
         disabled: false,
+        lock_aspect: false,
         look: Default::default(),
         list: Default::default(),
     }
@@ -1635,6 +1636,7 @@ fn plain_control(id: u32, kind: &str, from: (u32, u32), to: (u32, u32)) -> calc_
         prints: true,
         locked: true,
         disabled: false,
+        lock_aspect: false,
         look: Default::default(),
         list: Default::default(),
     }

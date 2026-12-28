@@ -200,6 +200,49 @@ impl LaterProperties {
     }
 }
 
+/// The engine's state with the cells whose results are out of date, once a reader has asked for them: a macro reads one
+/// cell after the other while nothing changes. Everything that may change the state forgets them.
+#[derive(Debug)]
+pub(crate) struct HeldEngine {
+    state: EngineState,
+    stale: std::sync::OnceLock<Arc<[CellKey]>>,
+}
+
+impl From<EngineState> for HeldEngine {
+    fn from(state: EngineState) -> Self {
+        Self { state, stale: std::sync::OnceLock::new() }
+    }
+}
+
+impl std::ops::Deref for HeldEngine {
+    type Target = EngineState;
+    fn deref(&self) -> &EngineState {
+        &self.state
+    }
+}
+
+impl std::ops::DerefMut for HeldEngine {
+    fn deref_mut(&mut self) -> &mut EngineState {
+        self.stale.take();
+        &mut self.state
+    }
+}
+
+impl HeldEngine {
+    /// [`EngineState::stale`], worked out once for each state.
+    pub(crate) fn stale_cells(&self, model: &ModelRoot) -> Option<Arc<[CellKey]>> {
+        if model.revision() != self.state.revision() {
+            return None;
+        }
+        if let Some(stale) = self.stale.get() {
+            debug_assert_eq!(Some(&**stale), self.state.stale(model).as_deref(), "the state changed unnoticed");
+            return Some(stale.clone());
+        }
+        let stale: Arc<[CellKey]> = self.state.stale(model)?.into();
+        Some(self.stale.get_or_init(|| stale).clone())
+    }
+}
+
 /// One open workbook: the workbook calc-doc loaded from a package (which keeps the package for a
 /// later save), the current authored revision of its model, and the engine state at that
 /// revision. The host is the one owner that changes either: [`crate::dispatch`] commits an edit
@@ -217,7 +260,7 @@ pub struct HostState {
     /// one, which is `model`.
     pub(crate) loaded: LoadedWorkbook,
     pub(crate) model: Arc<ModelRoot>,
-    pub(crate) engine: EngineState,
+    pub(crate) engine: HeldEngine,
     pub(crate) options: HostOptions,
     /// Regional meanings of undeclared built-ins; authored style records retain their IDs.
     pub(crate) builtin_formats: std::collections::BTreeMap<u32, String>,
@@ -854,7 +897,7 @@ impl HostState {
             sheet_identities,
             loaded,
             model,
-            engine,
+            engine: engine.into(),
             builtin_formats: crate::format::builtin_formats(&options),
             options,
             work: None,
@@ -1220,7 +1263,8 @@ impl HostState {
     /// Answers as `version` of Excel from the next recalculation on. The caller has every formula calculated.
     pub(crate) fn set_excel_version(&mut self, version: calc_func::ExcelVersion) {
         self.options.excel_version = version;
-        self.engine.set_environment(Some(self.entry_environment()));
+        let environment = Some(self.entry_environment());
+        self.engine.set_environment(environment);
     }
 
     /// What `read` makes of the cells as `region` shows their values.
@@ -1234,7 +1278,8 @@ impl HostState {
     /// Reads and shows numbers and dates in `region` from now on. The caller has every formula calculated.
     pub(crate) fn set_region(&mut self, region: crate::FormatProfile) {
         self.options.locale = Some(region);
-        self.engine.set_environment(Some(self.entry_environment()));
+        let environment = Some(self.entry_environment());
+        self.engine.set_environment(environment);
     }
 
     /// Sets the clock NOW and TODAY read, as a 1900-system serial date and time. The evaluator
@@ -2036,7 +2081,8 @@ impl HostState {
     /// Counts the workbook's dates from 1904 or from 1900. No formula is calculated for it.
     pub(crate) fn set_date1904(&mut self, on: bool) {
         std::sync::Arc::make_mut(&mut self.settings).attributes.insert("date1904", on.then(|| "1".to_owned()));
-        self.engine.set_environment_from_now_on(self.entry_environment());
+        let environment = self.entry_environment();
+        self.engine.set_environment_from_now_on(environment);
     }
 
     /// Whether the workbook counts its dates from 1904 (`workbookPr`'s `date1904`): as set since opening, else as the
