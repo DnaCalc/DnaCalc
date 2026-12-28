@@ -240,6 +240,21 @@ run on, as Excel does. Your program can choose `intel` or `amd` instead, and the
 also fix the date and time, the random numbers, the regional settings and the version of Excel.
 [Settings in the guide]({{guide}}/README.md)
 
+## Underneath: soft_x87 {#x87}
+
+The x87 is the part of a PC's processor that calculates with 80 bits. Older programs use it, and so does Excel for some functions. Intel's
+and AMD's do not always give the same last bit. [soft_x87](https://github.com/DnaCalc/soft_x87) gives the logarithms, exponentials and
+angles of either one in software, the same on every machine:
+
+| In Python | Gives |
+|---|---|
+| `soft_x87.ln(121.78, "intel")` | 4.802216138180428 |
+| `soft_x87.ln(121.78, "amd")` | 4.8022161381804285 |
+
+It knows nothing of spreadsheets, and you can use it without DNA Calc, from Python, JavaScript, C#, C or Rust. The code is
+[on GitHub](https://github.com/DnaCalc/soft_x87), and the packages will follow there. The Intel model has no known difference from the
+processor. The AMD model is very close: a search is finding differences on the hardest numbers, and they are being repaired.
+
 ## Tell us
 
 Something missing, or an answer that differs from Excel? [Open an issue](https://github.com/DnaCalc/DnaCalc/issues) on GitHub, where
