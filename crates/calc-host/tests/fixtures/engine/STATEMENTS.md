@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **568 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **577 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 568 or select a group](#run-from-the-repository-root).
+[Run all 577 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -54,6 +54,48 @@ This snapshot covers the first 429 workbooks on 28 December 2026. Only the cases
 | An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
 
 ## Further experiments
+
+### Row visibility and recalculation
+
+Across 78 new workbooks and 680 states, **37 workbooks differed** between Excel and DNA Calc at `a881cec2d`. Of 4,131 formula readings, 3,600 matched and 531 differed. None were refused. One discrepancy can affect several cells and persist over many steps. A second Excel session for each batch reproduced 431 states across the 37 differing cases and 13 controls.
+
+| Experiments | Workbooks | With differences | Formula readings that differed |
+|---|---:|---:|---:|
+| [Manual hiding, filters and aggregate options](#hidden-rows-and-filtered-rows) | 23 | 3 | 22 |
+| [Repeating a filter or a hide operation](#repeating-a-filter-or-a-hide-operation) | 12 | 5 | 88 |
+| [Helpers and dynamic arrays](#visibility-through-helper-formulas) | 10 | 2 | 38 |
+| [Spill references and explicit ranges](#a-hidden-spill-child-and-two-addresses-for-the-same-range) | 12 | 10 | 82 |
+| [Recalculation outside the selected rows](#which-visibility-commands-trigger-another-calculation) | 12 | 10 | 201 |
+| [Matching filter keys](#matching-filter-keys) | 9 | 7 | 100 |
+
+Start with [one circular cell](cw-rowpass-count/scenario.json) to observe calculation passes, [a spill and its rectangle](creator-spillhide-rebuild/scenario.json) to isolate when a result becomes stale, and [hiding before filtering](creator-visibility-mixed/scenario.json) for the difference between manual and filtered visibility.
+
+### Matching filter keys
+
+The amounts are 2, 4, 8, 16 and 32 in row order. Each subtotal uniquely identifies which rows Excel and DNA Calc included. These observations apply to the AutoFilter criteria passed by the test script.
+
+- [Blanks](creator-filterkey-blanks/scenario.json). The blank filter gives 14 in Excel and 2 in DNA Calc. Excel includes the missing key, the empty formula result and the ordinary space. Neither includes the nonbreaking space or zero.
+- [Numbers stored as text](creator-filterkey-numeric/scenario.json). Filtering for `=2` gives 54 versus 62. The extra 8 comes from text `02`. In Excel, `<>2` then gives 44, so equality and inequality do not split this mixed column into complementary sets.
+- [Error values and labels](creator-filterkey-error/scenario.json). For `=#N/A` Excel includes the error and the text with that spelling, giving 6. DNA Calc gives 2.
+- [Spaces](creator-filterkey-spaces/scenario.json). For `=a` Excel gives 30 and DNA Calc gives 6. Excel includes leading and trailing ordinary spaces in this example.
+
+```text
+cargo xtask scenario --case creator-filterkey-blanks --case creator-filterkey-numeric --case creator-filterkey-error --out target/filter-keys
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 9 workbooks and 78 states. Of 608 formula readings, 508 matched and 100 differed. A fresh Excel session reproduced all 78 states in 9 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Ablebits / Filter blank and non-blank cells](https://www.ablebits.com/office-addins-blog/excel-filter-add-use-remove/) | [creator-filterkey-blanks](creator-filterkey-blanks/scenario.json) | Select blanks and non-blanks among a missing key, an empty formula result, two kinds of space and a numeric zero. | 15 | 0 |
+| [Ablebits / Filter blank and non-blank cells](https://www.ablebits.com/office-addins-blog/excel-filter-add-use-remove/) | [creator-filterkey-boolean](creator-filterkey-boolean/scenario.json) | Filter a logical constant, logical formula, text TRUE, number one and false. Compare equality and negation. | 5 | 0 |
+| [Ablebits / Filter blank and non-blank cells](https://www.ablebits.com/office-addins-blog/excel-filter-add-use-remove/) | [creator-filterkey-error](creator-filterkey-error/scenario.json) | Filter actual errors alongside text with the same spelling. Replace an error with its text while filtered. | 20 | 0 |
+| [Ablebits / Filter data with wildcards](https://www.ablebits.com/office-addins-blog/excel-wildcard-find-replace-filter-formulas/) | [creator-filterkey-literal](creator-filterkey-literal/scenario.json) | Compare literal question mark, asterisk and tilde with single-character and unrestricted patterns. | 0 | 0 |
+| [Ablebits / Filter blank and non-blank cells](https://www.ablebits.com/office-addins-blog/excel-filter-add-use-remove/) | [creator-filterkey-numeric](creator-filterkey-numeric/scenario.json) | Compare a number and its text representations with leading zeroes and formula results. Try equality, inequalities and a pattern. | 5 | 0 |
+| [Ablebits / Filter data with wildcards](https://www.ablebits.com/office-addins-blog/excel-wildcard-find-replace-filter-formulas/) | [creator-filterkey-spaces](creator-filterkey-spaces/scenario.json) | Test equality with a leading or trailing space and compare the results with a text wildcard. | 25 | 0 |
+| [Ablebits / Filter blank and non-blank cells](https://www.ablebits.com/office-addins-blog/excel-filter-add-use-remove/) | [creator-filterkey-switch](creator-filterkey-switch/scenario.json) | Keep a blank criterion active while a formula changes from empty text to a word and back. Reapply after each change. | 20 | 0 |
+| [Ablebits / Filter data with wildcards](https://www.ablebits.com/office-addins-blog/excel-wildcard-find-replace-filter-formulas/) | [creator-filterkey-wild-number](creator-filterkey-wild-number/scenario.json) | Test one-character and prefix patterns on stored numbers and text digits. Invert the prefix pattern. | 0 | 0 |
+| [Ablebits / Filter blank and non-blank cells](https://www.ablebits.com/office-addins-blog/excel-filter-add-use-remove/) | [creator-filterkey-zero](creator-filterkey-zero/scenario.json) | Filter by zero and by blanks. Compare a genuine zero with an empty key, a text zero, false and a zero-length formula result. | 10 | 0 |
 
 ### Which visibility commands trigger another calculation?
 
@@ -1083,13 +1125,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 568 cases against saved Excel readings.
+# Replay all 577 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 129 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 480 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 489 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.
