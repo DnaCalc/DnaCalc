@@ -9249,7 +9249,7 @@ fn evaluate_unstamped(
                 return Ok(Attempt::Kept);
             }
             return Ok(match outcome {
-                crate::data_table::TableOutcome::Value { value, external } => {
+                crate::data_table::TableOutcome::Value { value, external, earlier } => {
                     let calculation =
                         if external { calculation.with_external_links() } else { calculation };
                     match NotModeled::publishable(value)
@@ -9259,7 +9259,7 @@ fn evaluate_unstamped(
                             result: FormulaResult::Calculated { value, calculation },
                             spill: None,
                             blocked: None,
-                            dynamic: Vec::new(),
+                            dynamic: earlier,
                         }),
                         Err(refusal) => Attempt::Done(refused_by(&calculation, refusal)),
                     }
