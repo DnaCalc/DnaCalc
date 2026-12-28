@@ -132,13 +132,7 @@ impl WorkbookAutomation {
                 Ok(default)
             }
         };
-        let flag = |index: usize| -> Result<bool, AutoError> {
-            match call.arg(index) {
-                AutoValue::Missing | AutoValue::Empty => Ok(false),
-                AutoValue::Bool(value) => Ok(*value),
-                _ => Err(geometry::type_mismatch()),
-            }
-        };
+        let flag = |index: usize| geometry::flag(call.arg(index), false);
         let what = match call.arg(0) {
             AutoValue::Missing | AutoValue::Empty => return Err(error_1004()),
             other => Self::entry_of(other)?,

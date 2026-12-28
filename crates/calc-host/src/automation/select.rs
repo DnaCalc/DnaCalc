@@ -294,11 +294,7 @@ impl WorkbookAutomation {
         if call.args.len() > 1 {
             return Err(geometry::bad_count());
         }
-        let replace = match call.arg(0) {
-            AutoValue::Missing | AutoValue::Empty | AutoValue::Bool(true) => true,
-            AutoValue::Bool(false) => false,
-            _ => return Err(geometry::type_mismatch()),
-        };
+        let replace = geometry::flag(call.arg(0), true)?;
         let sheet = Self::worksheet_sheet(target)?;
         self.with_write(|session| {
             let meta = self.metadata()?;
@@ -379,10 +375,7 @@ impl WorkbookAutomation {
         if call.args.len() > 2 {
             return Err(geometry::bad_count());
         }
-        match call.arg(1) {
-            AutoValue::Missing | AutoValue::Empty | AutoValue::Bool(_) => {}
-            _ => return Err(geometry::type_mismatch()),
-        }
+        geometry::flag(call.arg(1), false)?;
         // A range of another open workbook goes to that workbook; text and the remembered range to the active one.
         let routed = match call.arg(0) {
             AutoValue::Object(ObjectRef {

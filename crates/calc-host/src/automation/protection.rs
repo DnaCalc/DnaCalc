@@ -381,11 +381,7 @@ impl WorkbookAutomation {
         let ObjectKey::Worksheet { workbook, .. } = target.key else { return Err(geometry::type_mismatch()) };
         let runtime = self.runtime();
         let was_person_only = runtime.app.person_only.borrow().contains(&(workbook, sheet));
-        let flag = |index: usize, default: bool| match call.arg(index) {
-            AutoValue::Missing | AutoValue::Empty => Ok(default),
-            AutoValue::Bool(b) => Ok(*b),
-            _ => Err(geometry::type_mismatch()),
-        };
+        let flag = |index: usize, default: bool| geometry::flag(call.arg(index), default);
         let protect = ProtectSheet {
             password,
             objects: flag(1, true)?,
@@ -473,8 +469,7 @@ impl WorkbookAutomation {
         let password = Self::new_password(call.arg(0))?;
         let flag = |index: usize| match call.arg(index) {
             AutoValue::Missing | AutoValue::Empty => Ok(None),
-            AutoValue::Bool(b) => Ok(Some(*b)),
-            _ => Err(geometry::type_mismatch()),
+            value => geometry::boolean(value).map(Some),
         };
         // Windows is read and does nothing, as in Excel.
         let (structure, _) = (flag(1)?, flag(2)?);

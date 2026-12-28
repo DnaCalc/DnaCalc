@@ -7021,6 +7021,69 @@ End Function
     }
 }
 
+/// Numbers where a Boolean is wanted and the other way round, the font of a text box and a subtotal as the macro recorder
+/// writes them, and more rules than 1,024 (dc-3zb90).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_3zb90_recorded_subtotals_and_fonts_and_booleans_as_numbers() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    const CODE: &str = r#"
+Option Explicit
+Public Function Answers() As String
+    Dim I As Long
+    Range("A1:C1").Value = Array("kind", "first", "second")
+    For I = 2 To 5
+        Cells(I, 1).Value = "k" & I \ 4: Cells(I, 2).Value = I: Cells(I, 3).Value = 10 * I
+    Next
+    Range("A2").Select
+    Selection.Subtotal GroupBy:=1, Function:=xlSum, TotalList:=Array(2, 3), Replace:=True, PageBreaks:=False, SummaryBelowData:=True
+    Answers = Range("B4").Formula & "," & Range("C8").Value
+    ActiveSheet.Shapes.AddTextbox(1, 200, 10, 100, 40).Select
+    Selection.Characters.Text = "note"
+    With Selection.Characters(Start:=1, Length:=4).Font
+        .Name = "Arial"
+        .FontStyle = "Bold"
+        .Size = 10
+        .Strikethrough = False
+        .Superscript = False
+        .Subscript = False
+        .OutlineFont = False
+        .Shadow = False
+        .Underline = xlUnderlineStyleNone
+        .ColorIndex = 3
+    End With
+    Answers = Answers & "|" & Selection.Font.ColorIndex & "," & Selection.Font.Color & "," & Selection.Font.Shadow
+    ActiveSheet.Protect DrawingObjects:=1, Contents:=1, Scenarios:=0
+    Answers = Answers & "|" & ActiveSheet.ProtectContents & ActiveSheet.ProtectScenarios
+    ActiveSheet.Unprotect
+    With Range("H1").FormatConditions.Add(xlCellValue, xlGreater, "1")
+        .Interior.ColorIndex = 6
+    End With
+    For I = 0 To 10
+        Range("H1").Resize(2 ^ I).Copy
+        Range("H1").Offset(2 ^ I).PasteSpecial xlPasteFormats, SkipBlanks:=0
+    Next
+    Answers = Answers & "|" & Range("H2048").FormatConditions.Count
+End Function
+"#;
+    let grant = calc_host_vba::ProjectGrant::trust_all("recorded", calc_macro_security::VbaPolicy::Guarded);
+    let file = calc_doc::source_vba_package_for_sheets(
+        &["First"],
+        &[calc_doc::SourceModule { name: "Sheet1", kind: calc_doc::SourceModuleKind::Worksheet, source: CODE }],
+    )
+    .unwrap();
+    let mut session = opened(&file, "Recorded.xlsm");
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime).with_context(calc_vba::LoadContext::default());
+    let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, "Recorded.xlsm", 5_000_000, None).unwrap().unwrap();
+    match project.run_procedure(&mut session, "Sheet1.Answers", &[]).outcome {
+        Outcome::Success(ProcedureResult::Text(text)) => {
+            assert_eq!(text, "=SUBTOTAL(9,B2:B3),140|3,255,False|TrueFalse|1");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
 /// Built-in cell styles go by their English names in a file of another Excel, and by the file's own. Page breaks are added
 /// as the macro recorder writes it (dc-3zb90).
 #[cfg(not(target_arch = "wasm32"))]

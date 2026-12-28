@@ -683,6 +683,9 @@ pub(crate) fn displayed_number(
         })
 }
 
+/// The most conditional rules, or validation rules, that one worksheet takes from a command. Excel names no limit.
+pub(crate) const MOST_RULES: usize = 65_536;
+
 fn stage_slice<T>(
     host: &mut HostState,
     base: AuthoredRevision,
@@ -1174,7 +1177,7 @@ fn stage_slice<T>(
             let invalid = host.model.sheet_by_id(*sheet).is_none()
                 || host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet())
                 || host.sheet_edit_refused(*sheet)
-                || rules.len() > 4096
+                || rules.len() > MOST_RULES
                 || rules.iter().any(|rule| {
                     rule.areas.is_empty()
                         || rule.areas.iter().any(|&(t, l, b, r)| {
@@ -1316,8 +1319,8 @@ fn stage_slice<T>(
                 Some("the worksheet's file has rules that were not read".to_owned())
             } else if host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet()) || host.sheet_edit_refused(*sheet) {
                 Some("the worksheet cannot be edited".to_owned())
-            } else if rules.len() > 1024 {
-                Some(format!("{} rules, more than 1,024", rules.len()))
+            } else if rules.len() > MOST_RULES {
+                Some(format!("{} rules, more than 65,536", rules.len()))
             } else if rules.iter().any(|r| r.areas.is_empty() || r.areas.iter().any(|a| a.sheet() != *sheet)) {
                 Some("a rule without cells of the worksheet".to_owned())
             } else if rules.iter().any(|r| r.priority < 1) {

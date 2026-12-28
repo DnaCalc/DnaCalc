@@ -1911,6 +1911,8 @@ impl WorkbookAutomation {
             "Size" if two => AutoValue::R4(body.size.unwrap_or(1100) as f32 / 100.0),
             "Size" => AutoValue::R8(body.size.unwrap_or(1100) as f64 / 100.0),
             "Name" => AutoValue::text(&shown(body.face.as_deref())),
+            // Excel for Windows draws neither of these two in a shape.
+            "OutlineFont" | "Shadow" if !two => AutoValue::Bool(false),
             "Underline" => AutoValue::I4(if body.underline { 2 } else { -4142 }),
             "FontStyle" => AutoValue::text(match (bold, italic) {
                 (true, true) => "Bold Italic",
@@ -1927,6 +1929,11 @@ impl WorkbookAutomation {
                     AutoValue::I4(swapped(shown.rgb) as i32)
                 }
             },
+            "ColorIndex" => {
+                let shown = crate::shape_colour::resolve(&text_colour(shape), &theme);
+                let shown = shown.ok_or_else(|| AutoError::not_modelled("Font.ColorIndex of a colour no theme gives", SHAPES))?;
+                AutoValue::I4(super::chart_format::palette_index(&format!("{:06X}", shown.rgb & 0xff_ffff))?)
+            }
             _ => return Err(AutoError::not_modelled(format!("{} of a shape's text", call.label()), SHAPES)),
           })
         })
@@ -1956,7 +1963,7 @@ impl WorkbookAutomation {
                 }),
                 "Color" => AutoValue::R8(f64::from(swapped(font.colour))),
                 "ColorIndex" => AutoValue::I4(super::chart_format::palette_index(&format!("{:06X}", font.colour))?),
-                "Superscript" | "Subscript" => AutoValue::Bool(false),
+                "Superscript" | "Subscript" | "OutlineFont" | "Shadow" => AutoValue::Bool(false),
                 _ => return Err(AutoError::not_modelled(format!("{} of a Forms control", call.label()), SHAPES)),
             })
         })
@@ -2002,6 +2009,7 @@ impl WorkbookAutomation {
                     index => super::chart_elements::palette_color(index).and_then(|rgb| u32::from_str_radix(&rgb, 16).ok())
                         .ok_or_else(|| AutoError::excel(1004, "Unable to set the ColorIndex property of the Font class"))?,
                 },
+                "OutlineFont" | "Shadow" | "Superscript" | "Subscript" if !truth(value)? => {}
                 _ => return Err(AutoError::not_modelled(format!("{} of a Forms control", call.label()), SHAPES)),
             }
             Ok(())
@@ -2052,8 +2060,13 @@ impl WorkbookAutomation {
                 }
                 "ColorIndex" => match geometry::integer(value)? {
                     -4105 | -4142 => body.colour = None,
-                    _ => return Err(AutoError::not_modelled("Font.ColorIndex of a shape's text", SHAPES)),
+                    index => {
+                        let colour = super::chart_elements::palette_color(index).and_then(|text| u32::from_str_radix(&text, 16).ok());
+                        body.colour = Some(ShapeColour::Rgb(colour.ok_or_else(out_of_range)?));
+                    }
                 },
+                // The macro recorder writes both as False.
+                "OutlineFont" | "Shadow" if !two && !truth(value)? => {}
                 _ => return Err(AutoError::not_modelled(format!("{} of a shape's text", call.label()), SHAPES)),
             }
             Ok(())

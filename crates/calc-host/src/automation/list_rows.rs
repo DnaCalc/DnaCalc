@@ -36,14 +36,6 @@ fn columns(value: &AutoValue) -> Result<Vec<u32>, AutoError> {
     }
 }
 
-fn flag(value: &AutoValue, default: bool) -> Result<bool, AutoError> {
-    match value {
-        AutoValue::Missing | AutoValue::Empty => Ok(default),
-        AutoValue::Bool(value) => Ok(*value),
-        _ => Err(geometry::type_mismatch()),
-    }
-}
-
 /// An enum argument, or its default when it is left out.
 fn choice(value: &AutoValue, default: i64) -> Result<i64, AutoError> {
     match value {
@@ -197,8 +189,8 @@ impl WorkbookAutomation {
             by: columns(call.arg(0))?.first().copied().ok_or_else(wrong)?,
             function: function(geometry::integer(call.arg(1))?).ok_or_else(wrong)?,
             columns: columns(call.arg(2))?,
-            replace: flag(call.arg(3), true)?,
-            page_breaks: flag(call.arg(4), false)?,
+            replace: geometry::flag(call.arg(3), true)?,
+            page_breaks: geometry::flag(call.arg(4), false)?,
             below,
         };
         self.change_list(target, call, |session, area| session.prepare_subtotals(area, &asked).map_err(refused))?;
@@ -226,7 +218,7 @@ impl WorkbookAutomation {
             _ => Err(wrong()),
         };
         let (decimal, thousands) = (separator(11)?, separator(12)?);
-        let trailing_minus = flag(call.arg(13), false)?;
+        let trailing_minus = geometry::flag(call.arg(13), false)?;
         let to = match call.arg(0) {
             AutoValue::Missing | AutoValue::Empty => None,
             AutoValue::Object(ObjectRef { key: ObjectKey::Range(held) | ObjectKey::RangeView { reference: held, .. }, .. })
@@ -240,11 +232,11 @@ impl WorkbookAutomation {
             XL_DELIMITED => {
                 let mut delimiters = String::new();
                 for (index, delimiter) in [(4, "\t"), (5, ";"), (6, ","), (7, " ")] {
-                    if flag(call.arg(index), false)? {
+                    if geometry::flag(call.arg(index), false)? {
                         delimiters.push_str(delimiter);
                     }
                 }
-                if flag(call.arg(8), false)? {
+                if geometry::flag(call.arg(8), false)? {
                     let AutoValue::Text(other) = call.arg(9) else { return Err(wrong()) };
                     delimiters.extend(other.to_string_lossy().chars().next());
                 }
@@ -261,7 +253,7 @@ impl WorkbookAutomation {
                     XL_NO_QUALIFIER => None,
                     _ => return Err(wrong()),
                 };
-                TextSplit::Delimited { delimiters, join: flag(call.arg(3), false)?, qualifier }
+                TextSplit::Delimited { delimiters, join: geometry::flag(call.arg(3), false)?, qualifier }
             }
             XL_FIXED_WIDTH => {
                 let mut fields = info;

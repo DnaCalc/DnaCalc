@@ -244,11 +244,7 @@ impl WorkbookAutomation {
             XL_PASTE_OPERATION_DIVIDE => Some(PasteArithmetic::Divide),
             _ => return Err(failed("PasteSpecial")),
         };
-        let flag = |index: usize| match call.arg(index) {
-            AutoValue::Missing | AutoValue::Empty => Ok(false),
-            AutoValue::Bool(value) => Ok(*value),
-            _ => Err(geometry::type_mismatch()),
-        };
+        let flag = |index: usize| geometry::flag(call.arg(index), false);
         let combine = Combine {
             options: PasteCellOptions {
                 arithmetic,
@@ -290,15 +286,11 @@ impl WorkbookAutomation {
             ));
         }
         for (index, what) in [(1, "Link"), (2, "DisplayAsIcon")] {
-            match call.arg(index) {
-                AutoValue::Missing | AutoValue::Empty | AutoValue::Bool(false) => {}
-                AutoValue::Bool(true) => {
-                    return Err(AutoError::not_modelled(
-                        format!("Worksheet.PasteSpecial {what}"),
-                        OWNER,
-                    ));
-                }
-                _ => return Err(geometry::type_mismatch()),
+            if geometry::flag(call.arg(index), false)? {
+                return Err(AutoError::not_modelled(
+                    format!("Worksheet.PasteSpecial {what}"),
+                    OWNER,
+                ));
             }
         }
         if (3..7).any(given) {
