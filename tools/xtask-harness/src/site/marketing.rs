@@ -122,6 +122,11 @@ const HELP: &[(&str, &str, &str)] = &[
         "Which kinds of Excel add-in load on Windows, on Linux and in the browser, and what can be built again.",
     ),
     (
+        "workshop.md",
+        "/help/workshop/",
+        "The Workshop: choose the editor you write macros, scripts and add-ins in, and what it leaves alone.",
+    ),
+    (
         "your-own-agent.md",
         "/help/your-own-agent/",
         "Let your own AI agent into an open workbook, where it proposes changes that you accept or dismiss.",
@@ -1706,6 +1711,9 @@ mod tests {
                 for &(file, route, _) in HELP {
                     let text = source(&dir, &format!("{}index.md", &route[1..]))?;
                     for link in text.split("](").skip(1).filter_map(|part| part.split_once(')')).map(|(link, _)| link) {
+                        // A page that HELP doesn't name keeps the name of its file here, which nothing answers to.
+                        let page = link.split('#').next().unwrap_or_default();
+                        assert!(page.contains('/') || !page.ends_with(".md"), "{file}: {link} is not in HELP");
                         let Some((page, place)) = link.split_once('#') else { continue };
                         let page = if page.is_empty() { route } else { page };
                         if page.starts_with("/help/") {
