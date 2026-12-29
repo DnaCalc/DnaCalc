@@ -738,7 +738,7 @@ impl WorkbookEvents {
     fn resolve_shape_action(&self, assignment: &str) -> Result<(ProcedureEntry, Vec<ProcedureArg>), Outcome> {
         let missing = || Outcome::RuntimeError {
             number: 1004,
-            description: cannot_run(assignment).description(),
+            description: cannot_run(&self.automation.shown_assignment(assignment)).description(),
             source: "Microsoft Excel".into(),
         };
         let (assignment, written) = split_arguments(assignment);
