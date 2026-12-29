@@ -1,0 +1,19 @@
+# last label of a pie, then of a pie with a second plot | 4/4:4:4:0/4:0|5/5:7:7:0/7:0
+Dim c As Chart, s As Series, labels As DataLabels, i As Long, k, n As Long, t As String
+Range("B1").Value = "Sales"
+For i = 1 To 4
+    Cells(i + 1, 1).Value = "P" & i
+    Cells(i + 1, 2).Value = i
+Next i
+For Each k In Array(xlPie, xlPieOfPie)
+    Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 240).Chart
+    c.SetSourceData Range("A1:B5"): c.ChartType = k
+    Set s = c.SeriesCollection(1): s.HasDataLabels = True
+    Set labels = s.DataLabels: n = labels.Count
+    If Len(r) Then r = r & "|"
+    r = r & n & "/" & s.Points.Count & ":" & s.Points(n).DataLabel.Text
+    On Error Resume Next
+    t = "?": Err.Clear: t = labels.Item(n).Text: r = r & ":" & t & ":" & Err.Number
+    t = "?": Err.Clear: t = s.DataLabels(n).Text: r = r & "/" & t & ":" & Err.Number
+    On Error GoTo 0
+Next k

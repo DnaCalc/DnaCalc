@@ -41,6 +41,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Undo stops at a combined name removal and sheet visibility change](visibility.md) in a skin client | DNA Calc 30e6bf97d |
 | Open | [A macro finds no sort fields in a reopened table](table-sort-key.md) and gets error 1004 when it reapplies the saved sort | DNA Calc 851ef0fbf |
 | Open | [A heading change stops a macro](header-suffix.md) when the next free name is the one being replaced | DNA Calc 278a68fb4 |
+| Open | [A macro cannot read the last label a split pie counts](other-label.md) by index, even though its point returns the right amount | DNA Calc 2c1d3a83c |
 | Open | [Duplicating a reopened worksheet puts a rectangle in front of its chart](copy-layers.md) and saves that order | DNA Calc 851ef0fbf |
 | Open | [Appending a category to a chart label turns literal text into a live amount](label-literal.md) and saves the extra field | DNA Calc 851ef0fbf |
 | Open | [Reversing the value axis hides the size of a change](reverse-bars.md) on line and stock charts, even after reopening | DNA Calc 2c1d3a83c |
