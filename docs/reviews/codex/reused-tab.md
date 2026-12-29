@@ -25,8 +25,22 @@ bash docs/reviews/codex/cases/macros.sh reused-tab
 
 Both interpreter and JIT requests gave the table on clean isolated master `487f6c21b10b0bd94f058cc0533047cc2b9bef87`, Linux x86-64, Rust 1.94.1, en-US, automatic calculation, synthetic in-memory workbook. No random input or Excel run. In `payments.xlsm` the VML and control properties both still say `Results!$C$5`. The third worksheet's C5 has just `<v>2</v>`, no formula. Data!B1 now holds `Results!C5+8` and a cached 10.
 
+## A new sparkline switches sheets too
+
+On the same clean build, run the [sparkline case](cases/entry.rs#L750) with the default host settings:
+
+```sh
+bash docs/reviews/codex/cases/entry.sh sparkline_reused_tab
+```
+
+Add Sales and Spare to a blank workbook. Put 30, 20, 11 in Sales!A2:C2 and 10, 40, 80 in Spare!A2:C2. On Sheet1 put `=SUM(Sales!A2:C2)` beside a sparkline for that range. Rename Sales to Archive, then Spare to Sales. No cells move.
+
+The total stays 61. The grid receives **no amount** after the first rename, then **10, 40, 80** after the second. Undoing both restores 30, 20, 11. Redoing both and reopening the XLSX brings back the wrong series. If the sparkline is saved and reopened before renaming, the host refuses the rename and leaves sales intact, as in the [existing test for a file-held sparkline](../../../crates/calc-host/tests/round_trip.rs#L34826-L34832) and dc-e5t02.7. An accepted rename should keep the original amounts.
+
+The same switch occurred with the amounts down B2:B4. The saved worksheet says `SUM(Archive!B2:B4)` beside a sparkline still reading `Sales!B2:B4`. Editing the middle sale to 17 then gives 58 beside an unchanged 10, 40, 80. The sparkline switched even when the source sheets existed at open. A column chart kept the sales, series name and months.
+
 ## Where to look
 
-The [rename guard](../../../crates/calc-host/src/command.rs#L1947-L1971) checks [the loaded package](../../../crates/calc-doc/src/load/mod.rs#L1080-L1091). The [model rewrite](../../../crates/calc-doc-model/src/structural.rs#L922-L952) handles charts, shape text and tables. **Hypothesis:** a control created since opening the file misses both checks, so [choosing an item](../../../crates/calc-host/src/sparklines.rs#L397-L413) writes through the old spelling. Check new list sources and sparklines at the same boundary.
+The [rename guard](../../../crates/calc-host/src/command.rs#L1947-L1971) checks [the loaded package](../../../crates/calc-doc/src/load/mod.rs#L1080-L1091). The [model rewrite](../../../crates/calc-doc-model/src/structural.rs#L922-L952) handles charts, shape text and tables. **Hypothesis:** a control or sparkline created since opening the file misses both checks, so [choosing an item](../../../crates/calc-host/src/sparklines.rs#L397-L413) writes through the old spelling and [reading a series](../../../crates/calc-host/src/sparklines.rs#L226-L246) uses it too.
 
 No row or column moved and the link uses no defined name, unlike [a row insertion](drop-link.md) and [a name containing a digit](drop-name.md). The open dc-7hqis concerns dialog sheets. I found no prior report of an accepted rename redirecting a new worksheet control.

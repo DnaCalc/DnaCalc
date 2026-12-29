@@ -744,6 +744,15 @@ fn repeat_reference() {
 
 #[test]
 fn sparkline_sales() {
+    check_sales_source(false);
+}
+
+#[test]
+fn sparkline_reused_tab() {
+    check_sales_source(true);
+}
+
+fn check_sales_source(reuse_tab: bool) {
     use calc_host::{
         Axis, AxisChange, AxisEdit, SheetChange, SkinIntent as I, SparklineChange,
         WorkbookCommand as W, value::GridArea,
@@ -770,12 +779,18 @@ fn sparkline_sales() {
         send(&mut book, I::Command(W::Sheet {
             sheet: None, change: SheetChange::Add { name: "Sales".into() },
         }));
+        if reuse_tab {
+            send(&mut book, I::Command(W::Sheet {
+                sheet: None, change: SheetChange::Add { name: "Spare".into() },
+            }));
+        }
         let sheet = book.host().sheets()[0].id();
         let sales = book.host().sheets()[1].id();
         let at = |r, c| CellKey::new(sales, r, c).unwrap();
-        for (row, values) in [(2, [30, 20, 11]), (3, [10, 40, 80])] {
+        let other = if reuse_tab { book.host().sheets()[2].id() } else { sales };
+        for (source, row, values) in [(sales, 2, [30, 20, 11]), (other, if reuse_tab { 2 } else { 3 }, [10, 40, 80])] {
             for (i, value) in values.into_iter().enumerate() {
-                enter(&mut book, at(row, 1 + i as u32), &value.to_string());
+                enter(&mut book, CellKey::new(source, row, 1 + i as u32).unwrap(), &value.to_string());
             }
         }
         enter(&mut book, CellKey::new(sheet, 1, 1).unwrap(), "=SUM(Sales!A2:C2)");
@@ -801,10 +816,33 @@ fn sparkline_sales() {
         };
         check(&book, "before");
         let sales = book.host().sheets()[1].id();
-        send(&mut book, I::EditAxis(AxisEdit::new(sales, Axis::Rows, AxisChange::Delete, 1, 1).unwrap()));
-        check(&book, "delete");
+        if reuse_tab {
+            let rename = |sheet, name: &str| I::Command(W::Sheet {
+                sheet: Some(sheet), change: SheetChange::Rename { name: name.into() },
+            });
+            let result = book.dispatch(rename(sales, "Archive"));
+            if !result.accepted() {
+                assert!(format!("{:?}", result.error).contains("sparkline"), "{result:?}");
+                check(&book, "refused");
+                continue;
+            }
+            while book.has_pending_calculation() { book.advance_calculation(); }
+            check(&book, "rename");
+            let spare = book.host().sheets()[2].id();
+            send(&mut book, rename(spare, "Sales"));
+            check(&book, "reuse");
+        } else {
+            send(&mut book, I::EditAxis(AxisEdit::new(sales, Axis::Rows, AxisChange::Delete, 1, 1).unwrap()));
+            check(&book, "delete");
+        }
         send(&mut book, I::Undo);
         check(&book, "undo");
+        if reuse_tab {
+            send(&mut book, I::Undo);
+            check(&book, "undo both");
+            send(&mut book, I::Redo);
+            check(&book, "redo first");
+        }
         send(&mut book, I::Redo);
         check(&book, "redo");
         check(&reopen(&mut book), "reopen");
