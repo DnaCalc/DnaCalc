@@ -62,6 +62,10 @@ program also opens no dialog of the system: nobody would answer it, and nothing 
 Take the page of an earlier run only while the page and its cases haven't changed since. The window's cases go in twelve shares
 (`--share K/12`) on four machines, because the page starts slower there with every group.
 
+Safari's own engine runs on Linux too, which finds most of what Safari does differently without a Mac. Install `webkit2gtk-driver`,
+`libwebkit2gtk-4.1-0`, `xvfb` and `openbox`, start `Xvfb :77 -screen 0 1600x1300x24` with openbox on it, and then:
+`DISPLAY=:77 PATH=$PWD/tools/webkit-on-linux:$PATH cargo xtask app smoke classic-preview --bundle <page> --browser safari --group <name>`.
+
 The part `libraries` tries the packages of a release, `inputs[source]`. To try packages before they are released, give a commit and
 let it make them first:
 
