@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-emptybranch-named",
+  "shape": [
+    "emptybranch"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "IFNA function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/ifna-function",
+    "statement": "Microsoft describes an empty input or fallback cell as empty text. Compare the selected value inside a formula and after it reaches a worksheet cell."
+  },
+  "description": "Change the named function from IFNA to IF and back while the fallback is selected. Compare with the inline call.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "F1": "=ISREF(PickValue(A1,B1))",
+          "F2": "=COUNT(PickValue(A1,B1))",
+          "F3": "=SUM(PickValue(A1,B1))",
+          "F4": "=ISREF(LAMBDA(x,y,IFNA(x,y))(A1,B1))"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "PickValue",
+        "refers_to": "=LAMBDA(x,y,IFNA(x,y))"
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A1","=NA()"],
+    ["formula","Grid!B1","=\"5\""],
+    ["name","PickValue","=LAMBDA(x,y,IF(ISNA(x),y,x))"],
+    ["calculate"],
+    ["name","PickValue","=LAMBDA(x,y,IFNA(x,y))"],
+    ["calculate-full"],
+    ["type","Grid!A1","2"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

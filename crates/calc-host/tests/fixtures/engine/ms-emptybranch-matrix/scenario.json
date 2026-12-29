@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-emptybranch-matrix",
+  "shape": [
+    "emptybranch"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "IFNA function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/ifna-function",
+    "statement": "Microsoft describes an empty input or fallback cell as empty text. Compare the selected value inside a formula and after it reaches a worksheet cell."
+  },
+  "description": "Use a two-dimensional range. Compare its dimensions, blank mask and count with the same result read through a spill.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "C2": 9,
+          "H1": "=IFNA(A1,B1:C2)",
+          "F1": "=ROWS(IFNA(A1,B1:C2))",
+          "F2": "=COLUMNS(IFNA(A1,B1:C2))",
+          "F3": "=COUNT(IFNA(A1,B1:C2))",
+          "F4": "=COUNTA(IFNA(A1,B1:C2))",
+          "F5": "=SUM(IFNA(A1,B1:C2))",
+          "F6": "=ISREF(IFNA(A1,B1:C2))",
+          "F7": "=SUM(--ISBLANK(IFNA(A1,B1:C2)))",
+          "F8": "=SUM(--ISNUMBER(IFNA(A1,B1:C2)))",
+          "F9": "=COUNT(H1#)",
+          "F10": "=SUM(--ISBLANK(H1#))",
+          "F11": "=ROWS(H1#)",
+          "F12": "=COLUMNS(H1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A1","=NA()"],
+    ["type","Grid!B1","0"],
+    ["formula","Grid!B1","=\"\""],
+    ["clear","Grid!B1"],
+    ["formula","Grid!A1","=1/0"],
+    ["type","Grid!A1","2"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
