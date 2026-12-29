@@ -23,12 +23,18 @@ pub(super) fn mount(state: State) -> impl IntoView {
     };
     // A Notebook without cells is ready to be typed in. Looking at it writes nothing.
     let empty = Memo::new(move |_| chain.with(|chain| chain.as_ref().is_some_and(|chain| chain.cells.is_empty())));
-    Effect::new(move |was: Option<bool>| {
-        let empty = empty.get();
-        if empty && was != Some(true) {
-            state.author.offer_first(state, was.is_none());
+    Effect::new(move |was: Option<Option<(Option<DocId>, bool)>>| {
+        let (was, empty) = (was.flatten(), empty.get());
+        let Ok(doc) = declaration.get() else { return was };
+        // The first cell of a workbook makes the document. That is no other Notebook.
+        let other = was.is_some_and(|(open, _)| open != doc && (open.is_some() || doc.is_some_and(|doc| NOTEBOOKS.is_added(state.session, doc))));
+        if other {
+            state.turn();
         }
-        empty
+        if empty && (other || was.is_none_or(|(_, empty)| !empty)) {
+            state.author.offer_first(state, other || was.is_none());
+        }
+        Some((doc, empty))
     });
     let field = StoredValue::new_local(None::<EventTarget>);
     let typing = move |event: leptos::ev::FocusEvent, there: bool| {
@@ -67,6 +73,9 @@ pub(super) fn mount(state: State) -> impl IntoView {
             {move || match declaration.get() {
                 Err(message) => view! { <p role="status">{message}</p> }.into_any(),
                 Ok(_) => view! {
+                    <header class="dna-notebook-title" on:focusin=move |_| dna_kit::changes::told(state.session, state.author.put_away(state))>
+                        {dna_kit::kept::switcher(state.session, NOTEBOOKS)}
+                    </header>
                     <Show when=move || { state.session.held_edits() > 0 }>
                         <div class="dna-notebook-tools">
                             {button(state.session, "notebook.run-all", "Run all edited cells")}

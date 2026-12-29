@@ -152,6 +152,25 @@ impl MapState {
             .set(session.stamp().map(|stamp| (stamp.workbook, scope)));
     }
 
+    /// What the map shows of the workbook now, and what is on its scope.
+    fn opens(self, session: Session) -> places::Opens {
+        places::Opens { scope: self.scope(session), probes: self.studio.probes.get() }
+    }
+
+    /// Goes to another map. What was open in the one before it closes.
+    fn show(self, workbook: Option<WorkbookId>, places::Opens { scope, probes }: places::Opens) {
+        self.rewire.set(None);
+        self.editing.set(None);
+        self.listing.set(false);
+        self.studio.fits.set(true);
+        self.studio.lit.set(None);
+        self.studio.form.set(None);
+        self.studio.held.set(None);
+        self.studio.scope.set(!probes.is_empty());
+        self.studio.probes.set(probes);
+        self.scope.set(workbook.map(|workbook| (workbook, scope)));
+    }
+
     fn editing_wire(self, session: Session, at: Key) -> bool {
         session
             .stamp()

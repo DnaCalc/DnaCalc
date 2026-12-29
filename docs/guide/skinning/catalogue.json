@@ -1100,9 +1100,13 @@
     {"args":null,"does":"Moves the focus between the view on the stage and the one beside it.","id":"view.other","label":"Go to the other view"},
     {"args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"does":"Puts the view with the given id on the stage. This is how a custom view is shown.","id":"view.show","label":"Show a view"},
     {"args":null,"does":"Puts What-if on the stage.","id":"view.what-if","label":"Show What-if"},
+    {"args":null,"chords":[{"chord":"1","layer":"view","when":"block:what-if"}],"does":"Goes to the first question of What-if, with the cases and the values to try.","enabled_when":"block:what-if","id":"what-if.act","label":"What if we do this?"},
     {"args":null,"chords":[{"chord":"A","layer":"view","when":"block:what-if"}],"does":"Shows a curve for every input of What-if, or again only for those that matter most.","enabled_when":"block:what-if","id":"what-if.every","label":"Show every input"},
     {"args":null,"chords":[{"chord":"K","layer":"view","when":"block:what-if && writable"}],"does":"Asks for a name and keeps the values that What-if tries as an Excel scenario.","enabled_when":"block:what-if && writable","id":"what-if.keep","label":"Keep the values you try as a case"},
+    {"args":null,"chords":[{"chord":"2","layer":"view","when":"block:what-if"}],"does":"Goes to the question of What-if that shows which inputs move the results most.","enabled_when":"block:what-if","id":"what-if.matters","label":"What matters?"},
     {"args":null,"chords":[{"chord":"0","layer":"view","when":"block:what-if"}],"does":"Drops the values that What-if tries, so that it shows the worksheet again.","enabled_when":"block:what-if","id":"what-if.now","label":"Back to the values of the worksheet"},
+    {"args":null,"chords":[{"chord":"4","layer":"view","when":"block:what-if"}],"does":"Goes to the question of What-if that shows how far each result may be off.","enabled_when":"block:what-if","id":"what-if.sure","label":"How sure?"},
+    {"args":null,"chords":[{"chord":"3","layer":"view","when":"block:what-if"}],"does":"Goes to the question of What-if that finds the input value for a target.","enabled_when":"block:what-if","id":"what-if.takes","label":"What does it take?"},
     {"args":null,"chords":[{"chord":"Alt+Shift+F11","layer":"view","when":"!editing && !mode:key-tips"}],"does":"Opens the Workshop over the window: what the person writes macros, .NET, Python, Java and JavaScript add-ins in, and their projects.","enabled_when":"!editing && !mode:key-tips","id":"workshop.open","label":"Workshop: editors for macros, Python and add-in projects"}
   ],
   "contract": "1.118",

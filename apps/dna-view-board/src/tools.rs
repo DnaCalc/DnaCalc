@@ -3,7 +3,7 @@
 use crate::model::{self, Fact, Source, grouped};
 use crate::reading::{Read, Reading};
 use crate::row;
-use crate::state::{Named, State};
+use crate::state::{BOARDS, Named, State};
 use dna_kit::Session;
 use leptos::prelude::*;
 
@@ -46,8 +46,16 @@ pub(crate) fn bar(session: Session, state: State, reading: Reading) -> impl Into
     view! {
         <div class="dna-board-tools">
             {(!state.own).then(|| view! {
+                {dna_kit::kept::switcher(session, BOARDS)}
                 <label>"List "
-                    <select data-board="table" on:change=move |event| state.go(Some(event_target_value(&event)))>
+                    <select data-board="table" on:change=move |event| match event_target_value(&event) {
+                        // The page that makes a new list says how it is kept.
+                        new if new.is_empty() => state.go(Some(new)),
+                        name => {
+                            state.choose(name);
+                            state.keep(session);
+                        }
+                    }>
                         {move || lists.get().into_iter().map(|(name, _)| {
                             let selected = own.get().as_ref() == Some(&name);
                             view! { <option value=name.clone() selected=selected>{name.clone()}</option> }

@@ -103,8 +103,14 @@ a view that a person makes.
 | How sure? | between which values each result lies 8 times in 10, for each case, and the inputs that are not sure |
 | What is best? | greyed out until there is a Solver |
 
+A row of the five questions stands above the table and the picture, in both widths. Govert asked for it on 29 December, "so that scrolling is
+not the only discovery mechanism", with *What is best?* on it, "even if grey for now": before, that question stood grey at the very end of the
+table. A press, or 1 to 4 on the keyboard, goes to the answer. The row marks the question that a person has scrolled to: in the table where
+it is shown, otherwise in the picture. Its tip is the answer in a sentence. The row replaced two buttons, *Solver…* and *How sure?*; the
+picture has a part *How sure?* from the start, which offers the ranges.
+
 Under each question stands its answer in a sentence, made of texts that cells show: "Price matters most: between 36.00 and 44.00 it moves Net
-present value from 79,404 to 162,348." Choosing a question brings the part of the picture that answers it into sight and quiets the rest.
+present value from 79,404 to 162,348." Choosing a question brings the part of the picture that answers it into sight and quiets the rest, until the person scrolls on or presses Escape.
 
 ### The picture
 
@@ -139,6 +145,19 @@ Solver stands in the bar, greyed out, until it is built. It is separate work.
 | Results and inputs chosen, ranges, targets | the view's document in the workbook, tied to the cells so that they follow inserted rows | the view chooses again |
 | How sure an input is | the table *Uncertainty*, on a worksheet of its own | the table is ordinary cells in Excel; without it every input counts as sure |
 | The values being tried, the pair on the map, the question chosen | the window | nothing is lost |
+
+### Several models, and where one begins
+
+Govert, 29 December: "Starting with a workbook and no What-If view set up, we should be able to select the what-if model factors, inputs and
+outputs, then we get to explore", and a workbook can have several. So a What-if model is a document with a name, its results, inputs, ranges and
+targets. The name at the start of the bar opens the list of them (`dna_kit::kept`, the same for every view).
+
+A workbook without one, and every new model, begins with the page *What do you want to explore?* It has the results and the inputs that DNA Calc
+found, with its proposal ticked, so a person who agrees presses **Explore** and nothing else. The inputs stand in the order of their effect on the ticked
+results, with a bar for each, and the order follows the ticks. Any other cell can be added. **Results and inputs…** opens the page again, with
+what is chosen.
+
+The scenarios stay outside the model. They belong to the workbook, as in Excel, so two models can look at one scenario and each show other results of it.
 
 ## 5. Keys
 

@@ -753,8 +753,8 @@ impl State {
 
     fn keep(self) -> Result<(), String> {
         let snapshot = self.snapshot()?;
-        if snapshot.doc.is_some() {
-            return Err("This workbook already has a Notebook.".into());
+        if !snapshot.chain.cells.is_empty() {
+            return Err("This Notebook already has cells.".into());
         }
         let stamp = snapshot.part.stamp;
         let draft = match self.draft.get_untracked() {

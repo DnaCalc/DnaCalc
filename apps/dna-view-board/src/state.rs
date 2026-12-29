@@ -1,16 +1,17 @@
-//! What a person chose on the board, and how it is kept: in the workbook as this view's own document, under the
-//! name of each list. It says how the list is drawn, never what it calculates; Excel keeps it and doesn't show it.
+//! What a person chose on the board, and how it is kept: in the workbook as a document of this view, with the list it
+//! shows and how each list is drawn. A workbook can hold several boards. It says how the list is drawn, never what it calculates; Excel keeps it and doesn't show it.
 
 use crate::ID;
 use crate::model::{Axis, Only, Source};
-use calc_skin::{Batch, Change, Coverage, DocId, PresentationChange, ViewId};
-use dna_kit::{Live, Session, changes};
+use calc_skin::{DocId, WorkbookId};
+use dna_kit::kept::Kept;
+use dna_kit::{Session, changes};
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::num::NonZeroU128;
 
-const SCHEMA: u32 = 1;
+/// The boards of a workbook.
+pub(crate) const BOARDS: Kept = Kept { view: ID, schema: 1, noun: "Board", copies: true };
 
 /// A column by its name, so that it is found again after another was put before it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -47,8 +48,11 @@ pub(crate) struct Setting {
     pub added: Vec<String>,
 }
 
-#[derive(Default, Serialize, Deserialize)]
-struct Boards {
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+struct Board {
+    /// The list that was chosen for it. Without one it shows the list in front.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    list: Option<String>,
     #[serde(default)]
     boards: BTreeMap<String, Setting>,
 }
@@ -60,8 +64,12 @@ pub(crate) type Spot = (String, String);
 pub(crate) struct State {
     /// The board has its settings from the page that places it, and doesn't keep others in the workbook.
     pub own: bool,
-    /// The chosen list. `Some("")` asks for a new one.
+    /// The list that is shown. `Some("")` asks for a new one.
     pub source: RwSignal<Option<String>>,
+    /// The list that a person chose for this board.
+    pub list: RwSignal<Option<String>>,
+    /// A board that was added and has no list yet.
+    pub unset: RwSignal<bool>,
     pub boards: RwSignal<BTreeMap<String, Setting>>,
     pub only: RwSignal<Only>,
     /// The overview of the columns is shown in place of the lanes.
@@ -88,6 +96,8 @@ impl Default for State {
         Self {
             own: false,
             source: RwSignal::new(None),
+            list: RwSignal::new(None),
+            unset: RwSignal::new(false),
             boards: RwSignal::new(BTreeMap::new()),
             only: RwSignal::new(Only::default()),
             overview: RwSignal::new(false),
@@ -111,13 +121,15 @@ impl State {
 
     /// Changes how a list is drawn, and keeps it.
     pub(crate) fn set(self, session: Session, source: &Source, change: impl FnOnce(&mut Setting)) {
+        // A board with choices of its own stays with the list they are for.
+        self.list.update(|list| { list.get_or_insert_with(|| source.name.clone()); });
         self.boards.update(|boards| change(boards.entry(source.name.clone()).or_default()));
         self.keep(session);
     }
 
     pub(crate) fn keep(self, session: Session) {
         if !self.own {
-            changes::after(session, || true, move || keep(session, self));
+            changes::soon(session, move || keep(session, self));
         }
     }
 
@@ -132,57 +144,59 @@ impl State {
         self.here.set(None);
         self.source.set(name);
     }
+
+    /// Makes this the board of another list. `keep` writes it in the workbook.
+    pub(crate) fn choose(self, name: String) {
+        self.list.set(Some(name.clone()));
+        self.unset.set(false);
+        self.go(Some(name));
+    }
+
+    /// Leaves the page that makes a new list.
+    pub(crate) fn back(self) {
+        self.go(self.list.get_untracked());
+    }
 }
 
-/// The document and its boards. `None` when the workbook has none, or one of a later version.
-fn kept(session: Session) -> Option<(DocId, BTreeMap<String, Setting>)> {
-    let Live::Ready(part) = session.view_part() else { return None };
-    let doc = part.body.documents.iter().find(|doc| doc.view.0 == ID && doc.schema == SCHEMA)?;
-    Some((doc.id, serde_json::from_value::<Boards>(doc.body.clone()).ok()?.boards))
+/// The board that is open. `None` when the workbook has none, or only some of a later version.
+fn kept(session: Session) -> Option<(DocId, Board)> {
+    let doc = BOARDS.open(session)?;
+    Some((doc.id, serde_json::from_value(doc.body).ok()?))
 }
 
-/// Shows the boards of the workbook that is open, also after Undo.
+/// Shows the board that is open, also after Undo.
 pub(crate) fn follow(session: Session, state: State) {
-    let kept = Memo::new(move |_| kept(session).map(|(_, boards)| boards));
-    Effect::new(move |before: Option<bool>| {
-        let boards = kept.get();
-        let had = boards.is_some();
+    let kept = Memo::new(move |_| (session.stamp().map(|stamp| stamp.workbook), kept(session)));
+    let added = Memo::new(move |_| BOARDS.open(session).is_some_and(|doc| BOARDS.is_added(session, doc.id)));
+    Effect::new(move |before: Option<(Option<WorkbookId>, Option<DocId>)>| {
+        let (workbook, kept) = kept.get();
+        let doc = kept.as_ref().map(|(doc, _)| *doc);
+        // The first choice in a workbook makes the document. That is no other board.
+        let other = before.is_some_and(|(own, open)| own != workbook || open != doc && (open.is_some() || added.get()));
+        let had = kept.is_some();
+        let board = kept.map(|(_, board)| board).unwrap_or_default();
         // A workbook that never kept a board leaves what the window shows.
-        if (had || before == Some(true)) && let boards = boards.unwrap_or_default() && state.boards.with_untracked(|own| *own != boards) {
-            state.boards.set(boards);
+        if !had && !other {
+            return (workbook, doc);
         }
-        had
+        let unset = had && board == Board::default() && added.get();
+        let list = state.list.get_untracked();
+        if other || list != board.list {
+            state.go(if unset { Some(String::new()) } else { board.list.clone() });
+            state.list.set(board.list);
+        }
+        state.unset.set(unset);
+        if state.boards.with_untracked(|own| *own != board.boards) {
+            state.boards.set(board.boards);
+        }
+        (workbook, doc)
     });
 }
 
 fn keep(session: Session, state: State) -> Result<(), String> {
-    let boards = state.boards.get_untracked();
-    let Live::Ready(part) = session.view_part() else { return Ok(()) };
-    if part.coverage != Coverage::Complete || part.body.opaque {
-        return Err("This workbook's views were written by a later version, so the board's choices are not kept.".into());
-    }
-    let held = kept(session);
-    if held.as_ref().is_some_and(|(_, held)| *held == boards) {
+    let board = Board { list: state.list.get_untracked(), boards: state.boards.get_untracked() };
+    if untrack(|| kept(session)).is_some_and(|(_, held)| held == board) {
         return Ok(());
     }
-    let expect = part.stamp.view;
-    let body = serde_json::to_value(Boards { boards }).map_err(|error| error.to_string())?;
-    let change = match held {
-        Some((doc, _)) => PresentationChange::PatchDoc { doc, expect_view_rev: expect, body },
-        None => {
-            let ids = part.body.documents.iter().map(|doc| doc.id.0.get()).chain(part.body.anchors.iter().map(|anchor| anchor.id.0.get()));
-            let id = ids.max().unwrap_or(0).checked_add(1).and_then(NonZeroU128::new).ok_or("The workbook has no free number for a layout.")?;
-            PresentationChange::CreateDoc { doc: DocId(id), expect_view_rev: Some(expect), view: ViewId(ID.into()), sheet: None, schema: SCHEMA, body }
-        }
-    };
-    session.submit(Batch {
-        id: String::new(),
-        workbook: Some(part.stamp.workbook),
-        base: Some(part.stamp.model),
-        expects: vec![],
-        selection_seq: None,
-        label: Some("Change the board".into()),
-        changes: vec![Change::Presentation(change)],
-    });
-    Ok(())
+    BOARDS.keep(session, "Change the board", |_, _| Ok((vec![], serde_json::to_value(board).map_err(|error| error.to_string())?)))
 }

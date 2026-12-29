@@ -4,19 +4,23 @@
 
 use crate::ID;
 use crate::answers::Question;
+use crate::edits;
 use calc_skin::grid::{Area, Key, Sheet};
-use calc_skin::{AnchorId, Batch, Change, Coverage, DocId, PresentationChange, SourceRef, ViewId};
+use calc_skin::{AnchorId, Change, DocId, PresentationChange, SourceRef, WorkbookId};
+use dna_kit::kept::Kept as Documents;
 use dna_kit::{Live, Session, changes};
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::num::NonZeroU128;
 
-const SCHEMA: u32 = 1;
+/// A workbook can hold several what-if models. Each has inputs, results, ranges and targets of its own.
+pub(crate) const MODELS: Documents = Documents { view: ID, schema: 1, noun: "What-if", copies: true };
 
 /// The choices. What is not given is for the view to choose.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Setting {
+    /// The person has said what to look at, so the view shows it.
+    pub begun: bool,
     pub inputs: Option<Vec<Key>>,
     pub results: Option<Vec<Key>>,
     /// How far an input goes.
@@ -28,6 +32,8 @@ pub(crate) struct Setting {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Kept {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    begun: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     inputs: Option<Vec<AnchorId>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -38,8 +44,18 @@ struct Kept {
     targets: Vec<(AnchorId, f64)>,
 }
 
+/// What is ticked on the page where a model is set up. What is not given is what the view proposes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Draft {
+    pub inputs: Option<Vec<Key>>,
+    pub results: Option<Vec<Key>>,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct State {
+    /// The page where the model is set up is open, also when it was set up before.
+    pub planning: RwSignal<bool>,
+    pub draft: RwSignal<Draft>,
     pub setting: RwSignal<Setting>,
     /// The case the picture is drawn around. None is what the worksheet holds.
     pub case: RwSignal<Option<String>>,
@@ -57,6 +73,8 @@ pub(crate) struct State {
     pub naming: RwSignal<bool>,
     /// The question whose answer the picture brings forward.
     pub question: RwSignal<Option<Question>>,
+    /// The question that a person has scrolled to.
+    pub seen: RwSignal<Option<Question>>,
     /// The one part that the person wants to see. None is both, or the picture where only one has room.
     pub only: RwSignal<Option<Part>>,
 }
@@ -68,6 +86,8 @@ pub(crate) enum Part { Table, Picture }
 impl Default for State {
     fn default() -> Self {
         Self {
+            planning: RwSignal::new(false),
+            draft: RwSignal::default(),
             setting: RwSignal::default(),
             case: RwSignal::new(None),
             trial: RwSignal::default(),
@@ -77,6 +97,7 @@ impl Default for State {
             pair: RwSignal::default(),
             naming: RwSignal::new(false),
             question: RwSignal::new(None),
+            seen: RwSignal::new(Some(Question::Act)),
             only: RwSignal::new(None),
         }
     }
@@ -85,7 +106,23 @@ impl Default for State {
 impl State {
     pub(crate) fn set(self, session: Session, change: impl FnOnce(&mut Setting)) {
         self.setting.update(change);
-        changes::after(session, || true, move || keep(session, self));
+        if !edits::writable(session) {
+            return;
+        }
+        changes::soon(session, move || keep(session, self));
+    }
+
+    /// Forgets what was done with another model.
+    fn clear(self) {
+        self.planning.set(false);
+        self.draft.set(Draft::default());
+        self.setting.set(Setting::default());
+        self.go(None);
+        self.future.update(Vec::clear);
+        self.every.set(false);
+        self.pair.update(Vec::clear);
+        self.question.set(None);
+        self.seen.set(Some(Question::Act));
     }
 
     /// Goes to a case, or back to what the worksheet holds.
@@ -93,6 +130,12 @@ impl State {
         self.naming.set(false);
         self.trial.update(BTreeMap::clear);
         self.case.set(case);
+    }
+
+    /// Goes to a question, also again to the one that was asked last.
+    pub(crate) fn ask(self, question: Question) {
+        self.question.set(Some(question));
+        self.seen.set(Some(question));
     }
 
     pub(crate) fn try_value(self, at: Key, value: f64) {
@@ -118,15 +161,17 @@ fn cell(at: Key) -> SourceRef {
     SourceRef::Cells { sheet: Sheet(at.0, at.1), areas: vec![Area(at, at)] }
 }
 
-/// The document and the choices in it. `None` when the workbook has none, or one of a later version. A cell that was
-/// deleted is left out.
+/// The document that is open and the choices in it. `None` when the workbook has none, or one of a later version. A cell
+/// that was deleted is left out.
 fn kept(session: Session) -> Option<(DocId, Setting)> {
+    let doc = MODELS.open(session)?;
     let Live::Ready(part) = session.view_part() else { return None };
-    let doc = part.body.documents.iter().find(|doc| doc.view.0 == ID && doc.schema == SCHEMA)?;
-    let kept: Kept = serde_json::from_value(doc.body.clone()).ok()?;
+    let kept: Kept = serde_json::from_value(doc.body).ok()?;
     let at = |id: &AnchorId| part.body.anchors.iter().find(|anchor| anchor.id == *id)?.area.map(|area| area.0);
     let all = |list: Vec<AnchorId>| list.iter().filter_map(at).collect();
     Some((doc.id, Setting {
+        // One that was made before there was a page to set it up has choices and no mark.
+        begun: kept.begun || kept.inputs.is_some() || kept.results.is_some() || !kept.ranges.is_empty() || !kept.targets.is_empty(),
         inputs: kept.inputs.map(all),
         results: kept.results.map(all),
         ranges: kept.ranges.iter().filter_map(|(id, low, high)| Some((at(id)?, (*low, *high)))).collect(),
@@ -134,77 +179,57 @@ fn kept(session: Session) -> Option<(DocId, Setting)> {
     }))
 }
 
-/// Shows the choices of the workbook that is open, also after Undo.
+/// Shows the choices of the model that is open, also after Undo and after another one was chosen.
 pub(crate) fn follow(session: Session, state: State) {
-    let kept = Memo::new(move |_| kept(session).map(|(_, setting)| setting));
-    Effect::new(move |before: Option<bool>| {
-        let setting = kept.get();
-        let had = setting.is_some();
-        if (had || before == Some(true)) && let setting = setting.unwrap_or_default() && state.setting.with_untracked(|own| *own != setting) {
+    let kept = Memo::new(move |_| (session.stamp().map(|stamp| stamp.workbook), kept(session)));
+    Effect::new(move |before: Option<(Option<WorkbookId>, Option<DocId>)>| {
+        let (workbook, kept) = kept.get();
+        let doc = kept.as_ref().map(|(doc, _)| *doc);
+        // The first choice in a workbook makes the document. That is no other model.
+        let other = before.is_some_and(|(own, open)| own != workbook || open.is_some() && open != doc);
+        if other {
+            state.clear();
+        }
+        if let Some((_, setting)) = kept && state.setting.with_untracked(|own| *own != setting) {
             state.setting.set(setting);
         }
-        had
+        (workbook, doc)
     });
 }
 
 fn keep(session: Session, state: State) -> Result<(), String> {
     let setting = state.setting.get_untracked();
-    let Live::Ready(part) = session.view_part() else { return Ok(()) };
-    if part.coverage != Coverage::Complete || part.body.opaque {
-        return Err("This workbook's views were written by a later version, so the choices made here are not kept.".into());
-    }
-    let held = kept(session);
-    if held.as_ref().map_or(setting == Setting::default(), |(_, held)| *held == setting) {
+    if untrack(|| kept(session)).map_or(setting == Setting::default(), |(_, held)| held == setting) {
         return Ok(());
     }
-    let ids = part.body.documents.iter().map(|doc| doc.id.0.get()).chain(part.body.anchors.iter().map(|anchor| anchor.id.0.get()));
-    let mut last = ids.max().unwrap_or(0);
-    let mut free = || {
-        last = last.checked_add(1).ok_or("The workbook has no free number for these choices.")?;
-        NonZeroU128::new(last).ok_or("The workbook has no free number for these choices.")
-    };
-    let mut batch = Vec::new();
-    let mut known: BTreeMap<Key, AnchorId> = BTreeMap::new();
-    let mut anchor = |at: Key| -> Result<AnchorId, String> {
-        if let Some(id) = known.get(&at) {
-            return Ok(*id);
-        }
-        let source = cell(at);
-        let id = match part.body.anchors.iter().find(|anchor| anchor.source.as_ref() == Some(&source)) {
-            Some(anchor) => anchor.id,
-            None => {
-                let id = AnchorId(free()?);
-                batch.push(Change::Presentation(PresentationChange::Bind { anchor: id, source }));
-                id
+    MODELS.keep(session, "Change the What-if view", |part, free| {
+        let mut batch = Vec::new();
+        let mut known: BTreeMap<Key, AnchorId> = BTreeMap::new();
+        let mut anchor = |at: Key| -> Result<AnchorId, String> {
+            if let Some(id) = known.get(&at) {
+                return Ok(*id);
             }
+            let source = cell(at);
+            let id = match part.anchors.iter().find(|anchor| anchor.source.as_ref() == Some(&source)) {
+                Some(anchor) => anchor.id,
+                None => {
+                    let id = AnchorId(free.next()?);
+                    batch.push(Change::Presentation(PresentationChange::Bind { anchor: id, source }));
+                    id
+                }
+            };
+            known.insert(at, id);
+            Ok(id)
         };
-        known.insert(at, id);
-        Ok(id)
-    };
-    let mut all = |list: &Option<Vec<Key>>| list.as_ref().map(|list| list.iter().map(|at| anchor(*at)).collect::<Result<Vec<_>, _>>()).transpose();
-    let (inputs, results) = (all(&setting.inputs)?, all(&setting.results)?);
-    let kept = Kept {
-        inputs,
-        results,
-        ranges: setting.ranges.iter().map(|(at, (low, high))| Ok((anchor(*at)?, *low, *high))).collect::<Result<_, String>>()?,
-        targets: setting.targets.iter().map(|(at, target)| Ok((anchor(*at)?, *target))).collect::<Result<_, String>>()?,
-    };
-    let body = serde_json::to_value(kept).map_err(|error| error.to_string())?;
-    let expect = part.stamp.view;
-    batch.push(Change::Presentation(match held {
-        Some((doc, _)) => PresentationChange::PatchDoc { doc, expect_view_rev: expect, body },
-        None => PresentationChange::CreateDoc {
-            doc: DocId(free()?), expect_view_rev: Some(expect), view: ViewId(ID.into()), sheet: None, schema: SCHEMA, body,
-        },
-    }));
-    session.submit(Batch {
-        id: String::new(),
-        workbook: Some(part.stamp.workbook),
-        base: Some(part.stamp.model),
-        expects: vec![],
-        selection_seq: None,
-        label: Some("Change the What-if view".into()),
-        changes: batch,
-    });
-    Ok(())
+        let mut all = |list: &Option<Vec<Key>>| list.as_ref().map(|list| list.iter().map(|at| anchor(*at)).collect::<Result<Vec<_>, _>>()).transpose();
+        let (inputs, results) = (all(&setting.inputs)?, all(&setting.results)?);
+        let kept = Kept {
+            begun: setting.begun,
+            inputs,
+            results,
+            ranges: setting.ranges.iter().map(|(at, (low, high))| Ok((anchor(*at)?, *low, *high))).collect::<Result<_, String>>()?,
+            targets: setting.targets.iter().map(|(at, target)| Ok((anchor(*at)?, *target))).collect::<Result<_, String>>()?,
+        };
+        Ok((batch, serde_json::to_value(kept).map_err(|error| error.to_string())?))
+    })
 }
