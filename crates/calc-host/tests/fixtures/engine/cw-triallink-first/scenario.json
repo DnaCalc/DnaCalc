@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-triallink-first",
+  "shape": [
+    "triallink"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/",
+    "section": "What-if tables",
+    "statement": "A what-if table substitutes trial values to evaluate a model. Test when a second table sees the result of the first."
+  },
+  "description": "Create the source table first and edit the input used by both models.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 10,
+          "A3": 5,
+          "C2": 3,
+          "C3": 2,
+          "D1": "=A1+A2",
+          "J2": 4,
+          "J3": 6,
+          "K1": "=D2+A2",
+          "L1": "=K2-D2"
+        },
+        "data_tables": []
+      }
+    ]
+  },
+  "steps": [
+    ["data-table","Grid!C1:D3",null,"Grid!A1"],
+    ["data-table","Grid!J1:K3",null,"Grid!A2"],
+    ["set","Grid!A2",7],
+    ["set","Grid!A2",9],
+    ["set","Grid!A2",11],
+    ["set","Grid!A2",12],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
