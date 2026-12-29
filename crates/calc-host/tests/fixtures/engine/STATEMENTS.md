@@ -30,7 +30,7 @@ The [15 follow-up cases](#questions-that-followed) run with the full engine corp
 
 ## Where the differences stand
 
-This snapshot covers all 914 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 931 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -72,6 +72,8 @@ This snapshot covers all 914 workbooks on 29 December 2026. Only the cases under
 | A range written over every row or column | `=ROWS(A1:A1048576)` shows and saves as `=ROWS(A:A)`, and `A1:XFD1` as `1:1`, unless only one end is fixed. In memory it keeps both ends, so a fill down gives `#REF!` until the file is opened again. Inserted and deleted rows leave it whole. | `other-copyedge-*`, `wholelines-*` |
 | Number formats under precision as displayed | Every format given calculates what is volatile, also of an empty cell or one that has the format already, but a formula whose format stays is not calculated. Setting the option again calculates everything. Under manual calculation it only rounds what the cells show, and what reads them waits. | `ms-showspill-*`, `showspill-general`, tests/manual_calculation.rs of calc-host |
 | A table in the way of a spill | A formula outside a table spills over no cell of it, a blank one neither. A table that comes, goes or gets another size blocks the spill or lets it go, under manual calculation at the next calculation. | `ms-tablespill-*` |
+| An entry right under a table | What a program writes with Range.Formula over a filled cell joins the table as in a blank one. Every formula there makes a total row, also one that does not read the table. | `ms-tableentry-*` |
+| An entry into a spill that waits | Under manual calculation the spill's formula shows `#SPILL!` at once and is not calculated, though its next result would leave that cell free. | `ms-stockresize-*` |
 | The `@` before a name | An ordinary formula shows it before every name but one cell or one constant, also before two areas, OFFSET and the name of a name. It stays as written when the name gets another definition. | `other-areaorder-*`, `nametext-*` |
 | INDIRECT with the text of a name | It takes a name that writes its cell or range. One that works it out (a function, two areas, brackets, an intersection, another name) gives `#REF!`. | `other-areaorder-*`, `nametext-indirect` |
 
