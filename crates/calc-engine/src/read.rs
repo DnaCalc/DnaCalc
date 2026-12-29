@@ -3117,7 +3117,8 @@ impl ReferenceReader for WorkbookReader<'_> {
             rows.retain(|row| !definitions.axis_layouts().lists_row(area.sheet(), *row));
             exclusions.hidden_rows.extend(rows);
         }
-        if !exclusions.hidden_rows.is_empty() && definitions.hidden_rows_count_as_filtered(area.sheet()) {
+        let filtering = definitions.hidden_rows_count_as_filtered(area.sheet()) || view.state.filter_left == Some((area.sheet(), true));
+        if !exclusions.hidden_rows.is_empty() && filtering {
             exclusions.filtered_rows.append(&mut exclusions.hidden_rows);
             exclusions.filtered_rows.sort_unstable();
         }

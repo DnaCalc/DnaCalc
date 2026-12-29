@@ -513,6 +513,9 @@ pub struct EngineState {
     /// The anchors of the bound formulas whose own text calls SUBTOTAL or AGGREGATE, which those functions
     /// leave out of the ranges they read.
     pub(crate) subtotal_cells: BTreeSet<CellKey>,
+    /// The sheet whose filter an edit has just switched off, and whether the calculation of that edit has begun: it
+    /// still takes the rows hidden by hand as filtered, and the next one does not ([`Self::filter_goes`]).
+    pub(crate) filter_left: Option<(SheetId, bool)>,
     /// The published spills: each array formula's filled cells, by anchor.
     pub(crate) spills: SpillIndex,
     /// The spills of formulas an edit took away: their cells are empty at once, and the next
@@ -934,6 +937,7 @@ impl EngineState {
             format_edits: self.format_edits,
             volatile: self.volatile.clone(),
             subtotal_cells: self.subtotal_cells.clone(),
+            filter_left: self.filter_left,
             spills: self.spills.clone(),
             released_spills: self.released_spills.clone(),
             cached_arrays: self.cached_arrays.clone(),
@@ -1150,6 +1154,7 @@ impl EngineState {
             entered: BTreeSet::new(),
             volatile: BTreeSet::new(),
             subtotal_cells: BTreeSet::new(),
+            filter_left: None,
             spills: SpillIndex::default(),
             released_spills: BTreeMap::new(),
             cached_arrays: SpillIndex::default(),
@@ -2362,6 +2367,13 @@ impl EngineState {
                 .facility_roots
                 .extend(self.volatile.iter().copied());
         }
+    }
+
+    /// Says that the filter of `sheet` is switched off by an edit that calculates at once; `None` when that is over.
+    /// The calculation it starts still counts the rows hidden by hand as filtered, as if the filter were on (Excel
+    /// 16.0.20729, engine cases cw-filterband-*, cw-filtervolatile-* and filterhide-range-after).
+    pub fn filter_goes(&mut self, sheet: Option<SheetId>) {
+        self.filter_left = sheet.map(|sheet| (sheet, false));
     }
 
     /// Makes the formulas pending that have no value because a cell they read had none.

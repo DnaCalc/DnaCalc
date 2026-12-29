@@ -1648,6 +1648,11 @@ fn begin_with_scope(
             inputs: inputs.revision(),
         });
     }
+    // The calculation after the one that switching a filter off started no longer sees that filter.
+    state.filter_left = match state.filter_left {
+        Some((sheet, false)) => Some((sheet, true)),
+        _ => None,
+    };
     if state.name_templates_dirty {
         state
             .templates
@@ -9655,6 +9660,7 @@ fn unchanged(
     ) {
         return pending_read(state, shared, node, stamp).map(|on| Attempt::Waits { on, cell: live_anchor(state, on) });
     }
+    let read_before = state.subtotal_cells.contains(&live_anchor(state, node)).then_some(&stamp.reads);
     let mut stamp = stamp.clone();
     stamp.reads.cells = stamp.reads.cells.again(state, shared.progress, Some(shared.requirements))?;
     for read in &mut stamp.reads.dependencies {
@@ -9665,6 +9671,12 @@ fn unchanged(
             Some(shared.requirements),
             node,
         );
+    }
+    // SUBTOTAL also follows from the filter of the moment, which no proof holds: where a formula it read is
+    // calculated, it is too, though that gave the same (Excel 16.0.20729, engine cases cw-filterband-chain and
+    // cw-filtervolatile-selected).
+    if read_before.is_some_and(|before| before.cells != stamp.reads.cells || before.dependencies != stamp.reads.dependencies) {
+        return None;
     }
     stamp.certified = Some(facts.of(state, shared));
     stamp.required = requirement.required;

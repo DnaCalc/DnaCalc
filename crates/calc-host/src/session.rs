@@ -2469,6 +2469,22 @@ impl HostSession {
                     }
                     command => command,
                 };
+                let filter_again = match &command {
+                    crate::WorkbookCommand::AutoFilter { sheet, .. } => self.host.model.definitions().auto_filter(*sheet),
+                    crate::WorkbookCommand::TableFilter { part, .. } => {
+                        let mut tables = self.host.model.definitions().tables().iter();
+                        tables.find(|table| table.part == *part).and_then(|table| table.filter.as_ref())
+                    }
+                    _ => None,
+                };
+                let filter_again = filter_again.filter(|filter| !filter.arrows_alone()).map(|filter| filter.area);
+                let filter_gone = match &command {
+                    crate::WorkbookCommand::AutoFilter { sheet, change: crate::FilterChange::Remove, .. } => {
+                        let filter = self.host.model.definitions().auto_filter(*sheet);
+                        filter.filter(|filter| !filter.columns.is_empty()).map(|_| *sheet)
+                    }
+                    _ => None,
+                };
                 let rows_hidden = match &command {
                     crate::WorkbookCommand::AxisFormat { sheet, rows: true, first, count, hidden: Some(true), .. } => {
                         let last = first.saturating_add(count.saturating_sub(1));
@@ -2503,6 +2519,9 @@ impl HostSession {
                     .and_then(|edits| {
                         if edits.is_empty() {
                             if calculates_again {
+                                if let Some(list) = filter_again {
+                                    self.host.engine.filter_applied_again(&self.host.model, list);
+                                }
                                 self.calculate_again(&mut receipt);
                             }
                             return Ok(());
@@ -2517,6 +2536,9 @@ impl HostSession {
                         if resized {
                             entered.extend(self.formulas_entered(&edits));
                         }
+                        if self.host.calc_mode() != CalcMode::Manual {
+                            self.host.engine.filter_goes(filter_gone);
+                        }
                         let done = self.edit_with_history(
                             edits,
                             coordinates,
@@ -2524,6 +2546,9 @@ impl HostSession {
                             history.and_then(SkinHistory::single),
                             &mut receipt,
                         );
+                        if self.host.work.is_none() {
+                            self.host.engine.filter_goes(None);
+                        }
                         if done.is_ok() {
                             if calculates_twice {
                                 self.calculate_again(&mut receipt);
