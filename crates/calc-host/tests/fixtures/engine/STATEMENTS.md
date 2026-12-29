@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **1003 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1027 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 1003 or select a group](#run-from-the-repository-root).
+[Run all 1027 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,50 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### What DCOUNT sees after clearing a record, growing a spill or reopening a book
+
+[Microsoft’s DCOUNT documentation](https://support.microsoft.com/en-us/excel/functions/dcount-function) distinguishes counting matching records with the field argument omitted from counting numbers in a named field. [Contextures](https://www.contextures.com/xladvfilter02.html) and [Ablebits](https://www.ablebits.com/office-addins-blog/advanced-filter-excel-criteria-range-examples/) describe criteria on the same row and relative formula criteria. We tested those ideas with worksheet database functions. The [database code](https://github.com/DnaCalc/DnaCalc/blob/588c3093ff7ac2e9d9e432896da5049fc68d2192/crates/calc-func/src/catalogue/database.rs#L213-L241) and [last used row calculation](https://github.com/DnaCalc/DnaCalc/blob/588c3093ff7ac2e9d9e432896da5049fc68d2192/crates/calc-engine/src/read.rs#L3397-L3438) suggested comparing an edit inside the list with changes to a spill beside it. These experiments extend [outside-dcount](outside-dcount/scenario.json).
+
+- **When B5 was entered.** In `ms-dbedit-entered` the count starts at 1. Enter 9 in B5 and it becomes 4. Clear B5 and Excel still shows 4 while DNA Calc shows 1. Ordinary calculation leaves that difference. Changing A2 restores agreement at 1. In `ms-dbedit-saved` the same 9 was in the file at open. Both still show 4 after clearing B5. Changing A2 now gives 1 in Excel and 4 in DNA Calc, even after full calculation and rebuild. Keeping another entry in H6 removes the discrepancy.
+- **Deleting the row.** In `ms-dbedit-deleted` deleting row 5 leaves 4 in Excel and 3 in DNA Calc. Changing A2 gives 1 and 3. The blank-key criterion in `ms-dbedit-blankkeys` also distinguishes how many rows the engines include after clearing B5. In manual mode, calculating F1 alone after the clear agrees for a newly entered B5 and differs for a saved B5.
+- **Growing spill.** In `ms-dbedit-growing`, H2 spills `SEQUENCE(J1)` beside two records. K1 contains `=DCOUNT(A1:B20,,E1:E2)+H2*0`. Change J1 from 2 to 7. Both spills reach row 8 and H2 remains 1. Excel counts 7 and DNA Calc counts 2. Ordinary calculation leaves the difference. Writing 7 again restores agreement. Without the reference to H2, or reading J1 directly instead, both counts initially stay at 2. Supplying field 1 counts the two numeric keys throughout. In `ms-dbedit-last`, K1 reads H7. After shrinking the spill to three rows and repeating the new size, Excel still reports 7 while DNA Calc reports 3. Full calculation restores agreement.
+- **Scope and order.** In manual mode `ms-dbedit-manualboth` calculates H1:K3 together. K1 reads `SUM(H2#)*0` alongside the count and gives 7 in Excel and 2 in DNA Calc. Calculating H2 first and K1 separately gives 7 in both. Row-major order gives 2 in both. In `ms-dbedit-frommany`, shrinking a spill saved at seven rows leaves both counts at 7 initially. Full calculation gives 2 in Excel and 7 in DNA Calc.
+- **Saved rounding overflow.** [ROUND](https://support.microsoft.com/en-us/excel/functions/round-function) accepts negative digit counts. [Microsoft describes overflow](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) as #NUM!, and [TYPE](https://support.microsoft.com/en-us/excel/functions/type-function) distinguishes numbers from errors. In `ms-dbedit-cached`, the saved worksheet XML holds #NUM! for C2, `=ROUND(8E+307*2,-308)`, and 1 for D1, `=TYPE(C2)`. Excel opens with those readings. DNA Calc produces its [special overflow number](https://github.com/DnaCalc/DnaCalc/blob/588c3093ff7ac2e9d9e432896da5049fc68d2192/crates/calc-value/src/value.rs#L930-L945) (`7ff1ccf385ebc8a0`) and TYPE 1.
+- **Old and new readers.** Select Ax in F2. Excel gives 0 for DCOUNT, #NUM! for DGET and 42 for IFERROR on that result. DNA Calc gives 1 and passes the overflow number through both formulas. Entering a fresh `=TYPE(C2)` in H1 gives 16 in Excel alongside the existing 1 in D1. DNA Calc gives 1 in both. Calculating the readers in manual mode changes D1 to 16 in Excel. Calculating C2 and then the old readers restores agreement there. H1 catches up on switching back to automatic. Even writing Ax over Ax in `ms-dbedit-samekey` changes the Excel count from 1 to 0. Full calculation before selection and writing 8 over 8 in the rounding input both restore agreement. A smaller operand and the error from `10^309` agree throughout. This is a difference between the saved value and fresh calculation.
+
+```powershell
+cargo xtask scenario --case ms-dbedit-amount --case ms-dbedit-beside --case ms-dbedit-beyond --case ms-dbedit-blankkeys --case ms-dbedit-cached --case ms-dbedit-criteria --case ms-dbedit-deleted --case ms-dbedit-entered --case ms-dbedit-finite --case ms-dbedit-frommany --case ms-dbedit-fullfirst --case ms-dbedit-growing --case ms-dbedit-input --case ms-dbedit-last --case ms-dbedit-manualboth --case ms-dbedit-manualfirst --case ms-dbedit-manualnew --case ms-dbedit-manualsaved --case ms-dbedit-ordinary --case ms-dbedit-roworder --case ms-dbedit-sameinput --case ms-dbedit-samekey --case ms-dbedit-saved --case ms-dbedit-without --out target/database-recalculation
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `588c3093ff7a` were compared across 24 workbooks and 243 states. Of 945 formula readings, 804 matched and 141 differed. A fresh Excel session reproduced all 243 states in 24 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / DCOUNT function](https://support.microsoft.com/en-us/excel/functions/dcount-function) | [ms-dbedit-amount](ms-dbedit-amount/scenario.json) | Supply the key field to count numeric entries only. | 0 | 0 |
+| [Microsoft / DCOUNT function](https://support.microsoft.com/en-us/excel/functions/dcount-function) | [ms-dbedit-beside](ms-dbedit-beside/scenario.json) | Clear a referenced cell in the same row outside the database. | 4 | 0 |
+| [Microsoft / DCOUNT function](https://support.microsoft.com/en-us/excel/functions/dcount-function) | [ms-dbedit-beyond](ms-dbedit-beyond/scenario.json) | Keep a value below the cleared row outside the database. | 0 | 0 |
+| [Microsoft / DCOUNT function](https://support.microsoft.com/en-us/excel/functions/dcount-function) | [ms-dbedit-blankkeys](ms-dbedit-blankkeys/scenario.json) | Use a relative formula criterion to count blank keys after clearing the saved entry. | 4 | 0 |
+| [Microsoft / TYPE function](https://support.microsoft.com/en-us/excel/functions/type-function) | [ms-dbedit-cached](ms-dbedit-cached/scenario.json) | Select the saved rounding result, enter another TYPE reader and recalculate the readers and source separately. | 69 | 0 |
+| [Microsoft / DCOUNT function](https://support.microsoft.com/en-us/excel/functions/dcount-function) | [ms-dbedit-criteria](ms-dbedit-criteria/scenario.json) | Count only blank keys using a formula criterion. | 2 | 0 |
+| [Microsoft / DCOUNT function](https://support.microsoft.com/en-us/excel/functions/dcount-function) | [ms-dbedit-deleted](ms-dbedit-deleted/scenario.json) | Delete the saved row instead of clearing its contents. | 8 | 0 |
+| [Microsoft / DCOUNT function](https://support.microsoft.com/en-us/excel/functions/dcount-function) | [ms-dbedit-entered](ms-dbedit-entered/scenario.json) | Enter B5 after opening, clear it and change the first record. | 4 | 0 |
+| [Microsoft / TYPE function](https://support.microsoft.com/en-us/excel/functions/type-function) | [ms-dbedit-finite](ms-dbedit-finite/scenario.json) | Round a smaller operand that stays within binary64 range. | 0 | 0 |
+| [Microsoft / DCOUNT function](https://support.microsoft.com/en-us/excel/functions/dcount-function) | [ms-dbedit-frommany](ms-dbedit-frommany/scenario.json) | Start with a seven-row spill in the saved book, then shrink it and run full calculation. | 1 | 0 |
+| [Microsoft / TYPE function](https://support.microsoft.com/en-us/excel/functions/type-function) | [ms-dbedit-fullfirst](ms-dbedit-fullfirst/scenario.json) | Run a full calculation before selecting the rounded value. | 2 | 0 |
+| [Microsoft / DCOUNT function](https://support.microsoft.com/en-us/excel/functions/dcount-function) | [ms-dbedit-growing](ms-dbedit-growing/scenario.json) | Read the constant first value of the spill while the spill grows below the list. | 2 | 0 |
+| [Microsoft / DCOUNT function](https://support.microsoft.com/en-us/excel/functions/dcount-function) | [ms-dbedit-input](ms-dbedit-input/scenario.json) | Read the requested height directly instead of the spill. | 0 | 0 |
+| [Microsoft / DCOUNT function](https://support.microsoft.com/en-us/excel/functions/dcount-function) | [ms-dbedit-last](ms-dbedit-last/scenario.json) | Read a cell that enters and leaves the spill. | 3 | 0 |
+| [Microsoft / DCOUNT function](https://support.microsoft.com/en-us/excel/functions/dcount-function) | [ms-dbedit-manualboth](ms-dbedit-manualboth/scenario.json) | Calculate the spill and count together in a single rectangle. | 1 | 0 |
+| [Microsoft / DCOUNT function](https://support.microsoft.com/en-us/excel/functions/dcount-function) | [ms-dbedit-manualfirst](ms-dbedit-manualfirst/scenario.json) | Calculate the spill first and its reader in a separate request. | 0 | 0 |
+| [Microsoft / DCOUNT function](https://support.microsoft.com/en-us/excel/functions/dcount-function) | [ms-dbedit-manualnew](ms-dbedit-manualnew/scenario.json) | Clear the new entry in manual mode and calculate the count alone. | 2 | 0 |
+| [Microsoft / DCOUNT function](https://support.microsoft.com/en-us/excel/functions/dcount-function) | [ms-dbedit-manualsaved](ms-dbedit-manualsaved/scenario.json) | Clear the saved entry in manual mode and calculate the count alone. | 7 | 0 |
+| [Microsoft / TYPE function](https://support.microsoft.com/en-us/excel/functions/type-function) | [ms-dbedit-ordinary](ms-dbedit-ordinary/scenario.json) | Use the ordinary numeric error from 10^309 in the same sequence. | 0 | 0 |
+| [Microsoft / DCOUNT function](https://support.microsoft.com/en-us/excel/functions/dcount-function) | [ms-dbedit-roworder](ms-dbedit-roworder/scenario.json) | Calculate the rectangle in row-major order. | 0 | 0 |
+| [Microsoft / TYPE function](https://support.microsoft.com/en-us/excel/functions/type-function) | [ms-dbedit-sameinput](ms-dbedit-sameinput/scenario.json) | Write 8 over the existing 8 in the rounding input, then cross the overflow boundary and return. | 9 | 0 |
+| [Microsoft / TYPE function](https://support.microsoft.com/en-us/excel/functions/type-function) | [ms-dbedit-samekey](ms-dbedit-samekey/scenario.json) | Start with the overflow selected and write the same criterion again. | 19 | 0 |
+| [Microsoft / DCOUNT function](https://support.microsoft.com/en-us/excel/functions/dcount-function) | [ms-dbedit-saved](ms-dbedit-saved/scenario.json) | Start with B5 already in the saved workbook, then perform the same clear and edit. | 4 | 0 |
+| [Microsoft / DCOUNT function](https://support.microsoft.com/en-us/excel/functions/dcount-function) | [ms-dbedit-without](ms-dbedit-without/scenario.json) | Omit the spill reference from the same count. | 0 | 0 |
 
 ### Forecasts with uneven timestamps and missing observations
 
@@ -2385,7 +2429,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 1003 cases against saved Excel readings.
+# Replay all 1027 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.
