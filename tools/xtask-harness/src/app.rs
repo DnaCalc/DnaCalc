@@ -2194,6 +2194,9 @@ fn capture_print_pdf(
 }
 
 fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<(), String> {
+    if session.attached && chooses_guarded(action) {
+        return Ok(());
+    }
     // The print preview keeps the last pages on the screen while it fetches new ones, and takes no change until then.
     if let Action::Click(name) | Action::Choose(name, _) | Action::Into(name, _) | Action::Keys(name, _) = action
         && name.starts_with("print-")
@@ -3847,10 +3850,30 @@ fn desktop_skip(app: &App, group: &CaseGroup, _selected: &[usize]) -> Option<&'s
     None
 }
 
+/// The choice of Guarded in the panel that runs a macro. The program has no such buttons: there the cases run with
+/// Guarded for the whole run.
+const GUARDED: &str = "[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)";
+
+/// Whether `action` chooses Guarded there, or waits until it is chosen.
+fn chooses_guarded(action: &Action) -> bool {
+    match action {
+        Action::Click(name) => *name == GUARDED,
+        Action::Wait(Check::Attr(name, "aria-pressed", _) | Check::Rendered(name, true)) => *name == GUARDED,
+        Action::Wait(Check::Js(_, script)) => script.contains("button:nth-of-type(2)')?.getAttribute('aria-pressed') === 'true'"),
+        _ => false,
+    }
+}
+
 /// Cases of the page that say what only a browser's page does, by the start of their name, with what the program does.
 const ONLY_IN_A_BROWSER: &[(&str, &str)] = &[
     ("Classic recovers what was committed when the workbook engine stops", "the program calculates itself and has no worker to stop"),
     ("The File page: New, Save As", "the program can save to the file, so Save is there"),
+    ("File, New and Open put workbooks beside", "the program asks with a box of the system when a workbook closes"),
+    ("Agentic takes speech only", "the program says that speech is not tried there yet"),
+    ("Agentic builds a small model by chat", "the program has its own way to connect an agent"),
+    ("Add-ins loads an .xlam from a file", "the program on Windows lists the computer's COM add-ins"),
+    ("Options calculates with the last digits", "the program can offer its own processor"),
+    ("Customize the Ribbon shows the Developer tab", "the program has the Developer tab from the start"),
     ("Classic runs a reviewed workbook macro at Guarded", "the program knows where a file came from and says so"),
     ("Classic gives a macro the files a person chooses", "the program asks with the system's own dialog"),
 ];
@@ -4437,8 +4460,9 @@ fn smoke_selected(
         if let Some(dir) = &save_dir {
             command.arg("--save-dir").arg(dir).args(["--no-print-ui", "--one-window"]);
         }
-        // Settings of its own, as a first start has them: the cases choose their macro level, and no person's is changed.
+        // Settings of its own, as a first start has them, and no person's is changed.
         if app.key == "classic-preview" {
+            command.args(["--macros", "guarded"]);
             let settings = ws.root.join("target/app-smoke-settings").join(std::process::id().to_string());
             command.env("DNACALC_WEBVIEW2_DATA", settings.join("page"));
             command.env(if cfg!(windows) { "LOCALAPPDATA" } else { "XDG_CONFIG_HOME" }, &settings);

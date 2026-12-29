@@ -2,8 +2,8 @@
 //! Formula parsing, binding and evaluation remain in CalcFml through UserFunctions.
 #[cfg(target_arch = "wasm32")]
 compile_error!("calc-xll-host is native-only");
-#[cfg(all(windows, not(target_arch = "x86_64")))]
-compile_error!("the first XLL host supports Windows x64 only");
+#[cfg(not(target_pointer_width = "64"))]
+compile_error!("calc-xll-host needs a 64-bit system");
 #[cfg(not(any(windows, unix)))]
 compile_error!("calc-xll-host needs Windows or Unix");
 
