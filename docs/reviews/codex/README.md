@@ -43,6 +43,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [A heading change stops a macro](header-suffix.md) when the next free name is the one being replaced | DNA Calc 278a68fb4 |
 | Open | [Duplicating a reopened worksheet puts a rectangle in front of its chart](copy-layers.md) and saves that order | DNA Calc 851ef0fbf |
 | Open | [Appending a category to a chart label turns literal text into a live amount](label-literal.md) and saves the extra field | DNA Calc 851ef0fbf |
+| Open | [Reversing the value axis hides the size of a change](reverse-bars.md) on line and stock charts, even after reopening | DNA Calc 2c1d3a83c |
 | Open | [A doughnut chart gives Actual amounts the color of Budget](doughnut.md) in the keys beside the numbers | DNA Calc 278a68fb4 |
 | Open | [A chart labels a one-cent minimum as zero](axis-cent.md) when the major unit is large | DNA Calc c10a5086e |
 | Open | [Inserting a column disconnects a view from its whole column](whole-binding.md) through Redo and XLSX reopen | DNA Calc 8016095dc |
