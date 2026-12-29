@@ -303,3 +303,42 @@ fn feedback_direction() {
     assert_eq!(answers[0], Rises);
     assert!(matches!(answers[1], Rises | Unknown), "if the function cannot be tried, say Unknown");
 }
+
+#[test]
+fn moved_clock() {
+    use calc_skin::query::Query;
+
+    for insert in [2, 1] {
+        let (host, sheet) = blank();
+        host.enable_model_clock();
+        let port = host.connect(Origin::User { view: ViewId("map".into()) }, WritePolicy::Commit);
+        let mut commit = edits(&host, &port);
+        let at = |col| Key(sheet.0, sheet.1, 1, col);
+        let enter = |col, text: &str| Change::Model(ModelChange::Enter {
+            at: at(col), text: text.into(), over: true,
+        });
+        let read = |col| {
+            let q = query::Cells { interest: Interest::Area(Area(at(col), at(col))) };
+            let answer = query::Cells::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap();
+            let cell = &answer.body.cells[0];
+            assert!(matches!(cell.shown.provenance, Provenance::Calculated { .. }));
+            (cell.input.clone(), cell.shown.value.clone())
+        };
+        let number = |n: f64| RawValue::Number { bits: n.to_bits() };
+        let formula = r#"=RTD("DnaCalc.Clock",,"plant","tick",2,FALSE,B1,0)"#;
+        commit(vec![enter(2, "0"), enter(1, formula), enter(3, "=A1+10")]).unwrap();
+        assert_eq!(read(1).1, number(0.0));
+        commit(vec![enter(2, "1")]).unwrap();
+        assert_eq!(read(1).1, number(1.0));
+        commit(vec![Change::Model(ModelChange::InsertCells {
+            selected: Area(at(insert), at(insert)), shift: InsertShift::EntireColumn,
+        })]).unwrap();
+        let clock = if insert == 1 { 2 } else { 1 };
+        assert_eq!(read(clock), (formula.replace("B1", "C1"), number(1.0)));
+        assert_eq!(read(4).1, number(11.0));
+        commit(vec![enter(3, "2")]).unwrap();
+        let result = [read(clock).1, read(4).1];
+        println!("Inserted column {insert}: clock {}, reader {}", result[0].display(), result[1].display());
+        assert_eq!(result, [number(2.0), number(12.0)]);
+    }
+}
