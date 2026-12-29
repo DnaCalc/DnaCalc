@@ -6,24 +6,27 @@
 use calc_host::DrawingNode;
 use std::fmt::Write as _;
 
-/// How a line of equations (`m:oMathPara`) is aligned, as a paragraph's `algn`. `None` for an equation among words.
-pub(crate) fn alignment(math: &DrawingNode) -> Option<&'static str> {
+/// How an equation with a line to itself is aligned, as a paragraph's `algn`. A bare `m:oMath` that is alone in its
+/// paragraph stands in the middle: Excel makes it an `m:oMathPara` when it opens the file.
+pub(crate) fn alignment(math: &DrawingNode) -> &'static str {
     let jc = || math.child("oMathParaPr").and_then(|p| p.child("jc")).and_then(|j| j.attribute("m:val"));
-    (math.local == "oMathPara").then(|| match jc() {
+    match jc() {
         Some("left") => "l",
         Some("right") => "r",
         _ => "ctr",
-    })
+    }
 }
 
 /// The equation's MathML: one `math` element for each `m:oMath`, one under another. The class marks those of a line of
-/// their own, which are drawn larger than one among words. `None` when anything is outside the subset.
-pub(crate) fn convert(math: &DrawingNode) -> Option<String> {
-    let (maths, class) = match math.local.as_str() {
-        "oMathPara" => (math.children.iter().filter(|c| c.local == "oMath").collect::<Vec<_>>(), " class=\"dna-math-line\""),
-        "oMath" => (vec![math], ""),
+/// their own (`alone` in its paragraph, or an `m:oMathPara`), which are drawn larger than one among words. `None` when
+/// anything is outside the subset.
+pub(crate) fn convert(math: &DrawingNode, alone: bool) -> Option<String> {
+    let maths = match math.local.as_str() {
+        "oMathPara" => math.children.iter().filter(|c| c.local == "oMath").collect::<Vec<_>>(),
+        "oMath" => vec![math],
         _ => return None,
     };
+    let class = if alone || math.local == "oMathPara" { " class=\"dna-math-line\"" } else { "" };
     if maths.is_empty() || math.children.iter().any(|c| !matches!(c.local.as_str(), "oMath" | "oMathParaPr")) && math.local == "oMathPara" {
         return None;
     }
@@ -74,6 +77,23 @@ fn arg(parent: &DrawingNode, local: &str) -> Option<String> {
         Some(a) => row(&a.children),
         None => Some("<mrow></mrow>".into()),
     }
+}
+
+/// An argument in small letters: a script or a limit. Its operators have no room beside them, as in `i=1` under a sum.
+fn small(parent: &DrawingNode, local: &str) -> Option<String> {
+    Some(arg(parent, local)?.replace("<mo>", "<mo lspace=\"0\" rspace=\"0\">"))
+}
+
+/// The parts of one line of an equation array: a `&` in its text says where the lines are aligned and is not shown.
+fn aligned(line: &DrawingNode) -> Option<Vec<String>> {
+    let mut parts = vec![String::new()];
+    for child in line.children.iter().filter(|c| !properties(&c.local)) {
+        let markup = object(child)?;
+        let mut pieces = if child.local == "r" { markup.split("<mo>&amp;</mo>").collect() } else { vec![markup.as_str()] }.into_iter();
+        parts.last_mut()?.extend(pieces.next());
+        parts.extend(pieces.map(str::to_owned));
+    }
+    Some(parts)
 }
 
 /// The property `name` of the `pr` element(s) of `parent` (a run has both `a:rPr` and `m:rPr`, local names alike).
@@ -199,10 +219,10 @@ fn object(node: &DrawingNode) -> Option<String> {
                 _ => format!("<mfrac>{num}{den}</mfrac>"),
             }
         }
-        "sSup" => format!("<msup>{}{}</msup>", arg(node, "e")?, arg(node, "sup")?),
-        "sSub" => format!("<msub>{}{}</msub>", arg(node, "e")?, arg(node, "sub")?),
-        "sSubSup" => format!("<msubsup>{}{}{}</msubsup>", arg(node, "e")?, arg(node, "sub")?, arg(node, "sup")?),
-        "sPre" => format!("<mmultiscripts>{}<mprescripts/>{}{}</mmultiscripts>", arg(node, "e")?, arg(node, "sub")?, arg(node, "sup")?),
+        "sSup" => format!("<msup>{}{}</msup>", arg(node, "e")?, small(node, "sup")?),
+        "sSub" => format!("<msub>{}{}</msub>", arg(node, "e")?, small(node, "sub")?),
+        "sSubSup" => format!("<msubsup>{}{}{}</msubsup>", arg(node, "e")?, small(node, "sub")?, small(node, "sup")?),
+        "sPre" => format!("<mmultiscripts>{}<mprescripts/>{}{}</mmultiscripts>", arg(node, "e")?, small(node, "sub")?, small(node, "sup")?),
         "rad" => {
             let degree = node.child("deg").filter(|d| d.children.iter().any(|c| !properties(&c.local)));
             match degree {
@@ -219,7 +239,7 @@ fn object(node: &DrawingNode) -> Option<String> {
             };
             let (sub, sup) = (!on(node, "naryPr", "subHide"), !on(node, "naryPr", "supHide"));
             let op = format!("<mo largeop=\"true\" movablelimits=\"false\">{}</mo>", escape(chr));
-            let (sub_row, sup_row) = (arg(node, "sub")?, arg(node, "sup")?);
+            let (sub_row, sup_row) = (small(node, "sub")?, small(node, "sup")?);
             let operator = match (beside, sub, sup) {
                 (_, false, false) => op,
                 (true, true, true) => format!("<msubsup>{op}{sub_row}{sup_row}</msubsup>"),
@@ -235,9 +255,12 @@ fn object(node: &DrawingNode) -> Option<String> {
             let begin = val(node, "dPr", "begChr").unwrap_or("(");
             let end = val(node, "dPr", "endChr").unwrap_or(")");
             let separator = val(node, "dPr", "sepChr").unwrap_or("|");
+            // Around letters alone the brackets are plain ones: the one to grow by is drawn too wide in some fonts.
+            let plain = node.children.iter().filter(|c| c.local == "e").flat_map(|e| &e.children).all(|c| c.local == "r" || properties(&c.local));
+            let grows = if plain { " stretchy=\"false\"" } else { "" };
             let mut out = String::from("<mrow>");
             if !begin.is_empty() {
-                let _ = write!(out, "<mo fence=\"true\">{}</mo>", escape(begin));
+                let _ = write!(out, "<mo fence=\"true\"{grows}>{}</mo>", escape(begin));
             }
             for (i, e) in node.children.iter().filter(|c| c.local == "e").enumerate() {
                 if i > 0 {
@@ -246,7 +269,7 @@ fn object(node: &DrawingNode) -> Option<String> {
                 out.push_str(&row(&e.children)?);
             }
             if !end.is_empty() {
-                let _ = write!(out, "<mo fence=\"true\">{}</mo>", escape(end));
+                let _ = write!(out, "<mo fence=\"true\"{grows}>{}</mo>", escape(end));
             }
             out.push_str("</mrow>");
             out
@@ -263,25 +286,39 @@ fn object(node: &DrawingNode) -> Option<String> {
             out.push_str("</mtable>");
             out
         }
+        // The parts of a line stand to the right and the left of each place of alignment in turn.
         "eqArr" => {
-            let mut out = String::from("<mtable>");
-            for e in node.children.iter().filter(|c| c.local == "e") {
-                let _ = write!(out, "<mtr><mtd>{}</mtd></mtr>", row(&e.children)?);
+            let lines = node.children.iter().filter(|c| c.local == "e").map(aligned).collect::<Option<Vec<_>>>()?;
+            let class = if lines.iter().any(|parts| parts.len() > 1) { " class=\"dna-math-aligned\"" } else { "" };
+            let mut out = format!("<mtable{class}>");
+            for parts in lines {
+                out.push_str("<mtr>");
+                for part in parts {
+                    let _ = write!(out, "<mtd><mrow>{part}</mrow></mtd>");
+                }
+                out.push_str("</mtr>");
             }
             out.push_str("</mtable>");
             out
         }
-        "func" => format!("<mrow>{}<mo>\u{2061}</mo>{}</mrow>", arg(node, "fName")?, arg(node, "e")?),
+        // `sin x` has a thin space, `sin(x)` none.
+        "func" => {
+            let brackets = node.child("e").and_then(|e| e.children.iter().find(|c| !properties(&c.local))).is_some_and(|first| first.local == "d");
+            let space = if brackets { "" } else { "<mspace width=\"0.167em\"></mspace>" };
+            format!("<mrow>{}<mo>\u{2061}</mo>{space}{}</mrow>", arg(node, "fName")?, arg(node, "e")?)
+        }
         "acc" => {
             let chr = spacing_accent(val(node, "accPr", "chr").unwrap_or("\u{0302}"));
-            format!("<mover accent=\"true\">{}<mo>{}</mo></mover>", arg(node, "e")?, escape(chr))
+            // An arrow over a letter is a small one, which does not grow with it.
+            let small = if matches!(chr, "\u{2190}" | "\u{2192}" | "\u{2194}") { " stretchy=\"false\" mathsize=\"60%\"" } else { "" };
+            format!("<mover accent=\"true\">{}<mo{small}>{}</mo></mover>", arg(node, "e")?, escape(chr))
         }
         "bar" => match val(node, "barPr", "pos") {
             Some("top") => format!("<mover accent=\"true\">{}<mo>\u{203E}</mo></mover>", arg(node, "e")?),
             _ => format!("<munder accentunder=\"true\">{}<mo>_</mo></munder>", arg(node, "e")?),
         },
-        "limLow" => format!("<munder>{}{}</munder>", arg(node, "e")?, arg(node, "lim")?),
-        "limUpp" => format!("<mover>{}{}</mover>", arg(node, "e")?, arg(node, "lim")?),
+        "limLow" => format!("<munder>{}{}</munder>", arg(node, "e")?, small(node, "lim")?),
+        "limUpp" => format!("<mover>{}{}</mover>", arg(node, "e")?, small(node, "lim")?),
         "groupChr" => {
             let chr = val(node, "groupChrPr", "chr").unwrap_or("\u{23DF}");
             match val(node, "groupChrPr", "pos") {
@@ -316,7 +353,7 @@ mod tests {
         n("e", children)
     }
     fn math(children: Vec<DrawingNode>) -> String {
-        convert(&n("oMath", children)).unwrap()
+        convert(&n("oMath", children), false).unwrap()
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -361,7 +398,7 @@ mod tests {
         assert!(math(vec![int]).contains("<msubsup><mo largeop=\"true\" movablelimits=\"false\">\u{222B}</mo>"));
         let brackets = n("d", vec![n("dPr", vec![with("begChr", &[("m:val", "[")], vec![]), with("endChr", &[("m:val", "")], vec![])]), e(vec![r("a")]), e(vec![r("b")])]);
         let d = math(vec![brackets]);
-        assert!(d.contains("<mo fence=\"true\">[</mo>") && d.contains("<mo separator=\"true\">|</mo>") && d.matches("fence").count() == 1, "{d}");
+        assert!(d.contains("<mo fence=\"true\" stretchy=\"false\">[</mo>") && d.contains("<mo separator=\"true\">|</mo>") && d.matches("fence").count() == 1, "{d}");
         let matrix = n("m", vec![n("mr", vec![e(vec![r("1")]), e(vec![r("0")])]), n("mr", vec![e(vec![r("0")]), e(vec![r("1")])])]);
         assert_eq!(math(vec![matrix]).matches("<mtd>").count(), 4);
         let func = n("func", vec![n("fName", vec![r("f")]), e(vec![r("x")])]);
@@ -372,11 +409,32 @@ mod tests {
         assert!(math(vec![low]).starts_with("<math><mrow><munder>"));
     }
 
+    /// What Excel 16.0.20729 draws for equations of our own (29 December 2026).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_zjsg_11__lines_scripts_and_functions_are_spaced_as_in_excel() {
+        // `&` says where the lines of an array are aligned and is not shown.
+        let lines = math(vec![n("eqArr", vec![e(vec![r("y&=2"), r("x")]), e(vec![r("&=7")])])]);
+        assert_eq!(lines, "<math><mrow><mtable class=\"dna-math-aligned\">\
+            <mtr><mtd><mrow><mi>y</mi></mrow></mtd><mtd><mrow><mo>=</mo><mn>2</mn><mi>x</mi></mrow></mtd></mtr>\
+            <mtr><mtd><mrow></mrow></mtd><mtd><mrow><mo>=</mo><mn>7</mn></mrow></mtd></mtr></mtable></mrow></math>");
+        assert!(math(vec![n("eqArr", vec![e(vec![r("x")])])]).contains("<mtable><mtr>"));
+        // No room beside an operator in small letters.
+        let below = n("sSub", vec![e(vec![r("y=")]), n("sub", vec![r("i,j")])]);
+        assert_eq!(math(vec![below]), "<math><mrow><msub><mrow><mi>y</mi><mo>=</mo></mrow><mrow><mi>i</mi><mo lspace=\"0\" rspace=\"0\">,</mo><mi>j</mi></mrow></msub></mrow></math>");
+        // `f x` has a space, `f(x)` none; brackets around letters alone do not grow.
+        let of = |argument| math(vec![n("func", vec![n("fName", vec![r("f")]), e(vec![argument])])]);
+        assert!(of(r("x")).contains("<mspace"));
+        let brackets = of(n("d", vec![e(vec![r("x")])]));
+        assert!(!brackets.contains("<mspace") && brackets.contains("<mo fence=\"true\" stretchy=\"false\">(</mo>"), "{brackets}");
+        assert!(!math(vec![n("d", vec![e(vec![n("sSup", vec![e(vec![r("x")]), n("sup", vec![r("2")])])])])]).contains("stretchy"));
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_zjsg_11__anything_outside_the_subset_leaves_the_line_of_text() {
-        assert!(convert(&n("oMath", vec![n("borderBox", vec![e(vec![r("x")])])])).is_none());
-        assert!(convert(&n("oMath", vec![n("f", vec![n("num", vec![n("phant", vec![])]), n("den", vec![r("b")])])])).is_none());
+        assert!(convert(&n("oMath", vec![n("borderBox", vec![e(vec![r("x")])])]), false).is_none());
+        assert!(convert(&n("oMath", vec![n("f", vec![n("num", vec![n("phant", vec![])]), n("den", vec![r("b")])])]), false).is_none());
         // One on a line of its own says how it is aligned.
         let para = n("oMathPara", vec![
             n("oMathParaPr", vec![with("jc", &[("m:val", "left")], vec![])]),
@@ -384,7 +442,9 @@ mod tests {
             n("oMath", vec![r("y")]),
         ]);
         let line = |letter: &str| format!("<math class=\"dna-math-line\"><mrow><mi>{letter}</mi></mrow></math>");
-        assert_eq!(convert(&para).unwrap(), format!("{}<br>{}", line("x"), line("y")));
-        assert_eq!((alignment(&para), alignment(&n("oMath", vec![r("x")]))), (Some("l"), None));
+        assert_eq!(convert(&para, true).unwrap(), format!("{}<br>{}", line("x"), line("y")));
+        // So does a bare one that is alone in its paragraph: in the middle.
+        assert_eq!((alignment(&para), alignment(&n("oMath", vec![r("x")]))), ("l", "ctr"));
+        assert_eq!(convert(&n("oMath", vec![r("x")]), true).unwrap(), line("x"));
     }
 }
