@@ -2162,7 +2162,9 @@ fn check_row_visibility(
         return Err("Row visibility for imported filter metadata is not modelled (dc-971p); nothing changed".into());
     }
     if definitions.hidden_rows(sheet, first, last).any(|(row, why)| {
+        // A row hidden by hand while a filter is on counts as filtered too, and shows again by hand.
         why == crate::RowHidden::Filtered
+            && !definitions.axis_layouts().get(sheet, calc_doc_model::Axis::Rows, row).hidden()
             && !filter.is_some_and(|f| f.filtered_rows.contains(&row))
             && !definitions.tables().iter().any(|t| {
                 t.sheet == sheet && t.filter.as_ref().is_some_and(|f| !f.unsupported && f.filtered_rows.contains(&row))

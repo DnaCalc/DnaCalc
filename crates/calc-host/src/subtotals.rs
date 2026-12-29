@@ -50,7 +50,9 @@ fn list(host: &HostState, selected: GridArea) -> Result<GridArea, String> {
     }
     let rows = (area.first().row(), area.last().row());
     // Excel 16.0.20729 lets a macro.
-    if !host.edited_by_a_program() && definitions.hidden_rows(sheet, rows.0, rows.1).any(|(_, why)| why == calc_doc_model::RowHidden::Filtered) {
+    if !host.edited_by_a_program() && definitions.hidden_rows(sheet, rows.0, rows.1).any(|(row, why)| {
+        why == calc_doc_model::RowHidden::Filtered && !definitions.axis_layouts().get(sheet, calc_doc_model::Axis::Rows, row).hidden()
+    }) {
         return Err("Clear the filter before adding or removing subtotals.".into());
     }
     Ok(area)

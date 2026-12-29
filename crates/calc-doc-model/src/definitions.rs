@@ -1005,6 +1005,11 @@ impl Definitions {
             return self;
         }
         let outlined = self.axis_layouts.outlined_in(rows.iter().map(|(sheet, _)| *sheet).collect());
+        // While a filter of the sheet has a condition, a row hidden by hand counts as filtered, outside its list too
+        // (Excel 16.0.20729, engine case ms-filterresize-hide).
+        let sheets: std::collections::BTreeSet<SheetId> = rows.iter().map(|(sheet, _)| *sheet).collect();
+        let filtering: std::collections::BTreeSet<SheetId> =
+            sheets.into_iter().filter(|sheet| self.has_filter_condition(*sheet)).collect();
         for (sheet, row) in rows {
             if self
                 .filters
@@ -1017,12 +1022,19 @@ impl Definitions {
             {
                 self.hidden_rows.insert((sheet, row), RowHidden::Filtered);
             } else if outlined.get(sheet, crate::Axis::Rows, row).hidden() {
-                self.hidden_rows.insert((sheet, row), RowHidden::Manual);
+                let why = if filtering.contains(&sheet) { RowHidden::Filtered } else { RowHidden::Manual };
+                self.hidden_rows.entry((sheet, row)).or_insert(why);
             } else {
                 self.hidden_rows.remove(&(sheet, row));
             }
         }
         self
+    }
+
+    /// Whether a filter of `sheet`, its own or a table's, has a condition.
+    fn has_filter_condition(&self, sheet: SheetId) -> bool {
+        let tables = self.tables.iter().filter(|table| table.sheet == sheet).filter_map(|table| table.filter.as_ref());
+        self.filters.get(&sheet).into_iter().chain(tables).any(|filter| !filter.columns.is_empty())
     }
 
     pub fn auto_filter(&self, sheet: SheetId) -> Option<&crate::AutoFilter> {

@@ -2080,10 +2080,12 @@ pub(crate) fn prepare(
                 filter
                     .filtered_rows
                     .retain(|r| *r > area.first().row() && *r <= area.last().row());
-                // A table shift settles filters before the values move from their old coordinates.
+                // A table shift settles filters before the values move from their old coordinates. Another size applies no
+                // filter again: the rows it hides stay hidden, and new ones show (Excel 16.0.20729, engine cases
+                // ms-filterresize-*).
                 if !shifting_cells
                     && !filter.unsupported
-                    && old.filter.as_ref().is_none_or(|f| f.area != filter.area)
+                    && old.filter.as_ref().is_none_or(|f| f.area != filter.area && f.columns != filter.columns)
                 {
                     filter.filtered_rows = crate::filter::apply(
                         host,
