@@ -1,0 +1,34 @@
+# first table uses a different condition that selects the same rows | 48/5/5/5
+Dim s As Worksheet, top As ListObject, bottom As ListObject
+Set s = Worksheets("Data")
+s.Range("A1").Value2 = "Amount": s.Range("A2").Value2 = 2
+s.Range("A4").Value2 = "Amount": s.Range("A5").Value2 = 5: s.Range("A7").Value2 = 43
+Set top = s.ListObjects.Add(1, s.Range("A1:A2"), , 1)
+Set bottom = s.ListObjects.Add(1, s.Range("A4:A5"), , 1)
+s.Range("C1").Formula = "=SUBTOTAL(9,A5:A7)"
+s.Rows(7).Hidden = True
+top.Range.AutoFilter 1, "<9"
+r = s.Range("C1").Value2
+bottom.Range.AutoFilter 1, ">0"
+r = r & "/" & s.Range("C1").Value2
+Application.Calculate
+r = r & "/" & s.Range("C1").Value2
+bottom.Range.AutoFilter 1, ">0"
+r = r & "/" & s.Range("C1").Value2
+# both tables use the same condition | 48/5/5/5
+Dim s As Worksheet, top As ListObject, bottom As ListObject
+Set s = Worksheets("Data")
+s.Range("A1").Value2 = "Amount": s.Range("A2").Value2 = 2
+s.Range("A4").Value2 = "Amount": s.Range("A5").Value2 = 5: s.Range("A7").Value2 = 43
+Set top = s.ListObjects.Add(1, s.Range("A1:A2"), , 1)
+Set bottom = s.ListObjects.Add(1, s.Range("A4:A5"), , 1)
+s.Range("C1").Formula = "=SUBTOTAL(9,A5:A7)"
+s.Rows(7).Hidden = True
+top.Range.AutoFilter 1, ">0"
+r = s.Range("C1").Value2
+bottom.Range.AutoFilter 1, ">0"
+r = r & "/" & s.Range("C1").Value2
+Application.Calculate
+r = r & "/" & s.Range("C1").Value2
+bottom.Range.AutoFilter 1, ">0"
+r = r & "/" & s.Range("C1").Value2
