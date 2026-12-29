@@ -14,7 +14,7 @@ use crate::input::{CellInput, FormulaText};
 use crate::op::{Axis, AxisChange, AxisEdit, OpBatch, SheetEdit, WorkbookOp};
 use crate::root::{ApplyError, ModelRoot, SheetEntry};
 use crate::sheet::{SheetName, SheetVisibility};
-use calc_value::{CellKey, ExcelText, GridArea, SheetId};
+use calc_value::{CellKey, ExcelText, GridArea, SheetId, column_letters};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -850,7 +850,7 @@ impl ModelRoot {
             next = next.with_conditional_rules(sheet, rules);
         }
         let layout = parts.layout.with_anchors(|area| moved_area(edit, area));
-        let view_part = parts.view_part.mapped(|area, spill| {
+        let view_part = parts.view_part.mapped(self.sheets(), |area, spill| {
             if spill {
                 moved_cell(edit, area.first()).map(GridArea::cell)
             } else {
@@ -1007,6 +1007,10 @@ impl ModelRoot {
                     self.rewritten_rules(rewriter, &change, parts.definitions.with_names(names)),
                 );
                 let entry = &parts.sheets[at];
+                let old = entry.name().text().to_string_lossy();
+                if let Some(view_part) = parts.view_part.with_sheet_renamed(&old, &name.text().to_string_lossy()) {
+                    parts.view_part = Arc::new(view_part);
+                }
                 parts.sheets[at] =
                     SheetEntry::new(entry.id(), entry.key(), name.clone(), entry.visibility()).with_kind(entry.kind()).with_lotus_evaluation(entry.lotus_evaluation());
             }
@@ -1044,7 +1048,7 @@ impl ModelRoot {
                     )
                     .without_sheet(*sheet);
                 parts.sheets.remove(at);
-                if let Some(view_part) = parts.view_part.mapped(|area, _| (area.sheet() != *sheet).then_some(area)) {
+                if let Some(view_part) = parts.view_part.mapped(self.sheets(), |area, _| (area.sheet() != *sheet).then_some(area)) {
                     parts.view_part = Arc::new(view_part);
                 }
                 parts.layout = parts
@@ -1415,15 +1419,6 @@ fn parse_source_range(text: &str) -> Option<(u32, u32, u32, u32)> {
     let (top, left) = cell(first)?;
     let (bottom, right) = cell(last)?;
     (top <= bottom && left <= right).then_some((top, left, bottom, right))
-}
-
-fn column_letters(mut column: u32) -> String {
-    let mut letters = String::new();
-    while column > 0 {
-        letters.insert(0, char::from(b'A' + ((column - 1) % 26) as u8));
-        column = (column - 1) / 26;
-    }
-    letters
 }
 
 impl ModelRoot {

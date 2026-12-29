@@ -1,0 +1,72 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-reftext-other",
+  "shape": [
+    "reftext"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "FORMULATEXT function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/formulatext-function",
+    "statement": "FORMULATEXT returns the formula bar text of the referenced cell. Check the result when both ends of a range carry the sheet name."
+  },
+  "description": "Copy ranges bearing the current sheet name, two different sheet names or no name.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": 1,
+          "B2": 2,
+          "B3": 4,
+          "G1": "=FORMULATEXT(F1)",
+          "H1": "=LEN(G1)",
+          "G2": "=FORMULATEXT(F2)",
+          "H2": "=LEN(G2)",
+          "G3": "=FORMULATEXT(F3)",
+          "H3": "=LEN(G3)",
+          "G4": "=FORMULATEXT(F4)",
+          "H4": "=LEN(G4)",
+          "G5": "=FORMULATEXT(F5)",
+          "H5": "=LEN(G5)",
+          "G6": "=FORMULATEXT(F6)",
+          "H6": "=LEN(G6)",
+          "F1": "=SUM(Grid!B1:Grid!B2)",
+          "F2": "=0",
+          "F3": "=SUM(Data!B1:Other!B2)",
+          "F4": "=0",
+          "F5": "=SUM(B1:B2)",
+          "F6": "=0"
+        }
+      },
+      {
+        "name": "Data",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "B1": 4,
+          "B2": 8,
+          "B3": 16,
+          "B4": 32
+        }
+      },
+      {
+        "name": "Other",
+        "cells": {
+          "B1": 7,
+          "B2": 3,
+          "B3": 5
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["copy","Grid!F1","Grid!F2"],
+    ["copy","Grid!F3","Grid!F4"],
+    ["copy","Grid!F5","Grid!F6"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

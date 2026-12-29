@@ -1,0 +1,37 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"ms-lookuprefs-rename",
+ "scenario_sha256":"e07e9afa6eb6e547082fe7118bebbcacb3fd28095e7d6bbcc23cebfc6100a0bc","book_sha256":"f9fe5f44ce41b2d6663366241f60508efc095f9ee51560e3c50b309b8e7e0a83",
+ "environment":{"excel_version":"16.0","excel_build":"20729","excel_file_version":"16.0.20729.20116","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"statements","time":"2026-12-29T13:56:19Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"A1":"n:3ff0000000000000","E1":"n:4000000000000000","F1":"s:[book.xlsx]Data!$B$2","A2":"n:4000000000000000","F2":"s:[book.xlsx]Data!$B$2,$B$4","A3":"n:4008000000000000","F3":"s:[book.xlsx]Data!$B$1","F4":"s:[book.xlsx]Data!$B$1","F5":"s:[book.xlsx]Data!$B$2,$B$4"},"formulas":{"F1":"=CELL(\"address\",XLOOKUP(E1,A1:A3,Data!B1:B3,Data!B4))","F2":"=CELL(\"address\",(XLOOKUP(E1,A1:A3,Data!B1:B3,Data!B4),Data!B4))","F3":"=CELL(\"address\",Data!B1:XLOOKUP(E1,A1:A3,Data!B1:B3,Data!B4))","F4":"=CELL(\"address\",Data!B1)","F5":"=CELL(\"address\",(Data!B2,Data!B4))"},"spills":{}},
+   {"name":"Data","cells":{"A1":"n:3ff0000000000000","B1":"n:4010000000000000","C1":"n:3ff0000000000000","D1":"n:4010000000000000","A2":"n:4000000000000000","B2":"n:4020000000000000","C2":"n:4000000000000000","A3":"n:4008000000000000","B3":"n:4020000000000000","C3":"n:4008000000000000","B4":"n:4020000000000000"},"formulas":{"B2":"=D1*2","B3":"=D1+D1","B4":"=D1+4"},"spills":{}}],
+   "counts":{"cells":20,"formulas":8,"spills":0},"digest":"fe0796239d0d320bd21a828e820399d89085e03d102145262bdc423826143492"},
+  {"step":1,"op":["rename-sheet","Data","Tax O'Brien"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"F1":"s:'[book.xlsx]Tax O''Brien'!$B$2","F2":"s:'[book.xlsx]Tax O''Brien'!$B$2,$B$4","F3":"s:'[book.xlsx]Tax O''Brien'!$B$1","F4":"s:'[book.xlsx]Tax O''Brien'!$B$1","F5":"s:'[book.xlsx]Tax O''Brien'!$B$2,$B$4"},"cells_gone":[],"formulas":{"F1":"=CELL(\"address\",XLOOKUP(E1,A1:A3,'Tax O''Brien'!B1:B3,'Tax O''Brien'!B4))","F2":"=CELL(\"address\",(XLOOKUP(E1,A1:A3,'Tax O''Brien'!B1:B3,'Tax O''Brien'!B4),'Tax O''Brien'!B4))","F3":"=CELL(\"address\",'Tax O''Brien'!B1:XLOOKUP(E1,A1:A3,'Tax O''Brien'!B1:B3,'Tax O''Brien'!B4))","F4":"=CELL(\"address\",'Tax O''Brien'!B1)","F5":"=CELL(\"address\",('Tax O''Brien'!B2,'Tax O''Brien'!B4))"},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"Tax O'Brien","cells":{"A1":"n:3ff0000000000000","B1":"n:4010000000000000","C1":"n:3ff0000000000000","D1":"n:4010000000000000","A2":"n:4000000000000000","B2":"n:4020000000000000","C2":"n:4000000000000000","A3":"n:4008000000000000","B3":"n:4020000000000000","C3":"n:4008000000000000","B4":"n:4020000000000000"},"formulas":{"B2":"=D1*2","B3":"=D1+D1","B4":"=D1+4"},"spills":{}}],
+   "counts":{"cells":20,"formulas":8,"spills":0},"digest":"2600f63bff62872c61c69dfe2c16de4e72a14a8ff2b4ef3d12e4dfe871043581"},
+  {"step":2,"op":["type","Grid!E1","1"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"E1":"n:3ff0000000000000","F1":"s:'[book.xlsx]Tax O''Brien'!$B$1","F2":"s:'[book.xlsx]Tax O''Brien'!$B$1,$B$4"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"Tax O'Brien","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":20,"formulas":8,"spills":0},"digest":"b0694f2ba83a97e9fcc851fa5e1897e674335084337c21d6f4c9e1b28090e999"},
+  {"step":3,"op":"calculate","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"Tax O'Brien","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":20,"formulas":8,"spills":0},"digest":"b0694f2ba83a97e9fcc851fa5e1897e674335084337c21d6f4c9e1b28090e999"},
+  {"step":4,"op":["rename-sheet","Tax O'Brien","Data"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"F1":"s:[book.xlsx]Data!$B$1","F2":"s:[book.xlsx]Data!$B$1,$B$4","F3":"s:[book.xlsx]Data!$B$1","F4":"s:[book.xlsx]Data!$B$1","F5":"s:[book.xlsx]Data!$B$2,$B$4"},"cells_gone":[],"formulas":{"F1":"=CELL(\"address\",XLOOKUP(E1,A1:A3,Data!B1:B3,Data!B4))","F2":"=CELL(\"address\",(XLOOKUP(E1,A1:A3,Data!B1:B3,Data!B4),Data!B4))","F3":"=CELL(\"address\",Data!B1:XLOOKUP(E1,A1:A3,Data!B1:B3,Data!B4))","F4":"=CELL(\"address\",Data!B1)","F5":"=CELL(\"address\",(Data!B2,Data!B4))"},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"Data","cells":{"A1":"n:3ff0000000000000","B1":"n:4010000000000000","C1":"n:3ff0000000000000","D1":"n:4010000000000000","A2":"n:4000000000000000","B2":"n:4020000000000000","C2":"n:4000000000000000","A3":"n:4008000000000000","B3":"n:4020000000000000","C3":"n:4008000000000000","B4":"n:4020000000000000"},"formulas":{"B2":"=D1*2","B3":"=D1+D1","B4":"=D1+4"},"spills":{}}],
+   "counts":{"cells":20,"formulas":8,"spills":0},"digest":"7c2529c774aa69de575d0c071c1dabd42fda624ecfba54440544d0b7ce9b35a1"},
+  {"step":5,"op":["type","Grid!E1","3"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"E1":"n:4008000000000000","F1":"s:[book.xlsx]Data!$B$3","F2":"s:[book.xlsx]Data!$B$3,$B$4"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"Data","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":20,"formulas":8,"spills":0},"digest":"9502170d915eb6e61bbc01b57e759f3c814a9ad8008c14a5010449c45d45ddb0"},
+  {"step":6,"op":"calculate-full","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"Data","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":20,"formulas":8,"spills":0},"digest":"9502170d915eb6e61bbc01b57e759f3c814a9ad8008c14a5010449c45d45ddb0"},
+  {"step":7,"op":"calculate-rebuild","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"Data","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":20,"formulas":8,"spills":0},"digest":"9502170d915eb6e61bbc01b57e759f3c814a9ad8008c14a5010449c45d45ddb0"}
+ ]}

@@ -36,6 +36,9 @@ impl Asked {
     }
 }
 
+/// What a list of a worksheet has after its name when a table has the same one.
+pub(crate) const WORKSHEET: &str = " (worksheet)";
+
 /// The lists, and which worksheets have nothing in them. `None` until the workbook is read.
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct Lists {
@@ -141,7 +144,7 @@ pub(crate) fn lists(session: Session) -> Memo<Option<Lists>> {
         // A table may have the name of the worksheet; then the list says that it is the worksheet's.
         for list in &mut found {
             if all.iter().any(|own| own.name.eq_ignore_ascii_case(&list.name)) {
-                list.name = format!("{} (worksheet)", list.name);
+                list.name = format!("{}{WORKSHEET}", list.name);
             }
         }
         all.extend(found);

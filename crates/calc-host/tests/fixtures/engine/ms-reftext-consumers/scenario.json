@@ -1,0 +1,55 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-reftext-consumers",
+  "shape": [
+    "reftext"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.Formula and Formula2",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2",
+    "statement": "Excel can translate between Formula and Formula2 by inserting the implicit intersection operator. Compare the spelling visible through FORMULATEXT."
+  },
+  "description": "Compare CELL to other union readers.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": 4,
+          "B1": 4,
+          "B2": 8,
+          "B3": 16,
+          "C1": 2,
+          "G1": "=FORMULATEXT(F1)",
+          "G2": "=FORMULATEXT(F2)",
+          "G3": "=FORMULATEXT(F3)",
+          "G4": "=FORMULATEXT(F4)",
+          "G5": "=FORMULATEXT(F5)",
+          "F1": "=AREAS((B1,B2))",
+          "F2": "=SUM((B1,B2))",
+          "F3": "=ISREF((B1,B2))",
+          "F4": "=ROWS((B1,B2))",
+          "F5": "=INDEX((B1,B2),1,1,2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!F1","=AREAS((B1,B2))"],
+    ["type","Grid!F2","=SUM((B1,B2))"],
+    ["type","Grid!F3","=ISREF((B1,B2))"],
+    ["type","Grid!F4","=ROWS((B1,B2))"],
+    ["type","Grid!F5","=INDEX((B1,B2),1,1,2)"],
+    ["calculate"],
+    ["formula","Grid!F1","=AREAS((B1,B2))"],
+    ["formula","Grid!F2","=SUM((B1,B2))"],
+    ["formula","Grid!F3","=ISREF((B1,B2))"],
+    ["formula","Grid!F4","=ROWS((B1,B2))"],
+    ["formula","Grid!F5","=INDEX((B1,B2),1,1,2)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -171,6 +171,9 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
             .or_else(|| lists.first())
             .cloned()
     });
+    Effect::new(move |_| if let Some(lists) = lists.get() {
+        state.places.set(lists.all.iter().filter_map(|list| Some((list.name.clone(), list.place()?))).collect());
+    });
     // The list stays the one it is while the person goes over its cards or to another worksheet.
     Effect::new(move |_| if let Some(source) = source.get() && state.source.get_untracked().is_none() {
         state.source.set(Some(source.name));

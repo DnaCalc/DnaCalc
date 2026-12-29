@@ -1,0 +1,81 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-reftext-operators",
+  "shape": [
+    "reftext"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "FORMULATEXT function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/formulatext-function",
+    "statement": "FORMULATEXT returns the formula bar text of the referenced cell. Check the result when both ends of a range carry the sheet name."
+  },
+  "description": "Copy ranges with fixed cells, INDEX and XLOOKUP on either side of the colon. Compare with a union.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "G1": "=FORMULATEXT(F1)",
+          "H1": "=LEN(G1)",
+          "G2": "=FORMULATEXT(F2)",
+          "H2": "=LEN(G2)",
+          "G3": "=FORMULATEXT(F3)",
+          "H3": "=LEN(G3)",
+          "G4": "=FORMULATEXT(F4)",
+          "H4": "=LEN(G4)",
+          "G5": "=FORMULATEXT(F5)",
+          "H5": "=LEN(G5)",
+          "G6": "=FORMULATEXT(F6)",
+          "H6": "=LEN(G6)",
+          "G7": "=FORMULATEXT(F7)",
+          "H7": "=LEN(G7)",
+          "G8": "=FORMULATEXT(F8)",
+          "H8": "=LEN(G8)",
+          "G9": "=FORMULATEXT(F9)",
+          "H9": "=LEN(G9)",
+          "G10": "=FORMULATEXT(F10)",
+          "H10": "=LEN(G10)",
+          "G11": "=FORMULATEXT(F11)",
+          "H11": "=LEN(G11)",
+          "G12": "=FORMULATEXT(F12)",
+          "H12": "=LEN(G12)",
+          "F1": "=SUM(Data!B1:Data!B2)",
+          "F2": "=0",
+          "F3": "=SUM(INDEX(Data!B1:B3,1):Data!B2)",
+          "F4": "=0",
+          "F5": "=SUM(Data!B1:INDEX(Data!B1:B3,2))",
+          "F6": "=0",
+          "F7": "=SUM((Data!B1,Data!B2))",
+          "F8": "=0",
+          "F9": "=SUM(XLOOKUP(1,Data!A1:A3,Data!B1:B3):Data!B2)",
+          "F10": "=0",
+          "F11": "=SUM(Data!B1:XLOOKUP(2,Data!A1:A3,Data!B1:B3))",
+          "F12": "=0"
+        }
+      },
+      {
+        "name": "Data",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "B1": 4,
+          "B2": 8,
+          "B3": 16,
+          "B4": 32
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["copy","Grid!F1","Grid!F2"],
+    ["copy","Grid!F3","Grid!F4"],
+    ["copy","Grid!F5","Grid!F6"],
+    ["copy","Grid!F7","Grid!F8"],
+    ["copy","Grid!F9","Grid!F10"],
+    ["copy","Grid!F11","Grid!F12"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
