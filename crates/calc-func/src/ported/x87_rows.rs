@@ -6,7 +6,7 @@
 //! unit in the last place, or a number is out of the range in which the errors are exact, those few
 //! numbers are calculated again one by one as [`super::excel_numeric`] does.
 
-use super::excel_numeric::sure::{LEAST, product_error, rounds_once, sum_error};
+use super::excel_numeric::sure::{FUSED, LEAST, product_error, rounds_once, sum_error};
 use super::excel_numeric::{excel_x87_add, excel_x87_sub};
 use super::real_policy::excel_stored_mul;
 
@@ -15,33 +15,17 @@ const CHUNK: usize = 8;
 
 /// `target[i] - factor * row[i]`, each product and each difference stored; `None` when one is not finite.
 pub(crate) fn subtract_multiple(target: &mut [f64], factor: f64, row: &[f64]) -> Option<()> {
-    add_multiple(target, -factor, row, |held, number| excel_x87_sub(held, excel_finite(excel_stored_mul(factor, number))))
+    add_multiple_by::<FUSED>(target, -factor, row, |held, number| excel_x87_sub(held, excel_finite(excel_stored_mul(factor, number))))
 }
 
 /// `target[i] + factor * row[i]`, each product and each sum stored; `None` when one is not finite.
 pub(crate) fn add_multiple_of(target: &mut [f64], factor: f64, row: &[f64]) -> Option<()> {
-    add_multiple(target, factor, row, |held, number| excel_x87_add(held, excel_finite(excel_stored_mul(factor, number))))
+    add_multiple_by::<FUSED>(target, factor, row, |held, number| excel_x87_add(held, excel_finite(excel_stored_mul(factor, number))))
 }
 
 /// A product that is not finite makes what it goes into no number either.
 fn excel_finite(product: f64) -> f64 {
     if product.is_finite() { product } else { f64::NAN }
-}
-
-fn add_multiple(target: &mut [f64], factor: f64, row: &[f64], one: impl Fn(f64, f64) -> f64 + Copy) -> Option<()> {
-    assert_eq!(target.len(), row.len(), "two rows of one matrix");
-    #[cfg(target_arch = "x86_64")]
-    if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma") {
-        // SAFETY: the processor has what the function is compiled for.
-        return unsafe { add_multiple_wide(target, factor, row, one) };
-    }
-    add_multiple_by::<false>(target, factor, row, one)
-}
-
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2,fma")]
-unsafe fn add_multiple_wide(target: &mut [f64], factor: f64, row: &[f64], one: impl Fn(f64, f64) -> f64 + Copy) -> Option<()> {
-    add_multiple_by::<true>(target, factor, row, one)
 }
 
 #[inline(always)]
@@ -51,6 +35,7 @@ fn add_multiple_by<const FUSED: bool>(
     row: &[f64],
     mut one: impl FnMut(f64, f64) -> f64,
 ) -> Option<()> {
+    assert_eq!(target.len(), row.len(), "two rows of one matrix");
     let (mut held, mut numbers) = (target.chunks_exact_mut(CHUNK), row.chunks_exact(CHUNK));
     for (held, numbers) in held.by_ref().zip(numbers.by_ref()) {
         let mut sums = [0.0; CHUNK];
@@ -128,7 +113,7 @@ mod tests {
                 let mut found = held.clone();
                 let done = if subtract { subtract_multiple(&mut found, factor, &row) } else { add_multiple_of(&mut found, factor, &row) };
                 assert_eq!(done.map(|()| bits(found)), expected, "{factor:e} {row:?} {held:?}");
-                // The route of a processor without fused operations.
+                // The route without fused operations, whichever way the crate is built.
                 let mut found = held.clone();
                 let signed = if subtract { -factor } else { factor };
                 let done = add_multiple_by::<false>(&mut found, signed, &row, |held, number| {
