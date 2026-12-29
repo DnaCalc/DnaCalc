@@ -1,0 +1,21 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "array-ratios",
+  "description": "Compare two ratios in a legacy array with the same steps in separate cells. The first ratio never reads the edited input.",
+  "workbook": {
+    "sheets": [
+      {"name": "Grid", "cells": {
+        "A2": 10, "A3": 0, "B1": 2,
+        "D2": "=IFERROR(ROUND(A2/B1,0),0)", "D3": "=IFERROR(ROUND(A3/D2,0),0)",
+        "E1": "=SUM(B2:B3)"
+      }, "arrays": [["B2:B3", "=IFERROR(ROUND(A2:A3/B1:B2,0),0)"]]}
+    ]
+  },
+  "steps": [
+    ["set", "Grid!A3", 20],
+    ["calculate-full"],
+    ["calculate-rebuild"],
+    ["undo"],
+    ["redo"]
+  ]
+}
