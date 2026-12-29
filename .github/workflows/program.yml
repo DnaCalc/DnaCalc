@@ -18,7 +18,7 @@ on:
         type: string
         default: ""
       group:
-        description: "One group of cases alone, for a try in the browsers"
+        description: "One group of cases alone, for a try in the browsers (not in the window)"
         type: string
         default: ""
 permissions:
@@ -118,9 +118,13 @@ jobs:
           path: target/result
 
   window:
-    name: the window, windows-2025
+    name: the window, windows-2025, ${{ matrix.part }} of 4
     needs: page
     if: "!cancelled() && (needs.page.result == 'success' || inputs.page) && contains(inputs.parts, 'window')"
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     runs-on: windows-2025
     timeout-minutes: 300
     steps:
@@ -141,12 +145,17 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p target/result
-          cargo xtask app smoke classic-preview --bundle target/page/files --desktop target/debug/dna-calc-desktop.exe --suite ${{ inputs.suite }} ${{ inputs.group && format('--group {0}', inputs.group) }} | tee target/result/smoke.log
+          # The page starts slower with every group, so each part starts the program three times.
+          failed=0
+          for share in ${{ matrix.part }} $((${{ matrix.part }} + 4)) $((${{ matrix.part }} + 8)); do
+            cargo xtask app smoke classic-preview --bundle target/page/files --desktop target/debug/dna-calc-desktop.exe --suite ${{ inputs.suite }} --share $share/12 | tee "target/result/smoke-$share.log" || failed=1
+          done
+          exit $failed
       - *say
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: window-windows-2025
+          name: window-windows-2025-${{ matrix.part }}
           path: target/result
 
   mac:
