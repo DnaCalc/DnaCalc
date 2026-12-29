@@ -1,0 +1,22 @@
+# write each part | 35/35/70/35/35/70
+Dim s As Worksheet, f As String
+Set s = Worksheets("Data")
+s.Range("B2").Value2 = 10: s.Range("E1").Formula = "=B2*2"
+s.Range("B3:C3").Value2 = Array("Sales", "Tax"): s.Range("B4:C4").Value2 = 7
+s.ListObjects.Add xlSrcRange, s.Range("B3:C4"), , xlYes
+s.Range("B2").Value2 = 35: s.Range("B3").Value2 = 35
+r = s.Range("B2").Value2 & "/" & s.Range("B3").Value2 & "/" & s.Range("E1").Value2
+f = ThisWorkbook.Path & "\amount.xlsm": ThisWorkbook.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data"): Application.CalculateFullRebuild
+r = r & "/" & s.Range("B2").Value2 & "/" & s.Range("B3").Value2 & "/" & s.Range("E1").Value2
+# write both at once | 35/35/70/35/35/70
+Dim s As Worksheet, f As String
+Set s = Worksheets("Data")
+s.Range("B2").Value2 = 10: s.Range("E1").Formula = "=B2*2"
+s.Range("B3:C3").Value2 = Array("Sales", "Tax"): s.Range("B4:C4").Value2 = 7
+s.ListObjects.Add xlSrcRange, s.Range("B3:C4"), , xlYes
+s.Range("B2:B3").Value2 = 35
+r = s.Range("B2").Value2 & "/" & s.Range("B3").Value2 & "/" & s.Range("E1").Value2
+f = ThisWorkbook.Path & "\amount.xlsm": ThisWorkbook.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data"): Application.CalculateFullRebuild
+r = r & "/" & s.Range("B2").Value2 & "/" & s.Range("B3").Value2 & "/" & s.Range("E1").Value2
