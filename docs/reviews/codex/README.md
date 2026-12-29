@@ -17,6 +17,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [SHEET returns #N/A for an uppercase accented name](sheet-case.md) that resolves as a worksheet reference | DNA Calc 846a73c0e |
 | Open | [The workbook fuzzer flags a correct table expansion](growth-check.md) as a broken reference | DNA Calc 0737b2069 |
 | Open | [The fuzzer rejects a fixed whole column](whole-reentry.md) because its displayed formula uses the recorded shorthand | DNA Calc d62ca0311 |
+| Open | [The fuzzer rejects a valid 33rd recalculation wave](wave-limit.md) even though the spill chain finishes correctly | DNA Calc 96f49e65d |
 
 ## Waiting for Excel
 
