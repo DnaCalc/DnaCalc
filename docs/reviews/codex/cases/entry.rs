@@ -471,6 +471,71 @@ fn calculated(book: &HostSession, cell: CellKey) -> f64 {
     held.shown().unwrap().as_number().unwrap()
 }
 
+#[test]
+fn cut_qualifier() {
+    use calc_host::{
+        NameEdit, NameScope, ProjectedValue, ProjectionRequest, SheetChange, SkinIntent, WorkbookCommand,
+        value::GridArea,
+    };
+    let send = |book: &mut HostSession, op| {
+        let reply = book.dispatch(op);
+        assert!(reply.accepted(), "{reply:?}");
+        while book.has_pending_calculation() {
+            book.advance_calculation();
+        }
+    };
+    let read = |book: &HostSession| {
+        let sheet = book.host().sheets()[1].id();
+        let names = book.host().model().definitions().name_table();
+        let total = names.lookup(NameScope::Sheet(sheet), "TotalCost").unwrap();
+        let cell = CellKey::new(sheet, 2, 2).unwrap();
+        let page = calc_host::project(book.host(), &ProjectionRequest { cells: vec![cell] }).unwrap();
+        let value = match page.cells()[0].value() {
+            ProjectedValue::Calculated { value, .. } => value.as_number(),
+            ProjectedValue::NotModeled { refusal, .. } => {
+                println!("{refusal:?}");
+                None
+            }
+            _ => panic!("no fresh result"),
+        };
+        println!("Rates!TotalCost: {} gives {value:?}", total.definition().formula);
+        value.map(f64::to_bits)
+    };
+    for local in ["Unused", "Rates"] {
+        let mut book = HostSession::open(
+            Arc::new(MemorySource::new(blank_package())), &Default::default(), Default::default(),
+        ).unwrap();
+        send(&mut book, SkinIntent::Command(WorkbookCommand::Sheet {
+            sheet: None, change: SheetChange::Add { name: "Rates".into() },
+        }));
+        let src = book.host().sheets()[0].id();
+        let dst = book.host().sheets()[1].id();
+        enter(&mut book, CellKey::new(src, 1, 1).unwrap(), "13");
+        enter(&mut book, CellKey::new(dst, 1, 1).unwrap(), "31");
+        for (name, formula) in [(local, "=Sheet1!$A$1"), ("TotalCost", "=Rates!$A$1*2")] {
+            send(&mut book, SkinIntent::Command(WorkbookCommand::Name(NameEdit {
+                id: None, version: None, scope: NameScope::Sheet(src), name: name.into(), formula: Some(formula.into()),
+            })));
+        }
+        let from = GridArea::cell(CellKey::new(src, 2, 2).unwrap());
+        let to = GridArea::cell(CellKey::new(dst, 2, 2).unwrap());
+        enter(&mut book, from.first(), "=TotalCost");
+        assert_eq!(calculated(&book, from.first()), 62.);
+        println!("unused name on Sheet1: {local}");
+        send(&mut book, SkinIntent::Copy { from, to, cut: true });
+        let cut = read(&book);
+        send(&mut book, SkinIntent::Undo);
+        assert_eq!(calculated(&book, from.first()), 62.);
+        send(&mut book, SkinIntent::Redo);
+        let redone = read(&book);
+        let mut file = Vec::new();
+        book.save(&Default::default(), &mut file).unwrap();
+        let mut opened = HostSession::open(Arc::new(MemorySource::new(file)), &Default::default(), Default::default()).unwrap();
+        send(&mut opened, SkinIntent::Rebuild);
+        assert_eq!([cut, redone, read(&opened)], [Some(62f64.to_bits()); 3]);
+    }
+}
+
 fn slopes_at(book: &HostSession, x: CellKey, value: f64, y: CellKey, expected: f64) -> [calc_host::Slope; 2] {
     use calc_host::{Domain, Input, value::CalcValue};
     book.host().with_fast_calc(|fast| {
