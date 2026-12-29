@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **866 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **883 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,11 +26,11 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 866 or select a group](#run-from-the-repository-root).
+[Run all 883 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
-This snapshot covers all 1049 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 1066 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -91,6 +91,56 @@ This snapshot covers all 1049 workbooks on 29 December 2026. Only the cases unde
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 
 ## Further experiments
+
+### Blank fallback cells inside IFNA and IFERROR
+
+The Microsoft pages for [IFNA](https://support.microsoft.com/en-us/excel/functions/ifna-function) and [IFERROR](https://support.microsoft.com/en-us/excel/functions/iferror-function) describe an empty argument cell as empty text. [DNA Calc's evaluation notes](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-fml/src/eval/run.rs#L586-L592) distinguish a blank inside an expression from the result shown in a cell. [PhpSpreadsheet #1977](https://github.com/PHPOffice/PhpSpreadsheet/issues/1977) also raises the distinction between zero and empty text in arithmetic. These experiments vary the fallback, the enclosing function and the order of calculation. The readings below are from our own workbooks.
+
+**Counting the selected range**
+
+* [Two-cell case](ms-emptybranch-count/scenario.json) — B1 is blank, B2 contains 4 and A1 starts at 2. Enter `=NA()` in A1. At step 1 `=COUNT(IFNA(A1,B1:B2))` gives Excel 1 (`3ff0000000000000`) and DNA Calc 2 (`4000000000000000`). IFERROR shows the same difference. Both engines count 1 in the source range and 2 through the separate spill. Entering zero in B1 restores agreement. Clearing it brings the difference back through full calculation. Repairing A1 clears it.
+* [Statistics](ms-emptybranch-stats/scenario.json) — for a blank, 4 and 8, AVERAGE and MEDIAN give 6 versus 4, MIN gives 4 versus 0, PRODUCT gives 32 versus 0 and VAR.S gives 8 versus 16. STDEV.S gives `4006a09e667f3bcd` versus `4010000000000000`. SUM agrees. A formula returning empty text in B1 also restores agreement for these readers.
+* [Input shape](ms-emptybranch-inputs/scenario.json) — a scalar error or one-cell area exposes the count difference. Two input rows agree. [Fallback shape](ms-emptybranch-shapes/scenario.json) — a single blank agrees. Two blanks give 0 versus 2, including ranges returned by INDEX or CHOOSE. [Adding zero to the range](ms-emptybranch-computed/scenario.json) and [selecting it with IF](ms-emptybranch-selection/scenario.json) are matching controls. The [error comparison](ms-emptybranch-different/scenario.json) shows only IFERROR's count and mean diverging after the input becomes #DIV/0!.
+
+**Range dimensions and calculation order**
+
+* [Positions](ms-emptybranch-positions/scenario.json) — four copies of `=ROWS(IFNA(A1,B1:B3))` give 3 in Excel after the error edit. DNA Calc gives 1 alongside each populated row and #VALUE! below the range. Clearing B2 changes only the second DNA Calc result to #VALUE!. The [nonempty example](ms-emptybranch-size/scenario.json) also shows an extra `@` before the fallback in DNA Calc's FORMULATEXT, even when the input is healthy. Re-entering ROWS through the driver's Formula2 and Formula operations leaves the numerical difference while the error is selected.
+* [Manual calculation](ms-emptybranch-manual/scenario.json) — the first numerical difference occurs at step 3 when only the readers are calculated. Calculating the spill anchor and then the readers again leaves the count and mean differences. Zero in B1 removes those two differences on calculation. Clearing B1 and resuming automatic calculation brings them back.
+
+The [two-dimensional test](ms-emptybranch-matrix/scenario.json) also separates dimensions and blank handling. For a two-by-two fallback containing one number, Excel counts one number and three blanks inside the expression. DNA Calc counts four numbers and no blanks. The spill readers agree.
+
+**A fallback returned by LAMBDA**
+
+* [Single cell](ms-emptybranch-lambda/scenario.json) — on the first error edit `=ISREF(LAMBDA(x,IFNA(x,B1))(A1))` gives TRUE versus FALSE. With a blank B1, COUNT gives 0 versus 1 and AVERAGE gives #DIV/0! versus 0. With text `5`, SUM gives 0 versus 5. The direct calls outside LAMBDA agree. The [parameter comparison](ms-emptybranch-parameter/scenario.json) also checks a passed fallback, IFERROR, a forced value, IF and LET. The reference difference persists when the selected cell contains a number.
+* [Named function](ms-emptybranch-named/scenario.json) — while the error selects text `5`, replacing IFNA with an explicit IF in the definition makes the named readers agree. Restoring IFNA restores the difference. The inline comparison remains different across both name edits. Repairing the input restores all results.
+
+The replay also reports 106 formula text differences separately from the value, type and error comparisons. These include an extra `@` in the SWITCH control even where the two results agree. The [nested count](ms-emptybranch-count/scenario.json) and [statistics](ms-emptybranch-stats/scenario.json) differences occur with identical formula text. Each count includes repeated observations across steps.
+
+```powershell
+cargo xtask scenario --case ms-emptybranch-array --case ms-emptybranch-blankerror --case ms-emptybranch-computed --case ms-emptybranch-count --case ms-emptybranch-different --case ms-emptybranch-inputs --case ms-emptybranch-lambda --case ms-emptybranch-manual --case ms-emptybranch-matrix --case ms-emptybranch-named --case ms-emptybranch-parameter --case ms-emptybranch-positions --case ms-emptybranch-selection --case ms-emptybranch-shapes --case ms-emptybranch-size --case ms-emptybranch-stats --case ms-emptybranch-wrapped --out target/empty-fallbacks
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 17 workbooks and 157 states. Of 1,658 formula readings, 1,407 matched and 251 differed. A fresh Excel session reproduced all 157 states in 17 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-emptybranch-array](ms-emptybranch-array/scenario.json) | Give IFNA two input rows and a three-cell fallback. Check blank handling and the spill during error recovery. | 0 | 0 |
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-emptybranch-blankerror](ms-emptybranch-blankerror/scenario.json) | Change the unused fallback from blank to an error, select it, then repair it. | 8 | 0 |
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-emptybranch-computed](ms-emptybranch-computed/scenario.json) | Force the fallback to numeric values by adding zero before the selection. | 0 | 0 |
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-emptybranch-count](ms-emptybranch-count/scenario.json) | Change a blank fallback cell to zero and back. Compare the nested count with the spilled result and the direct range. | 6 | 0 |
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-emptybranch-different](ms-emptybranch-different/scenario.json) | Compare IFNA and IFERROR with IF, CHOOSE, IFS and SWITCH. Change the error from unavailable to division by zero. | 8 | 0 |
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-emptybranch-inputs](ms-emptybranch-inputs/scenario.json) | Compare a scalar error, a one-cell area, a computed input and a two-row input. Keep NA() as an independent error. | 12 | 0 |
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-emptybranch-lambda](ms-emptybranch-lambda/scenario.json) | Compare a bare fallback with the same IFNA inside LAMBDA. Change the type of the selected cell. | 23 | 0 |
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-emptybranch-manual](ms-emptybranch-manual/scenario.json) | Recalculate the readers before the spill anchor in manual mode. Enter zero and clear it before returning to automatic calculation. | 30 | 0 |
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-emptybranch-matrix](ms-emptybranch-matrix/scenario.json) | Use a two-dimensional range. Compare its dimensions, blank mask and count with the same result read through a spill. | 20 | 0 |
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-emptybranch-named](ms-emptybranch-named/scenario.json) | Change the named function from IFNA to IF and back while the fallback is selected. Compare with the inline call. | 17 | 0 |
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-emptybranch-parameter](ms-emptybranch-parameter/scenario.json) | Pass the fallback by reference, capture it in the body, or force a value. Compare LET, IF and IFERROR. | 22 | 0 |
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-emptybranch-positions](ms-emptybranch-positions/scenario.json) | Place identical ROWS formulas alongside the fallback and beyond its last row. Clear the middle cell and fill it again. | 16 | 0 |
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-emptybranch-selection](ms-emptybranch-selection/scenario.json) | Use IF to select the range or input explicitly. Compare the spill shape and the count with direct readers. | 0 | 0 |
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-emptybranch-shapes](ms-emptybranch-shapes/scenario.json) | Test a single blank, a one-cell area, two blanks, a computed array and references from INDEX and CHOOSE. | 12 | 0 |
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-emptybranch-size](ms-emptybranch-size/scenario.json) | Compare ROWS and COLUMNS over nonempty fallback ranges. Re-enter ROWS through Formula2 and Formula and read the formula text. | 33 | 0 |
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-emptybranch-stats](ms-emptybranch-stats/scenario.json) | Select a blank, 4 and 8. Contrast zero, cleared contents, empty text and a different error. | 14 | 0 |
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-emptybranch-wrapped](ms-emptybranch-wrapped/scenario.json) | Compare the result shape inside a lambda with the shape passed out of it. | 30 | 0 |
 
 ### A copied range or re-entered reference changes FORMULATEXT and LEN
 
@@ -2092,7 +2142,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 866 cases against saved Excel readings.
+# Replay all 883 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.

@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-emptybranch-shapes",
+  "shape": [
+    "emptybranch"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "IFNA function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/ifna-function",
+    "statement": "Microsoft describes an empty input or fallback cell as empty text. Compare the selected value inside a formula and after it reaches a worksheet cell."
+  },
+  "description": "Test a single blank, a one-cell area, two blanks, a computed array and references from INDEX and CHOOSE.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "F1": "=COUNT(IFNA(A1,B1))",
+          "F2": "=COUNTA(IFNA(A1,B1))",
+          "F3": "=COUNT(IFNA(A1,B1:B1))",
+          "F4": "=COUNTA(IFNA(A1,B1:B1))",
+          "F5": "=COUNT(IFNA(A1,B1:B2))",
+          "F6": "=COUNTA(IFNA(A1,B1:B2))",
+          "F7": "=COUNT(IFNA(A1,B1:B2+0))",
+          "F8": "=COUNTA(IFNA(A1,B1:B2+0))",
+          "F9": "=COUNT(IFNA(A1,INDEX(B1:B2,0)))",
+          "F10": "=COUNTA(IFNA(A1,INDEX(B1:B2,0)))",
+          "F11": "=COUNT(IFNA(A1,CHOOSE(1,B1:B2,B2)))",
+          "F12": "=COUNTA(IFNA(A1,CHOOSE(1,B1:B2,B2)))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A1","=NA()"],
+    ["type","Grid!B1","0"],
+    ["clear","Grid!B1"],
+    ["type","Grid!B2","5"],
+    ["type","Grid!A1","2"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
