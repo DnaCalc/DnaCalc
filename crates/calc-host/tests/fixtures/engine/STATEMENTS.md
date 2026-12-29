@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **830 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **834 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 830 or select a group](#run-from-the-repository-root).
+[Run all 834 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -85,6 +85,27 @@ This snapshot covers all 957 workbooks on 29 December 2026. Only the cases under
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 
 ## Further experiments
+
+### Which sheet supplies a calculated database criterion?
+
+[Microsoft on formula criteria](https://support.microsoft.com/en-us/excel/functions/dcounta-function) suggests a relative reference to the first record. The [reference code](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-fml/src/reference/mod.rs#L344-L371) identifies a moving row on another sheet as unmeasured. These four workbooks distinguish the list sheet, the sheet containing the formula criterion and an explicitly named sheet. DNA Calc reports one unsupported reference pattern across 132 readings. All 352 evaluated results match.
+
+* [Minimal case](ms-dbcriteria-minimal/scenario.json) — Data has three sales of 1, 4 and 16. The criterion in H2 is `=Flags!A2=1`. Flags has 0, 1 and 0 in A2:A4. On open Excel returns +0 (`0000000000000000`) for `=DSUM(A1:B4,2,H1:H2)` and DNA Calc refuses F1. Setting Flags!A2 to 1 selects all three sales in Excel. Changing Flags!A3 leaves 21. Fix the row at step 3 with `=Flags!A$2=1` and both return 21, then 0 after an edit. Restore the relative row and the refusal returns through full calculation and rebuild.
+* [Criteria on Flags](ms-dbcriteria-local/scenario.json) — Excel gives 4 for `=A2=1` and 0 for `=Flags!A2=1` on open. After the Flags edits these give 4 and 21. The unqualified result follows edits to **Data** instead, changing to 5, 1 and 17 alongside `=Data!A2=1`. The [three-sheet case](ms-dbcriteria-third/scenario.json) separates these results even with the criteria on Grid.
+* [Criteria on Data](ms-dbcriteria-remote/scenario.json) — fixing only the column in `Flags!$A2` still produces a refusal. The fixed row and an INDEX over a fixed range evaluate in both engines. INDEX with the record's row selects 4, then 5, then 1 as the flags change. DCOUNTA and DGET also distinguish all records from a single selected record.
+
+```powershell
+cargo xtask scenario --case ms-dbcriteria-local --case ms-dbcriteria-minimal --case ms-dbcriteria-remote --case ms-dbcriteria-third --out target/database-criteria
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 4 workbooks and 35 states. Of 484 formula readings, 352 matched and 0 differed. DNA Calc refused 132 readings. A fresh Excel session reproduced all 35 states in 4 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / DCOUNTA function](https://support.microsoft.com/en-us/excel/functions/dcounta-function) | [ms-dbcriteria-local](ms-dbcriteria-local/scenario.json) | Place criteria on the flag sheet. Compare unqualified flags, explicitly qualified flags and a reference back to the list. | 0 | 54 |
+| [Microsoft / DCOUNTA function](https://support.microsoft.com/en-us/excel/functions/dcounta-function) | [ms-dbcriteria-minimal](ms-dbcriteria-minimal/scenario.json) | Change a reference to a fixed row, then restore the relative row. Compare the ordinary criterion cell with the selected sum. | 0 | 6 |
+| [Microsoft / DCOUNTA function](https://support.microsoft.com/en-us/excel/functions/dcounta-function) | [ms-dbcriteria-remote](ms-dbcriteria-remote/scenario.json) | Place criteria on the list sheet. Compare a relative row on the flag sheet with a fixed row and a lookup indexed by the record. | 0 | 54 |
+| [Microsoft / DCOUNTA function](https://support.microsoft.com/en-us/excel/functions/dcounta-function) | [ms-dbcriteria-third](ms-dbcriteria-third/scenario.json) | Put the list, flags and criteria on three sheets. Compare an unqualified row, explicit sheets, a rolling sum and a row number. | 0 | 18 |
 
 ### WEEKNUM can return a number after an out-of-range edit
 
@@ -1967,7 +1988,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 830 cases against saved Excel readings.
+# Replay all 834 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.
