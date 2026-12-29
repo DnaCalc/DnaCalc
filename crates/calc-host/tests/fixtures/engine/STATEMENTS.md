@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **972 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **990 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 972 or select a group](#run-from-the-repository-root).
+[Run all 990 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,42 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### When XIRR stops and when a date edit reaches a reader
+
+Microsoft describes [XIRR](https://support.microsoft.com/en-us/excel/functions/xirr-function) as a search from a guess with a limit of 100 tries. Both XIRR and [XNPV](https://support.microsoft.com/en-us/excel/functions/xnpv-function) report #NUM! for dates before the first date. The [DNA Calc search](https://github.com/DnaCalc/DnaCalc/blob/588c3093ff7ac2e9d9e432896da5049fc68d2192/crates/calc-func/src/ported/cashflow_rate_family.rs#L709-L788) compares the interval width with `1E-8*(1+2*ABS(midpoint))`. The equality cases below are our experiments.
+
+- **One more halving.** Open `ms-flowedit-width` with amounts −1 and 1 a year apart. Both engines read the guess `1E-8/(1-1E-8)` as `3e45798ee5cae28e`. Excel returns a quarter of it (`3e25798ee5cae28e`) and DNA Calc half (`3e35798ee5cae28e`). Moving the guess one binary64 step either way restores agreement. Returning to the original guess brings the difference back. IRR agrees. The sign, upper and later cases test a negative guess, a root above the first midpoint and a later interval away from zero.
+- **A number or an error.** In `ms-flowedit-tries`, multiply that guess by `2^98`. Excel returns #NUM! and DNA Calc returns `3e35798ee5cae28e`. With exponent 97 both return numbers with different bits. With 99 both give #NUM!. In the spill case, passing the whole row reference `C2#` as the guess gives #VALUE! in both engines. MAP exposes the difference at just the threshold. It moves from D4 to C4 and then E4 as the guesses change. The eight differing spill cells are reported separately from their formula anchors.
+- **Which date changes.** With [one workbook iteration](https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel), A3 uses `=IFERROR(XIRR(A1:A3,B1:B3),7)`. D1 and D5 read A3. In `ms-flowedit-serials`, set B2 to −1. Both engines show 7 in A3 and D5. Excel shows 7 in D1 while DNA Calc shows the previous A3 (`3fb9d5acb3333334`). Calculate again and D1 agrees. Compare the same edits in `ms-flowedit-serialspv`. At −0.5 and 2958466 both functions show this discrepancy. At zero or one day before the start, both engines lag in D1 with XIRR. With XNPV only DNA Calc lags. Moving the edit to B3 or allowing a second iteration removes the difference.
+- **Scope and order.** With manual calculation in `ms-flowedit-partial`, calculating A3 alone leaves the old number in DNA Calc while Excel shows 7. Calculating D1 next exposes that difference there. Calculating the sheet updates A3 in both engines and leaves D1 behind in DNA Calc. Row-major calculation agrees. The error cases change the amount or date in the preceding pair and then put the feedback in B3 to compare an error in A2 with an error in A3. See also [the earlier circular reader tests](#when-a-formula-stops-using-its-own-value).
+
+```powershell
+cargo xtask scenario --case ms-flowedit-amounterror --case ms-flowedit-datecell --case ms-flowedit-double --case ms-flowedit-firsterror --case ms-flowedit-last --case ms-flowedit-lastamount --case ms-flowedit-lastpv --case ms-flowedit-later --case ms-flowedit-partial --case ms-flowedit-rowmajor --case ms-flowedit-serials --case ms-flowedit-serialspv --case ms-flowedit-sheet --case ms-flowedit-sign --case ms-flowedit-spill --case ms-flowedit-tries --case ms-flowedit-upper --case ms-flowedit-width --out target/cashflow-edits
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `588c3093ff7a` were compared across 18 workbooks and 179 states. Of 603 formula readings, 504 matched and 99 differed. A fresh Excel session reproduced all 179 states in 18 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-amounterror](ms-flowedit-amounterror/scenario.json) | Put the error in the amount of the preceding pair. | 1 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-datecell](ms-flowedit-datecell/scenario.json) | Put the feedback in the last date and change the preceding amount. | 1 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-double](ms-flowedit-double/scenario.json) | Allow a second iteration for the same negative date. | 0 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-firsterror](ms-flowedit-firsterror/scenario.json) | Replace the preceding date with an error and restore it. | 1 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-last](ms-flowedit-last/scenario.json) | Change the date paired with the circular amount itself. | 0 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-lastamount](ms-flowedit-lastamount/scenario.json) | Keep the feedback in the last date and change its paired amount. | 0 | 0 |
+| [Microsoft / XNPV function](https://support.microsoft.com/en-us/excel/functions/xnpv-function) | [ms-flowedit-lastpv](ms-flowedit-lastpv/scenario.json) | Move the last date before the start in XNPV. | 0 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-later](ms-flowedit-later/scenario.json) | Shift the search away from zero and change which side of a later midpoint contains the rate. | 6 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-partial](ms-flowedit-partial/scenario.json) | Calculate the circular amount alone and then the earlier reader. | 4 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-rowmajor](ms-flowedit-rowmajor/scenario.json) | Calculate the circular amount in row-major order. | 0 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-serials](ms-flowedit-serials/scenario.json) | Compare serial -1, a negative fraction, zero, the day before the start and a date past the calendar. | 3 | 0 |
+| [Microsoft / XNPV function](https://support.microsoft.com/en-us/excel/functions/xnpv-function) | [ms-flowedit-serialspv](ms-flowedit-serialspv/scenario.json) | Use the same serials with XNPV and a fixed rate. | 5 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-sheet](ms-flowedit-sheet/scenario.json) | Calculate the sheet after a manual date edit. | 1 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-sign](ms-flowedit-sign/scenario.json) | Reverse the guess, then compare a same-day pair and a one-day gap. | 14 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-spill](ms-flowedit-spill/scenario.json) | Compare a spilled row of adjacent guesses with MAP and a scalar reader in manual mode. | 17 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-tries](ms-flowedit-tries/scenario.json) | Double the guess across the point where XIRR changes from a number to an error. | 13 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-upper](ms-flowedit-upper/scenario.json) | Move the second amount so the rate is in the upper part of the first interval. | 18 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-width](ms-flowedit-width/scenario.json) | Move the guess one binary64 step to either side and return to the middle. | 15 | 0 |
 
 ### When a what-if data table reads another result
 
@@ -2318,7 +2354,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 972 cases against saved Excel readings.
+# Replay all 990 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.
