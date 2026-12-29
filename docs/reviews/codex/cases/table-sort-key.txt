@@ -1,0 +1,36 @@
+# control: apply again in the same book | 1:bolt/1/0:cap:5
+Dim b As Workbook, w As Worksheet, t As ListObject
+Set b = Workbooks.Add(xlWBATWorksheet): Set w = b.Worksheets(1)
+w.Range("B3:C3").Value = Array("Part", "Sold")
+w.Range("B4:C4").Value = Array("nut", 2)
+w.Range("B5:C5").Value = Array("bolt", 8)
+w.Range("B6:C6").Value = Array("cap", 5)
+Set t = w.ListObjects.Add(xlSrcRange, w.Range("B3:C6"), , xlYes)
+t.Sort.SortFields.Add w.Range("C3:C6"), xlSortOnValues, xlDescending
+t.Sort.Apply
+r = t.Sort.SortFields.Count & ":" & w.Range("B4").Value
+Set t = w.ListObjects(1)
+r = r & "/" & t.Sort.SortFields.Count
+w.Range("C4").Value = 1
+On Error Resume Next: Err.Clear
+t.Sort.Apply
+r = r & "/" & Err.Number & ":" & w.Range("B4").Value & ":" & w.Range("C4").Value
+# apply again after opening the same table | 1:bolt/1/0:cap:5
+Dim b As Workbook, w As Worksheet, t As ListObject, p As String
+Set b = Workbooks.Add(xlWBATWorksheet): Set w = b.Worksheets(1)
+w.Range("B3:C3").Value = Array("Part", "Sold")
+w.Range("B4:C4").Value = Array("nut", 2)
+w.Range("B5:C5").Value = Array("bolt", 8)
+w.Range("B6:C6").Value = Array("cap", 5)
+Set t = w.ListObjects.Add(xlSrcRange, w.Range("B3:C6"), , xlYes)
+t.Sort.SortFields.Add w.Range("C3:C6"), xlSortOnValues, xlDescending
+t.Sort.Apply
+r = t.Sort.SortFields.Count & ":" & w.Range("B4").Value
+p = ThisWorkbook.Path & "\sort.xlsx": b.SaveAs p, xlOpenXMLWorkbook: b.Close False
+Set b = Workbooks.Open(p): Set w = b.Worksheets(1)
+Set t = w.ListObjects(1)
+r = r & "/" & t.Sort.SortFields.Count
+w.Range("C4").Value = 1
+On Error Resume Next: Err.Clear
+t.Sort.Apply
+r = r & "/" & Err.Number & ":" & w.Range("B4").Value & ":" & w.Range("C4").Value
