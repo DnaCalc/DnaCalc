@@ -2205,14 +2205,13 @@ pub(crate) fn outside(host: &HostState, entered: GridArea) -> Vec<GridArea> {
     }
 }
 
-/// A formula that reads the table, entered in one cell right under it, makes a total row there with nothing in its other
-/// cells (Excel 16.0.20625, 25 December 2026, table-follow.tsv).
+/// A formula entered in one cell right under a table makes a total row there with nothing in its other cells (Excel
+/// 16.0.20625, 25 December 2026, table-follow.tsv), also one that does not read the table (Excel 16.0.20729, engine
+/// cases ms-tableentry-*).
 fn total_row_entered(host: &HostState, table: &Table, entered: GridArea, grown: GridArea) -> Option<Vec<CellEdit>> {
     let at = entered.first();
-    let Some(input @ CellInput::Formula(formula)) = host.model().cell(at) else { return None };
-    if entered != GridArea::cell(at) || at.row() != table.area.last().row() + 1 || table.totals_rows > 0
-        || !calc_engine::refers_to(host.model(), &formula.text().to_string_lossy(), at, table.area)
-    {
+    let Some(input @ CellInput::Formula(_)) = host.model().cell(at) else { return None };
+    if entered != GridArea::cell(at) || at.row() != table.area.last().row() + 1 || table.totals_rows > 0 {
         return None;
     }
     let mut tables = host.model().definitions().tables().to_vec();
