@@ -41,6 +41,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Duplicating a reopened worksheet puts a rectangle in front of its chart](copy-layers.md) and saves that order | DNA Calc 851ef0fbf |
 | Open | [Appending a category to a chart label turns literal text into a live amount](label-literal.md) and saves the extra field | DNA Calc 851ef0fbf |
 | Open | [A doughnut chart gives Actual amounts the color of Budget](doughnut.md) in the keys beside the numbers | DNA Calc 278a68fb4 |
+| Open | [A chart labels a one-cent minimum as zero](axis-cent.md) when the major unit is large | DNA Calc c10a5086e |
 | Open | [Inserting a column disconnects a view from its whole column](whole-binding.md) through Redo and XLSX reopen | DNA Calc 8016095dc |
 | Open | [A Forms button stops working when its text argument contains !](button.md) because the host changes the assigned macro | DNA Calc 30e6bf97d |
 | Open | [Sorting moves a box that spans two rows](shape-sort.md) in only one of two equivalent XLSX representations | DNA Calc 8016095dc |
