@@ -2290,7 +2290,8 @@ pub(crate) fn auto_expansion(host: &HostState, entered: GridArea, over: bool) ->
         if at.row() >= data && entered.contains(*at) && added.contains(*at) && host.model().cell(*at).is_some()));
     for column in (last.column() + 1..=added.last().column()).filter(|_| table.header_rows > 0) {
         let header = CellKey::new(first.sheet(), first.row(), column).ok()?;
-        if host.model().cell(header).is_some() {
+        let formula = matches!(host.model().cell(header), Some(CellInput::Formula(_)));
+        if host.model().cell(header).is_some() && !formula {
             continue;
         }
         let place = (column - first.column()) as usize;
@@ -2301,7 +2302,14 @@ pub(crate) fn auto_expansion(host: &HostState, entered: GridArea, over: bool) ->
         // The names after it are its own or not given yet.
         let mut others = grown.columns.clone();
         others.remove(place);
-        let name = calc_doc_model::added_column_name(&others, place);
+        // Of a formula Excel takes the text it has before it is calculated (Excel 16.0.20729, engine case entrytable-right).
+        let name = if !formula {
+            calc_doc_model::added_column_name(&others, place)
+        } else if others.iter().any(|other| other == "0") {
+            calc_doc_model::numbered_duplicate("0", &others)
+        } else {
+            "0".to_owned()
+        };
         grown.columns[place] = name.clone();
         for edit in &mut edits {
             if let CellEdit::Set { at, input } = edit && *at == header {
@@ -2716,7 +2724,12 @@ pub(crate) fn follow_moved(host: &HostState, edits: &mut Vec<CellEdit>, moved: O
             if input.as_ref() == host.model().cell(at) && is_total(table, index, input.as_ref()) {
                 continue;
             }
+            // A number put there is a label, its text (Excel 16.0.20729, engine case entrytable-parts).
+            let label = matches!(input, Some(CellInput::Number(_) | CellInput::Logical(_)));
             keep_total(host, edits, table, index, at, input);
+            if label && let Some(input) = total_input(table, index) {
+                edits.push(CellEdit::Set { at, input });
+            }
             followed = true;
         }
     }

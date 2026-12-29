@@ -30,7 +30,7 @@ The [15 follow-up cases](#questions-that-followed) run with the full engine corp
 
 ## Where the differences stand
 
-This snapshot covers all 931 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 938 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -72,8 +72,8 @@ This snapshot covers all 931 workbooks on 29 December 2026. Only the cases under
 | A range written over every row or column | `=ROWS(A1:A1048576)` shows and saves as `=ROWS(A:A)`, and `A1:XFD1` as `1:1`, unless only one end is fixed. In memory it keeps both ends, so a fill down gives `#REF!` until the file is opened again. Inserted and deleted rows leave it whole. | `other-copyedge-*`, `wholelines-*` |
 | Number formats under precision as displayed | Every format given calculates what is volatile, also of an empty cell or one that has the format already, but a formula whose format stays is not calculated. Setting the option again calculates everything. Under manual calculation it only rounds what the cells show, and what reads them waits. | `ms-showspill-*`, `showspill-general`, tests/manual_calculation.rs of calc-host |
 | A table in the way of a spill | A formula outside a table spills over no cell of it, a blank one neither. A table that comes, goes or gets another size blocks the spill or lets it go, under manual calculation at the next calculation. | `ms-tablespill-*` |
-| An entry right under a table | What a program writes with Range.Formula over a filled cell joins the table as in a blank one. Every formula there makes a total row, also one that does not read the table. | `ms-tableentry-*` |
-| An entry into a spill that waits | Under manual calculation the spill's formula shows `#SPILL!` at once and is not calculated, though its next result would leave that cell free. | `ms-stockresize-*` |
+| An entry right under a table | What a program writes over a filled cell joins the table as in a blank one. Every formula there makes a total row, also one that does not read the table. A number put in a total row becomes a text. A formula beside the headers names the new column `0`. | `ms-tableentry-*`, `entrytable-*` |
+| An entry into a spill that waits | Under manual calculation the spill's formula shows `#SPILL!` at once and is not calculated, though its next result would leave that cell free. | `ms-stockresize-*`, `manualentry-*` |
 | The `@` before a name | An ordinary formula shows it before every name but one cell or one constant, also before two areas, OFFSET and the name of a name. It stays as written when the name gets another definition. | `other-areaorder-*`, `nametext-*` |
 | INDIRECT with the text of a name | It takes a name that writes its cell or range. One that works it out (a function, two areas, brackets, an intersection, another name) gives `#REF!`. | `other-areaorder-*`, `nametext-indirect` |
 
@@ -2298,6 +2298,9 @@ An independent review of the engine asked these. Excel's COUNTBLANK over blank r
 | [wholelines-entered](wholelines-entered/scenario.json), [wholelines-opened](wholelines-opened/scenario.json) | The same formulas over every row or column, entered and read from a file, are filled down. Where a relative end moves, the entered ones give `#REF!` and those from the file do not. A range over the whole sheet gives `#REF!` in both. |
 | [wholelines-copied](wholelines-copied/scenario.json) | A copy to another column works and one to another row gives `#REF!`. Inserted or deleted rows leave `=ROWS(A1:A1048576)` at 1,048,576. |
 | [showspill-general](showspill-general/scenario.json) | Under precision as displayed a new format of a spill's first cell calculates the spill, the one it has already does not, and one of its other cells waits. Four more workbooks of that round hold RAND and are tests of calc-host instead. |
+| [entrytable-over](entrytable-over/scenario.json), [entrytable-over-wide](entrytable-over-wide/scenario.json) | Numbers, texts and formulas written over what stands right under or beside a table. |
+| [entrytable-formulas](entrytable-formulas/scenario.json), [entrytable-right](entrytable-right/scenario.json), [entrytable-parts](entrytable-parts/scenario.json) | Formulas entered under a table make a total row, to its right a column. Then the total is cleared, replaced and written under. |
+| [manualentry-pending](manualentry-pending/scenario.json), [manualentry-readers](manualentry-readers/scenario.json) | Entries into spills that wait for another size under manual calculation, and what their readers show. |
 | [nametext-kinds-opened](nametext-kinds-opened/scenario.json), [nametext-kinds-entered](nametext-kinds-entered/scenario.json) | `=@Name` for 16 kinds of names, from a file and entered: the text keeps its `@` for all. |
 | [nametext-narrowed](nametext-narrowed/scenario.json), [nametext-plain-widened](nametext-plain-widened/scenario.json) | A name goes from a range to one cell, a constant and two areas, and the other way. Each formula keeps the text it was entered with, and one without `@` calculates as if it had one. |
 | [nametext-indirect](nametext-indirect/scenario.json) | SUM, ISREF and ROWS of INDIRECT for the same 16 names: only the two that write one cell or one range are references. |
