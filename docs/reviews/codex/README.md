@@ -12,6 +12,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Replacing blanks in B2:B3 fills cells outside the range](replace-blanks.md) and saves an unrelated total as 12 instead of 5 | DNA Calc 851ef0fbf |
 | Open | [Undo restores a sale but leaves it out of another workbook's total](undo-linked-total.md), saving 20 instead of 51 | DNA Calc 851ef0fbf |
 | Open | [Copying a due date in PowerShell moves it forward 1,462 days](table-date.md) in a workbook using the 1904 calendar | DNA Calc 588c3093f |
+| Open | [Exporting a table hides a price error from SUM](table-error.md), giving 17 even when the source total is #DIV/0! | DNA Calc 588c3093f |
 | Open | [An unused form makes a macro write 2 instead of 175](page-members.md) when its control and page names match an unrelated property access | DNA Calc 278a68fb4 |
 | Open | [Writing across a table heading skips the amount above it](header-write.md) and saves 20 instead of 70 | DNA Calc 278a68fb4 |
 | Open | [Moving a Status card changes Previous](board-header.md) when a named list takes its headers from another sheet | DNA Calc 8016095dc |
