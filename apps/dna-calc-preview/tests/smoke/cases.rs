@@ -29364,6 +29364,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic takes a drag to another sheet with Alt held before the press",
         actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Click("new-sheet"),
             Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
             Action::Click("[aria-label='Worksheets'] button:nth-child(1)"),
