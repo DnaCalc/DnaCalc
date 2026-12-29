@@ -17,6 +17,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [An unused form makes a macro write 2 instead of 175](page-members.md) when its control and page names match an unrelated property access | DNA Calc 278a68fb4 |
 | Open | [Writing across a table heading skips the amount above it](header-write.md) and saves 20 instead of 70 | DNA Calc 278a68fb4 |
 | Open | [Moving a Status card changes Previous](board-header.md) when a named list takes its headers from another sheet | DNA Calc 8016095dc |
+| Open | [A note in INDEX changes a saved total from 3 to 16](index-note.md) when a macro writes back the formula it just read | DNA Calc 8404e2875 |
 | Open | [Entering a What-if case writes back a cleared value](scenario-clear.md) when it was the last override on one sheet | DNA Calc 8016095dc |
 | Open | [A copied checkbox points to 35 instead of False](copy-link.md) until the workbook reopens after a row insertion | DNA Calc 278a68fb4 |
 | Open | [A copied checkbox moves from Paid to Due](copy-position.md) in the saved file after a row insertion | DNA Calc 278a68fb4 |

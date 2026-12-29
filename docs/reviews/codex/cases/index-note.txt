@@ -1,0 +1,36 @@
+# control: note without parentheses | 3/3/3
+Dim s As Worksheet, f As String
+Set s = Worksheets("Data")
+s.Range("A1:B1").Value2 = Array(2,11): s.Range("A2:B2").Value2 = Array(3,13)
+s.Range("D1").Formula = "=INDEX(A1:B2+N(""Use TRIMRANGE later""),2)"
+s.Range("F1").Formula = "=SUM(D1:E1)"
+r = s.Range("F1").Value2
+s.Range("D1").Formula2 = s.Range("D1").Formula2
+r = r & "/" & s.Range("F1").Value2
+f = ThisWorkbook.Path & "\amount.xlsm": ThisWorkbook.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data"): Application.CalculateFullRebuild
+r = r & "/" & s.Range("F1").Value2
+# note mentioning the function | 3/3/3
+Dim s As Worksheet, f As String
+Set s = Worksheets("Data")
+s.Range("A1:B1").Value2 = Array(2,11): s.Range("A2:B2").Value2 = Array(3,13)
+s.Range("D1").Formula = "=INDEX(A1:B2+N(""Use TRIMRANGE() later""),2)"
+s.Range("F1").Formula = "=SUM(D1:E1)"
+r = s.Range("F1").Value2
+s.Range("D1").Formula2 = s.Range("D1").Formula2
+r = r & "/" & s.Range("F1").Value2
+f = ThisWorkbook.Path & "\amount.xlsm": ThisWorkbook.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data"): Application.CalculateFullRebuild
+r = r & "/" & s.Range("F1").Value2
+# arithmetic on a trimmed range | 3/3/3
+Dim s As Worksheet, f As String
+Set s = Worksheets("Data")
+s.Range("A1:B1").Value2 = Array(2,11): s.Range("A2:B2").Value2 = Array(3,13)
+s.Range("D1").Formula = "=INDEX(TRIMRANGE(A1:B3)+0,2)"
+s.Range("F1").Formula = "=SUM(D1:E1)"
+r = s.Range("F1").Value2
+s.Range("D1").Formula2 = s.Range("D1").Formula2
+r = r & "/" & s.Range("F1").Value2
+f = ThisWorkbook.Path & "\amount.xlsm": ThisWorkbook.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data"): Application.CalculateFullRebuild
+r = r & "/" & s.Range("F1").Value2
