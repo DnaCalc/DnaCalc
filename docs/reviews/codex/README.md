@@ -22,6 +22,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [An App checks a new quantity against the previous row's limit](entry-relative.md), storing invalid quantities or refusing valid ones | DNA Calc 6c40827c2 |
 | Open | [An App accepts a formula that breaks a fixed Stop rule](entry-formula.md) even when it refuses the same number | DNA Calc d8235ca46 |
 | Open | [Editing a numerator loses both array results and their total](array-ratios.md) because a previous-row division is refused as circular | DNA Calc 96f49e65d |
+| Open | [Finding the next blank after B4 goes back to A1](find-after.md) instead of C1 when a macro searches by column | DNA Calc 851ef0fbf |
 | Open | [Moving a paused clock breaks its next step](moved-clock.md) and formulas that read the tick give #N/A | DNA Calc 851ef0fbf |
 | Open | [Selecting code 007 on the Board shows the task for 7](board-filter.md) and hides both tasks the overview counted | DNA Calc 851ef0fbf |
 | Open | [A monthly Board total splits by time of day](board-month.md) into two January lanes with partial totals | DNA Calc 851ef0fbf |

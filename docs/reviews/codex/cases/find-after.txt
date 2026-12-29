@@ -1,0 +1,9 @@
+# control: D3 is occupied | $C$1/$B$3
+Range("D2").Value = "head"
+Range("D3").Value = "note"
+r = Range("A1:C4").Find("", Range("B4"), xlFormulas, xlWhole, xlByColumns, xlNext).Address
+r = r & "/" & Range("A1:C4").Find("", Range("B4"), xlFormulas, xlWhole, xlByColumns, xlPrevious).Address
+# D3 is empty | $C$1/$B$3
+Range("D2").Value = "head"
+r = Range("A1:C4").Find("", Range("B4"), xlFormulas, xlWhole, xlByColumns, xlNext).Address
+r = r & "/" & Range("A1:C4").Find("", Range("B4"), xlFormulas, xlWhole, xlByColumns, xlPrevious).Address
