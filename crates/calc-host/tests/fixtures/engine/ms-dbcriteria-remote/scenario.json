@@ -1,0 +1,79 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dbcriteria-remote",
+  "shape": [
+    "dbcriteria"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "DCOUNTA function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/dcounta-function",
+    "statement": "A calculated database criterion can use a relative reference to the first record under a different heading. Test edits to cells read for later records."
+  },
+  "description": "Place criteria on the list sheet. Compare a relative row on the flag sheet with a fixed row and a lookup indexed by the record.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "F1": "=DSUM(Data!A1:B4,2,Data!D1:D2)",
+          "F2": "=DCOUNTA(Data!A1:B4,2,Data!D1:D2)",
+          "F3": "=DGET(Data!A1:B4,2,Data!D1:D2)",
+          "F4": "=DSUM(Data!A1:B4,2,Data!E1:E2)",
+          "F5": "=DCOUNTA(Data!A1:B4,2,Data!E1:E2)",
+          "F6": "=DGET(Data!A1:B4,2,Data!E1:E2)",
+          "F7": "=DSUM(Data!A1:B4,2,Data!F1:F2)",
+          "F8": "=DCOUNTA(Data!A1:B4,2,Data!F1:F2)",
+          "F9": "=DGET(Data!A1:B4,2,Data!F1:F2)",
+          "F10": "=DSUM(Data!A1:B4,2,Data!G1:G2)",
+          "F11": "=DCOUNTA(Data!A1:B4,2,Data!G1:G2)",
+          "F12": "=DGET(Data!A1:B4,2,Data!G1:G2)",
+          "F13": "=DSUM(Data!A1:B4,2,Data!H1:H2)",
+          "F14": "=DCOUNTA(Data!A1:B4,2,Data!H1:H2)",
+          "F15": "=DGET(Data!A1:B4,2,Data!H1:H2)"
+        }
+      },
+      {
+        "name": "Data",
+        "cells": {
+          "A1": "Key",
+          "A2": 0,
+          "A3": 1,
+          "A4": 0,
+          "B1": "Sales",
+          "B2": 1,
+          "B3": 4,
+          "B4": 16,
+          "D1": "Select",
+          "D2": "=Flags!A2=1",
+          "E1": "Select",
+          "E2": "=Flags!A$2=1",
+          "F1": "Select",
+          "F2": "=Flags!$A2=1",
+          "G1": "Select",
+          "G2": "=A2=1",
+          "H1": "Select",
+          "H2": "=INDEX(Flags!$A$2:$A$4,ROW(A2)-1)=1"
+        }
+      },
+      {
+        "name": "Flags",
+        "cells": {
+          "A2": 0,
+          "A3": 1,
+          "A4": 0
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Flags!A2","1"],
+    ["type","Flags!A3","0"],
+    ["type","Data!A2","1"],
+    ["type","Data!A3","0"],
+    ["type","Data!A4","1"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -13,129 +13,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Script,
     [Parameter(Mandatory = $true)][string]$Book
 )
-$ErrorActionPreference = 'Stop'
-$script:failed = 0
-$folder = Join-Path $env:LOCALAPPDATA 'Programs\DNA Calc'
-$exe = Join-Path $folder 'dna-calc-desktop.exe'
-$work = Join-Path ([IO.Path]::GetTempPath()) 'dna-installer-trial'
-New-Item -ItemType Directory -Force $work | Out-Null
-
-function Check([string]$what, [scriptblock]$body) {
-    try {
-        $said = & $body
-        Write-Host "INSTALLER ok      $what $said"
-    } catch {
-        $script:failed++
-        Write-Host "INSTALLER FAILED  $what`n$_"
-    }
-}
-
-# Waits for the end of a program, or stops it after three minutes.
-function Wait-End($run, [string]$what) {
-    # PowerShell knows the exit code only of a process whose handle was asked for.
-    [void]$run.Handle
-    if ($run.WaitForExit(180000)) { return }
-    $open = (Get-Process | Where-Object ProcessName -match 'msiexec|dna-calc|WebView2|cmd' | ForEach-Object { "$($_.ProcessName) $($_.Id)" }) -join ', '
-    Stop-Process -Id $run.Id -Force
-    throw "$what didn't end in three minutes. There are $open`n$((Get-Content (Join-Path $work 'msi.log') -Tail 40 -ErrorAction SilentlyContinue) -join "`n")"
-}
-
-function Invoke-Installer([string]$switch, [string]$file) {
-    $log = Join-Path $work 'msi.log'
-    $run = Start-Process msiexec.exe -ArgumentList $switch, "`"$file`"", '/qn', '/norestart', '/l*v', "`"$log`"" -PassThru
-    Wait-End $run "msiexec $switch"
-    if ($run.ExitCode -ne 0) { throw "msiexec $switch ended with $($run.ExitCode)`n$((Get-Content $log -Tail 40) -join "`n")" }
-}
-
-Add-Type -Namespace Msi -Name Native -UsingNamespace System.Text -MemberDefinition @'
-[DllImport("msi.dll", CharSet = CharSet.Unicode)] static extern uint MsiEnumProductsW(uint index, StringBuilder product);
-[DllImport("msi.dll", CharSet = CharSet.Unicode)] static extern uint MsiGetProductInfoW(string product, string property, StringBuilder value, ref uint size);
-public static string Product(uint index) {
-    var product = new StringBuilder(39);
-    return MsiEnumProductsW(index, product) == 0 ? product.ToString() : "";
-}
-public static string Info(string product, string property) {
-    var value = new StringBuilder(1024);
-    uint size = 1024;
-    return MsiGetProductInfoW(product, property, value, ref size) == 0 ? value.ToString() : "";
-}
-'@
-
-# The versions that Windows Installer lists for this user.
-function Get-Installed {
-    for ($at = 0; $product = [Msi.Native]::Product($at); $at++) {
-        if ([Msi.Native]::Info($product, 'InstalledProductName') -eq 'DNA Calc') { [Msi.Native]::Info($product, 'VersionString') }
-    }
-}
-
-# What a script answers in the page at this DevTools address.
-function Get-FromPage([string]$address, [string]$script) {
-    $socket = New-Object Net.WebSockets.ClientWebSocket
-    $limit = New-Object Threading.CancellationTokenSource 10000
-    try {
-        $socket.ConnectAsync([uri]$address, $limit.Token).Wait()
-        $ask = @{ id = 1; method = 'Runtime.evaluate'; params = @{ expression = $script; returnByValue = $true } } | ConvertTo-Json -Depth 5
-        $bytes = [ArraySegment[byte]][Text.Encoding]::UTF8.GetBytes($ask)
-        $socket.SendAsync($bytes, 'Text', $true, $limit.Token).Wait()
-        $text = New-Object Text.StringBuilder
-        $room = [ArraySegment[byte]](New-Object byte[] 65536)
-        do {
-            $part = $socket.ReceiveAsync($room, $limit.Token).Result
-            [void]$text.Append([Text.Encoding]::UTF8.GetString($room.Array, 0, $part.Count))
-        } until ($part.EndOfMessage)
-        ($text.ToString() | ConvertFrom-Json).result.result.value
-    } finally { $socket.Dispose() }
-}
-
-# The program is a window's program: its output comes only through files.
-function Invoke-Program([string[]]$arguments) {
-    $out = Join-Path $work 'out.txt'
-    $err = Join-Path $work 'err.txt'
-    $run = Start-Process $exe -ArgumentList $arguments -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
-    Wait-End $run "$arguments"
-    $said = (@(Get-Content $out) + @(Get-Content $err)) -join "`n"
-    if ($run.ExitCode -ne 0) { throw "$arguments ended with $($run.ExitCode): $said" }
-    $said
-}
-
-# The program, its folder and its entries, to see whether anything changed.
-function Get-State {
-    @(Get-ChildItem $folder -Recurse -File -ErrorAction SilentlyContinue | Sort-Object FullName | ForEach-Object { "$($_.FullName) $((Get-FileHash $_.FullName).Hash)" }) +
-    "installed: $(Get-Installed)" +
-    "folder: $((Get-ItemProperty 'HKCU:\Software\DNA Calc\DNA Calc' -ErrorAction SilentlyContinue).InstallDir)" +
-    "opens with: $((Get-ItemProperty 'HKCU:\Software\Classes\DnaCalc.Workbook\shell\open\command' -ErrorAction SilentlyContinue).'(default)')" +
-    "Start menu: $(Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'DNA Calc.lnk'))"
-}
-
-# The files that an installer holds, by name and hash.
-function Get-Held([string]$file) {
-    $to = Join-Path $work ([IO.Path]::GetRandomFileName())
-    $run = Start-Process msiexec.exe -ArgumentList '/a', "`"$file`"", '/qn', "TARGETDIR=`"$to`"" -PassThru
-    Wait-End $run 'msiexec /a'
-    if ($run.ExitCode -ne 0) { throw "msiexec /a ended with $($run.ExitCode)" }
-    $at = (Get-ChildItem $to -Recurse -Filter dna-calc-desktop.exe).DirectoryName
-    Get-Hashes $at
-}
-function Get-Hashes([string]$at) {
-    (Get-ChildItem $at -Recurse -File | ForEach-Object { "$($_.FullName.Substring($at.Length)) $((Get-FileHash $_.FullName).Hash)" } | Sort-Object) -join "`n"
-}
-
-# Runs SQL on an MSI, and gives the number in the first field of what it selects.
-function Invoke-Sql([string]$file, [string[]]$sql) {
-    $installer = New-Object -ComObject WindowsInstaller.Installer
-    $data = $installer.OpenDatabase($file, 1)
-    foreach ($line in $sql) {
-        $view = $data.OpenView($line)
-        $view.Execute()
-        if ($line -like 'SELECT*') { $view.Fetch().IntegerData(1) }
-        $view.Close()
-    }
-    $data.Commit()
-    foreach ($object in $view, $data, $installer) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($object) }
-    # A record that is still held would keep the file open.
-    [GC]::Collect()
-    [GC]::WaitForPendingFinalizers()
-}
+. (Join-Path $PSScriptRoot 'Installer-Tools.ps1')
 
 function Start-Open {
     $run = Start-Process $exe -ArgumentList '--app', '--open', "`"$Book`"", '--hidden' -PassThru
@@ -153,15 +31,7 @@ if ($Before) {
     $Before = (Resolve-Path $Before).Path
     Check 'the older version installs' { Invoke-Installer '/i' $Before; (Get-Item $exe).VersionInfo.FileVersion }
     $was = Get-State
-    # Versions up to 0.3.0.20825 have the old version removed before the transaction. They are tried as they are made since.
-    $removed = Invoke-Sql $Msi "SELECT ``Sequence`` FROM ``InstallExecuteSequence`` WHERE ``Action``='RemoveExistingProducts'"
-    if ($removed -lt 1500) {
-        Write-Host "INSTALLER note    this installer removes the old version at $removed, before the transaction. A changed copy is tried"
-        $copy = Join-Path $work 'update.msi'
-        Copy-Item $Msi $copy
-        Invoke-Sql $copy "UPDATE ``InstallExecuteSequence`` SET ``Sequence``=1501 WHERE ``Action``='RemoveExistingProducts'"
-        $Msi = $copy
-    }
+    $Msi = Get-Changed $Msi
     # Fails as one of its last steps, when the old files are gone and the new ones are there.
     $fails = Join-Path $work 'fails.msi'
     Copy-Item $Msi $fails

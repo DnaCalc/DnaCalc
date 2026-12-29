@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       parts:
-        description: "What to run: browsers (or safari alone), window, mac, installer; several with commas"
+        description: "What to run: browsers (or safari alone), window, mac, installer (or open-update alone); several with commas"
         type: string
         default: "browsers,window,mac,installer"
       suite:
@@ -214,8 +214,13 @@ jobs:
             target/result/*.png
 
   installer:
-    name: the published installer, windows-2025
-    if: contains(inputs.parts, 'installer')
+    name: the published installer, windows-2025, ${{ matrix.try }}
+    if: contains(inputs.parts, 'installer') || contains(inputs.parts, 'open-update')
+    strategy:
+      fail-fast: false
+      matrix:
+        # The others: an update while DNA Calc is open with unsaved changes.
+        try: "${{ fromJSON(contains(inputs.parts, 'installer') && '[\"install\", \"silent\", \"windows\"]' || '[\"silent\", \"windows\"]') }}"
     runs-on: windows-2025
     timeout-minutes: 30
     env:
@@ -226,6 +231,8 @@ jobs:
           persist-credentials: false
       - name: The newest version over the one before it
         shell: pwsh
+        # Before the job's own limit, so that its log is kept.
+        timeout-minutes: 15
         run: |
           New-Item -ItemType Directory -Force target/result, target/msi | Out-Null
           $all = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" | ConvertFrom-Json |
@@ -239,12 +246,16 @@ jobs:
             if ((Get-FileHash $path).Hash -ne $wanted) { throw "$($asset.name) is not the published file" }
             $path
           }
-          tools/release/Try-Installer.ps1 -Msi $files[0] -Before $files[1] -Script crates/calc-hosting-ffi/examples/loan.vbs `
-            -Book apps/dna-calc-preview/tests/fixtures/bands.xlsx *>&1 | Tee-Object target/result/installer.log
+          $with = '-Msi', $files[0], '-Before', $files[1], '-Book', 'apps/dna-calc-preview/tests/fixtures/bands.xlsx'
+          if ('${{ matrix.try }}' -eq 'install') {
+            tools/release/Limit-Trial.ps1 -Minutes 12 -Folder target/result -Trial Try-Installer.ps1 -With ($with + '-Script', 'crates/calc-hosting-ffi/examples/loan.vbs')
+          } else {
+            tools/release/Limit-Trial.ps1 -Minutes 12 -Folder target/result -Trial Try-OpenUpdate.ps1 -With ($with + '-Pictures', 'target/result', '-Way', '${{ matrix.try }}')
+          }
           exit $LASTEXITCODE
       - *say
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: installer-windows-2025
+          name: installer-windows-2025-${{ matrix.try }}
           path: target/result

@@ -528,9 +528,10 @@ pub struct BeforePaste {
 
 fn carried_view_part(
     part: &calc_doc_model::ViewPart,
+    sheets: &[calc_doc_model::SheetEntry],
     change: &calc_fml::reference::StructuralEdit,
 ) -> Option<calc_doc_model::ViewPart> {
-    part.mapped(|area, spill| if spill { change.cell(area.first()).map(GridArea::cell) } else { change.area(area) })
+    part.mapped(sheets, |area, spill| if spill { change.cell(area.first()).map(GridArea::cell) } else { change.area(area) })
 }
 
 enum SkinHistory {
@@ -3273,7 +3274,7 @@ impl HostSession {
     /// `part` after `command`, whose edits [`Self::prepare_workbook_command`] gives: what stands on cells that the
     /// command moves goes along. `None` when nothing moves.
     pub fn carried_view_part(&self, part: &calc_doc_model::ViewPart, command: &crate::WorkbookCommand) -> Option<calc_doc_model::ViewPart> {
-        carried_view_part(part, &self.command_coordinates(command)?)
+        carried_view_part(part, self.host.model().sheets(), &self.command_coordinates(command)?)
     }
 
     /// Plan a workbook command as the edits of one transaction, without changing the workbook.
@@ -4706,7 +4707,7 @@ impl HostSession {
         coordinates: Option<&calc_fml::reference::StructuralEdit>,
     ) {
         if let Some(change) = coordinates
-            && let Some(view_part) = carried_view_part(self.host.model().view_part(), change)
+            && let Some(view_part) = carried_view_part(self.host.model().view_part(), self.host.model().sheets(), change)
         {
             edits.push(CellEdit::View(Arc::new(view_part)));
         }

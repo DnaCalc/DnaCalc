@@ -1,0 +1,35 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"ms-cellformat-negative",
+ "scenario_sha256":"f6ca2bccc507da36199a94601ec9cfc6eba4812f015a6bd7ef4f610373fa7501","book_sha256":"cf96024546d2a6d003110e1b57d7919e78133cd352f3339fc52bb475d2e3e088",
+ "environment":{"excel_version":"16.0","excel_build":"20729","excel_file_version":"16.0.20729.20116","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"statements","time":"2026-12-29T13:39:34Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"A1":"n:bff0000000000000","F1":"s:G","F2":"n:0000000000000000","F3":"n:0000000000000000","F4":"n:4034000000000000"},"formulas":{"F1":"=CELL(\"format\",A1)","F2":"=CELL(\"color\",A1)","F3":"=CELL(\"parentheses\",A1)","F4":"=IF(F2,10,20)"},"spills":{}}],
+   "counts":{"cells":5,"formulas":4,"spills":0},"digest":"b7c1ca93d89c17923a2be1d7777b9429406f46188db5dcfdb1a278073ce2077f"},
+  {"step":1,"op":["number-format","Grid!A1","[<0][Red]0;0"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":5,"formulas":4,"spills":0},"digest":"b7c1ca93d89c17923a2be1d7777b9429406f46188db5dcfdb1a278073ce2077f"},
+  {"step":2,"op":"calculate","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"F1":"s:F0-","F2":"n:3ff0000000000000","F4":"n:4024000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":5,"formulas":4,"spills":0},"digest":"29012441c998349f91b492083e791a49460aa82248b3024253c8ffba17250358"},
+  {"step":3,"op":["type","Grid!A1","1"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"A1":"n:3ff0000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":5,"formulas":4,"spills":0},"digest":"806adae4227ef7ae620a8af94b5076af3c7e4d4be9f5440d1d403a436d249f98"},
+  {"step":4,"op":"calculate-full","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":5,"formulas":4,"spills":0},"digest":"806adae4227ef7ae620a8af94b5076af3c7e4d4be9f5440d1d403a436d249f98"},
+  {"step":5,"op":["type","Grid!A1","-1"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"A1":"n:bff0000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":5,"formulas":4,"spills":0},"digest":"29012441c998349f91b492083e791a49460aa82248b3024253c8ffba17250358"},
+  {"step":6,"op":["number-format","Grid!A1","0;[Red]0"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":5,"formulas":4,"spills":0},"digest":"29012441c998349f91b492083e791a49460aa82248b3024253c8ffba17250358"},
+  {"step":7,"op":"calculate","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":5,"formulas":4,"spills":0},"digest":"29012441c998349f91b492083e791a49460aa82248b3024253c8ffba17250358"},
+  {"step":8,"op":"calculate-full","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":5,"formulas":4,"spills":0},"digest":"29012441c998349f91b492083e791a49460aa82248b3024253c8ffba17250358"},
+  {"step":9,"op":"calculate-rebuild","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":5,"formulas":4,"spills":0},"digest":"29012441c998349f91b492083e791a49460aa82248b3024253c8ffba17250358"}
+ ]}
