@@ -1,0 +1,26 @@
+# letters only | =Results!$C$6/2/=30+5/2/=30+5
+Dim s, y, d, f
+Set s = Worksheets("Data"): Set y = Worksheets("Results")
+s.Range("C5").Formula = "=30+5": y.Range("C5").Value2 = 1
+ThisWorkbook.Names.Add "Choice", "=Results!$C$5"
+y.Rows(1).Insert
+Set d = s.DropDowns.Add(10,10,70,20): d.AddItem "Red": d.AddItem "Blue": d.LinkedCell = "Choice"
+r = ThisWorkbook.Names("Choice").RefersTo & "/"
+d.Value = 2
+r = r & y.Range("C6").Value2 & "/" & s.Range("C5").Formula
+f = ThisWorkbook.Path & "\pick.xlsm": ThisWorkbook.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data")
+r = r & "/" & s.Parent.Worksheets("Results").Range("C6").Value2 & "/" & s.Range("C5").Formula
+# one digit in the name | =Results!$C$6/2/=30+5/2/=30+5
+Dim s, y, d, f
+Set s = Worksheets("Data"): Set y = Worksheets("Results")
+s.Range("C5").Formula = "=30+5": y.Range("C5").Value2 = 1
+ThisWorkbook.Names.Add "Choice2", "=Results!$C$5"
+y.Rows(1).Insert
+Set d = s.DropDowns.Add(10,10,70,20): d.AddItem "Red": d.AddItem "Blue": d.LinkedCell = "Choice2"
+r = ThisWorkbook.Names("Choice2").RefersTo & "/"
+d.Value = 2
+r = r & y.Range("C6").Value2 & "/" & s.Range("C5").Formula
+f = ThisWorkbook.Path & "\pick.xlsm": ThisWorkbook.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data")
+r = r & "/" & s.Parent.Worksheets("Results").Range("C6").Value2 & "/" & s.Range("C5").Formula
