@@ -580,6 +580,11 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
                     return Some(Shape::Array);
                 }
             }
+            // One selector over a computed array gives a row of it: `=@INDEX(D1:D3+0,2)` (Excel 16.0.20729, engine
+            // case ms-criteriaform-index).
+            if args.len() == 2 && shapes[0] == Shape::Array && args[0].kind() != SyntaxKind::ArrayLiteralExpr {
+                return Some(Shape::Array);
+            }
             let selectors = args.get(1..)?;
             let numbers = selectors
                 .iter()
@@ -596,8 +601,7 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             return Some(Shape::reference(numbers.contains(&0.0)));
         }
         if self.indirect {
-            let base = args.len().checked_sub(file_form.first_count)?;
-            let array = *file_form.bases.get(base)? || shapes.iter().enumerate().any(|(i, shape)| {
+            let array = file_form.base(args.len())? || shapes.iter().enumerate().any(|(i, shape)| {
                 *shape != Shape::Scalar && calc_catalogue::file_form_lifts_range(entry, file_form, i)
             });
             return Some(if array { Shape::Array } else { Shape::Scalar });
@@ -617,14 +621,14 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             }
             return Some(Shape::Array);
         }
-        let base = args.len().checked_sub(file_form.first_count)?;
-        if file_form.bases.get(base).copied()? {
+        if file_form.base(args.len())? {
             return Some(Shape::Array);
         }
-        if shapes.iter().enumerate().any(|(index, shape)| {
-            *shape != Shape::Scalar && file_form.positions.get(index).copied().unwrap_or(false)
-        }) {
-            return Some(Shape::Untold);
+        let mut lifted = shapes.iter().enumerate().filter(|(index, shape)| {
+            **shape != Shape::Scalar && calc_catalogue::file_form_lifts_range(entry, file_form, *index)
+        });
+        if let Some((_, first)) = lifted.next() {
+            return Some(if *first == Shape::Untold || lazy { Shape::Untold } else { Shape::Array });
         }
         Some(if lazy && shapes.contains(&Shape::Untold) { Shape::Untold } else { Shape::Scalar })
     }
