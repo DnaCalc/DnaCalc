@@ -1,4 +1,4 @@
-// Submit a table row through the same workbook port as the App entry form.
+// Table entries through the workbook port used by the App form and the grid.
 use calc_host::{HostSession, MemorySource, ValidationStatus, blank_package, value::CellKey};
 use calc_skin::{
     grid::{Area, Key, Sheet},
@@ -7,16 +7,46 @@ use calc_skin::{
 use calc_skin_host::SkinHost;
 use std::sync::Arc;
 
-fn accepted(limits: [&str; 2], maximum: &str, text: &str, together: bool) -> bool {
+const BUDGET: Budget = Budget {
+    cells: 1024,
+    nodes: 1024,
+    edges: 1024,
+    bytes: 1 << 20,
+    millis: 10000,
+};
+
+fn blank() -> (SkinHost, Sheet) {
     let session = HostSession::open(
         Arc::new(MemorySource::new(blank_package())),
         &Default::default(),
         Default::default(),
     )
     .unwrap();
-    let id = session.host().sheets()[0].id();
-    let sheet = Sheet::of(id);
-    let host = SkinHost::new(session);
+    let sheet = Sheet::of(session.host().sheets()[0].id());
+    (SkinHost::new(session), sheet)
+}
+
+fn edits(host: &SkinHost, port: &impl WorkbookPort) -> impl FnMut(Vec<Change>) -> Result<(), Refusal> {
+    let mut seq = 0;
+    move |changes| {
+        seq += 1;
+        let stamp = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let result = port.commit(Batch {
+            id: seq.to_string(),
+            workbook: Some(stamp.workbook),
+            base: Some(stamp.model),
+            expects: vec![],
+            selection_seq: None,
+            label: None,
+            changes,
+        });
+        while host.advance() {}
+        result.map(|_| ())
+    }
+}
+
+fn accepted(limits: [&str; 2], maximum: &str, text: &str, together: bool) -> bool {
+    let (host, sheet) = blank();
     let port = host.connect(
         Origin::User {
             view: ViewId("app".into()),
@@ -31,29 +61,7 @@ fn accepted(limits: [&str; 2], maximum: &str, text: &str, together: bool) -> boo
             over: true,
         })
     };
-    let mut seq = 0;
-    let mut commit = |changes| {
-        seq += 1;
-        let budget = Budget {
-            cells: 1024,
-            nodes: 1024,
-            edges: 1024,
-            bytes: 1 << 20,
-            millis: 10000,
-        };
-        let stamp = port.ask(WorkbookQuery::Summary, budget).unwrap().stamp;
-        let result = port.commit(Batch {
-            id: seq.to_string(),
-            workbook: Some(stamp.workbook),
-            base: Some(stamp.model),
-            expects: vec![],
-            selection_seq: None,
-            label: None,
-            changes,
-        });
-        while host.advance() {}
-        result.map(|_| ())
-    };
+    let mut commit = edits(&host, &port);
     commit(vec![
         enter(1, 1, "Qty"),
         enter(2, 1, "1"),
@@ -101,7 +109,7 @@ fn accepted(limits: [&str; 2], maximum: &str, text: &str, together: bool) -> boo
     };
     host.read_session(|book| {
         let h = book.host();
-        let key = CellKey::new(id, 3, 1).unwrap();
+        let key = CellKey::new(h.sheets()[0].id(), 3, 1).unwrap();
         let end = h.model().definitions().tables()[0].area.last().row();
         let audit = h.validation_status(key);
         println!("{limits:?} max={maximum} entry={text} together={together} accepted={accepted} last={end} A3={audit:?}");
@@ -131,4 +139,63 @@ fn formula_limit() {
     assert_eq!(compare("7"), [false, false]);
     assert_eq!(compare("=2+1"), [true, true]);
     assert_eq!(compare("=6+1"), [false, false]);
+}
+
+#[test]
+fn paste_header() {
+    use calc_skin::query::Query;
+    for (manual, together, header, old) in [
+        (false, true, "Amount", "=11+6"),
+        (true, true, "Price", "=11+6"),
+        (true, true, "Amount", "17"),
+        (true, false, "Amount", "=11+6"),
+        (true, true, "Amount", "=11+6"),
+    ] {
+        let (host, sheet) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut commit = edits(&host, &port);
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let (a1, a2, d1) = (at(1, 1), at(2, 1), at(1, 4));
+        let enter = |at, text: &str| Change::Model(ModelChange::Enter { at, text: text.into(), over: false });
+        let paste = |at, text: &str| Change::Model(ModelChange::PasteText { at, text: text.into() });
+        let run = |op| {
+            port.run(op).unwrap();
+            while host.advance() {}
+        };
+        let read = |at, input: &str| {
+            let query = query::Cells { interest: Interest::Area(Area(at, at)) };
+            let answer = query::Cells::decode(port.ask(query.request(), BUDGET).unwrap()).unwrap();
+            let cell = &answer.body.cells[0];
+            assert_eq!(cell.input, input);
+            let RawValue::Number { bits } = cell.shown.value else { panic!("{cell:?}") };
+            println!("{input} shows {} ({:?})", f64::from_bits(bits), cell.shown.provenance);
+            bits
+        };
+        println!("manual={manual} together={together} heading={header} old={old}");
+        commit(vec![enter(a1, "Price"), enter(a2, old)]).unwrap();
+        commit(vec![Change::Model(ModelChange::CreateTable {
+            selected: Area(a1, a2), headers: true, style: None, name: None,
+        })]).unwrap();
+        if manual {
+            run(Operation::SetCalculation(CalculationMode::Manual));
+        }
+        assert_eq!(read(a2, old), 17f64.to_bits());
+        if together {
+            commit(vec![paste(a1, header), paste(a2, "=61+6")]).unwrap();
+        } else {
+            commit(vec![paste(a1, header)]).unwrap();
+            commit(vec![paste(a2, "=61+6")]).unwrap();
+        }
+        let pasted = read(a2, "=61+6");
+        run(Operation::Undo);
+        assert_eq!(read(a2, old), 17f64.to_bits());
+        run(Operation::Redo);
+        let redone = read(a2, "=61+6");
+        commit(vec![enter(d1, "=A2+1")]).unwrap();
+        let reader = read(d1, "=A2+1");
+        run(Operation::CalculateFull);
+        assert_eq!(read(a2, "=61+6"), 67f64.to_bits());
+        assert_eq!(read(d1, "=A2+1"), 68f64.to_bits());
+        assert_eq!([pasted, redone, reader], [67f64.to_bits(), 67f64.to_bits(), 68f64.to_bits()]);
+    }
 }
