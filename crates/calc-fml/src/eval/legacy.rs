@@ -627,7 +627,11 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
         let mut lifted = shapes.iter().enumerate().filter(|(index, shape)| {
             **shape != Shape::Scalar && calc_catalogue::file_form_lifts_range(entry, file_form, *index)
         });
-        if let Some((_, first)) = lifted.next() {
+        if let Some((index, first)) = lifted.next() {
+            // XLOOKUP gives one cell or a row of its return array as its two arrays lie, which isn't asked here.
+            if index > 0 && calc_catalogue::file_shape_rule(&name) == calc_catalogue::FileShapeRule::LookupRange {
+                return None;
+            }
             return Some(if *first == Shape::Untold || lazy { Shape::Untold } else { Shape::Array });
         }
         Some(if lazy && shapes.contains(&Shape::Untold) { Shape::Untold } else { Shape::Scalar })
