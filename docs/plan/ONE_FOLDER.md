@@ -74,7 +74,9 @@ of `Programs\DNA Calc` once that folder has no program; a prepared update in it 
 0.103 puts `RemoveExistingProducts` at 1401, before
 `InstallInitialize` at 1500: the old installation was gone before the new one started, and did not come back when that failed. wixl does
 not know the attribute `Schedule`, so `msibuild` moves the action to 1501. This holds for ordinary updates by MSI too;
-`Try-Installer.ps1` tries it. wixl does accept a second `Upgrade` element with another product's code, which was read back from an MSI
+`Try-Installer.ps1` tries it. On Windows Server 2025, 29 December, 0.3.0.20544 to a changed copy of 0.3.0.20825: an update that failed near
+its end left the old files, registry entries and Start menu line as they were, also with DNA Calc open, and the update itself went
+through with DNA Calc open. A silent installation (`/qn`) closes an open DNA Calc without asking; not tried with unsaved changes. wixl does accept a second `Upgrade` element with another product's code, which was read back from an MSI
 and not tried on Windows.
 
 **The version has to go up**, to 0.3.1 at least. Windows Installer compares three numbers, so every 0.3.0 is the same version to it: a
