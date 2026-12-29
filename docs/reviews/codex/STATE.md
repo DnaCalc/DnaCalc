@@ -1,12 +1,12 @@
 # Independent review checkpoint
 
-Updated 2026-12-29 11:40 UTC. Continue until asked to stop or this machine cannot build or push. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here if present.
+Updated 2026-12-29 12:20 UTC. Continue until asked to stop or this machine cannot build or push. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here if present.
 
 Use only codex/findings in both repositories. No production edits. Only cases, scripts, generators and reports, all under docs/reviews/codex. Merge origin/master regularly. Fetch both roughly every 30 minutes, giving new commits priority. Push each finding with `git push origin HEAD:refs/heads/codex/findings`. Never push master. Use this file as the combined checkpoint after each round.
 
 ## Resume here
 
-Both repositories fetched 2026-12-29 11:36 UTC. Fetch again by 12:06. First regular report due 13:33. Next look back at 17:39 if no newer finding. Eight proven and open, none repaired, rejected or waiting for Excel. No METHOD.md at startup. See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
+Both repositories fetched 2026-12-29 12:14 UTC. Fetch again by 12:44. First regular report due 13:33. Next look back at 17:39 if no newer finding. Eight proven and open, none repaired or rejected. [One waiting for Excel](excel-questions/cut-nested.md). No METHOD.md at startup. See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
 
 - DNA Calc 0737b2069. Three new reports. A table resize silently omits a row from an imported sum with reversed endpoints. A mixed MathML and text expression shows the same term twice. The reference checker flags valid table growth. Use a file when ordinary entry would normalize away the interesting detail.
 - DNA Calc 846a73c0e. A structured SUBTOTAL can switch columns when two names differ by spacing. SHEET(text) disagrees with the binder and the any-case host contract on accented names. Controls proved both on a fresh build. The ordinary workbook checks passed the two small cases despite both faults. Compare the user’s input with what is stored.
@@ -15,13 +15,13 @@ Both repositories fetched 2026-12-29 11:36 UTC. Fetch again by 12:06. First regu
 
 ### Next work
 
-1. Continue A at 868361101. Compare the formula reader of the removed name after delete, undo, redo and reopen. Then 3ba1159ac on partial spills and 31867af10 on restored data tables. Check the changed fill and shift paths of 35f8927c6 separately. The table range path has already been checked. Inspect manual and automatic header replacement beside tables.
+1. Finish two candidates on fresh master 30e6bf97d. In 868361101, removing a name and hiding a sheet in one accepted batch blocks Undo. In fb89c0ded, a button assigned a text argument containing ! incorrectly identifies a foreign workbook. Both reproduced at be34e9c12. Recheck the clean build and the nearby controls before reporting. For f840780d4 try a user function called through a name or a lambda inside IFERROR. Finish the separate shift and fill review for 35f8927c6 and whole rows and columns for ab3b2b0f5. A shift of just the spill anchor was refused on loading, overlapping dc-v3ikr.53.
 2. The first 171 scenarios included 60 rejected data table edits. Reran those with the correct D1:E4 rectangle, plus patterns for sorting, displayed precision and names. All 114 corrected inputs ran. Another 36 name changes isolated differences on saving and reentering the @ prefix, overlapping open dc-v3ikr.68 and dc-hkebk. Do not count them as new faults. Trials with 480 results agreed with entry and forced calculation. Sixteen shared range scenarios gave 51,172 comparisons without a discrepancy.
 3. Verified 83 compressed and raw answer files from CalcFunc-Evidence against manifest.tsv. Applied 521,741 distinct numeric argument and answer tuples from 13 functions to the library, excluding errors, unsupported rows and non-normal inputs other than zero. At least one of the Intel or AMD models matched each numeric result. Every direct answer obtained matched the general route for its own mode. This does not select a CPU for a recording of unknown provenance. Check recorded errors next and separate processor-specific cases. Check surviving reader formulas after sorting and filtering tables too.
 
-This machine uses `. /workspace/scratch/activate` for Rust 1.94.1 and PowerShell 7.6. From DnaCalc, `python3 ../scratch/queue.py` reconstructs the pending list in ../scratch/todo from this ledger if the helper is available. All 29 CalcVBA commits remain covered through c95f5e977. Verified 228 CalcVBA syntax and project unit tests, 5 CalcForms tests and the evidence harvest test. Both VBA reports still reproduce. scripts/check.ps1 stops on strict Clippy at parser.rs:2208 (nonminimal_bool) on unchanged master. The workspace tests in that script do not run. No checks disabled.
+This machine uses `. /workspace/scratch/activate` for Rust 1.94.1 and PowerShell 7.6. From DnaCalc, `python3 ../scratch/queue.py` reconstructs the pending list in ../scratch/todo from this ledger if the helper is available. All 29 CalcVBA commits remain covered through c95f5e977. Verified 228 CalcVBA syntax and project unit tests, 5 CalcForms tests and the evidence harvest test. Both VBA reports still reproduce. Also passed 534 calc-host integration tests filtered by round_trip and 36 calc-value WebAssembly tests in Node. scripts/check.ps1 stops on strict Clippy at parser.rs:2208 (nonminimal_bool) on unchanged master. The workspace tests in that script do not run. No checks disabled.
 
-Optional local work in /workspace/scratch includes the native proof-44098621a/debug/workbook-fuzz, sheet.py for the name reader, variants, adjacent and dt inputs and their results from inspect.py. Check logs before reusing any build. Nothing in scratch is required for the published cases.
+Optional local work in /workspace/scratch includes the native proof-44098621a/debug/workbook-fuzz, sheet.py for the name reader, variants, adjacent and dt inputs and their results from inspect.py. Also check clean-30e6bf97d, rebuild.log, repro.sh, button-old.log, next.results, cut.log and trial.log. Check logs before reusing any build. Nothing in scratch is required for the published cases.
 
 ## Review queue
 
@@ -29,7 +29,7 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in eac
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | 0737b20699c595f584802d11187cb98947da5ef9 | f49318601 | 493 | 386 |
+| DnaCalc | 30e6bf97d41aaa4e0d9420bb22e4377b54a04c7a | edf936c70 | 536 | 350 |
 | CalcVBA | c95f5e977e47ec21530ec2fbcb1a7b094c2be265 | 82eac8194 | 29 | 0 |
 
 ## Work and proof
@@ -48,7 +48,7 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 
 ### DnaCalc
 
-289 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only` within the queue at this tip. These are mechanical checks. Both parents are separate work.
+291 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only` within the queue at this tip. These are mechanical checks. Both parents are separate work.
 
 - 110ab1915, 1350f4304 — Equation fixture splits adjacent symbols into separate text runs. Compared drawing text with its parent and checked associated issue updates.
 - 950e9814f — Traced nightly command and working directory through cargo xtask. No release or publish commands run.
@@ -93,6 +93,19 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 - fecebc435, 9c76f28ac — Two equations with a repeated separator duplicated a term in the page markup. Confirmed with a fraction and then three digits, with a minus sign as a control. See equation-repeat.
 - 9cc752a94, eb6f1ae9c — Tested reversed ranges across growth, shrinkage, automatic and manual calculation, ordinary and legacy array formulas and cross-sheet references. Entering the formulas normalizes them and misses the imported-file error. Reproduced in the library, on open through HostSession and after Undo and Redo. See reverse-table.
 - f49318601 — The change to EnterValues now hits an incorrect expectation in the fuzzer. Set and type both trigger it. Controls without a table, a row away and with explicit resize distinguish it. See growth-check. The 72 range cases yielded 52 clean checks and 20 with alerts. Manual unasked alerts on the same expansions need separate evidence. Do not count them as new faults.
+
+- 3731353f5, 997393691, e5c474b79, 91ce2b6d7, 70e3effc9, 223ec37f8 — Followed row visibility, the arrows-only predicate and spill exceptions. 32 new cases mix hide/show and all-pass and partial filters, plain ranges, a colon joined to INDEX, spills, manual mode and history. 7,033 comparisons, 10 left out. No disagreement. Also 54 header replacement cases gave 9,810 comparisons with 21 left out and no discrepancy.
+- 3ba1159ac, 31867af10, 70bfac18c — Tried 24 partial spill copy and transpose cases with fresh and stale inputs and 48 data-table cases with dependent readers, history and different modes. No property findings. Ten transposes explicitly refused as unsupported. Five of those also had no prior edit for Undo or Redo.
+- 70d16787d, 26c673445, 9decaf414, 6da6476ea, 6647ed22b, 69cd12300 — Checked assembly version, serial build, VS 2022 condition and matching debug variable in patch and app. Parsed run.ps1 with PowerShell. No Windows run or external project build.
+- b500a2810, 04f5a556e — Checked Workshop page and route, desktop clipboard reset, attached-window test exclusions, 64-bit condition and removal of the clock experiment. No external jobs run.
+- af9982d5e — Compared rounds_once with a separate x87 reference using 64-bit significands. Of four million additions and four million products, 3,998,063 and 3,996,126 were accepted by the shortcut and all those bits matched. Fused and split product residuals agreed. Included sums just below halfway and exponents on both sides of 1.
+- a78a7d02d, e54091923, d0b91e81b, f87399d03, 37c61b2b8, da02e8000, 282bbb23d, 54fcf9c37, 41e104a39, b8f482fac, 76628fde7 — Checked engine summary inputs at these revisions, including merge resolutions. All available scenario and book hashes matched. Six absent inputs at each revision excluded. The ten new volatile subtotal recordings already count 50 mismatches. No Excel comparison repeated.
+- be34e9c12 — Varied the first embedded equation's print option in old-equations.xlsx through 0, false, 1, true. Two visible objects gave one or two printed pictures as specified. An unsupported object only blocked printing when selected for print.
+- ed9bb00c9 — Checked the page and worker handshake, multi-part UTF-8 data crossing the 64 KiB boundary, normal channel fallback, observer cleanup and wheel guard. In Node, three shared messages and one ordinary one arrived intact, as did all four on a non-isolated page. No Firefox or native window run.
+- 6b0900799, db741595c — Followed What-if and document lifecycle through creation, copying, distinct settings, switching and deletion, and Shift+F3 through idle and selection checks. A deferred write reads the current model when it runs. No demonstrated loss on switching.
+- 39dfe661a, 6ebfcc924, b73dcb739, bcae41754, 67f25ac22, 3091cad35 — Reviewed comparison replacement order and time source, filtering of unanswered records, non-Windows test guards, program copy and Linux path recovery, and the four jobs covering all 12 shares. Replacement removes the old folder before rename, so a failed rename could still leave a gap. No actual failure seen.
+- 30e6bf97d — Checked dc-zu9zr and dc-eunfv closure evidence, open dc-jpzps and dc-93szw. Followed the linked button reproducer to the public assignment path.
+- edf936c70 — The fuzzer refused sheet-qualified names during setup. Redid 30 cross-sheet cuts directly in the host with sheet-scoped NameEdit. LET, LAMBDA, mixed qualification and non-ASCII references worked. A name referring to another local name lost the inner one after the cut in three cases. See excel-questions/cut-nested.md. The outcome may be intentional.
 
 ### CalcVBA
 
