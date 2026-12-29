@@ -1,4 +1,7 @@
 use super::*;
+use leptos::wasm_bindgen::{JsCast, closure::Closure};
+use leptos::web_sys::EventTarget;
+use web_sys::{Element, MutationObserver, MutationObserverInit};
 use calc_skin::{Interest, Provenance, RowWindow, SpillExtent, TablePart, WorkbookCell};
 use commands::invoke;
 use dna_formula_ui::formula_field::{FormulaAssist, TextBinding};
@@ -27,14 +30,37 @@ pub(super) fn mount(state: State) -> impl IntoView {
         }
         empty
     });
+    let field = StoredValue::new_local(None::<EventTarget>);
     let typing = move |event: leptos::ev::FocusEvent, there: bool| {
         if is_field(event.target()) {
             state.typing.set(there);
+            field.set_value(event.target().filter(|_| there));
         }
     };
-    on_cleanup(move || { state.typing.try_set(false); });
+    // A field that is taken away with the keyboard in it: only Chrome says that it lost the keyboard.
+    let gone = Closure::<dyn FnMut()>::new(move || {
+        let taken = |field: &Option<EventTarget>| field.as_ref().and_then(|field| field.dyn_ref::<Element>()).is_some_and(|field| !field.is_connected());
+        if field.try_with_value(taken) == Some(true) {
+            field.set_value(None);
+            state.typing.try_set(false);
+        }
+    });
+    let watch = MutationObserver::new(gone.as_ref().unchecked_ref()).ok();
+    let section = NodeRef::<leptos::html::Section>::new();
+    let watching = watch.clone();
+    section.on_load(move |section| if let Some(watch) = &watching {
+        let what = MutationObserverInit::new();
+        what.set_child_list(true);
+        what.set_subtree(true);
+        let _ = watch.observe_with_options(&section, &what);
+    });
+    let watch = StoredValue::new_local((watch, gone));
+    on_cleanup(move || {
+        watch.try_with_value(|(watch, _)| if let Some(watch) = watch { watch.disconnect(); });
+        state.typing.try_set(false);
+    });
     view! {
-        <section class="dna-notebook" data-dnacalc="notebook" aria-label="Notebook" tabindex="0" on:keydown=keep_page_unmarked
+        <section node_ref=section class="dna-notebook" data-dnacalc="notebook" aria-label="Notebook" tabindex="0" on:keydown=keep_page_unmarked
             on:focusin=move |event| typing(event, true) on:focusout=move |event| typing(event, false)>
             {super::blocks::inserter(state)}
             {super::names::lambda_form(state)}
@@ -303,6 +329,8 @@ fn item_card(state: State, readings: FormulaReadings, id: AnchorId) -> impl Into
             if id_too { invoke(session, command, id) } else { let _ = session.command(command); }
         }>{sign}</button>
     };
+    // The press wrote this cell's name into the open formula, so its click must not leave the formula.
+    let pointed = StoredValue::new(false);
     view! {
         <article class="dna-notebook-cell" class:dna-notebook-selected=selected
             class:dna-notebook-editing=editing class:dna-notebook-plain=constant
@@ -310,8 +338,8 @@ fn item_card(state: State, readings: FormulaReadings, id: AnchorId) -> impl Into
             data-notebook-relation=move || relation.get()
             data-notebook-output-name=move || item.get().and_then(|item| item.output_name)
             hidden=opened
-            on:mousedown=move |event| point(state, id, &event)
-            on:click=move |event| if on_plain_part(&event) && !untrack(selected) {
+            on:mousedown=move |event| pointed.set_value(point(state, id, &event))
+            on:click=move |event| if on_plain_part(&event) && !untrack(selected) && !pointed.get_value() {
                 invoke(state.session, "notebook.focus", id);
             }>
             <div class="dna-notebook-gutter">
@@ -404,20 +432,23 @@ fn item_card(state: State, readings: FormulaReadings, id: AnchorId) -> impl Into
 }
 
 /// While a formula is open where a reference can stand, a press on another cell writes its name into the formula.
-fn point(state: State, id: AnchorId, event: &leptos::ev::MouseEvent) {
+/// The answer: it did.
+fn point(state: State, id: AnchorId, event: &leptos::ev::MouseEvent) -> bool {
     use leptos::wasm_bindgen::JsCast;
     let on_result = event.target().and_then(|target| target.dyn_into::<leptos::web_sys::Element>().ok())
         .is_some_and(|target| matches!(target.closest("[data-notebook-output], [data-notebook-rows]"), Ok(Some(_))));
-    let Some(editor) = state.open_editor().filter(|editor| on_result && event.button() == 0 && editor.has_focus()) else { return };
+    let Some(editor) = state.open_editor().filter(|editor| on_result && event.button() == 0 && editor.has_focus()) else { return false };
     let text = editor.text.get_untracked();
     let caret = editor.selection().1;
     // Without the equals sign at its start the field has text that will be a formula all the same.
     let (text, caret) = if text.starts_with('=') { (text, caret) } else { (format!("={text}"), caret + 1) };
-    if dna_formula_ui::editor::expects_reference(&text, caret, caret) {
+    let expected = dna_formula_ui::editor::expects_reference(&text, caret, caret);
+    if expected {
         event.prevent_default();
         event.stop_propagation();
         invoke(state.session, "notebook.insert-reference", id);
     }
+    expected
 }
 
 fn is_field(target: Option<leptos::web_sys::EventTarget>) -> bool {

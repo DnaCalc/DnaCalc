@@ -7,7 +7,9 @@ if (!window.__dnacalcFormCarrier) {
   // page says from memory that both have: { state, length, bytes }. The page writes one piece when state is 0, then sets
   // it to 1, or to 2 for the last piece of a message. The worker sets it back to 0.
   const DIALOG = "dialog:";
-  let shared = null;
+  // The memory goes to the worker itself: Firefox carries none on a channel.
+  const memory = window.crossOriginIsolated && window.SharedArrayBuffer ? new SharedArrayBuffer(8 + 64 * 1024) : null;
+  const shared = memory && { flags: new Int32Array(memory, 0, 2), bytes: new Uint8Array(memory, 8) };
   let waiting = [];
   let pumping = 0;
   function pump() {
@@ -26,10 +28,7 @@ if (!window.__dnacalcFormCarrier) {
     if (waiting.length) pumping = setTimeout(pump, 4);
   }
   page.addEventListener("message", event => {
-    if (typeof event.data !== "string") {
-      const buffer = event.data.dialog;
-      shared = { flags: new Int32Array(buffer, 0, 2), bytes: new Uint8Array(buffer, 8) };
-    } else if (event.data === DIALOG + "{}") {
+    if (event.data === DIALOG + "{}") {
       // The box is gone, and with it what the person did in it last.
       waiting = [];
     }
@@ -48,5 +47,5 @@ if (!window.__dnacalcFormCarrier) {
     },
   };
   // The page gives its worker the other end before anything else, so worker.js has it when it starts.
-  window.__dnacalcConnectForms = workbooks => workbooks.postMessage("forms", [worker]);
+  window.__dnacalcConnectForms = workbooks => workbooks.postMessage({ dialog: memory }, [worker]);
 }

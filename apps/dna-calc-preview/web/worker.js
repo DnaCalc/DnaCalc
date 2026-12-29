@@ -26,13 +26,15 @@ self.__dnaOwnFile = name => {
 const program = new URL("./dna-calc-preview-worker-web_bg.wasm", import.meta.url);
 const compiled = WebAssembly.compileStreaming(fetch(program)).catch(() => program);
 
-// The page first sends its channel for UserForms (form-carrier.js), which the program looks for when it starts.
-// While the page is busy its messages wait there, so the program starts only once that one is here.
+// The page first sends its channel for UserForms and the memory for add-ins' dialog boxes (form-carrier.js), which the
+// program looks for when it starts. While the page is busy its messages wait there, so the program starts only once that one is here.
 const pending = [];
 const greeted = new Promise(resolve => {
   self.addEventListener("message", function queue(event) {
-    if (event.ports.length) self.__dnaForms = event.ports[0];
-    else pending.push(event);
+    if (event.ports.length) {
+      self.__dnaForms = event.ports[0];
+      self.__dnaDialog = event.data.dialog;
+    } else pending.push(event);
     resolve(() => self.removeEventListener("message", queue));
   });
 });

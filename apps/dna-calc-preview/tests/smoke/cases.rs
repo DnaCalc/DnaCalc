@@ -3269,7 +3269,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("notebook", "\u{e007}"),
             Action::Into("[data-dna-editor] textarea", "=SUM("),
             // A press on another result puts its name in the formula.
-            Action::Click("[data-notebook-output-name='byRegion'] [data-notebook-rows] tbody"),
+            Action::Click("[data-notebook-output-name='byRegion'] [data-notebook-rows] tbody td"),
             Action::Wait(Check::Value("[data-dna-editor] textarea", "=SUM(byRegion")),
             Action::Into("[data-dna-editor] textarea", "=LET(amount,6,amount+10)"),
             Action::Keys("[data-dna-editor] textarea", "\u{e012}"),
@@ -7197,7 +7197,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                     range.setStart(text, 6);
                     range.setEnd(text, 11);
                     const second = range.getBoundingClientRect();
-                    return first.top < second.top && second.bottom <= cell.getBoundingClientRect().bottom;
+                    return first.top < second.top && second.bottom < cell.getBoundingClientRect().bottom + 0.5;
                 })()"#,
             ),
         ],
@@ -8045,7 +8045,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the authored height clips the second line", r#"(() => {
                 const cell = document.querySelector('[data-cell=B2]');
                 const text = cell.querySelector('.dna-wrapped-text');
-                // Lines that overflow at the top do not count in scrollHeight.
+                // Lines that overflow at the top do not count in scrollHeight. Firefox rounds a font's height up.
                 const textHeight = () => { const all = document.createRange(); all.selectNodeContents(text); return all.getBoundingClientRect().height; };
                 if (!text) return false;
                 window.classicPreFitRowHeight = cell.getBoundingClientRect().height;
@@ -8055,10 +8055,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the fitted row displays both lines", r#"(() => {
                 const cell = document.querySelector('[data-cell=B2]');
                 const text = cell.querySelector('.dna-wrapped-text');
-                // Lines that overflow at the top do not count in scrollHeight.
+                // Lines that overflow at the top do not count in scrollHeight. Firefox rounds a font's height up.
                 const textHeight = () => { const all = document.createRange(); all.selectNodeContents(text); return all.getBoundingClientRect().height; };
                 return cell.getBoundingClientRect().height > window.classicPreFitRowHeight
-                    && textHeight() <= text.clientHeight;
+                    && textHeight() <= text.clientHeight + 1;
             })()"#)),
             Action::Wait(Check::Js("the fitted height is one edit", "__dnaProbe().stamp.model === 3")),
             Action::KeyChord("\u{e009}", "z"),
@@ -8068,7 +8068,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("Undo restores the row height and keeps the two lines", r#"(() => {
                 const cell = document.querySelector('[data-cell=B2]');
                 const text = cell.querySelector('.dna-wrapped-text');
-                // Lines that overflow at the top do not count in scrollHeight.
+                // Lines that overflow at the top do not count in scrollHeight. Firefox rounds a font's height up.
                 const textHeight = () => { const all = document.createRange(); all.selectNodeContents(text); return all.getBoundingClientRect().height; };
                 return cell.getBoundingClientRect().height === window.classicPreFitRowHeight
                     && textHeight() > text.clientHeight && __dnaProbe().stamp.model === 4;
@@ -8128,7 +8128,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the authored height clips the second line", r#"(() => {
                 const cell = document.querySelector('[data-cell=B2]');
                 const text = cell.querySelector('.dna-wrapped-text');
-                // Lines that overflow at the top do not count in scrollHeight.
+                // Lines that overflow at the top do not count in scrollHeight. Firefox rounds a font's height up.
                 const textHeight = () => { const all = document.createRange(); all.selectNodeContents(text); return all.getBoundingClientRect().height; };
                 if (!text) return false;
                 window.classicPreFitRowHeight = cell.getBoundingClientRect().height;
@@ -8140,10 +8140,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the fitted row displays both lines", r#"(() => {
                 const cell = document.querySelector('[data-cell=B2]');
                 const text = cell.querySelector('.dna-wrapped-text');
-                // Lines that overflow at the top do not count in scrollHeight.
+                // Lines that overflow at the top do not count in scrollHeight. Firefox rounds a font's height up.
                 const textHeight = () => { const all = document.createRange(); all.selectNodeContents(text); return all.getBoundingClientRect().height; };
                 return cell.getBoundingClientRect().height > window.classicPreFitRowHeight
-                    && textHeight() <= text.clientHeight;
+                    && textHeight() <= text.clientHeight + 1;
             })()"#)),
             Action::Wait(Check::Js("the fitted height is one edit", "__dnaProbe().stamp.model === 3")),
             Action::KeyChord("\u{e009}", "z"),
@@ -8153,7 +8153,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("Undo restores the row height and keeps the two lines", r#"(() => {
                 const cell = document.querySelector('[data-cell=B2]');
                 const text = cell.querySelector('.dna-wrapped-text');
-                // Lines that overflow at the top do not count in scrollHeight.
+                // Lines that overflow at the top do not count in scrollHeight. Firefox rounds a font's height up.
                 const textHeight = () => { const all = document.createRange(); all.selectNodeContents(text); return all.getBoundingClientRect().height; };
                 return cell.getBoundingClientRect().height === window.classicPreFitRowHeight
                     && textHeight() > text.clientHeight && text.textContent === 'North\nSouth'
@@ -8327,7 +8327,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("capture the row height and pointer displacement", r#"(() => {
                 const cell = document.querySelector('[data-cell=B2]');
                 const text = cell.querySelector('.dna-wrapped-text');
-                // Lines that overflow at the top do not count in scrollHeight.
+                // Lines that overflow at the top do not count in scrollHeight. Firefox rounds a font's height up.
                 const textHeight = () => { const all = document.createRange(); all.selectNodeContents(text); return all.getBoundingClientRect().height; };
                 const grip = document.querySelector("[data-axis='row'][data-band='2']");
                 const target = document.querySelector('[data-cell=C5]');
@@ -8342,11 +8342,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the row follows the divider displacement", r#"(() => {
                 const cell = document.querySelector('[data-cell=B2]');
                 const text = cell.querySelector('.dna-wrapped-text');
-                // Lines that overflow at the top do not count in scrollHeight.
+                // Lines that overflow at the top do not count in scrollHeight. Firefox rounds a font's height up.
                 const textHeight = () => { const all = document.createRange(); all.selectNodeContents(text); return all.getBoundingClientRect().height; };
                 const expected = window.classicRowResize.height + window.classicRowResize.delta;
                 return Math.abs(cell.getBoundingClientRect().height - expected) <= 1
-                    && textHeight() <= text.clientHeight && __dnaProbe().stamp.model === 3;
+                    && textHeight() <= text.clientHeight + 1 && __dnaProbe().stamp.model === 3;
             })()"#)),
             Action::KeyChord("\u{e009}", "z"),
         ],
@@ -8355,7 +8355,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("Undo restores the row height and keeps the two lines", r#"(() => {
                 const cell = document.querySelector('[data-cell=B2]');
                 const text = cell.querySelector('.dna-wrapped-text');
-                // Lines that overflow at the top do not count in scrollHeight.
+                // Lines that overflow at the top do not count in scrollHeight. Firefox rounds a font's height up.
                 const textHeight = () => { const all = document.createRange(); all.selectNodeContents(text); return all.getBoundingClientRect().height; };
                 return cell.getBoundingClientRect().height === window.classicRowResize.height
                     && textHeight() > text.clientHeight && text.textContent === 'North\nSouth'
@@ -18861,11 +18861,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("all wrapped lines fit and the next row follows", r#"(() => {
                 const cell = document.querySelector('[data-cell=B3]');
                 const text = cell?.querySelector('.dna-wrapped-text');
-                // Lines that overflow at the top do not count in scrollHeight.
+                // Lines that overflow at the top do not count in scrollHeight. Firefox rounds a font's height up.
                 const textHeight = () => { const all = document.createRange(); all.selectNodeContents(text); return all.getBoundingClientRect().height; };
                 const next = document.querySelector('[data-cell=A4]');
                 return text && next && cell.getBoundingClientRect().height > 40
-                    && textHeight() <= text.clientHeight
+                    && textHeight() <= text.clientHeight + 1
                     && Math.abs(next.getBoundingClientRect().top - cell.getBoundingClientRect().bottom) < 1;
             })()"#)),
         ],
@@ -28791,8 +28791,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Value("name-box", "A1")),
             Action::Click("[data-cell=B2]"),
             Action::Wait(Check::Value("name-box", "B2")),
-            // All in one turn of the page, before the editor of the first key is there.
-            Action::Wait(Check::Js("keys, a click and keys in one turn", r#"(() => {
+            // All in one turn of the page, before the editor of the first key is there. Safari has no such turn for a
+            // script of its driver.
+            Action::Wait(Check::Js("keys, a click and keys in one turn", r#"(() => { setTimeout(() => {
                 const grid = document.querySelector('[data-dnacalc=grid]');
                 const type = text => { for (const key of text) document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); };
                 type('left');
@@ -28802,6 +28803,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 cell.dispatchEvent(new PointerEvent('pointerup', { ...at, buttons: 0 }));
                 cell.dispatchEvent(new MouseEvent('click', { ...at, buttons: 0 }));
                 type('right');
+                });
                 return true;
             })()"#)),
             Action::Wait(Check::Text("[data-cell=B2]", "left")),
