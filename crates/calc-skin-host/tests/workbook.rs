@@ -3625,6 +3625,28 @@ fn dc_zjsg_11__equations_are_drawn_among_the_words_and_print() {
     assert_eq!(preview.pictures.len(), objects.drawings.len());
 }
 
+/// dc-zjsg.11: an equation of Office's old Equation Editor shows its metafile, on the sheet and on paper. A sheet with one
+/// whose picture isn't drawn still says so instead of printing without it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_11__old_equations_show_and_print_their_metafiles() {
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/old-equations.xlsx"));
+    let connection = port(&host);
+    let shown = |sheet| -> Vec<(String, bool)> {
+        let objects = read_objects(&connection, sheet);
+        objects.drawings.iter().map(|drawing| {
+            let url = drawing.picture.as_ref().unwrap().data_url.as_deref();
+            assert!(url.is_none_or(|url| url.starts_with("data:image/svg+xml;base64,")));
+            (drawing.name.clone(), url.is_some())
+        }).collect()
+    };
+    assert_eq!(shown(sheet), [("Object 1".to_owned(), true), ("Object 2".to_owned(), true)]);
+    assert_eq!(ask(&connection, query::PrintPreviewOf { sheet }).pictures.len(), 2);
+    let other = ask(&connection, query::Summary).sheets[1].sheet;
+    assert_eq!(shown(other), [("Object 1025".to_owned(), false)]);
+    assert!(matches!(connection.ask(query::PrintPreviewOf { sheet: other }.request(), BUDGET), Err(Refusal::NotModelled { .. })));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn charts_and_shapes_share_the_order_the_file_stacks_them_in() {
@@ -14430,4 +14452,82 @@ fn what_if_finds_inputs_and_results_tries_values_and_keeps_cases() {
     assert!(commit(5, ModelChange::SaveScenarioValues { scenario, values }).is_err(), "the name is taken");
     let formula = ScenarioRef { sheet, name: "Formula".into() };
     assert!(commit(6, ModelChange::SaveScenarioValues { scenario: formula, values: vec![(at(5, 2), number(1.))] }).is_err());
+}
+
+/// The entry form of an App: a row under the table with what it holds is one change. The column's formula fills
+/// itself in, its data validation judges the entry, and a view of the whole table takes the row in.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_new_table_row_with_its_entries_is_one_change_that_a_view_of_the_table_follows() {
+    use calc_skin::{TableEdit, TableOption, TableShift, ValidationAllow, ValidationRule};
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let sequence = std::cell::Cell::new(0);
+    let commit = |changes: Vec<Change>| {
+        sequence.set(sequence.get() + 1);
+        let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let result = operator.commit(Batch { workbook: Some(stamp.workbook), base: Some(stamp.model), ..batch(sequence.get(), changes) });
+        while host.advance() {}
+        result
+    };
+    let texts = |row| ask(&operator, query::Cells { interest: Interest::Area(Area(at(row, 1), at(row, 3))) })
+        .cells.iter().map(|cell| cell.text.clone()).collect::<Vec<_>>();
+    let anchor = |id| calc_skin::AnchorId(std::num::NonZeroU128::new(id).unwrap());
+    let seen = || {
+        let source = ask(&operator, query::ResolveBound { bound: Bound { anchor: anchor(7), address: "Table1[#All]".into() } });
+        let window = calc_skin::RowWindow { offset: 0, limit: 99 };
+        ask(&operator, query::Rows { source, filter: vec![], sort: vec![], window }).matched_rows
+    };
+    commit(["Area", "Qty", "Double"].iter().zip(1..).map(|(text, column)| enter(at(1, column), text))
+        .chain([enter(at(2, 1), "East"), enter(at(2, 2), "4")]).collect()).unwrap();
+    commit(vec![Change::Model(ModelChange::CreateTable { selected: Area(at(1, 1), at(2, 3)), headers: true, style: None, name: None })]).unwrap();
+    commit(vec![enter(at(2, 3), "=[@Qty]*2")]).unwrap();
+    let whole = ValidationRule { allow: ValidationAllow::WholeNumber, first: "1".into(), second: "9".into(), ..Default::default() };
+    commit(vec![Change::Model(ModelChange::SetValidationRule { selected: Area(at(2, 2), at(2, 2)), rule: Box::new(whole) })]).unwrap();
+    let format = CellFormatting { number_format: Some("@".into()), ..Default::default() };
+    commit(vec![Change::Model(ModelChange::FormatCells { areas: vec![Area(at(2, 1), at(2, 1))], format: Box::new(format) })]).unwrap();
+    commit(vec![Change::Presentation(PresentationChange::Bind {
+        anchor: anchor(7),
+        source: SourceRef::Table { name: "Table1".into(), part: calc_skin::TablePart::All },
+    })]).unwrap();
+
+    let grow = |to: u32| Change::Model(ModelChange::ChangeTable { at: at(1, 1), change: TableEdit::Resize(Area(at(1, 1), at(to, 3))) });
+    let refused = commit(vec![grow(3), enter(at(3, 1), "West"), enter(at(3, 2), "50")]).unwrap_err();
+    assert!(matches!(&refused, Refusal::Validation { target: SourceRef::Cells { areas, .. }, .. } if areas[..] == [Area(at(3, 2), at(3, 2))]), "{refused:?}");
+    assert_eq!(texts(3), Vec::<String>::new());
+    // The first column holds text, so the zeros stay.
+    commit(vec![grow(3), enter(at(3, 1), "007"), enter(at(3, 2), "5")]).unwrap();
+    assert_eq!(texts(3), ["007", "5", "10"]);
+    assert_eq!(seen(), 3);
+    operator.run(Operation::Undo).unwrap();
+    while host.advance() {}
+    assert_eq!((texts(3), seen()), (Vec::new(), 2));
+    operator.run(Operation::Redo).unwrap();
+    while host.advance() {}
+    assert_eq!(seen(), 3);
+
+    // Over a total row the table makes room.
+    commit(vec![Change::Model(ModelChange::ChangeTable { at: at(2, 1), change: TableEdit::Set { option: TableOption::TotalRow, on: true } })]).unwrap();
+    assert_eq!(seen(), 4);
+    // What an App shows of a cell under the table goes down with the cell, and so does the address its page keeps.
+    let document = DocId(std::num::NonZeroU128::new(9).unwrap());
+    let page = |address: &str| serde_json::json!({ "root": { "bind": { "value": { "anchor": anchor(8), "address": address } } } });
+    commit(vec![
+        enter(at(6, 1), "Note"),
+        Change::Presentation(PresentationChange::Bind { anchor: anchor(8), source: target(at(6, 1)) }),
+        Change::Presentation(PresentationChange::CreateDoc { doc: document, expect_view_rev: None, view: ViewId("forms".into()), sheet: None, schema: 1, body: page("Sheet1!A6") }),
+    ]).unwrap();
+    let kept = || ask(&operator, query::ViewPartOf).documents[0].body.clone();
+    let under = |address: &str| operator.ask(query::ResolveBound { bound: Bound { anchor: anchor(8), address: address.into() } }.request(), BUDGET).is_ok();
+    let below = || Change::Model(ModelChange::ShiftTable { selected: Area(at(3, 1), at(3, 1)), shift: TableShift::RowBelow });
+    assert!(matches!(commit(vec![below(), enter(at(4, 2), "60")]), Err(Refusal::Validation { .. })));
+    commit(vec![below(), enter(at(4, 1), "North"), enter(at(4, 2), "6")]).unwrap();
+    assert_eq!(texts(4), ["North", "6", "12"]);
+    assert_eq!(seen(), 5);
+    assert_eq!(texts(7), ["Note"]);
+    assert_eq!((under("Sheet1!A6"), under("Sheet1!A7"), kept()), (false, true, page("Sheet1!A7")));
+    operator.run(Operation::Undo).unwrap();
+    while host.advance() {}
+    assert_eq!((texts(6), under("Sheet1!A6"), kept()), (vec!["Note".to_owned()], true, page("Sheet1!A6")));
 }

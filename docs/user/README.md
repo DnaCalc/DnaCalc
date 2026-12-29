@@ -119,6 +119,10 @@ picture each of the 50 dots is one possible future. Press one to see which input
 **Apps.** An App is a page that belongs to one workbook: fields to fill in and the results, for people who use the model and don't need to see
 its cells. You make one with the **App builder** in the same menu.
 
+An App can have several pages. **Add a page** in the App builder gives it a menu under its name. An App can also add rows to a table, like a
+questionnaire: under **Tables and charts**, choose **Form that adds rows to** and the table's name. Every column without a formula becomes a
+field, and **Submit** puts the row at the bottom of the table.
+
 You can send someone a workbook that opens as its App. In the App builder, under **When someone opens this workbook**, choose **It opens as this
 App**, then save the file. DNA Calc then shows the App alone, without worksheets, ribbon or other views. **Show the workbook** in the menu at the top
 right brings the rest. If you choose **Ask for a password**, DNA Calc asks for it there; it is the password of Excel's own Protect Workbook. This keeps

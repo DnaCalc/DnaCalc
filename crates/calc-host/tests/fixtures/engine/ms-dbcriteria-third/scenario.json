@@ -1,0 +1,72 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dbcriteria-third",
+  "shape": [
+    "dbcriteria"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "DCOUNTA function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/dcounta-function",
+    "statement": "A calculated database criterion can use a relative reference to the first record under a different heading. Test edits to cells read for later records."
+  },
+  "description": "Put the list, flags and criteria on three sheets. Compare an unqualified row, explicit sheets, a rolling sum and a row number.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "H1": "Select",
+          "H2": "=A2=1",
+          "I1": "Select",
+          "I2": "=Data!A2=1",
+          "J1": "Select",
+          "J2": "=Flags!A2=1",
+          "K1": "Select",
+          "K2": "=Data!A$2=1",
+          "L1": "Select",
+          "L2": "=SUM(Data!A2:A3)=1",
+          "M1": "Select",
+          "M2": "=ROW(Data!A2)=3",
+          "F1": "=DSUM(Data!A1:B4,2,Grid!H1:H2)",
+          "F2": "=DSUM(Data!A1:B4,2,Grid!I1:I2)",
+          "F3": "=DSUM(Data!A1:B4,2,Grid!J1:J2)",
+          "F4": "=DSUM(Data!A1:B4,2,Grid!K1:K2)",
+          "F5": "=DSUM(Data!A1:B4,2,Grid!L1:L2)",
+          "F6": "=DSUM(Data!A1:B4,2,Grid!M1:M2)"
+        }
+      },
+      {
+        "name": "Data",
+        "cells": {
+          "A1": "Key",
+          "A2": 0,
+          "A3": 1,
+          "A4": 0,
+          "B1": "Sales",
+          "B2": 1,
+          "B3": 4,
+          "B4": 16
+        }
+      },
+      {
+        "name": "Flags",
+        "cells": {
+          "A2": 0,
+          "A3": 1,
+          "A4": 0
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Flags!A2","1"],
+    ["type","Flags!A3","0"],
+    ["type","Data!A2","1"],
+    ["type","Data!A3","0"],
+    ["type","Data!A4","1"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

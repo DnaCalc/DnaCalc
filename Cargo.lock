@@ -662,6 +662,7 @@ dependencies = [
  "calc-host",
  "calc-skin",
  "calc-value",
+ "encoding_rs",
  "gif",
  "jpeg-encoder",
  "miniz_oxide 0.8.9",

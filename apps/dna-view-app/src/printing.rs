@@ -41,7 +41,7 @@ pub(super) fn commands(state: State, view: &ViewId) -> Vec<ViewCommand> {
         "Print executive summary",
         &["Ctrl+P"],
         move |_| {
-            let (document, _) = state.document()?;
+            let document = untrack(|| state.document().map(|(page, _)| super::pages::shown(session, &page)))?;
             let workbook = session.stamp().ok_or("Open a workbook first")?.workbook;
             let capture = current(session).map_or(0, |request| request.capture.wrapping_add(1));
             preview(session).set(Some(Request {
@@ -64,7 +64,7 @@ pub(super) fn commands(state: State, view: &ViewId) -> Vec<ViewCommand> {
     });
     let refresh = ViewCommand::new(view, REFRESH, "Refresh print preview", &[], move |_| {
         let mut request = current(session).ok_or("Open the executive summary first")?;
-        request.document = Arc::new(state.document()?.0);
+        request.document = Arc::new(untrack(|| state.document().map(|(page, _)| super::pages::shown(session, &page)))?);
         request.capture = request.capture.wrapping_add(1);
         preview(session).set(Some(request));
         Ok(())

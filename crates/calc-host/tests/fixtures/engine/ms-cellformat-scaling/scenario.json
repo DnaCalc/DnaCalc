@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-cellformat-scaling",
+  "shape": [
+    "cellformat"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "CELL function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/cell-function",
+    "statement": "Microsoft advises recalculation to update CELL(\"format\",reference) after changing the number format of the referenced cell."
+  },
+  "description": "Compare scaling commas with a grouping comma and percent.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1234,
+          "F1": "=CELL(\"format\",A1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["number-format","Grid!A1","0,"],
+    ["calculate"],
+    ["number-format","Grid!A1","0.00,,"],
+    ["calculate"],
+    ["number-format","Grid!A1","#,##0,"],
+    ["calculate"],
+    ["number-format","Grid!A1","0.0%"],
+    ["calculate"],
+    ["number-format","Grid!A1","0.00E+00"],
+    ["calculate"],
+    ["number-format","Grid!A1","0.00"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

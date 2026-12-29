@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-filtervolatile-branch",
+  "shape": [
+    "filtervolatile"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://www.decisionmodels.com/calcsecretsi.htm",
+    "section": "Volatile Functions and IF",
+    "statement": "Williams distinguishes an unused IF branch containing a volatile function from an unused branch referencing a volatile cell. Only the first makes IF itself volatile."
+  },
+  "description": "Compare TODAY in an unused branch with an unused reference to a volatile cell.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Amount",
+          "A2": 2,
+          "A3": 4,
+          "D4": 8,
+          "H8": "=0*TODAY()",
+          "F1": "=SUBTOTAL(9,D4)+IF(1<2,0,TODAY())",
+          "F2": "=SUBTOTAL(9,D4)+IF(1<2,0,H8)",
+          "F3": "=F1-F2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",4,1],
+    ["filter","Grid!A1:A3",1,"<4"],
+    ["calculate"],
+    ["filter-off","Grid"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

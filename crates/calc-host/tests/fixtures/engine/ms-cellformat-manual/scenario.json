@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-cellformat-manual",
+  "shape": [
+    "cellformat"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "CELL function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/cell-function",
+    "statement": "Microsoft advises recalculation to update CELL(\"format\",reference) after changing the number format of the referenced cell."
+  },
+  "description": "Change format in manual mode, calculate just the readers and then calculate the workbook.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": -2,
+          "F1": "=CELL(\"format\",A1)",
+          "F2": "=CELL(\"color\",A1)",
+          "F3": "=CELL(\"parentheses\",A1)",
+          "F4": "=CELL(\"type\",A1)",
+          "F5": "=F1&F2&F3"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["number-format","Grid!A1","0.00;[Red](0.00)"],
+    ["calculate-range","Grid!F1:F4"],
+    ["calculate"],
+    ["number-format","Grid!A1","0.00%"],
+    ["calculate"],
+    ["number-format","Grid!A1","0.00"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

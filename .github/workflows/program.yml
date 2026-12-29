@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       parts:
-        description: "What to run: browsers (or safari alone), window, mac, installer; several with commas"
+        description: "What to run: browsers (or safari alone), window, mac, installer (or open-update alone); several with commas"
         type: string
         default: "browsers,window,mac,installer"
       suite:
@@ -21,6 +21,10 @@ on:
         description: "One group of cases alone, for a try in the browsers (not in the window)"
         type: string
         default: ""
+      safari-on:
+        description: "Safari alone: on which Mac. When no macos-15 is to be had, macos-26-intel often is"
+        type: string
+        default: "macos-15"
 permissions:
   contents: read
   # To take the page of an earlier run.
@@ -70,7 +74,7 @@ jobs:
           ${{ fromJSON(contains(inputs.parts, 'browsers') && '[
           {"machine": "ubuntu-24.04", "browser": "chromium"}, {"machine": "ubuntu-24.04", "browser": "firefox"},
           {"machine": "windows-2025", "browser": "chromium"}, {"machine": "windows-2025", "browser": "firefox"},
-          {"machine": "macos-15", "browser": "safari"}]' || '[{"machine": "macos-15", "browser": "safari"}]') }}
+          {"machine": "macos-15", "browser": "safari"}]' || format('[{{"machine": "{0}", "browser": "safari"}}]', inputs.safari-on)) }}
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 300
     steps:
@@ -99,16 +103,8 @@ jobs:
         run: |
           sudo safaridriver --enable
           mkdir -p target/result
-          # The test's window is larger than this machine's screen at first, and the screen must not go to sleep.
+          # The screen must not go to sleep. Leave its size alone: a change of it cost us the connection to the machine.
           caffeinate -dimsu > /dev/null 2>&1 &
-          cat > "$RUNNER_TEMP/screen.swift" <<'SWIFT'
-          import CoreGraphics
-          let screen = CGMainDisplayID()
-          let modes = (CGDisplayCopyAllDisplayModes(screen, nil) as? [CGDisplayMode] ?? []).filter { $0.width >= 1280 && $0.height >= 1080 }
-          if let mode = modes.min(by: { $0.width * $0.height < $1.width * $1.height }) { CGDisplaySetDisplayMode(screen, mode, nil) }
-          print("screen", CGDisplayPixelsWide(screen), CGDisplayPixelsHigh(screen))
-          SWIFT
-          swift "$RUNNER_TEMP/screen.swift" || true
           # The machine draws without a graphics chip, and its Safari gets slower in a long run.
           echo DNACALC_SETTLE_SECONDS=24 >> "$GITHUB_ENV"
           (for at in 1 2 3 4 5 6; do sleep 40; screencapture -x "target/result/screen-$at.png"; done) > /dev/null 2>&1 &
@@ -218,8 +214,13 @@ jobs:
             target/result/*.png
 
   installer:
-    name: the published installer, windows-2025
-    if: contains(inputs.parts, 'installer')
+    name: the published installer, windows-2025, ${{ matrix.try }}
+    if: contains(inputs.parts, 'installer') || contains(inputs.parts, 'open-update')
+    strategy:
+      fail-fast: false
+      matrix:
+        # The second: an update while DNA Calc is open with unsaved changes.
+        try: "${{ fromJSON(contains(inputs.parts, 'installer') && '[\"install\", \"open-update\"]' || '[\"open-update\"]') }}"
     runs-on: windows-2025
     timeout-minutes: 30
     env:
@@ -230,6 +231,8 @@ jobs:
           persist-credentials: false
       - name: The newest version over the one before it
         shell: pwsh
+        # Before the job's own limit, so that its log is kept.
+        timeout-minutes: 15
         run: |
           New-Item -ItemType Directory -Force target/result, target/msi | Out-Null
           $all = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" | ConvertFrom-Json |
@@ -243,6 +246,11 @@ jobs:
             if ((Get-FileHash $path).Hash -ne $wanted) { throw "$($asset.name) is not the published file" }
             $path
           }
+          if ('${{ matrix.try }}' -eq 'open-update') {
+            tools/release/Try-OpenUpdate.ps1 -Msi $files[0] -Before $files[1] -Book apps/dna-calc-preview/tests/fixtures/bands.xlsx `
+              -Pictures target/result *>&1 | Tee-Object target/result/installer.log
+            exit $LASTEXITCODE
+          }
           tools/release/Try-Installer.ps1 -Msi $files[0] -Before $files[1] -Script crates/calc-hosting-ffi/examples/loan.vbs `
             -Book apps/dna-calc-preview/tests/fixtures/bands.xlsx *>&1 | Tee-Object target/result/installer.log
           exit $LASTEXITCODE
@@ -250,5 +258,5 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: installer-windows-2025
+          name: installer-windows-2025-${{ matrix.try }}
           path: target/result

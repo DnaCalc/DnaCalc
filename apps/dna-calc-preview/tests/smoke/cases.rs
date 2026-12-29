@@ -20434,6 +20434,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='studio.open']"),
             Action::Into("skin-source", r#"{
                 "schema":"dna.page/1","title":"Bars","root":{"kind":"stack","children":[
+                    {"kind":"part","id":"name","component":"name-box","props":{}},
+                    {"kind":"part","id":"formula","component":"formula-bar","props":{}},
                     {"kind":"part","id":"main","component":"menu-bar","props":{"label":"Main menu","nodes":[
                         {"id":"menu.view","kind":"menu","label":"View","mnemonic":"V","children":[
                             {"id":"menu.view.bar","kind":"button","label":"Formula Bar","mnemonic":"F","command":"shell.toggle-formula-bar"},
@@ -20465,6 +20467,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             }"#),
             Action::Click("[data-command='studio.try-on']"),
             Action::Wait(Check::Rendered("[data-bar=main] [data-node='menu.view']", true)),
+            // The App around a page has no Name Box and no formula bar, so the page brings those that this case reads.
             Action::Wait(Check::Attr("formula-bar", "data-expanded", "false")),
             // The default action, by click on each toolbar and by keys through the menu.
             Action::Click("[data-node='standard.bar']"),
@@ -29651,6 +29654,83 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the protection stays", "document.querySelector(\"[data-dnacalc='new-sheet']\").disabled"),
         ],
     },
+    // Govert, 29 Dec 2026: one App with a menu of pages, and a page that adds to a list as a questionnaire does.
+    Case {
+        name: "An App has a menu of pages, and a form on one of them adds rows to a table that another page lists",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Name\u{e004}Room\u{e004}Nights\u{e004}Price\u{e007}Ann\u{e004}Sea\u{e004}2\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C2]", "2")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e009}t\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='create-table'][data-dialog-ready='true']", true)),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Click("[data-cell=D2]"),
+            Action::Keys("grid", "=[@Nights]*100\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D2]", "200")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}avv"),
+            Action::Wait(Check::Rendered("[data-dialog='data-validation'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='dv.allow']", "list"),
+            Action::Into("[data-field='dv.source']", "Sea,Garden"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Click("[data-cell=C2]"),
+            Action::Keys("grid", "\u{e03a}avv"),
+            Action::Wait(Check::Rendered("[data-dialog='data-validation'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='dv.allow']", "whole"),
+            Action::Into("[data-field='dv.minimum']", "1"),
+            Action::Into("[data-field='dv.maximum']", "30"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            // The first page has the form, the second the list.
+            Action::Click("[data-command='view.forms']"),
+            Action::Click("[data-command='forms.create']"),
+            Action::Click("[aria-label='Worksheet sources'] details:nth-of-type(3) > summary"),
+            Action::Click("[data-command='forms.add-entry-form']"),
+            Action::Wait(Check::Count("[data-page-part=cell-0] [data-page-entry]", 3)),
+            Action::Click("[data-command='forms.add-page']"),
+            Action::Wait(Check::Count("[data-dnacalc=page-menu] [data-page-tab]", 2)),
+            Action::Wait(Check::Absent("[data-page-part=cell-0]")),
+            Action::Into("[data-dnacalc=app-pages] input", "Bookings"),
+            Action::Click("[data-command='forms.name-page']"),
+            Action::Wait(Check::Text("[data-page-tab='1']", "Bookings")),
+            Action::Click("[aria-label='Worksheet sources'] details:nth-of-type(3) > summary"),
+            Action::Click("[data-command='forms.add-table']"),
+            Action::Wait(Check::Count("[data-page-part=cell-1] tr", 2)),
+            Action::Click("[data-page-tab='0']"),
+            Action::Choose("[data-command='forms.add-page-link']", "Bookings"),
+            Action::Wait(Check::Rendered("[data-page-part=cell-2]", true)),
+            Action::Click("[data-dnacalc=forms] [data-command='view.app']"),
+            Action::Wait(Check::Attr("[data-page-tab='0']", "aria-current", "page")),
+            Action::Wait(Check::Js("the list of rooms is a choice", "document.querySelectorAll('[data-page-entry=Room] option').length === 3")),
+            // The validation of the column judges the new row, and what was typed stays.
+            Action::Into("[data-page-entry=Name] input", "Ben"),
+            Action::Choose("[data-page-entry=Room] select", "Garden"),
+            Action::Into("[data-page-entry=Nights] input", "40"),
+            Action::Click("[data-page-part=cell-0] [type=submit]"),
+            Action::Wait(Check::Count("[data-page-entry=Nights] [role=alert]", 1)),
+            Action::Click("[data-page-tab='1']"),
+            Action::Wait(Check::Count("[data-page-part=cell-1] tr", 2)),
+            Action::Click("[data-page-tab='0']"),
+            Action::Wait(Check::Js("the name is still there", "document.querySelector('[data-page-entry=Name] input')?.value === 'Ben'")),
+            Action::Into("[data-page-entry=Nights] input", "3"),
+            Action::Keys("[data-page-entry=Nights] input", "\u{e007}"),
+            Action::Wait(Check::TextContains("[data-page-entry-note]", "as row 2")),
+            Action::Wait(Check::Js("the form is ready for the next one", "document.querySelector('[data-page-entry=Name] input').value === '' \
+                && document.activeElement === document.querySelector('[data-page-entry=Name] input')")),
+            Action::Click("[data-page-part=cell-2]"),
+            Action::Wait(Check::Attr("[data-page-tab='1']", "aria-current", "page")),
+            Action::Wait(Check::Count("[data-page-part=cell-1] tr", 3)),
+            Action::Wait(Check::TextContains("[data-page-part=cell-1]", "300")),
+            Action::KeyChord("\u{e009}", "z"),
+            Action::Wait(Check::Count("[data-page-part=cell-1] tr", 2)),
+            Action::KeyChord("\u{e009}", "y"),
+            Action::Wait(Check::Count("[data-page-part=cell-1] tr", 3)),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -29663,7 +29743,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 753;
+const DIALOG_CASES: usize = 754;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -34447,4 +34527,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("several-what-if", 750),
     dialog_single_case("several-views", 751),
     dialog_single_case("mini-app", 752),
+    dialog_single_case("app-pages", 753),
 ];

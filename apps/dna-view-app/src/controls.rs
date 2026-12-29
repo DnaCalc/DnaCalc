@@ -206,6 +206,24 @@ pub(super) fn commands(state: State, view: &ViewId) -> Vec<ViewCommand> {
     ]
 }
 
+/// Moves the chosen part to the end of the page that `find` gives.
+pub(super) fn to_page(state: State, find: impl FnOnce(&Page) -> Result<usize, String>) -> Result<usize, String> {
+    let mut found = 0;
+    edit(state, "Move a part to another page", |page, path| {
+        found = find(page)?;
+        let part = at_path(&mut page.root, path).clone();
+        match path.split_last() {
+            Some((Step::Child(index), parent)) => {
+                child_nodes(at_path(&mut page.root, parent)).expect("known child path").remove(*index);
+            }
+            _ => *at_path(&mut page.root, path) = PageNode::Stack { children: Vec::new() },
+        }
+        super::push(at_path(&mut page.root, &[Step::Tab(found)]), part);
+        Ok(Vec::new())
+    })?;
+    Ok(found)
+}
+
 fn edit(
     state: State,
     label: &str,
@@ -301,6 +319,9 @@ pub(super) fn inspector(session: Session, document: DocId, page: Page) -> impl I
         let picked = selected(session, document)?;
         let mut current = page.clone();
         let path = path_of(&current, &picked.part).ok()?;
+        let to_page = super::pages::choose_page(session, &page, "forms.part-to-page", "Move to");
+        // Another page shows than the one it is on.
+        path_of(&super::pages::shown(session, &page), &picked.part).ok()?;
         let PageNode::Part {
             component,
             bind,
@@ -338,6 +359,7 @@ pub(super) fn inspector(session: Session, document: DocId, page: Page) -> impl I
                 {button(session, "forms.move-part-up", "Move earlier")}
                 {button(session, "forms.move-part-down", "Move later")}
                 {button(session, "forms.remove-part", "Remove")}</div>
+                {to_page}
             </aside>
         })
     }

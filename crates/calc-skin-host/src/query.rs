@@ -2719,6 +2719,11 @@ fn print_preview(
         if objects.unread_charts + objects.unread_drawings > 0 {
             return Err(unavailable("dc-971p.57", "Classic printing of worksheet objects"));
         }
+        // An embedded object or an ActiveX control is its picture; without one that can be drawn, paper would miss it (dc-zjsg.11).
+        let embedded = |drawing: &DrawingObject| host.loaded().sheet(id).is_some_and(|source| source.shapes().shapes.iter().any(|shape| shape.id == drawing.id && matches!(shape.kept.as_deref(), Some("OLE object" | "ActiveX control"))));
+        if let Some(object) = objects.drawings.iter().find(|drawing| drawing.picture.as_ref().is_some_and(|picture| picture.data_url.is_none()) && embedded(drawing)) {
+            return Err(unavailable("dc-971p.57", &format!("Printing the picture of {}", object.name)));
+        }
         if let Some(control) = objects.controls.iter().find(|control| control.frame.is_none()) {
             return Err(unavailable("dc-971p.57", &format!("Printing form control {}", control.name)));
         }
@@ -2765,7 +2770,8 @@ fn print_preview(
         let printable = drawing.frame.is_some() && if drawing.slicer.is_some() {
             true
         } else if drawing.kind == DrawingKind::Picture {
-            drawing.geometry.as_deref() == Some("rect")
+            // An embedded object's picture has no outline of its own.
+            drawing.geometry.as_deref().is_none_or(|outline| outline == "rect")
                 && drawing.picture.as_ref().is_some_and(|picture| picture.data_url.is_some())
         } else {
             // The page counts the images it waits for before printing, and not those inside a shape.

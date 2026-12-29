@@ -21,6 +21,26 @@
 .dna-page-side .dna-page-card form { gap: 0; }
 .dna-page-side[data-page-side="inputs"] .dna-page-card { padding-block: var(--dna-gap-2) 0; }
 .dna-page-surface[data-dnacalc="app"] > .dna-page-tools { max-inline-size: 64rem; margin-inline: auto; }
+.dna-page-menu { display: flex; flex-wrap: wrap; gap: 0 var(--dna-gap-3); margin-block-end: var(--dna-gap-3); border-block-end: 1px solid var(--dna-line); }
+.dna-page-surface .dna-page-menu > button { margin-block-end: -1px; padding-inline: var(--dna-gap-1); border: 0; border-block-end: 3px solid transparent; border-radius: 0; background: none; color: var(--dna-ink-2); }
+.dna-page-surface .dna-page-menu > button:hover { color: var(--dna-ink); }
+.dna-page-surface .dna-page-menu > button[aria-current] { border-block-end-color: var(--dna-accent-ink); color: var(--dna-ink); font-weight: 600; }
+.dna-page-surface .dna-page-menu > select { display: none; inline-size: 100%; }
+@media (max-width: 38rem) {
+    .dna-page-surface .dna-page-menu { border: 0; }
+    .dna-page-surface .dna-page-menu > button { display: none; }
+    .dna-page-surface .dna-page-menu > select { display: block; }
+}
+.dna-page-surface .dna-page-link { justify-self: start; }
+.dna-page-entry fieldset { display: grid; gap: var(--dna-gap-3); margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.dna-page-entry > h2 { margin-block: 0 var(--dna-gap-2); font-size: 1rem; }
+.dna-page-entry-field { display: grid; justify-items: start; gap: var(--dna-gap-1); }
+.dna-page-entry-field > :is(input:not([type="checkbox"]), select) { inline-size: 100%; }
+.dna-page-entry-field > small { color: var(--dna-ink-2); }
+.dna-page-entry-field > small.dna-page-error { color: var(--dna-red-ink); }
+.dna-page-surface .dna-page-entry [type="submit"] { justify-self: start; border-color: var(--dna-accent-ink); background: var(--dna-accent-ink); color: var(--dna-paper); font-weight: 600; }
+.dna-page-surface .dna-page-entry fieldset:disabled [type="submit"] { opacity: 0.6; }
+.dna-page-entry [data-page-entry-note]:empty { display: none; }
 .dna-page-side .dna-page-value > strong { color: var(--dna-ink-2); font-weight: 500; }
 
 .dna-page-stack, .dna-page-section, .dna-page-grid, .dna-page-row {
@@ -116,6 +136,11 @@
     padding: var(--dna-gap-2);
     border-block-end: 1px solid var(--dna-line);
 }
+
+.dna-page-schedule caption { margin-block-end: var(--dna-gap-1); color: var(--dna-ink-2); font-size: 0.85rem; text-align: start; }
+.dna-page-schedule :is(th, tfoot td) { font-weight: 600; }
+.dna-page-surface :is(td, th).dna-page-words { text-align: start; }
+.dna-page-schedule button { margin: var(--dna-gap-2) var(--dna-gap-2) 0 0; }
 
 .dna-page-print-options { margin-block: var(--dna-gap-3); }
 .dna-page-print-options > .dna-page-tools + .dna-page-tools { margin-block-start: var(--dna-gap-3); }
