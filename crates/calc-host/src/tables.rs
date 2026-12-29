@@ -506,15 +506,19 @@ fn reach_joined_rows(host: &HostState, table: &Table, grown: &mut Table, count: 
         }
     }
     let model = host.model();
+    let mut arrays = BTreeMap::new();
     let cleared = |at: CellKey| edits.iter().any(|edit| matches!(edit, CellEdit::Clear { area } if area.contains(at)));
     for sheet in model.sheets() {
         for (at, input) in model.sheet_cells(sheet.id()).into_iter().flatten() {
             if let CellInput::Formula(formula) = input
-                && model.definitions().array(at).is_none()
                 && !written.contains_key(&at)
                 && formula.text().to_string_lossy().contains(':')
                 && !cleared(at)
             {
+                // An array formula follows too (Excel 16.0.20729, engine case other-tablereach-legacy).
+                if let Some(array) = model.definitions().array(at) {
+                    arrays.insert(at, *array);
+                }
                 written.insert(at, formula.clone());
             }
         }
@@ -522,8 +526,11 @@ fn reach_joined_rows(host: &HostState, table: &Table, grown: &mut Table, count: 
     for (at, formula) in written {
         let next = reach(at, &formula.text().to_string_lossy());
         let next = next.and_then(|text| FormulaText::with_form(calc_value::ExcelText::from_utf16_code_units(text.encode_utf16().collect()), formula.form()).ok());
-        if let Some(next) = next {
-            edits.push(CellEdit::Set { at, input: CellInput::Formula(next) });
+        if let Some(formula) = next {
+            edits.push(match arrays.get(&at) {
+                Some(array) => CellEdit::SetArray { array: *array, formula },
+                None => CellEdit::Set { at, input: CellInput::Formula(formula) },
+            });
         }
     }
     for (index, source) in grown.column_formulas.iter_mut().enumerate() {
