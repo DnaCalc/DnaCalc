@@ -319,7 +319,11 @@ fn board(session: Session, state: MapState, reading: Reading, formulas: Signal<u
         drag.set(None);
         let to = point(event.client_x(), event.client_y());
         match done {
-            Drag::Block { far: true, .. } => { let _ = session.command("map.keep-places"); }
+            // The click that ends the drag chooses the block. A change that is on its way then would be refused, so it comes after.
+            Drag::Block { far: true, .. } => request_animation_frame(move || dna_kit::changes::soon(session, move || {
+                let _ = session.command("map.keep-places");
+                Ok(())
+            })),
             Drag::Block { .. } => {}
             Drag::Wire { from, .. } => {
                 let Some(picture) = reading.picture.get_untracked() else { return };
