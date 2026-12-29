@@ -7,7 +7,7 @@ use crate::state::HostState;
 use calc_doc::EditError;
 use calc_doc_model::value::{CellKey, GridArea};
 use calc_doc_model::{
-    ArrayFormula, AuthoredRevision, AxisEdit, CellInput, FormulaText, ModelRoot, OpBatch,
+    ArrayFormula, AuthoredRevision, AxisEdit, CellInput, FiniteNumber, FormulaText, ModelRoot, OpBatch,
     WorkbookOp,
 };
 use calc_engine::{CalcTick, FormulaNode, InputSeed, NodeChange, PrepareError};
@@ -344,7 +344,13 @@ impl CellEdit {
             },
             CellEdit::Set { at, input } => WorkbookOp::SetCell {
                 at: *at,
-                input: input.clone(),
+                input: match input {
+                    // Excel's cell writes make -0 and subnormal numbers 0 (NUM.SUBNORMAL.CELL-WRITE, NUM.NEGZERO.CELL).
+                    CellInput::Number(number) if number.get() == 0.0 || number.get().is_subnormal() => {
+                        CellInput::Number(FiniteNumber::new(0.0).expect("zero is finite"))
+                    }
+                    input => input.clone(),
+                },
             },
             CellEdit::Clear { area } => WorkbookOp::Clear { area: *area },
             CellEdit::SetDataTable(table) => WorkbookOp::SetDataTable(*table),

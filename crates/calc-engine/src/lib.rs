@@ -141,7 +141,9 @@ pub use edit::{
     CommitReceipt, InputSeed, NodeChange, PrepareError, PreparedEngineChange, commit_edit,
     prepare_edit, prepare_edit_showing,
 };
-pub use data_table::{TrialRefusal, Trials, shown_call};
+pub use data_table::{
+    Change, Domain, FastCalc, Input, Obstacle, Point, Slope, SlopeSources, Source, Survey, Work, shown_call,
+};
 pub use external::AsyncReturns;
 pub use graph::{AxisInterval, Prerequisite, SheetSpan};
 pub use pinned::PinnedCalculation;

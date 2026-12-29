@@ -26,7 +26,7 @@ impl Asked {
     pub(crate) fn at(self, asked: Option<(Key, String)>) -> Live<String> {
         let query = asked.map(|(at, formula)| {
             let len = formula.encode_utf16().count() - 1;
-            query::EvaluateDraftPart { at, formula, start: 1, len }
+            query::EvaluateDraftPart { at, formula, start: 1, len, calls: false }
         });
         match self.0.at(query) {
             Live::Ready(answer) => Live::Ready(answer.body.literal),

@@ -970,6 +970,18 @@ impl UserFunction for XllFunction {
         let signature = &self.registration.info.signature;
         signature.asynchronous && !signature.thread_safe
     }
+    /// A `#` function that gets a reference is volatile, as Excel treats it.
+    fn always_beyond_arguments(&self) -> Option<calc_func::BeyondArguments> {
+        let signature = &self.registration.info.signature;
+        let reference = |kind: &XllType| kind.allows_reference();
+        if signature.asynchronous {
+            Some(calc_func::BeyondArguments::Later)
+        } else if signature.volatile || signature.macro_equivalent && signature.arguments.iter().any(reference) {
+            Some(calc_func::BeyondArguments::Volatile)
+        } else {
+            None
+        }
+    }
     fn state_lane(&self) -> Option<u64> {
         (!self.registration.info.signature.thread_safe)
             .then_some(self.registration.origin.handle as u64)

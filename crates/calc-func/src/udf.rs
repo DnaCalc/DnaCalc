@@ -404,6 +404,24 @@ pub enum ReferenceRead {
     Pending,
 }
 
+/// What a user function did, in one call, that its arguments don't account for. Such a call can't stand for what the
+/// function would give if cells held other values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BeyondArguments {
+    /// It made its formula volatile.
+    Volatile,
+    /// It read RTD.
+    LiveData,
+    /// It read these cells, which are not among its arguments.
+    Cells(crate::value::GridArea),
+    /// It asked for the active sheet, the selection or something else of the workbook, or tried to change it.
+    Workbook,
+    /// It gives its value later.
+    Later,
+    /// It wasn't called, because user functions aren't at this moment.
+    NotCalled,
+}
+
 /// A user function. The default host entry reads references eagerly; adapters can instead
 /// use live reference/caller services for one invocation. An adapter
 /// returns worksheet errors as values and execution failures as diagnostics (mapped to #VALUE!).
@@ -430,10 +448,15 @@ pub trait UserFunction: fmt::Debug {
     fn allows_concurrent_async(&self) -> bool {
         false
     }
-    /// The function gives the same value for the same arguments and does nothing else, so a data table or a trial
-    /// can call it for values that no cell has.
-    fn allows_trials(&self) -> bool {
+    /// The function promises to work on its arguments alone, so a data table can call it for values that no cell has,
+    /// and the workbook needn't answer questions for it. Fast-calc doesn't ask: it watches each call
+    /// ([`BeyondArguments`]).
+    fn uses_only_arguments(&self) -> bool {
         false
+    }
+    /// What each call of the function does beside working on its arguments, as far as its registration tells.
+    fn always_beyond_arguments(&self) -> Option<BeyondArguments> {
+        None
     }
     /// Return the registration's explicit permission to reevaluate a completed attempt.
     fn reevaluation_policy(&self) -> Option<UserReevaluationReason> {
@@ -545,9 +568,11 @@ pub trait UserFunctionContext {
     /// `ActiveSheet` and `Selection`. In Excel a worksheet function sees the user's sheet and
     /// selection, not its caller's (measured, dc-0f1k.12). `None` when the host does not model
     /// that view: the calls are then typed refusals.
-    fn user_view(&self) -> Option<UserView> {
+    fn user_view(&mut self) -> Option<UserView> {
         None
     }
+    /// The function uses the object model for more than the values and the places of cells.
+    fn asks_workbook(&mut self) {}
     /// The answer of one of Excel's macro functions about a workbook ([`crate::WorkbookFacts::information`]), by its
     /// C API number. `Err` has the status that the add-in gets.
     fn information(&mut self, function: i32, operands: &[CalcValue], home: Option<crate::value::SheetId>) -> Result<CalcValue, (i32, String)> {

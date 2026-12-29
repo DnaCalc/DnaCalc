@@ -123,7 +123,7 @@ fn project(
     project_with(MODULE, policy, backend)
 }
 
-fn project_with(
+pub(crate) fn project_with(
     module: &str,
     policy: calc_macro_security::VbaPolicy,
     backend: calc_vba::Backend,
@@ -197,7 +197,7 @@ fn attached(
     Ok((session, owner))
 }
 
-fn backends() -> Vec<calc_vba::Backend> {
+pub(crate) fn backends() -> Vec<calc_vba::Backend> {
     let mut backends = vec![calc_vba::Backend::Interpreter];
     #[cfg(not(target_arch = "wasm32"))]
     backends.push(calc_vba::Backend::Jit);

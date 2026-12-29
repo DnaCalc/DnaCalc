@@ -272,6 +272,18 @@ impl Drop for AsyncCall {
 }
 
 impl UserFunction for PageFunction {
+    /// A `#` function that gets a reference is volatile, as Excel treats it.
+    fn always_beyond_arguments(&self) -> Option<calc_func::BeyondArguments> {
+        let signature = &self.registration.signature;
+        if signature.asynchronous {
+            Some(calc_func::BeyondArguments::Later)
+        } else if signature.volatile || signature.macro_equivalent && signature.arguments.iter().any(|kind| kind.allows_reference()) {
+            Some(calc_func::BeyondArguments::Volatile)
+        } else {
+            None
+        }
+    }
+
     fn allows_concurrent_async(&self) -> bool {
         self.registration.signature.asynchronous
     }

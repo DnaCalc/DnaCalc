@@ -1,6 +1,7 @@
 //! What the picture is drawn from. The engine tells where the calculation begins and ends, then what the results show
 //! with each input low and high, and then every curve. The view chooses the values to try and draws the answers.
 
+use crate::calls;
 use crate::asking::{self, Ask, BUDGET, Told, Values, number};
 use crate::model::{self, Curve, Input, Scale, Shown};
 use crate::ranges::{self, Ranges};
@@ -236,6 +237,18 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
         })
     });
     let cases = cases(session, offer);
+    let way = session.following_with_budget::<query::FastCalcOf>(BUDGET);
+    Effect::new(move |_| {
+        let asked = offer.with(|offer| offer.as_ref().map(|offer| query::FastCalcOf {
+            inputs: offer.inputs.iter().map(|input| input.at).collect(), results: offer.results.iter().map(|result| result.at).collect(),
+        }));
+        if let Live::Ready(answer) = way.at(asked) {
+            let names = calls::names(&answer.body);
+            if state.calls.with_untracked(|own| *own != names) {
+                state.calls.set(names);
+            }
+        }
+    });
     // Each input low and high, to see which move what.
     let screened = asking::follow(session, Memo::new(move |_| {
         let offer = offer.get()?;
@@ -247,7 +260,7 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
     let plan = Memo::new(move |_| {
         let told = screened.told.get()?;
         let setting = state.setting.get();
-        plan(&told, &setting, state.every.get())
+        plan(&told, &setting, state.every.get(), state.calls_wait())
     });
     // The page where a model is set up shows what each input does to the results that are ticked there.
     let proposed = Memo::new(move |_| {
@@ -256,7 +269,7 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
         }
         let told = screened.told.get()?;
         let results = state.draft.with(|draft| draft.results.clone()).or_else(|| state.setting.with(|setting| setting.results.clone()));
-        self::plan(&told, &crate::state::Setting { results, ..Default::default() }, true)
+        self::plan(&told, &crate::state::Setting { results, ..Default::default() }, true, state.calls_wait())
     });
     // Values tried besides the even ones: where a curve turns or bends. They belong to one picture.
     let finer = RwSignal::new((None::<Plan>, BTreeMap::<Key, Vec<f64>>::new(), 0_u8));
@@ -361,17 +374,19 @@ pub(crate) fn field_values(input: &Input) -> impl Iterator<Item = f64> + use<> {
     (0..model::FIELD).map(move |at| model::tidy(low + span * at as f64 / (model::FIELD - 1) as f64))
 }
 
-fn plan(told: &Told<Offer>, setting: &crate::state::Setting, every: bool) -> Option<Plan> {
+/// With `waits` a result without a value may follow from every input: its functions aren't called yet.
+fn plan(told: &Told<Offer>, setting: &crate::state::Setting, every: bool, waits: bool) -> Option<Plan> {
     let offer = &told.about;
     let curve = |input: usize, result: usize| {
         let ends = [(offer.inputs[input].low, 1 + 2 * input), (offer.inputs[input].high, 2 + 2 * input)];
         Curve(ends.map(|(value, state)| (value, Shown::default(), told.states[state][result].clone())).to_vec())
     };
+    let may_move = |curve: &Curve| curve.moves() || waits && curve.0.iter().any(|(_, _, shown)| shown.why.is_some());
     let results: Vec<usize> = match &setting.results {
         Some(chosen) => chosen.iter().filter_map(|at| told.place(*at)).take(RESULTS).collect(),
         None => {
             let moved: Vec<_> = (0..offer.results.len())
-                .map(|result| ((0..offer.inputs.len()).filter(|input| curve(*input, result).moves()).count(), offer.named[result])).collect();
+                .map(|result| ((0..offer.inputs.len()).filter(|input| may_move(&curve(*input, result))).count(), offer.named[result])).collect();
             let mut chosen = model::chosen_results(&moved, RESULTS);
             // As they stand in the workbook.
             chosen.sort_by_key(|result| offer.results[*result].at);
@@ -389,7 +404,7 @@ fn plan(told: &Told<Offer>, setting: &crate::state::Setting, every: bool) -> Opt
     let tried = order.len();
     match &setting.inputs {
         Some(chosen) => order.retain(|(input, _)| chosen.contains(&offer.inputs[*input].at)),
-        None if !every => order.retain(|(input, _)| curves[*input].iter().any(Curve::moves)),
+        None if !every => order.retain(|(input, _)| curves[*input].iter().any(may_move)),
         None => {}
     }
     order.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));

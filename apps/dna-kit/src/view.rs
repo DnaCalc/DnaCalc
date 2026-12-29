@@ -257,6 +257,20 @@ pub enum StripContents {
 #[derive(Clone, Copy, Default)]
 pub struct FieldEntry(pub RwSignal<bool>);
 
+/// What a view works out in the background for a person who explores in it, as the status strip says it. The item is a
+/// button that suspends the work or goes on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Background {
+    pub text: String,
+    pub tip: String,
+    /// The view's command that suspends it or goes on.
+    pub command: &'static str,
+}
+
+/// The background work of the view on the stage. The view sets it, and takes it away when it leaves.
+#[derive(Clone, Copy, Default)]
+pub struct InBackground(pub RwSignal<Option<Background>>);
+
 /// The fixed layout a view declares: the public blocks it places on the stage and what it asks of the
 /// shell around it. The shell and the kit decide from this what to offer, never from a view's identity,
 /// so a second view that declares the same layout gets the same worksheet, tabs and strip.

@@ -1284,6 +1284,21 @@ impl HostSession {
         result
     }
 
+    /// The last calculation that waits for its handlers to be told is told `times` times in all: Excel raises
+    /// Calculate once for each trial of a goal seek, after the search.
+    pub(crate) fn repeat_deferred_calculation(&mut self, times: usize) {
+        if let Some(deferred) = &mut self.workbook_events.deferred_calculations
+            && let Some(DeferredCalculation { sheets, after_calculate, .. }) = deferred.last()
+        {
+            let (sheets, after_calculate) = (sheets.clone(), *after_calculate);
+            deferred.extend((1..times).map(|_| DeferredCalculation {
+                sheets: sheets.clone(),
+                after_calculate,
+                pending_changes: Vec::new(),
+            }));
+        }
+    }
+
     fn deliver_calculation_events(
         &mut self,
         sheets: BTreeSet<SheetId>,

@@ -803,7 +803,7 @@ impl CallableTable {
     /// Whether a registered function can ask about the workbook that calls it. One that allows trials asks for nothing
     /// but its arguments.
     pub fn asks_workbook(&self) -> bool {
-        self.slots.iter().flatten().any(|function| !function.allows_trials())
+        self.slots.iter().flatten().any(|function| !function.uses_only_arguments())
     }
 
     /// Whether no function is registered at all.

@@ -33,6 +33,7 @@
 //! ([`FormulaEvaluationContext::with_catalog`]) and the instance's anchor. Without a catalogue, calc-func
 //! refuses the call as not modelled.
 
+mod allows;
 mod builtins;
 pub(crate) use builtins::is_builtin;
 mod cells;
@@ -42,11 +43,14 @@ mod entry;
 mod legacy;
 mod lift;
 mod numbers;
+mod slopes;
 mod plain;
 mod reading;
 mod refops;
 mod run;
 
+pub use allows::Why;
+pub use slopes::{LocalSlopes, SlopeSource, SumOf, Warning};
 pub use compile::{
     CompileError, Gap, NameAnalysis, analyze_loaded_names, compile, compile_loaded,
     compile_loaded_with, compile_loaded_with_bindings, compile_loaded_with_functions, compile_with,
@@ -562,14 +566,14 @@ impl CompiledPlan {
         ))
     }
 
-    /// Whether the formula calls user functions, all of which allow [`calc_func::UserFunction::allows_trials`].
-    pub fn calls_for_trials(&self, functions: &crate::CallableTable) -> bool {
+    /// Whether the formula calls user functions, all of which allow [`calc_func::UserFunction::uses_only_arguments`].
+    pub fn calls_only_on_arguments(&self, functions: &crate::CallableTable) -> bool {
         let mut calls = self.blocks.iter().flatten().filter_map(|instruction| match instruction {
             Instruction::UserCall { binding, .. } => Some(binding.as_ref()),
             _ => None,
         }).peekable();
         calls.peek().is_some() && calls.all(|binding| {
-            binding.and_then(|binding| functions.resolve(*binding)).is_some_and(|function| function.allows_trials())
+            binding.and_then(|binding| functions.resolve(*binding)).is_some_and(|function| function.uses_only_arguments())
         })
     }
 
@@ -842,6 +846,14 @@ pub struct UserFunctionEffects {
     pub(crate) next_name: u64,
     pub(crate) name_invocations: Vec<NameInvocation>,
     pub(crate) omitted_name_invocations: u64,
+    /// The first function that did something its arguments don't account for, by its name in the formula.
+    pub(crate) beyond: Option<(Box<str>, calc_func::BeyondArguments)>,
+    /// Such a function ends the evaluation: its value is for nobody ([`UserFunctionEffects::watching`]).
+    pub(crate) watching: bool,
+    /// Only functions that promise to use their arguments alone are called.
+    pub(crate) withheld: bool,
+    /// A person asked for this value: functions are called, also where the values are only looked at.
+    pub(crate) asked: bool,
 }
 
 /// Maximum number of name-body invocation records retained per formula evaluation.
@@ -917,6 +929,29 @@ pub struct UserCallRecord {
 }
 
 impl UserFunctionEffects {
+    /// For an evaluation that a function ends when it does something its arguments don't account for. A function whose
+    /// registration tells as much is not called.
+    pub fn watching() -> Self {
+        Self { watching: true, ..Self::default() }
+    }
+
+    /// For a value that a person asks for while they type a formula. The cells hold what they show, so a function may
+    /// read them and the workbook. One that gives its value later, or takes it from a live source, has none.
+    pub fn asked() -> Self {
+        Self { asked: true, ..Self::default() }
+    }
+
+    /// Whether a function that does this ends the evaluation.
+    pub(crate) fn ends(&self, what: &calc_func::BeyondArguments) -> bool {
+        use calc_func::BeyondArguments::{Later, LiveData};
+        self.watching || self.asked && matches!(what, Later | LiveData)
+    }
+
+    /// As [`Self::watching`], and no function is called but those that promise to use their arguments alone.
+    pub fn withholding() -> Self {
+        Self { withheld: true, ..Self::watching() }
+    }
+
     /// Conservative callback/request evidence, excluding passive definition-body telemetry.
     pub fn has_observable_effects(&self) -> bool {
         self.calls != 0
@@ -934,6 +969,10 @@ impl UserFunctionEffects {
     /// Returns how many name-body records exceeded the recording limit.
     pub fn omitted_name_invocations(&self) -> u64 {
         self.omitted_name_invocations
+    }
+    /// The first thing a function did in the evaluation that its arguments don't account for, with the function's name.
+    pub fn beyond_arguments(&self) -> Option<(&str, calc_func::BeyondArguments)> {
+        self.beyond.as_ref().map(|(name, what)| (&**name, *what))
     }
     /// Returns the RTD inputs observed by the evaluation.
     pub fn external_inputs(&self) -> &[calc_func::RtdRead] {

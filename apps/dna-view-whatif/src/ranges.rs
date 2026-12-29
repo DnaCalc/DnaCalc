@@ -76,7 +76,7 @@ pub(crate) fn follow(session: Session) -> Memo<Option<Ranges>> {
         let Some(table) = table.get()? else { return Some(Ranges::default()) };
         let [input, now, low, likely, high] = COLUMNS.map(|column| format!("{TABLE}[{column}]"));
         let formula = format!("=HSTACK({input},IFERROR(FORMULATEXT({now}),\"\"),{low},{likely},{high})");
-        let asked = query::EvaluateDraftPart { at: table.0.0, len: formula.encode_utf16().count() - 1, formula, start: 1 };
+        let asked = query::EvaluateDraftPart { at: table.0.0, len: formula.encode_utf16().count() - 1, formula, start: 1, calls: false };
         let Live::Ready(answer) = values.at(Some(asked)) else { return before.cloned().flatten() };
         let sheets: Vec<(String, Sheet)> = session.summary()?.sheets.into_iter().map(|sheet| (sheet.name, sheet.sheet)).collect();
         Some(read(table, &values_of(&answer.body.literal), &sheets))
