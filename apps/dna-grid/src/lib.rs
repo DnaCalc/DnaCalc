@@ -3542,7 +3542,7 @@ fn worksheet(
                         });
                         let overflow = (matches!(value, Some(RawValue::Text(_))) && !wrap && !shrink && !turned).then(|| {
                             alignment::overflow(key, &text, horizontal, piece.is_some(),
-                                alignment::em(cell.and_then(|cell| cell.face.as_deref()).or(normal_face.as_ref()), layout.scale),
+                                alignment::em(cell.and_then(|cell| cell.face.as_deref()).or(normal_face.as_ref()), layout.scale), 0.,
                                 column_segments, &cells, merge_slots, column_width)
                         }).flatten();
                         let overflows = overflow.as_ref().is_some_and(|room| room.left + room.right > 0.);
@@ -3563,7 +3563,7 @@ fn worksheet(
                                     style:text-decoration-line=separate_strike>{pieces.map_or_else(|| text.into_any(), text_pieces::flowing)}</span>
                             }.into_any()
                         } else if let Some(room) = &overflow {
-                            alignment::overflow_text(pieces.unwrap_or_else(|| text.into_any()), room, horizontal, column_width(column), stale_text, separate_strike)
+                            alignment::overflow_text(pieces.unwrap_or_else(|| text.into_any()), room, horizontal, column_width(column), 0., stale_text, separate_strike)
                         } else if let Some(pieces) = pieces {
                             pieces
                         } else if separate_strike.is_some() || stale_text {
@@ -3585,7 +3585,7 @@ fn worksheet(
                                 } else { landing.source.clone() };
                                 read.and_then(|source| alignment::incoming(&source, &landing, &merges, normal.as_ref(),
                                     layout.scale, height,
-                                    horizontal == H::Left, ink::css(source.font_color, false), |column| layout.width(column) * column_scale))
+                                    horizontal == H::Left, ink::css(source.font_color, false), 0., |column| layout.width(column) * column_scale))
                             }
                         });
                         let fill = cell.and_then(|cell| cell.display_fill()).map(rgb_css);

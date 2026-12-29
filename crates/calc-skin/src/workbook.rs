@@ -524,6 +524,9 @@ pub struct WorksheetPrint {
     /// The saved worksheet print area, independent of temporary print scope and page limits.
     #[serde(default)]
     pub print_area: String,
+    /// The last column is the one that the used cells and their text reach, not that of a print area or a selection.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub text_ends: bool,
     /// Saved whole-row and whole-column bands, even when no page repeats them.
     #[serde(default)]
     pub print_titles: String,

@@ -93,7 +93,7 @@ impl Spans {
     }
 }
 
-/// The print ranges: the print area, else the used area, formatted cells and merges, extended to
+/// The print ranges: the print area, else the used area, formatted cells, merges and the columns that text runs into, extended to
 /// `extent` (the last row and column a drawing reaches; `(0, 0)` for none).
 pub fn print_areas(
     host: &HostState,
@@ -196,6 +196,9 @@ pub fn print_areas(
         bottom = bottom.max(a.1.2);
         right = right.max(a.1.3);
     }
+    // Text goes on over the empty cells beside it to its end.
+    let metrics = crate::printing::printer_metrics(geometry, 1., 1);
+    right = crate::text_reach::last_column(host, sheet, &metrics, &host.merged_areas(sheet), right);
     if bottom == 0 || right == 0 {
         return Ok(Vec::new());
     }

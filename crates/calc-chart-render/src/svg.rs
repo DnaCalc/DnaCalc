@@ -709,19 +709,10 @@ pub(crate) fn text_width(text: &str, pixels: f64) -> f64 {
     };
     text.chars().map(wide).sum::<f64>() * pixels
 }
-/// The widths of the characters from space to `~` in Carlito, in thousandths of its size. Calibri has the same, and
-/// Aptos Narrow, the font of new charts, is 3% narrower (Excel's label boxes, dc-zjsg.6).
-const WIDTHS: [u16; 95] = [
-    226, 326, 401, 498, 507, 715, 682, 221, 303, 303, 498, 498, 250, 306, 252, 386, 507, 507, 507, 507,
-    507, 507, 507, 507, 507, 507, 268, 268, 498, 498, 498, 463, 894, 579, 544, 533, 615, 488, 459, 631,
-    623, 252, 319, 520, 420, 855, 646, 662, 517, 673, 543, 459, 487, 642, 567, 890, 519, 487, 468, 307,
-    386, 307, 498, 498, 291, 479, 525, 423, 525, 498, 305, 471, 525, 229, 239, 455, 229, 799, 525, 527,
-    525, 525, 349, 391, 335, 525, 452, 715, 433, 453, 395, 314, 460, 314, 498,
-];
 /// How wide `text` is at `pixels` high in the fonts that Excel gives charts: for what depends on whether a text fits,
 /// where the generous [`text_width`] would break and turn texts that Excel leaves alone.
 fn set_width(text: &str, pixels: f64) -> f64 {
-    let wide = |c: char| match (c as u32).checked_sub(32).and_then(|at| WIDTHS.get(at as usize)) {
+    let wide = |c: char| match (c as u32).checked_sub(32).and_then(|at| calc_host::CALIBRI_WIDTHS.get(at as usize)) {
         Some(width) => f64::from(*width) / 1000.,
         None if c == '\u{2026}' => 0.69,
         None if (c as u32) < 0x1100 => 0.53,

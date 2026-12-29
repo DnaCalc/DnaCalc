@@ -458,3 +458,31 @@ fn dc_oxh8w_11_page_count_follows_the_setup() {
     assert_eq!(plan.breaks().columns, [(10, false)]);
     assert_eq!(page_count(s.host(), sheet), Ok(6));
 }
+
+/// The last printed column of 51 sheets with a text that runs over empty cells, or does not: Excel for Mac 16.118 in Page
+/// Break Preview, 29 December 2026. The text starts in column I, the last one of the first page.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_prints_as_far_as_it_runs_over_empty_cells() {
+    use calc_host::print_plan::{print_geometry, print_plan};
+    let (s, _) = open_package(include_bytes!("fixtures/print-text/cases.xlsx").to_vec());
+    let sheets: std::collections::BTreeMap<_, _> = s.host().sheets().iter().map(|sheet| (sheet.name().text().to_string_lossy(), sheet.id())).collect();
+    let mut differ = Vec::new();
+    for line in include_str!("fixtures/print-text/excel.tsv").lines() {
+        let (name, excel) = line.split_once('\t').unwrap();
+        let sheet = sheets[name];
+        let plan = print_plan(s.host(), sheet, &print_geometry(s.host(), sheet), (0, 0), calc_host::printing::PrintLimits::PREVIEW).unwrap();
+        let last = plan.pages.iter().flat_map(|page| &page.regions).map(|region| region.area.1.3).max().unwrap();
+        let own = char::from(b'A' + last as u8 - 1).to_string();
+        if own != excel {
+            differ.push(format!("{name} {own}, Excel {excel}"));
+        }
+    }
+    differ.sort();
+    assert_eq!(differ, [
+        // These end within a few pixels of the column's edge, and fit in it as its width is known at the printer.
+        "bigfont J, Excel K", "edge9 I, Excel J",
+        // Excel leaves out what only hidden rows or columns hold; here they count as used.
+        "hidrow I, Excel A", "hidsrc I, Excel A",
+    ]);
+}

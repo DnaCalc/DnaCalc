@@ -2812,6 +2812,7 @@ fn print_preview(
         header_pictures,
         path,
         theme: host.theme_colours().to_vec(),
+        text_ends: !explicit,
         print_area,
         print_titles,
         notes,
