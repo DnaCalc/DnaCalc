@@ -2073,7 +2073,8 @@ fn iteration_put(host: &HostState, step: &Step) -> Result<IterationSettings, Str
 /// it leaves pending stays stale, as it was); before leaving manual mode with formulas pending;
 /// and before any other step in automatic mode, whose commit recalculates. `idle` is a step
 /// known to commit nothing (an iteration property put of the value it has, a table resized to the
-/// area it has).
+/// area it has), or a number format, after which Excel calculates nothing (engine cases ms-cellformat-*) unless the
+/// values are rounded to their formats.
 fn moves_clock(step: &Step, manual: bool, pending: bool, idle: bool) -> bool {
     match step {
         Step::Calculate | Step::CalculateFull | Step::CalculateRebuild => true,
@@ -2189,7 +2190,8 @@ fn replay(
                             && next.max_iterations() == held.max_iterations()
                             && next.max_change().to_bits() == held.max_change().to_bits()
                     })
-                    || matches!(action, Step::TableResize { table, range } if resizes_to_itself(host, table, range));
+                    || matches!(action, Step::TableResize { table, range } if resizes_to_itself(host, table, range))
+                    || matches!(action, Step::NumberFormat { .. }) && !host.precision_as_displayed();
                 // A step Excel refused calculates nothing, so the clock stays for it.
                 if !excel_refused(state) && moves_clock(action, manual, pending, idle) {
                     session.set_clock(Some(setup.clock + state as f64 * SECOND));

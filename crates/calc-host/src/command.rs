@@ -1530,6 +1530,15 @@ fn stage_slice<T>(
     )
     .map_err(CommandError::Engine)?;
 
+    let table_filter_changed = batch.operations.iter().any(|op| match op {
+        WorkbookOp::SetTables(next) => {
+            let old = host.model.definitions().tables();
+            old.iter().zip(next).any(|(a, b)| a.filter != b.filter)
+        }
+        _ => false,
+    });
+    // A filter alone is none of what formulas are bound to: only the readers of its rows are calculated (Excel
+    // 16.0.20729, engine cases ms-filterscope-table and filterhide-table-before).
     let tables_changed = batch.operations.iter().any(|op| match op {
         WorkbookOp::SetTables(next) => {
             let old = host.model.definitions().tables();
@@ -1542,7 +1551,6 @@ fn stage_slice<T>(
                         || a.header_rows != b.header_rows
                         || a.totals_rows != b.totals_rows
                         || a.columns != b.columns
-                        || a.filter != b.filter
                 })
         }
         _ => false,
@@ -1559,6 +1567,7 @@ fn stage_slice<T>(
     });
     // A cell rewritten with its own literal changes no input; its readers are still pending.
     let changes_inputs = tables_changed
+        || table_filter_changed
         || facts_changed
         || engine
             .seeds()

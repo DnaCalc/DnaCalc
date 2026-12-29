@@ -30,7 +30,7 @@ The [15 follow-up cases](#questions-that-followed) run with the full engine corp
 
 ## Where the differences stand
 
-This snapshot covers all 957 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -74,15 +74,33 @@ This snapshot covers all 957 workbooks on 29 December 2026. Only the cases under
 | A table in the way of a spill | A formula outside a table spills over no cell of it, a blank one neither. A table that comes, goes or gets another size blocks the spill or lets it go, under manual calculation at the next calculation. | `ms-tablespill-*` |
 | An entry right under a table | What a program writes over a filled cell joins the table as in a blank one. Every formula there makes a total row, also one that does not read the table. A number put in a total row becomes a text. A formula beside the headers names the new column `0`. | `ms-tableentry-*`, `entrytable-*` |
 | An entry into a spill that waits | Under manual calculation the spill's formula shows `#SPILL!` at once and is not calculated, though its next result would leave that cell free. | `ms-stockresize-*`, `manualentry-*` |
+| Filters and table sizes | A filtered table that gets another size keeps the rows it hides, and new rows show; the filter is not applied again. | `ms-filterresize-*` |
+| Rows hidden by hand beside a filter | While a filter of the sheet has a condition, even one that hides nothing, every hidden row of the sheet counts as filtered, so SUBTOTAL 1 to 11 leaves it out. The filter at the time of the calculation decides, not when the row was hidden. The calculation that switching the filter off starts still counts it; the next one does not. | `ms-filterscope-*`, `ms-filterresize-hide`, `filterhide-*`, `cw-filtervolatile-*` |
+| What a filter calculates | The readers of its data rows, to the last used column, blank cells with a format included: not of its header's row, nor of cells further right. Applying the filter again does so too, and hiding a hidden row again calculates that row's readers. A SUBTOTAL also runs when a formula it read runs, though that gives the same value. | `cw-filterband-*`, `ms-filterextent-*`, `ms-filterscope-repeat`, `cw-filtervolatile-selected` |
+| Worksheet.Calculate under automatic calculation | Formulas that are up to date stay as they are, as with Range.Calculate. | `ms-filterscope-sheet` |
 | Ranges that follow a table | When a table gets rows, a range over all its rows grows with it, in array formulas too. A reference to one cell stays, whatever else its formula holds. | `other-tablereach-*` |
 | The `@` before a name | An ordinary formula shows it before every name but one cell or one constant, also before two areas, OFFSET and the name of a name. It stays as written when the name gets another definition. | `other-areaorder-*`, `nametext-*` |
 | INDIRECT with the text of a name | It takes a name that writes its cell or range. One that works it out (a function, two areas, brackets, an intersection, another name) gives `#REF!`. | `other-areaorder-*`, `nametext-indirect` |
+| Criteria of the database functions | A criterion that is a formula is worked out once for each record, with references from the first record, also through a name. | `ms-dbcriteria-*` |
+| CELL("address") and CELL("color"), CELL("format") | Of several areas CELL takes the first. A trailing scaling comma groups nothing, so `0,` is F0. | `ms-cellformat-*`, `cellfile-codes` |
+| What IFERROR, IFNA, SWITCH and IFS hand on | The chosen range stays a range for the function around them. As a fallback in an array it is read value by value and a blank stays blank, and as the last part of a LAMBDA it is the reference itself. | `ms-emptybranch-*`, `ms-reftext-*` |
+| Names inside a name for a range across sheets | Through a name, a name in brackets or the name of a name, `North:South!B2` reaches all sheets. Written in brackets itself it does not: COUNT gives 0, SUM and SHEETS `#NAME?`. | `spanwrap-functions` |
+| Names in a formula cut to another sheet | Only the names the formula itself uses are copied. The copy still points to the first sheet's own names, `=Sheet1!InitialCost*2`. | `cutnested-*` |
+| A copied `Data!B2:Data!B3` | The second end keeps its sheet too. | `ms-reftext-copy`, `ms-reftext-fill` |
+| The `@` before criteria | `=SUM(COUNTIFS(A1:A4,D1:D3,C1:C4,E1:E3))` shows it before every range used as a criterion, however many conditions there are. INDEX of a computed array at one position shows it before INDEX. | `ms-criteriaform-*` |
 
 | Open | What Excel does | Workbooks |
 |---|---|---|
 | All data rows of a table deleted with their sheet rows | Excel deletes all rows but one, calculates, and empties the last without calculating. So a reader shows the last row's value until the next calculation. DNA Calc shows 0 at once. Automatic calculation only. | `list-rows-all-deleted` |
+| A table that gets another size | Excel calculates only the formulas that need the table. SUBTOTAL over a filtered row that a shorter table shows again keeps its value until something it reads changes, or a full calculation. DNA Calc calculates every formula. | `ms-filterresize-shrink`, `ms-filterresize-regrow`, `filterhide-shrink` |
+| SUMIF whose sum range is smaller than its range | Excel calculates it each time, as a volatile function (docs/architecture/VOLATILITY.md), and a SUBTOTAL in the same formula with it. DNA Calc does not. | `cw-filtervolatile-sumif` |
+| CELL("format") of a format that a program set | The same format gives another code than from a file: `#,##0` is F0 and `R 0` is C0 when Excel's region is English (South Africa). DNA Calc gives the file's code in both cases. | `ms-cellformat-*`, `cellfile-codes` |
+| WEEKNUM with a return type it does not know | Excel counts the week as the WEEKNUM before it in the calculation did, or gives `#NUM!` after some other date functions. DNA Calc refuses the formula. | `ms-weekstate-*` |
 | Two arrays that grow into the same free cell at once | The array that has the cell keeps it. Otherwise neither the place nor the direction decides: the same change can end one way the first time and the other way the second. DNA Calc takes the first cell in row order. | `twospills-*`, `trialmeet-two-spills` |
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
+| Not looked at yet: subtotals of GROUPBY and PIVOTBY after a key changes | The order in which a subtotal adds its rows, how groups sort when no subtotals show, and which spelling a repeated label gets. See [the experiment](#groupby-and-pivotby-after-a-key-changes). | `ms-groupedit-*` |
+| Not looked at yet: formulas that stop using their own value | What a circular formula shows after an edit takes its own cell out of the branch, or a ranked function no longer reads it. See [the experiment](#when-a-formula-stops-using-its-own-value). | `cw-loopoff-*`, `ms-distedit-*` |
+| Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
 

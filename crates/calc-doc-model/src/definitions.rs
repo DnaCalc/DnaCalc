@@ -1452,6 +1452,15 @@ impl Definitions {
             .map(|((_, row), why)| (*row, *why))
     }
 
+    /// Whether SUBTOTAL and AGGREGATE take every hidden row of `sheet` as filtered, those hidden by hand too: while a
+    /// filter of the sheet, its own or a table's, has a condition, wherever its list lies and whether or not it hides
+    /// a row. What counts is the filter at the time of the calculation, not when the row was hidden (Excel
+    /// 16.0.20729, engine cases ms-filterscope-* and ms-filterresize-hide).
+    pub fn hidden_rows_count_as_filtered(&self, sheet: SheetId) -> bool {
+        let tables = self.tables.iter().filter(|table| table.sheet == sheet).filter_map(|table| table.filter.as_ref());
+        self.filters.get(&sheet).into_iter().chain(tables).any(|filter| !filter.columns.is_empty())
+    }
+
     /// Whether nothing is defined.
     pub fn is_empty(&self) -> bool {
         self.text_sources.is_empty()

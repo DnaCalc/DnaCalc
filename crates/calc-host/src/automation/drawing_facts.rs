@@ -343,7 +343,7 @@ fn stored_macro(name: &str, book: &str) -> Option<String> {
     if name.is_empty() {
         return None;
     }
-    let Some((home, own)) = name.rsplit_once('!') else { return Some(name.to_owned()) };
+    let (Some(home), own) = calc_doc_model::split_macro(name) else { return Some(name.to_owned()) };
     let home = home.strip_prefix('\'').and_then(|home| home.strip_suffix('\'')).map_or_else(|| home.to_owned(), |home| home.replace("''", "'"));
     Some(match home.eq_ignore_ascii_case(book) {
         true => format!("[0]!{own}"),

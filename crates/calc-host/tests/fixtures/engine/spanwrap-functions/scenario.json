@@ -1,0 +1,157 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "spanwrap-functions",
+  "shape": [
+    "spanwrap"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "3-D references through parentheses and names",
+    "statement": "A reference across sheets is given to a function through parentheses, a name, or a name for a name."
+  },
+  "description": "Region is one cell across three sheets, Pair two cells, Alias is =Region.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=COUNT((North:South!$B$2))",
+          "A2": "=COUNT((Region))",
+          "A3": "=COUNT(Alias)",
+          "A4": "=COUNT((Alias))",
+          "A5": "=COUNT(Region)",
+          "A6": "=COUNT(North:South!$B$2)",
+          "A7": "=COUNT(Pair)",
+          "A8": "=COUNT((Pair))",
+          "A9": "=COUNT((North:South!$B$2:$B$3))",
+          "B1": "=SUM((North:South!$B$2))",
+          "B2": "=SUM((Region))",
+          "B3": "=SUM(Alias)",
+          "B4": "=SUM((Alias))",
+          "B5": "=SUM(Region)",
+          "B6": "=SUM(North:South!$B$2)",
+          "B7": "=SUM(Pair)",
+          "B8": "=SUM((Pair))",
+          "B9": "=SUM((North:South!$B$2:$B$3))",
+          "C1": "=SHEETS((North:South!$B$2))",
+          "C2": "=SHEETS((Region))",
+          "C3": "=SHEETS(Alias)",
+          "C4": "=SHEETS((Alias))",
+          "C5": "=SHEETS(Region)",
+          "C6": "=SHEETS(North:South!$B$2)",
+          "C7": "=SHEETS(Pair)",
+          "C8": "=SHEETS((Pair))",
+          "C9": "=SHEETS((North:South!$B$2:$B$3))",
+          "D1": "=MAX((North:South!$B$2))",
+          "D2": "=MAX((Region))",
+          "D3": "=MAX(Alias)",
+          "D4": "=MAX((Alias))",
+          "D5": "=MAX(Region)",
+          "D6": "=MAX(North:South!$B$2)",
+          "D7": "=MAX(Pair)",
+          "D8": "=MAX((Pair))",
+          "D9": "=MAX((North:South!$B$2:$B$3))"
+        }
+      },
+      {
+        "name": "North",
+        "cells": {
+          "B2": 3,
+          "B3": 5
+        }
+      },
+      {
+        "name": "Mid",
+        "cells": {
+          "B2": 7,
+          "B3": 9
+        }
+      },
+      {
+        "name": "South",
+        "cells": {
+          "B2": 11,
+          "B3": 13
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Region",
+        "refers_to": "=North:South!$B$2"
+      },
+      {
+        "name": "Pair",
+        "refers_to": "=North:South!$B$2:$B$3"
+      },
+      {
+        "name": "Alias",
+        "refers_to": "=Region"
+      }
+    ]
+  },
+  "steps": [
+    [
+      "set",
+      "Mid!B2",
+      70
+    ],
+    [
+      "set",
+      "South!B3",
+      130
+    ],
+    [
+      "formula",
+      "Grid!F1",
+      "=COUNT((North:South!$B$2))"
+    ],
+    [
+      "formula",
+      "Grid!F2",
+      "=COUNT((Region))"
+    ],
+    [
+      "formula",
+      "Grid!F3",
+      "=COUNT(Alias)"
+    ],
+    [
+      "formula",
+      "Grid!F4",
+      "=COUNT((Alias))"
+    ],
+    [
+      "formula",
+      "Grid!F5",
+      "=COUNT(Region)"
+    ],
+    [
+      "formula",
+      "Grid!F6",
+      "=COUNT(North:South!$B$2)"
+    ],
+    [
+      "formula",
+      "Grid!F7",
+      "=COUNT(Pair)"
+    ],
+    [
+      "formula",
+      "Grid!F8",
+      "=COUNT((Pair))"
+    ],
+    [
+      "formula",
+      "Grid!F9",
+      "=COUNT((North:South!$B$2:$B$3))"
+    ],
+    [
+      "calculate-full"
+    ],
+    [
+      "calculate-rebuild"
+    ]
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "reviewed-sheet-case",
+  "description": "Compare the same sheet name as text and as a reference.",
+  "shape": [
+    "sheets"
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "März",
+        "cells": {
+          "A1": "=SHEET(\"MÄRZ\")",
+          "A2": "=SHEET('MÄRZ'!B1)",
+          "A3": "=SHEET(\"März\")"
+        }
+      }
+    ]
+  },
+  "steps": []
+}

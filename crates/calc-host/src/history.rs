@@ -609,16 +609,6 @@ pub(crate) fn inverse(
             .into_iter()
             .map(|(at, input)| CellEdit::Set { at, input }),
     );
-    for edit in edits {
-        if let CellEdit::Sheet(calc_doc_model::SheetEdit::SetVisibility { sheet, .. }) = edit {
-            if let Some(entry) = model.sheet_by_id(*sheet) {
-                inverse.push(CellEdit::Sheet(calc_doc_model::SheetEdit::SetVisibility {
-                    sheet: *sheet,
-                    visibility: entry.visibility(),
-                }));
-            }
-        }
-    }
     if edits.iter().any(|e| matches!(e, CellEdit::DataModel(_))) {
         if let Some(model) = definitions.data_model() {
             inverse.push(CellEdit::DataModel(model.clone()));
@@ -912,6 +902,17 @@ pub(crate) fn inverse(
         .any(|edit| matches!(edit, CellEdit::SetIteration(_)))
     {
         inverse.push(CellEdit::SetIteration(definitions.iteration()));
+    }
+    // The worksheet's own operation comes last, after the names that went with it.
+    for edit in edits {
+        if let CellEdit::Sheet(calc_doc_model::SheetEdit::SetVisibility { sheet, .. }) = edit {
+            if let Some(entry) = model.sheet_by_id(*sheet) {
+                inverse.push(CellEdit::Sheet(calc_doc_model::SheetEdit::SetVisibility {
+                    sheet: *sheet,
+                    visibility: entry.visibility(),
+                }));
+            }
+        }
     }
     Ok(Inverse::Edits(inverse))
 }
