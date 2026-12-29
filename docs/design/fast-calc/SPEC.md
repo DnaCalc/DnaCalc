@@ -9,7 +9,7 @@ Status, 29 December 2026: designed and measured, not yet built. Section 8.1 list
 Goal Seek, the Solver, data tables and the What-if view all try values in cells and look at results. The engine serves them with one mechanism:
 
 - A **trial** is one set of input values that is tried, whichever way its results are worked out. Goal Seek makes one trial after another.
-- **Fast-calc** works out a trial on the side. It evaluates only the formulas that follow from the changed cells, through the ordinary evaluator. It writes nothing, raises no events and calls no VBA or add-in function, except one that declares itself free of side effects.
+- **Fast-calc** works out a trial on the side. It evaluates only the formulas that follow from the changed cells, through the ordinary evaluator. It writes nothing and raises no events. It calls VBA and add-in functions and watches what they do: one that does more than work out a value from its arguments ends fast-calc (5.3).
 - **Sheet-calc** works out a trial in the cells. It writes the values and recalculates the workbook as usual, as Excel does.
 - A **slope** says how much a result changes for a small change of one input. A **gradient** is a row of slopes: of one result for all inputs. **Forward** works from an input to all results, **backward** from a result to all inputs.
 
@@ -24,7 +24,7 @@ Not part of this spec: the Solver's methods, simulation, and searches that go on
 3. **Every value a cell can hold.** Section 2.1 lists them. Only slopes are plain numbers.
 4. **Nothing is touched.** No result, tick, event or view changes, and no macro runs.
 5. **One evaluator.** Values come from the evaluator that calculates the sheet, so every gain in its speed is a gain here too.
-6. **The way is visible.** Before a search and after it, a person and a program can see whether fast-calc is used, and if not, which cell prevents it and why (5.3).
+6. **The way is visible.** Before a search and after it, a person and a program can see whether fast-calc is used, and if not, which cell prevents it and why (5.4).
 7. **A slope is never passed off.** An answer says whether a slope is exact, stepped, doubtful or absent.
 
 **The judge** is sheet-calc, done with care: a program stores the same values in a copy with `CellEdit::Set` and then calculates everything that waits, with the same clock and the same random numbers. It isn't a person typing: the text `5` stays a text, and a cell's number format changes nothing. It also calculates in manual mode, where typing alone would not.
@@ -131,7 +131,7 @@ impl HostState {
 - **`enough` is asked after each trial.** A caller can stop between trials and keeps the answers so far.
 - **The clock and the random numbers stand still** for as long as fast-calc is open.
 - **What the formula observes is what the judge would show it.** This includes more than the cells it reads: `COUNTBLANK` counts whole blocks of rows that hold any cell, and the D functions depend on the last used row. Both see the changed cells.
-- **An answer is a value or an obstacle.** An obstacle names the cell, the function if there is one, and the reason (5.3).
+- **An answer is a value or an obstacle.** An obstacle names the cell, the function if there is one, and the reason (5.4).
 
 ## 5. What each kind of formula allows
 
@@ -156,8 +156,8 @@ impl HostState {
 | `RAND`, `RANDBETWEEN`, `RANDARRAY` | With the numbers as shown now. Goal Seek uses sheet-calc instead | With those numbers held |
 | `IRR`, `RATE`, `XIRR`, `YIELD` | Yes | By larger steps. Fewer digits are sure |
 | D functions, `COUNTBLANK` | Yes | By steps |
-| VBA or add-in function | Not answered. Sheet-calc runs it | None. Whole trials by sheet-calc |
-| The same, declared free of side effects | Yes. It is called for each trial | By steps, so it is called twice more for each number it reads |
+| VBA or add-in function that only uses its arguments | Yes. It is called for each trial, as sheet-calc would (5.3) | By steps, so it is called twice more for each number it reads |
+| VBA or add-in function that does anything else: volatile, `RTD`, reads other cells | Not answered. Sheet-calc runs it (5.3) | None. Whole trials by sheet-calc |
 | Asynchronous add-in function | Not answered. It gives its value later, and fast-calc doesn't wait | None |
 | `#` functions that may read other cells or act on Excel | Not answered | None |
 | `RTD`; `WEBSERVICE` and `IMAGE` where the host can fetch | Not answered if the formula follows from the changed cell. Otherwise read as it stands | None |
@@ -173,30 +173,66 @@ impl HostState {
 
 `CompiledPlan::allows(functions)` in calc-fml says for one formula whether fast-calc can answer and how its slope is found, each with a reason. `FastCalc` asks it before it evaluates, `survey` before a search, and the view for its message. Circles, data tables and waiting cells depend on the workbook and not on the formula, so `FastCalc` adds those.
 
-- **Once a host provides them**, `RTD`, `WEBSERVICE`, `IMAGE` and `#` functions are user functions like any other, and the same rule covers them.
-- **It is cautious.** A formula with a user function in a branch that isn't taken is not answered.
+- **For user functions it can only say "probably".** What they do shows when they run (5.3).
+- **Once a host provides them**, `RTD`, `WEBSERVICE` and `IMAGE` are live data, and the same rule covers them.
 - **A criterion of a D function is a formula too.** The functions it calls count as called by the D function.
 - **Every function in the catalogue has an entry**: rule, sum, steps, or a reason.
 
 ### 5.2 Questions that sound alike
 
-The engine asks formulas and functions about other things too. None of these says anything about fast-calc, except the first:
+The engine asks formulas and functions about other things too. None of these decides about fast-calc, except the first:
 
 | In the code | What it answers |
 |---|---|
-| `allows_fast_calc` | The same arguments always give the same value, and nothing else happens. **This is the only one that lets a function into fast-calc** |
+| The watch of 5.3 | Did this call do anything but work out a value from its arguments. **This is the only one that decides about fast-calc** |
 | `max_parallel_calls`, `parallel_call_limit`, `thread_safe` | May several calls run at the same moment |
 | `allows_concurrent_async` | May other cells calculate while a call waits |
 | `permits_early_execution` | May it run before others in a full calculation |
 | `reevaluation_policy`, `permits_reentry`, `cached_reads` | May a call be made again or within itself, and does it read values as they stand |
-| `volatile` | Is it calculated each time. A volatile function can be fine in fast-calc, and a user function that isn't volatile usually isn't |
+| `volatile` | Is it calculated each time. A built-in volatile function such as `OFFSET` can be fine in fast-calc. A volatile user function isn't, because what it depends on is hidden |
 | `follows_from_reads` | May a result be kept without calculating it again |
 
-An add-in's "thread safe" is the easiest to mistake. It says nothing about side effects, so it doesn't open fast-calc.
+An add-in's "thread safe" is the easiest to mistake. It says nothing about what the function reads, so it doesn't matter here.
 
-### 5.3 Telling a person which way it goes
+### 5.3 VBA and add-in functions
 
-A search gives the same results by fast-calc and by sheet-calc, but the second can take many times as long. One new cell between the inputs and the result is enough to change the way. So the engine answers the question "does this allow fast-calc, and if not, why?" before a search, for any inputs and results. It calls no function and changes nothing to do so.
+A user function doesn't say what it does. Its registration tells a little, and the rest shows only while it runs: it can make itself volatile in one call and not in the next, use `RTD`, or read cells that aren't its arguments. So fast-calc calls it and watches. Anything out of the ordinary ends fast-calc, with the reason.
+
+**What is assumed.** A function that did nothing out of the ordinary is taken to depend on its arguments alone. That is Excel's own assumption: it doesn't calculate such a function again until an argument changes. A file, a server or a static variable that it uses is hidden from Excel too.
+
+**Three moments:**
+
+1. **Before a search, from the registration.** Never tried: an asynchronous function, and one registered with `#` that gets a reference in an `R` or `U` argument, because Excel treats that call as volatile.
+2. **Before a search, from the last ordinary calculation.** The engine keeps for each formula whether its functions made it volatile, which `RTD` topics they read and which cells. If the last run was out of the ordinary, the survey says so without calling anything, and a search begins with sheet-calc.
+3. **During a trial.** Every call is watched, because other arguments can lead the function another way.
+
+**What counts as out of the ordinary:**
+
+| The function | Seen by | Why it ends fast-calc |
+|---|---|---|
+| Makes itself volatile, with `Application.Volatile` or `xlfVolatile` | `set_volatile` | It depends on something that nobody sees. Making itself not volatile is ordinary |
+| Reads `RTD`, itself or through a wrapper | `read_topic`, `rtd_value` | The value comes from outside and can change at any moment |
+| Reads a cell that isn't among its arguments | `values_of`, `read_reference` and the object model | In an ordinary calculation this can change the order of calculation, and the cell itself isn't recorded as an argument |
+| Asks for the active sheet, the selection or facts about the workbook | `user_view`, `information` | The answer depends on what the person is looking at |
+| Uses Excel's object model beyond its arguments, from VBA or through COM | The object model, which knows that a function is running | Anything can happen there |
+| Tries to change the workbook or runs a command | The same places | It is meant for the sheet |
+| Isn't finished when it returns | `Awaiting` | It gives its value later |
+
+**What is ordinary**: reading the arguments, also as a range and also where they hold trial values; asking for its own address; calling worksheet functions or other user functions, which are watched too; giving an array or an error; ending with an error.
+
+**What happens then.** The value of that call is thrown away, also inside `IFERROR`, and the answer is an obstacle with the cell, the function and what it did. Goal Seek begins again with sheet-calc. The function has then been called a few times more than in Excel, which promises no number of calls.
+
+**How often it is called.** In a trial once for each formula that calls it, as sheet-calc does. Excel's Goal Seek does the same. Slopes by steps need two more calls for each number that the function reads, so a search that uses slopes asks the survey first whether the path goes through user functions, and says so.
+
+**Volatile functions beside the path.** If a result follows from a volatile user function that no input reaches, sheet-calc runs it for each trial and its value can change. Fast-calc would keep the old value, so this too is an obstacle.
+
+**The macro setting holds.** Where macros are off, the call gives `#NAME?`, as in the sheet. The Goal Seek dialog works on the live workbook here, because fast-calc writes nothing. Its copy, which has no user functions, isn't needed for it.
+
+**Slow functions.** A function that takes a second takes it in each trial. A caller can stop between trials (`enough`), and What-if shows what it has.
+
+### 5.4 Telling a person which way it goes
+
+A search gives the same results by fast-calc and by sheet-calc, but the second can take many times as long. One new cell between the inputs and the result is enough to change the way. So the engine answers the question "does this allow fast-calc, and if not, why?" before a search, for any inputs and results. It calls no user function and changes nothing to do so.
 
 ```rust
 impl FastCalc<'_> {
@@ -224,16 +260,19 @@ pub struct Work { pub formulas: usize, pub cells_read: u64, pub largest: Vec<(Ce
 - **Which formulas count.** Those that follow from an input and that a result follows from. A formula beside that path is no obstacle. Without inputs, every formula that the results follow from counts. This is how one asks about a single formula or a whole calculation.
 - **All obstacles, not only the first.** A person who removes one sees at once whether another is left.
 - **An address that is worked out** (`OFFSET`, `INDIRECT`) can lead to other cells in a later trial. The survey follows it as it stands now and adds a remark. If a trial then meets an obstacle, its answer carries it.
+- **User functions.** The survey says what is known from the registration and the last calculation (5.3). A function that has behaved so far gets a remark, because a trial may still show otherwise.
 - **For one moment.** A survey holds for the workbook as it stands. After an edit or a calculation it is asked again.
 
 **The reasons.** A program gets the code, and a person gets the sentence. The sentences are written in one place, so every view says the same.
 
 | Code | What a person reads, for a cell F20 | What helps |
 |---|---|---|
-| `UserFunction` | F20 calls GetPrice, a macro or add-in function. DNA Calc can't know that it has no side effects | Take it off the path, or enter its value if it needn't change. A function declared free of side effects is no obstacle. A call in a branch of `IF` that isn't used now counts too |
+| `Volatile` | F20 calls GetPrice, which makes itself volatile | Remove `Application.Volatile` if the function doesn't need it |
+| `ReadsOtherCells` | F20 calls GetPrice, which reads B7. B7 isn't one of its arguments | Pass B7 as an argument |
+| `AsksTheWorkbook` | F20 calls GetPrice, which asks for the active sheet or uses other parts of the workbook | Pass what it needs as arguments |
 | `Asynchronous` | F20 waits for GetPrice, which answers later | Enter its last value |
-| `ReadsTheSheet` | F20 calls GetPrice, which may read other cells or act on the workbook | As above |
-| `LiveData` | F20 gets live data with RTD | Enter its last value, if it needn't follow the inputs |
+| `UserFunction` | F20 calls GetPrice, a macro or add-in function | Remark: it is called in each trial, and no trouble is known |
+| `LiveData` | F20 gets live data with RTD, or calls GetPrice, which does | Enter its last value, if it needn't follow the inputs |
 | `DataTable` | F20 belongs to a data table that the inputs change | Read the formula that the table repeats, not the table |
 | `Circular` | F20 is part of a circular reference with F21 and F22 | Remove the circle |
 | `Unavailable` | F20 uses a function that DNA Calc doesn't have | None. Sheet-calc has no value either |
@@ -253,12 +292,12 @@ pub enum Way { FastCalc, SheetCalc, BeganFastThenSheet }
 
 | Cause | Where it shows |
 |---|---|
-| A new obstacle: a formula was changed, or an add-in's new version no longer declares its function | `way`, and the cell in `because` |
+| A new obstacle: a formula was changed, or a function now does something out of the ordinary | `way`, and the cell in `because` |
 | More to work out: more formulas on the path, or ranges that grew | `work`, with the formulas that read the most |
 | Slopes became dearer: formulas are stepped, or have no slope | `slopes` |
 | More trials for the same problem: other starting values, other limits | `trials` |
 
-`work` counts formulas and cells instead of measuring time. So it is the same on every computer and can be compared from one day to the next. A view that keeps its set-up in the workbook, as What-if does and the Solver will, keeps the last report with it and compares: "Slower than on 28 December: F20 now calls GetPrice." Goal Seek keeps no set-up and shows only how things stand now.
+`work` counts formulas and cells instead of measuring time. So it is the same on every computer and can be compared from one day to the next. A view that keeps its set-up in the workbook, as What-if does and the Solver will, keeps the last report with it and compares: "Slower than on 28 December: F20 now calls GetPrice, which makes itself volatile." Goal Seek keeps no set-up and shows only how things stand now.
 
 **At each interface:**
 
@@ -271,7 +310,7 @@ pub enum Way { FastCalc, SheetCalc, BeganFastThenSheet }
 
 **What a person sees:**
 
-- **Goal Seek and Solver.** As soon as the cells are chosen, one line stands under them: "Fast calculation" or "Slower: F20 calls GetPrice, a macro or add-in function". A click goes to the cell. If there are more, the line opens to a list. It is a remark and never stops the person from pressing OK.
+- **Goal Seek and Solver.** As soon as the cells are chosen, one line stands under them: "Fast calculation" or "Slower: F20 calls GetPrice, which reads B7". A click goes to the cell. If there are more, the line opens to a list. It is a remark and never stops the person from pressing OK.
 - **While a search runs and after it.** The number of trials, and the way if it is the slower one.
 - **What-if.** A result without a value shows its reason in place of a bare question mark.
 - **A formula by itself.** Where a view explains a formula, it can ask the same question without inputs and show the answer.
@@ -316,7 +355,7 @@ A doubtful cell doesn't always mean a doubtful result. In four real workbooks a 
 
 ### 6.4 The interface
 
-Values are those of 2.1, given and returned as `CalcValue`. Only slopes are plain numbers. Before a search, `survey` (5.3) says what stands in the way.
+Values are those of 2.1, given and returned as `CalcValue`. Only slopes are plain numbers. Before a search, `survey` (5.4) says what stands in the way.
 
 ```rust
 impl FastCalc<'_> {
@@ -397,14 +436,14 @@ Trying the 3,002 inputs one at a time takes at least 3,002 trials, about 12 s. T
 - **Precision as displayed.** Every cell is then rounded and every slope is 0 or a jump. The answer is "none", with that reason.
 - **Rules for more functions** come when a real workbook spends its time in steps. A formula that is stepped over a range of 10,000 moving cells is evaluated 20,000 times, and that is where a rule pays first. Until there is one, the survey says so.
 - **Large array formulas.** One that is stepped is worked out twice, as a whole, for each moving cell it reads. If it is most of the model, the tape costs about as much as trying the inputs one at a time. With 200 moving cells it took the time of about 140 to 450 trials. The slopes are right, but nothing is gained. Rules for arithmetic element by element, `MMULT` and the functions that only move values would change that, and come first when a real model needs them.
-- **User functions.** One that declares itself free of side effects is stepped like any other. It can't give its own slopes.
+- **User functions.** One that only uses its arguments is stepped like any other, with two calls for each number it reads. It can't give its own slopes.
 
 ## 7. Goal Seek
 
 ### 7.1 Two callers
 
 - **A macro or program** (`HostSession::goal_seek`) searches in the live workbook, with the events held back until the end.
-- **The dialog** (`HostSession::prepare_goal_seek`) searches in a copy and gives back an edit, which is entered later. The copy has no VBA or add-in functions.
+- **The dialog** (`HostSession::prepare_goal_seek`) searches in a copy and gives back an edit, which is entered later. The copy has no VBA or add-in functions. With fast-calc it searches in the live workbook, where nothing is written, and only sheet-calc needs a copy.
 
 Both use one `search` in `goal_seek.rs`. It gets its values from a closure, so fast-calc and sheet-calc are a closure each.
 
@@ -413,7 +452,7 @@ Both use one `search` in `goal_seek.rs`. It gets its values from a closure, so f
 Both callers begin with fast-calc. They use sheet-calc for the whole search if
 
 - the goal follows from a formula that draws random numbers. `TODAY`, `OFFSET` and `INDIRECT` don't count, because the clock stands still; or
-- fast-calc can't answer a trial. The search then begins again from the start. Nothing had been touched.
+- the survey or a trial has an obstacle (5.4). The search then begins again from the start. Nothing had been touched.
 
 It doesn't matter whether anybody listens to events, since Excel raises them only after the search.
 
@@ -465,13 +504,14 @@ These are rules about numbers, and the repository adds none without fresh Excel 
 
 | Now in the code | To be |
 |---|---|
-| `Trials`, `HostState::trials`, `UserFunction::allows_trials` | `FastCalc`, `HostState::fast_calc`, `allows_fast_calc`. The view's own question to the engine, `Trials`, keeps its name, because it asks for a list of trials |
+| `UserFunction::allows_trials`: a function must declare that it may be tried. Only functions written in Rust can, so every VBA and add-in function is refused | No declaration. The call is made and watched (5.3), with the engine's `UserFunctionEffects`, which records volatility and `RTD` already. New in it: cells read that aren't arguments, questions about the workbook, and use of the object model |
+| `Trials`, `HostState::trials` | `FastCalc`, `HostState::fast_calc`. The view's own question to the engine, `Trials`, keeps its name, because it asks for a list of trials |
 | `COUNTBLANK` in fast-calc leaves out whole blocks. A1 and A5000 filled, `=COUNTBLANK(A1:C100)`: 299 instead of 335 | `WhatIfReader` answers `rows_hold_a_cell` as the ordinary reader does, with the changed cells added |
 | `DCOUNT` and its family see the last used row without the changed cells. A criterion that reads H30, with -1 in it: 3 instead of 29 | `last_used_row` takes in the changed cells, as `is_formula` beside it does |
-| A D function's criterion doesn't find a user function that is free of side effects. `=DSUM(D1:D3,1,E1:E2)` with `=D2>AddFunc(A1)-3` in E2: 0 instead of 9001 | `WhatIf::evaluate` passes the functions on whenever the plan runs criteria, as `needs_functions` in `recalc.rs` decides |
+| A D function's criterion doesn't find a user function. `=DSUM(D1:D3,1,E1:E2)` with `=D2>AddFunc(A1)-3` in E2: 0 instead of 9001 | `WhatIf::evaluate` passes the functions on whenever the plan runs criteria, as `needs_functions` in `recalc.rs` decides |
 | What stands in the way is decided in several places | `CompiledPlan::allows` (5.1) |
-| `TrialRefusal` names a cell only when that cell waits for a calculation. For the rest it holds a text such as "a trial that calls a macro or an add-in", without cell or function, and only the first obstacle met | `Obstacle` with cell, function and code, and `survey` for all of them (5.3) |
-| The view is told one sentence for three reasons: "it repeats a circular calculation, or calls a macro or an add-in". What-if drops it and shows "?" | The sentences of 5.3, shown |
+| `TrialRefusal` names a cell only when that cell waits for a calculation. For the rest it holds a text such as "a trial that calls a macro or an add-in", without cell or function, and only the first obstacle met | `Obstacle` with cell, function and code, and `survey` for all of them (5.4) |
+| The view is told one sentence for three reasons: "it repeats a circular calculation, or calls a macro or an add-in". What-if drops it and shows "?" | The sentences of 5.4, shown |
 | Goal Seek calculates the whole copy for each trial, and the dialog refuses a goal behind a VBA or add-in function | Section 7 |
 | `Trials::values` takes any `CalcValue` as an input, also an infinite number, an array, a reference or a picture, and hands rich values out | The one check at the door (2.1), and the core alone in the answer |
 | -0 and very small numbers stay as they are, in fast-calc and in `CellEdit::Set` | They become 0 in both, as Excel's cell writes do |
@@ -487,6 +527,7 @@ Data tables share this code, so every change passes the repository's gate for pe
 - **Arrays**: every kind in 2.2, fast-calc against the judge in every cell of the spill, with trials that make it grow, shrink, run into a filled cell and come out empty; slopes against whole trials.
 - **Every row of the table in section 5**, fast-calc against the judge.
 - **The survey and the trials agree.** For every row of section 5, and in all real set-ups: where the survey has no obstacle, every trial answers, and where it has one, a trial that reaches it gives that obstacle, with the same cell and code. Where addresses are worked out, the trial may find more. Cases cover two obstacles at once, one beside the path, one in a branch that isn't taken, and a single formula without inputs.
+- **User functions**: each row of 5.3 as a VBA function and as an XLL function, also inside `IFERROR`, `LET`, `MAP` and the criterion of a D function, with the number of calls. A function that behaves for one value and not for the next. A volatile one beside the path.
 - **Every function in the catalogue** has an entry in `allows`. Each one that says "steps" is stepped once with ordinary arguments.
 - **Gradients**: forward and backward agree; known derivatives come out right; `changes` gives what whole trials give, for numbers, texts and logicals; every slope in the real set-ups agrees with whole trials or is marked doubtful. A small gradient search, in the tests only, solves problems with a known answer.
 - **Goal Seek**: both callers, with fast-calc and with sheet-calc, give the recorded rows of trials. Cases cover a goal behind a VBA or add-in function, a user function that must not be called, manual mode, a failure, events and Undo.
@@ -498,10 +539,10 @@ These compare the engine with itself, except for Goal Seek's trials. That the en
 | Step | Contents | Done when |
 |---|---|---|
 | 1 | The tests on real workbooks and on section 5, the corrections in 8.1 that concern fast-calc and its values, `allows`, and `survey` with its reasons | No difference in the real set-ups, with at least 5,000 values that moved, and every row of section 5 holds |
-| 2 | The new names, and Goal Seek on fast-calc (7.1 to 7.3) with its search as it is. The question for views, and the line in Goal Seek and What-if (5.3) | The six recorded searches make the same trials as before the change. A Goal Seek through an add-in function names the cell before it starts. Time is measured before and after in the five largest set-ups |
+| 2 | The new names, and Goal Seek on fast-calc (7.1 to 7.3) with its search as it is. The question for views, and the line in Goal Seek and What-if (5.4) | The six recorded searches make the same trials as before the change. A Goal Seek through an add-in function names the cell before it starts. Time is measured before and after in the five largest set-ups |
 | 3 | Gradients in Rust (section 6) | The tests in 8.2 pass, and a trial without a tape is as fast as before |
 | 4 | The search as Excel does it (7.4) | Excel has answered the questions, and each rule holds for cases that didn't help to find it |
-| 5 | The C library's calls (5.3 and 6.6) | A small C program searches with them |
+| 5 | The C library's calls (5.4 and 6.6) | A small C program searches with them |
 
 Steps 1 to 3 and 5 need no Excel. Step 4 needs a few short runs.
 
@@ -512,7 +553,7 @@ If a real workbook turns out slow, three improvements are at hand, in this order
 1. **What should a search do while `RTD` or an asynchronous function is still waiting for its answer?** What Excel does isn't recorded. Our Goal Seek ends with an error.
 2. **Which worksheets get `Calculate`** after a search when formulas on several sheets follow from the changing cell? Our Excel runs had one sheet.
 3. **What should a search do with a circular reference?** 4 of the 139 set-ups have one. All four are large project models, and sheet-calc takes about 20 ms for each trial.
-4. **How does an add-in's author declare a function free of side effects?** `allows_fast_calc` can only be set by functions written in Rust. An XLL, a .NET add-in and a VBA function have no way to say it. Until they have one, each of them is an obstacle, and the reason can't offer the author a remedy.
+4. **Should What-if call user functions while a person drags a mark?** Excel's data tables call them, so the design does too. But a function that sends something to a server gets values that nobody entered.
 
 ## Appendix A. Measurements
 
@@ -528,7 +569,8 @@ The times are over the 95 set-ups, in 49 workbooks, where a result follows from 
 | Sheet-calc | 0.24 ms | 10 ms | 95 ms |
 
 - **Same bits**: in two runs, 8,016 and 16,226 values were asked and none differed. 16 and 28 were not answered by fast-calc, and 36 and 61 had no value from either.
-- **Not covered by these runs**: inputs other than numbers, macros and add-ins, manual mode.
+- **User functions watched**: 17 VBA functions and 5 written in Rust, in 35 formulas. Those that only use their arguments gave the sheet's value, with one call for each formula. Two VBA functions that go through a range cell by cell or with `Offset` have no value in this small test set-up, in the sheet either, so they show nothing. Those that make themselves volatile, read another cell or ask for the active sheet were stopped with that reason, also inside `IFERROR`. One that counts its calls in a static variable gave another number, as it does after any extra calculation. `RTD`, COM and XLL functions weren't tried.
+- **Not covered by these runs**: inputs other than numbers, manual mode.
 - **Types**: a number, a very small number, -0, texts (also `5` and the empty text), TRUE, `#N/A` and empty were each put in one cell with seven formulas behind it. Fast-calc and the judge agreed in all.
 - **A full calculation** took 1 to 107 ms in 16 of the larger workbooks.
 - **Kinds of formulas**: about 60 formulas of the kinds in section 5 were run both ways. `RTD`, `#` functions and web requests with a live source were not. The differences are those in 8.1.
