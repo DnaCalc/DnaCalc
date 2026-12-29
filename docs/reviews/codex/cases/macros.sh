@@ -11,6 +11,11 @@ for lib in calc_host calc_host_vba calc_vba calc_macro_security calc_doc calc_va
     rlib=$(jq -r --arg lib "$lib" 'select(.reason=="compiler-artifact" and .target.name==$lib) | .filenames[] | select(endswith(".rlib"))' "$out/macro-build.jsonl")
     args+=(--extern "$lib=$rlib")
 done
+# Cases needing a particular form design supply their own in-memory workbook.
+if [[ $1 == *.rs ]]; then
+    rustc --edition 2024 -L "dependency=$out/debug/deps" "${args[@]}" -o "$out/macros" "$(dirname "$0")/$1"
+    exec "$out/macros"
+fi
 rustc --edition 2024 -L "dependency=$out/debug/deps" "${args[@]}" -o "$out/macros" - <<RS
 #[allow(dead_code)]
 #[path = "$PWD/crates/calc-host-vba/tests/ordinary_macros.rs"]
