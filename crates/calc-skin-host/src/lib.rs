@@ -2286,6 +2286,14 @@ impl WorkbookPort for Connection {
                 protection::unprotect(&mut state, target, secret)?;
                 return Ok(state.stamp());
             }
+            Operation::CheckStructurePassword { workbook, credential } => {
+                let secret = self.take_secret(credential)?;
+                if workbook != before.workbook {
+                    return Err(Refusal::StaleSelection);
+                }
+                protection::check_structure(&state, secret.as_ref())?;
+                return Ok(state.stamp());
+            }
             Operation::StepWorksheetZoom { workbook, sheet, inward } => {
                 self.check_write(&state)?;
                 if workbook != before.workbook {

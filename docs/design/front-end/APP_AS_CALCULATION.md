@@ -2,11 +2,13 @@
 
 Design note, 22 December 2026. Step 1 is built (dc-vaqcu); the rest is requirements. No format changes.
 
+How a workbook opens as its App, and how people pass one on: [MINI_APPS.md](MINI_APPS.md).
+
 ## The idea
 
 The [engine review](../../architecture/review-2026-12-engine/DNA-Calc-Engine-Review.md) (section 25, bet 4) proposes taking a calculation out of an ordinary workbook: choose the result, name the inputs that may vary, and get a specialised calculation that states what it depends on.
 
-The owner's direction, the same day: this is what the App view is for. Making an app in Forms maker already chooses inputs and outputs. So the App defines the calculation, and later the engine compiles it to a bit-exact tool or library.
+The owner's direction, the same day: this is what the App view is for. Making an app in the App builder already chooses inputs and outputs. So the App defines the calculation, and later the engine compiles it to a bit-exact tool or library.
 
 An app is therefore two things with one definition: a page a person uses, and a function with named inputs and outputs.
 
@@ -34,7 +36,7 @@ Names for inputs and outputs can start as the control's label or the cell's defi
 
 ## Steps
 
-1. **Show what an app depends on** (dc-vaqcu). Forms maker gets a panel: inputs, outputs, fixed cells, what the host must provide, and what prevents the app standing alone. It uses the dependencies the engine already has, and it is useful with no compiler: it tells an author that a forgotten cell feeds the result. Built: `WorkbookQuery::CalculationScope` (contract 1.13, `crates/calc-skin-host/src/calculation.rs`) and the panel "What this app depends on" (`apps/dna-view-app/src/depends.rs`). It stops at an input, follows every branch of a formula, and reads the bound graph without calculating. Not listed yet: the calculation settings, and a PivotTable's source behind its cells.
+1. **Show what an app depends on** (dc-vaqcu). The App builder gets a panel: inputs, outputs, fixed cells, what the host must provide, and what prevents the app standing alone. It uses the dependencies the engine already has, and it is useful with no compiler: it tells an author that a forgotten cell feeds the result. Built: `WorkbookQuery::CalculationScope` (contract 1.13, `crates/calc-skin-host/src/calculation.rs`) and the panel "What this app depends on" (`apps/dna-view-app/src/depends.rs`). It stops at an input, follows every branch of a formula, and reads the bound graph without calculating. Not listed yet: the calculation settings, and a PivotTable's source behind its cells.
 2. **Call an app without the interface** (dc-i6074). Inputs in, outputs back, from the command line and the library, with the ordinary engine on a copy of the published workbook. It is slow and right, and it is the reference for step 3.
 3. **Compile it** (dc-4qod7). Future engine work, built on what the [engine campaign](../../architecture/review-2026-12-engine/README.md) adds: shared sums, prepared formulas and prepared what-if calculations. The interface is step 2's, so callers do not change.
 

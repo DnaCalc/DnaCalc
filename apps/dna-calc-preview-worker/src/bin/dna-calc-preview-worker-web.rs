@@ -256,15 +256,10 @@ mod worker {
     }
 
     impl StoppedPage {
-        const BYTES: u32 = 64 * 1024;
-
-        fn new(channel: MessagePort) -> Result<Self, JsValue> {
-            let memory = js_sys::SharedArrayBuffer::new(8 + Self::BYTES);
-            let told = js_sys::Object::new();
-            js_sys::Reflect::set(&told, &"dialog".into(), &memory)?;
-            channel.post_message(&told)?;
-            let flags = js_sys::Int32Array::new_with_byte_offset_and_length(&memory, 0, 2);
-            Ok(Self { channel, flags, bytes: js_sys::Uint8Array::new_with_byte_offset(&memory, 8) })
+        /// `memory` is what the page gave this Worker for it.
+        fn new(channel: MessagePort, memory: &js_sys::SharedArrayBuffer) -> Self {
+            let flags = js_sys::Int32Array::new_with_byte_offset_and_length(memory, 0, 2);
+            Self { channel, flags, bytes: js_sys::Uint8Array::new_with_byte_offset(memory, 8) }
         }
 
         /// The next piece, and whether it is the last of its message.
@@ -315,8 +310,8 @@ mod worker {
         };
         // Only such a page runs add-ins that have dialog boxes (`offer_worker_addins`).
         if isolated() {
-            match StoppedPage::new(channel.clone()) {
-                Ok(page) => hosted.show_addin_dialogs(Rc::new(page)),
+            match js_sys::Reflect::get(&scope, &"__dnaDialog".into()).and_then(JsCast::dyn_into::<js_sys::SharedArrayBuffer>) {
+                Ok(memory) => hosted.show_addin_dialogs(Rc::new(StoppedPage::new(channel.clone(), &memory))),
                 Err(reason) => web_sys::console::error_1(&reason),
             }
         }

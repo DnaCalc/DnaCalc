@@ -820,3 +820,22 @@ fn a_file_with_a_password_opens_with_the_held_one() {
         Some(calc_host::OpenFailure::Package(calc_host::OpenError::PasswordRequired))
     );
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_password_of_the_structure_is_checked_and_the_protection_stays() {
+    let page = Page::with_cells();
+    let check = |password: Option<&str>| {
+        let credential = password.map(|password| page.hold(password));
+        page.port.run(Operation::CheckStructurePassword { workbook: page.book().stamp.workbook, credential })
+    };
+    check(None).unwrap();
+    page.protect(ProtectionTarget::Structure, SheetAllowance::default(), Some("Open sesame")).unwrap();
+    let before = (page.book().stamp, page.history());
+    assert_eq!(check(Some("open sesame")), Err(WRONG));
+    assert!(check(None).is_err());
+    check(Some("Open sesame")).unwrap();
+    assert_eq!((page.book().stamp, page.history()), before);
+    assert!(page.book().body.structure.is_some_and(|held| held.password));
+    assert_eq!(page.unprotect(ProtectionTarget::Structure, Some("open sesame")), Err(WRONG));
+}

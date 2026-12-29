@@ -12,6 +12,9 @@
 //! The build itself then takes [`PACKAGES`] too and `-Cprofile-use=<file>`: other packages could choose other
 //! features, and a function is found in the recording by a name that holds them. A Windows build on another system
 //! runs its programs with Wine. `rustup component add llvm-tools` brings `llvm-profdata`.
+//!
+//! `cargo xtask package onecalc --recording <file>` takes a recording made elsewhere, such as one from a Windows
+//! computer for a build on Linux. It must come from the same commit and the same packages.
 
 use crate::cargo::{self, Workspace};
 use std::ffi::OsStr;
@@ -26,6 +29,39 @@ pub const PACKAGES: [&str; 4] = ["-p", "calc-hosting-ffi", "-p", "model-drive"];
 /// The compiler's flags for a build that uses the recording `file`.
 pub fn flags(flags: &str, file: &Path) -> String {
     format!("{flags} -Cprofile-use={}", file.display()).trim_start().to_owned()
+}
+
+/// Crates that are compiled without the recording. With it the compiler spent an hour on calc-skin-host, instead of
+/// 91 seconds, and the recording holds nothing of that crate: the workbooks run without a window.
+const WITHOUT: [&str; 1] = ["calc_skin_host"];
+
+/// Makes `build` a build that uses the recording, except in the crates [`WITHOUT`] it. Cargo can't give one crate
+/// other flags, so this program stands between cargo and the compiler ([`rustc`]). It takes the place of sccache,
+/// which a new recording would leave without a hit anyway.
+pub fn except(build: &mut Command) -> Result<(), String> {
+    build.env("RUSTC_WRAPPER", std::env::current_exe().map_err(|why| format!("this program's own file: {why}"))?);
+    Ok(())
+}
+
+/// Whether cargo called this program in the compiler's place: the first argument is then the compiler.
+pub fn is_rustc(command: &str) -> bool {
+    Path::new(command).file_stem() == Some(OsStr::new("rustc"))
+}
+
+/// Runs the compiler for cargo.
+pub fn rustc(compiler: &str, args: &[String]) -> ExitCode {
+    match Command::new(compiler).args(for_crate(args)).status() {
+        Ok(status) => ExitCode::from(status.code().and_then(|code| u8::try_from(code).ok()).unwrap_or(1)),
+        Err(why) => {
+            eprintln!("{compiler}: {why}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn for_crate(args: &[String]) -> Vec<&String> {
+    let without = args.windows(2).any(|pair| pair[0] == "--crate-name" && WITHOUT.contains(&pair[1].as_str()));
+    args.iter().filter(|arg| !(without && arg.starts_with("-Cprofile-use="))).collect()
 }
 
 pub fn run(raw: &[String]) -> ExitCode {
@@ -113,4 +149,17 @@ fn joins_counts() -> Result<PathBuf, String> {
 fn succeeds(command: &mut Command, what: &str) -> Result<(), String> {
     let done = cargo::output(command)?;
     if done.status.success() { Ok(()) } else { Err(format!("{what} failed:\n{}\n{}", cargo::tail(&done.stdout, 10), cargo::tail(&done.stderr, 40))) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_excepted_crate_is_compiled_without_the_recording() {
+        let args = |name: &str| ["--crate-name", name, "-Ctarget-feature=+crt-static", "-Cprofile-use=/r.profdata"].map(String::from);
+        assert_eq!(for_crate(&args("calc_skin_host")), ["--crate-name", "calc_skin_host", "-Ctarget-feature=+crt-static"]);
+        assert_eq!(for_crate(&args("calc_engine")).len(), 4);
+        assert!(is_rustc("/home/u/.rustup/bin/rustc") && !is_rustc("package"));
+    }
 }

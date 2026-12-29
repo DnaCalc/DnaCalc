@@ -142,7 +142,7 @@ pub use blank::{
 };
 pub use calc_doc_model as model;
 pub use edit::{
-    EditError, PreparedEdit, prepare_edit, prepare_sheet_edit, prepare_structural_edit, vacates_chart_sheet,
+    EditError, PreparedEdit, accompanies_sheet, prepare_edit, prepare_sheet_edit, prepare_structural_edit, vacates_chart_sheet,
 };
 pub use error::{OpenError, PartReadError, UnsafeName};
 pub use load::{

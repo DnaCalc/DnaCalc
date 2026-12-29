@@ -7,6 +7,7 @@ use crate::asking::number;
 use crate::edits;
 use crate::model::{self, Input, Shown};
 use crate::picture::{keys, limit, unsure_or_not};
+use crate::questions;
 use crate::ranges::{self, Ranges, Side};
 use crate::reading::{Drawn, Line, Reading, address};
 use crate::state::State;
@@ -18,19 +19,31 @@ use leptos::prelude::*;
 
 type Picture = Memo<Option<Drawn>>;
 
+/// Where each question that has an answer stands.
+const PARTS: [(Question, &str); 4] = [
+    (Question::Act, "[data-what-if-question=act]"), (Question::Matters, "[data-what-if-question=matters]"),
+    (Question::Takes, "[data-what-if-question=takes]"), (Question::Sure, "[data-what-if-question=sure]"),
+];
+
 /// `beside`: the picture stands next to it, with the buttons for a case.
 pub(crate) fn page(session: Session, state: State, reading: Reading, beside: bool) -> impl IntoView {
-    let ranged = Memo::new(move |_| reading.ranges.with(|ranges| ranges.as_ref().is_some_and(|ranges| ranges.sound().next().is_some())));
+    let root = NodeRef::<leptos::html::Div>::new();
+    Effect::new(move |_| if let Some(question) = state.question.get() {
+        questions::show(root.get_untracked().map(Into::into), &format!("[data-what-if-question={}]", question.id()));
+    });
+    let look = move |_| if let Some(root) = root.get_untracked() {
+        questions::look(state, &root, 40.0, &PARTS);
+    };
     view! {
-        <div class="dna-whatif-table" data-what-if-table="">
+        <div class="dna-whatif-table" data-what-if-table="" node_ref=root on:scroll=look>
             {Question::ALL.into_iter().enumerate().map(|(at, question)| {
-                let answer = Memo::new(move |_| reading.drawn.with(|drawn| drawn.as_ref().map(|drawn| answers::answer(question, drawn, ranged.get()))).unwrap_or_default());
+                let answer = Memo::new(move |_| reading.drawn.with(|drawn| drawn.as_ref().map(|drawn| answers::answer(question, drawn, reading.ranged.get()))).unwrap_or_default());
                 let chosen = move || state.question.get() == Some(question);
                 view! {
                     <section class="dna-whatif-question" class:chosen=chosen data-what-if-question=question.id()>
                         <h3>
                             <button type="button" aria-pressed=move || chosen().to_string() disabled=question == Question::Best
-                                on:click=move |_| state.question.set((!chosen()).then_some(question))><i aria-hidden="true">{at + 1}</i>{question.asked()}</button>
+                                on:click=move |_| if chosen() { state.question.set(None) } else { state.ask(question) }><i aria-hidden="true">{at + 1}</i>{question.asked()}</button>
                         </h3>
                         <p role="status">{answer}</p>
                         {match question {

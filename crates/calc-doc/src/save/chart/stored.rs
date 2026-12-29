@@ -66,7 +66,7 @@ fn flatten<'a>(shapes: &'a [Shape], out: &mut BTreeMap<u32, &'a Shape>) {
 /// at the top level (the same identity and kind) is kept, changed in place if it changed; one no longer there is
 /// deleted (its element may live on in a new group or out of its group: `originals`); the rest are new. A stored
 /// object changed outside its editable geometry, visibility, name, text, fill and outline is refused, as is any edit of a
-/// kept object (an equation, ink, SmartArt, OLE object: it stays as stored).
+/// kept object (ink, SmartArt, OLE object: it stays as stored).
 pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<StoredPlan<'a>, SaveRefusal> {
     // What an add-in's control stands on lives as long as the program.
     let saved = |all: &'a [Shape]| all.iter().filter(|shape| shape.control.is_none());
@@ -945,6 +945,9 @@ fn text_patches(ix: &Index<'_>, at: usize, obj: &El, stored: &Shape, now: &Shape
     if !matches!(obj.local.as_str(), "sp") {
         return Err(refuse("Only a shape or text box holds text"));
     }
+    if !stored.equations.is_empty() {
+        return Err(refuse("The text of a shape with an equation in it cannot be changed yet"));
+    }
     let paragraphs = match now.text.clone() {
         Some(text) if !text.is_empty() => text,
         _ => vec![String::new()],
@@ -1462,21 +1465,31 @@ pub(crate) fn edit_with_charts(
 }
 
 /// The element of the stored object `stored` (at any depth of the original part `xml`) as `now` states it, to be
-/// written in a new place: into a group the session made, or out of a group it took apart. `None` when the part
-/// does not hold it once, outside any block of alternatives.
+/// written in a new place: into a group the session made, or out of a group it took apart. One that the part holds in
+/// each branch of a block of alternatives (a shape with an equation) goes with its block.
 pub(crate) fn element(xml: &XmlPart, stored: &Shape, now: &Shape, remap: &shapes::Names) -> Result<Vec<u8>, SaveRefusal> {
     let ix = index(xml)?;
     let objects = ix.objects(stored.id);
-    let [object] = objects[..] else {
-        return Err(refuse("A stored object held more than once in its drawing cannot be grouped or ungrouped"));
+    // The block whose branches hold the object itself.
+    let block = |object: usize| {
+        ix.els[object].parent.and_then(|branch| ix.els[branch].parent).filter(|&block| ix.els[block].local == "AlternateContent")
     };
-    if ix.ancestors(object).any(|a| ix.els[a].local == "AlternateContent") {
+    let whole = match objects[..] {
+        [] => return Err(refuse("A stored object is not in its drawing")),
+        [object] => block(object).unwrap_or(object),
+        [first, ..] => block(first).filter(|_| objects.iter().all(|&object| block(object) == block(first)))
+            .ok_or_else(|| refuse("A stored object held more than once in its drawing cannot be grouped or ungrouped"))?,
+    };
+    // Around whole anchors the block has no place among the objects of a group.
+    if ix.ancestors(whole).any(|a| ix.els[a].local == "AlternateContent") {
         return Err(refuse("A stored object kept with alternatives cannot be grouped or ungrouped yet"));
     }
     let mut patches = Vec::new();
-    object_patches(&ix, object, stored, now, remap, &mut patches)?;
-    child_patches(&ix, object, stored, now, remap, &mut patches)?;
-    let o = &ix.els[object];
+    for object in objects {
+        object_patches(&ix, object, stored, now, remap, &mut patches)?;
+        child_patches(&ix, object, stored, now, remap, &mut patches)?;
+    }
+    let o = &ix.els[whole];
     Ok(apply(ix.source, (o.start, o.end), patches))
 }
 
@@ -1574,11 +1587,20 @@ fn child_patches(
     }
     for (s, n) in stored.children.iter().zip(&now.children) {
         let inside: Vec<usize> = ix.objects(s.id).into_iter().filter(|&o| ix.ancestors(o).any(|a| a == group)).collect();
-        let [at] = inside[..] else {
-            return Err(refuse("A stored group's child is not held once in it"));
+        // A shape with an equation is in both branches of its block of alternatives.
+        let block = |at: usize| ix.els[at].parent.and_then(|branch| ix.els[branch].parent);
+        let once = match inside[..] {
+            [_] => true,
+            [first, ..] => inside.iter().all(|&at| block(at) == block(first)) && block(first).is_some_and(|at| ix.els[at].local == "AlternateContent"),
+            [] => false,
         };
-        object_patches(ix, at, s, n, remap, out)?;
-        child_patches(ix, at, s, n, remap, out)?;
+        if !once {
+            return Err(refuse("A stored group's child is not held once in it"));
+        }
+        for at in inside {
+            object_patches(ix, at, s, n, remap, out)?;
+            child_patches(ix, at, s, n, remap, out)?;
+        }
     }
     Ok(())
 }

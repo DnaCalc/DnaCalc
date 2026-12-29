@@ -123,10 +123,12 @@ pub(crate) fn inputs(
         .filter(|area| model.sheet_by_id(area.sheet()).is_some_and(visible))
         .collect();
     let mut choices = BTreeMap::new();
-    let mut offer = |at, signal, label| {
+    let mut offer = |at, signal, label: Option<String>| {
         if !matches!(model.cell(at), Some(CellInput::Formula(_)))
             && batch::rules(&state.session(), at).is_ok()
         {
+            // A sign without words of its own keeps the name the cell has.
+            let label = label.or_else(|| choices.get(&at).and_then(|known: &InputCandidate| known.label.clone()));
             choices.insert(at, InputCandidate { at: Key::of(at), label, signal });
         }
     };

@@ -1,0 +1,101 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "entrytable-right",
+  "shape": [
+    "entrytable"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "entries beside a table",
+    "statement": "A table takes in what is entered right under or beside it, or makes a total row of it."
+  },
+  "description": "Formulas entered to the right of a table, beside its data and beside its headers.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Data",
+        "cells": {
+          "A1": "Item",
+          "B1": "Cost",
+          "A2": "a",
+          "B2": 10,
+          "H1": 10,
+          "J1": "=ROWS(TData)",
+          "J2": "=ROWS(TData[#All])",
+          "J3": "=COLUMNS(TData)",
+          "J4": "=SUM(TData)",
+          "J5": "=IFERROR(SUM(TData[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TData",
+            "ref": "A1:B2"
+          }
+        ]
+      },
+      {
+        "name": "Head",
+        "cells": {
+          "A1": "Item",
+          "B1": "Cost",
+          "A2": "a",
+          "B2": 10,
+          "H1": 10,
+          "J1": "=ROWS(THead)",
+          "J2": "=ROWS(THead[#All])",
+          "J3": "=COLUMNS(THead)",
+          "J4": "=SUM(THead)",
+          "J5": "=IFERROR(SUM(THead[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "THead",
+            "ref": "A1:B2"
+          }
+        ]
+      },
+      {
+        "name": "Corner",
+        "cells": {
+          "A1": "Item",
+          "B1": "Cost",
+          "A2": "a",
+          "B2": 10,
+          "H1": 10,
+          "J1": "=ROWS(TCorner)",
+          "J2": "=ROWS(TCorner[#All])",
+          "J3": "=COLUMNS(TCorner)",
+          "J4": "=SUM(TCorner)",
+          "J5": "=IFERROR(SUM(TCorner[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TCorner",
+            "ref": "A1:B2"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "type",
+      "Data!C2",
+      "=H1+1"
+    ],
+    [
+      "type",
+      "Head!C1",
+      "=\"New\""
+    ],
+    [
+      "type",
+      "Corner!C3",
+      "=H1+1"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

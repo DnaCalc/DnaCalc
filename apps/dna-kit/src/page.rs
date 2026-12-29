@@ -74,6 +74,7 @@ struct PageMode {
 #[derive(Clone, Copy)]
 struct PageErrors {
     issues: Following<query::IssuesIn>,
+    history: Following<query::History>,
     visible: RwSignal<u32>,
 }
 
@@ -87,6 +88,7 @@ impl PageErrors {
                 bytes: 4 * 1024 * 1024,
                 millis: 2_000,
             }),
+            history: session.following(),
             visible: RwSignal::new(0),
         }
     }
@@ -132,10 +134,44 @@ pub fn PageRenderer(
     view! {
         <article class="dna-page" data-dnacalc="page">
             <h1>{document.title}</h1>
-            {node(session, document.root, mode)}
+            {root(session, document.root, mode)}
             {report_footer.map(|footer| view! { <footer><small>{footer}</small></footer> })}
             {schedules}
         </article>
+    }
+}
+
+/// What a person sets stands beside what follows from it, where a page is a plain list with both. A page with a
+/// layout of its own, and one that is printed, keeps its order.
+fn root(session: Session, item: PageNode, mode: PageMode) -> AnyView {
+    let part = |item: &PageNode| match item {
+        PageNode::Part { component, .. } => Some(component.clone()),
+        _ => None,
+    };
+    let set = |item: &PageNode| part(item).is_some_and(|component| {
+        matches!(component.as_str(), "input" | "scenario-picker" | "clock" | "action-button")
+    });
+    match item {
+        PageNode::Stack { children: items } if mode.report.is_none()
+            && items.iter().all(|item| part(item).is_some())
+            && items.iter().any(|item| part(item).as_deref() == Some("input"))
+            && items.iter().any(|item| matches!(part(item).as_deref(), Some("value" | "chart" | "data-frame"))) =>
+        {
+            let lead = items.iter().take_while(|item| part(item).as_deref() == Some("rich-prose")).count();
+            let mut words = items;
+            let rest = words.split_off(lead);
+            let (fields, results): (Vec<_>, Vec<_>) = rest.into_iter().partition(set);
+            view! {
+                <div class="dna-page-stack">
+                    {children(session, words, mode)}
+                    <div class="dna-page-sides">
+                        <div class="dna-page-side" data-page-side="inputs">{children(session, fields, mode)}</div>
+                        <div class="dna-page-side" data-page-side="results">{children(session, results, mode)}</div>
+                    </div>
+                </div>
+            }.into_any()
+        }
+        item => node(session, item, mode),
     }
 }
 
@@ -666,6 +702,7 @@ fn error_explanation(session: Session, at: Key, errors: PageErrors) -> impl Into
                 }
             }}</p>
             <button type="button" data-command="edit.undo"
+                hidden=move || !matches!(errors.history.at(Some(query::History)), Live::Ready(steps) if steps.body.undo_depth > 0)
                 disabled=move || session.context().read_only || !matches!(session.seam(), crate::Seam::Idle)
                 on:click=move |_| { let _ = session.command("edit.undo"); }>
                 "Undo my last change"

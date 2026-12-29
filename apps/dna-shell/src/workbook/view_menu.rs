@@ -4,7 +4,7 @@
 
 use calc_skin::ViewId;
 use calc_skin::nodes::{CommandNode, NodeKind};
-use dna_kit::arrange::grid;
+use dna_kit::arrange::{grid, mini_app};
 use dna_kit::command_bar::{BarKind, command_bar_with};
 use dna_kit::{Session, Slot, dock, session};
 use dna_skin_runtime::workspace::{grid_look, is_grid};
@@ -58,6 +58,9 @@ fn title(session: Session) -> String {
 /// beside a view, and Customize, a panel with what the person can change.
 fn groups(session: Session) -> Vec<Vec<CommandNode>> {
     let Some(now) = session.arrangement() else { return Vec::new() };
+    if mini_app::shows_only_app(session) {
+        return vec![vec![CommandNode::button("views.show-workbook", "Show the workbook…", mini_app::SHOW_WORKBOOK)]];
+    }
     let choices = arrangement::choices(session);
     let mut groups = Vec::new();
     let mut beside_it = Vec::new();
@@ -68,9 +71,13 @@ fn groups(session: Session) -> Vec<Vec<CommandNode>> {
         let has_app = workbooks_app(session).is_some();
         let listed = |id: &&ViewId| id.0 != calc_skin::Arrangement::APP || has_app || session.view() == **id;
         let (apps, views): (Vec<&ViewId>, Vec<&ViewId>) = choices.iter().filter(listed).partition(|id| WORKBOOKS_OWN.contains(&id.0.as_str()));
-        for group in [views, apps] {
+        for (group, own) in [(views, false), (apps, true)] {
             if !group.is_empty() {
-                groups.push(group.into_iter().map(|id| view_node("views.", session, id)).collect());
+                let mut entries: Vec<_> = group.into_iter().map(|id| view_node("views.", session, id)).collect();
+                if own && mini_app::is_one(session) {
+                    entries.push(CommandNode::button("views.app-only", "Show only the App", mini_app::APP_ONLY));
+                }
+                groups.push(entries);
             }
         }
         // The Grid's other look is a switch, there while the Grid has the input.
