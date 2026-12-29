@@ -82,23 +82,28 @@ fn headers() {
     }
 }
 
+fn plain<const N: usize>(rows: &[[&str; N]]) -> Page {
+    let page = open(blank_package());
+    let mut changes = Vec::new();
+    for (r, row) in rows.iter().enumerate() {
+        for (c, value) in row.iter().enumerate() {
+            changes.push(enter(page.at(r as u32 + 1, c as u32 + 1), *value));
+        }
+    }
+    submit(page.session, "Fill", changes, || {}).unwrap();
+    page.settle();
+    page
+}
+
 #[test]
 fn filter() {
     Executor::init_futures_executor().unwrap();
     let mut differences = Vec::new();
     for (code, other) in [("AA", "7"), ("7", "8"), ("'007", "8"), ("'007", "7")] {
-        let page = open(blank_package());
-        let session = page.session;
-        let mut changes = Vec::new();
-        for (r, row) in [
+        let page = plain(&[
             ["Task", "Status", "Code"], ["Car", "Open", code], ["Van", "Done", other], ["Box", "Done", code],
-        ].into_iter().enumerate() {
-            for (c, value) in row.into_iter().enumerate() {
-                changes.push(enter(page.at(r as u32 + 1, c as u32 + 1), value));
-            }
-        }
-        submit(session, "Fill", changes, || {}).unwrap();
-        page.settle();
+        ]);
+        let session = page.session;
         let state = State::default();
         let view = reading::follow(session, state);
         assert_eq!(read(&page, view).rows(), 3);
@@ -129,4 +134,39 @@ fn filter() {
         assert_eq!(read(&page, view).rows(), 3);
     }
     assert!(differences.is_empty(), "expected rows 2 and 4: {differences:?}");
+}
+
+#[test]
+fn month() {
+    use crate::state::{Named, Setting};
+    Executor::init_futures_executor().unwrap();
+    for (first, second, months) in [
+        ("1/9/2026", "1/22/2026", 1),
+        ("1/9/2026 12:00", "1/22/2026 12:00", 1),
+        ("1/9/2026 12:00", "2/22/2026 18:00", 2),
+        ("1/9/2026 12:00", "1/22/2026 18:00", 1),
+    ] {
+        let page = plain(&[["Task", "Start", "Hours"], ["Car", first, "4"], ["Van", second, "7"]]);
+        let state = State::default();
+        let name = untrack(|| page.session.summary().unwrap().sheets[0].name.clone());
+        let setting = Setting {
+            lanes: Some(Named { column: "Start".into(), month: true }),
+            total: Some("Hours".into()),
+            ..Default::default()
+        };
+        state.boards.update(|boards| { boards.insert(name, setting); });
+        let drawn = read(&page, reading::follow(page.session, state));
+        assert!(drawn.plan.lanes.month);
+        assert_eq!(drawn.plan.lanes.column, 1);
+        assert_eq!(drawn.rows(), 2);
+        let groups: Vec<_> = drawn.lanes.iter().zip(&drawn.places).map(|(lane, places)| {
+            (lane.text.as_str(), places[0].count, places[0].total.as_str())
+        }).collect();
+        println!("Start {first} and {second}: {groups:?}");
+        if months == 2 {
+            assert_eq!(groups, [("Jan 2026", 1, "4"), ("Feb 2026", 1, "7")]);
+        } else {
+            assert_eq!(groups, [("Jan 2026", 2, "11")]);
+        }
+    }
 }

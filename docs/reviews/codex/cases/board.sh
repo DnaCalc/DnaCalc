@@ -2,7 +2,7 @@
 # Drive the Board's own reader and edit handlers in a build-directory copy of the view.
 set -eu
 case ${1:-} in
-    headers|filter) name=$1; shift ;;
+    headers|filter|month) name=$1; shift ;;
     *) name=headers ;;
 esac
 here=$(dirname "$(realpath "$0")")
