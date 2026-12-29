@@ -36,6 +36,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [A Forms button stops working when its text argument contains !](button.md) because the host changes the assigned macro | DNA Calc 30e6bf97d |
 | Open | [Sorting moves a box that spans two rows](shape-sort.md) in only one of two equivalent XLSX representations | DNA Calc 8016095dc |
 | Open | [A text box shows an extra term in an equation](equation-repeat.md) when the separator also occurs inside the first equation | DNA Calc 019419f5a |
+| Open | [Reopening a sheet changes a button caption](caption-space.md) so it no longer matches the cell that supplied the text | DNA Calc 278a68fb4 |
 | Open | [SHEET returns #N/A for an uppercase accented name](sheet-case.md) that resolves as a worksheet reference | DNA Calc 846a73c0e |
 | Open | [The workbook says a division by zero rises](undefined-response.md) when a client asks which way a result changes | DNA Calc 851ef0fbf |
 | Open | [The workbook fuzzer flags a correct table expansion](growth-check.md) as a broken reference | DNA Calc 0737b2069 |

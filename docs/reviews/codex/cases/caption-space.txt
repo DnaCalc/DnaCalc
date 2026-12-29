@@ -1,0 +1,18 @@
+# control: ordinary space | 32/32/32/True
+Dim wb As Workbook, s As Worksheet, file As String
+Set wb = Workbooks.Add(xlWBATWorksheet): Set s = wb.Worksheets(1)
+s.Range("A1").Value2 = "5" & ChrW(32) & "kg"
+s.Buttons.Add(10, 12, 100, 25).Caption = s.Range("A1").Value2
+r = AscW(Mid(s.Buttons(1).Caption, 2, 1))
+file = ThisWorkbook.Path & "\caption.xlsx": wb.SaveAs file, xlOpenXMLWorkbook: wb.Close False
+Set s = Workbooks.Open(file).Worksheets(1)
+r = r & "/" & AscW(Mid(s.Range("A1").Value2, 2, 1)) & "/" & AscW(Mid(s.Buttons(1).Caption, 2, 1)) & "/" & (s.Buttons(1).Caption = s.Range("A1").Value2)
+# keep the number with its unit | 160/160/160/True
+Dim wb As Workbook, s As Worksheet, file As String
+Set wb = Workbooks.Add(xlWBATWorksheet): Set s = wb.Worksheets(1)
+s.Range("A1").Value2 = "5" & ChrW(160) & "kg"
+s.Buttons.Add(10, 12, 100, 25).Caption = s.Range("A1").Value2
+r = AscW(Mid(s.Buttons(1).Caption, 2, 1))
+file = ThisWorkbook.Path & "\caption.xlsx": wb.SaveAs file, xlOpenXMLWorkbook: wb.Close False
+Set s = Workbooks.Open(file).Worksheets(1)
+r = r & "/" & AscW(Mid(s.Range("A1").Value2, 2, 1)) & "/" & AscW(Mid(s.Buttons(1).Caption, 2, 1)) & "/" & (s.Buttons(1).Caption = s.Range("A1").Value2)
