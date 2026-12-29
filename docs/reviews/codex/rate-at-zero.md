@@ -26,4 +26,6 @@ Reproduced on clean isolated master `c10a5086e8bcc67b368df77d92dec08cc329103e`, 
 
 ## Where the warning goes
 
-The [comparison rule](../../../crates/calc-fml/src/eval/slopes.rs#L284-L289) marks a tie with different slopes as doubtful. But the [product rule](../../../crates/calc-fml/src/eval/slopes.rs#L79-L87) gives B1 a local multiplier of zero at this point. The [tape writer](../../../crates/calc-engine/src/data_table/gradients.rs#L427-L431) drops an unmarked zero link, so the doubt at B1 cannot reach C1. Only the link from A1, weighted by −3, remains. Check `SUMPRODUCT` and other formulas that temporarily multiply a changing rate by zero too.
+The [comparison rule](../../../crates/calc-fml/src/eval/slopes.rs#L284-L289) marks a tie with different slopes as doubtful. But the [product rule](../../../crates/calc-fml/src/eval/slopes.rs#L79-L87) gives B1 a local multiplier of zero at this point. The [tape writer](../../../crates/calc-engine/src/data_table/gradients.rs#L427-L431) drops an unmarked zero link, so the doubt at B1 cannot reach C1. Only the link from A1, weighted by −3, remains.
+
+The [SUMPRODUCT path](../../../crates/calc-engine/src/data_table/gradients.rs#L302-L313) also fails on clean master `2c1d3a83c4560f2de4181ccfbe1889797fcb1058`. Enter 3 and 7 in A2 and B2, then change C1 to `=SUMPRODUCT(A1:A2,B1:B2)`. The five totals above each increase by exactly 21. Both conditional prices still give −3 with no warning in either direction. The fixed price gives 20.

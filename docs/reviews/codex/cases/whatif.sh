@@ -2,11 +2,14 @@
 # Run from the checkout under test with Bash, jq and the project toolchain.
 source "$(dirname "$0")/shell-case.sh"
 src="$PWD/apps/dna-view-whatif/src"
-# Use the private view modules in place. The only other dependency is reading::address.
+# Use the real ranges reader, its query budget and its address formatter.
 cat >"$out/whatif.rs" <<RS
 #![allow(dead_code)]
 #[path = "$tests/page/mod.rs"] mod page;
-#[path = "$src/asking.rs"] mod asking;
+mod asking {
+    use calc_skin::Budget;
+    $(sed -n '/^pub(crate) const BUDGET:/p' "$src/asking.rs")
+}
 #[path = "$src/model.rs"] mod model;
 #[path = "$src/ranges.rs"] mod ranges;
 mod reading {
@@ -47,7 +50,7 @@ fn good_row_survives_a_label_error() {
             submit(page.session, "Label", vec![enter(at(error_row, 1), text)], || {}).unwrap();
             page.settle();
             let formula = r#"=HSTACK(Uncertainty[Input],IFERROR(FORMULATEXT(Uncertainty[Now]),""),Uncertainty[Low],Uncertainty[Most likely],Uncertainty[High])"#;
-            let q = query::EvaluateDraftPart { at: at(1, 1), len: formula.len() - 1, formula: formula.into(), start: 1 };
+            let q = query::EvaluateDraftPart { at: at(1, 1), len: formula.len() - 1, formula: formula.into(), start: 1, calls: false };
             let literal = query::EvaluateDraftPart::decode(page.port.ask(q.request(), page::BUDGET).unwrap()).unwrap().body.literal;
             assert!(literal.contains(r#""Cost","=H2",16,18,23"#), "{literal}");
             // Drive the structure read and then the values read, including after an edit.
