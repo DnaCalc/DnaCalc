@@ -1,0 +1,24 @@
+# control: set text through Formula | Price/Price2/7/23
+Dim t
+Range("B1:C1").Value2 = Array("Price2", "Price")
+Range("B2:C2").Value2 = Array(7, 23)
+Set t = ActiveSheet.ListObjects.Add(xlSrcRange, Range("B1:C2"), , xlYes): t.Name = "Fees"
+Range("E1").Formula = "=SUM(Fees[Price2])": Range("E2").Formula = "=SUM(Fees[Price])"
+Range("B1").Formula = "Price"
+r = Range("B1").Value2 & "/" & Range("C1").Value2 & "/" & Range("E1").Value2 & "/" & Range("E2").Value2
+# control: the original heading has no suffix | Price/Price2/7/23
+Dim t
+Range("B1:C1").Value2 = Array("Amount", "Price")
+Range("B2:C2").Value2 = Array(7, 23)
+Set t = ActiveSheet.ListObjects.Add(xlSrcRange, Range("B1:C2"), , xlYes): t.Name = "Fees"
+Range("E1").Formula = "=SUM(Fees[Amount])": Range("E2").Formula = "=SUM(Fees[Price])"
+Range("B1").Value2 = "Price"
+r = Range("B1").Value2 & "/" & Range("C1").Value2 & "/" & Range("E1").Value2 & "/" & Range("E2").Value2
+# the old name becomes the other column's new name | Price/Price2/7/23
+Dim t
+Range("B1:C1").Value2 = Array("Price2", "Price")
+Range("B2:C2").Value2 = Array(7, 23)
+Set t = ActiveSheet.ListObjects.Add(xlSrcRange, Range("B1:C2"), , xlYes): t.Name = "Fees"
+Range("E1").Formula = "=SUM(Fees[Price2])": Range("E2").Formula = "=SUM(Fees[Price])"
+Range("B1").Value2 = "Price"
+r = Range("B1").Value2 & "/" & Range("C1").Value2 & "/" & Range("E1").Value2 & "/" & Range("E2").Value2
