@@ -4,14 +4,20 @@ set -eu
 casefile="$(dirname "$0")/${1:?give the case name}.txt"
 out=${2:-$(mktemp -d)}
 mkdir -p "$out"
-cargo build --locked -p calc-host-vba --config 'profile.dev.package."*".opt-level=0' \
+packages=(-p calc-host-vba)
+libs=(calc_host calc_host_vba calc_vba calc_macro_security calc_doc calc_value calc_func)
+if [[ $1 == doughnut.rs ]]; then
+    packages+=(-p calc-chart-render)
+    libs+=(calc_chart_render)
+fi
+cargo build --locked "${packages[@]}" --config 'profile.dev.package."*".opt-level=0' \
     --target-dir "$out" --message-format=json-render-diagnostics >"$out/macro-build.jsonl"
 args=()
-for lib in calc_host calc_host_vba calc_vba calc_macro_security calc_doc calc_value calc_func; do
+for lib in "${libs[@]}"; do
     rlib=$(jq -r --arg lib "$lib" 'select(.reason=="compiler-artifact" and .target.name==$lib) | .filenames[] | select(endswith(".rlib"))' "$out/macro-build.jsonl")
     args+=(--extern "$lib=$rlib")
 done
-# Cases needing a particular form design supply their own in-memory workbook.
+# Rust cases supply their own in-memory workbook.
 if [[ $1 == *.rs ]]; then
     rustc --edition 2024 -L "dependency=$out/debug/deps" "${args[@]}" -o "$out/macros" "$(dirname "$0")/$1"
     exec "$out/macros"
