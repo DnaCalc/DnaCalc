@@ -1,13 +1,14 @@
 # Independent review checkpoint
 
-Updated 2026-12-29 16:07 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
+Updated 2026-12-29 16:15 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
 
 Use only codex/findings in both repositories. No production edits. Only cases, scripts, generators and reports, all under docs/reviews/codex. Merge origin/master regularly. Fetch both roughly every 30 minutes, giving new commits priority. Push each finding with `git push origin HEAD:refs/heads/codex/findings`. Never push master. Use this file as the combined checkpoint after each round.
 
 ## Resume here
 
-Fetched both repositories 2026-12-29 15:49 UTC. Next fetch 16:19. Last report 13:33, next due 17:33 if there is news. Last [look back](METHOD.md) 13:31, next tomorrow or after six active testing hours without a finding since 16:06, whichever comes first. **37 proven: 35 open, two repaired, none rejected.** Three waiting for Excel: [cutting nested names](excel-questions/cut-nested.md), [grouping a sheet span](excel-questions/span-wrappers.md) and [pasting across workbooks](excel-questions/paste-workbooks.md). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
+Fetched both repositories 2026-12-29 15:49 UTC. Next fetch 16:19. Last report 13:33, next due 17:33 if there is news. Last [look back](METHOD.md) 13:31, next tomorrow or after six active testing hours without a finding since 16:14, whichever comes first. **39 proven: 37 open, two repaired, none rejected.** Three waiting for Excel: [cutting nested names](excel-questions/cut-nested.md), [grouping a sheet span](excel-questions/span-wrappers.md) and [pasting across workbooks](excel-questions/paste-workbooks.md). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
 
+- DNA Calc 851ef0fbf (16:07–16:15). [Adding a chart field](label-literal.md) turns literal text into an unrequested live field. The saved XML and SVG both show it. A [saved table sort](table-sort-key.md) works in the workbook but the macro reports no keys and error 1004. Method 2: opened the exact file from the macro and checked the rows after changing one value, Reapply, Undo and Redo.
 - DNA Calc 851ef0fbf (16:00–16:07). [Copying a reopened worksheet](copy-layers.md) changes which object covers the other. Compared ZOrderPosition and the actual saved order of both drawings. The workbook boundary also changes what Paste takes after a source edit. The latter is deliberate in the host and needs an Excel answer. Cross-book Cut after the edit gave error 1004 and kept the source.
 - DNA Calc 851ef0fbf (15:50–16:00). [Replace in B2:B3](replace-blanks.md) puts 7 into three unrelated blanks and saves an incorrect total. [Find after B4](find-after.md) loses the column for a search of empty cells. Method 1: put an unrelated note one row lower and both errors disappear. The previous round's 11 data table tests passed.
 - DNA Calc 851ef0fbf (15:42–15:49). [Undo leaves a sale out of a linked total](undo-linked-total.md) and saves the shorter formula. Method 2: checked the displayed and saved ranges, the total in the source and the sum of the same linked range. Undo before the summary refreshes returns 51. When it refreshes in between it keeps 20. Both branches include the latest master.
@@ -33,7 +34,7 @@ Fetched both repositories 2026-12-29 15:49 UTC. Next fetch 16:19. Last report 13
 
 ### Next work
 
-1. Give new commits priority. Compare chart formats and labels with source cells through edits and XLSX reopen (f258ebcd4, aba02fe5a). Check What-if inputs outside the first four offered sheets when other inputs change their rank.
+1. Give new commits priority. Check subtotal replacement, summary placement and removal with ordinary data formulas (a881cec2d). Compare macro function arguments from different sheets after moving their cells (42d0ef9bc, 72ec18edf). Check What-if inputs outside the first four offered sheets when other inputs change their rank.
 2. The first 171 scenarios included 60 rejected data table edits. Reran those with the correct D1:E4 rectangle, plus patterns for sorting, displayed precision and names. All 114 corrected inputs ran. Another 36 name changes isolated differences on saving and reentering the @ prefix, overlapping open dc-v3ikr.68 and dc-hkebk. Do not count them as new faults. Trials with 480 results agreed with entry and forced calculation. Sixteen shared range scenarios gave 51,172 comparisons without a discrepancy.
 3. Verified 83 compressed and raw answer files from CalcFunc-Evidence against manifest.tsv. Applied 521,741 distinct numeric argument and answer tuples from 13 functions to the library, excluding errors, unsupported rows and non-normal inputs other than zero. At least one of the Intel or AMD models matched each numeric result. Every direct answer obtained matched the general route for its own mode. This does not select a CPU for a recording of unknown provenance. Check recorded errors next and separate processor-specific cases. Check surviving reader formulas after sorting and filtering tables too.
 
@@ -47,7 +48,7 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in eac
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | 851ef0fbfc8b7cbb0b7ce92c2027ffa5a2e23222 | e04089867 | 670 | 251 |
+| DnaCalc | 851ef0fbfc8b7cbb0b7ce92c2027ffa5a2e23222 | 71d07fa98 | 674 | 247 |
 | CalcVBA | 7b168006edfd7f666313d02928dfe567da9fc30f | 7b168006e | 40 | 0 |
 
 ## Work and proof
@@ -185,6 +186,8 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 
 - 080149222, 57ef514a1 — Checked 24 names and formulas on six sheet spellings through insertion, rename and XLSM reopen, six Evaluate cases with formulas, arrays and spills on two sheets in manual and automatic modes (360 readings) and four sheet copies with validation and conditional formats. Agreed on both backend requests.
 - 903885a72, e04089867 — Tried 24 Copy and Cut cases and 16 row and column sorts with sheet qualifiers. Addresses and values after sorting agreed with full calculation. Copying a sheet changed the order of drawing objects in nine of 24 combinations, all after reopening. See copy-layers and the separate Paste question. Thirteen nearby macro tests passed with their known exceptions.
+- f258ebcd4, aba02fe5a — Checked six charts in six states across eight combinations of linked and explicit formats, varying the first series, Undo, Redo and two XLSX reopens. All 288 chart checks passed including both scatter axes with distinct format suffixes. In 24 label cases, a plain label and a series-name setting stayed literal but an inserted field reinterpreted text. See label-literal. All 64 chart tests and six macro tests passed with their existing exceptions.
+- c25635f5f, 71d07fa98 — Checked the four macro question sets for filters, rows, ribbon commands and controls with their exclusions, and 49 host cases for rules, filters and sorting. In 32 additional examples across tables and worksheet filters, varied one or two keys, no reopen, one or two opens and insertion after reopening. See table-sort-key. Excluded ordinary ranges from that finding because Microsoft's storage guidance differs. Also excluded ApplyFilter with no criteria: the current host deliberately does nothing there. No COM or live ribbon test.
 
 ### CalcVBA
 
