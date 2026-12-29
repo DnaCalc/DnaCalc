@@ -5,6 +5,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | State | What goes wrong | Reproduced on |
 |---|---|---|
 | Open | [Retrying Restore drops the workbook that just came back](recovery-retry.md) when the second file was temporarily unavailable | DNA Calc 8016095dc |
+| Open | [Moving a Status card changes Previous](board-header.md) when a named list takes its headers from another sheet | DNA Calc 8016095dc |
 | Open | [Entering a What-if case writes back a cleared value](scenario-clear.md) when it was the last override on one sheet | DNA Calc 8016095dc |
 | Open | [Keeping a What-if trial changes its result from 75 to 36](scenario-fifth.md) because the view ignores the fifth input sheet | DNA Calc 8016095dc |
 | Open | [Growing a table drops an amount from an imported sum](reverse-table.md) when the range endpoints are reversed | DNA Calc 0737b2069 |
