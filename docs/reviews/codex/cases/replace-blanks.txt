@@ -1,0 +1,17 @@
+# control: note in C3 | ///8/7/5
+Range("A1").Value = 5: Range("B2").Value = 8: Range("C1").Formula = "=SUM(A1:A2)"
+Range("C3").Value = "note"
+Range("B2:B3").Replace "", 7, xlWhole
+r = Range("A2").Value & "/" & Range("B1").Value & "/" & Range("C2").Value & "/" & Range("B2").Value & "/" & Range("B3").Value & "/" & Range("C1").Value
+# no note | ///8/7/5
+Range("A1").Value = 5: Range("B2").Value = 8: Range("C1").Formula = "=SUM(A1:A2)"
+Range("B2:B3").Replace "", 7, xlWhole
+r = Range("A2").Value & "/" & Range("B1").Value & "/" & Range("C2").Value & "/" & Range("B2").Value & "/" & Range("B3").Value & "/" & Range("C1").Value
+# no note, after saving and reopening | ///8/7/5
+Dim src As String, s As Worksheet
+Range("A1").Value = 5: Range("B2").Value = 8: Range("C1").Formula = "=SUM(A1:A2)"
+Range("B2:B3").Replace "", 7, xlWhole
+src = ThisWorkbook.Path & "\again.xlsm"
+ThisWorkbook.SaveCopyAs src
+Set s = Workbooks.Open(src).Worksheets("Data")
+r = s.Range("A2").Value & "/" & s.Range("B1").Value & "/" & s.Range("C2").Value & "/" & s.Range("B2").Value & "/" & s.Range("B3").Value & "/" & s.Range("C1").Value

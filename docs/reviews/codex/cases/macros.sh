@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# From the DnaCalc root, use the existing in-memory macro workbook with a review fixture.
+set -eu
+casefile="$(dirname "$0")/${1:?give the case name}.txt"
+out=${2:-$(mktemp -d)}
+mkdir -p "$out"
+cargo build --locked -p calc-host-vba --config 'profile.dev.package."*".opt-level=0' \
+    --target-dir "$out" --message-format=json-render-diagnostics >"$out/macro-build.jsonl"
+args=()
+for lib in calc_host calc_host_vba calc_vba calc_macro_security calc_doc calc_value calc_func; do
+    rlib=$(jq -r --arg lib "$lib" 'select(.reason=="compiler-artifact" and .target.name==$lib) | .filenames[] | select(endswith(".rlib"))' "$out/macro-build.jsonl")
+    args+=(--extern "$lib=$rlib")
+done
+rustc --edition 2024 -L "dependency=$out/debug/deps" "${args[@]}" -o "$out/macros" - <<RS
+#[allow(dead_code)]
+#[path = "$PWD/crates/calc-host-vba/tests/ordinary_macros.rs"]
+mod ordinary_macros;
+fn main() {
+    let cases = std::fs::read_to_string(std::env::args().nth(1).unwrap()).unwrap();
+    let mut wrong = 0;
+    for case in cases.split("\n# ") {
+        let (head, body) = case.trim_start_matches("# ").split_once('\n').unwrap();
+        let (name, expected) = head.split_once(" | ").unwrap();
+        for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+            let actual = ordinary_macros::run_with("", body, backend);
+            println!("{backend:?} {name}: {actual}, expected {expected}");
+            wrong += usize::from(actual != expected);
+        }
+    }
+    assert_eq!(wrong, 0);
+}
+RS
+"$out/macros" "$casefile"
