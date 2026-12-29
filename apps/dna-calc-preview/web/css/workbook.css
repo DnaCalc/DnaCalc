@@ -421,6 +421,14 @@
 .dna-workbook .dna-sheet-object.dna-sheet-shape { background: transparent; pointer-events: none; line-height: normal; }
 .dna-sheet-shape svg :is(path, rect), .dna-sheet-object.dna-sheet-shape :is(img, p, math) { pointer-events: visiblePainted; }
 .dna-shape-math .dna-math-line { math-style: normal; }
+/* A fraction within a fraction keeps its size on a line of its own, as in Excel; one among words is small. */
+.dna-shape-math .dna-math-line mfrac > * { math-style: inherit; }
+.dna-shape-math .dna-math-line + br + .dna-math-line { margin-block-start: 0.3em; }
+.dna-shape-math mtd { padding: 0.1em 0.5em; }
+.dna-shape-math mtd:first-child { padding-inline-start: 0; }
+.dna-shape-math mtd:last-child { padding-inline-end: 0; }
+.dna-shape-math .dna-math-aligned mtd { padding-inline: 0; text-align: left; text-align: -webkit-left; }
+.dna-shape-math .dna-math-aligned mtd:nth-child(odd) { text-align: right; text-align: -webkit-right; }
 .dna-sheet-object img { display: block; position: absolute; max-width: none; max-height: none; pointer-events: none; }
 
 .dna-sheet td:has(> :is(.dna-formula-reference, .dna-copy-outline, .dna-review-marker)):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }

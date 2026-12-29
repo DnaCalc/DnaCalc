@@ -179,6 +179,12 @@ fn lettered(run: &calc_host::ShapeTextRun, colour: &str) -> Vec<ShapeParagraphRu
     }
 }
 
+/// If `equation` is all that its paragraph holds.
+fn alone(shape: &Shape, equation: &calc_host::ShapeEquation) -> bool {
+    shape.equations.iter().filter(|own| own.paragraph == equation.paragraph).count() == 1
+        && shape.text.as_ref().and_then(|text| text.get(equation.paragraph)).is_none_or(String::is_empty)
+}
+
 /// The runs of the paragraph `index` with its equations between them.
 fn with_equations(shape: &Shape, index: usize, runs: Vec<calc_host::ShapeTextRun>, color: &dyn Fn(Option<&calc_host::ShapeColour>) -> String) -> Vec<ShapeParagraphRun> {
     let letters = |run: &calc_host::ShapeTextRun| lettered(run, &color(run.colour.as_ref()));
@@ -213,7 +219,7 @@ fn with_equations(shape: &Shape, index: usize, runs: Vec<calc_host::ShapeTextRun
             strike: false,
             raise: None,
             spacing: None,
-            math: crate::omml::convert(&equation.markup),
+            math: crate::omml::convert(&equation.markup, alone(shape, equation)),
         });
     }
     out.extend(open.iter().chain(runs.as_slice()).flat_map(letters));
@@ -382,7 +388,9 @@ pub fn drawn(shape: &Shape, theme: &[String], lines: &[i64]) -> Option<DrawnShap
                         with_equations(shape, i, runs.clone(), &|colour| colour.and_then(|c| css(c, theme)).unwrap_or_else(default_colour))
                     });
                     // An equation with a line to itself says how it stands in it.
-                    let own = shape.equations.iter().find(|own| own.paragraph == i && text.is_empty()).and_then(|own| crate::omml::alignment(&own.markup));
+                    let own = shape.equations.iter()
+                        .find(|own| own.paragraph == i && (own.markup.local == "oMathPara" && text.is_empty() || alone(shape, own)))
+                        .map(|own| crate::omml::alignment(&own.markup));
                     let align = own.map(str::to_owned).or_else(|| body.alignment.get(i).cloned().flatten()).unwrap_or_else(|| "l".into());
                     paragraph(text, align, runs, body.paragraphs.get(i), pixels_of(body.size.unwrap_or(calc_host::DEFAULT_TEXT_SIZE)))
                 })
