@@ -107,7 +107,7 @@ impl Page {
         Self::on(SkinHost::new(workbook), install, startup)
     }
 
-    fn on(host: SkinHost, install: impl FnOnce(&mut Registry), startup: dna_kit::arrange::Startup) -> Self {
+    pub fn on(host: SkinHost, install: impl FnOnce(&mut Registry), startup: dna_kit::arrange::Startup) -> Self {
         let owner = Owner::new();
         owner.set();
         let sheet = host.with_session(calc_skin::SelectionCause::Open, |session| Sheet::of(session.host().sheets()[0].id()));
