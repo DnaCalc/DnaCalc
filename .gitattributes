@@ -22,3 +22,5 @@ crates/calc-doc/tests/fixtures/drawing/pictures/** -text
 tools/calc-verdict/tests/fixtures/portfolio/witness-set-2.vector.jsonl text eol=lf
 # The questions that Excel was asked and its answers are compared as text: the same line ends in every checkout.
 crates/calc-host-vba/tests/fixtures/** text=auto eol=lf
+# A patch applies only with the line ends it was made with.
+migration/exceldna-visual-studio/*.patch -text
