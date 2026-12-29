@@ -56,7 +56,8 @@ def anchor(row, body, rows=3):
             f'<xdr:ext cx="3048000" cy="{rows * 190500}"/>{body}<xdr:clientData/></xdr:oneCellAnchor>')
 
 
-mean = fraction(r("𝑎+𝑏"), r("2"))
+# Slanted letters stand in runs of their own: in "+𝑏" as one run, Excel 16.0.20729 loses the 𝑏.
+mean = fraction(r("𝑎") + r("+") + r("𝑏"), r("2"))
 square = f'<m:sSup><m:e>{r("𝑥", size=1400, fill=RED)}</m:e><m:sup>{r("2", size=1400, fill=RED)}</m:sup></m:sSup>'
 boxed = f'{r("𝐱", "b")}{r("=")}<m:borderBox><m:e>{r("𝑦")}</m:e></m:borderBox>'
 group = (f'<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="5" name="Group 4"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr><a:xfrm><a:off x="609600" y="{17 * 190500}"/><a:ext cx="3048000" cy="1143000"/>'
