@@ -16,18 +16,20 @@ pub(crate) const MOST: f64 = f64::from_bits(1923 << 52);
 /// 2^-64: half a unit in the last place of a 64-bit number from 1 to 2.
 const HALF_64: f64 = f64::from_bits((1023 - 64) << 52);
 
+/// Whether fused operations are used, chosen when the crate is built (PF.3); the answers are the same.
+pub(crate) const FUSED: bool = cfg!(any(target_arch = "aarch64", target_feature = "fma"));
+
 /// Whether `result`, whose exact value is `result + error`, is what rounding to 64 bits first gives too. `false`
 /// also for some results that are, and for one that is no number or very large.
 #[inline(always)]
 pub(crate) fn rounds_once(result: f64, error: f64) -> bool {
-    /// Just under half a unit in the last place of a number from 1 to 2: 2^-53 * (1 - 2^-10).
-    const NEAR_HALF: f64 = f64::from_bits(((1023 - 54) << 52) | (0x3ff << 43));
-    let power = power_of(result);
-    let error = error.abs();
-    // Under a power of two the numbers are twice as close. Exactly in the middle, as sums often are, 64 bits hold
-    // the value itself, which then goes to the even number here too.
-    (result.abs() < MOST)
-        & (((error <= power * NEAR_HALF) & ((result.abs() != power) | (error <= power * (NEAR_HALF * 0.5)))) | (error == power * HALF))
+    /// Rounding to 64 bits moves a number near the middle by at most 2^-11 of its distance from `result`.
+    const FARTHER: f64 = 1.0 + 1.0 / 1024.0;
+    // Not 0 where the exact number lies in the middle between `result` and the next number, or nearly.
+    let step = (result + error * FARTHER) - result;
+    // Exactly in the middle, as sums often are, 64 bits hold the value itself, which then goes to the even number
+    // here too.
+    (result.abs() < MOST) & ((step == 0.0) | (step == error + error))
 }
 
 /// 2^-53, half a unit in the last place of a number from 1 to 2.
@@ -69,10 +71,9 @@ pub(crate) fn sum_error(a: f64, b: f64, sum: f64) -> f64 {
     (a - (sum - taken)) + (b - taken)
 }
 
-/// A polynomial, its coefficients in ascending degree, with each product and each sum stored. Whether it uses fused
-/// operations is chosen when the crate is built (PF.3); the answer is the same.
+/// A polynomial, its coefficients in ascending degree, with each product and each sum stored.
 pub(super) fn polynomial(x: f64, coefficients: impl DoubleEndedIterator<Item = f64>) -> Option<f64> {
-    polynomial_by::<{ cfg!(any(target_arch = "aarch64", target_feature = "fma")) }>(x, coefficients)
+    polynomial_by::<FUSED>(x, coefficients)
 }
 
 #[inline(always)]

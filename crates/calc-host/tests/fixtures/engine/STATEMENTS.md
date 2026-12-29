@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **789 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **799 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 789 or select a group](#run-from-the-repository-root).
+[Run all 799 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -85,6 +85,45 @@ This snapshot covers all 957 workbooks on 29 December 2026. Only the cases under
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 
 ## Further experiments
+
+### Two subtotals of the same hidden cell can differ by 8 in either direction
+
+[Charles Williams](https://www.decisionmodels.com/calcsecretsi.htm) describes volatility in OFFSET, INDIRECT, SUMIF, IF branches and formulas that depend on volatile cells. We used the [filter outside the subtotal range](ms-filterscope-repeat/scenario.json) to make differences in recalculation visible. The tests record values after each operation. They do not count function calls.
+
+In [the OFFSET case](cw-filtervolatile-offset/scenario.json), D4 holds 8. F1 contains `=SUBTOTAL(9,D4)`, F2 contains `=SUBTOTAL(9,OFFSET(D4,0,0))` and F3 subtracts F2 from F1. The filter covers A1:A3. DNA Calc gives 8, 8 and zero at every step.
+
+| Step | Operation | Excel F1 | Excel F2 | Excel F3 |
+|---|---|---:|---:|---:|
+| 1 | Hide row 4 | 8 | 8 | 0 |
+| 2 | Filter A1:A3 for values below 4 | 8 | 0 | 8 |
+| 3 | Calculate | 8 | 0 | 8 |
+| 4 | Remove the filter | 8 | 0 | 8 |
+| 5 | Calculate | 8 | 8 | 0 |
+
+At step 2 Excel returns zero (`n:0000000000000000`) for F2 and DNA Calc returns 8 (`n:4020000000000000`). Both [the direct reference alone](cw-filtervolatile-direct/scenario.json) and [the INDEX control](cw-filtervolatile-index/scenario.json) agree throughout.
+
+- [Filter before hiding](cw-filtervolatile-reverse/scenario.json) and Excel gives zero for both subtotals. Removing the filter and calculating brings back only the OFFSET result, making F3 **−8** (`n:c020000000000000`). Full calculation restores agreement. [INDIRECT](cw-filtervolatile-indirect/scenario.json) gives both +8 and −8 in one run when full calculation intervenes. [Calculating all three cells together in manual mode](cw-filtervolatile-manual/scenario.json) keeps their difference at zero.
+- Three pairs add zero to the same direct subtotal. Excel gives **0 and 8** at step 2 in each pair. Compare [TODAY in an unused branch with a reference to a volatile cell there](cw-filtervolatile-branch/scenario.json), [INDEX selecting a volatile or constant zero](cw-filtervolatile-selected/scenario.json) and [a short or full SUMIF sum range](cw-filtervolatile-sumif/scenario.json). DNA Calc gives 8 for both members. The recorded values are independent of the date.
+- [An identical edit also separates two readers](cw-filtervolatile-dirty/scenario.json). After filtering, entering 1 in K8 leaves both at 8. At step 4 entering 1 over 1 in H8 changes only the Excel subtotal with `+0*H8` to zero. After removing the filter, another identical H8 entry brings it back to 8.
+
+```powershell
+cargo xtask scenario --case cw-filtervolatile-branch --case cw-filtervolatile-direct --case cw-filtervolatile-dirty --case cw-filtervolatile-index --case cw-filtervolatile-indirect --case cw-filtervolatile-manual --case cw-filtervolatile-offset --case cw-filtervolatile-reverse --case cw-filtervolatile-selected --case cw-filtervolatile-sumif --out target/filter-volatile
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 10 workbooks and 84 states. Of 252 formula readings, 202 matched and 50 differed. A fresh Excel session reproduced all 84 states in 10 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / Volatile Functions and IF](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-branch](cw-filtervolatile-branch/scenario.json) | Compare TODAY in an unused branch with an unused reference to a volatile cell. | 6 | 0 |
+| [Charles Williams / Volatile Functions](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-direct](cw-filtervolatile-direct/scenario.json) | Remove OFFSET and its dependent while leaving all operations in place. | 0 | 0 |
+| [Charles Williams / Volatile Functions](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-dirty](cw-filtervolatile-dirty/scenario.json) | Re-enter the same value in a zero-weighted precedent after an unrelated edit. Repeat after clearing the filter. | 6 | 0 |
+| [Charles Williams / Volatile Functions](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-index](cw-filtervolatile-index/scenario.json) | Replace OFFSET with INDEX pointing to D4. Keep the subtraction. | 0 | 0 |
+| [Charles Williams / Volatile Functions](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-indirect](cw-filtervolatile-indirect/scenario.json) | Compare a direct reference with INDIRECT. Issue a full calculation before removing the filter. | 8 | 0 |
+| [Charles Williams / Volatile Functions](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-manual](cw-filtervolatile-manual/scenario.json) | Hide first in automatic mode and then switch to manual. Calculate both readers and the difference together. | 4 | 0 |
+| [Charles Williams / Volatile Functions](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-offset](cw-filtervolatile-offset/scenario.json) | Hide row 4 and filter rows 1 to 3. Read D4 directly and through OFFSET, then subtract the results. | 6 | 0 |
+| [Charles Williams / Volatile Functions](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-reverse](cw-filtervolatile-reverse/scenario.json) | Filter before hiding the row. Calculate after removing the filter while D4 remains hidden. | 8 | 0 |
+| [Charles Williams / Dependents of Volatile functions](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-selected](cw-filtervolatile-selected/scenario.json) | Add zero through INDEX. Select either the volatile zero or a constant zero outside the filtered rows. | 6 | 0 |
+| [Charles Williams / Volatile Functions and SUMIF](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-sumif](cw-filtervolatile-sumif/scenario.json) | Add zero from SUMIF with two different sum range lengths. Keep all arguments away from the filtered rows. | 6 | 0 |
 
 ### Hiding an already hidden row switches a subtotal twice
 
@@ -1834,7 +1873,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 789 cases against saved Excel readings.
+# Replay all 799 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.

@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-filtervolatile-direct",
+  "shape": [
+    "filtervolatile"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://www.decisionmodels.com/calcsecretsi.htm",
+    "section": "Volatile Functions",
+    "statement": "Williams lists OFFSET and INDIRECT as volatile and INDEX as nonvolatile in modern Excel. A volatile function can make its containing formula recalculate even in an unused IF branch."
+  },
+  "description": "Remove OFFSET and its dependent while leaving all operations in place.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Amount",
+          "A2": 2,
+          "A3": 4,
+          "D4": 8,
+          "F1": "=SUBTOTAL(9,D4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",4,1],
+    ["filter","Grid!A1:A3",1,"<4"],
+    ["calculate"],
+    ["filter-off","Grid"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

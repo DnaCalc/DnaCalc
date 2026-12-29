@@ -17,6 +17,7 @@ calc-skin = { path = "../calc-skin" }
 base64 = "=0.22.1"
 calc-func = { path = "../calc-func" }
 jpeg-encoder = { version = "0.7.0", default-features = false }
+encoding_rs = "=0.8.44"
 gif = { version = "0.14.0", default-features = false, features = ["std", "color_quant"] }
 resvg = { version = "0.50.0", default-features = false, features = ["text", "raster-images"] }
 

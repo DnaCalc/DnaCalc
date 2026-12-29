@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-filtervolatile-sumif",
+  "shape": [
+    "filtervolatile"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://www.decisionmodels.com/calcsecretsi.htm",
+    "section": "Volatile Functions and SUMIF",
+    "statement": "Williams reports that a SUMIF whose sum range is shorter than its criteria range can be volatile even when it reads the same cells as the equally sized version."
+  },
+  "description": "Add zero from SUMIF with two different sum range lengths. Keep all arguments away from the filtered rows.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Amount",
+          "A2": 2,
+          "A3": 4,
+          "D4": 8,
+          "H8": 1,
+          "H9": 2,
+          "I8": 1,
+          "I9": -1,
+          "F1": "=SUBTOTAL(9,D4)+SUMIF(H8:H9,\">0\",I8)",
+          "F2": "=SUBTOTAL(9,D4)+SUMIF(H8:H9,\">0\",I8:I9)",
+          "F3": "=F1-F2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",4,1],
+    ["filter","Grid!A1:A3",1,"<4"],
+    ["calculate"],
+    ["filter-off","Grid"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
