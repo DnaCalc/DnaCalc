@@ -1,8 +1,8 @@
-use crate::{edits, page::Page, reading, state::State};
+use crate::{edits, model, page::Page, reading, sources::Asked, state::State};
 use any_spawner::Executor;
 use calc_host::{FormatProfile, HostOptions, HostSession, MemorySource, OpenPolicy, SavePolicy, blank_package};
 use calc_skin::{Change, ModelChange, NameChange, NameScope, SelectionCause, grid::Key};
-use dna_kit::{Focus, changes::{enter, on_new_sheet, submit}};
+use dna_kit::{Focus, Live, changes::{enter, on_new_sheet, submit}};
 use leptos::prelude::*;
 use std::sync::Arc;
 
@@ -10,6 +10,16 @@ fn open(bytes: Vec<u8>) -> Page {
     let options = HostOptions { locale: FormatProfile::for_culture("en-US"), ..Default::default() };
     let source = Arc::new(MemorySource::new(bytes));
     Page::from_workbook(HostSession::open(source, &OpenPolicy::default(), options).unwrap())
+}
+
+fn read(page: &Page, view: reading::Reading) -> reading::Drawn {
+    for _ in 0..20 {
+        Executor::poll_local();
+        let _ = view.drawn.get_untracked();
+        page.settle();
+    }
+    assert_eq!(view.refused.get_untracked(), None);
+    view.drawn.get_untracked().unwrap()
 }
 
 fn sales(page: &Page, row: u32, column: u32) -> Key {
@@ -50,13 +60,7 @@ fn headers() {
         let state = State::default();
         state.choose("Orders".into());
         let view = reading::follow(session, state);
-        for _ in 0..20 {
-            Executor::poll_local();
-            let _ = view.drawn.get_untracked();
-            page.settle();
-        }
-        assert_eq!(view.refused.get_untracked(), None);
-        let drawn = view.drawn.get_untracked().unwrap();
+        let drawn = read(&page, view);
         assert_eq!(drawn.source.name, "Orders");
         assert_eq!(drawn.source.columns[drawn.plan.lanes.column], "Status");
         assert_eq!(drawn.lanes.iter().map(|g| g.text.as_str()).collect::<Vec<_>>(), ["New", "Sent"]);
@@ -76,4 +80,53 @@ fn headers() {
         println!("Sales header row {top}: Board {:?}, Previous and Status after move, Redo and reopen: {moved:?}", drawn.source.columns);
         assert_eq!(moved, ["New", "Sent"], "a Status move must preserve Previous");
     }
+}
+
+#[test]
+fn filter() {
+    Executor::init_futures_executor().unwrap();
+    let mut differences = Vec::new();
+    for (code, other) in [("AA", "7"), ("7", "8"), ("'007", "8"), ("'007", "7")] {
+        let page = open(blank_package());
+        let session = page.session;
+        let mut changes = Vec::new();
+        for (r, row) in [
+            ["Task", "Status", "Code"], ["Car", "Open", code], ["Van", "Done", other], ["Box", "Done", code],
+        ].into_iter().enumerate() {
+            for (c, value) in row.into_iter().enumerate() {
+                changes.push(enter(page.at(r as u32 + 1, c as u32 + 1), value));
+            }
+        }
+        submit(session, "Fill", changes, || {}).unwrap();
+        page.settle();
+        let state = State::default();
+        let view = reading::follow(session, state);
+        assert_eq!(read(&page, view).rows(), 3);
+        let list = view.read.get_untracked().unwrap();
+        state.overview.set(true);
+        let ask = Asked::new(session);
+        let formula = model::largest_of(&list.source, &list.facts).unwrap();
+        let query = Some((list.source.body().unwrap().0, formula));
+        untrack(|| ask.at(query.clone()));
+        page.settle();
+        let Live::Ready(answer) = untrack(|| ask.at(query)) else { panic!("no overview") };
+        let groups = model::largest(&answer);
+        let choice = &groups[2][0];
+        assert_eq!(choice.count, 2);
+        assert_eq!(choice.text, page.shown(page.at(2, 3)));
+        assert_eq!(choice.text, page.shown(page.at(4, 3)));
+        assert_ne!(choice.text, page.shown(page.at(3, 3)));
+        // The value passed by the overview's button, including its spelling and type marker.
+        state.only.set(model::Only { value: Some((2, choice.entry.clone())), ..Default::default() });
+        state.overview.set(false);
+        let drawn = read(&page, view);
+        let rows = drawn.cards.keys().copied().collect::<Vec<_>>();
+        println!("Code {code}, other {other}: {choice:?} -> rows {rows:?}");
+        if rows != [2, 4] || drawn.rows() != 2 {
+            differences.push((code, other, rows));
+        }
+        state.only.set(model::Only::default());
+        assert_eq!(read(&page, view).rows(), 3);
+    }
+    assert!(differences.is_empty(), "expected rows 2 and 4: {differences:?}");
 }
