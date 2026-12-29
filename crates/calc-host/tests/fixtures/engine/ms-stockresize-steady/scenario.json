@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-stockresize-steady",
+  "shape": [
+    "stockresize"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior",
+    "section": "Dynamic array formulas and spilled array behavior",
+    "statement": "Structured references follow the rows added to or removed from an Excel table."
+  },
+  "description": "Keep both rows in Stock and write into the child. Clear the obstruction after calculating.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Cost",
+          "A2": 10,
+          "A3": 20,
+          "D1": "=Stock[Cost]",
+          "F1": "=SUM(D1#)"
+        },
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "A1:A3"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!D2",99],
+    ["calculate-range","Grid!F1"],
+    ["calculate"],
+    ["clear","Grid!D2"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

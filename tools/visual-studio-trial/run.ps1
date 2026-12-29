@@ -22,17 +22,20 @@ if ($patched) {
     $source = "$work\ExcelDna"; $change = "$here\..\..\migration\exceldna-visual-studio\dna-calc-launch-profile.patch"
     git clone -q -c core.autocrlf=false https://github.com/Excel-DNA/ExcelDna.git $source; git -C $source checkout -q 9f4798e4
     git -C $source apply $change; if ($LASTEXITCODE) { throw 'the change does not apply' }
-    # The rest of the package is the published one.
+    # The rest of the package is the published one, whose parts look for each other by their version.
     dotnet new classlib -o "$work\get" | Out-Null; dotnet add "$work\get" package ExcelDna.AddIn --version $preview --no-restore | Out-Null
     dotnet add "$work\get" package ExcelDna.AddIn --version $preview | Out-Null
     $package = "$env:USERPROFILE\.nuget\packages\exceldna.addin\$preview"; $tests = "$source\Source\Tests"
     New-Item -ItemType Directory -Force "$tests\.exceldna.addin" | Out-Null; Copy-Item "$package\tools" "$tests\.exceldna.addin" -Recurse
-    dotnet build "$source\Source\ExcelDna.AddIn.Tasks" -c Release -v q -nologo; if ($LASTEXITCODE) { throw 'the change does not build' }
+    dotnet build "$source\Source\ExcelDna.AddIn.Tasks" -c Release -v q -nologo -m:1 -p:AssemblyVersion=1.1.0.0; if ($LASTEXITCODE) { throw 'the change does not build' }
     if ($Part -eq 'excel-dna') {
         # There is no Excel, and these tests only look at what is written: any program of 64 bits stands for it.
         $env:ExcelDnaExcelExePath = "$env:WINDIR\System32\notepad.exe"
-        dotnet test "$tests\ExcelDna.AddIn.Tasks.IntegrationTests" --filter 'FullyQualifiedName~NET6LaunchSettingsTests' --logger 'console;verbosity=normal' *>&1 | Tee-Object "$result\excel-dna-tests.txt" | Select-Object -Last 60
-        Say 'the tests of Excel-DNA' (-not $LASTEXITCODE)
+        dotnet build "$tests\ExcelDna.AddIn.Tasks.IntegrationTests" -c Release -v q -nologo
+        $console = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -find '**\TestPlatform\vstest.console.exe' | Select-Object -First 1
+        $bin = "$tests\ExcelDna.AddIn.Tasks.IntegrationTests\bin\Release\net472"
+        & $console "$bin\ExcelDna.AddIn.Tasks.IntegrationTests.dll" "/TestAdapterPath:$bin" '/TestCaseFilter:FullyQualifiedName~NET6LaunchSettingsTests' *>&1 | Tee-Object "$result\excel-dna-tests.txt" | Select-String '^\s*(Passed|Failed|Skipped|Total|Error)|No test' | ForEach-Object Line
+        Say 'the tests of Excel-DNA' ((Get-Content "$result\excel-dna-tests.txt" -Raw) -match 'Test Run Successful')
         $env:ExcelDnaExcelExePath = $null
     }
     Copy-Item "$source\Package\ExcelDna.AddIn\build\ExcelDna.AddIn.targets" "$package\build"
@@ -90,6 +93,7 @@ function Trial($name) {
         Ask { $dte.Solution.SolutionBuild.Build($true) } 300
         $xll = Get-ChildItem "$work\$name\bin" -Recurse -Filter "$name-AddIn64.xll" | Where-Object FullName -notmatch publish
         Say "Visual Studio built the add-in" $xll "$($xll.FullName)"
+        if (-not $xll) { dotnet build "$work\$name" -v q -nologo | Select-Object -Last 20; & (Join-Path $studio.installationPath 'MSBuild\Current\Bin\MSBuild.exe') "$work\$name" /v:q /nologo | Select-Object -Last 20; throw 'there is nothing to debug' }
         Copy-Item "$work\$name\Properties\launchSettings.json" "$result\$name-launchSettings.json"
         Get-Content "$work\$name\Properties\launchSettings.json" -Raw
         $written = (Get-Content "$work\$name\Properties\launchSettings.json" -Raw | ConvertFrom-Json).profiles

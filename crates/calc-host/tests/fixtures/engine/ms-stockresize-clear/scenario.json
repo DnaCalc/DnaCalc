@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-stockresize-clear",
+  "shape": [
+    "stockresize"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior",
+    "section": "Dynamic array formulas and spilled array behavior",
+    "statement": "A dynamic array can change size. An obstacle in the output range prevents it from spilling."
+  },
+  "description": "Clear the new value before calculating anything. Calculate the spill total while the anchor still shows its earlier result.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "D1": "=SEQUENCE(A1)",
+          "F1": "=SUM(D1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",1],
+    ["set","Grid!D2",99],
+    ["clear","Grid!D2"],
+    ["calculate-range","Grid!F1"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
