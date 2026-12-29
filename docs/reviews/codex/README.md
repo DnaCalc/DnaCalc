@@ -14,6 +14,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Copying a due date in PowerShell moves it forward 1,462 days](table-date.md) in a workbook using the 1904 calendar | DNA Calc 588c3093f |
 | Open | [Exporting a table hides a price error from SUM](table-error.md), giving 17 even when the source total is #DIV/0! | DNA Calc 588c3093f |
 | Open | [OK in Function Arguments with no edit](empty-argument.md) turns a missing price into 12 and doubles an average, including on reopen | DNA Calc 8404e2875 |
+| Open | [Writing a formula back after a table rename drops all sales](table-let.md) and saves 6 instead of 51 when a LET name matches | DNA Calc 0354694cb |
 | Open | [Confirming an add-in's previous selection turns a whole column into one cell](repeat-reference.md), changing a total from 182 to 7 | DNA Calc 8404e2875 |
 | Open | [Naming one argument in PowerShell drops an amount](mixed-arguments.md), changing a sum from 178 to 3 | DNA Calc 588c3093f |
 | Open | [An unused form makes a macro write 2 instead of 175](page-members.md) when its control and page names match an unrelated property access | DNA Calc 278a68fb4 |

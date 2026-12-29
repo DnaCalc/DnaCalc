@@ -1,0 +1,32 @@
+# control: write the displayed formula back with a different LET name | 39/39/39/51/51
+Dim s As Worksheet, t As ListObject, f As String
+Set s = Worksheets("Data")
+s.Range("A1").Value2 = "Amount": s.Range("A2").Value2 = 17: s.Range("A3").Value2 = 19
+Set t = s.ListObjects.Add(xlSrcRange, s.Range("A1:A3"), , xlYes): t.Name = "Sales"
+s.Range("C1").Formula2 = "=LET(fee,3,SUM(Sales)+fee)"
+r = s.Range("C1").Value2
+t.Name = "Orders"
+r = r & "/" & s.Range("C1").Value2
+s.Range("C1").Formula2 = s.Range("C1").Formula2
+r = r & "/" & s.Range("C1").Value2
+s.Range("A3").Value2 = 31
+r = r & "/" & s.Range("C1").Value2
+f = ThisWorkbook.Path & "\amount.xlsm": ThisWorkbook.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data"): Application.CalculateFullRebuild
+r = r & "/" & s.Range("C1").Value2
+# the table gets the name already used inside LET | 39/39/39/51/51
+Dim s As Worksheet, t As ListObject, f As String
+Set s = Worksheets("Data")
+s.Range("A1").Value2 = "Amount": s.Range("A2").Value2 = 17: s.Range("A3").Value2 = 19
+Set t = s.ListObjects.Add(xlSrcRange, s.Range("A1:A3"), , xlYes): t.Name = "Sales"
+s.Range("C1").Formula2 = "=LET(Orders,3,SUM(Sales)+Orders)"
+r = s.Range("C1").Value2
+t.Name = "Orders"
+r = r & "/" & s.Range("C1").Value2
+s.Range("C1").Formula2 = s.Range("C1").Formula2
+r = r & "/" & s.Range("C1").Value2
+s.Range("A3").Value2 = 31
+r = r & "/" & s.Range("C1").Value2
+f = ThisWorkbook.Path & "\amount.xlsm": ThisWorkbook.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data"): Application.CalculateFullRebuild
+r = r & "/" & s.Range("C1").Value2
