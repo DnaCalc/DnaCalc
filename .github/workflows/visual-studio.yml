@@ -6,6 +6,9 @@ on:
       machine:
         description: "windows-2025-vs2026, or windows-2022 for Visual Studio 2022"
         default: windows-2025-vs2026
+      parts:
+        description: excel-dna and excel-dna-net48 use Excel-DNA with the change in migration/exceldna-visual-studio
+        default: '["net10.0-windows", "net48", "templates", "excel-dna", "excel-dna-net48"]'
 permissions:
   contents: read
 jobs:
@@ -13,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [net10.0-windows, net48, templates]
+        part: ${{ fromJSON(inputs.parts) }}
     name: ${{ matrix.part }}
     runs-on: ${{ inputs.machine }}
     timeout-minutes: 45
