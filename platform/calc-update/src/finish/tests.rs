@@ -365,11 +365,13 @@ fn an_exchange_that_is_cut_off_is_settled_at_the_next_start() {
 const ANY_NAME: &str = "/bin/sh";
 
 /// A program that runs, as `name` in the installation, until it is killed or let go: it waits for a line.
+/// `cp` writes the file, not this process: a program that another test is just starting would have a copy of the open
+/// file for a moment, and the system starts no program that is open for writing ("Text file busy").
 #[cfg(unix)]
 fn runs_from(it: &Try, name: &str) -> std::process::Child {
     let program = it.installed(name);
     fs::create_dir_all(program.parent().unwrap()).unwrap();
-    fs::copy(ANY_NAME, &program).unwrap();
+    assert!(Command::new("cp").arg(ANY_NAME).arg(&program).status().unwrap().success());
     Command::new(program).args(["-c", "read line"]).stdin(Stdio::piped()).spawn().unwrap()
 }
 
