@@ -534,10 +534,12 @@ pub fn reach_new_rows(root: &ModelRoot, formula: &str, at: CellKey, data: GridAr
         return None;
     }
     let whole = format!("={}", formula.strip_prefix('=').unwrap_or(formula));
+    let mut units: Vec<u16> = whole.encode_utf16().collect();
     let mut found: Vec<(usize, usize)> = reference_sites(root, &whole, at)
         .into_iter()
-        .filter(|(_, _, area)| {
-            area.last().row() == data.last().row() && data.contains(area.last())
+        // A reference to one cell stays, `A2:A2` is a range (Excel 16.0.20729, engine cases other-tablereach-*).
+        .filter(|(start, end, area)| {
+            units[*start..*end].contains(&u16::from(b':')) && area.last().row() == data.last().row() && data.contains(area.last())
                 && (data.first().column()..=data.last().column()).contains(&area.first().column())
                 && (area.first().row() == data.first().row() || header && area.first().row() + 1 == data.first().row())
         })
@@ -547,7 +549,6 @@ pub fn reach_new_rows(root: &ModelRoot, formula: &str, at: CellKey, data: GridAr
         return None;
     }
     found.sort_unstable();
-    let mut units: Vec<u16> = whole.encode_utf16().collect();
     let digits = |unit: &u16| (u16::from(b'0')..=u16::from(b'9')).contains(unit);
     let last = (i64::from(data.last().row()) + count).to_string();
     for (start, end) in found.into_iter().rev() {

@@ -1,0 +1,272 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "entrytable-formulas",
+  "shape": [
+    "entrytable"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "entries beside a table",
+    "statement": "A table takes in what is entered right under or beside it, or makes a total row of it."
+  },
+  "description": "Formulas that do not read the table, entered right under a table of two columns, in either column, by Formula and by Formula2, and under a table of one column.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "First",
+        "cells": {
+          "A1": "Item",
+          "B1": "Cost",
+          "A2": "a",
+          "B2": 10,
+          "H1": 10,
+          "J1": "=ROWS(TFirst)",
+          "J2": "=ROWS(TFirst[#All])",
+          "J3": "=COLUMNS(TFirst)",
+          "J4": "=SUM(TFirst)",
+          "J5": "=IFERROR(SUM(TFirst[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TFirst",
+            "ref": "A1:B2"
+          }
+        ]
+      },
+      {
+        "name": "Second",
+        "cells": {
+          "A1": "Item",
+          "B1": "Cost",
+          "A2": "a",
+          "B2": 10,
+          "H1": 10,
+          "J1": "=ROWS(TSecond)",
+          "J2": "=ROWS(TSecond[#All])",
+          "J3": "=COLUMNS(TSecond)",
+          "J4": "=SUM(TSecond)",
+          "J5": "=IFERROR(SUM(TSecond[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TSecond",
+            "ref": "A1:B2"
+          }
+        ]
+      },
+      {
+        "name": "Text",
+        "cells": {
+          "A1": "Item",
+          "B1": "Cost",
+          "A2": "a",
+          "B2": 10,
+          "H1": 10,
+          "J1": "=ROWS(TText)",
+          "J2": "=ROWS(TText[#All])",
+          "J3": "=COLUMNS(TText)",
+          "J4": "=SUM(TText)",
+          "J5": "=IFERROR(SUM(TText[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TText",
+            "ref": "A1:B2"
+          }
+        ]
+      },
+      {
+        "name": "Volatile",
+        "cells": {
+          "A1": "Item",
+          "B1": "Cost",
+          "A2": "a",
+          "B2": 10,
+          "H1": 10,
+          "J1": "=ROWS(TVolatile)",
+          "J2": "=ROWS(TVolatile[#All])",
+          "J3": "=COLUMNS(TVolatile)",
+          "J4": "=SUM(TVolatile)",
+          "J5": "=IFERROR(SUM(TVolatile[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TVolatile",
+            "ref": "A1:B2"
+          }
+        ]
+      },
+      {
+        "name": "Newer",
+        "cells": {
+          "A1": "Item",
+          "B1": "Cost",
+          "A2": "a",
+          "B2": 10,
+          "H1": 10,
+          "J1": "=ROWS(TNewer)",
+          "J2": "=ROWS(TNewer[#All])",
+          "J3": "=COLUMNS(TNewer)",
+          "J4": "=SUM(TNewer)",
+          "J5": "=IFERROR(SUM(TNewer[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TNewer",
+            "ref": "A1:B2"
+          }
+        ]
+      },
+      {
+        "name": "Reads",
+        "cells": {
+          "A1": "Item",
+          "B1": "Cost",
+          "A2": "a",
+          "B2": 10,
+          "H1": 10,
+          "J1": "=ROWS(TReads)",
+          "J2": "=ROWS(TReads[#All])",
+          "J3": "=COLUMNS(TReads)",
+          "J4": "=SUM(TReads)",
+          "J5": "=IFERROR(SUM(TReads[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TReads",
+            "ref": "A1:B2"
+          }
+        ]
+      },
+      {
+        "name": "Filled",
+        "cells": {
+          "A1": "Item",
+          "B1": "Cost",
+          "A2": "a",
+          "B2": 10,
+          "H1": 10,
+          "A3": "b",
+          "J1": "=ROWS(TFilled)",
+          "J2": "=ROWS(TFilled[#All])",
+          "J3": "=COLUMNS(TFilled)",
+          "J4": "=SUM(TFilled)",
+          "J5": "=IFERROR(SUM(TFilled[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TFilled",
+            "ref": "A1:B2"
+          }
+        ]
+      },
+      {
+        "name": "Array",
+        "cells": {
+          "A1": "Cost",
+          "A2": 10,
+          "H1": 10,
+          "J1": "=ROWS(TArray)",
+          "J2": "=ROWS(TArray[#All])",
+          "J3": "=COLUMNS(TArray)",
+          "J4": "=SUM(TArray)",
+          "J5": "=IFERROR(SUM(TArray[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TArray",
+            "ref": "A1:A2"
+          }
+        ]
+      },
+      {
+        "name": "Column",
+        "cells": {
+          "A1": "Cost",
+          "A2": "=H1+0",
+          "H1": 10,
+          "J1": "=ROWS(TColumn)",
+          "J2": "=ROWS(TColumn[#All])",
+          "J3": "=COLUMNS(TColumn)",
+          "J4": "=SUM(TColumn)",
+          "J5": "=IFERROR(SUM(TColumn[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TColumn",
+            "ref": "A1:A2"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "type",
+      "First!A3",
+      "=H1+1"
+    ],
+    [
+      "type",
+      "Second!B3",
+      "=H1+1"
+    ],
+    [
+      "type",
+      "Text!A3",
+      "=\"x\""
+    ],
+    [
+      "type",
+      "Volatile!B3",
+      "=NOW()*0+3"
+    ],
+    [
+      "formula",
+      "Newer!B3",
+      "=H1+1"
+    ],
+    [
+      "type",
+      "Reads!B3",
+      "=B2*2"
+    ],
+    [
+      "type",
+      "Filled!B3",
+      "=H1+1"
+    ],
+    [
+      "formula",
+      "Array!A3",
+      "=SEQUENCE(2)"
+    ],
+    [
+      "type",
+      "Column!A3",
+      "=H1+0"
+    ],
+    [
+      "calculate-full"
+    ],
+    [
+      "type",
+      "First!B3",
+      "5"
+    ],
+    [
+      "type",
+      "Second!B4",
+      "7"
+    ],
+    [
+      "set",
+      "Text!A4",
+      "y"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}
