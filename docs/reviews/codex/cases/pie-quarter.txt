@@ -1,0 +1,19 @@
+# below 194, below 25 percent, then reopened | False:97/False:97/False:97
+Dim c As Chart, s As Series, g As ChartGroup, w As Worksheet, b As Workbook, p As String
+Set b = Workbooks.Add(xlWBATWorksheet): Set w = b.Worksheets(1)
+w.Range("B1").Value = "Sales"
+w.Range("A2:B2").Value = Array("A", 97)
+w.Range("A3:B3").Value = Array("B", 194)
+w.Range("A4:B4").Value = Array("C", 485)
+Set c = w.ChartObjects.Add(10, 10, 400, 240).Chart
+c.SetSourceData w.Range("A1:B4"): c.ChartType = xlPieOfPie
+Set s = c.SeriesCollection(1): Set g = c.ChartGroups(1)
+s.HasDataLabels = True
+g.SplitType = xlSplitByValue: g.SplitValue = 194
+r = s.Points(2).SecondaryPlot & ":" & s.Points(4).DataLabel.Text
+g.SplitType = xlSplitByPercentValue: g.SplitValue = 25
+r = r & "/" & s.Points(2).SecondaryPlot & ":" & s.Points(4).DataLabel.Text
+p = ThisWorkbook.Path & "\quarter.xlsx": b.SaveAs p, xlOpenXMLWorkbook: b.Close False
+Set b = Workbooks.Open(p)
+Set s = b.Worksheets(1).ChartObjects(1).Chart.SeriesCollection(1)
+r = r & "/" & s.Points(2).SecondaryPlot & ":" & s.Points(4).DataLabel.Text
