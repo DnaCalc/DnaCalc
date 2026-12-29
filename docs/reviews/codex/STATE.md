@@ -1,13 +1,14 @@
 # Independent review checkpoint
 
-Updated 2026-12-29 13:41 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
+Updated 2026-12-29 13:48 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
 
 Use only codex/findings in both repositories. No production edits. Only cases, scripts, generators and reports, all under docs/reviews/codex. Merge origin/master regularly. Fetch both roughly every 30 minutes, giving new commits priority. Push each finding with `git push origin HEAD:refs/heads/codex/findings`. Never push master. Use this file as the combined checkpoint after each round.
 
 ## Resume here
 
-Both repositories fetched 2026-12-29 13:35 UTC. Fetch again by 14:05. Last report 13:33, next due 17:33 if there is news. Last [look back](METHOD.md) 13:31, next tomorrow or after six active testing hours without a finding since 13:38, whichever comes first. Thirteen proven and open, none repaired or rejected. [One waiting for Excel](excel-questions/cut-nested.md). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
+Both repositories fetched 2026-12-29 13:44 UTC. Fetch again by 14:14. Last report 13:33, next due 17:33 if there is news. Last [look back](METHOD.md) 13:31, next tomorrow or after six active testing hours without a finding since 13:48, whichever comes first. Fourteen proven and open, none repaired or rejected. [One waiting for Excel](excel-questions/cut-nested.md). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
 
+- DNA Calc ef08af54e. [Pasting a heading and formula together](paste-header.md) in manual mode leaves a different formula's 17 under `=61+6`. A new reader shows 18. Splitting the paste gave 67 and 68 (method 1, 13:42–13:48). The two App validation cases still fail on this clean build too.
 - DNA Calc d62ca0311. [Whole-column reentry](whole-reentry.md) is a false alarm in the checker. Comparing two spellings and their saved books (method 2, 13:33–13:38) distinguished that from a wrong calculation. The shifts, What-if and desktop checks below produced no further finding by 13:41.
 - DNA Calc d8235ca46. New [relative limit](entry-relative.md) and [formula](entry-formula.md) reports. The same rows checked separately give the right decision. Both failures reproduced again at 92e429c62. The [Undo](visibility.md) and [button](button.md) reports published after the previous checkpoint are included in the twelve.
 - DNA Calc 0737b2069. Three new reports. A table resize silently omits a row from an imported sum with reversed endpoints. A mixed MathML and text expression shows the same term twice. The reference checker flags valid table growth. Use a file when ordinary entry would normalize away the interesting detail.
@@ -17,7 +18,7 @@ Both repositories fetched 2026-12-29 13:35 UTC. Fetch again by 14:05. Last repor
 
 ### Next work
 
-1. Give new commits priority. Next compare table and spill neighbours in d752ac135 and 4e786f5a9, then range edits and names in ddc3052ba. Check readers, formula text and independent expected values after Undo and Redo. Moving only a spill anchor was refused on loading in the last round, overlapping dc-v3ikr.53. Check the existing engine fixtures before generating cases.
+1. Give new commits priority. For 4e786f5a9 the table replay side was exercised below. Check the other side next: a blocked spill beside a reader before and after switching iteration on. Then check ddc3052ba with a named range containing blanks, an unrelated change, a fill inside it and an edit just outside it. Moving only a spill anchor was refused on loading earlier, overlapping dc-v3ikr.53. Check the existing engine fixtures before generating cases.
 2. The first 171 scenarios included 60 rejected data table edits. Reran those with the correct D1:E4 rectangle, plus patterns for sorting, displayed precision and names. All 114 corrected inputs ran. Another 36 name changes isolated differences on saving and reentering the @ prefix, overlapping open dc-v3ikr.68 and dc-hkebk. Do not count them as new faults. Trials with 480 results agreed with entry and forced calculation. Sixteen shared range scenarios gave 51,172 comparisons without a discrepancy.
 3. Verified 83 compressed and raw answer files from CalcFunc-Evidence against manifest.tsv. Applied 521,741 distinct numeric argument and answer tuples from 13 functions to the library, excluding errors, unsupported rows and non-normal inputs other than zero. At least one of the Intel or AMD models matched each numeric result. Every direct answer obtained matched the general route for its own mode. This does not select a CPU for a recording of unknown provenance. Check recorded errors next and separate processor-specific cases. Check surviving reader formulas after sorting and filtering tables too.
 
@@ -31,7 +32,7 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in eac
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | d62ca031181d3f7fbae861c8b097a7b96a909ed3 | 0a7b6b84b | 570 | 335 |
+| DnaCalc | ef08af54e472b324117977868247f61128ba1b00 | d752ac135 | 574 | 333 |
 | CalcVBA | 9d679613e2e51de17180f1c883f80b47376a5f25 | 9d679613e | 37 | 0 |
 
 ## Work and proof
@@ -121,6 +122,8 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 - 35f8927c6 — 56 automatic and manual shifts, fills, copies and transposes with fixed and dynamic arrays including text and errors. 23,757 comparisons, 56 left out and no failures. Checked 320 final numbers by bits and 102 stale source values separately.
 - e0aa5518a, dc45000aa, d9ba5e0c9, 36f4f5474 — Checked argument handling and whether stopping a debug run leaves a recovery prompt. Six launcher and four journal tests passed. Parsed run.ps1 and checked hello.xlsx contains SayHello("Visual Studio") in A1. No Visual Studio or Windows run.
 - 0a7b6b84b — What-if offered both endpoints of 99 and 100 cells, neither of 101. The three-step result came before each single sum and both results had the expected bits. The existing length, labels and scenarios tests passed through the port.
+- cdcc9c927, ef08af54e, c85e9e0d5 — Checked hashes, operations and counts at each revision. Database criteria: 35 states, 352 matches and 132 known refusals out of 484. CELL with live formats: 135 states, 242 matches, 78 value differences and 57 stale flags out of 377. Counts and meeting spills: 95 states, 481 matches and 85 differences out of 566. All already reported.
+- d752ac135 — Can an external formula replace a formula beside a changed heading? See paste-header.md. Internal copies have source values and did not expose this. Of 100 table copy, sort, delete, filter and row visibility cases with explicit Undo and Redo, excluded four with an absent Price heading and unmodelled readers. The other 96 had 40,452 property comparisons, 96 left out and no alerts. Of 24 further external paste combinations, the two manual replacements of a formula with a changed heading kept the old value. Reduced on the grid port with four controls.
 
 ### CalcVBA
 
