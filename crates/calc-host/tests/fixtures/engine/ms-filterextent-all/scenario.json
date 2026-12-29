@@ -1,0 +1,60 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-filterextent-all",
+  "shape": [
+    "filterextent"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet",
+    "section": "Locate and reset the last cell on a worksheet",
+    "statement": "Formatting an empty cell can move the last cell of the saved worksheet beyond its data."
+  },
+  "description": "Compare all 22 SUBTOTAL codes on one hidden and one visible value, including the single-observation variance errors.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Amount",
+          "A2": 2,
+          "A3": 4,
+          "D4": 8,
+          "F1": "=SUBTOTAL(1,D4:D5)+0*H2",
+          "D5": 12,
+          "F12": "=SUBTOTAL(101,D4:D5)+0*H2",
+          "F2": "=SUBTOTAL(2,D4:D5)+0*H2",
+          "F13": "=SUBTOTAL(102,D4:D5)+0*H2",
+          "F3": "=SUBTOTAL(3,D4:D5)+0*H2",
+          "F14": "=SUBTOTAL(103,D4:D5)+0*H2",
+          "F4": "=SUBTOTAL(4,D4:D5)+0*H2",
+          "F15": "=SUBTOTAL(104,D4:D5)+0*H2",
+          "F5": "=SUBTOTAL(5,D4:D5)+0*H2",
+          "F16": "=SUBTOTAL(105,D4:D5)+0*H2",
+          "F6": "=SUBTOTAL(6,D4:D5)+0*H2",
+          "F17": "=SUBTOTAL(106,D4:D5)+0*H2",
+          "F7": "=SUBTOTAL(7,D4:D5)+0*H2",
+          "F18": "=SUBTOTAL(107,D4:D5)+0*H2",
+          "F8": "=SUBTOTAL(8,D4:D5)+0*H2",
+          "F19": "=SUBTOTAL(108,D4:D5)+0*H2",
+          "F9": "=SUBTOTAL(9,D4:D5)+0*H2",
+          "F20": "=SUBTOTAL(109,D4:D5)+0*H2",
+          "F10": "=SUBTOTAL(10,D4:D5)+0*H2",
+          "F21": "=SUBTOTAL(110,D4:D5)+0*H2",
+          "F11": "=SUBTOTAL(11,D4:D5)+0*H2",
+          "F22": "=SUBTOTAL(111,D4:D5)+0*H2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",4,1],
+    ["number-format","Grid!H8","0.00"],
+    ["filter","Grid!A1:A3",1,"<4"],
+    ["calculate"],
+    ["filter-off","Grid"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

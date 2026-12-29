@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **809 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **826 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 809 or select a group](#run-from-the-repository-root).
+[Run all 826 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -85,6 +85,42 @@ This snapshot covers all 957 workbooks on 29 December 2026. Only the cases under
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 
 ## Further experiments
+
+### Formatting a blank changes which subtotals update on AutoFilter
+
+[Microsoft on the last cell](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) explains why formatting a blank can matter to the saved sheet. The following results measure formula values only. The driver does not read UsedRange. See also [SUBTOTAL codes](https://support.microsoft.com/en-us/excel/functions/subtotal-function) and the [stored zero comparison](cw-filterband-short/scenario.json).
+
+* [Minimal pair](ms-filterextent-format/scenario.json) with [G8 control](ms-filterextent-short/scenario.json) — hide row 4 containing D4 = 8. F1 is `=SUBTOTAL(9,D4)+0*H2`. Both engines still give 8 after formatting blank H8. Filter A1:A3 for values below 4. At step 3 Excel gives +0 (`0000000000000000`) and DNA Calc gives 8 (`4020000000000000`). Formatting G8 keeps both at 8. Formatting J8 or assigning General to H8 reproduces the difference. Even a criterion accepting **both** data rows suffices.
+* Clearing a typed zero before filtering keeps agreement. Clearing the contents of a formatted blank still gives the difference. A formula returning empty text also suffices. In [clearagain](ms-filterextent-clearagain/scenario.json), clearing a stored zero leaves the first result in place, but after filter removal and full calculation the next filter leaves both at 8.
+* [Edges](ms-filterextent-edges/scenario.json) — G2, H2 and H3 give the difference. H1, H4 and I2 keep agreement. It reaches a dependent addition (10 versus 18), ranges extending beyond H and another sheet referring back to Grid!H2. Referring to Out!H2 from Out keeps agreement.
+* [All 22 codes](ms-filterextent-all/scenario.json) — with 8 hidden and 12 visible, codes 1–3 and 5–11 diverge at the filter. Excel gives 12 versus 10 for AVERAGE and #DIV/0! versus a number for sample deviation and variance. MAX gives 12 either way. All codes 101–111 agree. The separate AGGREGATE controls and the bare subtotal also agree at the filter.
+* Formatting after filtering leaves 8 through ordinary calculation. Reapplying the filter changes Excel to 0. In automatic mode the difference persists through removal and ordinary or targeted calculation, then clears on repeated Hide or full calculation. In [manual mode](ms-filterextent-manual/scenario.json) the difference starts on calculation after filtering and clears on calculation after removal. A full calculation while the filter is still active retains the difference in [clearformat](ms-filterextent-clearformat/scenario.json).
+
+```powershell
+cargo xtask scenario --case ms-filterextent-all --case ms-filterextent-allvisible --case ms-filterextent-beyond --case ms-filterextent-clear --case ms-filterextent-clearagain --case ms-filterextent-clearformat --case ms-filterextent-codes --case ms-filterextent-codesplain --case ms-filterextent-cross --case ms-filterextent-edges --case ms-filterextent-empty --case ms-filterextent-format --case ms-filterextent-general --case ms-filterextent-late --case ms-filterextent-manual --case ms-filterextent-repeat --case ms-filterextent-short --out target/filter-extent
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 17 workbooks and 168 states. Of 689 formula readings, 555 matched and 134 differed. A fresh Excel session reproduced all 168 states in 17 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-all](ms-filterextent-all/scenario.json) | Compare all 22 SUBTOTAL codes on one hidden and one visible value, including the single-observation variance errors. | 40 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-allvisible](ms-filterextent-allvisible/scenario.json) | Apply a filter that accepts both rows, then replace it with one that hides a row. | 6 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-beyond](ms-filterextent-beyond/scenario.json) | Format J8 while leaving column H empty. | 4 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-clear](ms-filterextent-clear/scenario.json) | Enter zero in H8, then clear it before filtering. | 0 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-clearagain](ms-filterextent-clearagain/scenario.json) | Clear the previously stored zero, remove the filter and repeat the sequence. | 3 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-clearformat](ms-filterextent-clearformat/scenario.json) | Clear the contents of a formatted blank, filter, calculate in full and reapply. | 5 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-codes](ms-filterextent-codes/scenario.json) | Compare both subtotal groups, counts, AGGREGATE and partially overlapping ranges. | 20 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-codesplain](ms-filterextent-codesplain/scenario.json) | Compare the readers with no formatting change. | 0 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-cross](ms-filterextent-cross/scenario.json) | Compare the same blank reference from another worksheet. | 8 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-edges](ms-filterextent-edges/scenario.json) | Compare the header, both data rows, the first row below and the adjacent column. Include readers of a changed subtotal. | 20 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-empty](ms-filterextent-empty/scenario.json) | Use a formula returning empty text in H8 and reapply after clearing it. | 6 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-format](ms-filterextent-format/scenario.json) | Format blank H8 before applying the filter. | 4 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-general](ms-filterextent-general/scenario.json) | Assign the existing General format to blank H8. | 4 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-late](ms-filterextent-late/scenario.json) | Format blank H8 after filtering and repeat the same filter. | 3 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-manual](ms-filterextent-manual/scenario.json) | In manual mode, calculate after formatting, then after filtering and after removal. | 8 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-repeat](ms-filterextent-repeat/scenario.json) | After removing the filter, calculate the reader and then repeat the hide. | 3 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-short](ms-filterextent-short/scenario.json) | Format G8 before applying the filter. | 0 | 0 |
 
 ### An unrelated zero changes how far AutoFilter reaches
 
@@ -1910,7 +1946,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 809 cases against saved Excel readings.
+# Replay all 826 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.
