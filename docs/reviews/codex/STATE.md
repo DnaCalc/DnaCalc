@@ -1,13 +1,14 @@
 # Independent review checkpoint
 
-Updated 2026-12-29 13:58 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
+Updated 2026-12-29 14:08 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
 
 Use only codex/findings in both repositories. No production edits. Only cases, scripts, generators and reports, all under docs/reviews/codex. Merge origin/master regularly. Fetch both roughly every 30 minutes, giving new commits priority. Push each finding with `git push origin HEAD:refs/heads/codex/findings`. Never push master. Use this file as the combined checkpoint after each round.
 
 ## Resume here
 
-Both repositories fetched 2026-12-29 13:50 UTC. Fetch again by 14:20. Last report 13:33, next due 17:33 if there is news. Last [look back](METHOD.md) 13:31, next tomorrow or after six active testing hours without a finding since 13:54, whichever comes first. Fifteen proven and open, none repaired or rejected. Two waiting for Excel: [cutting nested names](excel-questions/cut-nested.md) and [grouping a sheet span](excel-questions/span-wrappers.md). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
+Both repositories fetched 2026-12-29 14:00 UTC. Fetch again by 14:30. Last report 13:33, next due 17:33 if there is news. Last [look back](METHOD.md) 13:31, next tomorrow or after six active testing hours without a finding since 14:06, whichever comes first. Seventeen proven and open, none repaired or rejected. Two waiting for Excel: [cutting nested names](excel-questions/cut-nested.md) and [grouping a sheet span](excel-questions/span-wrappers.md). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
 
+- DNA Calc 96f49e65d. [Two ratios and their total disappear](array-ratios.md) after an edit in an old array. Changing only the unused error fallback restores them. The [33rd wave](wave-limit.md) is a false alarm in the fuzzer on four existing scenarios. Both verified together at 14:06 on an isolated clean build. The comparisons used the separate formulas and the recorded chains, respectively (13:59–14:07, including the build).
 - DNA Calc ef08af54e. [COUNT loses all four numbers](named-span.md) when a two-cell range across two sheets is named. The second endpoint alone matters, even when identical to the first. The workbook checker found no difference. Direct and named arguments, plus an imported file, separated it (method 2, 13:49–13:54).
 - DNA Calc ef08af54e. [Pasting a heading and formula together](paste-header.md) in manual mode leaves a different formula's 17 under `=61+6`. A new reader shows 18. Splitting the paste gave 67 and 68 (method 1, 13:42–13:48). The two App validation cases still fail on this clean build too.
 - DNA Calc d62ca0311. [Whole-column reentry](whole-reentry.md) is a false alarm in the checker. Comparing two spellings and their saved books (method 2, 13:33–13:38) distinguished that from a wrong calculation. The shifts, What-if and desktop checks below produced no further finding by 13:41.
@@ -19,7 +20,7 @@ Both repositories fetched 2026-12-29 13:50 UTC. Fetch again by 14:20. Last repor
 
 ### Next work
 
-1. Give new commits priority. Next check 19cbecd1f and 6e7a7bcdb: long spill chains with an intermediate reader and a switchable indirect reference. Then 3ecd2c263: lookups beside a blocked circular spill, and deletion of either input to a two-variable table. Start the table with a data-table command. The fuzzer rejects data_tables in the opening description. Moving only a spill anchor was refused on loading earlier, overlapping dc-v3ikr.53.
+1. Give new commits priority. Next check database and SUMIF exclusion with multiple criteria and an array of tests (other part of f54b7d107), then 5c50db974: SCAN and REDUCE with a final addition or subtraction and crossing spills. Compare the gist-scan-* and gc-unblock-shrink recordings before designing variations. For c8ef5624b check data table readers through edits to an input, a header and an unrelated cell. Start a table with a data-table command. Moving only a spill anchor was refused on loading earlier, overlapping dc-v3ikr.53.
 2. The first 171 scenarios included 60 rejected data table edits. Reran those with the correct D1:E4 rectangle, plus patterns for sorting, displayed precision and names. All 114 corrected inputs ran. Another 36 name changes isolated differences on saving and reentering the @ prefix, overlapping open dc-v3ikr.68 and dc-hkebk. Do not count them as new faults. Trials with 480 results agreed with entry and forced calculation. Sixteen shared range scenarios gave 51,172 comparisons without a discrepancy.
 3. Verified 83 compressed and raw answer files from CalcFunc-Evidence against manifest.tsv. Applied 521,741 distinct numeric argument and answer tuples from 13 functions to the library, excluding errors, unsupported rows and non-normal inputs other than zero. At least one of the Intel or AMD models matched each numeric result. Every direct answer obtained matched the general route for its own mode. This does not select a CPU for a recording of unknown provenance. Check recorded errors next and separate processor-specific cases. Check surviving reader formulas after sorting and filtering tables too.
 
@@ -33,7 +34,7 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in eac
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | ef08af54e472b324117977868247f61128ba1b00 | 873fba29d | 580 | 327 |
+| DnaCalc | 96f49e65d2970fbb3057bd5bbf91e5ff635dfc2e | 826e58cd9 | 591 | 318 |
 | CalcVBA | 9d679613e2e51de17180f1c883f80b47376a5f25 | 9d679613e | 37 | 0 |
 
 ## Work and proof
@@ -52,7 +53,7 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 
 ### DnaCalc
 
-297 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only` within the queue at this tip. These are mechanical checks. Both parents are separate work.
+298 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only` within the queue at this tip. These are mechanical checks. Both parents are separate work.
 
 - 110ab1915, 1350f4304 — Equation fixture splits adjacent symbols into separate text runs. Compared drawing text with its parent and checked associated issue updates.
 - 950e9814f — Traced nightly command and working directory through cargo xtask. No release or publish commands run.
@@ -130,6 +131,12 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 - 31a3d7e4d — 32 sheet span variations with edits and sheet moves in automatic and manual modes: 10,296 comparisons, 32 left out, no alert. Direct comparison with the equivalent formula found the two-endpoint failure above. Confirmed in a clean build, both as scenarios and in separate XLSX files. The extra grouping and alias controls are one Excel question, not additional findings.
 - 098fb00b7, 93ec3bcc6 — If a name replaces a direct subtotal without changing its value, do readers count it? Expected inclusion changed as in creator-subtotal-* and creator-nest-spill. 48 cases including LET and spill children: all 2,736 independent checks agreed. Also put the formula in a later criterion and a division error in the excluded result row. 90 cases with five functions, 1 to 4 columns, 6 to 20 cells: all 1,530 checks agreed with selecting the rows first. Together 48,282 property comparisons, 1,218 left out, no alerts.
 - 873fba29d — Verified recording hashes and step order for 23 visibility workbooks. Checked inclusive row endpoints and the filter operations against the recording script. 204 states, 1,279 matched and 22 known differences out of 1,301 formula readings.
+- 2ece38541 — Parsed the three installer trial scripts with PowerShell. The install, silent and interactive jobs passed 8, 10 and 10 arguments respectively, with the expected workbook and mode. Both unsaved edits remain in the trials. Did not run the installer or test its Windows timeout here.
+- 19cbecd1f, 6e7a7bcdb — Can each array grow and shrink when it reads the third cell of the next, directly, through a scalar reader or through INDIRECT? 36 chains of 30 to 48 horizontal arrays. All 45,126 checks of values and occupied cells agreed. On 18 chains 288 fresh comparisons also agreed. A separate modelled check raised the wave-limit false alarm above.
+- 3ecd2c263 — 32 blocked self-references with separate searches and sums: 672 independent checks agreed, 10,428 property comparisons, 1,320 left out. 48 two-variable tables, deleting either input row or column, putting it back, Undo and Redo, also with a signed zero: 1,800 expected values and errors agreed, 15,102 comparisons, 48 left out. Separately checked 24 input deletions each in XLSX and XLSB through two saves and reopens, including removing both inputs. The missing flags, TABLE text and #REF! remained. The initial XML to XLSB conversion was correctly refused; used the second sheet of dc_5sr/features.xlsb for same-format saves.
+- 38d862dc4, 244e9f0ee, 97c861a30, cff3d0f3e — The final engine tree equals the unformatted repair. Calculating one cell in each of one to three independent circles should use its predecessor once. 108 horizontal and vertical examples, limits 1, 2 and 5, both orders: 6,192 checks of displayed bits agreed, including values still marked stale. The threads comparison passed 1,800 checks. The iterated comparison skipped all 1,800; it passed 624 comparisons on the acyclic subtotal cases.
+- f54b7d107 — Checked hashes, operations and counts for 25 recordings at the commit: 269 states, 7,598 matched and 4 differed out of 7,602. Compared old array division with separate formulas, plus and minus ROUND or IFERROR, different fallback and separate divisors. Found the array-ratios refusal in both scenarios and XLSX. The workbook checker gave no alert. See also the two-input deletion checks above. Further database boundaries queued separately.
+- 826e58cd9 — Five rectangular sources covering their anchor gave zero without spilling after entry, an edit, full calculation and rebuild. 490 comparisons, 125 left out, no alert.
 
 ### CalcVBA
 
