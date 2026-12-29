@@ -16,6 +16,8 @@ Every solver puts values in the changing cells, looks at the objective and the c
 
 The Solver is a library of its own. It uses only the engine's public calls. If it needs something they don't offer, the calls are incomplete, and anybody else's solver would miss it too.
 
+Its values are the five types that a cell can hold: number, text, logical, error and empty (SPEC.md, 2.1). The objective and both sides of a constraint must be finite numbers. A trial in which one of them is something else is no candidate, and the search turns away from it. A changing cell can be any of the five, with a list of choices where it isn't a number.
+
 ## 2. What real workbooks ask
 
 We looked through the Enron spreadsheets and 8,882 workbooks from the web. 393 files hold some Solver set-up, and 141 worksheets in 80 files hold a complete one, 139 of them different. Many Enron files are versions of each other, so this is a picture and not a statistic.
