@@ -47,6 +47,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [An error in the first label hides a good What-if range](whatif-label.md) with no warning, even though the worksheet still holds both rows | DNA Calc 8016095dc |
 | Open | [Undo stops at a combined name removal and sheet visibility change](visibility.md) in a skin client | DNA Calc 30e6bf97d |
 | Open | [A macro finds no sort fields in a reopened table](table-sort-key.md) and gets error 1004 when it reapplies the saved sort | DNA Calc 851ef0fbf |
+| Open | [One blank amount stops a PowerShell table export](table-blank.md) even when the same module just imported those rows | DNA Calc 588c3093f |
 | Open | [A heading change stops a macro](header-suffix.md) when the next free name is the one being replaced | DNA Calc 278a68fb4 |
 | Open | [A macro cannot read the last label a split pie counts](other-label.md) by index, even though its point returns the right amount | DNA Calc 2c1d3a83c |
 | Open | [Duplicating a reopened worksheet puts a rectangle in front of its chart](copy-layers.md) and saves that order | DNA Calc 851ef0fbf |
