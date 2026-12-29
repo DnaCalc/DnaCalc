@@ -28,8 +28,8 @@ kept in this repository. It says whether DNA Calc is the same everywhere.
 | `visual-studio` | Visual Studio 2026 or 2022 opens an Excel-DNA project, starts the published DNA Calc with F5 and stops in the add-in |
 | `ci` | The old check of every push. It stays switched off |
 
-`every-system` runs every night at about 02:40 in Johannesburg with the parts `tests` and `values`. The project thread "Test DNA Calc on
-Windows, Linux, Mac" starts it, because GitHub's own clock starts nothing in this repository. The newest result is its latest run:
+`every-system` is to run every night at about 02:40 in Johannesburg with the parts `tests` and `values`. Nothing starts it yet: GitHub's own
+clock starts nothing in this repository, so the start has to come from outside. The newest result is its latest run:
 
 ```sh
 gh api 'repos/DnaCalc/DnaCalc/actions/workflows/every-system.yml/runs?per_page=1' --jq '.workflow_runs[0] | [.conclusion, .head_sha, .html_url] | @tsv'
