@@ -1,24 +1,27 @@
 # Independent review checkpoint
 
-Updated 2026-12-29 11:12 UTC. Continue until asked to stop or this machine cannot build or push. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here if present.
+Updated 2026-12-29 11:40 UTC. Continue until asked to stop or this machine cannot build or push. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here if present.
 
 Use only codex/findings in both repositories. No production edits. Only cases, scripts, generators and reports, all under docs/reviews/codex. Merge origin/master regularly. Fetch both roughly every 30 minutes, giving new commits priority. Push each finding with `git push origin HEAD:refs/heads/codex/findings`. Never push master. Use this file as the combined checkpoint after each round.
 
 ## Resume here
 
-Both repositories fetched 2026-12-29 11:05 UTC and remote tips verified at 11:11. Fetch again by 11:35. First regular report due 13:33, next look back by 16:28 if there is no further finding. No METHOD.md at startup. Five proven and open, none repaired, rejected or waiting for Excel. See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
+Both repositories fetched 2026-12-29 11:36 UTC. Fetch again by 12:06. First regular report due 13:33. Next look back at 17:39 if no newer finding. Eight proven and open, none repaired, rejected or waiting for Excel. No METHOD.md at startup. See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
 
+- DNA Calc 0737b2069. Three new reports. A table resize silently omits a row from an imported sum with reversed endpoints. A mixed MathML and text expression shows the same term twice. The reference checker flags valid table growth. Use a file when ordinary entry would normalize away the interesting detail.
 - DNA Calc 846a73c0e. A structured SUBTOTAL can switch columns when two names differ by spacing. SHEET(text) disagrees with the binder and the any-case host contract on accented names. Controls proved both on a fresh build. The ordinary workbook checks passed the two small cases despite both faults. Compare the user’s input with what is stored.
 - CalcForms 3c6bba2. Changing one byte of a caption changed how the same VBA code decoded on reopen. Tested the exact DNA Calc dependency and a separate clean build with the target outside CalcForms. Byte equality alone missed it.
 - CalcVBA c95f5e977. Both engines replaced the wrong collection in a ByRef call. A failed conversion let the JIT execute a later getter and sometimes change the error code. Use known items in unrelated slots and getters that count calls. A further 208 class argument combinations agreed.
 
 ### Next work
 
-1. Continue A with equation loading and display in fecebc435. Try two equations with a plus between them and a plus inside the first. Check the actual fallback strings handed to the renderer. Test 868361101 with formula readers of a name after worksheet delete, hide, undo, redo and reopen. Finish substantive merge resolutions alongside non-merge patches. CalcVBA has an initial review for every commit through its tip, with platform limitations below.
+1. Continue A at 868361101. Compare the formula reader of the removed name after delete, undo, redo and reopen. Then 3ba1159ac on partial spills and 31867af10 on restored data tables. Check the changed fill and shift paths of 35f8927c6 separately. The table range path has already been checked. Inspect manual and automatic header replacement beside tables.
 2. The first 171 scenarios included 60 rejected data table edits. Reran those with the correct D1:E4 rectangle, plus patterns for sorting, displayed precision and names. All 114 corrected inputs ran. Another 36 name changes isolated differences on saving and reentering the @ prefix, overlapping open dc-v3ikr.68 and dc-hkebk. Do not count them as new faults. Trials with 480 results agreed with entry and forced calculation. Sixteen shared range scenarios gave 51,172 comparisons without a discrepancy.
 3. Verified 83 compressed and raw answer files from CalcFunc-Evidence against manifest.tsv. Applied 521,741 distinct numeric argument and answer tuples from 13 functions to the library, excluding errors, unsupported rows and non-normal inputs other than zero. At least one of the Intel or AMD models matched each numeric result. Every direct answer obtained matched the general route for its own mode. This does not select a CPU for a recording of unknown provenance. Check recorded errors next and separate processor-specific cases. Check surviving reader formulas after sorting and filtering tables too.
 
-This machine uses `. /workspace/scratch/activate` for Rust 1.94.1 and PowerShell 7.6. From DnaCalc, `python3 ../scratch/queue.py` reconstructs the pending list in ../scratch/todo from this ledger if the helper is available. All 29 CalcVBA commits remain covered through c95f5e977. The strict CalcVBA Clippy gate previously failed at parser.rs:2208 with Rust 1.94.1. Verify it again before a CalcVBA commit.
+This machine uses `. /workspace/scratch/activate` for Rust 1.94.1 and PowerShell 7.6. From DnaCalc, `python3 ../scratch/queue.py` reconstructs the pending list in ../scratch/todo from this ledger if the helper is available. All 29 CalcVBA commits remain covered through c95f5e977. Verified 228 CalcVBA syntax and project unit tests, 5 CalcForms tests and the evidence harvest test. Both VBA reports still reproduce. scripts/check.ps1 stops on strict Clippy at parser.rs:2208 (nonminimal_bool) on unchanged master. The workspace tests in that script do not run. No checks disabled.
+
+Optional local work in /workspace/scratch includes the native proof-44098621a/debug/workbook-fuzz, sheet.py for the name reader, variants, adjacent and dt inputs and their results from inspect.py. Check logs before reusing any build. Nothing in scratch is required for the published cases.
 
 ## Review queue
 
@@ -26,7 +29,7 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in eac
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | 44098621a8e39903141a9c09936f27a0bf4dd457 | 87706dc7d | 466 | 411 |
+| DnaCalc | 0737b20699c595f584802d11187cb98947da5ef9 | f49318601 | 493 | 386 |
 | CalcVBA | c95f5e977e47ec21530ec2fbcb1a7b094c2be265 | 82eac8194 | 29 | 0 |
 
 ## Work and proof
@@ -82,6 +85,14 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 - ab95f5360, 2b0a7abec, 57d4f3f70 — Matched the single shard count to the restricted package matrix. Inspected PNG upload type and test window reset. All four question commands present in the two app files and two catalogues.
 - 3231776f0, 11f68ccd2, 7f62e0062, ca25199fe, 7e174bd5c, f310e581c, ff7567481, 15894ade2 — Read the changes to platform instructions, add-in caveats, library version links and historical report pointers. No external installs or Excel claims.
 - 9a04e5865, a5b60ad04, 5a0ccb2b7, 143e90e7b, 042fe7913, 24077806c, 87706dc7d — Mac measurement notes, corrected dates and processor choices. Checked the LN and TAN time conversions for 100,000 cells. No independent Mac measurements.
+
+- 1b920be58 — Checked macro name cache identity through definition changes, provider replacement and disabling and enabling macros. set_user_functions clears the remembered definitions. No stale binding demonstrated.
+- 5ae2b60fc, e5f8b4e36, 85c29a20c, 550cfc031, a82741418 — Inspected stale-value formatting with no previous value, fast mode, CRLF conversion, file paths, missing loop cache and dialog test substitutions. Test changes only. No Mac or Windows execution.
+- fb6504536, 9ab3951e9, 004acb9d8, ba48884ad, 0e0a5f4aa, a7388b957, 07b1e6b1d, 0fa085818, 44dcad6a2, dd30a49d4, 3119fd4bd, becebf5f4, df2c97cd8, a5ba99e0f — Design history only. Traced trials versus entry, cell and array boundaries, repeated writes and Goal Seek through the successive proposals. Treat these as plans. Do not count the already documented macro fallback as a discovery.
+- 019419f5a, 0737b2069 — Checked calc-clock-addin natively and verified the intended native-only compiler diagnostic for wasm32. Inspected the Safari runner selection and the macos-15 default. No hosted jobs started.
+- fecebc435, 9c76f28ac — Two equations with a repeated separator duplicated a term in the page markup. Confirmed with a fraction and then three digits, with a minus sign as a control. See equation-repeat.
+- 9cc752a94, eb6f1ae9c — Tested reversed ranges across growth, shrinkage, automatic and manual calculation, ordinary and legacy array formulas and cross-sheet references. Entering the formulas normalizes them and misses the imported-file error. Reproduced in the library, on open through HostSession and after Undo and Redo. See reverse-table.
+- f49318601 — The change to EnterValues now hits an incorrect expectation in the fuzzer. Set and type both trigger it. Controls without a table, a row away and with explicit resize distinguish it. See growth-check. The 72 range cases yielded 52 clean checks and 20 with alerts. Manual unasked alerts on the same expansions need separate evidence. Do not count them as new faults.
 
 ### CalcVBA
 
