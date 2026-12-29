@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **730 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **737 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 730 or select a group](#run-from-the-repository-root).
+[Run all 737 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -79,6 +79,32 @@ This snapshot covers all 895 workbooks on 29 December 2026. Only the cases under
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 
 ## Further experiments
+
+### Changing a name can change the text of a formula that uses it
+
+[Mynda Treacy's INDEX examples](https://www.myonlinetraininghub.com/5-excel-index-function-secrets) use numbered areas in the order supplied. That prompted a comparison of two adjacent areas with one range covering the same cells. We tested how [implicit intersection](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/eval/refops.rs#L168-L186) and [INDIRECT](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/reference/text.rs#L1063-L1084) respond to changing the definition of `Pieces`, initially `Grid!$A$1:$A$2`.
+
+- In [union](other-areaorder-union/scenario.json), step 1 changes the name to two areas, A1:A2 and A3:A4. D1 gives `#VALUE!` in both engines. Excel's `FORMULATEXT(D1)` keeps `=@Pieces` while DNA Calc returns `=Pieces`. The worksheet's length calculation gives 8 (`n:4020000000000000`) versus 7 (`n:401c000000000000`). Full calculation leaves this difference intact. Entering the formula after creating the union reproduces it.
+- [Narrowing the name to A1](other-areaorder-one/scenario.json) produces the same text difference even though D1 stays 1. Extending the name to A1:A4 as one area keeps both engines in agreement.
+- [Parenthesizing the original two-cell reference](other-areaorder-paren/scenario.json) leaves `AREAS(Pieces)` at 1 and `SUM(Pieces)` at 3. Excel's `SUM(INDIRECT("Pieces"))` changes from 3 to `#REF!` (`e:2023`). DNA Calc refuses that evaluation. Defining two adjacent areas gives the same refusal, while the single four-cell range works. Editing A2 still updates the direct sum.
+
+Restoring the original name restores agreement in every case. The four refusals below count two observations in each of two workbooks.
+
+```powershell
+cargo xtask scenario --case other-areaorder-fresh --case other-areaorder-long --case other-areaorder-one --case other-areaorder-paren --case other-areaorder-two --case other-areaorder-union --case other-areaorder-whole --out target/area-order
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `dfef5e0be682` were compared across 7 workbooks and 43 states. Of 152 formula readings, 136 matched and 12 differed. DNA Calc refused 4 readings. A fresh Excel session reproduced all 43 states in 7 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [DNA Calc / Implicit intersection of a name](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/eval/refops.rs#L168-L186) | [other-areaorder-fresh](other-areaorder-fresh/scenario.json) | Enter the intersection after defining the union. | 4 | 0 |
+| [DNA Calc / Implicit intersection of a name](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/eval/refops.rs#L168-L186) | [other-areaorder-long](other-areaorder-long/scenario.json) | Extend the name to the same four cells in a single area. | 0 | 0 |
+| [DNA Calc / Implicit intersection of a name](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/eval/refops.rs#L168-L186) | [other-areaorder-one](other-areaorder-one/scenario.json) | Narrow the name to one cell and restore it. | 4 | 0 |
+| [DNA Calc / INDIRECT and defined names](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/reference/text.rs#L1063-L1084) | [other-areaorder-paren](other-areaorder-paren/scenario.json) | Wrap the original reference in parentheses. Read the name directly and through INDIRECT. | 0 | 2 |
+| [DNA Calc / INDIRECT and defined names](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/reference/text.rs#L1063-L1084) | [other-areaorder-two](other-areaorder-two/scenario.json) | Define the name as two adjacent areas. Read it directly and through INDIRECT. | 0 | 2 |
+| [DNA Calc / Implicit intersection of a name](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/eval/refops.rs#L168-L186) | [other-areaorder-union](other-areaorder-union/scenario.json) | Expand a name from a single area to two adjacent areas. Check the explicit intersection and its formula text. | 4 | 0 |
+| [DNA Calc / INDIRECT and defined names](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/reference/text.rs#L1063-L1084) | [other-areaorder-whole](other-areaorder-whole/scenario.json) | Extend the name as a single area. Read it directly and through INDIRECT. | 0 | 0 |
 
 ### Setting displayed precision again can recalculate a spill
 
@@ -1630,13 +1656,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 730 cases against saved Excel readings.
+# Replay all 737 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
-# Replay the 155 cases from other implementations and conformance reports.
+# Replay the 162 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 537 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 544 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.

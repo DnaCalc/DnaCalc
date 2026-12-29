@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-areaorder-whole",
+  "shape": [
+    "areaorder"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/reference/text.rs#L1063-L1084",
+    "section": "INDIRECT and defined names",
+    "statement": "DNA Calc tests that INDIRECT resolves a name defined as one absolute reference. These experiments change the definition while keeping the lookup text fixed."
+  },
+  "description": "Extend the name as a single area. Read it directly and through INDIRECT.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 4,
+          "A4": 8,
+          "C1": "=AREAS(Pieces)",
+          "C2": "=SUM(Pieces)",
+          "D1": "=SUM(INDIRECT(\"Pieces\"))"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Pieces",
+        "refers_to": "=Grid!$A$1:$A$2"
+      }
+    ]
+  },
+  "steps": [
+    ["name","Pieces","=Grid!$A$1:$A$4"],
+    ["set","Grid!A2",20],
+    ["name","Pieces","=Grid!$A$1:$A$2"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

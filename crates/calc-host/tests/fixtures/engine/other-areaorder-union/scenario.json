@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-areaorder-union",
+  "shape": [
+    "areaorder"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/eval/refops.rs#L168-L186",
+    "section": "Implicit intersection of a name",
+    "statement": "DNA Calc requires a single reference area to select a cell by implicit intersection. These experiments also read the formula text when the area count changes."
+  },
+  "description": "Expand a name from a single area to two adjacent areas. Check the explicit intersection and its formula text.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 4,
+          "A4": 8,
+          "C1": "=AREAS(Pieces)",
+          "D1": "=@Pieces",
+          "E1": "=FORMULATEXT(D1)",
+          "E2": "=LEN(E1)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Pieces",
+        "refers_to": "=Grid!$A$1:$A$2"
+      }
+    ]
+  },
+  "steps": [
+    ["name","Pieces","=Grid!$A$1:$A$2,Grid!$A$3:$A$4"],
+    ["calculate-full"],
+    ["name","Pieces","=Grid!$A$1:$A$2"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
