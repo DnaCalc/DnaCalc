@@ -75,6 +75,7 @@ mod open_notes;
 mod outline;
 mod paging;
 mod painted;
+mod pinch;
 mod pivot_detail;
 mod pivot_design;
 mod pivot_fields;
@@ -2982,7 +2983,7 @@ fn worksheet(
             }
             if editable && event.ctrl_key() && !event.shift_key() && event.delta_y() != 0.0 {
                 event.prevent_default();
-                if session.mode() == InputMode::Ready {
+                if !pinch::wheel(session, &event) && session.mode() == InputMode::Ready {
                     let _ = session.command(if event.delta_y() < 0.0 { "grid.zoom-in" } else { "grid.zoom-out" });
                 }
             } else if editable && !event.ctrl_key() {
@@ -2990,6 +2991,9 @@ fn worksheet(
             }
         },
     );
+    if editable {
+        pinch::listen(session, focus);
+    }
     let worksheet = view! {
         <div class="dna-sheet" data-dnacalc=if excerpt.is_some() { "sheet-excerpt" } else { "grid" } tabindex="0" node_ref=focus
             data-provenance-tints=move || provenance_tints().to_string()
