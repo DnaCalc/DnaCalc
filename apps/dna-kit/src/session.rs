@@ -1747,7 +1747,7 @@ impl Session {
         let (start, end) = selection.bounds;
         let view = self.view();
         self.ask_once(query::EvaluateDraftPart {
-            at: edit.at, formula: edit.text.clone(), start, len: end - start,
+            at: edit.at, formula: edit.text.clone(), start, len: end - start, calls: true,
         }, move |result| {
             if self.edit().as_ref() != Some(&edit) || self.view() != view || !matches!(self.seam(), Seam::Idle) {
                 return;

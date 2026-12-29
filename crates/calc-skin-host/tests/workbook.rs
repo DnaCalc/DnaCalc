@@ -137,7 +137,7 @@ fn evaluate_draft_part_uses_workbook_values_without_replacing_the_formula() {
     let formula = "=LET(amount,A1*2,amount+10)";
     let start = formula.find("amount+10").unwrap();
     let original = connection.ask(query::Formula { at: caller }.request(), BUDGET).unwrap();
-    let request = query::EvaluateDraftPart { at: caller, formula: formula.into(), start, len: 9 };
+    let request = query::EvaluateDraftPart { at: caller, formula: formula.into(), start, len: 9, calls: false };
     let answer = query::EvaluateDraftPart::decode(connection.ask(request.request(), BUDGET).unwrap()).unwrap();
     assert_eq!(answer.body.literal, "16");
     assert_eq!(answer.stamp, original.stamp);
@@ -8544,6 +8544,108 @@ fn dc_sei2d__goal_seek_enters_the_number_it_finds_or_nothing() {
     assert_eq!((stamp().model, number(1)), (before.model, 3.0));
 }
 
+/// An add-in's function that adds one, and makes itself volatile when told to.
+#[derive(Debug)]
+struct OneMore {
+    volatile: bool,
+    calls: std::rc::Rc<std::cell::Cell<u32>>,
+}
+
+impl calc_func::UserFunction for OneMore {
+    fn call(&self, _: &[calc_host::value::CalcValue]) -> Result<calc_host::value::CalcValue, String> {
+        Err("it needs its context".into())
+    }
+    fn call_with_context(
+        &self,
+        arguments: &[calc_host::value::CalcValue],
+        context: &mut dyn calc_func::UserFunctionContext,
+    ) -> Result<calc_host::value::CalcValue, String> {
+        self.calls.set(self.calls.get() + 1);
+        if self.volatile {
+            context.set_volatile(true);
+        }
+        let given = match arguments[0].core_ref() {
+            calc_host::value::CoreRef::Reference(cells) => context.values_of(cells)?,
+            _ => arguments[0].clone(),
+        };
+        Ok(calc_host::value::CalcValue::number(given.as_number().unwrap_or(0.0) + 1.0))
+    }
+}
+
+/// Goal Seek works through functions of add-ins: beside the sheet where they work on their arguments, and in the sheet
+/// where they do more. The dialog can tell which before it starts.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_h25d7__goal_seek_goes_through_functions_of_add_ins() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let calls = std::rc::Rc::new(std::cell::Cell::new(0));
+    let mut functions = calc_host::CallableTable::new();
+    for (name, volatile) in [("ONEMORE", false), ("RESTLESS", true)] {
+        let function = std::rc::Rc::new(OneMore { volatile, calls: calls.clone() });
+        functions.register_provider(calc_host::CallableProvider::Xll, None, name, function, None).unwrap();
+    }
+    host.set_external_functions(functions).unwrap();
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    let mut data = batch(1, vec![
+        enter(at(1), "3"), enter(at(2), "=2*OneMore(A1)"), enter(at(3), "=2*Restless(A1)"), enter(at(4), "=A1*2"), enter(at(5), "=A1+RAND()"),
+        enter(at(6), "=ABS(Restless(A1))+1"),
+    ]);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    let number = |row| {
+        while host.advance() {}
+        ask(&operator, query::Cells { interest: Interest::Area(Area(at(row), at(row))) }).cells[0].text.parse::<f64>().unwrap()
+    };
+    assert_eq!((number(2), number(3)), (8.0, 8.0));
+    calls.set(0);
+    let about = |row| ask(&operator, query::FastCalcOf { inputs: vec![at(1)], results: vec![at(row)] });
+    let (plain, watched, restless, random) = (about(4), about(2), about(3), about(5));
+    assert_eq!((plain.slower_goal_seek, plain.obstacles.len(), plain.remarks.len(), plain.formulas), (None, 0, 0, 1));
+    assert_eq!((watched.slower_goal_seek, watched.obstacles.len(), watched.calls), (None, 0, 1));
+    assert_eq!(watched.remarks[0].code, "UserFunction");
+    let slower = restless.slower_goal_seek.unwrap();
+    assert_eq!((slower.code.as_str(), slower.at, slower.text.to_lowercase()), ("Volatile", at(3), "a3 calls restless, which makes itself volatile".into()));
+    assert_eq!((random.obstacles.len(), random.slower_goal_seek.unwrap().code), (0, "Random".into()));
+    assert_eq!(calls.get(), 0, "the question calls nothing");
+    // Trials call functions only when the person has asked for it.
+    let tried = |calls| ask(&operator, query::TrialsOf {
+        states: vec![vec![(at(1), RawValue::Number { bits: 9_f64.to_bits() })]], results: vec![at(2), at(4)], calls,
+    }).remove(0);
+    let withheld = tried(false);
+    assert!(matches!(&withheld[0], TrialAnswer::Withheld { reason } if reason.ends_with("which isn't called at the moment")), "{withheld:?}");
+    assert!(matches!(withheld[1], TrialAnswer::Shows { .. }));
+    assert_eq!(calls.get(), 0);
+    let called = tried(true);
+    assert!(matches!(&called[0], TrialAnswer::Shows { text, .. } if text == "20"), "{called:?}");
+    assert_eq!(calls.replace(0), 1);
+    // So does the value of a formula that is being typed.
+    let part = |formula: &str, calls| {
+        let asked = query::EvaluateDraftPart { at: at(9), formula: formula.into(), start: 1, len: formula.len() - 1, calls };
+        operator.ask(asked.request(), BUDGET).ok().map(|answer| query::EvaluateDraftPart::decode(answer).unwrap().body.literal)
+    };
+    assert_eq!((part("=OneMore(A1)", false), calls.get()), (None, 0));
+    assert_eq!((part("=OneMore(A1)", true), part("=Restless(A1)*10", true)), (Some("4".into()), Some("40".into())));
+    assert_eq!(calls.replace(0), 2);
+
+    let seek = |number, target, goal: &str| {
+        operator.commit(revised(number, stamp(), ModelChange::GoalSeek { target, goal: goal.into(), changing: at(1) }))
+    };
+    seek(2, at(2), "22").unwrap();
+    assert!((number(1) - 10.0).abs() < 0.001 && (number(2) - 22.0).abs() < 0.001, "{} {}", number(1), number(2));
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!((number(1), number(2)), (3.0, 8.0));
+    seek(3, at(3), "22").unwrap();
+    assert!((number(1) - 10.0).abs() < 0.001 && (number(3) - 22.0).abs() < 0.001, "{} {}", number(1), number(3));
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!((number(1), number(3)), (3.0, 8.0), "one step takes it back");
+    // Without a solution the cell has its number again.
+    assert!(matches!(seek(4, at(6), "-5"), Err(Refusal::Excel { reason }) if reason.contains("may not have found a solution")));
+    assert_eq!((number(1), number(6)), (3.0, 5.0));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_sei2d__remove_duplicates_keeps_the_first_row_and_moves_the_rest_up_inside_the_range() {
@@ -14422,13 +14524,14 @@ fn what_if_finds_inputs_and_results_tries_values_and_keeps_cases() {
     let answers = ask(&connection, query::TrialsOf {
         states: vec![vec![], vec![(at(2, 2), number(0.075))], vec![(at(1, 2), text("much"))], vec![(at(2, 2), RawValue::Blank)]],
         results: vec![at(2, 2), at(5, 3), at(6, 2)],
+        calls: false,
     });
     let shows = |value, text: &str| TrialAnswer::Shows { value, text: text.into() };
     assert_eq!(answers[0], [shows(number(0.05), "5%"), shows(number(100.), "100"), shows(text("ok"), "ok")]);
     assert_eq!(answers[1], [shows(number(0.075), "8%"), shows(number(150.), "150"), shows(text("ok"), "ok")]);
     assert_eq!(answers[2][1], shows(RawValue::Error("#VALUE!".into()), "#VALUE!"));
     assert_eq!(answers[3][2], shows(text("low"), "low"));
-    let too_many = WorkbookQuery::Trials { states: vec![vec![]; MOST_TRIALS], results: vec![at(5, 3), at(6, 2)] };
+    let too_many = WorkbookQuery::Trials { states: vec![vec![]; MOST_TRIALS], results: vec![at(5, 3), at(6, 2)], calls: false };
     assert!(matches!(connection.ask(too_many, BUDGET), Err(Refusal::OverBudget { .. })));
 
     let commit = |seq, change| {
@@ -14447,7 +14550,7 @@ fn what_if_finds_inputs_and_results_tries_values_and_keeps_cases() {
     connection.run(Operation::Undo).unwrap();
     assert_eq!(cases()[0].values, values);
     commit(4, ModelChange::ShowScenario { scenario: scenario.clone() }).unwrap();
-    let shown = ask(&connection, query::TrialsOf { states: vec![vec![]], results: vec![at(5, 3), at(3, 2)] });
+    let shown = ask(&connection, query::TrialsOf { states: vec![vec![]], results: vec![at(5, 3), at(3, 2)], calls: false });
     assert_eq!(shown[0], [shows(number(150.), "150"), shows(text("Flat"), "Flat")]);
     assert!(commit(5, ModelChange::SaveScenarioValues { scenario, values }).is_err(), "the name is taken");
     let formula = ScenarioRef { sheet, name: "Formula".into() };

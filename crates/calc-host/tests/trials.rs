@@ -1,4 +1,4 @@
-//! `HostState::trials`: what results would show if other cells held other values, against the ordinary calculation
+//! `HostState::fast_calc`: what results would show if other cells held other values, against the ordinary calculation
 //! after those values are entered.
 
 use calc_doc_model::{CellInput, DataTable, DataTableInputs, FiniteNumber};
@@ -7,28 +7,28 @@ use calc_host::*;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-fn open(package: Vec<u8>) -> Option<HostSession> {
+pub(crate) fn open(package: Vec<u8>) -> Option<HostSession> {
     let options = HostOptions { calc_mode: Some(CalcMode::Automatic), ..Default::default() };
     HostSession::open(Arc::new(MemorySource::new(package)), &OpenPolicy::default(), options).ok()
 }
 
-fn settle(book: &mut HostSession) {
+pub(crate) fn settle(book: &mut HostSession) {
     while book.has_pending_calculation() {
         book.advance(WorkBudget::UNLIMITED, &mut Unobserved);
     }
 }
 
-fn send(book: &mut HostSession, intent: SkinIntent) {
+pub(crate) fn send(book: &mut HostSession, intent: SkinIntent) {
     assert!(book.dispatch(intent).accepted());
     settle(book);
 }
 
-fn at(book: &HostSession, cell: &str) -> CellKey {
+pub(crate) fn at(book: &HostSession, cell: &str) -> CellKey {
     let column = cell.bytes().next().unwrap() - b'A' + 1;
     CellKey::new(book.host().sheets()[0].id(), cell[1..].parse().unwrap(), column.into()).unwrap()
 }
 
-fn typed(cells: &[(&str, &str)]) -> HostSession {
+pub(crate) fn typed(cells: &[(&str, &str)]) -> HostSession {
     let mut book = open(blank_package().to_vec()).unwrap();
     for (cell, text) in cells {
         let at = at(&book, cell);
@@ -54,8 +54,12 @@ fn number(value: f64) -> CalcValue {
     CalcValue::number(value)
 }
 
-fn trial(book: &HostSession, changed: &[(CellKey, CalcValue)], results: &[CellKey]) -> Vec<Result<CalcValue, TrialRefusal>> {
-    book.host().trials([changed.to_vec()], results, || true).unwrap().remove(0)
+fn stops(at: CellKey, function: Option<&str>, why: Why, result: usize) -> Obstacle {
+    Obstacle { at, function: function.map(str::to_owned), why, results: vec![result] }
+}
+
+fn trial(book: &HostSession, changed: &[(CellKey, CalcValue)], results: &[CellKey]) -> Vec<Result<CalcValue, Obstacle>> {
+    book.host().fast_calc([changed.to_vec()], results, || true).unwrap().remove(0)
 }
 
 /// Tries the values, then enters them, and compares every result.
@@ -100,7 +104,7 @@ fn a_state_that_changes_nothing_shows_the_cells_and_random_numbers_stay() {
     // The other states draw the same numbers, so a difference comes from the input alone.
     let (one, two) = (trial(&book, &[(a1, number(1.))], &results), trial(&book, &[(a1, number(2.))], &results));
     assert_eq!(one[0], two[0]);
-    let value = |value: &Result<CalcValue, TrialRefusal>| match value.as_ref().unwrap().core_ref() {
+    let value = |value: &Result<CalcValue, Obstacle>| match value.as_ref().unwrap().core_ref() {
         calc_host::value::CoreRef::Number(number) => number,
         other => panic!("{other:?}"),
     };
@@ -122,7 +126,7 @@ fn one_result_without_a_value_leaves_the_others_theirs() {
     let results = ["F1", "E1", "C1"].map(|cell| at(&book, cell));
     // The table reads C1, which reads D1.
     let tried = trial(&book, &[(at(&book, "D1"), number(10.))], &results);
-    assert_eq!(tried, [Err(TrialRefusal::DataTable), Ok(number(11.)), Ok(number(20.))]);
+    assert_eq!(tried, [Err(stops(at(&book, "C2"), None, Why::DataTable, 0)), Ok(number(11.)), Ok(number(20.))]);
     // A cell that no table is behind of leaves the table's own values standing.
     let tried = trial(&book, &[(at(&book, "B1"), number(1.))], &results);
     assert_eq!(tried[0], Ok(number(6.)));
@@ -320,7 +324,8 @@ fn a_table_cell_behind_a_computed_address_has_no_value_in_a_trial() {
     send(&mut book, SkinIntent::Edit { edits: vec![CellEdit::SetDataTable(table)] });
     let results = ["F1", "F2", "F3", "C1"].map(|cell| at(&book, cell));
     let tried = trial(&book, &[(at(&book, "D2"), number(5.))], &results);
-    assert_eq!(tried, [Err(TrialRefusal::DataTable), Err(TrialRefusal::DataTable), Ok(number(1.)), Ok(number(15.))]);
+    let table = |result| Err(stops(at(&book, "C2"), None, Why::DataTable, result));
+    assert_eq!(tried, [table(0), table(1), Ok(number(1.)), Ok(number(15.))]);
 }
 
 /// Real and made workbooks: some of the numbers that formulas read go up by a tenth, once in a trial and once
@@ -343,9 +348,9 @@ fn trials_in_workbooks_give_the_bits_of_a_calculation() {
             }
         }
     }
-    // COUNTBLANK counts whole blocks of rows twice in an ordinary calculation, as Excel does, and not here. And a
-    // legacy array that reads its own cells finds the values that its rows before had, in the order they were worked out.
-    files.retain(|path| !["countblank-blocks", "creator-cse-sequence-reverse"].iter().any(|case| path.components().any(|part| part.as_os_str() == *case)));
+    // A legacy array that reads its own cells finds the values that its rows before had, in the order they were worked
+    // out.
+    files.retain(|path| path.components().all(|part| part.as_os_str() != "creator-cse-sequence-reverse"));
     files.sort();
     let (mut compared, mut withheld, mut differences) = (0, BTreeMap::new(), Vec::new());
     for path in files.iter().skip(first).step_by(step) {
@@ -405,4 +410,118 @@ fn trials_in_workbooks_give_the_bits_of_a_calculation() {
     println!("{compared} results compared, withheld: {withheld:#?}");
     assert!(differences.is_empty(), "{}", differences.join("\n"));
     assert!(compared > 100);
+}
+
+/// What a function counts or finds beside the cells it reads takes the tried values in, as after an entry.
+#[test]
+fn counts_of_blocks_and_the_last_row_take_the_tried_values_in() {
+    let cells = [
+        ("A1", "1"), ("A5000", "2"), ("J9", "=COUNTBLANK(A1:C100)"),
+        ("D1", "Sold"), ("D2", "4"), ("D3", "5"), ("F1", "x"), ("F2", "=H30<0"), ("J10", "=DCOUNT(D1:D60,1,F1:F2)"),
+    ];
+    for (cell, text, value) in [("A1", "", CalcValue::empty()), ("A5000", "", CalcValue::empty()), ("B200", "3", number(3.)), ("H30", "-1", number(-1.))] {
+        same_as_entered(&mut typed(&cells), &[(cell, text, value)], &["J9", "J10"]);
+    }
+}
+
+/// Every kind of value a cell holds, entered by a program, and what the engine refuses as an input.
+#[test]
+fn every_type_of_value_is_tried_as_a_cell_would_hold_it() {
+    use calc_host::value::{ExcelText, WorksheetErrorCode};
+    let text = |text: &str| CalcValue::text(ExcelText::from_interop_assignment(text));
+    let mut values = vec![number(5.), number(-0.), number(1e-310), number(f64::MAX), text("5"), text("yes"), text(""), CalcValue::logical(true), CalcValue::empty()];
+    values.extend(WorksheetErrorCode::all().into_iter().filter(|code| *code != WorksheetErrorCode::Busy).map(CalcValue::error));
+    let formulas = [
+        ("B1", "=A1"), ("B2", "=TYPE(A1)"), ("B3", "=ISBLANK(A1)"), ("B4", "=A1&\"x\""), ("B5", "=IFERROR(1/A1,\"none\")"), ("B6", "=A1=5"),
+        ("B7", "=SUM(A1:A2)"), ("B8", "=COUNTA(A1:A2)"), ("B9", "=IF(ISERROR(A1),ERROR.TYPE(A1),0)"),
+    ];
+    for value in values {
+        let mut book = typed(&[("A1", "1")]);
+        for (cell, text) in formulas {
+            let at = at(&book, cell);
+            send(&mut book, SkinIntent::EnterCell { at, text: text.into() });
+        }
+        let results: Vec<_> = std::iter::once("A1").chain(formulas.map(|(cell, _)| cell)).map(|cell| at(&book, cell)).collect();
+        let tried = trial(&book, &[(results[0], value.clone())], &results);
+        let input = match value.core_ref() {
+            calc_host::value::CoreRef::Number(number) => Some(CellInput::Number(FiniteNumber::new(number).unwrap())),
+            calc_host::value::CoreRef::Text(text) => Some(CellInput::Text(calc_doc_model::CellText::new(text.clone()).unwrap())),
+            calc_host::value::CoreRef::Logical(value) => Some(CellInput::Logical(value)),
+            calc_host::value::CoreRef::Error(code) => Some(CellInput::Error(code)),
+            _ => None,
+        };
+        let edit = match input {
+            Some(input) => CellEdit::Set { at: results[0], input },
+            None => CellEdit::Clear { area: GridArea::cell(results[0]) },
+        };
+        assert!(book.dispatch(SkinIntent::Edit { edits: vec![edit] }).accepted(), "{value:?}");
+        settle(&mut book);
+        for (at, tried) in results.iter().zip(tried) {
+            let entered = shown(&book, *at).unwrap_or_else(|| exact(&CalcValue::empty()));
+            assert_eq!(exact(&tried.unwrap()), entered, "{value:?} {at:?}");
+        }
+    }
+    let book = typed(&[("A1", "1"), ("B1", "=A1")]);
+    let (a1, b1) = (at(&book, "A1"), at(&book, "B1"));
+    let long = CalcValue::text(ExcelText::from_utf16_code_units(vec![97; 32_768]));
+    for value in [number(f64::INFINITY), number(f64::NAN), CalcValue::missing(), CalcValue::error(WorksheetErrorCode::Busy), long] {
+        let refused = trial(&book, &[(a1, value.clone())], &[b1]).remove(0).unwrap_err();
+        assert!(matches!(refused.why, Why::NotAnInput(_)) && refused.at == a1, "{value:?} {refused:?}");
+    }
+}
+
+/// The core of a value with more to it is what a program that reads the cell gets.
+#[test]
+fn a_function_as_a_result_gives_what_its_cell_shows() {
+    let mut book = typed(&[("A1", "1"), ("B1", "=LAMBDA(x,x+A1)"), ("B2", "=LET(f,B1,f(4))")]);
+    let results = ["B1", "B2"].map(|cell| at(&book, cell));
+    let tried = trial(&book, &[(at(&book, "A1"), number(3.))], &results);
+    assert_eq!(tried[0], Ok(CalcValue::error(calc_host::value::WorksheetErrorCode::Calc)));
+    same_as_entered(&mut book, &[("A1", "3", number(3.))], &["B1", "B2"]);
+}
+
+fn survey(book: &HostSession, inputs: &[&str], results: &[&str]) -> Survey {
+    let cells = |cells: &[&str]| cells.iter().map(|cell| at(book, cell)).collect::<Vec<_>>();
+    book.host().with_fast_calc(|fast| fast.survey(&cells(inputs), &cells(results))).unwrap()
+}
+
+/// What each kind of formula allows, told before a trial, and the trial agrees.
+#[test]
+fn the_survey_says_what_stands_in_the_way_and_the_trials_agree() {
+    let mut book = typed(&[
+        ("A1", "2"), ("A2", "3"), ("B1", "=A1*2"), ("B2", "=B1+RAND()"), ("B3", "=SUM(OFFSET(A1,0,0,2))"),
+        ("D1", "=A1+D2"), ("D2", "=D1/2"), ("D3", "=D2+B1"), ("D4", "=IF(A2=3,B1,D1)"), ("E1", "=A2*2"),
+        ("G1", "=E1+RAND()"), ("G2", "=G1+B1"),
+    ]);
+    let clear = survey(&book, &["A1"], &["B1"]);
+    assert_eq!((clear.obstacles, clear.remarks, clear.work.formulas, clear.work.cells_read), (vec![], vec![], 1, 1));
+    let random = survey(&book, &["A1"], &["B2"]);
+    assert_eq!((random.obstacles, random.remarks), (vec![], vec![stops(at(&book, "B2"), Some("RAND"), Why::Random, 0)]));
+    // Random numbers beside the path stand still without a word.
+    assert_eq!(survey(&book, &["A1"], &["G2"]).remarks, []);
+    assert_eq!(survey(&book, &[], &["G2"]).remarks, [stops(at(&book, "G1"), Some("RAND"), Why::Random, 0)]);
+    let moved = survey(&book, &["A1"], &["B3"]);
+    assert_eq!((moved.obstacles, moved.remarks), (vec![], vec![stops(at(&book, "B3"), Some("OFFSET"), Why::WorkedOutAddress, 0)]));
+    let circle = survey(&book, &["A1"], &["D3", "E1", "B1"]);
+    assert_eq!(circle.obstacles.len(), 1, "{circle:?}");
+    assert_eq!((&circle.obstacles[0].why, &circle.obstacles[0].results), (&Why::Circular, &vec![0]));
+    let table = DataTable::new(GridArea::new(at(&book, "I2"), at(&book, "I3")).unwrap(), DataTableInputs::Column(at(&book, "A1"))).unwrap();
+    for (cell, text) in [("I1", "=B1"), ("H2", "4"), ("H3", "5"), ("J1", "=SUM(I2:I3)")] {
+        let at = at(&book, cell);
+        send(&mut book, SkinIntent::EnterCell { at, text: text.into() });
+    }
+    send(&mut book, SkinIntent::Edit { edits: vec![CellEdit::SetDataTable(table)] });
+    let all = ["B1", "B2", "B3", "D1", "D2", "D3", "D4", "E1", "G2", "I2", "J1"];
+    let told = survey(&book, &["A1", "A2"], &all);
+    let results: Vec<_> = all.iter().map(|cell| at(&book, cell)).collect();
+    let tried = trial(&book, &[(at(&book, "A1"), number(7.)), (at(&book, "A2"), number(4.))], &results);
+    for (place, tried) in tried.iter().enumerate() {
+        let obstacles: Vec<_> = told.obstacles.iter().filter(|obstacle| obstacle.results.contains(&place)).collect();
+        match tried {
+            Ok(_) => assert!(obstacles.is_empty(), "{}: {obstacles:?}", all[place]),
+            Err(met) => assert!(obstacles.iter().any(|told| told.at == met.at && told.why == met.why), "{}: {met:?} of {obstacles:?}", all[place]),
+        }
+    }
+    let sentence = |obstacle: &Obstacle| book.host().obstacle_sentence(obstacle, at(&book, "A1").sheet());
+    assert!(told.obstacles.iter().any(|obstacle| sentence(obstacle) == "I2 belongs to a data table that the inputs change"), "{told:?}");
 }

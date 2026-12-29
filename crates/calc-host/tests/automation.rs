@@ -2557,10 +2557,25 @@ fn invocation_uses_real_evaluator_context_and_swallowed_refusal_keeps_owning_bea
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn profiles_leave_refusal_recording_to_the_projection_once_per_call() {
     struct Refusals(Cell<u32>);
-    impl Invocation for Refusals {
-        fn call(&self, _: &mut dyn FnMut(&mut dyn UserFunctionContext) -> Reply) -> Reply {
+    struct Counts<'a>(&'a Cell<u32>);
+    impl UserFunctionContext for Counts<'_> {
+        fn caller(&self) -> Option<CellKey> {
+            None
+        }
+        fn refuse(&mut self, reason: &'static str) -> String {
             self.0.set(self.0.get() + 1);
-            Ok(AutoValue::Empty)
+            reason.to_owned()
+        }
+        fn values_of(&mut self, _: &calc_func::value::ReferenceLike) -> Result<calc_func::value::CalcValue, String> {
+            Err("No cells are read here".into())
+        }
+        fn worksheet_function(&mut self, _: &str, _: &[calc_func::value::CalcValue]) -> Result<calc_func::value::CalcValue, String> {
+            Err("No function is called here".into())
+        }
+    }
+    impl Invocation for Refusals {
+        fn call(&self, work: &mut dyn FnMut(&mut dyn UserFunctionContext) -> Reply) -> Reply {
+            work(&mut Counts(&self.0))
         }
     }
     let (_host, model) = setup();
@@ -23820,7 +23835,7 @@ fn dc_p7gpy_refusals_cite_open_beads() {
         fn caller(&self) -> Option<CellKey> {
             Some(self.0)
         }
-        fn user_view(&self) -> Option<calc_func::UserView> {
+        fn user_view(&mut self) -> Option<calc_func::UserView> {
             Some(calc_func::UserView {
                 active_sheet: self.0.sheet(),
                 selection: self.0,

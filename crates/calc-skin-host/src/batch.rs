@@ -2274,7 +2274,7 @@ fn prepare_one(
                     }
                     let (target, changing) = (cell(*target)?, cell(*changing)?);
                     rules(&state.session(), changing)?;
-                    let prepared = state.session().prepare_goal_seek(target, goal, changing)
+                    let (prepared, _) = state.session_mut().prepare_goal_seek(target, goal, changing)
                         .map_err(|reason| Refusal::Excel { reason })?;
                     edits.extend(prepared);
                     areas.push(GridArea::cell(changing));

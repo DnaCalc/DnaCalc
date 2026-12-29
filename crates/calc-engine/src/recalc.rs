@@ -9295,6 +9295,9 @@ fn read_certificate(
     {
         reads.udf_volatility = Some(local.effects.volatility());
     }
+    if let Some((function, what)) = local.effects.beyond_arguments() {
+        reads.beyond_arguments = Some((function.into(), what));
+    }
     let names = match state.bindings.get(&node) {
         Some(Binding::Placed(instance, _)) => instance.plan().name_bindings().to_vec(),
         _ => state.index.name_bindings(node).to_vec(),

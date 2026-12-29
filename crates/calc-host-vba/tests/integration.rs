@@ -37,6 +37,8 @@ mod ordinary_macros;
 mod table_changes;
 #[path = "pivot_answers.rs"]
 mod pivot_answers;
+#[path = "fast_calc.rs"]
+mod fast_calc;
 #[path = "table_follow.rs"]
 mod table_follow;
 #[path = "between_books.rs"]

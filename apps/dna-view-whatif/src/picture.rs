@@ -160,7 +160,7 @@ fn marks(drawn: Memo<Option<Drawn>>, results: usize, own: impl Fn(&Drawn) -> Opt
             let band = answers::spreads(drawn, &which).and_then(|spreads| spreads.get(at)).filter(|spread| spread.moves()).and_then(|spread| spread.most())
                 .map(|[low, high]| (scale.place(low.0), scale.place(high.0), format!("8 times in 10 between {} and {}", low.1, high.1)));
             let now = drawn.now.results.get(at)?.number.map(|now| scale.place(now));
-            Some((shown.number.map(|value| scale.place(value)), now, shown.text, band))
+            Some((shown.number.map(|value| scale.place(value)), now, shown.why.unwrap_or(shown.text), band))
         }));
         view! {
             <div class="dna-whatif-scale">
@@ -180,7 +180,7 @@ fn marks(drawn: Memo<Option<Drawn>>, results: usize, own: impl Fn(&Drawn) -> Opt
                             <span class=format!("dna-whatif-text {}", side(left)) style:left=percent(beside)>{text}</span>
                         }.into_any()
                     }
-                    None => view! { <span class="dna-whatif-text after" style:left="4%">{text}</span> }.into_any(),
+                    None => view! { <span class="dna-whatif-text after free" style:left="4%">{text}</span> }.into_any(),
                 })}
             </div>
         }

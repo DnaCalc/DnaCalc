@@ -629,6 +629,8 @@ pub struct ReadDetails {
     /// plan can run one: no request, the last request executed `false`, or `true`. `None` for a
     /// plan with no user call.
     pub udf_volatility: Option<calc_fml::UdfVolatility>,
+    /// The first thing a user function did that its arguments don't account for, with the function's name.
+    pub beyond_arguments: Option<(std::sync::Arc<str>, calc_fml::BeyondArguments)>,
     /// Pinned boundary-cache reads with their source lineage.
     pub boundary_caches: Vec<BoundaryReadSpan>,
     /// Facts and versions observed by the evaluation.
@@ -647,6 +649,7 @@ static EMPTY_READ_DETAILS: ReadDetails = ReadDetails {
     name_invocations: Vec::new(),
     omitted_name_invocations: 0,
     udf_volatility: None,
+    beyond_arguments: None,
     boundary_caches: Vec::new(),
     facts: Vec::new(),
     absences: Vec::new(),
