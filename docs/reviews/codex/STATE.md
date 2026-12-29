@@ -1,6 +1,6 @@
 # Independent review checkpoint
 
-Updated 2026-12-29 18:54 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
+Updated 2026-12-29 18:59 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
 
 Use only codex/findings in both repositories. No production edits. Only cases, scripts, generators and reports, all under docs/reviews/codex. Merge origin/master regularly. Fetch both roughly every 30 minutes, giving new commits priority. Push each finding with `git push origin HEAD:refs/heads/codex/findings`. Never push master. Use this file as the combined checkpoint after each round.
 
@@ -8,6 +8,7 @@ Use only codex/findings in both repositories. No production edits. Only cases, s
 
 Fetched both repositories 2026-12-29 18:49 UTC. Next scheduled fetch 19:19. Last report 17:33, next due 21:33. Last [look back](METHOD.md) 13:31, next tomorrow or after six active testing hours without a finding since 18:53, whichever comes first. **62 proven: 60 open, two repaired, none rejected.** Four waiting for Excel: [removing subtotals](excel-questions/remove-subtotal.md), [cutting nested names](excel-questions/cut-nested.md), [grouping a sheet span](excel-questions/span-wrappers.md) and [pasting across workbooks](excel-questions/paste-workbooks.md). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
 
+- DNA Calc 588c3093f (18:54–18:59). Does a formula inspecting a cell see the same thing as the sheet, even when the spill is out of date? All 6,300 displayed values agreed with both reads. Reviewed five engine merges. No new finding. The two grid tests and seven layout tests passed. Next check the PowerShell library on dates, text and table addresses while the Classic worker builds.
 - DNA Calc 588c3093f (18:30–18:54). Does changing a Notebook formula from one number to two rows leave other work alone? It [deletes an unrelated formula](notebook-column.md) in an inserted column and [takes over a reused name](notebook-name.md) in separate workbooks. Undo restores each, Redo and XLSX reopen reproduce the loss. A [page add-in](page-value.md) receives 47 directly and through a wrapper but never hears the equivalent LET or LAMBDA call. Confirmed all three on isolated clean master. Neither repository moved. All 444 nonempty PivotTable values matched the sums of the detail amounts by bits across 12 source variations, stale and refreshed caches, Undo and reopening. Also checked 96 detail sheets before and after Redo and on reopen. The grid double-click remains to check.
 
 - CalcVBA 3a3215f11 and DNA Calc 588c3093f (18:20–18:30). A [build error points to an unrelated module](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/build-comment.md) because a comment there mentions Sub Main. The control and both diagnostic formats confirmed it on clean master. Same-named projects stayed apart through edits, renames and reopening. All CalcVBA changes reviewed. DNA Calc added 25 Excel recordings only. Merged them and reproduced the 65 already reported differences. The earlier 214 cases now agree with Excel under the scenario rules. Classic is still building.
@@ -62,7 +63,7 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in eac
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | 588c3093ff7ac2e9d9e432896da5049fc68d2192 | 287f5a54d | 792 | 139 |
+| DnaCalc | 588c3093ff7ac2e9d9e432896da5049fc68d2192 | e2d5cb5f5 | 797 | 134 |
 | CalcVBA | 3a3215f11b3341808c6887b8a702f450a1c70393 | 6d364c952 | 47 | 0 |
 
 ## Work and proof
@@ -251,6 +252,8 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 - 1f506ba86, 9b45d8433, a74791cb9 — Compared the names and multiplicities of smoke cases against the base and both parents. All new and jointly retained cases survived without extra duplicates. Checked the first merge's 1,045 commands and nine panels against its catalogue.
 - 52790a47b — Compared the protocol tables with actual negotiation at 1.107, 1.108, 1.109, 1.110 and 1.117. All 25 checks agreed: both Press messages start at 109 and the three automatic chart settings at 108.
 - 346897abc, 37f63696f, f8f3bb2f3, 29269eaf9 — Checked the changing Windows test schedule and library release choice against every-system, the release stamp against its source, and the tracker against both parents. All 4,311 IDs present once each. No workflows or deployment started.
+- 1c54c7ba3, e465e98c4 — Compared 24 manual range calculations, mixing a divided circle with a whole one. Six paired differences: the first member takes one step alone but holds its number beside the complete circle. This distinction is deliberate, consistent with the unchanged values in [row-major-circle-fresh](../../../crates/calc-host/tests/fixtures/engine/row-major-circle-fresh/excel.json#L49). Separately checked displayed values against inspection by direct address and INDEX in automatic and manual mode, through spill shrinkage, Undo, Redo, range calculation, growth, Calculate, XLSX reopening and rebuilding. Compared only cells with a shown value.
+- 21e261411, 4050070fa, e2d5cb5f5 — Can a reader keep the old answer when different inputs give some unchanged results? Compared numbers by bits with independently accumulated values in 1,792 states. All 112,896 checks agreed. Varied input order, one and four workers, spill lengths 1 to 130, numbers, errors, text and logicals, repeated ranges, conditional sums and changed masks. Compared the final full calculation too.
 
 ### CalcVBA
 
