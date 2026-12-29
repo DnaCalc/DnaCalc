@@ -6,6 +6,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 |---|---|---|
 | Open | [Growing a table drops an amount from an imported sum](reverse-table.md) when the range endpoints are reversed | DNA Calc 0737b2069 |
 | Open | [A SUBTOTAL entered under a table can switch columns](subtotal-space.md) and silently sum the wrong amounts | DNA Calc 846a73c0e |
+| Open | [COUNT gives zero for a named range across sheets](named-span.md) even when the direct reference counts four numbers | DNA Calc ef08af54e |
 | Open | [Changing a caption changes the text of VBA code on reopen](form-caption.md) in a standalone Windows-1252 form | CalcForms 3c6bba2 |
 | Open | [Pasting a table heading and a formula together keeps the old number](paste-header.md) in manual mode, and new formulas read it | DNA Calc ef08af54e |
 | Open | [An App checks a new quantity against the previous row's limit](entry-relative.md), storing invalid quantities or refusing valid ones | DNA Calc 6c40827c2 |
@@ -19,4 +20,5 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 ## Waiting for Excel
 
-[Cutting a formula that uses a name defined through a second local name](excel-questions/cut-nested.md)
+- [Cutting a formula that uses a name defined through a second local name](excel-questions/cut-nested.md)
+- [Counting a cross-sheet reference through parentheses or another name](excel-questions/span-wrappers.md)
