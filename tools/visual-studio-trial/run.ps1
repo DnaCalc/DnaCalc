@@ -1,6 +1,6 @@
 # On a Windows machine that is thrown away: Visual Studio opens an Excel-DNA project, starts DNA Calc with F5 and stops at a
 # breakpoint in the add-in. It installs the published DNA Calc. There is no Excel here.
-param([ValidateSet('net10.0-windows', 'net48', 'templates')] [string] $Part)
+param([ValidateSet('net10.0-windows', 'net48', 'templates', 'excel-dna', 'excel-dna-net48')] [string] $Part)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'This installs programs and drives windows. It is only for a GitHub machine.' }
 $here = $PSScriptRoot; $log = 'log.txt'; $work = Join-Path $env:RUNNER_TEMP 'vs'; $result = "$work\result"
@@ -16,15 +16,39 @@ if ($install.ExitCode) { throw "the installer ended with $($install.ExitCode)" }
 $program = "$env:LOCALAPPDATA\Programs\DNA Calc\dna-calc-desktop.exe"
 if (-not (Test-Path $program)) { throw "$program is not there" }
 
+# Excel-DNA with our change (migration/exceldna-visual-studio): its build writes the entry for DNA Calc. Its own tests run first.
+$patched = $Part -like 'excel-dna*'; $preview = '1.10.0-preview6'
+if ($patched) {
+    $source = "$work\ExcelDna"; $change = "$here\..\..\migration\exceldna-visual-studio\dna-calc-launch-profile.patch"
+    git clone -q -c core.autocrlf=false https://github.com/Excel-DNA/ExcelDna.git $source; git -C $source checkout -q 9f4798e4
+    git -C $source apply $change; if ($LASTEXITCODE) { throw 'the change does not apply' }
+    # The rest of the package is the published one.
+    dotnet new classlib -o "$work\get" | Out-Null; dotnet add "$work\get" package ExcelDna.AddIn --version $preview --no-restore | Out-Null
+    dotnet add "$work\get" package ExcelDna.AddIn --version $preview | Out-Null
+    $package = "$env:USERPROFILE\.nuget\packages\exceldna.addin\$preview"; $tests = "$source\Source\Tests"
+    New-Item -ItemType Directory -Force "$tests\.exceldna.addin" | Out-Null; Copy-Item "$package\tools" "$tests\.exceldna.addin" -Recurse
+    dotnet build "$source\Source\ExcelDna.AddIn.Tasks" -c Release -v q -nologo; if ($LASTEXITCODE) { throw 'the change does not build' }
+    if ($Part -eq 'excel-dna') {
+        # There is no Excel, and these tests only look at what is written: any program of 64 bits stands for it.
+        $env:ExcelDnaExcelExePath = "$env:WINDIR\System32\notepad.exe"
+        dotnet test "$tests\ExcelDna.AddIn.Tasks.IntegrationTests" --filter 'FullyQualifiedName~NET6LaunchSettingsTests' --logger 'console;verbosity=normal' *>&1 | Tee-Object "$result\excel-dna-tests.txt" | Select-Object -Last 60
+        Say 'the tests of Excel-DNA' (-not $LASTEXITCODE)
+        $env:ExcelDnaExcelExePath = $null
+    }
+    Copy-Item "$source\Package\ExcelDna.AddIn\build\ExcelDna.AddIn.targets" "$package\build"
+    Copy-Item "$source\Source\ExcelDna.AddIn.Tasks\bin\Release\net462\ExcelDna.AddIn.Tasks.dll" "$package\tools\net462"
+    Copy-Item "$source\Source\ExcelDna.AddIn.Tasks\bin\Release\net6.0-windows\ExcelDna.AddIn.Tasks.dll" "$package\tools\net6.0-windows7.0"
+}
+
 # The templates' projects, for the two kinds of .NET.
 dotnet new install ExcelDna.Templates | Out-Null
 function Project($name, $target) {
     $folder = "$work\$name"; dotnet new excelfunc -o $folder | Out-Null
     $file = "$folder\$name.csproj"
     (Get-Content $file -Raw).Replace('net6.0-windows', $target).Replace('<ImplicitUsings', '<LangVersion>latest</LangVersion><ImplicitUsings') | Set-Content $file
-    New-Item -ItemType Directory -Force "$folder\Properties" | Out-Null
-    @{ profiles = @{ 'DNA Calc' = @{ commandName = 'Executable'; executablePath = '%LOCALAPPDATA%\Programs\DNA Calc\dna-calc-desktop.exe'
-        commandLineArgs = "--app --open `"$here\hello.xlsx`" --xll `"`$(TargetDir)$name-AddIn64.xll`"" } } } | ConvertTo-Json -Depth 5 | Set-Content "$folder\Properties\launchSettings.json"
+    if ($patched) { (Get-Content $file -Raw).Replace('*-*', $preview) | Set-Content $file }
+    else { New-Item -ItemType Directory -Force "$folder\Properties" | Out-Null; @{ profiles = @{ 'DNA Calc' = @{ commandName = 'Executable'; executablePath = '%LOCALAPPDATA%\Programs\DNA Calc\dna-calc-desktop.exe'
+        commandLineArgs = "--app --open `"$here\hello.xlsx`" --xll `"`$(TargetDir)$name-AddIn64.xll`"" } } } | ConvertTo-Json -Depth 5 | Set-Content "$folder\Properties\launchSettings.json" }
     dotnet new sln -o $folder -n $name | Out-Null; $solution = (Get-ChildItem $folder -Filter "$name.sln*").FullName; dotnet sln $solution add $file | Out-Null
     '<Project><PropertyGroup><ActiveDebugProfile>DNA Calc</ActiveDebugProfile></PropertyGroup></Project>' | Set-Content "$file.user"
 }
@@ -68,6 +92,15 @@ function Trial($name) {
         Say "Visual Studio built the add-in" $xll "$($xll.FullName)"
         Copy-Item "$work\$name\Properties\launchSettings.json" "$result\$name-launchSettings.json"
         Get-Content "$work\$name\Properties\launchSettings.json" -Raw
+        $written = (Get-Content "$work\$name\Properties\launchSettings.json" -Raw | ConvertFrom-Json).profiles
+        Say 'DNA Calc is in the launch profiles' $written.'DNA Calc'.executablePath
+        if ($patched) {
+            Say 'no entry for an Excel that is not there' (-not $written.Excel)
+            # The function runs only where a sheet calls it.
+            $file = "$work\$name\Properties\launchSettings.json"; (Get-Content $file -Raw).Replace('--app ', "--app --open \`"$("$here\hello.xlsx".Replace('\', '\\'))\`" ") | Set-Content $file
+            Start-Sleep 5; Ask { $dte.Solution.SolutionBuild.Build($true) } 300
+            Say 'what the developer changed stays' ((Get-Content $file -Raw) -match '--open')
+        }
         $line = (Select-String -Path "$work\$name\MyFunctions.cs" -Pattern 'return "Hello').LineNumber
         Ask { $null = $dte.Debugger.Breakpoints.Add('', "$work\$name\MyFunctions.cs", $line) }
         $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -78,6 +111,7 @@ function Trial($name) {
         if ($stopped) {
             $script:value = ''; $null = Until { $script:value = $dte.Debugger.GetExpression('name', $false, 5000).Value; $script:value } 30; $value = $script:value
             Say 'the argument is there' ($value -match 'Visual Studio') $value
+            if ($patched) { Say 'DNA Calc is told of the debugger' ((Ask { $dte.Debugger.GetExpression('System.Environment.GetEnvironmentVariable("DNACALC_DEBUGGING")', $false, 5000).Value }) -match '1') }
             $frames = Ask { @($dte.Debugger.CurrentThread.StackFrames | ForEach-Object FunctionName) }; "frames: $($frames -join ' < ')"
             Ask { $dte.Debugger.StepOver($true) }
             Say 'a step' (Until { $dte.Debugger.CurrentMode -eq 2 } 20)
@@ -110,7 +144,8 @@ Ask { $first.MainWindow.Visible = $true }; Start-Sleep 20; Ask { $first.Quit() }
 $first = $null; [GC]::Collect(); $null = Until { -not (Get-Process devenv -ErrorAction SilentlyContinue) } 40
 
 if ($Part -ne 'templates') {
-    $name = "Try$($Part.Split('.')[0])"; Project $name $Part
+    $target = if ($Part -eq 'excel-dna') { 'net10.0-windows' } else { $Part -replace 'excel-dna-', '' }
+    $name = "Try$($target.Split('.')[0])"; Project $name $target
     Trial $name *>&1 | Tee-Object "$result\$log"
     "$failed wrong"; exit $failed
 }

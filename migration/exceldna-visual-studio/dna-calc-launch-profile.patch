@@ -1,0 +1,325 @@
+From 1de3d070856967755202a84e098c62da16bde835 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 29 Dec 2026 06:29:11 +0000
+Subject: [PATCH] Added a DNA Calc launch profile beside the one for Excel when
+ DNA Calc is installed.
+
+SetLaunchSettings looks for the DNA Calc of the current user and adds the profile "DNA Calc"
+to launchSettings.json. A profile of that name stays as it is, with what the developer changed.
+Without Excel and with DNA Calc a build no longer warns that Excel is missing.
+ExcelDnaDnaCalcExePath names another dna-calc-desktop.exe, or %none% for no profile.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01PeKFWxVtaqAwQbBH3DQJWe
+---
+ Distribution/ChangeLog.txt                    |   1 +
+ .../build/ExcelDna.AddIn.targets              |   2 +
+ .../content/ExcelDna.Build.props              |   6 +
+ Package/ExcelDna.AddIn/readme.txt             |   1 +
+ .../ExcelDna.AddIn.Tasks/SetLaunchSettings.cs | 112 +++++++++++++-----
+ .../Utils/DnaCalcDetector.cs                  |  32 +++++
+ .../SDKProperties/SDKProperties.csproj        |   4 +
+ .../NET6LaunchSettingsTests.cs                |  29 +++++
+ 8 files changed, 155 insertions(+), 32 deletions(-)
+ create mode 100644 Source/ExcelDna.AddIn.Tasks/Utils/DnaCalcDetector.cs
+
+diff --git a/Distribution/ChangeLog.txt b/Distribution/ChangeLog.txt
+index 233128b2..b80e84b3 100644
+--- a/Distribution/ChangeLog.txt
++++ b/Distribution/ChangeLog.txt
+@@ -7,6 +7,7 @@ Version 1.9.0 (???)
+ * RTD server call tracking
+ * Support RuntimeFrameworkVersion
+ * Support for .pdb and .chm help file packing
++* Launch profile for debugging in DNA Calc when it is installed
+ 
+ Version 1.8.0 (16 May 2024)
+ ---------------------------
+diff --git a/Package/ExcelDna.AddIn/build/ExcelDna.AddIn.targets b/Package/ExcelDna.AddIn/build/ExcelDna.AddIn.targets
+index b4ca8261..6c647330 100644
+--- a/Package/ExcelDna.AddIn/build/ExcelDna.AddIn.targets
++++ b/Package/ExcelDna.AddIn/build/ExcelDna.AddIn.targets
+@@ -151,6 +151,8 @@
+ 			ProjectName="$(MSBuildProjectName)"
+ 			ProjectExtension="$(MSBuildProjectExtension)"
+ 			ExcelExePath="$(ExcelDnaExcelExePath)"
++			DnaCalcExePath="$(ExcelDnaDnaCalcExePath)"
++			Create64BitAddIn="$(ExcelDnaCreate64BitAddIn)"
+ 			AddInForDebugging="$(ExcelDnaAddInForDebugging)"
+ 			FilesInProject="@(ExcelDnaSetLaunchSettingsFilesInProject)"
+ 			OutDirectory="$(OutDir)"
+diff --git a/Package/ExcelDna.AddIn/content/ExcelDna.Build.props b/Package/ExcelDna.AddIn/content/ExcelDna.Build.props
+index f5fdab18..4c7fc032 100644
+--- a/Package/ExcelDna.AddIn/content/ExcelDna.Build.props
++++ b/Package/ExcelDna.AddIn/content/ExcelDna.Build.props
+@@ -28,6 +28,12 @@
+     -->
+     <ExcelDnaExcelExePath Condition="'$(ExcelDnaExcelExePath)' == ''"></ExcelDnaExcelExePath>
+ 
++    <!--
++      Override the path of dna-calc-desktop.exe used for debugging SDK-style projects, if you need, or set %none% for no DNA Calc launch profile
++      By default, a DNA Calc launch profile is added beside the one for Excel when DNA Calc is installed for the current user
++    -->
++    <ExcelDnaDnaCalcExePath Condition="'$(ExcelDnaDnaCalcExePath)' == ''"></ExcelDnaDnaCalcExePath>
++
+     <!--
+       Override the name of the .XLL add-in to use when debugging the project, if you need
+       By default, it will use the first unpacked .xll add-in that matches the bitness of EXCEL.EXE
+diff --git a/Package/ExcelDna.AddIn/readme.txt b/Package/ExcelDna.AddIn/readme.txt
+index c358499c..debcc569 100644
+--- a/Package/ExcelDna.AddIn/readme.txt
++++ b/Package/ExcelDna.AddIn/readme.txt
+@@ -20,6 +20,7 @@ The ExcelDna.AddIn NuGet package was installed into your project in one of two w
+ A reference to <package>\lib\ExcelDna.Integration.dll was also added. This contains helper classes like ExcelDnaUtil and ExcelFunctionAttribute that you may use in your add-in.
+ 
+ Upon compilation, the project debugging settings will be configured to start Excel and load the appropriate (32-bit or 64-bit) unpacked version of your add-in, <ProjectName>-AddIn.xll or <ProjectName>-AddIn64.xll.
++If DNA Calc (https://dnacalc.com) is installed, an SDK-style project also gets a "DNA Calc" launch profile. Choose between Excel and DNA Calc from the arrow beside the Run button in Visual Studio.
+ 
+ After building your project you will find (at least) the following files in your output directory (typically bin\Debug or bin\Release):
+ 
+diff --git a/Source/ExcelDna.AddIn.Tasks/SetLaunchSettings.cs b/Source/ExcelDna.AddIn.Tasks/SetLaunchSettings.cs
+index 050c2977..9ec681f0 100644
+--- a/Source/ExcelDna.AddIn.Tasks/SetLaunchSettings.cs
++++ b/Source/ExcelDna.AddIn.Tasks/SetLaunchSettings.cs
+@@ -26,19 +26,16 @@ namespace ExcelDna.AddIn.Tasks
+                 string settingsPath = Path.Combine(ProjectDirectory, settingsDir, "launchSettings.json");
+ 
+                 _excelDetector = _excelDetectorLazy.Value;
+-                var excelExePath = GetExcelPath();
+-                var addInForDebugging = GetAddInForDebugging(excelExePath);
+-                var profile = new
+-                {
+-                    commandName = "Executable",
+-                    executablePath = excelExePath,
+-                    commandLineArgs = "/x " + '"' + Path.GetFileName(addInForDebugging) + '"'
+-                };
++                bool dnaCalcFound = TryGetDnaCalcPath(out string dnaCalcExePath);
+ 
+-                if (File.Exists(settingsPath))
+-                    Update(settingsPath, profile);
++                // A computer with DNA Calc needs no Excel, so a missing Excel is worth a warning only where there is neither.
++                if (dnaCalcFound && string.IsNullOrWhiteSpace(ExcelExePath) && !_excelDetector.TryFindLatestExcel(out _))
++                    _log.Information("Excel was not found. The project can be debugged in DNA Calc.");
+                 else
+-                    Create(settingsPath, profile);
++                    SetProfile(settingsPath, "Excel", CreateExcelProfile);
++
++                if (dnaCalcFound)
++                    SetProfile(settingsPath, "DNA Calc", () => CreateDnaCalcProfile(dnaCalcExePath), keepExisting: true);
+             }
+             catch (Exception ex)
+             {
+@@ -48,39 +45,79 @@ namespace ExcelDna.AddIn.Tasks
+             return true;
+         }
+ 
+-        private void Create(string settingsPath, object profile)
++        private object CreateExcelProfile()
+         {
+-            var settings = new
++            var excelExePath = GetExcelPath();
++            var addInForDebugging = GetAddInForDebugging(excelExePath);
++            return new
+             {
+-                profiles = new
+-                {
+-                    Excel = profile
+-                }
++                commandName = "Executable",
++                executablePath = excelExePath,
++                commandLineArgs = "/x " + '"' + Path.GetFileName(addInForDebugging) + '"'
++            };
++        }
++
++        private object CreateDnaCalcProfile(string exePath)
++        {
++            // DNA Calc is a 64-bit program.
++            var buildItems = new BuildTaskCommon(FilesInProject, OutDirectory, FileSuffix32Bit, FileSuffix64Bit, ProjectName, AddInFileName);
++            var addIn = Path.GetFileName(buildItems.GetBuildItemsForDnaFiles().First().OutputXllFileNameAs64Bit);
++
++            // DNA Calc is installed for each user, and launchSettings.json is often shared through source control.
++            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + Path.DirectorySeparatorChar;
++            if (exePath.StartsWith(localAppData, StringComparison.OrdinalIgnoreCase))
++                exePath = @"%LOCALAPPDATA%\" + exePath.Substring(localAppData.Length);
++
++            _log.Information("DNA Calc path for debugging: " + exePath);
++            return new
++            {
++                commandName = "Executable",
++                executablePath = exePath,
++                commandLineArgs = $"--app --xll \"$(TargetDir){addIn}\"",
++                // Tells DNA Calc that stopping the debugger is no crash after which it should offer to recover the workbook.
++                environmentVariables = new { DNACALC_DEBUGGING = "1" }
+             };
++        }
++
++        private bool TryGetDnaCalcPath(out string exePath)
++        {
++            exePath = null;
++            if (!Create64BitAddIn || BuildTaskCommon.IsNone(DnaCalcExePath))
++                return false;
+ 
+-            Directory.CreateDirectory(Path.GetDirectoryName(settingsPath));
+-            File.WriteAllText(settingsPath, Newtonsoft.Json.JsonConvert.SerializeObject(settings, Newtonsoft.Json.Formatting.Indented));
++            if (string.IsNullOrWhiteSpace(DnaCalcExePath))
++                return DnaCalcDetector.TryFindDnaCalc(out exePath);
++
++            exePath = DnaCalcExePath;
++            return true;
+         }
+ 
+-        private void Update(string settingsPath, object profile)
++        /// <param name="keepExisting">Leaves a profile of that name as it is, with what the developer may have changed in it</param>
++        private void SetProfile(string settingsPath, string name, Func<object> createProfile, bool keepExisting = false)
+         {
+-            string originalFileText = File.ReadAllText(settingsPath);
+-            JObject settings = JObject.Parse(originalFileText);
+-            JObject profiles = (JObject)settings["profiles"];
+-            if (profiles == null)
++            try
+             {
+-                settings["profiles"] = JToken.FromObject(new
++                string originalFileText = File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : null;
++                JObject settings = originalFileText == null ? new JObject() : JObject.Parse(originalFileText);
++                JObject profiles = settings["profiles"] as JObject;
++                if (profiles == null)
++                    settings["profiles"] = profiles = new JObject();
++                else if (keepExisting && profiles[name] != null)
++                    return;
++
++                profiles[name] = JToken.FromObject(createProfile());
++
++                string updatedFileText = settings.ToString();
++                if (updatedFileText != originalFileText)
+                 {
+-                    Excel = profile
+-                });
++                    Directory.CreateDirectory(Path.GetDirectoryName(settingsPath));
++                    File.WriteAllText(settingsPath, updatedFileText);
++                }
+             }
+-            else
++            catch (Exception ex)
+             {
+-                profiles["Excel"] = JToken.FromObject(profile);
++                _log.Warning(ex, ex.Message);
+             }
+-            string updatedFileText = settings.ToString();
+-            if (updatedFileText != originalFileText)
+-                File.WriteAllText(settingsPath, updatedFileText);
+         }
+ 
+         /// <summary>
+@@ -94,5 +131,16 @@ namespace ExcelDna.AddIn.Tasks
+         /// </summary>
+         [Required]
+         public string ProjectExtension { get; set; }
++
++        /// <summary>
++        /// The path to dna-calc-desktop.exe that should be used for debugging, or %none% for no DNA Calc profile
++        /// This overrides the automatic detection of the DNA Calc installed for the current user
++        /// </summary>
++        public string DnaCalcExePath { get; set; }
++
++        /// <summary>
++        /// Whether the project builds a 64-bit add-in, the only kind that DNA Calc loads
++        /// </summary>
++        public bool Create64BitAddIn { get; set; } = true;
+     }
+ }
+diff --git a/Source/ExcelDna.AddIn.Tasks/Utils/DnaCalcDetector.cs b/Source/ExcelDna.AddIn.Tasks/Utils/DnaCalcDetector.cs
+new file mode 100644
+index 00000000..1f67eb2d
+--- /dev/null
++++ b/Source/ExcelDna.AddIn.Tasks/Utils/DnaCalcDetector.cs
+@@ -0,0 +1,32 @@
++using System;
++using System.IO;
++using Microsoft.Win32;
++
++namespace ExcelDna.AddIn.Tasks.Utils
++{
++    internal static class DnaCalcDetector
++    {
++        /// <summary>
++        /// Finds DNA Calc where its installer put it for the current user
++        /// </summary>
++        public static bool TryFindDnaCalc(out string exePath)
++        {
++            exePath = null;
++            if (Environment.OSVersion.Platform != PlatformID.Win32NT)
++                return false;
++
++            using (var key = Registry.CurrentUser.OpenSubKey(@"Software\DNA Calc\DNA Calc"))
++            {
++                if (!(key?.GetValue("InstallDir") is string installDir) || string.IsNullOrWhiteSpace(installDir))
++                    return false;
++
++                string path = Path.Combine(installDir, "dna-calc-desktop.exe");
++                if (!File.Exists(path))
++                    return false;
++
++                exePath = path;
++                return true;
++            }
++        }
++    }
++}
+diff --git a/Source/Tests/ExcelDna.AddIn.Tasks.IntegrationTests.TestTarget/SDKProperties/SDKProperties.csproj b/Source/Tests/ExcelDna.AddIn.Tasks.IntegrationTests.TestTarget/SDKProperties/SDKProperties.csproj
+index a180d440..da0153ab 100644
+--- a/Source/Tests/ExcelDna.AddIn.Tasks.IntegrationTests.TestTarget/SDKProperties/SDKProperties.csproj
++++ b/Source/Tests/ExcelDna.AddIn.Tasks.IntegrationTests.TestTarget/SDKProperties/SDKProperties.csproj
+@@ -109,6 +109,10 @@
+     <!-- Default value: auto detect -->
+     <ExcelDnaExcelExePath></ExcelDnaExcelExePath>
+ 
++    <!-- dna-calc-desktop.exe path for debugging, or %none% for no DNA Calc launch profile. -->
++    <!-- Default value: auto detect -->
++    <ExcelDnaDnaCalcExePath></ExcelDnaDnaCalcExePath>
++
+     <!-- Add-in file name for debugging. -->
+     <!-- Default value: auto detect -->
+     <ExcelDnaAddInForDebugging></ExcelDnaAddInForDebugging>
+diff --git a/Source/Tests/ExcelDna.AddIn.Tasks.IntegrationTests/NET6LaunchSettingsTests.cs b/Source/Tests/ExcelDna.AddIn.Tasks.IntegrationTests/NET6LaunchSettingsTests.cs
+index 9b2a8124..7efee9db 100644
+--- a/Source/Tests/ExcelDna.AddIn.Tasks.IntegrationTests/NET6LaunchSettingsTests.cs
++++ b/Source/Tests/ExcelDna.AddIn.Tasks.IntegrationTests/NET6LaunchSettingsTests.cs
+@@ -93,6 +93,35 @@ namespace ExcelDna.AddIn.Tasks.IntegrationTests
+             }
+         }
+ 
++        [Test]
++        public void DnaCalcBesideExcel()
++        {
++            const string projectBasePath = @"NET6LaunchSettings\";
++            const string build = projectBasePath + "NET6LaunchSettings.csproj /t:Restore,Build /p:Configuration=Release /v:m /p:ExcelDnaDnaCalcExePath=";
++            string launchSettingsPath = Path.Combine(projectBasePath, "Properties", "launchSettings.json");
++
++            Clean(projectBasePath + @"bin\Release\");
++
++            try
++            {
++                MsBuild(build + "%none% " + MsBuildParam("OutputPath", @"bin\Release\"));
++                StringAssert.DoesNotContain("DNA Calc", File.ReadAllText(launchSettingsPath));
++
++                MsBuild(build + @"C:\DnaCalc\dna-calc-desktop.exe " + MsBuildParam("OutputPath", @"bin\Release\"));
++                AssertFileContains(launchSettingsPath, "/x \\\"NET6LaunchSettings-AddIn");
++                AssertFileContains(launchSettingsPath, "--app --xll \\\"$(TargetDir)NET6LaunchSettings-AddIn64.xll\\\"");
++
++                // What the developer changes in the profile stays.
++                File.WriteAllText(launchSettingsPath, File.ReadAllText(launchSettingsPath).Replace("--app ", "--app --open Book1.xlsx "));
++                MsBuild(build + @"C:\DnaCalc\dna-calc-desktop.exe " + MsBuildParam("OutputPath", @"bin\Release\"));
++                AssertFileContains(launchSettingsPath, "--open Book1.xlsx");
++            }
++            finally
++            {
++                DeleteProperties(projectBasePath);
++            }
++        }
++
+         [Test]
+         public void Disabled()
+         {
+-- 
+2.43.0
+
