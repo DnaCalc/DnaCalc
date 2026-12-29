@@ -1,0 +1,64 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "wholelines-opened",
+  "shape": [
+    "trialarray"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions from the review of the Solver plan",
+    "statement": "A formula whose answer depends on cells it does not name, and arrays that meet or grow while a what-if table tries a value."
+  },
+  "description": "The same formulas, in the file.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "C3": "=ROWS($A$1:$A$1048576)",
+          "D3": "=ROWS(A1:B1048576)",
+          "E3": "=ROWS(A$1:A$1048576)",
+          "F3": "=ROWS($A1:$A1048576)",
+          "G3": "=ROWS(A1048576:A1)",
+          "H3": "=COLUMNS($A$1:$XFD$1)",
+          "I3": "=COLUMNS(A1:XFD3)",
+          "J3": "=COLUMNS($A1:$XFD1)",
+          "K3": "=COLUMNS(A1:$XFD1)",
+          "L3": "=ROWS(A1:XFD1048576)",
+          "M3": "=ROWS($A$1:$XFD$1048576)",
+          "N3": "=ROWS(A$1:XFD1048576)",
+          "O3": "=ROWS(Data!A1:A1048576)+COLUMNS('My Data'!A1:XFD1)",
+          "P3": "=ROWS(A1:A1048575)",
+          "Q3": "=LET(r,A1:A1048576,ROWS(r))",
+          "R3": "=SUM(Data!A1:A1048576 Data!A1:XFD1)"
+        }
+      },
+      {
+        "name": "Data",
+        "cells": {
+          "A1": 3
+        }
+      },
+      {
+        "name": "My Data",
+        "cells": {
+          "A1": 4
+        }
+      }
+    ]
+  },
+  "steps": [
+    [
+      "fill-down",
+      "Grid!C3:R4"
+    ],
+    [
+      "fill-right",
+      "Grid!R3:S3"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}
