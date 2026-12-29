@@ -1,0 +1,21 @@
+# A copied payment keeps its case-sensitive price code | Ab:75/Ab:75/Ab:94/Ab:94/AB
+Dim s As Worksheet, b As Workbook, f As String
+Set s = ThisWorkbook.Worksheets("Data")
+ThisWorkbook.Names.Add "PriceCode", "=""Ab"""
+s.Range("A1").Value2 = 75
+s.Range("B1").Formula2 = "=IF(EXACT(PriceCode,""Ab""),A1,0)"
+s.Range("C1").Formula2 = "=PriceCode"
+r = s.Range("C1").Text & ":" & s.Range("B1").Text & "/"
+Set b = Workbooks.Add
+b.Names.Add "PriceCode", "=""AB"""
+b.Worksheets(1).Range("C1").Formula2 = "=PriceCode"
+s.Copy After:=b.Worksheets(1)
+Set s = b.Worksheets(2)
+Application.CalculateFullRebuild
+r = r & s.Range("C1").Text & ":" & s.Range("B1").Text & "/"
+s.Range("A1").Value2 = 94
+r = r & s.Range("C1").Text & ":" & s.Range("B1").Text & "/"
+f = ThisWorkbook.Path & "\prices.xlsx": b.SaveCopyAs f
+Set b = Workbooks.Open(f): Set s = b.Worksheets(2)
+Application.CalculateFullRebuild
+r = r & s.Range("C1").Text & ":" & s.Range("B1").Text & "/" & b.Worksheets(1).Range("C1").Text
