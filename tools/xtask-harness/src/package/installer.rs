@@ -1,5 +1,6 @@
 //! Linux wixl packaging of the same folders the portable package command assembles.
 use super::*;
+use std::ffi::OsStr;
 
 const PRODUCTS: [(&str, &str, &str); 2] = [
     (CALC_FOLDER, "dna-calc", "calc_files"),
@@ -117,8 +118,9 @@ fn execute(raw: &[String]) -> Result<(), String> {
             eprintln!("{}", cargo::text(&built.stderr));
         }
         if !extra.is_empty() {
-            remove_what_updates_added(&out.join(&name), &extra)?;
+            remove_what_updates_added(&wixl, &out.join(&name), &extra)?;
         }
+        keep_the_old_until_the_new_is_in(&wixl, &out.join(&name))?;
         artifacts.push(record_file(&out, &name)?);
         products.push(json!({"folder": folder, "msi": name, "product_code": code}));
     }
@@ -316,9 +318,9 @@ fn of_a_fork(source: &str, fork: &calc_identity::Identity) -> String {
 
 /// An update can add files to DNA Kode's folders that the MSI does not know: uninstalling removes them too. wixl has no
 /// word for this, so the rows are written into the finished MSI, by msibuild, which comes with it.
-fn remove_what_updates_added(msi: &Path, names: &[String]) -> Result<(), String> {
+fn remove_what_updates_added(wixl: &OsStr, msi: &Path, names: &[String]) -> Result<(), String> {
     let folders = folders_of(names);
-    let mut write = Command::new(std::env::var_os("MSIBUILD").unwrap_or_else(|| "msibuild".into()));
+    let mut write = msi_tool(wixl, "msibuild");
     write.arg(msi);
     for (at, folder) in folders.iter().enumerate().skip(1) {
         let id = folder_id(&folders, folder);
@@ -328,6 +330,35 @@ fn remove_what_updates_added(msi: &Path, names: &[String]) -> Result<(), String>
     }
     let done = cargo::output(&mut write)?;
     if done.status.success() { Ok(()) } else { Err(format!("msibuild: {}", cargo::text(&done.stderr))) }
+}
+
+/// A program of msitools: beside the wixl that was named by its path, else on the PATH.
+fn msi_tool(wixl: &OsStr, name: &str) -> Command {
+    let beside = Path::new(wixl).with_file_name(name);
+    Command::new(if beside.is_file() { beside } else { name.into() })
+}
+
+/// wixl has the installed version removed before Windows Installer's transaction begins (1500), so an update that failed left no
+/// DNA Calc at all. In the transaction the old version comes back. wixl has no word for this either.
+fn keep_the_old_until_the_new_is_in(wixl: &OsStr, msi: &Path) -> Result<(), String> {
+    const TABLE: &str = "InstallExecuteSequence";
+    let sql = format!("UPDATE `{TABLE}` SET `Sequence`=1501 WHERE `Action`='RemoveExistingProducts'");
+    let done = cargo::output(msi_tool(wixl, "msibuild").arg(msi).arg("-q").arg(sql))?;
+    if !done.status.success() {
+        return Err(format!("msibuild: {}", cargo::text(&done.stderr)));
+    }
+    let table = cargo::text(&cargo::output(msi_tool(wixl, "msiinfo").arg("export").arg(msi).arg(TABLE))?.stdout);
+    if old_goes_in_the_transaction(&table) { Ok(()) } else { Err(format!("{}: a failed update would leave nothing installed", msi.display())) }
+}
+
+/// Whether the installed version is removed after the transaction has begun and before the first of the new one is written.
+fn old_goes_in_the_transaction(table: &str) -> bool {
+    let at = |action: &str| {
+        let mut rows = table.lines().map(|row| row.trim_end().split('\t').collect::<Vec<_>>());
+        rows.find(|row| row[0] == action).and_then(|row| row.last()?.parse::<u32>().ok())
+    };
+    let steps = ["InstallInitialize", "RemoveExistingProducts", "ProcessComponents"].map(at);
+    steps.iter().all(Option::is_some) && steps.is_sorted_by(|one, next| one < next)
 }
 
 fn verify_payload(dir: &Path, rows: &Value, folder: &str) -> Result<(), String> {
@@ -395,6 +426,15 @@ mod tests {
             assert!(!own.contains("DNA Calc") && !own.contains("DnaCalc.Workbook") && own.contains("Name=\"Acme Calc"));
             assert_eq!(own, of_a_fork(source, &fork));
         }
+    }
+
+    #[test]
+    fn the_old_version_is_removed_in_the_transaction() {
+        let table = |removed: u32| format!("Action\tCondition\tSequence\r\nInstallInitialize\t\t1500\r\nRemoveExistingProducts\t\t{removed}\r\nProcessComponents\t\t1600\r\n");
+        assert!(old_goes_in_the_transaction(&table(1501)));
+        assert!(!old_goes_in_the_transaction(&table(1401)), "as wixl writes it");
+        assert!(!old_goes_in_the_transaction(&table(6601)));
+        assert!(!old_goes_in_the_transaction(""));
     }
 
     /// Native-only: validates package provenance and the MSI's numeric limits before invoking wixl.

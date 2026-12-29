@@ -4,6 +4,10 @@ Written 29 December 2026. This is DNA Calc's part of a layout that is agreed wit
 code changes before the owner has confirmed the layout.** The first public update waits for it too: the updater never deletes a
 file, so a folder that goes out under a wrong name stays on people's computers.
 
+**The IDE's name is open** until Friday, 1 January 2027, and with it its file names, its line in the Start menu and in Installed apps, its
+registry key, the names for WinGet and its repository. "DNA Calc IDE" and every `DnaCalc.IDE`, `DnaCalc.Loader` and `Software\DNA Calc\IDE`
+below are placeholders.
+
 ## The layout
 
 ```text
@@ -66,11 +70,12 @@ of `Programs\DNA Calc` once that folder has no program; a prepared update in it 
 | `packaging/winget` | The identifiers, once the owner has chosen them |
 | `apps/PACKAGING.md`, `docs/plan/INSTALLATION.md`, `docs/plan/WINDOWS_INSTALLERS.md` | Say the new layout |
 
-**A failed takeover leaves nothing today.** Tried on 29 December with wixl 0.103: it puts `RemoveExistingProducts` at 1401, before
-`InstallInitialize` at 1500. The old installation is gone before the new one starts, and does not come back when the new one fails.
-wixl does not know the attribute `Schedule`. `msibuild`, which we use already, can move the action to 1501; the old installation
-is then restored. This also holds for an ordinary update by MSI, so it is a repair by itself. wixl does accept a second `Upgrade`
-element with another product's code. Both were read back from an MSI made for the trial and not installed on Windows.
+**A failed takeover left nothing, and since 29 December leaves the old version** (`keep_the_old_until_the_new_is_in` in `installer.rs`). wixl
+0.103 puts `RemoveExistingProducts` at 1401, before
+`InstallInitialize` at 1500: the old installation was gone before the new one started, and did not come back when that failed. wixl does
+not know the attribute `Schedule`, so `msibuild` moves the action to 1501. This holds for ordinary updates by MSI too;
+`Try-Installer.ps1` tries it. wixl does accept a second `Upgrade` element with another product's code, which was read back from an MSI
+and not tried on Windows.
 
 **The version has to go up**, to 0.3.1 at least. Windows Installer compares three numbers, so every 0.3.0 is the same version to it: a
 0.3.0 of the old layout would replace the new one, and the IDE's installer could not tell a DNA Calc with the IDE from one without.

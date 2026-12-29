@@ -4,7 +4,8 @@ one of GitHub's: it removes the installed one.
 
   .\Try-Installer.ps1 -Msi new.msi [-Before old.msi] -Script loan.vbs -Book book.xlsx
 
--Before is installed first and then replaced. Each check prints a line; the exit code is the number of those that failed.
+-Before is installed first and then replaced: by an update that fails near its end, by one that fails while DNA Calc is open, by
+one while it is open, and by the ordinary one. Each check prints a line; the exit code is the number of those that failed.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Msi,
@@ -85,15 +86,115 @@ function Invoke-Program([string[]]$arguments) {
     $said
 }
 
+# The program, its folder and its entries, to see whether anything changed.
+function Get-State {
+    @(Get-ChildItem $folder -Recurse -File -ErrorAction SilentlyContinue | Sort-Object FullName | ForEach-Object { "$($_.FullName) $((Get-FileHash $_.FullName).Hash)" }) +
+    "installed: $(Get-Installed)" +
+    "folder: $((Get-ItemProperty 'HKCU:\Software\DNA Calc\DNA Calc' -ErrorAction SilentlyContinue).InstallDir)" +
+    "opens with: $((Get-ItemProperty 'HKCU:\Software\Classes\DnaCalc.Workbook\shell\open\command' -ErrorAction SilentlyContinue).'(default)')" +
+    "Start menu: $(Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'DNA Calc.lnk'))"
+}
+
+# The files that an installer holds, by name and hash.
+function Get-Held([string]$file) {
+    $to = Join-Path $work ([IO.Path]::GetRandomFileName())
+    $run = Start-Process msiexec.exe -ArgumentList '/a', "`"$file`"", '/qn', "TARGETDIR=`"$to`"" -Wait -PassThru
+    if ($run.ExitCode -ne 0) { throw "msiexec /a ended with $($run.ExitCode)" }
+    $at = (Get-ChildItem $to -Recurse -Filter dna-calc-desktop.exe).DirectoryName
+    Get-Hashes $at
+}
+function Get-Hashes([string]$at) {
+    (Get-ChildItem $at -Recurse -File | ForEach-Object { "$($_.FullName.Substring($at.Length)) $((Get-FileHash $_.FullName).Hash)" } | Sort-Object) -join "`n"
+}
+
+# Runs SQL on an MSI, and gives the number in the first field of what it selects.
+function Invoke-Sql([string]$file, [string[]]$sql) {
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $data = $installer.OpenDatabase($file, 1)
+    foreach ($line in $sql) {
+        $view = $data.OpenView($line)
+        $view.Execute()
+        if ($line -like 'SELECT*') { $view.Fetch().IntegerData(1) }
+        $view.Close()
+    }
+    $data.Commit()
+    foreach ($object in $view, $data, $installer) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($object) }
+    # A record that is still held would keep the file open.
+    [GC]::Collect()
+    [GC]::WaitForPendingFinalizers()
+}
+
+function Start-Open {
+    $run = Start-Process $exe -ArgumentList '--app', '--open', "`"$Book`"", '--hidden' -PassThru
+    Start-Sleep 10
+    if ($run.HasExited) { throw "DNA Calc ended with $($run.ExitCode)" }
+    $run
+}
+
 $Msi = (Resolve-Path $Msi).Path
 $Script = (Resolve-Path $Script).Path
 $Book = (Resolve-Path $Book).Path
 if (@(Get-Installed).Count) { throw 'DNA Calc is installed here already.' }
 
 if ($Before) {
-    Check 'the older version installs' { Invoke-Installer '/i' (Resolve-Path $Before).Path; (Get-Item $exe).VersionInfo.FileVersion }
+    $Before = (Resolve-Path $Before).Path
+    Check 'the older version installs' { Invoke-Installer '/i' $Before; (Get-Item $exe).VersionInfo.FileVersion }
+    $was = Get-State
+    # Versions up to 0.3.0.20825 have the old version removed before the transaction. They are tried as they are made since.
+    $removed = Invoke-Sql $Msi "SELECT ``Sequence`` FROM ``InstallExecuteSequence`` WHERE ``Action``='RemoveExistingProducts'"
+    if ($removed -lt 1500) {
+        Write-Host "INSTALLER note    this installer removes the old version at $removed, before the transaction. A changed copy is tried"
+        $copy = Join-Path $work 'update.msi'
+        Copy-Item $Msi $copy
+        Invoke-Sql $copy "UPDATE ``InstallExecuteSequence`` SET ``Sequence``=1501 WHERE ``Action``='RemoveExistingProducts'"
+        $Msi = $copy
+    }
+    # Fails as one of its last steps, when the old files are gone and the new ones are there.
+    $fails = Join-Path $work 'fails.msi'
+    Copy-Item $Msi $fails
+    Invoke-Sql $fails "INSERT INTO ``CustomAction`` (``Action``,``Type``,``Source``,``Target``) VALUES ('FailsHere',1058,'TARGETDIR','cmd.exe /c exit 1')",
+        "INSERT INTO ``InstallExecuteSequence`` (``Action``,``Sequence``) VALUES ('FailsHere',6590)"
+    $held = Get-Held $Msi
+    function Assert-Fails {
+        $code = 0
+        try { Invoke-Installer '/i' $fails } catch { $code = [int]([regex]::Match("$_", 'ended with (\d+)').Groups[1].Value) }
+        if ($code -ne 1603) { throw "the update ended with $code" }
+        $log = Get-Content (Join-Path $work 'msi.log') -Raw
+        if ($log -notmatch 'InstallFiles' -or $log -notmatch 'FailsHere') { throw 'it failed before it had begun' }
+        $now = Get-State
+        $changed = Compare-Object $was $now
+        if ($changed) { throw "not as before:`n$($changed | Out-String -Width 300)" }
+    }
+    Check 'an update that fails leaves the older version' { Assert-Fails; "$(Invoke-Program '--version')" }
+    Check 'and so with DNA Calc open' {
+        $run = Start-Open
+        try { Assert-Fails; "(it is $(if ($run.HasExited) { 'closed' } else { 'still open' }))" } finally { Stop-Process -Id $run.Id -Force -ErrorAction SilentlyContinue; $run.WaitForExit(20000) | Out-Null }
+        "$(Invoke-Program '--version')"
+    }
+    Check 'an update with DNA Calc open' {
+        $run = Start-Open
+        $said = ''
+        try { Invoke-Installer '/i' $Msi } catch { if ("$_" -notmatch 'ended with 3010') { throw }; $said = 'Windows asks for a restart' }
+        $said += "(it is $(if ($run.HasExited) { 'closed' } else { 'still open' }))"
+        Stop-Process -Id $run.Id -Force -ErrorAction SilentlyContinue
+        $run.WaitForExit(20000) | Out-Null
+        if ((Get-Hashes $folder) -ne $held) { throw "its files are not those of the new version $said`n$(Get-Hashes $folder)`n--`n$held" }
+        $said
+    }
+    Check 'the older version is there again' {
+        Invoke-Installer '/x' $Msi
+        if (Test-Path $folder) { throw "left: $(Get-ChildItem $folder -Recurse)" }
+        Invoke-Installer '/i' $Before
+        $changed = Compare-Object $was (Get-State)
+        if ($changed) { throw ($changed | Out-String -Width 300) }
+    }
 }
 Check 'the version installs, for this user' { Invoke-Installer '/i' $Msi; (Get-Item $exe).VersionInfo.FileVersion }
+if ($Before) {
+    Check 'its files are those of the new version' {
+        if ((Get-Hashes $folder) -ne $held) { throw "$(Get-Hashes $folder)`n--`n$held" }
+    }
+}
 Check 'one DNA Calc is installed' {
     $all = @(Get-Installed)
     if ($all.Count -ne 1) { throw "$($all.Count) are" }
