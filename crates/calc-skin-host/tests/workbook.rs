@@ -3625,6 +3625,28 @@ fn dc_zjsg_11__equations_are_drawn_among_the_words_and_print() {
     assert_eq!(preview.pictures.len(), objects.drawings.len());
 }
 
+/// dc-zjsg.11: an equation of Office's old Equation Editor shows its metafile, on the sheet and on paper. A sheet with one
+/// whose picture isn't drawn still says so instead of printing without it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_11__old_equations_show_and_print_their_metafiles() {
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/old-equations.xlsx"));
+    let connection = port(&host);
+    let shown = |sheet| -> Vec<(String, bool)> {
+        let objects = read_objects(&connection, sheet);
+        objects.drawings.iter().map(|drawing| {
+            let url = drawing.picture.as_ref().unwrap().data_url.as_deref();
+            assert!(url.is_none_or(|url| url.starts_with("data:image/svg+xml;base64,")));
+            (drawing.name.clone(), url.is_some())
+        }).collect()
+    };
+    assert_eq!(shown(sheet), [("Object 1".to_owned(), true), ("Object 2".to_owned(), true)]);
+    assert_eq!(ask(&connection, query::PrintPreviewOf { sheet }).pictures.len(), 2);
+    let other = ask(&connection, query::Summary).sheets[1].sheet;
+    assert_eq!(shown(other), [("Object 1025".to_owned(), false)]);
+    assert!(matches!(connection.ask(query::PrintPreviewOf { sheet: other }.request(), BUDGET), Err(Refusal::NotModelled { .. })));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn charts_and_shapes_share_the_order_the_file_stacks_them_in() {

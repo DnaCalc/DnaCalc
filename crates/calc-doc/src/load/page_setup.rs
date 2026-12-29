@@ -102,7 +102,7 @@ impl super::LoadedWorkbook {
             return Ok(());
         };
         let fail = || {
-            "Diagrams, embedded objects, ink, worksheet controls or charts in groups are preserved; their browser printing is not modelled (dc-971p.57)".to_owned()
+            "Diagrams, embedded objects or controls without a picture, ink or charts in groups are preserved; their browser printing is not modelled (dc-971p.57)".to_owned()
         };
         let rels = self.package.relationships_of(Some(source.part().name()));
         let target = |e: &XmlElement, kind: &str| -> Result<String, String> {
@@ -127,6 +127,15 @@ impl super::LoadedWorkbook {
             .map_err(|_| fail())?;
         let mut events = Events::new(&xml);
         let mut drawings = 0;
+        // Embedded objects and ActiveX controls print as their pictures (dc-zjsg.11): each has to be read, and to have
+        // a picture unless it stays off the paper.
+        let pictured = |kind: &str| -> Result<usize, String> {
+            let shapes = source.shapes().shapes.iter().filter(|shape| shape.kept.as_deref() == Some(kind));
+            let held = |shape: &calc_doc_model::Shape| !shape.prints || shape.media.as_ref().is_some_and(|media| media.image.is_some());
+            let (count, held) = shapes.fold((0, true), |(count, all), shape| (count + 1, all && held(shape)));
+            if held { Ok(count) } else { Err(fail()) }
+        };
+        let (embedded, active_x) = (pictured("OLE object")?, pictured("ActiveX control")?);
         while let Some(event) = events.next().map_err(|_| fail())? {
             if let XmlEvent::Start(e) = event {
                 if e.name.is(MAIN_NAMESPACE, "sheetData") {
@@ -134,33 +143,15 @@ impl super::LoadedWorkbook {
                     continue;
                 }
                 if e.name.is(MAIN_NAMESPACE, "oleObjects") {
-                    return Err(fail());
-                }
-                // Legacy form controls print as the grid draws them (dc-zjsg.8); an ActiveX control does not.
-                if e.name.is(MAIN_NAMESPACE, "controls") {
-                    let mut depth = 1usize;
-                    let (mut count, mut fallback) = (0usize, 0usize);
-                    while depth > 0 {
-                        match events.next().map_err(|_| fail())?.ok_or_else(fail)? {
-                            XmlEvent::Start(c) => {
-                                depth += 1;
-                                if c.name.local == "Fallback" {
-                                    fallback = depth;
-                                }
-                                if c.name.is(MAIN_NAMESPACE, "control") && fallback == 0 {
-                                    count += 1;
-                                }
-                            }
-                            XmlEvent::End(_) => {
-                                if depth == fallback {
-                                    fallback = 0;
-                                }
-                                depth -= 1;
-                            }
-                            XmlEvent::Text(_) => {}
-                        }
+                    if listed(&mut events, "oleObject").map_err(|()| fail())? != embedded {
+                        return Err(fail());
                     }
-                    if count != source.shapes().controls.len() {
+                    continue;
+                }
+                // Legacy form controls print as the grid draws them (dc-zjsg.8).
+                if e.name.is(MAIN_NAMESPACE, "controls") {
+                    let count = listed(&mut events, "control").map_err(|()| fail())?;
+                    if count != source.shapes().controls.len() + active_x {
                         return Err(fail());
                     }
                     continue;
@@ -181,9 +172,9 @@ impl super::LoadedWorkbook {
                 if e.name.is(MAIN_NAMESPACE, "legacyDrawing") {
                     let part = target(&e, "/vmlDrawing")?;
                     let xml = self.package.read_xml(&part).map_err(|_| fail())?;
-                    let controls = source.shapes().controls.len();
+                    let controls = source.shapes().controls.len() + embedded + active_x;
                     if controls > 0 {
-                        // The VML beside form controls holds their legacy shapes (and notes, which do not print).
+                        // The VML beside controls and embedded objects holds their legacy shapes (and notes, which do not print).
                         if vml_controls(&xml).map_err(|_| fail())? != controls {
                             return Err(fail());
                         }
@@ -209,8 +200,36 @@ impl super::LoadedWorkbook {
     }
 }
 
-/// The number of form-control shapes in a legacy VML drawing (`x:ClientData ObjectType` one of the form controls);
-/// an error for a shape of any other client data than a note or a form control.
+/// The items named `item` in the list that `events` stands in, up to its end, each once where the file has it in two
+/// forms.
+fn listed(events: &mut Events<'_>, item: &str) -> Result<usize, ()> {
+    let mut depth = 1usize;
+    let (mut count, mut fallback) = (0usize, 0usize);
+    while depth > 0 {
+        match events.next().map_err(|_| ())?.ok_or(())? {
+            XmlEvent::Start(c) => {
+                depth += 1;
+                if c.name.local == "Fallback" {
+                    fallback = depth;
+                }
+                if c.name.is(MAIN_NAMESPACE, item) && fallback == 0 {
+                    count += 1;
+                }
+            }
+            XmlEvent::End(_) => {
+                if depth == fallback {
+                    fallback = 0;
+                }
+                depth -= 1;
+            }
+            XmlEvent::Text(_) => {}
+        }
+    }
+    Ok(count)
+}
+
+/// The number of shapes of form controls and embedded objects in a legacy VML drawing (`x:ClientData ObjectType`);
+/// an error for a shape of any other client data than those and a note.
 fn vml_controls(xml: &crate::xml::XmlPart) -> Result<usize, String> {
     let mut events = Events::new(xml);
     let mut count = 0;
@@ -220,8 +239,8 @@ fn vml_controls(xml: &crate::xml::XmlPart) -> Result<usize, String> {
         {
             match e.attribute("ObjectType") {
                 Some("Note") => {}
-                Some("Button" | "Checkbox" | "Radio" | "List" | "Drop" | "Scroll" | "Spin" | "GBox" | "Label") => count += 1,
-                _ => return Err("A legacy drawing shape is not a note or a form control".into()),
+                Some("Button" | "Checkbox" | "Radio" | "List" | "Drop" | "Scroll" | "Spin" | "GBox" | "Label" | "Pict") => count += 1,
+                _ => return Err("A legacy drawing shape is not a note, a form control or an embedded object".into()),
             }
         }
     }

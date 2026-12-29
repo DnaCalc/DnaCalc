@@ -330,6 +330,7 @@ impl VmlControl {
         let mut shape = Shape::new(self.id, name, ShapeKind::Picture, place.anchor);
         shape.edit_as = place.edit_as.clone();
         shape.hidden = self.hidden;
+        shape.prints = place.prints;
         shape.picture = place.picture.clone();
         shape.media = Some(ShapePicture::default());
         resolve_media(package, relationships, &mut shape, media);
@@ -753,6 +754,7 @@ fn form_controls(package: &Package, relationships: Option<&crate::opc::Relations
             let mut shape = Shape::new(id, name, ShapeKind::Picture, position);
             shape.kept = Some("ActiveX control".into());
             shape.edit_as = with_cells(anchor.flag("moveWithCells"), anchor.flag("sizeWithCells"));
+            shape.prints = !matches!(properties.attribute("print"), Some("0" | "false"));
             shape.picture = properties.attribute("r:id").map(str::to_owned);
             shape.media = Some(ShapePicture::default());
             resolve_media(package, relationships, &mut shape, &mut kept);
@@ -834,6 +836,7 @@ fn ole_objects(package: &Package, relationships: Option<&crate::opc::Relationshi
         let mut shape = Shape::new(id, name, ShapeKind::Picture, position);
         shape.kept = Some("OLE object".into());
         shape.edit_as = with_cells(anchor.flag("moveWithCells"), anchor.flag("sizeWithCells"));
+        shape.prints = !matches!(properties.attribute("print"), Some("0" | "false"));
         shape.picture = properties.attribute("r:id").map(str::to_owned);
         shape.media = Some(ShapePicture::default());
         shape.description = object.attribute("progId").map(str::to_owned);

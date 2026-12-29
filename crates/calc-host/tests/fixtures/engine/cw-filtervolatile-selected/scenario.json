@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-filtervolatile-selected",
+  "shape": [
+    "filtervolatile"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://www.decisionmodels.com/calcsecretsi.htm",
+    "section": "Dependents of Volatile functions",
+    "statement": "Williams describes how INDEX can depend on a volatile cell differently according to which member of its range is selected."
+  },
+  "description": "Add zero through INDEX. Select either the volatile zero or a constant zero outside the filtered rows.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Amount",
+          "A2": 2,
+          "A3": 4,
+          "D4": 8,
+          "H8": "=0*TODAY()",
+          "H9": 0,
+          "F1": "=SUBTOTAL(9,D4)+INDEX(H8:H9,1)",
+          "F2": "=SUBTOTAL(9,D4)+INDEX(H8:H9,2)",
+          "F3": "=F1-F2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",4,1],
+    ["filter","Grid!A1:A3",1,"<4"],
+    ["calculate"],
+    ["filter-off","Grid"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
