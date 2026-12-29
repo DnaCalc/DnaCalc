@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-filterband-chain",
+  "shape": [
+    "filterband"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://www.decisionmodels.com/calcsecretsi.htm",
+    "section": "Autofilter",
+    "statement": "Williams reports that applying AutoFilter marks formulas within the filtered range for recalculation even when the criterion stays the same."
+  },
+  "description": "Read the empty H2 through two formulas that both stay at zero. Compare the direct subtotal.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Amount",
+          "A2": 2,
+          "A3": 4,
+          "D4": 8,
+          "H8": "=H2",
+          "H9": "=H8",
+          "F1": "=SUBTOTAL(9,D4)+0*H9",
+          "G1": "=SUBTOTAL(9,D4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",4,1],
+    ["filter","Grid!A1:A3",1,"<4"],
+    ["calculate"],
+    ["filter-off","Grid"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

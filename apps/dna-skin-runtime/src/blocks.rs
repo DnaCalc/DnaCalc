@@ -357,6 +357,17 @@ impl Blocks {
                 }];
                 spec.example(json!({}), json!({ "label": "Refresh", "procedure": "Refresh" }))
             },
+            {
+                let mut spec = BlockSpec::page("page-link", "Go to page", Vec::new()).focus(BlockFocus::Tab);
+                spec.props_schema = props(&[("label", "string"), ("page", "string")], &["page"]);
+                spec.commands = vec![BlockCommand { id: "app.go-to-page".into(), args: Some("page".into()) }];
+                spec.example(json!({}), json!({ "label": "See the schedule", "page": "Schedule" }))
+            },
+            BlockSpec::page("entry-form", "Entry form", vec![SlotSpec::read("rows", Rows)])
+                .states(&["reading", "refused", "missing", "invalid"])
+                .focus(BlockFocus::Tab)
+                .capability("write", false, "The fields are shown and take no entry")
+                .example(json!({ "rows": bound("Sales[#All]") }), json!({ "label": "New sale" })),
             BlockSpec::page(
                 "clock",
                 "Clock",
@@ -789,7 +800,7 @@ mod tests {
             assert_eq!(found, Vec::<String>::new(), "{}", spec.id);
             seen += 1;
         }
-        assert_eq!(seen, 10);
+        assert_eq!(seen, 12);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

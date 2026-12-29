@@ -147,11 +147,13 @@ fn decodable(item: &PictureMedia) -> Option<(&'static str, Vec<u8>)> {
     if let Some(content_type) = kind.content_type() {
         return Some((content_type, item.bytes.to_vec()));
     }
-    // A metafile with a PNG inside it draws that PNG.
-    matches!(kind, Kind::Emf | Kind::Wmf)
-        .then(|| embedded_png(&item.bytes))
-        .flatten()
-        .map(|png| ("image/png", png.to_vec()))
+    if !matches!(kind, Kind::Emf | Kind::Wmf) {
+        return None;
+    }
+    // A metafile's calls are drawn; one with a PNG inside it, in calls that are not, shows that PNG.
+    crate::metafile::svg(&item.bytes)
+        .map(|svg| ("image/svg+xml", svg.as_bytes().to_vec()))
+        .or_else(|| embedded_png(&item.bytes).map(|png| ("image/png", png.to_vec())))
 }
 
 #[cfg(test)]

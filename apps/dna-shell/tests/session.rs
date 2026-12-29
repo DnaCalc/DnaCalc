@@ -4673,6 +4673,78 @@ fn forms_and_app_share_the_page_and_history() {
     assert_eq!(page.shown(page.at(2, 1)), "13");
 }
 
+/// One App with several pages: the menu, the keys, the buttons between pages, and what a page edit keeps.
+#[test]
+fn an_app_with_several_pages_is_one_document_and_each_page_is_reached_by_name() {
+    use calc_skin::{Page as PageDocument, PageNode, WorkbookPort};
+    use calc_skin::query::Query;
+    use dna_kit::Invocation;
+    use dna_kit::commands::CommandId;
+    use serde_json::{Value, json};
+
+    let page = Page::open();
+    let session = page.session;
+    let run = |command, args| {
+        let done = session.run(&Invocation { command: CommandId::new(command), args });
+        page.settle();
+        done
+    };
+    let held = || -> PageDocument {
+        let part = query::ViewPartOf::decode(page.port.ask(query::ViewPartOf.request(), page::BUDGET).unwrap()).unwrap();
+        assert_eq!(part.body.documents.len(), 1);
+        serde_json::from_value(part.body.documents[0].body.clone()).unwrap()
+    };
+    // Each page with the labels of its parts.
+    let pages = || -> Vec<(String, Vec<String>)> {
+        let PageNode::Tabs { tabs } = held().root else { panic!("an App with pages") };
+        tabs.iter().map(|tab| {
+            let PageNode::Stack { children } = &tab.body else { panic!("a page is a list of parts") };
+            (tab.label.clone(), children.iter().map(|part| {
+                let PageNode::Part { props, .. } = part else { panic!("a part") };
+                props["label"].as_str().unwrap().to_owned()
+            }).collect())
+        }).collect()
+    };
+    let own = |held: &[(&str, &[&str])]| held.iter()
+        .map(|(name, parts)| ((*name).to_owned(), parts.iter().map(|part| (*part).to_owned()).collect())).collect::<Vec<_>>();
+
+    run("view.forms", Value::Null).unwrap();
+    run("forms.create", Value::Null).unwrap();
+    run("forms.add-cell", json!("Amount")).unwrap();
+    let one = held();
+    assert!(run("app.next-page", Value::Null).is_err());
+    run("forms.add-page", Value::Null).unwrap();
+    // A part is added to the page that shows, which is the new one.
+    session.select_cell(page.at(2, 1));
+    page.settle();
+    run("forms.add-cell", json!("Term")).unwrap();
+    assert_eq!(pages(), own(&[("Page 1", &["Amount"]), ("Page 2", &["Term"])]));
+    run("forms.name-page", json!("Details")).unwrap();
+    assert!(run("forms.name-page", json!("page 1")).is_err());
+    run("forms.move-page-earlier", Value::Null).unwrap();
+    run("forms.part-to-page", json!("Page 1")).unwrap();
+    assert_eq!(pages(), own(&[("Details", &[]), ("Page 1", &["Amount", "Term"])]));
+    // The window shows the page that has the part now, and its button follows the page's new name.
+    run("forms.add-page-link", json!("Details")).unwrap();
+    assert_eq!(pages()[1].1, ["Amount", "Term", "Details"]);
+    run("app.go-to-page", json!("details")).unwrap_err();
+    run("view.app", Value::Null).unwrap();
+    run("app.go-to-page", json!("details")).unwrap();
+    assert!(run("app.go-to-page", json!("Nowhere")).is_err());
+    let model = session.stamp().unwrap();
+    assert!(page.press("Ctrl+PageDown", Focus::Stage));
+    assert!(page.press("Ctrl+PageDown", Focus::Stage));
+    assert_eq!(session.stamp().unwrap(), model, "going to a page changes nothing in the workbook");
+    run("view.forms", Value::Null).unwrap();
+    // The builder shows the page the App showed: this one is removed with its parts, and Undo brings it back.
+    run("forms.remove-page", Value::Null).unwrap();
+    assert_eq!(held().root, PageNode::Stack { children: Vec::new() });
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    page.settle();
+    assert_eq!(pages()[1].1, ["Amount", "Term", "Details"]);
+    assert_ne!(held().root, one.root);
+}
+
 /// Native-only: saves and applies an Excel Scenario Manager record through the App commands.
 #[test]
 fn app_saves_native_scenario_reviews_replay_and_undoes_it_once() {
@@ -5155,7 +5227,8 @@ fn forms_maker_binds_a_table_candidate_as_a_read_only_frame() {
     let PageNode::Stack { children } = doc.root else { panic!("expected a page stack"); };
     let [PageNode::Part { component, bind, .. }] = children.as_slice() else { panic!("expected a table control"); };
     assert_eq!(component, "data-frame");
-    assert_eq!(bind["rows"].address, "Src!B2:E14");
+    assert_eq!(bind["rows"].address, "TblSrc[#All]");
+    // Bound by its name, so the part keeps showing the whole table when rows are added.
     assert_eq!(part.body.anchors[0].area, Some(table.area));
     assert_eq!(session.stamp().unwrap().model, model);
 }

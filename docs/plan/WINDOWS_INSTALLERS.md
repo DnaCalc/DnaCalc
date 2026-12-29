@@ -37,7 +37,7 @@ remove them again. Two MSIs, one per folder, with their own upgrade codes.
 | Builds on Linux | **yes, measured** (section 8) | no: `wix 7.0.1` on this host prints "The WiX Toolset only supports Windows" | packing tool `makemsix` exists for Linux; not tried | yes |
 | Licence | LGPL tool, output unrestricted | WiX 6 and 7 need the Open Source Maintenance Fee EULA accepted (`wix build` here: error WIX7015). Not accepted: the owner's decision | Windows SDK tool | none |
 | Per-user, no admin | yes: `InstallScope="perUser"`; summary Word Count 10 = compressed + no elevation (measured) | yes | yes | yes |
-| Upgrade | `MajorUpgrade AllowSameVersionUpgrades`: Upgrade table and `RemoveExistingProducts` at 1401 (measured) | yes | yes, by package version | user replaces folder |
+| Upgrade | `MajorUpgrade AllowSameVersionUpgrades`: Upgrade table and `RemoveExistingProducts` at 1401 (measured), which `msibuild` moves to 1501 | yes | yes, by package version | user replaces folder |
 | Uninstall | Apps and Features; removes files, shortcut and registry values | yes | yes, and its data folders | user deletes folder |
 | "Open with" without the default | HKCU `OpenWithProgids` and `Applications\<exe>` keys | the same | manifest file-type associations | none |
 | Unsigned test install | yes (SmartScreen warns) | yes | no: Windows refuses unsigned packages outside developer setups (documented, not tried) | yes |
@@ -51,7 +51,8 @@ until the owner signs. **Proposal: wixl MSI now; look at MSIX again only if the 
 
 wixl gaps found so far: it ignores `RemoveFolder/@Directory` (warned, dropped from the source), runs no
 ICE validation, and leaves the File table's Version column empty (files are hashed instead; harmless
-because the upgrade removes the old product first). ProductCode `*` is new on every build, so two
+because the upgrade removes the old product first), and removes the old product before the transaction
+(1401), so a failed update left nothing installed. `cargo xtask package installer` moves that to 1501. ProductCode `*` is new on every build, so two
 builds of one commit differ (section 7).
 
 ## 3. Per-user install, upgrade, uninstall
@@ -59,7 +60,8 @@ builds of one commit differ (section 7).
 - **Where:** `%LOCALAPPDATA%\Programs\DNA Calc\` and `...\DNA OneCalc\`. No admin prompt.
   Registry under HKCU only: `Software\DNA Calc\<product>` (key paths) and `Software\Classes`.
 - **Start menu:** one shortcut per product.
-- **Upgrade:** a plain install of another build removes the installed one first, then installs; no
+- **Upgrade:** a plain install of another build removes the installed one first, then installs, in one
+  transaction: an update that fails brings the old one back; no
   REINSTALL, which asked for administrator rights (dc-75bbr). MSI compares the first three fields
   (`0.MINOR.PATCH`, docs/plan/RELEASES.md) and ignores BUILD, so the MajorUpgrade allows same-version
   upgrades: any build of the same release replaces any other (an older build too), a later release

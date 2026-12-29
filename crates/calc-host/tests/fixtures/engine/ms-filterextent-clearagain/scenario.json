@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-filterextent-clearagain",
+  "shape": [
+    "filterextent"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet",
+    "section": "Locate and reset the last cell on a worksheet",
+    "statement": "Formatting an empty cell can move the last cell of the saved worksheet beyond its data."
+  },
+  "description": "Clear the previously stored zero, remove the filter and repeat the sequence.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Amount",
+          "A2": 2,
+          "A3": 4,
+          "D4": 8,
+          "F1": "=SUBTOTAL(9,D4)+0*H2",
+          "H8": 0
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",4,1],
+    ["filter","Grid!A1:A3",1,"<4"],
+    ["clear","Grid!H8"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["filter","Grid!A1:A3",1,"<4"],
+    ["calculate"],
+    ["filter-off","Grid"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

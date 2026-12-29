@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **789 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **846 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 789 or select a group](#run-from-the-repository-root).
+[Run all 846 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -85,6 +85,191 @@ This snapshot covers all 957 workbooks on 29 December 2026. Only the cases under
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 
 ## Further experiments
+
+### CELL after live number format changes
+
+[Microsoft on CELL](https://support.microsoft.com/en-us/excel/functions/cell-function) advises recalculation after changing the number format. [DNA Calc's classifier](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-func/src/format/cell_info.rs#L1-L12) distinguishes format strings saved in files from those assigned through Excel's NumberFormat property. These are live edits on en-ZA Excel with a period decimal separator and a space for grouping. They do not establish how a saved format will reopen or how other locales classify it.
+
+* [Grouped number](ms-cellformat-group/scenario.json) — A1 contains 1234 and F1 is `=CELL("format",A1)`. Both first show G. After assigning `#,##0.00` both still show G at step 1, with DNA Calc reporting AwaitingRecalc. At step 2 ordinary calculation gives Excel `F2` and DNA Calc `,2`. The text difference survives full calculation. Changing to `0.00` and calculating gives `F2` in both.
+* [Manual calculation](ms-cellformat-manualgroup/scenario.json) — calculating just the reader gives `F0` versus `,0`. At the next workbook calculation a dependent IF returns 1 versus 0. The comma difference also occurs with scaling commas, a blank read through INDEX, and after copying over an equal value and clearing the destination. Percent and scientific controls agree after calculation.
+* [Color](ms-cellformat-negative/scenario.json) — with `[<0][Red]0;0`, calculation gives `F0-` versus `F0` and CELL("color") gives 1 versus 0. A dependent IF returns 10 (`4024000000000000`) versus 20 (`4034000000000000`). Changing the sign and calculating in full leave this difference in place. The [manual variants](ms-cellformat-condition/scenario.json) include reversed token order and unconditional color. Moving red to the second section with `0;[Red]0` restores agreement on calculation.
+* [Currency](ms-cellformat-symbol/scenario.json) — `R 0` gives `C0` versus `F0`. Quoting R gives `C0` in both. Escaping R with a backslash gives `F0` versus `C0`.
+* **How to read the counts** — 78 verdicts compare different values. The other 57 flag DNA Calc's pending calculation state in automatic mode. Some pending cells still hold a prior difference. In [same format](ms-cellformat-same/scenario.json) and [unrelated blank](ms-cellformat-outside/scenario.json) the values agree throughout. Excel reports calculation complete while DNA Calc reports AwaitingRecalc on CELL formulas or their dependents. A simple addition stays current. Ordinary calculation clears these flags. [Manual control](ms-cellformat-manual/scenario.json) matches throughout.
+
+```powershell
+cargo xtask scenario --case ms-cellformat-condition --case ms-cellformat-empty --case ms-cellformat-group --case ms-cellformat-groupcopy --case ms-cellformat-manual --case ms-cellformat-manualgroup --case ms-cellformat-negative --case ms-cellformat-outside --case ms-cellformat-same --case ms-cellformat-scaling --case ms-cellformat-sections --case ms-cellformat-symbol --out target/cell-format
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 12 workbooks and 135 states. Of 377 formula readings, 242 matched and 135 differed. A fresh Excel session reproduced all 135 states in 12 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-cellformat-condition](ms-cellformat-condition/scenario.json) | Compare negative, nonpositive and nonnegative thresholds, reversed token order and an unconditional color. | 30 | 0 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-cellformat-empty](ms-cellformat-empty/scenario.json) | Compare a formatted blank with a rectangle and an INDEX reference before and after entry and clearing. | 16 | 0 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-cellformat-group](ms-cellformat-group/scenario.json) | Compare a grouped number and an ungrouped number with two decimal places. | 4 | 0 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-cellformat-groupcopy](ms-cellformat-groupcopy/scenario.json) | Copy the same numeric value over an unformatted cell and then clear its contents. | 18 | 0 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-cellformat-manual](ms-cellformat-manual/scenario.json) | Change format in manual mode, calculate just the readers and then calculate the workbook. | 0 | 0 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-cellformat-manualgroup](ms-cellformat-manualgroup/scenario.json) | In manual mode calculate the direct reader, then all formulas, then return to automatic calculation. | 9 | 0 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-cellformat-negative](ms-cellformat-negative/scenario.json) | Conditionally color negatives in the first section. Change the sign, recalculate fully and move the color to the second section. | 20 | 0 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-cellformat-outside](ms-cellformat-outside/scenario.json) | Format an unrelated blank, then change the input format and calculate just the direct reader. | 4 | 0 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-cellformat-same](ms-cellformat-same/scenario.json) | Assign General to an unchanged cell and then repeat an explicit format. | 6 | 0 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-cellformat-scaling](ms-cellformat-scaling/scenario.json) | Compare scaling commas with a grouping comma and percent. | 9 | 0 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-cellformat-sections](ms-cellformat-sections/scenario.json) | Use colored negative and parenthesized sections. Change the sign without changing the number format. | 11 | 0 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-cellformat-symbol](ms-cellformat-symbol/scenario.json) | Compare literal, quoted and escaped currency symbols and an unadorned number. | 8 | 0 |
+
+### Which sheet supplies a calculated database criterion?
+
+[Microsoft on formula criteria](https://support.microsoft.com/en-us/excel/functions/dcounta-function) suggests a relative reference to the first record. The [reference code](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-fml/src/reference/mod.rs#L344-L371) identifies a moving row on another sheet as unmeasured. These four workbooks distinguish the list sheet, the sheet containing the formula criterion and an explicitly named sheet. DNA Calc reports one unsupported reference pattern across 132 readings. All 352 evaluated results match.
+
+* [Minimal case](ms-dbcriteria-minimal/scenario.json) — Data has three sales of 1, 4 and 16. The criterion in H2 is `=Flags!A2=1`. Flags has 0, 1 and 0 in A2:A4. On open Excel returns +0 (`0000000000000000`) for `=DSUM(A1:B4,2,H1:H2)` and DNA Calc refuses F1. Setting Flags!A2 to 1 selects all three sales in Excel. Changing Flags!A3 leaves 21. Fix the row at step 3 with `=Flags!A$2=1` and both return 21, then 0 after an edit. Restore the relative row and the refusal returns through full calculation and rebuild.
+* [Criteria on Flags](ms-dbcriteria-local/scenario.json) — Excel gives 4 for `=A2=1` and 0 for `=Flags!A2=1` on open. After the Flags edits these give 4 and 21. The unqualified result follows edits to **Data** instead, changing to 5, 1 and 17 alongside `=Data!A2=1`. The [three-sheet case](ms-dbcriteria-third/scenario.json) separates these results even with the criteria on Grid.
+* [Criteria on Data](ms-dbcriteria-remote/scenario.json) — fixing only the column in `Flags!$A2` still produces a refusal. The fixed row and an INDEX over a fixed range evaluate in both engines. INDEX with the record's row selects 4, then 5, then 1 as the flags change. DCOUNTA and DGET also distinguish all records from a single selected record.
+
+```powershell
+cargo xtask scenario --case ms-dbcriteria-local --case ms-dbcriteria-minimal --case ms-dbcriteria-remote --case ms-dbcriteria-third --out target/database-criteria
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 4 workbooks and 35 states. Of 484 formula readings, 352 matched and 0 differed. DNA Calc refused 132 readings. A fresh Excel session reproduced all 35 states in 4 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / DCOUNTA function](https://support.microsoft.com/en-us/excel/functions/dcounta-function) | [ms-dbcriteria-local](ms-dbcriteria-local/scenario.json) | Place criteria on the flag sheet. Compare unqualified flags, explicitly qualified flags and a reference back to the list. | 0 | 54 |
+| [Microsoft / DCOUNTA function](https://support.microsoft.com/en-us/excel/functions/dcounta-function) | [ms-dbcriteria-minimal](ms-dbcriteria-minimal/scenario.json) | Change a reference to a fixed row, then restore the relative row. Compare the ordinary criterion cell with the selected sum. | 0 | 6 |
+| [Microsoft / DCOUNTA function](https://support.microsoft.com/en-us/excel/functions/dcounta-function) | [ms-dbcriteria-remote](ms-dbcriteria-remote/scenario.json) | Place criteria on the list sheet. Compare a relative row on the flag sheet with a fixed row and a lookup indexed by the record. | 0 | 54 |
+| [Microsoft / DCOUNTA function](https://support.microsoft.com/en-us/excel/functions/dcounta-function) | [ms-dbcriteria-third](ms-dbcriteria-third/scenario.json) | Put the list, flags and criteria on three sheets. Compare an unqualified row, explicit sheets, a rolling sum and a row number. | 0 | 18 |
+
+### WEEKNUM can return a number after an out-of-range edit
+
+[Microsoft](https://support.microsoft.com/en-us/excel/functions/weeknum-function) lists #NUM! for an out-of-range return type. The [week state handling in DNA Calc](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-func/src/catalogue/dates.rs#L443-L485) suggested varying what ran first. **These are evaluation refusals.** The scenario runner reports an unimplemented WEEKNUM argument when it cannot establish the preceding state. The 46 refused readings describe one limitation. All 100 readings with a result agree.
+
+* [Boundary](ms-weekstate-limit/scenario.json) — `=0*WEEKNUM(A1,A2)+WEEKNUM(A1,A3)` starts with 44928, 2 and 21, giving 1. Change A3 to 22. At step 1 Excel returns 2 (`4000000000000000`) and DNA Calc refuses F1. Change only A2 to 1 and Excel returns 1. Type −1 still gives 1. Both engines return #NUM! for type 0. The [dependent cells](ms-weekstate-chain/scenario.json) also show the change from 2 to 1. Restoring type 2 restores agreement through full calculation and rebuild in all four workbooks.
+* [Intervening calls](ms-weekstate-dates/scenario.json) — DATE and DAYS360 preserve the 2 to 1 change. Excel gives #NUM! with EDATE, EOMONTH, YEARFRAC, NETWORKDAYS, WORKDAY or WORKDAY.INTL between the two calls. ISOWEEKNUM gives 2 in both states. These observations apply to the recorded order and Excel build.
+* [Branches](ms-weekstate-branches/scenario.json) — at step 1 the final type is 99. Excel gives 2 with EDATE in the unselected IF, IFERROR and CHOOSE arms, but #NUM! with IFS, SWITCH or an unused LET binding. Selecting EDATE changes IF and CHOOSE to #NUM!, then reversing the edit restores 2.
+
+```powershell
+cargo xtask scenario --case ms-weekstate-branches --case ms-weekstate-chain --case ms-weekstate-dates --case ms-weekstate-limit --out target/week-state
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 4 workbooks and 30 states. Of 146 formula readings, 100 matched and 0 differed. DNA Calc refused 46 readings. A fresh Excel session reproduced all 30 states in 4 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekstate-branches](ms-weekstate-branches/scenario.json) | Place EDATE in selected and unselected branches and an unused LET binding. Toggle the condition and restore a legal WEEKNUM type. | 0 | 18 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekstate-chain](ms-weekstate-chain/scenario.json) | Split the two calls across dependent cells. Edit the return type alone, then recalculate both cells. | 0 | 3 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekstate-dates](ms-weekstate-dates/scenario.json) | Insert a calendar or business day function between two WEEKNUM calls. Multiply the intervening result by zero. | 0 | 20 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekstate-limit](ms-weekstate-limit/scenario.json) | Start with ISO weeks, cross from 21 to 22, switch the earlier call from Monday to Sunday, then return to a valid type. | 0 | 5 |
+
+### Formatting a blank changes which subtotals update on AutoFilter
+
+[Microsoft on the last cell](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) explains why formatting a blank can matter to the saved sheet. The following results measure formula values only. The driver does not read UsedRange. See also [SUBTOTAL codes](https://support.microsoft.com/en-us/excel/functions/subtotal-function) and the [stored zero comparison](cw-filterband-short/scenario.json).
+
+* [Minimal pair](ms-filterextent-format/scenario.json) with [G8 control](ms-filterextent-short/scenario.json) — hide row 4 containing D4 = 8. F1 is `=SUBTOTAL(9,D4)+0*H2`. Both engines still give 8 after formatting blank H8. Filter A1:A3 for values below 4. At step 3 Excel gives +0 (`0000000000000000`) and DNA Calc gives 8 (`4020000000000000`). Formatting G8 keeps both at 8. Formatting J8 or assigning General to H8 reproduces the difference. Even a criterion accepting **both** data rows suffices.
+* Clearing a typed zero before filtering keeps agreement. Clearing the contents of a formatted blank still gives the difference. A formula returning empty text also suffices. In [clearagain](ms-filterextent-clearagain/scenario.json), clearing a stored zero leaves the first result in place, but after filter removal and full calculation the next filter leaves both at 8.
+* [Edges](ms-filterextent-edges/scenario.json) — G2, H2 and H3 give the difference. H1, H4 and I2 keep agreement. It reaches a dependent addition (10 versus 18), ranges extending beyond H and another sheet referring back to Grid!H2. Referring to Out!H2 from Out keeps agreement.
+* [All 22 codes](ms-filterextent-all/scenario.json) — with 8 hidden and 12 visible, codes 1–3 and 5–11 diverge at the filter. Excel gives 12 versus 10 for AVERAGE and #DIV/0! versus a number for sample deviation and variance. MAX gives 12 either way. All codes 101–111 agree. The separate AGGREGATE controls and the bare subtotal also agree at the filter.
+* Formatting after filtering leaves 8 through ordinary calculation. Reapplying the filter changes Excel to 0. In automatic mode the difference persists through removal and ordinary or targeted calculation, then clears on repeated Hide or full calculation. In [manual mode](ms-filterextent-manual/scenario.json) the difference starts on calculation after filtering and clears on calculation after removal. A full calculation while the filter is still active retains the difference in [clearformat](ms-filterextent-clearformat/scenario.json).
+
+```powershell
+cargo xtask scenario --case ms-filterextent-all --case ms-filterextent-allvisible --case ms-filterextent-beyond --case ms-filterextent-clear --case ms-filterextent-clearagain --case ms-filterextent-clearformat --case ms-filterextent-codes --case ms-filterextent-codesplain --case ms-filterextent-cross --case ms-filterextent-edges --case ms-filterextent-empty --case ms-filterextent-format --case ms-filterextent-general --case ms-filterextent-late --case ms-filterextent-manual --case ms-filterextent-repeat --case ms-filterextent-short --out target/filter-extent
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 17 workbooks and 168 states. Of 689 formula readings, 555 matched and 134 differed. A fresh Excel session reproduced all 168 states in 17 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-all](ms-filterextent-all/scenario.json) | Compare all 22 SUBTOTAL codes on one hidden and one visible value, including the single-observation variance errors. | 40 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-allvisible](ms-filterextent-allvisible/scenario.json) | Apply a filter that accepts both rows, then replace it with one that hides a row. | 6 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-beyond](ms-filterextent-beyond/scenario.json) | Format J8 while leaving column H empty. | 4 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-clear](ms-filterextent-clear/scenario.json) | Enter zero in H8, then clear it before filtering. | 0 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-clearagain](ms-filterextent-clearagain/scenario.json) | Clear the previously stored zero, remove the filter and repeat the sequence. | 3 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-clearformat](ms-filterextent-clearformat/scenario.json) | Clear the contents of a formatted blank, filter, calculate in full and reapply. | 5 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-codes](ms-filterextent-codes/scenario.json) | Compare both subtotal groups, counts, AGGREGATE and partially overlapping ranges. | 20 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-codesplain](ms-filterextent-codesplain/scenario.json) | Compare the readers with no formatting change. | 0 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-cross](ms-filterextent-cross/scenario.json) | Compare the same blank reference from another worksheet. | 8 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-edges](ms-filterextent-edges/scenario.json) | Compare the header, both data rows, the first row below and the adjacent column. Include readers of a changed subtotal. | 20 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-empty](ms-filterextent-empty/scenario.json) | Use a formula returning empty text in H8 and reapply after clearing it. | 6 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-format](ms-filterextent-format/scenario.json) | Format blank H8 before applying the filter. | 4 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-general](ms-filterextent-general/scenario.json) | Assign the existing General format to blank H8. | 4 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-late](ms-filterextent-late/scenario.json) | Format blank H8 after filtering and repeat the same filter. | 3 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-manual](ms-filterextent-manual/scenario.json) | In manual mode, calculate after formatting, then after filtering and after removal. | 8 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-repeat](ms-filterextent-repeat/scenario.json) | After removing the filter, calculate the reader and then repeat the hide. | 3 | 0 |
+| [Microsoft / Locate and reset the last cell on a worksheet](https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet) | [ms-filterextent-short](ms-filterextent-short/scenario.json) | Format G8 before applying the filter. | 0 | 0 |
+
+### An unrelated zero changes how far AutoFilter reaches
+
+[Charles Williams on AutoFilter](https://www.decisionmodels.com/calcsecretsi.htm) describes recalculation of formulas inside the filtered range, including when applying the same criterion again. We asked how far this effect extends outside the list. The tests use the [hidden row from the earlier filter experiments](ms-filterscope-repeat/scenario.json) to make the timing visible.
+
+F1 contains `=SUBTOTAL(9,D4)+0*H2`. D4 holds 8 and H2 is empty. Hide row 4, then filter A1:A3 for amounts below 4. A2 contains 2 and stays visible. A3 contains 4 and drops out. The only difference between the following workbooks is the location of a zero that no formula references.
+
+| Location of zero | Excel F1 after filtering at step 2 | DNA Calc F1 |
+|---|---:|---:|
+| [G8](cw-filterband-short/scenario.json) | 8 | 8 |
+| [H8](cw-filterband-edge/scenario.json) | 0 | 8 |
+| [J8](cw-filterband-beyond/scenario.json) | 0 | 8 |
+
+In the [H8 recording](cw-filterband-edge/excel.json), Excel gives zero (`n:0000000000000000`) and DNA Calc gives 8 (`n:4020000000000000`). Removing the filter and calculating leaves Excel at zero until full calculation. In [manual mode](cw-filterband-manual/scenario.json) the difference first appears on calculation at step 4 and disappears on ordinary calculation after filter removal.
+
+- [Extend the sheet during the test](cw-filterband-live/scenario.json). Start with the zero in G8. Both engines give 8 after filtering and after entering another zero in H8. Reapplying the unchanged filter at step 4 changes Excel to zero. DNA Calc stays at 8.
+- [Keep the readers on row 1](cw-filterband-rows/scenario.json). References to H2 and H3 give zero in Excel, while H1 and H5 give 8. [A criterion accepting both rows](cw-filterband-all/scenario.json) still produces the difference.
+- [Put readers on two sheets](cw-filterband-remote/scenario.json). Both sheets show zero in Excel when the extra reference points to Grid!H2 and 8 when it points to Out!H2. The effect also reaches [through two unchanged formulas](cw-filterband-chain/scenario.json) and [a reference in an unused IF branch](cw-filterband-branch/scenario.json).
+
+```powershell
+cargo xtask scenario --case cw-filterband-all --case cw-filterband-beyond --case cw-filterband-branch --case cw-filterband-chain --case cw-filterband-edge --case cw-filterband-live --case cw-filterband-manual --case cw-filterband-remote --case cw-filterband-rows --case cw-filterband-short --out target/filter-band
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 10 workbooks and 84 states. Of 164 formula readings, 122 matched and 42 differed. A fresh Excel session reproduced all 84 states in 10 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / Autofilter](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filterband-all](cw-filterband-all/scenario.json) | Apply a criterion that retains every row while H2 stays empty. | 4 | 0 |
+| [Charles Williams / Autofilter](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filterband-beyond](cw-filterband-beyond/scenario.json) | Move the unrelated zero to J8. Leave column H empty. | 4 | 0 |
+| [Charles Williams / Autofilter](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filterband-branch](cw-filterband-branch/scenario.json) | Reference H2 only in an unused IF branch. Compare with a literal in the same branch. | 4 | 0 |
+| [Charles Williams / Autofilter](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filterband-chain](cw-filterband-chain/scenario.json) | Read the empty H2 through two formulas that both stay at zero. Compare the direct subtotal. | 4 | 0 |
+| [Charles Williams / Autofilter](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filterband-edge](cw-filterband-edge/scenario.json) | Leave H2 empty and move the unrelated zero to H8. | 4 | 0 |
+| [Charles Williams / Autofilter](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filterband-live](cw-filterband-live/scenario.json) | Start with the zero in G8. Filter once, enter a zero in H8, apply the filter again, and then clear the filter. | 4 | 0 |
+| [Charles Williams / Autofilter](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filterband-manual](cw-filterband-manual/scenario.json) | Switch to manual calculation after hiding. Calculate after applying and removing the filter. | 2 | 0 |
+| [Charles Williams / Autofilter](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filterband-remote](cw-filterband-remote/scenario.json) | Both sheets read the hidden cell on Grid. Compare references to H2 on the two sheets. | 8 | 0 |
+| [Charles Williams / Autofilter](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filterband-rows](cw-filterband-rows/scenario.json) | Place four readers on row 1. Reference a blank in the header row, each data row and a row below the list. | 8 | 0 |
+| [Charles Williams / Autofilter](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filterband-short](cw-filterband-short/scenario.json) | Leave H2 empty and put an unrelated zero in G8, one column before H. | 0 | 0 |
+
+### Two subtotals of the same hidden cell can differ by 8 in either direction
+
+[Charles Williams](https://www.decisionmodels.com/calcsecretsi.htm) describes volatility in OFFSET, INDIRECT, SUMIF, IF branches and formulas that depend on volatile cells. We used the [filter outside the subtotal range](ms-filterscope-repeat/scenario.json) to make differences in recalculation visible. The tests record values after each operation. They do not count function calls.
+
+In [the OFFSET case](cw-filtervolatile-offset/scenario.json), D4 holds 8. F1 contains `=SUBTOTAL(9,D4)`, F2 contains `=SUBTOTAL(9,OFFSET(D4,0,0))` and F3 subtracts F2 from F1. The filter covers A1:A3. DNA Calc gives 8, 8 and zero at every step.
+
+| Step | Operation | Excel F1 | Excel F2 | Excel F3 |
+|---|---|---:|---:|---:|
+| 1 | Hide row 4 | 8 | 8 | 0 |
+| 2 | Filter A1:A3 for values below 4 | 8 | 0 | 8 |
+| 3 | Calculate | 8 | 0 | 8 |
+| 4 | Remove the filter | 8 | 0 | 8 |
+| 5 | Calculate | 8 | 8 | 0 |
+
+At step 2 Excel returns zero (`n:0000000000000000`) for F2 and DNA Calc returns 8 (`n:4020000000000000`). Both [the direct reference alone](cw-filtervolatile-direct/scenario.json) and [the INDEX control](cw-filtervolatile-index/scenario.json) agree throughout.
+
+- [Filter before hiding](cw-filtervolatile-reverse/scenario.json) and Excel gives zero for both subtotals. Removing the filter and calculating brings back only the OFFSET result, making F3 **−8** (`n:c020000000000000`). Full calculation restores agreement. [INDIRECT](cw-filtervolatile-indirect/scenario.json) gives both +8 and −8 in one run when full calculation intervenes. [Calculating all three cells together in manual mode](cw-filtervolatile-manual/scenario.json) keeps their difference at zero.
+- Three pairs add zero to the same direct subtotal. Excel gives **0 and 8** at step 2 in each pair. Compare [TODAY in an unused branch with a reference to a volatile cell there](cw-filtervolatile-branch/scenario.json), [INDEX selecting a volatile or constant zero](cw-filtervolatile-selected/scenario.json) and [a short or full SUMIF sum range](cw-filtervolatile-sumif/scenario.json). DNA Calc gives 8 for both members. The recorded values are independent of the date.
+- [An identical edit also separates two readers](cw-filtervolatile-dirty/scenario.json). After filtering, entering 1 in K8 leaves both at 8. At step 4 entering 1 over 1 in H8 changes only the Excel subtotal with `+0*H8` to zero. After removing the filter, another identical H8 entry brings it back to 8.
+
+```powershell
+cargo xtask scenario --case cw-filtervolatile-branch --case cw-filtervolatile-direct --case cw-filtervolatile-dirty --case cw-filtervolatile-index --case cw-filtervolatile-indirect --case cw-filtervolatile-manual --case cw-filtervolatile-offset --case cw-filtervolatile-reverse --case cw-filtervolatile-selected --case cw-filtervolatile-sumif --out target/filter-volatile
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 10 workbooks and 84 states. Of 252 formula readings, 202 matched and 50 differed. A fresh Excel session reproduced all 84 states in 10 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / Volatile Functions and IF](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-branch](cw-filtervolatile-branch/scenario.json) | Compare TODAY in an unused branch with an unused reference to a volatile cell. | 6 | 0 |
+| [Charles Williams / Volatile Functions](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-direct](cw-filtervolatile-direct/scenario.json) | Remove OFFSET and its dependent while leaving all operations in place. | 0 | 0 |
+| [Charles Williams / Volatile Functions](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-dirty](cw-filtervolatile-dirty/scenario.json) | Re-enter the same value in a zero-weighted precedent after an unrelated edit. Repeat after clearing the filter. | 6 | 0 |
+| [Charles Williams / Volatile Functions](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-index](cw-filtervolatile-index/scenario.json) | Replace OFFSET with INDEX pointing to D4. Keep the subtraction. | 0 | 0 |
+| [Charles Williams / Volatile Functions](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-indirect](cw-filtervolatile-indirect/scenario.json) | Compare a direct reference with INDIRECT. Issue a full calculation before removing the filter. | 8 | 0 |
+| [Charles Williams / Volatile Functions](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-manual](cw-filtervolatile-manual/scenario.json) | Hide first in automatic mode and then switch to manual. Calculate both readers and the difference together. | 4 | 0 |
+| [Charles Williams / Volatile Functions](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-offset](cw-filtervolatile-offset/scenario.json) | Hide row 4 and filter rows 1 to 3. Read D4 directly and through OFFSET, then subtract the results. | 6 | 0 |
+| [Charles Williams / Volatile Functions](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-reverse](cw-filtervolatile-reverse/scenario.json) | Filter before hiding the row. Calculate after removing the filter while D4 remains hidden. | 8 | 0 |
+| [Charles Williams / Dependents of Volatile functions](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-selected](cw-filtervolatile-selected/scenario.json) | Add zero through INDEX. Select either the volatile zero or a constant zero outside the filtered rows. | 6 | 0 |
+| [Charles Williams / Volatile Functions and SUMIF](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-sumif](cw-filtervolatile-sumif/scenario.json) | Add zero from SUMIF with two different sum range lengths. Keep all arguments away from the filtered rows. | 6 | 0 |
 
 ### Hiding an already hidden row switches a subtotal twice
 
@@ -1834,7 +2019,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 789 cases against saved Excel readings.
+# Replay all 846 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.

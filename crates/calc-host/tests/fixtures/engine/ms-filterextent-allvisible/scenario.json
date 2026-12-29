@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-filterextent-allvisible",
+  "shape": [
+    "filterextent"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/locate-and-reset-the-last-cell-on-a-worksheet",
+    "section": "Locate and reset the last cell on a worksheet",
+    "statement": "Formatting an empty cell can move the last cell of the saved worksheet beyond its data."
+  },
+  "description": "Apply a filter that accepts both rows, then replace it with one that hides a row.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Amount",
+          "A2": 2,
+          "A3": 4,
+          "D4": 8,
+          "F1": "=SUBTOTAL(9,D4)+0*H2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",4,1],
+    ["number-format","Grid!H8","0.00"],
+    ["filter","Grid!A1:A3",1,"<8"],
+    ["calculate"],
+    ["filter","Grid!A1:A3",1,"<4"],
+    ["calculate"],
+    ["filter-off","Grid"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -6,7 +6,7 @@ use calc_skin::grid::Key;
 use calc_skin::query;
 use calc_skin::{
     BindingKind, BindingSnapshot, BindingValue, Bound, Budget, ChartImage, Coverage, DocId,
-    ErrorOrigin, Evidence, Page, PageNode,
+    ErrorOrigin, Evidence, Page, PageNode, PageTab, TablePart,
     PartialWhy, Provenance, RawValue, RowWindow, SourceRef, InventoryItem, InventoryKind, RowPage,
     WorkbookCell,
 };
@@ -18,7 +18,10 @@ pub use dna_skin_runtime::blocks;
 /// Preview a typed page in the installed App view.
 pub const TRY_APP_PAGE: &str = "app.try-page";
 pub const REVIEW_MACRO: &str = "macro.review";
+/// Goes to the page of the App whose name is the argument.
+pub const GO_TO_PAGE: &str = "app.go-to-page";
 mod editor;
+mod entry;
 pub mod input;
 mod extension;
 mod reader;
@@ -57,6 +60,21 @@ impl PageAuthor {
 pub struct PageScenario {
     pub review: &'static str,
     pub save: &'static str,
+}
+
+/// Which page shows of a document whose root is `tabs`, and how to go to another one.
+#[derive(Clone, Copy)]
+pub struct PagesOpen {
+    pub at: Signal<usize>,
+    pub go: Callback<usize>,
+}
+
+impl PagesOpen {
+    /// Pages that nothing outside the document asks about.
+    fn own() -> Self {
+        let at = RwSignal::new(0);
+        Self { at: at.into(), go: Callback::new(move |to| at.set(to)) }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -115,6 +133,7 @@ pub fn PageRenderer(
     document: Page,
     #[prop(optional_no_strip)] input: Option<PageInput>,
     #[prop(optional_no_strip)] author: Option<PageAuthor>,
+    #[prop(optional)] pages: Option<PagesOpen>,
     #[prop(optional)] scenario: Option<PageScenario>,
     #[prop(optional)] compare: bool,
     #[prop(optional)] report: Option<PageReport>,
@@ -134,7 +153,10 @@ pub fn PageRenderer(
     view! {
         <article class="dna-page" data-dnacalc="page">
             <h1>{document.title}</h1>
-            {root(session, document.root, mode)}
+            {match document.root {
+                PageNode::Tabs { tabs } => self::tabs(session, tabs, pages.unwrap_or_else(PagesOpen::own), mode, root),
+                item => root(session, item, mode),
+            }}
             {report_footer.map(|footer| view! { <footer><small>{footer}</small></footer> })}
             {schedules}
         </article>
@@ -149,17 +171,18 @@ fn root(session: Session, item: PageNode, mode: PageMode) -> AnyView {
         _ => None,
     };
     let set = |item: &PageNode| part(item).is_some_and(|component| {
-        matches!(component.as_str(), "input" | "scenario-picker" | "clock" | "action-button")
+        matches!(component.as_str(), "input" | "entry-form" | "scenario-picker" | "clock" | "action-button")
     });
     match item {
         PageNode::Stack { children: items } if mode.report.is_none()
             && items.iter().all(|item| part(item).is_some())
-            && items.iter().any(|item| part(item).as_deref() == Some("input"))
+            && items.iter().any(|item| matches!(part(item).as_deref(), Some("input" | "entry-form")))
             && items.iter().any(|item| matches!(part(item).as_deref(), Some("value" | "chart" | "data-frame"))) =>
         {
             let lead = items.iter().take_while(|item| part(item).as_deref() == Some("rich-prose")).count();
             let mut words = items;
-            let rest = words.split_off(lead);
+            let (links, rest): (Vec<_>, Vec<_>) = words.split_off(lead).into_iter()
+                .partition(|item| part(item).as_deref() == Some("page-link"));
             let (fields, results): (Vec<_>, Vec<_>) = rest.into_iter().partition(set);
             view! {
                 <div class="dna-page-stack">
@@ -168,11 +191,41 @@ fn root(session: Session, item: PageNode, mode: PageMode) -> AnyView {
                         <div class="dna-page-side" data-page-side="inputs">{children(session, fields, mode)}</div>
                         <div class="dna-page-side" data-page-side="results">{children(session, results, mode)}</div>
                     </div>
+                    {(!links.is_empty()).then(|| view! { <div class="dna-page-tools">{children(session, links, mode)}</div> })}
                 </div>
             }.into_any()
         }
         item => node(session, item, mode),
     }
+}
+
+/// Pages with their menu: a row of names, and one list on a narrow screen. Only the page that shows is there, so
+/// only what it needs is asked of the workbook. On paper every page follows the one before it.
+fn tabs(session: Session, tabs: Vec<PageTab>, open: PagesOpen, mode: PageMode, body: fn(Session, PageNode, PageMode) -> AnyView) -> AnyView {
+    if mode.report.is_some() {
+        return tabs.into_iter().map(|tab| view! {
+            <section><h2>{tab.label}</h2>{body(session, tab.body, mode)}</section>
+        }).collect_view().into_any();
+    }
+    let Some(last) = tabs.len().checked_sub(1) else { return ().into_any() };
+    let at = Memo::new(move |_| open.at.get().min(last));
+    let (names, bodies): (Vec<_>, Vec<_>) = tabs.into_iter().map(|tab| (tab.label, tab.body)).unzip();
+    let bodies = StoredValue::new(bodies);
+    view! {
+        <nav class="dna-page-menu" aria-label="Pages" data-dnacalc="page-menu">
+            {names.iter().cloned().enumerate().map(|(index, name)| view! {
+                <button type="button" data-page-tab=index aria-current=move || (at.get() == index).then_some("page")
+                    on:click=move |_| open.go.run(index)>{name}</button>
+            }).collect_view()}
+            <select aria-label="Page" prop:value=move || at.get().to_string()
+                on:change=move |event| if let Ok(index) = event_target_value(&event).parse() { open.go.run(index) }>
+                {names.iter().cloned().enumerate().map(|(index, name)| view! {
+                    <option value=index.to_string() selected=move || at.get() == index>{name}</option>
+                }).collect_view()}
+            </select>
+        </nav>
+        {move || { let item = bodies.with_value(|bodies| bodies[at.get()].clone()); body(session, item, mode) }}
+    }.into_any()
 }
 
 fn children(session: Session, items: Vec<PageNode>, mode: PageMode) -> Vec<AnyView> {
@@ -199,14 +252,7 @@ fn node(session: Session, item: PageNode, mode: PageMode) -> AnyView {
                 {children(session, items, mode)}
             </details>
         }.into_any(),
-        PageNode::Tabs { tabs } => {
-            let selected = RwSignal::new(0);
-            tabs.into_iter().enumerate().map(|(index, tab)| view! {
-                <button type="button" aria-expanded=move || (selected.get() == index).to_string()
-                    on:click=move |_| selected.set(index)>{tab.label}</button>
-                <div hidden=move || selected.get() != index>{node(session, tab.body, mode)}</div>
-            }).collect_view().into_any()
-        }
+        PageNode::Tabs { tabs: items } => tabs(session, items, PagesOpen::own(), mode, node),
         PageNode::Part { id, component, bind, props } => {
             if mode.report.is_some() && (matches!(component.as_str(), "scenario-picker" | "data-frame" | "clock")
                 || dna_ext_sdk::is_extension_id(&component)) {
@@ -349,6 +395,8 @@ const PARTS: &[(&str, fn(PagePart) -> AnyView)] = &[
     ("rich-prose", prose_part),
     ("scenario-picker", |part| scenarios(part.session, part.label, part.mode.scenario)),
     ("action-button", action_part),
+    ("page-link", link_part),
+    ("entry-form", entry::form),
     ("clock", |part| {
         clock::clock_controls(part.session, part.id, part.label, &part.bind, part.mode.clock_document).into_any()
     }),
@@ -406,6 +454,17 @@ fn action_part(part: PagePart) -> AnyView {
     }
 }
 
+/// A button that goes to another page of the App.
+fn link_part(part: PagePart) -> AnyView {
+    let session = part.session;
+    let Some(page) = part.props.get("page").and_then(|page| page.as_str()) else { return missing() };
+    let command = Invocation { command: CommandId::new(GO_TO_PAGE), args: page.to_owned().into() };
+    view! {
+        <button type="button" class="dna-page-link" data-command=GO_TO_PAGE data-page-part=part.id
+            on:click=move |_| { let _ = session.run(&command); }>{part.label}</button>
+    }.into_any()
+}
+
 fn unavailable(label: &str) -> AnyView {
     view! { <p class="dna-page-card">{label.to_owned()} " · Component unavailable"</p> }.into_any()
 }
@@ -445,6 +504,11 @@ fn part(
                 if component == "chart" {
                     chart_image(session, source, mode.compare.then(|| bound.clone()))
                 } else if matches!(component.as_str(), "data-frame" | "notebook-excerpt") {
+                    // A table has its headings above the rows and its totals under them.
+                    let source = match source {
+                        SourceRef::Table { name, part: TablePart::All } => SourceRef::Table { name, part: TablePart::Data },
+                        source => source,
+                    };
                     schedule(session, source, summary.clone())
                 } else {
                     scalar(
@@ -895,10 +959,12 @@ fn schedule(session: Session, source: SourceRef, summary: Option<Bound>) -> AnyV
                     let caption = row_caption(&page);
                     view! {
                         {rows_table(page, caption)}
-                        <button type="button" data-page-action="previous-rows" disabled={start == 0}
-                            on:click=move |_| offset.set(start.saturating_sub(PAGE))>"Previous rows"</button>
-                        <button type="button" data-page-action="next-rows" disabled={end >= total}
-                            on:click=move |_| offset.set(end)>"Next rows"</button>
+                        {(start > 0 || end < total).then(|| view! {
+                            <button type="button" data-page-action="previous-rows" disabled={start == 0}
+                                on:click=move |_| offset.set(start.saturating_sub(PAGE))>"Previous rows"</button>
+                            <button type="button" data-page-action="next-rows" disabled={end >= total}
+                                on:click=move |_| offset.set(end)>"Next rows"</button>
+                        })}
                         {can_expand.then(|| view! {
                             <button type="button" data-page-action="expand-rows"
                                 on:click=move |_| expanded.set(true)>"Expand all"</button>
@@ -923,16 +989,33 @@ fn row_caption(page: &RowPage) -> String {
 }
 
 fn rows_table(page: RowPage, caption: String) -> impl IntoView {
+    // A column of words begins at the left, as in a worksheet; one with a number in it ends at the right.
+    let words: Vec<bool> = (0..page.columns as usize).map(|column| {
+        page.rows.iter().filter_map(|row| row.cells.get(column)).all(|cell| {
+            cell.text.is_empty() || matches!(cell.shown.value, RawValue::Text(_))
+        })
+    }).collect();
+    let word = move |column: usize| words.get(column).copied().unwrap_or_default();
     let headings = page.headers.map(|labels| view! {
-        <thead><tr>{labels.into_iter().map(|label| view! { <th scope="col">{label}</th> }).collect_view()}</tr></thead>
+        <thead><tr>{labels.into_iter().enumerate().map(|(column, label)| view! {
+            <th scope="col" class:dna-page-words=word(column)>{label}</th>
+        }).collect_view()}</tr></thead>
+    });
+    let totals = page.totals.map(|cells| view! {
+        <tfoot><tr>{cells.into_iter().enumerate().map(|(column, cell)| view! {
+            <td class:dna-page-words=word(column)>{cell.text}</td>
+        }).collect_view()}</tr></tfoot>
     });
     view! {
         <table>
             <caption>{caption}</caption>
             {headings}
             <tbody>{page.rows.into_iter().map(|row| view! {
-                <tr>{row.cells.into_iter().map(|cell| view! { <td>{cell.text}</td> }).collect_view()}</tr>
+                <tr>{row.cells.into_iter().enumerate().map(|(column, cell)| view! {
+                    <td class:dna-page-words=word(column)>{cell.text}</td>
+                }).collect_view()}</tr>
             }).collect_view()}</tbody>
+            {totals}
         </table>
     }
 }

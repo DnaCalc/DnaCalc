@@ -33,6 +33,7 @@ const SAVE_SCENARIO: &str = "app.save-scenario";
 
 mod controls;
 mod depends;
+mod pages;
 mod printing;
 mod rail;
 mod trial;
@@ -193,6 +194,7 @@ impl View for Surface {
                 ),
             ];
             commands.extend(printing::commands(state, &id));
+            commands.extend(pages::app_commands(state, &id));
             commands.push(trial::command(session, &id));
             commands
         } else {
@@ -308,12 +310,21 @@ impl View for Surface {
                 }).when("writable"),
             ];
             commands.extend(controls::commands(state, &id));
+            commands.extend(pages::builder_commands(state, &id));
             commands.extend(rail::commands(session, &id));
             commands.push(
                 ViewCommand::new(&id, "forms.add-table", "Add table to App page", &[], move |invocation| {
                     let table = serde_json::from_value(invocation.args.clone())
                         .map_err(|_| "Choose a worksheet table.".to_owned())?;
                     state.add_table(table)
+                })
+            .args(dna_kit::commands::Args::Any).when("writable"),
+            );
+            commands.push(
+                ViewCommand::new(&id, "forms.add-entry-form", "Add an entry form to the App", &[], move |invocation| {
+                    let table = serde_json::from_value(invocation.args.clone())
+                        .map_err(|_| "Choose a worksheet table.".to_owned())?;
+                    state.add_entry_form(table)
                 })
             .args(dna_kit::commands::Args::Any).when("writable"),
             );
@@ -431,6 +442,7 @@ impl State {
             return Err("This window does not offer App.".into());
         }
         trial::reset(self.session);
+        pages::go(self.session, 0);
         preview_state(self.session).set(Some(PagePreview {
             stamp,
             page,
@@ -641,10 +653,21 @@ impl State {
     }
 
     fn add_table(self, table: TableInfo) -> Result<(), String> {
+        self.append_table("Add table to App page", "data-frame", table.name.clone(), table)
+    }
+
+    /// A form that adds a row to the table.
+    fn add_entry_form(self, table: TableInfo) -> Result<(), String> {
+        self.append_table("Add an entry form to the App", "entry-form", format!("Add to {}", table.name), table)
+    }
+
+    /// The part is bound to the table itself, so it has the rows that the table gets later.
+    fn append_table(self, action: &str, component: &str, label: String, table: TableInfo) -> Result<(), String> {
         if !self.inventory()?.iter().any(|item| matches!(item, InventoryItem::Table(known) if known == &table)) {
             return Err("Choose a current workbook table.".into());
         }
-        self.append_bound("Add table to App page", &table.name, "data-frame", "rows", table.area)
+        let (bound, binding) = self.bind_source(SourceRef::Table { name: table.name, part: calc_skin::TablePart::All })?;
+        self.append_part(action, bound_part(String::new(), component, "rows", bound, label), Some(binding))
     }
 
     fn add_chart(self, object: SourceRef) -> Result<(), String> {
@@ -751,15 +774,7 @@ impl State {
             .find(|id| !part_ids.contains(id))
             .expect("fewer controls than usize identifiers");
         let added = id.clone();
-        match &mut page.root {
-            PageNode::Stack { children } => children.push(part),
-            root => {
-                let old = root.clone();
-                *root = PageNode::Stack {
-                    children: vec![old, part],
-                };
-            }
-        }
+        push(pages::body(self.session, &mut page), part);
         let mut changes: Vec<_> = binding.into_iter().collect();
         changes.push(PresentationChange::PatchDoc {
             doc: current.id,
@@ -809,8 +824,9 @@ impl State {
         self.scenario_batch(&format!("Save scenario {name}"), ModelChange::SaveScenario { scenario, inputs })
     }
 
+    /// The inputs of the page that shows. Those of another page stay, because the person doesn't see them.
     fn reset_inputs(self) -> Result<(), String> {
-        let (page, _) = self.document()?;
+        let page = untrack(|| self.document().map(|(page, _)| pages::shown(self.session, &page)))?;
         let stamp = self.session.stamp().ok_or_else(|| "Open a workbook first".to_owned())?;
         if !matches!(self.session.seam(), Seam::Idle) {
             return Err("Finish the change in progress first".into());
@@ -857,6 +873,17 @@ impl State {
             vec![Change::Model(change)],
         ));
         Ok(())
+    }
+}
+
+/// Puts a part at the end of a page.
+fn push(body: &mut PageNode, part: PageNode) {
+    match body {
+        PageNode::Stack { children } => children.push(part),
+        body => {
+            let old = body.clone();
+            *body = PageNode::Stack { children: vec![old, part] };
+        }
     }
 }
 
@@ -1050,7 +1077,7 @@ fn operator(session: Session, state: State) -> AnyView {
                             {button(session, DISCARD_PREVIEW, "Discard")}
                         </header>
                         {(!input::inputs(&preview.page).is_empty()).then(|| trial::mount(session, &preview.page))}
-                        <PageRenderer session document=preview.page />
+                        <PageRenderer session document=preview.page pages=pages::open(session) />
                     }.into_any();
                 }
                 if printing.get() {
@@ -1059,12 +1086,15 @@ fn operator(session: Session, state: State) -> AnyView {
                 match page.get() {
                     Ok((document, document_id)) => {
                         let batched = document.input == InputPolicy::Batched;
-                        let has_inputs = !input::inputs(&document).is_empty();
-                        let has_comparison = !comparison_bindings(&document).is_empty();
+                        let whole = document.clone();
+                        let has = Memo::new(move |_| {
+                            let page = pages::shown(session, &whole);
+                            (!input::inputs(&page).is_empty(), !comparison_bindings(&page).is_empty())
+                        });
                         view! {
                             <header class="dna-page-tools">
-                                {has_inputs.then(|| button(session, "app.reset-inputs", "Reset"))}
-                                {has_comparison.then(|| button(session, "app.pin-baseline", "Compare from here"))}
+                                {move || has.get().0.then(|| button(session, "app.reset-inputs", "Reset"))}
+                                {move || has.get().1.then(|| button(session, "app.pin-baseline", "Compare from here"))}
                                 {printing::open_button(session)}
                                 // What only the maker needs. A window that shows the App alone offers neither.
                                 <span class="dna-page-gap"></span>
@@ -1072,7 +1102,7 @@ fn operator(session: Session, state: State) -> AnyView {
                                 {button(session, "view.classic", "Show the grid")}
                                 {button(session, "view.forms", "Edit this App")}
                             </header>
-                            <PageRenderer session document compare=true
+                            <PageRenderer session document compare=true pages=pages::open(session)
                                 input=Some(PageInput::for_view(session, APP, "app.draft-input", "app.commit-input"))
                                 clock_document=document_id scenario=PageScenario {
                                     review: REVIEW_SCENARIO,
@@ -1134,7 +1164,7 @@ fn forms(session: Session, state: State) -> AnyView {
                         </header>
                         <div class="dna-builder">
                             <div class="dna-builder-page">
-                                <PageRenderer session document=document.clone() author=untrack(|| {
+                                <PageRenderer session document=document.clone() pages=pages::open(session) author=untrack(|| {
                                     PageAuthor::of(session, id, controls::SELECT, controls::is_selected)
                                 }) />
                                 {rail::companion(session)}
@@ -1142,7 +1172,13 @@ fn forms(session: Session, state: State) -> AnyView {
                             </div>
                             <div class="dna-builder-side">
                                 {controls::inspector(session, id, document.clone())}
-                                {rail::rail(session, state.inventory.expect("the builder has an inventory watch"), &document)}
+                                {pages::card(session, document.clone())}
+                                {
+                                    let whole = document.clone();
+                                    let inventory = state.inventory.expect("the builder has an inventory watch");
+                                    // What is on the page is said of the page that shows.
+                                    move || rail::rail(session, inventory, &pages::shown(session, &whole))
+                                }
                                 <section class="dna-page-card">
                                     <h2>"Add the selected cell"</h2>
                                     <p>{move || session.active().and_then(|at| qualified(session, at))}</p>
