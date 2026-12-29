@@ -2493,6 +2493,11 @@ impl HostSession {
                     }
                     _ => None,
                 };
+                let filters = matches!(&command, crate::WorkbookCommand::AutoFilter { .. } | crate::WorkbookCommand::TableFilter { .. });
+                if let crate::WorkbookCommand::AutoFilter { sheet, .. } | crate::WorkbookCommand::TableFilter { sheet, .. } = &command {
+                    let used = self.host.extent_used(*sheet, false, false);
+                    self.host.engine.filter_reaches(used.map(|used| (*sheet, used.last().column())));
+                }
                 let prepared = match &command {
                     crate::WorkbookCommand::SortRowsWithOptions {
                         area,
@@ -2514,7 +2519,7 @@ impl HostSession {
                 if let (Ok(_), Some(rows)) = (&prepared, rows_hidden) {
                     self.host.engine.rows_hidden_again(&self.host.model, rows);
                 }
-                prepared
+                let outcome = prepared
                     .map_err(IntentError::Workbook)
                     .and_then(|edits| {
                         if edits.is_empty() {
@@ -2536,7 +2541,7 @@ impl HostSession {
                         if resized {
                             entered.extend(self.formulas_entered(&edits));
                         }
-                        if self.host.calc_mode() != CalcMode::Manual {
+                        if filter_gone.is_some() && self.host.calc_mode() != CalcMode::Manual {
                             self.host.engine.filter_goes(filter_gone);
                         }
                         let done = self.edit_with_history(
@@ -2546,7 +2551,7 @@ impl HostSession {
                             history.and_then(SkinHistory::single),
                             &mut receipt,
                         );
-                        if self.host.work.is_none() {
+                        if filter_gone.is_some() && self.host.work.is_none() {
                             self.host.engine.filter_goes(None);
                         }
                         if done.is_ok() {
@@ -2558,7 +2563,11 @@ impl HostSession {
                             self.collapse_spills(entered, &mut receipt);
                         }
                         done
-                    })
+                    });
+                if filters {
+                    self.host.engine.filter_reaches(None);
+                }
+                outcome
             }
             SkinIntent::EnterCell { at, text }
                 if crate::pivot::prepare_rename_item(&self.host, at, &text).is_some() =>

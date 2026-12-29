@@ -985,6 +985,9 @@ fn deleted_area(op: &WorkbookOp) -> Option<GridArea> {
 
 /// The last column of `sheet` that holds something, 1 for an empty one.
 fn last_used_column(state: &EngineState, inputs: &ModelRoot, sheet: SheetId) -> u32 {
+    if let Some((_, column)) = state.filter_reach.filter(|(of, _)| *of == sheet) {
+        return column;
+    }
     let held = inputs.pages(sheet).into_iter().flatten().flat_map(|page| page.iter().map(|(_, column, _)| column)).max();
     let spills = state.spills.iter().chain(state.cached_arrays.iter()).filter(|spill| spill.anchor().sheet() == sheet);
     held.into_iter().chain(spills.map(|spill| spill.area().last().column())).max().unwrap_or(1)
