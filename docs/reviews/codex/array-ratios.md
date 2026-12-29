@@ -1,6 +1,10 @@
 # An edit makes two ratios and their total unavailable
 
-**Open · 2026-12-29 · DNA Calc**
+**Repaired in [7b845bb04](https://github.com/DnaCalc/DnaCalc/commit/7b845bb04f371de796e6b7da8dcb590050d599cc) · 2026-12-29 · DNA Calc**
+
+On clean master `8404e2875` the two rows give 5 and 4 after the edit and after Redo. E1 now follows 5, 9, 5, 9. The separate divisions agree throughout.
+
+## Original failure
 
 Changing a numerator from 0 to 20 makes a two-row legacy array lose **both answers**. DNA Calc calls the formula circular, even though each row divides by the previous row's result. The first row does not use the changed number. A sum of the two results also stops calculating.
 

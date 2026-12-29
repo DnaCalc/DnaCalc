@@ -1,6 +1,11 @@
 # SHEET loses a worksheet when its name changes case beyond ASCII
 
-**Open · 2026-12-29 · DNA Calc**
+**Repaired in [7b845bb04](https://github.com/DnaCalc/DnaCalc/commit/7b845bb04f371de796e6b7da8dcb590050d599cc) · 2026-12-29 · DNA Calc**
+
+On clean master `8404e2875` all three formulas calculated the same number, 1, including the uppercase text lookup.
+
+## Original failure
+
 Reproduced on a clean build of master `846a73c0e7c8b2a642a6b65382c45df6b3a59cbb`. The text lookup dates to `23cd18633`.
 
 A model that calculates the sheet number from supplied text gets `#N/A` for `MÄRZ` even though a reference to `MÄRZ` resolves to the existing sheet `März` in the same workbook. This can break a formula driven by an uppercased month name.

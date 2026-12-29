@@ -1,6 +1,10 @@
 # An App accepts a formula that breaks a fixed Stop rule
 
-**Open · 2026-12-29 · DNA Calc**
+**Repaired in [7b845bb04](https://github.com/DnaCalc/DnaCalc/commit/7b845bb04f371de796e6b7da8dcb590050d599cc) · 2026-12-29 · DNA Calc**
+
+On clean master `8404e2875` both paths refused `7` and `=6+1` and accepted `=2+1`. The combined command added no row on refusal.
+
+## Original failure
 
 An entry form refuses a quantity of `7` but stores `=6+1` in the same field. The workbook flags the new row as invalid. This happens with a fixed limit, independent of [which row supplies a relative reference](entry-relative.md).
 

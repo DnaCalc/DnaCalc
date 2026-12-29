@@ -1,6 +1,10 @@
 # A text box shows an extra term in an equation
 
-**Open · 2026-12-29 · DNA Calc**
+**Repaired in [7b845bb04](https://github.com/DnaCalc/DnaCalc/commit/7b845bb04f371de796e6b7da8dcb590050d599cc) · 2026-12-29 · DNA Calc**
+
+On clean master `8404e2875` the rendered text was `1+2-▭3` and `1+2+▭3`. Both final runs kept just the boxed 3.
+
+## Original failure
 
 A workbook shows **1+2+2+▭3** where the author wrote **1+2+▭3**. Here ▭3 means a boxed 3. The repeated 2 appears in the markup sent to the page. This is a display error. No calculation or change to the saved workbook is claimed.
 

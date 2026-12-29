@@ -1,6 +1,10 @@
 # A button stops calling its macro when its text argument is an exclamation mark
 
-**Open · 2026-12-29 · DNA Calc**
+**Repaired in [7b845bb04](https://github.com/DnaCalc/DnaCalc/commit/7b845bb04f371de796e6b7da8dcb590050d599cc) · 2026-12-29 · DNA Calc**
+
+On clean master `8404e2875` both clicks succeeded. The actions retained the workbook and quoted arguments. A1 received `?` and `!` respectively.
+
+## Original failure
 
 A macro creates a Forms button that passes a string to a procedure in the same workbook. Assigning the action succeeds. An exclamation mark inside the string changes the stored action. Clicking the button now reports that a macro in another workbook is unsupported. The local procedure never runs.
 

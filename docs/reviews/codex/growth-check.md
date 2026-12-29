@@ -1,6 +1,10 @@
 # The workbook fuzzer reports a correct table expansion as a broken reference
 
-**Open · 2026-12-29 · review tooling**
+**Repaired in [7b845bb04](https://github.com/DnaCalc/DnaCalc/commit/7b845bb04f371de796e6b7da8dcb590050d599cc) · 2026-12-29 · review tooling**
+
+On clean master `8404e2875` the original `written` check completed both comparisons with none left out and no false alarm.
+
+## Original failure
 
 People checking a regression can be told to undo the very behavior the host is meant to provide. The `written` check requires a sum to omit the row just added to its table. The sum itself is correct.
 

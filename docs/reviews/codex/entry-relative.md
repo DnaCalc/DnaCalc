@@ -1,6 +1,10 @@
 # An App checks a new quantity against the previous row's limit
 
-**Open · 2026-12-29 · DNA Calc**
+**Repaired in [7b845bb04](https://github.com/DnaCalc/DnaCalc/commit/7b845bb04f371de796e6b7da8dcb590050d599cc) · 2026-12-29 · DNA Calc**
+
+On clean master `8404e2875` both paths refused 7 with the new row's limit of 3 and accepted it with 9. The fixed reference and exact boundary also agreed. The rejected submission left the table at two rows.
+
+## Original failure
 
 Submitting a table row can store a quantity above the row's maximum or refuse a quantity within it. The workbook's own validation check flags the accepted quantity as invalid, even after saving and reopening.
 

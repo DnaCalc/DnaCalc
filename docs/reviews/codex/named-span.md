@@ -1,6 +1,10 @@
 # COUNT gives zero for a named range across sheets
 
-**Open · 2026-12-29 · DNA Calc**
+**Repaired in [7b845bb04](https://github.com/DnaCalc/DnaCalc/commit/7b845bb04f371de796e6b7da8dcb590050d599cc) · 2026-12-29 · DNA Calc**
+
+On clean master `8404e2875` both forms counted four numbers and two sheets. Both sums changed from 26 to 34. See also the [answer about parentheses and aliases](excel-questions/span-wrappers.md).
+
+## Original failure
 
 Four numbers on two worksheets count as **zero** when the formula refers to them by a workbook name. The same reference written directly gives four. SUM and SHEETS give `#REF!` through the name. Calculation, a full rebuild and reopening do not resolve the difference.
 
@@ -33,6 +37,6 @@ Reproduced on clean master `ef08af54e472b324117977868247f61128ba1b00`, Linux x86
 * With the very same name, `=North!$B$2:$B$3` works, changing it to the two-sheet range fails, Undo works and Redo fails. Changing it to `=North:South!$B$2` works.
 * A horizontal pair fails too. Even `=North:South!$B$2:$B$2` gives zero through the name while `=North:South!$B$2` counts two. The second endpoint matters even when it adds no cells.
 
-**Hypothesis:** `named_span` in `crates/calc-fml/src/eval/compile.rs:2538–2571` accepts only a `SheetSpan3DReferenceExpr` at the root. `parse_formula` reports that root for the single address, but `RangeExpr` with a sheet span on the left for both two-endpoint spellings. Direct arguments use already bound references at lines 2586–2595. Check other functions that accept ranges across sheets. [Extra parentheses and indirect names](excel-questions/span-wrappers.md) need separate Excel evidence.
+**Hypothesis:** `named_span` in `crates/calc-fml/src/eval/compile.rs:2538–2571` accepts only a `SheetSpan3DReferenceExpr` at the root. `parse_formula` reports that root for the single address, but `RangeExpr` with a sheet span on the left for both two-endpoint spellings. Direct arguments use already bound references at lines 2586–2595. Check other functions that accept ranges across sheets.
 
 Reviewed `31a3d7e4d`, earlier reviews and the tracker. The cell-like sheet names in dc-0qa7k, moving endpoints in dc-6u6r3 and legacy array placement in dc-wlv2t are absent here.

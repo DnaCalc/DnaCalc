@@ -22,21 +22,21 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [A copied checkbox moves from Paid to Due](copy-position.md) in the saved file after a row insertion | DNA Calc 278a68fb4 |
 | Open | [Keeping a What-if trial changes its result from 75 to 36](scenario-fifth.md) because the view ignores the fifth input sheet | DNA Calc 8016095dc |
 | Open | [The Model map saves a number that an error replaced](paused-recording.md) when the change happens within one tick | DNA Calc 851ef0fbf |
-| Open | [Growing a table drops an amount from an imported sum](reverse-table.md) when the range endpoints are reversed | DNA Calc 0737b2069 |
+| Repaired [7b845bb04][batch] | [Growing a table drops an amount from an imported sum](reverse-table.md) when the range endpoints are reversed | DNA Calc 0737b2069 |
 | Open | [A macro changes 25 kg to 227kg instead of 27 kg](shape-position.md) using a text box's own character positions after a pictogram | DNA Calc 278a68fb4 |
-| Open | [A SUBTOTAL entered under a table can switch columns](subtotal-space.md) and silently sum the wrong amounts | DNA Calc 846a73c0e |
+| Repaired [7b845bb04][batch] | [A SUBTOTAL entered under a table can switch columns](subtotal-space.md) and silently sum the wrong amounts | DNA Calc 846a73c0e |
 | Open | [Copying a SUMIF total into an excluded row gives zero](sumif-copy.md) until Calculate, even in automatic mode | DNA Calc 8016095dc |
 | Open | [A page add-in disappears when passed through LET or LAMBDA](page-value.md) and IFERROR gives 0 instead of 47 | DNA Calc 588c3093f |
 | Open | [A space changes which code a filter finds](filter-tilde.md), giving a subtotal of 12 instead of 24 with the right row count | DNA Calc 851ef0fbf |
-| Open | [COUNT gives zero for a named range across sheets](named-span.md) even when the direct reference counts four numbers | DNA Calc ef08af54e |
+| Repaired [7b845bb04][batch] | [COUNT gives zero for a named range across sheets](named-span.md) even when the direct reference counts four numbers | DNA Calc ef08af54e |
 | Open | [Changing a caption changes the text of VBA code on reopen](form-caption.md) in a standalone Windows-1252 form | CalcForms 3c6bba2 |
 | Open | [Pasting a table heading and formula together keeps the old number](paste-header.md) in manual mode if the heading is Total and the old formula uses SUBTOTAL | DNA Calc 8404e2875 |
 | Open | [Reopening before deleting a column changes a new formula's result](moved-fixed.md) from 111 to 99 in manual mode | DNA Calc 851ef0fbf |
 | Open | [Undoing an empty row changes a counter from 7 to 80](undo-iteration.md) when a program defers the first calculation | DNA Calc 2c1d3a83c |
 | Open | [Cutting a formula to another sheet loses 62](cut-qualifier.md) and saves two sheet names on one reference | DNA Calc 8404e2875 |
-| Open | [An App checks a new quantity against the previous row's limit](entry-relative.md), storing invalid quantities or refusing valid ones | DNA Calc 6c40827c2 |
-| Open | [An App accepts a formula that breaks a fixed Stop rule](entry-formula.md) even when it refuses the same number | DNA Calc d8235ca46 |
-| Open | [Editing a numerator loses both array results and their total](array-ratios.md) because a previous-row division is refused as circular | DNA Calc 96f49e65d |
+| Repaired [7b845bb04][batch] | [An App checks a new quantity against the previous row's limit](entry-relative.md), storing invalid quantities or refusing valid ones | DNA Calc 6c40827c2 |
+| Repaired [7b845bb04][batch] | [An App accepts a formula that breaks a fixed Stop rule](entry-formula.md) even when it refuses the same number | DNA Calc d8235ca46 |
+| Repaired [7b845bb04][batch] | [Editing a numerator loses both array results and their total](array-ratios.md) because a previous-row division is refused as circular | DNA Calc 96f49e65d |
 | Open | [Finding the next blank after B4 goes back to A1](find-after.md) instead of C1 when a macro searches by column | DNA Calc 851ef0fbf |
 | Open | [Moving a paused clock breaks its next step](moved-clock.md) and formulas that read the tick give #N/A | DNA Calc 851ef0fbf |
 | Open | [Selecting code 007 on the Board shows the task for 7](board-filter.md) and hides both tasks the overview counted | DNA Calc 851ef0fbf |
@@ -47,7 +47,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [SIGN and IFS give a slope of 165,140 at a jump](symmetric-jump.md) where the equivalent nested IF marks it doubtful | DNA Calc 2c1d3a83c |
 | Open | [An IF result jumps from 4 to 12](numeric-condition.md) but its slope reads 7 unless the condition spells out the comparison with zero | DNA Calc 2c1d3a83c |
 | Open | [An error in the first label hides a good What-if range](whatif-label.md) with no warning, even though the worksheet still holds both rows | DNA Calc 8016095dc |
-| Open | [Undo stops at a combined name removal and sheet visibility change](visibility.md) in a skin client | DNA Calc 30e6bf97d |
+| Repaired [7b845bb04][batch] | [Undo stops at a combined name removal and sheet visibility change](visibility.md) in a skin client | DNA Calc 30e6bf97d |
 | Open | [A macro finds no sort fields in a reopened table](table-sort-key.md) and gets error 1004 when it reapplies the saved sort | DNA Calc 851ef0fbf |
 | Open | [One blank amount stops a PowerShell table export](table-blank.md) even when the same module just imported those rows | DNA Calc 588c3093f |
 | Open | [PowerShell refuses to export a table to Sales!C4](table-address.md) even though both C4 and Sheet1!C4 before the rename work | DNA Calc 588c3093f |
@@ -62,17 +62,19 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Minor gridlines on the category axis never appear](category-grid.md) even though the chart saves their color | DNA Calc b15114349 |
 | Open | [A pie or doughnut ignores the plot's fill and outline](plot-color.md) while both colors remain selected | DNA Calc b15114349 |
 | Open | [Inserting a column disconnects a view from its whole column](whole-binding.md) through Redo and XLSX reopen | DNA Calc 8016095dc |
-| Open | [A Forms button stops working when its text argument contains !](button.md) because the host changes the assigned macro | DNA Calc 30e6bf97d |
+| Repaired [7b845bb04][batch] | [A Forms button stops working when its text argument contains !](button.md) because the host changes the assigned macro | DNA Calc 30e6bf97d |
 | Open | [Sorting moves a box that spans two rows](shape-sort.md) in only one of two equivalent XLSX representations | DNA Calc 8016095dc |
-| Open | [A text box shows an extra term in an equation](equation-repeat.md) when the separator also occurs inside the first equation | DNA Calc 019419f5a |
+| Repaired [7b845bb04][batch] | [A text box shows an extra term in an equation](equation-repeat.md) when the separator also occurs inside the first equation | DNA Calc 019419f5a |
 | Open | [Reopening a sheet changes a button caption](caption-space.md) so it no longer matches the cell that supplied the text | DNA Calc 278a68fb4 |
-| Open | [SHEET returns #N/A for an uppercase accented name](sheet-case.md) that resolves as a worksheet reference | DNA Calc 846a73c0e |
+| Repaired [7b845bb04][batch] | [SHEET returns #N/A for an uppercase accented name](sheet-case.md) that resolves as a worksheet reference | DNA Calc 846a73c0e |
 | Open | [The workbook says a division by zero rises](undefined-response.md) when a client asks which way a result changes | DNA Calc 851ef0fbf |
 | Open | [The library benchmark edits the wrong worksheet](drive-sheet.md) and reads back the expected amount from that same wrong cell | DNA Calc 2c1d3a83c |
 | Open | [A failed model run passes comparison](failed-rerun.md) when the output folder still holds answers from a previous run | DNA Calc 2c1d3a83c |
-| Open | [The workbook fuzzer flags a correct table expansion](growth-check.md) as a broken reference | DNA Calc 0737b2069 |
-| Open | [The fuzzer rejects a fixed whole column](whole-reentry.md) because its displayed formula uses the recorded shorthand | DNA Calc d62ca0311 |
-| Open | [The fuzzer rejects a valid 33rd recalculation wave](wave-limit.md) even though the spill chain finishes correctly | DNA Calc 96f49e65d |
+| Repaired [7b845bb04][batch] | [The workbook fuzzer flags a correct table expansion](growth-check.md) as a broken reference | DNA Calc 0737b2069 |
+| Repaired [7b845bb04][batch] | [The fuzzer rejects a fixed whole column](whole-reentry.md) because its displayed formula uses the recorded shorthand | DNA Calc d62ca0311 |
+| Repaired [7b845bb04][batch] | [The fuzzer rejects a valid 33rd recalculation wave](wave-limit.md) even though the spill chain finishes correctly | DNA Calc 96f49e65d |
+
+[batch]: https://github.com/DnaCalc/DnaCalc/commit/7b845bb04f371de796e6b7da8dcb590050d599cc
 
 ## Waiting for Excel
 

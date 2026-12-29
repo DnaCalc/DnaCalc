@@ -1,6 +1,10 @@
 # A valid 33rd recalculation wave fails the workbook check
 
-**Open · 2026-12-29 · DNA Calc test tooling**
+**Repaired in [7b845bb04](https://github.com/DnaCalc/DnaCalc/commit/7b845bb04f371de796e6b7da8dcb590050d599cc) · 2026-12-29 · DNA Calc test tooling**
+
+On clean master `8404e2875` both chains calculated 2 in A4. Four fresh comparisons and 475 model comparisons passed, none left out.
+
+## Original failure
 
 The workbook fuzzer flags a scheduler fault when a chain of 33 arrays expands. The last reader shows the correct 2. The warning is a false alarm in `modelled`. It also occurs on four of the eight `gc-wave-*` scenarios in the engine corpus.
 

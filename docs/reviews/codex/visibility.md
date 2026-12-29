@@ -1,6 +1,10 @@
 # One accepted batch blocks Undo, including earlier steps
 
-**Open · 2026-12-29 · DNA Calc**
+**Repaired in [7b845bb04](https://github.com/DnaCalc/DnaCalc/commit/7b845bb04f371de796e6b7da8dcb590050d599cc) · 2026-12-29 · DNA Calc**
+
+On clean master `8404e2875` one Undo restored the visible worksheet, the name and history depths `(2, 1)`.
+
+## Original failure
 
 A client hides a worksheet and removes a workbook name referring to it in the same command. Both edits happen. Undo refuses the command, leaves the sheet hidden and the name missing, and stays on the same history entry. A second Undo fails again. A person using this client can no longer step back to earlier edits through Undo.
 

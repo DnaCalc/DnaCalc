@@ -1,6 +1,10 @@
 # The fuzzer rejects the recorded shorthand for a fixed whole column
 
-**Open · 2026-12-29 · review tooling**
+**Repaired in [7b845bb04](https://github.com/DnaCalc/DnaCalc/commit/7b845bb04f371de796e6b7da8dcb590050d599cc) · 2026-12-29 · review tooling**
+
+On clean master `8404e2875` both spellings displayed `=ROWS($A:$A)`, calculated 1,048,576 and produced the same saved digest. All four reentry comparisons passed with none left out.
+
+## Original failure
 
 The workbook fuzzer reports a formula change on the first step of a passing Excel case. It stops the `reentry` check before it compares the result of actually typing the displayed formula again. The spreadsheet answer is correct.
 

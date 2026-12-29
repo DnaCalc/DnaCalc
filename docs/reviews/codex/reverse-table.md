@@ -1,6 +1,10 @@
 # Growing a table drops the first amount from an imported sum
 
-**Open · 2026-12-29 · DNA Calc**
+**Repaired in [7b845bb04](https://github.com/DnaCalc/DnaCalc/commit/7b845bb04f371de796e6b7da8dcb590050d599cc) · 2026-12-29 · DNA Calc**
+
+On clean master `8404e2875` both imported sums followed 3, 7, 3, 7 through growth, Undo and Redo. Undo restored each original endpoint order.
+
+## Original failure
 
 Open a file with `Cost` in A1, amounts 1, 2 and 4 below it, and a table covering A1:A3. A sum in D1 reads the two data rows in reverse order. Extend the table to A4. D1 now gives **6 instead of 7**. The first row is still in the table but has silently left the sum.
 

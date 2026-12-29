@@ -1,6 +1,11 @@
 # A totals row silently sums the wrong column
 
-**Open · 2026-12-29 · DNA Calc**
+**Repaired in [7b845bb04](https://github.com/DnaCalc/DnaCalc/commit/7b845bb04f371de796e6b7da8dcb590050d599cc) · 2026-12-29 · DNA Calc**
+
+On clean master `8404e2875` the new total showed `=SUBTOTAL(109,[NetPay])` and calculated 2 from the second column.
+
+## Original failure
+
 Reproduced on a clean build of master `846a73c0e7c8b2a642a6b65382c45df6b3a59cbb`. Found while checking table growth in `7335367b6`. The whitespace comparison predates that change (`466195a19`).
 
 A table has two different columns, **Net Pay** and **NetPay**. The first data row holds 1 and 2. Type `=SUBTOTAL(109,Sales[NetPay])` into A3 just below the first column. DNA Calc creates a totals row and changes the formula to sum **Net Pay**. The result looks like an ordinary total. No error tells the user it now reads different data.
