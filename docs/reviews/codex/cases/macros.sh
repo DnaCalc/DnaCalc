@@ -6,7 +6,7 @@ out=${2:-$(mktemp -d)}
 mkdir -p "$out"
 packages=(-p calc-host-vba)
 libs=(calc_host calc_host_vba calc_vba calc_macro_security calc_doc calc_value calc_func)
-if [[ $1 == doughnut.rs || $1 == axis-cent.rs || $1 == reverse-bars.rs ]]; then
+if [[ $1 == doughnut.rs || $1 == axis-cent.rs || $1 == reverse-bars.rs || $1 == line-dashes.rs ]]; then
     packages+=(-p calc-chart-render)
     libs+=(calc_chart_render)
 fi
