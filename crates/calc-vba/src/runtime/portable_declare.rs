@@ -156,7 +156,9 @@ impl DynamicLinkHal for PortableDeclare {
 
 #[cfg(test)]
 mod tests {
-    use super::{file_names, is_windows_library, loaded_file};
+    use super::is_windows_library;
+    #[cfg(not(windows))]
+    use super::{file_names, loaded_file};
 
     #[test]
     fn a_library_of_windows_is_known_by_its_file_name() {
@@ -168,6 +170,8 @@ mod tests {
         }
     }
 
+    /// Not on Windows, where a library already has the name that a macro gives it.
+    #[cfg(not(windows))]
     #[test]
     fn a_loaded_library_is_found_by_the_name_that_windows_gives_it() {
         let end = std::env::consts::DLL_EXTENSION;
