@@ -3355,7 +3355,7 @@ fn choose_files(session: &Session, css: &str, paths: &[PathBuf]) -> Result<(), S
         }
         let css = serde_json::to_string(css).map_err(|e| e.to_string())?;
         return session.script(&format!(
-            "const given = new DataTransfer(), at = document.querySelector({css}); for (const [name, bytes] of {}) given.items.add(new File([new Uint8Array(bytes)], name)); at.files = given.files; for (const type of ['input', 'change']) at.dispatchEvent(new Event(type, {{ bubbles: true }}));",
+            "const given = new DataTransfer(), at = document.querySelector({css}); for (const [name, bytes] of {}) given.items.add(new File([new Uint8Array(bytes)], name, {{ type: name.endsWith('.png') ? 'image/png' : '' }})); at.files = given.files; for (const type of ['input', 'change']) at.dispatchEvent(new Event(type, {{ bubbles: true }}));",
             Value::from(files)
         )).map(|_| ());
     }
