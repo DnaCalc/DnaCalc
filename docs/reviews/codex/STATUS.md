@@ -1,13 +1,15 @@
-# Independent review · 2026-12-29 13:33 UTC
+# Independent review · 2026-12-29 17:33 UTC
 
-The review has proved 12 defects, including two that let an App store a quantity the workbook rejects.
+Since 13:33 the review has proved 40 more defects in DNA Calc and verified both [CalcVBA repairs](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md) on a clean build.
 
-Growing a table can [omit an amount](reverse-table.md) from a sum. A [SUBTOTAL](subtotal-space.md) can switch columns. An entry form can use [the previous row's maximum](entry-relative.md) or [accept a formula above a fixed maximum](entry-formula.md). In [CalcVBA](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md), both engines can overwrite the wrong collection and the JIT can run a later getter after an error.
+[Retrying Restore](recovery-retry.md) can lose the first workbook's unsaved edit when the second file becomes available. A [drop-down](drop-name.md) overwrites a formula on another sheet. [Replace in B2:B3](replace-blanks.md) changes three unrelated cells. [Undo](undo-linked-total.md) brings a sale back but leaves it out of a linked total, saving 20 instead of 51.
 
-Now checking whole rows and columns after copying and saving. Next: filling formulas and moving cells beside spilled arrays.
+The [gradient service](rate-at-zero.md) reports a fall of 3 for a total that rises by 20 per unit. The ordinary worksheet results are correct.
 
-[Proven 12](README.md), repaired 0, rejected 0, [waiting for Excel 1](excel-questions/cut-nested.md).
+Now checking edits to overlapping ranges. Next: formulas that read an array as it grows or shrinks.
 
-[Commits](STATE.md): DNA Calc 558 reviewed, 344 pending. CalcVBA 37 reviewed, 0 pending. These include 296 and 6 merges with no independent edits, respectively.
+[Proven 52](README.md), open 50, repaired 2, rejected 0, [waiting for Excel 4](README.md#waiting-for-excel).
 
-CalcVBA's full check stops on an existing parser warning. The language-service tests ran separately. Windows and Excel checks are unavailable here. Decisions needed: nothing.
+[Commits](STATE.md): DNA Calc 734 reviewed, 196 pending. CalcVBA 40 reviewed, 0 pending. These include 306 and 6 merges with no independent edits, respectively.
+
+CalcVBA's full check stops on an existing parser warning. Windows and Excel checks are unavailable here. Decisions needed: nothing.
