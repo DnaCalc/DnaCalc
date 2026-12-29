@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **744 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **751 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,11 +26,11 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 744 or select a group](#run-from-the-repository-root).
+[Run all 751 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
-This snapshot covers all 907 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 914 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -71,6 +71,7 @@ This snapshot covers all 907 workbooks on 29 December 2026. Only the cases under
 | A minus directly before a zero | It is part of the number each time a formula is read: a file's `=--0` is `=-0` once opened. `=- 0` stays. | `signed-zeros` |
 | A range written over every row or column | `=ROWS(A1:A1048576)` shows and saves as `=ROWS(A:A)`, and `A1:XFD1` as `1:1`, unless only one end is fixed. In memory it keeps both ends, so a fill down gives `#REF!` until the file is opened again. Inserted and deleted rows leave it whole. | `other-copyedge-*`, `wholelines-*` |
 | Number formats under precision as displayed | Every format given calculates what is volatile, also of an empty cell or one that has the format already, but a formula whose format stays is not calculated. Setting the option again calculates everything. Under manual calculation it only rounds what the cells show, and what reads them waits. | `ms-showspill-*`, `showspill-general`, tests/manual_calculation.rs of calc-host |
+| A table in the way of a spill | A formula outside a table spills over no cell of it, a blank one neither. A table that comes, goes or gets another size blocks the spill or lets it go, under manual calculation at the next calculation. | `ms-tablespill-*` |
 | The `@` before a name | An ordinary formula shows it before every name but one cell or one constant, also before two areas, OFFSET and the name of a name. It stays as written when the name gets another definition. | `other-areaorder-*`, `nametext-*` |
 | INDIRECT with the text of a name | It takes a name that writes its cell or range. One that works it out (a function, two areas, brackets, an intersection, another name) gives `#REF!`. | `other-areaorder-*`, `nametext-indirect` |
 
@@ -81,6 +82,31 @@ This snapshot covers all 907 workbooks on 29 December 2026. Only the cases under
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 
 ## Further experiments
+
+### Writing into the last row of a spill before a pending shrink
+
+[Microsoft](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) describes how structured references track table rows and how an occupied cell can block a spill. These experiments ask which cells still count as part of the spill under manual calculation.
+
+- In the [minimal case](ms-stockresize-minimal/scenario.json), D1 contains `=SEQUENCE(A1)` and A1 is 2. Switch to manual, change A1 to 1 and write 99 into D2. Both still showed the two original rows before that last edit. At step 3 Excel immediately shows `#SPILL!` (`e:2045`) in D1. DNA Calc gives 1 (`n:3ff0000000000000`). Ordinary calculation restores agreement with 99 still in D2.
+- [Shrinking Stock](ms-stockresize-shrink/scenario.json) from two data rows to one gives the same result with `=Stock[Cost]` away from the table. Calculating only `=SUM(D1#)` gives the error in Excel and 10 in DNA Calc. [Calculating D1 before the write](ms-stockresize-refresh/scenario.json) restores agreement. [Keeping both rows](ms-stockresize-steady/scenario.json) gives the error in both engines.
+- [Shrinking from three rows to two](ms-stockresize-tail/scenario.json) and writing in D3 also empties D2 in Excel. Calculate just the readers at step 4. Excel gives `#SPILL!` for the spill sum and zero (`n:0000000000000000`) for `=D2`. DNA Calc gives 3 and 2. [Writing in D2 instead](ms-stockresize-inside/scenario.json) blocks both spills and all readings agree.
+- [Clearing the new value](ms-stockresize-clear/scenario.json) before calculating leaves the error in Excel. The spill total still reads it until ordinary calculation. No edits were refused.
+
+```powershell
+cargo xtask scenario --case ms-stockresize-clear --case ms-stockresize-inside --case ms-stockresize-minimal --case ms-stockresize-refresh --case ms-stockresize-shrink --case ms-stockresize-steady --case ms-stockresize-tail --out target/stock-resize
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 7 workbooks and 65 states. Of 140 formula readings, 128 matched and 12 differed. A fresh Excel session reproduced all 65 states in 7 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-stockresize-clear](ms-stockresize-clear/scenario.json) | Clear the new value before calculating anything. Calculate the spill total while the anchor still shows its earlier result. | 4 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-stockresize-inside](ms-stockresize-inside/scenario.json) | After the same shrink, write into the second row instead. That cell belongs to both the old and new output. | 0 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-stockresize-minimal](ms-stockresize-minimal/scenario.json) | Request one row in place of two and write into the last displayed child before calculating. Observe only the array. | 1 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-stockresize-refresh](ms-stockresize-refresh/scenario.json) | Calculate the anchor after shrinking Stock and before writing into the former child. | 0 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-stockresize-shrink](ms-stockresize-shrink/scenario.json) | Shrink Stock from two data rows to one in manual mode. Write into the last displayed child and calculate the spill total first. | 3 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-stockresize-steady](ms-stockresize-steady/scenario.json) | Keep both rows in Stock and write into the child. Clear the obstruction after calculating. | 0 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-stockresize-tail](ms-stockresize-tail/scenario.json) | Shrink from three rows to two. Write into the third row and read the spill total and the surviving middle cell separately. | 4 | 0 |
 
 ### A blank table cell blocks a spill from outside the table
 
@@ -1683,7 +1709,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 744 cases against saved Excel readings.
+# Replay all 751 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 162 cases from other implementations and conformance reports.
