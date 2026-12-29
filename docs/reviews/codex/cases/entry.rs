@@ -265,3 +265,41 @@ fn whole_column_binding() {
         assert!(after.1 && again.1, "the document must still resolve to that anchor");
     }
 }
+
+#[test]
+fn feedback_direction() {
+    use calc_skin::{Response::*, query::Query};
+
+    let (host, sheet) = blank();
+    let port = host.connect(Origin::User { view: ViewId("map".into()) }, WritePolicy::Commit);
+    let mut commit = edits(&host, &port);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    let enter = |row, text: &str| Change::Model(ModelChange::Enter {
+        at: at(row), text: text.into(), over: true,
+    });
+    commit(vec![
+        enter(1, "2"),
+        enter(2, "=IFERROR(2*A1,-A1)"),
+        enter(3, "=IFERROR(DNACALC.UNCERTAIN(\"Price\",1,2,3,0)*A1,-A1)"),
+    ]).unwrap();
+    let check = |expected: f64| {
+        let q = query::Cells { interest: Interest::Area(Area(at(2), at(3))) };
+        let cells = query::Cells::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap().body.cells;
+        assert_eq!(cells.len(), 2);
+        for cell in cells {
+            assert!(matches!(cell.shown.provenance, Provenance::Calculated { .. }));
+            assert_eq!(cell.shown.value, RawValue::Number { bits: expected.to_bits() });
+        }
+        println!("Both formulas give {expected}");
+    };
+    check(4.0);
+    let ask = query::ResponsesOf { of: vec![(at(2), at(1)), (at(3), at(1))] };
+    let answers = query::ResponsesOf::decode(port.ask(ask.request(), BUDGET).unwrap()).unwrap().body;
+    println!("Control, run zero: {answers:?}");
+    for (input, product) in [("1.9998", 3.9996), ("2.0002", 4.0004)] {
+        commit(vec![enter(1, input)]).unwrap();
+        check(product);
+    }
+    assert_eq!(answers[0], Rises);
+    assert!(matches!(answers[1], Rises | Unknown), "if the function cannot be tried, say Unknown");
+}
