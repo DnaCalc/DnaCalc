@@ -342,3 +342,36 @@ fn moved_clock() {
         assert_eq!(result, [number(2.0), number(12.0)]);
     }
 }
+
+#[test]
+fn undefined_response() {
+    use calc_skin::{Response::*, query::Query};
+
+    let (host, sheet) = blank();
+    let port = host.connect(Origin::User { view: ViewId("map".into()) }, WritePolicy::Commit);
+    let mut commit = edits(&host, &port);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    let enter = |row, text: &str| Change::Model(ModelChange::Enter {
+        at: at(row), text: text.into(), over: true,
+    });
+    commit(vec![enter(1, "1"), enter(2, "=1/A1"), enter(3, "=A1*2")]).unwrap();
+    let number = |n: f64| RawValue::Number { bits: n.to_bits() };
+    let check = |reciprocal, double| {
+        let read = query::Cells { interest: Interest::Area(Area(at(2), at(3))) };
+        let cells = query::Cells::decode(port.ask(read.request(), BUDGET).unwrap()).unwrap().body.cells;
+        assert_eq!(cells.len(), 2);
+        assert!(cells.iter().all(|c| matches!(c.shown.provenance, Provenance::Calculated { .. })));
+        assert_eq!(cells[0].shown.value, reciprocal);
+        assert_eq!(cells[1].shown.value, double);
+        let ask = query::ResponsesOf { of: vec![(at(2), at(1)), (at(3), at(1))] };
+        let answers = query::ResponsesOf::decode(port.ask(ask.request(), BUDGET).unwrap()).unwrap().body;
+        println!("1/A1 = {}, A1*2 = {}: {answers:?}", reciprocal.display(), double.display());
+        answers
+    };
+    assert_eq!(check(number(1.0), number(2.0)), [Falls, Rises]);
+    commit(vec![enter(1, "0")]).unwrap();
+    let zero = check(RawValue::Error("#DIV/0!".into()), number(0.0));
+    commit(vec![enter(1, "-1")]).unwrap();
+    assert_eq!(check(number(-1.0), number(-2.0)), [Falls, Rises]);
+    assert_eq!(zero, [Unknown, Rises]);
+}
