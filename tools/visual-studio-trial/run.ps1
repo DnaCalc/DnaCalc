@@ -28,7 +28,9 @@ if ($patched) {
     $package = "$env:USERPROFILE\.nuget\packages\exceldna.addin\$preview"; $tests = "$source\Source\Tests"
     New-Item -ItemType Directory -Force "$tests\.exceldna.addin" | Out-Null; Copy-Item "$package\tools" "$tests\.exceldna.addin" -Recurse
     dotnet build "$source\Source\ExcelDna.AddIn.Tasks" -c Release -v q -nologo -m:1 -p:AssemblyVersion=1.1.0.0; if ($LASTEXITCODE) { throw 'the change does not build' }
-    if ($Part -eq 'excel-dna') {
+    # These tests look for Visual Studio 2022 and no other.
+    $has2022 = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -version '[17.0,18.0)' -property installationPath
+    if ($Part -eq 'excel-dna' -and $has2022) {
         # There is no Excel, and these tests only look at what is written: any program of 64 bits stands for it.
         $env:ExcelDnaExcelExePath = "$env:WINDIR\System32\notepad.exe"
         dotnet build "$tests\ExcelDna.AddIn.Tasks.IntegrationTests" -c Release -v q -nologo

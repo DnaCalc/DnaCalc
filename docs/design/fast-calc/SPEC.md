@@ -1,0 +1,460 @@
+# Fast-calc and gradients: implementation spec
+
+This spec describes how DNA Calc's engine answers "what would these results be if these inputs held these values?", how it gives the slopes of those results, and how Goal Seek uses both. The Solver has its own document, [SOLVER.md](SOLVER.md), and builds on this one.
+
+Status, 29 December 2026: designed and measured, not yet built. Section 8.1 lists where the code differs from this text. Code references are to DnaCalc master at `a3858d0d1`.
+
+## 1. Scope and words
+
+Goal Seek, the Solver, data tables and the What-if view all try values in cells and look at results. The engine serves them with one mechanism:
+
+- A **trial** is one set of input values that is tried, whichever way its results are worked out. Goal Seek makes one trial after another.
+- **Fast-calc** works out a trial on the side. It evaluates only the formulas that follow from the changed cells, through the ordinary evaluator. It writes nothing, raises no events and calls no VBA or add-in function, except one that declares itself free of side effects.
+- **Sheet-calc** works out a trial in the cells. It writes the values and recalculates the workbook as usual, as Excel does.
+- A **slope** says how much a result changes for a small change of one input. A **gradient** is a row of slopes: of one result for all inputs. **Forward** works from an input to all results, **backward** from a result to all inputs.
+
+A search uses fast-calc wherever it can answer, and sheet-calc where it can't. Section 5 says which formulas decide that.
+
+Not part of this spec: the Solver's methods, simulation, and searches that go on while the person edits the workbook.
+
+## 2. Requirements
+
+1. **Same bits.** Fast-calc gives the value, type and error that the judge gives.
+2. **Refuse, don't guess.** Where that can't be promised, the answer is a reason that names what stands in the way.
+3. **Every value a cell can hold.** Section 2.1 lists them. Only slopes are plain numbers.
+4. **Nothing is touched.** No result, tick, event or view changes, and no macro runs.
+5. **One evaluator.** Values come from the evaluator that calculates the sheet, so every gain in its speed is a gain here too.
+6. **A slope is never passed off.** An answer says whether a slope is exact, stepped, doubtful or absent.
+
+**The judge** is sheet-calc, done with care: a program stores the same values in a copy with `CellEdit::Set` and then calculates everything that waits, with the same clock and the same random numbers. It isn't a person typing: the text `5` stays a text, and a cell's number format changes nothing. It also calculates in manual mode, where typing alone would not.
+
+### 2.1 Which values
+
+The type universe is the **core** of `CalcValue` (`CoreValue` in calc-value), as far as one cell can hold it. That is five types:
+
+| Type | As an input | As a result | Slope |
+|---|---|---|---|
+| Number | Yes. It must be finite. -0 and numbers too small for full precision become 0, as when Excel writes a cell | Yes. A date, a percentage or an amount of money is a number with a format | Yes |
+| Text | Yes, up to 32,767 UTF-16 units. `5` as a text stays a text, and an empty text isn't an empty cell | Yes | None |
+| Logical | Yes. TRUE isn't 1 | Yes | None |
+| Error | Yes, each one that a cell can hold as a constant, such as `#N/A` | Yes, each of the 14 | None |
+| Empty | Yes. The cell is empty, so `ISBLANK` is TRUE | Only for a cell without a formula. A formula that reads an empty cell gives 0 | None |
+
+The other three core types are not values of one cell:
+
+| Type | What happens |
+|---|---|
+| Array | An input is one cell, so an array is refused. To change a range, name its cells. A result is one cell too: of a spill, each cell has its own value. Where one cell holds an array, as `GROUPBY` can give, the result is the first value, which is the one the cell shows |
+| Reference | Refused as an input. No cell shows one |
+| Missing | Refused as an input. It is an argument left out, and exists only inside a call |
+
+**Rich values are outside.** A `CalcValue` can carry more than its core: a function (`LAMBDA`), a picture, a cube member. Asked for as a result, it gives its core alone, which is what Excel shows a program that reads the cell: `#CALC!`, `#VALUE!` and the member's text. As an input it is refused, so that nothing is lost in silence. Between formulas it stays whole, because a formula can call a `LAMBDA` in another cell, and the results must have the right bits.
+
+**Beyond the largest number.** Excel has one number that no program can read as such, the rounding overflow. As a result it is an obstacle with that reason.
+
+**Numbers are continuous unless told otherwise, and everything else is discrete.** An input that isn't a number at the present point has no slope, whatever it may become. `Domain` (6.4) says what else an input may be, and `changes` (6.5) says what happens then. That includes a change of type: one input can be the number 0, the text "none" and empty in turn.
+
+**Two values are the same** if type and content are: numbers bit by bit, texts unit by unit, so "North" and "north" differ.
+
+**At each interface:**
+
+| Interface | How a value looks | What is refused |
+|---|---|---|
+| Rust | `CalcValue`. `cell_value(&CalcValue) -> Result<CalcValue, Obstacle>` is the one check at the door, for inputs and for the values in a `Domain` | Everything outside the five types |
+| C library | `dna_value` with `DNA_NUMBER`, `DNA_TEXT`, `DNA_BOOL`, `DNA_ERROR`, `DNA_EMPTY` | `DNA_ARRAY`, `DNA_RANGE`, `DNA_MISSING`, and the kinds of the object model (`DNA_INTEGER`, `DNA_DATE`, `DNA_CURRENCY`, `DNA_OBJECT`) |
+| The view | `RawValue`: `Number` by its bits, `Text`, `Logical`, `Error`, `Blank` | `Other` |
+
+A refused input is refused before the first trial, with the cell and the type. An answer is always one of the five types or an obstacle.
+
+## 3. Uses and sizes
+
+Times are for the Solver set-ups found in real workbooks, on one thread. "Excel" marks numbers of trials that we counted in Excel. The others are assumptions.
+
+| Scenario | What changes between trials | Trials | Results read | Fast-calc for all of them, median and worst workbook |
+|---|---|---|---|---|
+| Goal Seek | one number | 1 to 101 (Excel) | 1 | 2 ms and 1.9 s |
+| Solver, GRG | all changing cells along a line; one at a time for slopes | 28 to 66 for 2 cells (Excel) | objective and constraints | 1 ms and 1.2 s |
+| Solver, Simplex LP | a few points, then one cell after the other | 10 for 2 cells (Excel) | the same | under 1 ms and 0.2 s |
+| Solver, Evolutionary | any | 10,000 (assumed) | the same | 0.2 s and 3 minutes |
+| What-if, a mark is dragged | one input, any type | 1 per picture | a few | immediate, and 19 ms |
+| What-if, curves | one input at a time | about 150 (assumed: 10 inputs, 15 points) | a few | 3 ms and 2.8 s |
+| Data table | one or two inputs | one per cell, in a recalculation | 1 | part of the recalculation |
+| Simulation (not built) | all uncertain inputs | 10,000 (assumed) | a few | 0.2 s and 3 minutes |
+
+- **The sizes are small.** The set-ups have 2 changing cells in the median and 200 at most.
+- **Fast-calc is about ten times faster than sheet-calc**: 22 µs against 0.24 ms for a trial in the median, 19 ms against 95 ms in the slowest set-up.
+- **Three uses can take more than two seconds**, and only in the largest workbooks: curves, an evolutionary search and simulation.
+- **A search can meet every type.** A changing cell is a number in Goal Seek and the Solver. In the What-if view it can be a text, a logical or blank. Results can be any value in all of them.
+
+## 4. Fast-calc
+
+`FastCalc` in `calc-engine/src/data_table.rs` finds the formulas that follow from the changed cells, keeps that list for each set of changed cells, and evaluates them on demand. Data tables use the same code.
+
+```rust
+impl HostState {
+    /// One question: the values of `results` for each of `trials`.
+    pub fn fast_calc(&self, trials: impl IntoIterator<Item = Vec<(CellKey, CalcValue)>>, results: &[CellKey],
+        enough: impl FnMut() -> bool) -> Result<Vec<Vec<Result<CalcValue, Obstacle>>>, String>;
+    /// Many questions about the workbook as it stands. The borrow keeps it from changing meanwhile.
+    pub fn with_fast_calc<T>(&self, search: impl FnOnce(&FastCalc<'_>) -> T) -> Result<T, String>;
+}
+```
+
+- **Preparing costs 58 µs in the median and 31 ms at most.** A search therefore uses `with_fast_calc` and pays it once. `fast_calc` is a few lines over it.
+- **`enough` is asked after each trial.** A caller can stop between trials and keeps the answers so far.
+- **The clock and the random numbers stand still** for as long as fast-calc is open.
+- **What the formula observes is what the judge would show it.** This includes more than the cells it reads: `COUNTBLANK` counts whole blocks of rows that hold any cell, and the D functions depend on the last used row. Both see the changed cells.
+- **An answer is a value or an obstacle.** An obstacle names the cell and the reason, in the terms of section 5.
+
+## 5. What each kind of formula allows
+
+"Not answered" means that fast-calc gives an obstacle and no value. Goal Seek then uses sheet-calc and works all the same, and the What-if view shows that there is no result. Only formulas that follow from a changed cell matter. All others keep the value they show, whatever they call.
+
+| The formula | Fast-calc | Slopes |
+|---|---|---|
+| Arithmetic, and functions with a rule | Yes | By rule |
+| Sums over ranges | Yes | By sum |
+| Any other built-in function that gives a number | Yes | By steps |
+| `MAX`, `MIN`, `ABS`, `MEDIAN` | Yes | Yes. Doubtful at a tie |
+| `IF`, `IFS`, `CHOOSE`, comparisons | Yes | Of the branch taken, with a warning. Doubtful exactly at the border |
+| `ROUND`, `INT`, `CEILING`, `MOD` and the like | Yes | By steps, with a warning that it is flat between jumps |
+| Lookups (`INDEX`, `MATCH`, `XLOOKUP`, `VLOOKUP`), `COUNTIF` | Yes | For the value that is returned. For the key, 0 or doubtful, with a warning |
+| Text, logical or date in between | Yes | 0 through a text or logical, with a warning. A date is a number |
+| An error such as `#N/A` | The error. It's a value | None |
+| Arrays and spills | Yes, also when they change size | For each cell. None if the size changes with the step |
+| `LET`, `LAMBDA`, `MAP`, `REDUCE` | Yes | By steps |
+| `OFFSET`, `INDIRECT` | Yes, with the cells they reach in this trial | For the cells reached. Doubtful for the address |
+| `NOW`, `TODAY` | Yes. The clock stands still during a search | Yes |
+| `CELL`, `INFO`, `FORMULATEXT`, `SUBTOTAL`, `AGGREGATE` | Yes | By steps |
+| `RAND`, `RANDBETWEEN`, `RANDARRAY` | With the numbers as shown now. Goal Seek uses sheet-calc instead | With those numbers held |
+| `IRR`, `RATE`, `XIRR`, `YIELD` | Yes | By larger steps. Fewer digits are sure |
+| D functions, `COUNTBLANK` | Yes | By steps |
+| VBA or add-in function | Not answered. Sheet-calc runs it | None. Whole trials by sheet-calc |
+| The same, declared free of side effects | Yes. It is called for each trial | By steps, so it is called twice more for each number it reads |
+| Asynchronous add-in function | Not answered. It gives its value later, and fast-calc doesn't wait | None |
+| `#` functions that may read other cells or act on Excel | Not answered | None |
+| `RTD`; `WEBSERVICE` and `IMAGE` where the host can fetch | Not answered if the formula follows from the changed cell. Otherwise read as it stands | None |
+| The same where the host has no such service, and the `CUBE` functions | The error that a calculation gives | None |
+| A link to another workbook | The value the file holds. Goal Seek refuses it | 0, it doesn't move |
+| A data table that the inputs reach | Not answered | None |
+| A circular reference | Not answered. In 4 of the 139 set-ups | None |
+| A formula waiting for a calculation in manual mode | Calculated, as the judge would | Yes |
+| Precision as displayed | Yes, rounded as the cells are | None |
+| A formula with a function we don't have | No value from sheet-calc either. A search says which cell | None |
+
+### 5.1 The one function that decides
+
+`CompiledPlan::allows(functions)` in calc-fml says for one formula whether fast-calc can answer and how its slope is found, each with a reason. `FastCalc` asks it before it evaluates, `survey` before a search, and the view for its message. Circles, data tables and waiting cells depend on the workbook and not on the formula, so `FastCalc` adds those.
+
+- **Once a host provides them**, `RTD`, `WEBSERVICE`, `IMAGE` and `#` functions are user functions like any other, and the same rule covers them.
+- **It is cautious.** A formula with a user function in a branch that isn't taken is not answered.
+- **A criterion of a D function is a formula too.** The functions it calls count as called by the D function.
+- **Every function in the catalogue has an entry**: rule, sum, steps, or a reason.
+
+### 5.2 Questions that sound alike
+
+The engine asks formulas and functions about other things too. None of these says anything about fast-calc, except the first:
+
+| In the code | What it answers |
+|---|---|
+| `allows_fast_calc` | The same arguments always give the same value, and nothing else happens. **This is the only one that lets a function into fast-calc** |
+| `max_parallel_calls`, `parallel_call_limit`, `thread_safe` | May several calls run at the same moment |
+| `allows_concurrent_async` | May other cells calculate while a call waits |
+| `permits_early_execution` | May it run before others in a full calculation |
+| `reevaluation_policy`, `permits_reentry`, `cached_reads` | May a call be made again or within itself, and does it read values as they stand |
+| `volatile` | Is it calculated each time. A volatile function can be fine in fast-calc, and a user function that isn't volatile usually isn't |
+| `follows_from_reads` | May a result be kept without calculating it again |
+
+An add-in's "thread safe" is the easiest to mistake. It says nothing about side effects, so it doesn't open fast-calc.
+
+## 6. Gradients
+
+An optimizer that knows only values must try every input to find a direction. With gradients it doesn't. The engine knows each formula and what it reads, so it can give them for much less.
+
+### 6.1 The tape
+
+After a trial by fast-calc, the engine writes down for each affected formula, in the order in which they finished, how much its value changes for each cell it read. An entry is (formula cell, cell read, local slope). An array has entries for each of its cells. This list is the tape, and both directions are one short loop over it:
+
+- **Forward**: start with a change of 1 in one input, or with any direction, and add up along the tape. This gives the slope of every result.
+- **Backward**: start with 1 at one result, or with a weight for each, and add up along the tape in reverse. This gives the slope for every input.
+
+The values always come from the ordinary evaluator. The tape adds only the slopes.
+
+### 6.2 Where a local slope comes from
+
+Three sources, tried in this order:
+
+1. **A rule.** For formulas over single numbers with arithmetic, `IF` and functions whose derivative is known. The first set: the operators, `EXP`, `LN`, `LOG10`, `SQRT`, `SIN`, `COS`, `ABS`, `MIN`, `MAX`, `NORM.S.DIST` and `NORM.S.INV`. The formula is walked once, and the value found on the way must have the bits of the evaluator's. If not, the rule isn't used.
+2. **A sum.** `SUM`, `SUMPRODUCT` and `AVERAGE` over ranges, where the slope is 1, the other factor, or one part of the count.
+3. **Small steps in one formula.** For everything else, that one formula is evaluated again by the ordinary evaluator with one number it reads moved a little up and then down. Nothing else is calculated. So every function works, and a rule only makes it faster and more exact.
+
+The steps are 6.055E-6 of the number's size, the cube root of 2⁻⁵². If the slopes to both sides differ by more than a thousandth, steps 100 and 10,000 times as large are tried. A gap that grows with the step only means that the formula is strongly curved, and the slope of the smaller step stands. This matters: near the minimum of a square every step looks uneven, and that is where a search ends. A gap that stays is a kink or a jump. Functions that solve an equation themselves (`IRR`, `RATE`, `XIRR`, `YIELD`) stop when they are near enough, so they begin with the larger step.
+
+### 6.3 What the answer says
+
+Each answer is one of these:
+
+| Answer | When | What a caller can do |
+|---|---|---|
+| A slope, from rules | All the way through rules and sums | Rely on it to about the last digits |
+| A slope, from steps | Somewhere on the way a formula was stepped | Rely on it to about five digits |
+| Doubtful, with the cell | On the way is a formula whose two sides disagree: a tie in `MAX`, `ABS` at 0, a row number in `INDEX`, a condition exactly at its border | Settle it with two whole trials, one on each side |
+| None, with the reason | The result is an error or not a number, or something in section 5 stands in the way | Search without slopes |
+
+Two things aren't visible at the point itself and come as a warning beside the slope: a rounding (`ROUND`, `INT`) is flat between its jumps, and a condition, lookup or text can switch to another branch further away.
+
+A doubtful cell doesn't always mean a doubtful result. In four real workbooks a condition compares two sums that move together. Moved alone, either sum makes it jump. In the whole model nothing jumps, and two whole trials give 0.0065841 on both sides. So the engine reports the cell and doesn't guess.
+
+### 6.4 The interface
+
+Values are those of 2.1, given and returned as `CalcValue`. Only slopes are plain numbers.
+
+```rust
+impl FastCalc<'_> {
+    /// Before a search: what the results follow from, and what stands in the way.
+    pub fn survey(&self, inputs: &[Input], results: &[CellKey]) -> Survey;
+    /// One trial, with its tape.
+    pub fn point(&self, inputs: &[Input], at: &[CalcValue], results: &[CellKey]) -> Point;
+}
+
+pub struct Input { pub cell: CellKey, pub may_be: Domain }
+
+pub enum Domain {
+    Number,
+    Whole { from: f64, to: f64 },   // 0 to 1 for yes or no
+    Choice(Vec<CalcValue>),         // any values of 2.1, also of different types
+}
+
+impl Point {
+    pub fn value(&self, result: usize) -> &Result<CalcValue, Obstacle>;
+    /// How each result changes when the inputs move along `direction`.
+    pub fn forward(&self, direction: &[f64]) -> Vec<Slope>;
+    /// How the results, weighted and added, change with each input.
+    pub fn backward(&self, weights: &[f64]) -> Vec<Slope>;
+    /// The results for each neighbouring value of an input that is a whole number or a choice (6.5).
+    pub fn changes(&self, input: usize) -> Vec<Change>;
+    /// Whether every step on the way is a sum or a product with something that doesn't move.
+    pub fn is_linear(&self) -> bool;
+}
+
+pub enum Slope {
+    By { slope: f64, from: Source, warning: Option<Warning> },   // Source: Rules or Steps
+    Doubtful { at: CellKey, slope: f64 },
+    None(Obstacle),
+}
+```
+
+A caller that wants the whole table of slopes goes forward if there are fewer inputs than results, and backward otherwise. A search that only needs values uses `values` and pays nothing for the tape.
+
+### 6.5 Whole numbers and choices
+
+A slope describes a tiny move, and a whole number or a category has none. So discrete inputs get an answer of their own beside the gradient, and the gradient keeps one meaning.
+
+- **Changes.** For a whole number, the results one step down and one step up, inside its range. For a choice, the results for each other value in its list. Each change is an ordinary trial, exact in every type of 2.1, and works out only what follows from that one input.
+- **Slopes for whole numbers.** A solver that first ignores the whole-number condition needs the slope between whole numbers. The gradient gives it as for any number. A choice has no slope: the answer is "none", with that reason.
+- **Whether values in between make sense.** The survey says so for each whole number. In `=A1*Price` 2.5 works and the slope can be trusted. In `=INDEX(Prices,A1)` or `=IF(A1=1,Rent,Buy)` it doesn't: the formula cuts the number off or takes the other branch, and the slope is 0 or doubtful. The rule is that nothing on the way from the input may carry a warning of a jump. A solver then tries the values themselves.
+
+How near two choices are, and which combinations to try, is the solver's business.
+
+### 6.6 How optimizers use it
+
+| Method | What it takes |
+|---|---|
+| Solver, GRG | One `backward` for the objective and one for each constraint that is near its limit. To follow Excel's path exactly it uses whole trials with Excel's step instead, and that stays possible |
+| Simplex LP | The slopes at one point are the coefficients. `is_linear` says whether they hold everywhere. The final answer is still checked in the sheet's own values |
+| Least squares, calibration | The whole table of slopes, by the shorter way |
+| Quasi-Newton and interior point methods, also from other libraries | A function that gives value and gradient, which is one `point` and one `backward` |
+| Second derivatives | The difference of two gradients along a direction. No code of its own |
+| Whole numbers and yes/no, with branching | The method above for each branch, with `changes` to choose where to branch. Where values in between make no sense, trials of the values themselves |
+| Categories, neighbourhood search | `changes` for the neighbours, and the gradient for the numbers while the choices stand still |
+| Evolutionary, simulation | Values only |
+| What-if: what matters most | One `backward` ranks the numbers for a result, and `changes` shows what each choice does |
+
+**The C library** gets the same calls: open for a list of inputs and results, survey, values for many trials, slopes in a given direction, and changes. C has no borrow that keeps the workbook still. So the open object remembers the workbook's revision, and every call after a change answers "the workbook has changed".
+
+### 6.7 Cost and limits
+
+Measured with a trial implementation; Appendix A has the details.
+
+| Case | One trial | The tape on top | Then all slopes of one result |
+|---|---|---|---|
+| Real set-ups, median | | 0.9 of a trial | less than the tape |
+| Real set-ups, three quarters are below | | 2.2 trials | |
+| Largest real set-up, 3,972 formulas | 20 ms | 144 ms | 0.5 ms |
+| 1,000 option prices, 3,002 inputs | 4.1 ms | 5.1 ms | 1.0 ms |
+
+Trying the 3,002 inputs one at a time takes at least 3,002 trials, about 12 s. The tape takes about 10 ms with the trial in it.
+
+**Limits:**
+
+- **Precision as displayed.** Every cell is then rounded and every slope is 0 or a jump. The answer is "none", with that reason.
+- **Rules for more functions** come when a real workbook spends its time in steps. A formula that is stepped over a range of 10,000 moving cells is evaluated 20,000 times, and that is where a rule pays first. Until there is one, the survey says so.
+- **User functions.** One that declares itself free of side effects is stepped like any other. It can't give its own slopes.
+
+## 7. Goal Seek
+
+### 7.1 Two callers
+
+- **A macro or program** (`HostSession::goal_seek`) searches in the live workbook, with the events held back until the end.
+- **The dialog** (`HostSession::prepare_goal_seek`) searches in a copy and gives back an edit, which is entered later. The copy has no VBA or add-in functions.
+
+Both use one `search` in `goal_seek.rs`. It gets its values from a closure, so fast-calc and sheet-calc are a closure each.
+
+### 7.2 Fast-calc or sheet-calc
+
+Both callers begin with fast-calc. They use sheet-calc for the whole search if
+
+- the goal follows from a formula that draws random numbers. `TODAY`, `OFFSET` and `INDIRECT` don't count, because the clock stands still; or
+- fast-calc can't answer a trial. The search then begins again from the start. Nothing had been touched.
+
+It doesn't matter whether anybody listens to events, since Excel raises them only after the search.
+
+**Sheet-calc**, for each trial: write the number, calculate what waits, read the goal.
+
+- **What waits** is what an ordinary calculation works out: all that follows from the written cell, and all that was waiting before. As in Excel, a user function that doesn't read the changing cell isn't called.
+- **The number is written even if the cell already holds it**, as at the first trial. Otherwise nothing would wait, and a VBA or add-in function behind the goal would run once less than in Excel.
+- **A macro does this in the live workbook, the dialog in its copy.** Where the goal follows from the changing cell through a VBA or add-in function, the copy can't serve. The dialog then searches in the live workbook with the macro's code. After a failure the first value is put back.
+
+### 7.3 The end
+
+| | After fast-calc | After sheet-calc |
+|---|---|---|
+| Found, macro | Write the last trial's value in the cell, then calculate what waits, in manual mode too | Nothing more is calculated |
+| Not found, macro | The same: Excel leaves the last trial's value in the cell | The last trial stays |
+| Found, dialog | Gives back the edit, which is entered as any edit is | The same |
+| Not found, dialog | Gives back no edit | The same |
+| Events, macro | No `Change`. `Calculate` once for each trial made, after the search | The same |
+| Undo | One step | One step |
+
+- If this last calculation gives the goal another value than fast-calc did, that is a fault in fast-calc. Debug builds stop on it.
+- A trial value that isn't a finite number ends the search with the same error in both.
+- A goal that reads another workbook is refused.
+- One step of Undo is our choice. What Excel does isn't recorded.
+- **One known difference**: a volatile VBA or add-in function elsewhere in the workbook runs once at the end of a fast-calc search, and in Excel once for each trial.
+
+### 7.4 The search
+
+The aim is Excel's own row of trials. Of six different searches that we recorded in Excel, ours makes the same trials in one. The others:
+
+| Search | Excel | Ours | What is known |
+|---|---|---|---|
+| `=A1*A1`, goal 2, from 1 and from empty | 7 and 9 trials | As many | The last bit of one trial value differs. `let step = offset;` in place of the difference of the two inputs gives every bit of both |
+| `=IF(ISBLANK(A1),1,A1)`, goal 1, from empty | 0 first, 23 trials, ends at 0.99943359375 | Success without a trial of 0. With 0 first: 6 trials, ends at 1 | Excel reaches 1 as well, where the goal is met exactly, and goes on. An exact hit at the very start does end a search. The rule isn't known |
+| `=IF(A1=0,NA(),A1)`, goal 5, from empty | 83 trials, no success | An error after 1 | Excel's trials after the error are our row of steps with 18 left out. Which ones, and why it ends there, isn't known |
+| `=ROUND(A1,0)`, goal 2.5 | 101 trials, no success | As many | The paths part at trial 33. The rule isn't known |
+
+These are rules about numbers, and the repository adds none without fresh Excel answers that didn't help to choose it. So these questions to Excel come before any code:
+
+1. When does an exact hit end a search: with the changing cell empty, 0 or another number, and on the first or a later trial?
+2. After an error at the start, or in the middle, which steps are left out? With errors over ranges of different width.
+3. On a plateau, what follows the first crossing? With `ROUND`, `INT` and a plain step, from several starts.
+4. Does the rule for the last bit hold for other functions and starts?
+5. What does a data table show over a cell that a VBA or add-in function reads?
+
+## 8. Building it
+
+### 8.1 What changes in the code
+
+| Now in the code | To be |
+|---|---|
+| `Trials`, `HostState::trials`, `UserFunction::allows_trials` | `FastCalc`, `HostState::fast_calc`, `allows_fast_calc`. The view's own question to the engine, `Trials`, keeps its name, because it asks for a list of trials |
+| `COUNTBLANK` in fast-calc leaves out whole blocks. A1 and A5000 filled, `=COUNTBLANK(A1:C100)`: 299 instead of 335 | `WhatIfReader` answers `rows_hold_a_cell` as the ordinary reader does, with the changed cells added |
+| `DCOUNT` and its family see the last used row without the changed cells. A criterion that reads H30, with -1 in it: 3 instead of 29 | `last_used_row` takes in the changed cells, as `is_formula` beside it does |
+| A D function's criterion doesn't find a user function that is free of side effects. `=DSUM(D1:D3,1,E1:E2)` with `=D2>AddFunc(A1)-3` in E2: 0 instead of 9001 | `WhatIf::evaluate` passes the functions on whenever the plan runs criteria, as `needs_functions` in `recalc.rs` decides |
+| What stands in the way is decided in several places | `CompiledPlan::allows` (5.1) |
+| Goal Seek calculates the whole copy for each trial, and the dialog refuses a goal behind a VBA or add-in function | Section 7 |
+| `Trials::values` takes any `CalcValue` as an input, also an infinite number, an array, a reference or a picture, and hands rich values out | The one check at the door (2.1), and the core alone in the answer |
+| -0 and very small numbers stay as they are, in fast-calc and in `CellEdit::Set` | They become 0 in both, as Excel's cell writes do |
+| The view's `Trials` refuses an error as an input | It takes the errors that a cell can hold |
+| No gradients | A file of their own beside `FastCalc`. The evaluation gets two small additions: a note of the order in which formulas finish, and the one number that is moved |
+
+Data tables share this code, so every change passes the repository's gate for performance and leaves the data tables in the corpus as they are.
+
+### 8.2 Tests
+
+- **Real workbooks.** `trials_in_workbooks_give_the_bits_of_a_calculation` in `calc-host/tests/trials.rs` compares fast-calc with the judge. It reads the Solver's own names from each workbook in a folder and makes seven trials for each set-up: a small move of all inputs, double, the other sign, zero, a half, one more, and one input alone. It counts the values that moved, because a set-up in which nothing moves proves nothing.
+- **Every type in 2.1**, as an input and as a result, fast-calc against the judge, with a list of those refused. Through Rust, the C library and the view.
+- **Every row of the table in section 5**, fast-calc against the judge.
+- **Every function in the catalogue** has an entry in `allows`. Each one that says "steps" is stepped once with ordinary arguments.
+- **Gradients**: forward and backward agree; known derivatives come out right; `changes` gives what whole trials give, for numbers, texts and logicals; every slope in the real set-ups agrees with whole trials or is marked doubtful. A small gradient search, in the tests only, solves problems with a known answer.
+- **Goal Seek**: both callers, with fast-calc and with sheet-calc, give the recorded rows of trials. Cases cover a goal behind a VBA or add-in function, a user function that must not be called, manual mode, a failure, events and Undo.
+
+These compare the engine with itself, except for Goal Seek's trials. That the engine agrees with Excel is the task of the other tests.
+
+### 8.3 Order of work
+
+| Step | Contents | Done when |
+|---|---|---|
+| 1 | The tests on real workbooks and on section 5, the corrections in 8.1 that concern fast-calc and its values, and `allows` | No difference in the real set-ups, with at least 5,000 values that moved, and every row of section 5 holds |
+| 2 | The new names, and Goal Seek on fast-calc (7.1 to 7.3) with its search as it is | The six recorded searches make the same trials as before the change. Time is measured before and after in the five largest set-ups |
+| 3 | Gradients in Rust (section 6) | The tests in 8.2 pass, and a trial without a tape is as fast as before |
+| 4 | The search as Excel does it (7.4) | Excel has answered the questions, and each rule holds for cases that didn't help to find it |
+| 5 | The C library's calls (6.4) | A small C program searches with them |
+
+Steps 1 to 3 and 5 need no Excel. Step 4 needs a few short runs.
+
+If a real workbook turns out slow, three improvements are at hand, in this order: the short route for texts, logicals and dates that recalculation already has; a list in place of the map of values; and starting each trial in the order in which the last one finished. They don't change what fast-calc answers.
+
+## 9. Open questions
+
+1. **What should a search do while `RTD` or an asynchronous function is still waiting for its answer?** What Excel does isn't recorded. Our Goal Seek ends with an error.
+2. **Which worksheets get `Calculate`** after a search when formulas on several sheets follow from the changing cell? Our Excel runs had one sheet.
+3. **What should a search do with a circular reference?** 4 of the 139 set-ups have one. All four are large project models, and sheet-calc takes about 20 ms for each trial.
+
+## Appendix A. Measurements
+
+On 29 December 2026, on a cloud machine with Intel processors, one thread. The set-ups are the 139 different ones in our real workbooks. Many of the workbooks are versions of one model.
+
+### Fast-calc
+
+The times are over the 95 set-ups, in 49 workbooks, where a result follows from the changing cells.
+
+| Per trial | Median | Nine tenths below | Largest |
+|---|---|---|---|
+| Fast-calc | 22 µs | about 0.5 ms | 19 ms |
+| Sheet-calc | 0.24 ms | 10 ms | 95 ms |
+
+- **Same bits**: in two runs, 8,016 and 16,226 values were asked and none differed. 16 and 28 were not answered by fast-calc, and 36 and 61 had no value from either.
+- **Not covered by these runs**: inputs other than numbers, macros and add-ins, manual mode.
+- **Types**: a number, a very small number, -0, texts (also `5` and the empty text), TRUE, `#N/A` and empty were each put in one cell with seven formulas behind it. Fast-calc and the judge agreed in all.
+- **A full calculation** took 1 to 107 ms in 16 of the larger workbooks.
+- **Kinds of formulas**: about 60 formulas of the kinds in section 5 were run both ways. `RTD`, `#` functions and web requests with a live source were not. The differences are those in 8.1.
+- **Where the time goes**: into evaluating formulas. No single part takes more than about 6%.
+
+### Gradients
+
+All changing cells of the 139 set-ups were moved. In 94 of them some slope isn't 0. The programs and numbers are in the project files, `solver-design/gradients/`.
+
+- **Pairs of input and result**: 71,974. In 5,437 the slope isn't 0.
+- **Against whole trials**, taking the best of three step sizes: 5,308 of them agree within 1E-5, and 97 more within 1E-4. In one of those looked at, the whole trials come closer to the tape as their step grows, so the difference is their own rounding. In another they settle 4E-5 away from it.
+- **The other 32**: in 28 the input is a leftover such as 2.7E-16, and the step of the comparison was too small to see. The slope there is 1, as the tape says. The remaining 4 are marked doubtful, and are the condition described in 6.3.
+- **Doubtful cells** were met in 10 set-ups.
+- **Forward and backward** agree in every pair.
+- **Where the local slopes came from**: of 17,046 formulas, 7,923 by rules, 1,638 by sums, 7,462 by steps, and 23 had no value. 62 of the 94 set-ups needed no steps. No rule gave another value than the evaluator.
+- **Time of the tape against one trial**: a quarter of the set-ups below 0.4, half below 0.9, three quarters below 2.2, the worst 18.
+- **Chain of 1,000 formulas**: trial 2.6 ms, tape 1.2 ms, backward 0.07 ms.
+- **Noise of functions**: 22 functions were stepped alone. With the two-sided step of 6.2 most slopes were right to 1E-10, `RATE` and `YIELD` to 1E-9, and `XIRR` only to 6E-5, because its search stops early.
+
+## Appendix B. What Excel does
+
+Excel 16.0.20729 on 28 December 2026, read from our own cells, user functions and events. All 37 cases are in the project files, `goal-seek-and-solver.tsv`.
+
+**Goal Seek**
+
+- An empty changing cell is tried as 0 first. With `=IF(ISBLANK(A1),1,A1)` and goal 1 it ends at 0.99943359375 after 23 trials, and the cell is no longer empty. On the way it tries 1, which meets the goal exactly, and goes on.
+- With `=IF(A1=0,NA(),A1)` and goal 5 it goes on after the error. It ends without success after 83 trials and leaves 335544.32.
+- With `=ROUND(A1,0)` and goal 2.5 it gives up after 101 trials and leaves -10,995,116,274.84.
+- With `=A1*A1` and goal 2 it ends at 1.41421126252652 from 1, and at 1.41422448793773 from an empty cell.
+- Each trial calculates what follows from the changing cell and nothing else: a user function that reads the cell, directly or through the goal, runs once in every trial, and one that reads another cell never runs. Under manual calculation the goal cell's function runs just as often.
+- Writing a number that the cell already holds still calculates what follows from it.
+- Nothing more is calculated after the last trial.
+- `Calculate` is raised once for each trial, all after the search: each event already sees the final value. `Change` isn't raised.
+
+**Solver**
+
+- Each trial is written in the cells: `Change`, a calculation of what follows from it, `Calculate`. For a slope there are two `Change` events to one `Calculate`. The same under manual calculation.
+- Slopes: one cell at a time, by 0.000001 × (1 + size). At 1 it tries 1.000002, and with central steps 0.999998 as well. At an upper limit of 2 it tries 1.999997. The other cells don't always stand at the current point.
+- GRG took 66 calculations for a smooth function of two cells with forward steps and 38 with central ones; with a constraint 44 and 47. Another case took 28.
+- Simplex LP took 10 for two cells: the origin, 8, 4 and 1 in both cells, the origin again, then 1 in one cell after the other, the start, and the answer twice.
+- The last calculation is made with the values that stay. "Discard" writes the first values back, as one more change.
+- Maximizing A1 up to 2 with `(1E16+A1)-1E16 <= 0` gives 2 with both methods, and the sheet itself shows the constraint as 0 there.
