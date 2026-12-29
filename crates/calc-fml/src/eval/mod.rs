@@ -61,7 +61,7 @@ pub use entry::{
     literal_forced_calls, saved_forced_calls,
 };
 pub use legacy::{
-    display_legacy_formula, display_saved_reference_operators, explicit_legacy_intersections,
+    display_legacy_formula, display_saved_reference_operators, explicit_legacy_intersections, name_shows_intersection,
 };
 pub use run::{
     ContinuationProgress, EvalContinuation, EvalFault, EvalStep, EXCEL_CALL_DEPTH, MAX_CALL_DEPTH, call_depth_limit,

@@ -1,0 +1,106 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "nametext-plain-widened",
+  "shape": [
+    "names"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "implicit intersection of a name",
+    "statement": "A name can stand for one cell, a range, several areas or a calculation, and can change while a formula uses it."
+  },
+  "description": "Formulas that use a name of one cell without @, then the name gets a range, two areas, and one cell again. Row 1 is in the file, row 2 is entered.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 4,
+          "A4": 8,
+          "F1": "=Pieces",
+          "G1": "=Pieces+1",
+          "H1": "=ABS(Pieces)",
+          "I1": "=SUM(Pieces)",
+          "J1": "=@Pieces+1",
+          "K1": "=ABS(@Pieces)",
+          "L1": "=SUM(@Pieces)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Pieces",
+        "refers_to": "=Grid!$A$1"
+      }
+    ]
+  },
+  "steps": [
+    [
+      "formula",
+      "Grid!F6",
+      "=Pieces"
+    ],
+    [
+      "formula",
+      "Grid!G6",
+      "=Pieces+1"
+    ],
+    [
+      "formula",
+      "Grid!H6",
+      "=ABS(Pieces)"
+    ],
+    [
+      "formula",
+      "Grid!I6",
+      "=SUM(Pieces)"
+    ],
+    [
+      "formula",
+      "Grid!J6",
+      "=@Pieces+1"
+    ],
+    [
+      "formula",
+      "Grid!K6",
+      "=ABS(@Pieces)"
+    ],
+    [
+      "formula",
+      "Grid!L6",
+      "=SUM(@Pieces)"
+    ],
+    [
+      "formula",
+      "Grid!M6",
+      "=@Pieces"
+    ],
+    [
+      "name",
+      "Pieces",
+      "=Grid!$A$1:$A$2"
+    ],
+    [
+      "calculate-full"
+    ],
+    [
+      "name",
+      "Pieces",
+      "=Grid!$A$1:$A$2,Grid!$A$3:$A$4"
+    ],
+    [
+      "calculate-full"
+    ],
+    [
+      "name",
+      "Pieces",
+      "=Grid!$A$1"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

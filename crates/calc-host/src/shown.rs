@@ -83,12 +83,25 @@ pub(crate) fn shown_without_intersections(model: &ModelRoot, at: CellKey, stored
 /// The ordinary formula `shown` in the cell `at` with an `@` at each place that takes one value from several;
 /// `None` when that is not known for all of it.
 pub(crate) fn explicit_intersections(model: Option<&ModelRoot>, at: CellKey, shown: &str) -> Option<String> {
+    let Some(model) = model else {
+        return calc_fml::eval::explicit_legacy_intersections(shown, |_| None);
+    };
+    intersections_with(model, at, shown, &|name| match model.cell(at) {
+        Some(CellInput::Formula(formula)) => formula.settled_name(name),
+        _ => None,
+    })
+}
+
+/// [`explicit_intersections`] where `settled` says which names show an `@` whatever they stand for.
+pub(crate) fn intersections_with(model: &ModelRoot, at: CellKey, shown: &str, settled: &dyn Fn(&str) -> Option<bool>) -> Option<String> {
     calc_fml::eval::explicit_legacy_intersections(shown, |name| {
-        let names = model?.definitions().name_table();
-        names
-            .lookup(NameScope::Sheet(at.sheet()), name)
-            .or_else(|| names.lookup(NameScope::Workbook, name))
-            .map(|node| node.definition().formula.as_str())
+        let names = model.definitions().name_table();
+        settled(name).or_else(|| {
+            let node = names
+                .lookup(NameScope::Sheet(at.sheet()), name)
+                .or_else(|| names.lookup(NameScope::Workbook, name))?;
+            calc_fml::eval::name_shows_intersection(&node.definition().formula)
+        })
     })
 }
 

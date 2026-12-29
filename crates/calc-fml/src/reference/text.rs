@@ -284,8 +284,8 @@ fn operand_area(operand: ReferenceOperand, anchor: FormulaAnchor) -> TextReferen
 /// 2026-10-23: `=INDIRECT("LeftCell")` in E3, LeftCell being `RC[-1]` stored as `Nm!XFD1`, reads
 /// D3). A name whose formula is a constant names none (`=INDIRECT("Konst")`, Konst being 5, is
 /// #REF!, the same measurement), and so does one whose formula calculates a value (`=Grid!$A$1*3`, Excel
-/// 16.0.20729, engine case creator-bind-shadow). A name whose formula is anything else (a computed
-/// reference) is not modelled.
+/// 16.0.20729, engine case creator-bind-shadow). So does one that reaches a reference by another way than writing it:
+/// a function, several areas, brackets, an intersection or another name (engine case nametext-indirect).
 fn bind_name(
     name: &str,
     scope: NameScope,
@@ -309,7 +309,7 @@ fn bind_name(
         NameDefinition::Formula(_) if depth >= MAX_NAME_DEPTH => TextReference::NotModelled,
         NameDefinition::Formula(formula) => {
             let text = formula.strip_prefix('=').unwrap_or(&formula);
-            if is_value(text) {
+            if depth > 0 || is_value(text) || is_worked_out(text) {
                 return TextReference::Invalid;
             }
             let sheet = binding
@@ -330,7 +330,7 @@ fn bind_name(
             } else {
                 place
             };
-            match bind_str(
+            bind_str(
                 text,
                 ReferenceNotation::A1,
                 base,
@@ -338,12 +338,19 @@ fn bind_name(
                 catalog,
                 depth + 1,
                 binding.map(|bound| bound.id),
-            ) {
-                TextReference::Area(area) => TextReference::Area(area),
-                _ => TextReference::NotModelled,
-            }
+            )
         }
     }
+}
+
+/// Whether a name's formula text works its reference out instead of writing it.
+fn is_worked_out(text: &str) -> bool {
+    use crate::syntax::SyntaxKind::{CallExpr, GroupingExpr, IntersectionExpr, InvokeExpr, UnionExpr};
+    let tree = crate::parse_formula(&format!("={text}"));
+    tree.diagnostics().is_empty()
+        && tree.expression().is_some_and(|formula| {
+            matches!(formula.kind(), CallExpr | GroupingExpr | IntersectionExpr | InvokeExpr | UnionExpr)
+        })
 }
 
 /// Whether a name's formula text is one constant, a number (signed or not), a text, TRUE or
@@ -1078,7 +1085,8 @@ mod tests {
         assert_eq!(bound("Rate"), area(data, 2, 1, 2, 1));
         assert_eq!(bound("rate "), area(data, 2, 1, 2, 1));
         assert_eq!(bound("\\x"), area(data, 3, 1, 4, 2));
-        assert_eq!(bound("Chain"), area(data, 2, 1, 2, 1));
+        // The name of another name names none (Excel 16.0.20729, engine case nametext-indirect).
+        assert_eq!(bound("Chain"), TextReference::Invalid);
         assert_eq!(bound("data!Local"), area(data, 2, 2, 2, 2));
         for text in ["NoSuchName", "data!Foo", "XFE1", "A1:B", "Local"] {
             assert_eq!(bound(text), TextReference::Invalid, "{text:?}");

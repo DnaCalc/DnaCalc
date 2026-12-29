@@ -24983,7 +24983,7 @@ fn dc_v3ikr_27__a_name_inside_let_shows_its_intersection() {
         ("=SUM(Own.Fn(2,2))", "=SUM(Own.Fn(2,2))"),
     ] {
         let read = calc_fml::eval::explicit_legacy_intersections(stored, |name| {
-            (name == "Block").then_some("Data!$B$4:$C$9")
+            (name == "Block").then(|| calc_fml::eval::name_shows_intersection("Data!$B$4:$C$9")).flatten()
         });
         assert_eq!(read.as_deref(), Some(shown), "{stored}");
     }

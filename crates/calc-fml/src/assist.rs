@@ -40,11 +40,11 @@ pub fn display_formula_functions(text: &str) -> String {
 
 /// A formula as read by worksheet FORMULATEXT, which returns #N/A when the
 /// displayed source exceeds 8,192 UTF-16 code units including its leading `=`. `own_table` is the
-/// table the formula's cell stands in. `legacy` gives the formulas of names for an ordinary formula, whose
+/// table the formula's cell stands in. `legacy` tells which names show an `@` in an ordinary formula, whose
 /// omitted intersections show as `@` (Excel 16.0.20729, engine cases ms-dialect-*).
-pub fn worksheet_formula_display<'a>(
+pub fn worksheet_formula_display(
     text: &str,
-    legacy: Option<&dyn Fn(&str) -> Option<&'a str>>,
+    legacy: Option<&dyn Fn(&str) -> Option<bool>>,
     own_table: Option<&str>,
 ) -> Option<String> {
     const LIMIT: usize = 8_192;

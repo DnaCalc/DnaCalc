@@ -1,0 +1,86 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "nametext-narrowed",
+  "shape": [
+    "names"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "implicit intersection of a name",
+    "statement": "A name can stand for one cell, a range, several areas or a calculation, and can change while a formula uses it."
+  },
+  "description": "The same, from a range to one cell, to a constant and to two areas.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 4,
+          "A4": 8,
+          "F1": "=@Pieces+1",
+          "G1": "=ABS(@Pieces)",
+          "H1": "=SUM(@Pieces)",
+          "I1": "=SUM(Pieces)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Pieces",
+        "refers_to": "=Grid!$A$1:$A$2"
+      }
+    ]
+  },
+  "steps": [
+    [
+      "formula",
+      "Grid!F2",
+      "=@Pieces+1"
+    ],
+    [
+      "formula",
+      "Grid!G2",
+      "=@Pieces"
+    ],
+    [
+      "name",
+      "Pieces",
+      "=Grid!$A$1"
+    ],
+    [
+      "calculate-full"
+    ],
+    [
+      "formula",
+      "Grid!H2",
+      "=@Pieces+1"
+    ],
+    [
+      "name",
+      "Pieces",
+      "=0.05"
+    ],
+    [
+      "calculate-full"
+    ],
+    [
+      "name",
+      "Pieces",
+      "=Grid!$A$1:$A$2,Grid!$A$3:$A$4"
+    ],
+    [
+      "calculate-full"
+    ],
+    [
+      "name",
+      "Pieces",
+      "=Grid!$A$1:$A$2"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}
