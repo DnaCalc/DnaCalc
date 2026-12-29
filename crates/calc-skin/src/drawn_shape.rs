@@ -104,7 +104,7 @@ pub struct ShapeShadow {
 pub struct DrawnPicture {
     /// `a:srcRect` `[l, t, r, b]` as fractions of the image (negative extends it past its box).
     pub crop: [f64; 4],
-    /// For an image the page cannot decode (EMF or WMF without a PNG inside, TIFF, a part too large
+    /// For an image the page cannot decode (TIFF, an EMF or WMF with something that is not drawn, a part too large
     /// to keep): the typed label to draw in its box, with the picture's size when the file says it.
     pub placeholder: Option<String>,
     pub description: Option<String>,
