@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **846 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **853 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 846 or select a group](#run-from-the-repository-root).
+[Run all 853 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -85,6 +85,30 @@ This snapshot covers all 957 workbooks on 29 December 2026. Only the cases under
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 
 ## Further experiments
+
+### Which addresses does CELL return for a lookup and a union?
+
+[Microsoft's XLOOKUP example 6](https://support.microsoft.com/en-us/excel/functions/xlookup-function) uses lookup results as range endpoints. [CELL](https://support.microsoft.com/en-us/excel/functions/cell-function) describes the address of the first cell. An ordinary range and a union of the same two cells expose a further distinction. [DNA Calc's address code](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-func/src/catalogue/host_facts.rs#L323-L331) explicitly leaves a union on another sheet unmeasured. These refusals represent one unsupported operation.
+
+* [Two cells](ms-lookuprefs-remote/scenario.json) — both engines open with `[book.xlsx]Data!$B$2` for `=CELL("address",Data!B2:B3)`. Enter `=CELL("address",(Data!B2,Data!B3))` instead. At step 1 Excel gives `[book.xlsx]Data!$B$2,$B$3` and DNA Calc refuses the second argument. Ordinary and full calculation retain this result. Restore the colon at step 4 and both agree again. The [local control](ms-lookuprefs-local/scenario.json) has matching values throughout. Both tests also have a separate spelling difference at steps 1–3. The driver uses Range.Formula for `type`. Excel reports `=@CELL(...)` for the entered union and DNA Calc reports `=CELL(...)`. The six text comparisons are separate from the refusals. The saved unions in the other tests show the refusal without this edit.
+* [Area order](ms-lookuprefs-shape/scenario.json) — Excel gives the first cell of the first area and appends subsequent areas in order, including repeated cells and overlapping ranges. Selecting one area with INDEX restores an address that both engines evaluate. [CHOOSE and IF](ms-lookuprefs-switch/scenario.json) switch into and out of the refusal without editing the formula.
+* [Lookup](ms-lookuprefs-readers/scenario.json) — changing the key moves the returned address. A miss selects B4 and the address ends in `$B$4,$B$4`. Other CELL properties including contents, row and column agree. [Renaming the sheet](ms-lookuprefs-rename/scenario.json) changes the prefix to `'[book.xlsx]Tax O''Brien'!`. In the [mixed-sheet control](ms-lookuprefs-crossunion/scenario.json) a local fallback puts the two areas on different sheets and both engines give #VALUE! for the address. A match moves both areas back to Data and the refusal returns.
+
+```powershell
+cargo xtask scenario --case ms-lookuprefs-crossunion --case ms-lookuprefs-local --case ms-lookuprefs-readers --case ms-lookuprefs-remote --case ms-lookuprefs-rename --case ms-lookuprefs-shape --case ms-lookuprefs-switch --out target/lookup-areas
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 7 workbooks and 46 states. Of 418 formula readings, 350 matched and 0 differed. DNA Calc refused 68 readings. A fresh Excel session reproduced all 46 states in 7 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-lookuprefs-crossunion](ms-lookuprefs-crossunion/scenario.json) | Compare mixed-sheet unions in both orders with a lookup that falls back to a local cell and then returns to Data. | 0 | 4 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-lookuprefs-local](ms-lookuprefs-local/scenario.json) | Replace the range with a union of the same two cells, then restore the range. | 0 | 0 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-lookuprefs-readers](ms-lookuprefs-readers/scenario.json) | Contrast other CELL properties of the same selected area and a two-area union. | 0 | 7 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-lookuprefs-remote](ms-lookuprefs-remote/scenario.json) | Replace the range with a union of the same two cells, then restore the range. | 0 | 3 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-lookuprefs-rename](ms-lookuprefs-rename/scenario.json) | Rename the lookup sheet and select a different cell. Compare the single address with the union and range. | 0 | 16 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-lookuprefs-shape](ms-lookuprefs-shape/scenario.json) | Check touching, overlapping, repeated and ordered areas. Use INDEX to select just one of the remote areas. | 0 | 30 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-lookuprefs-switch](ms-lookuprefs-switch/scenario.json) | Choose between a local union, a remote union and a single remote address. | 0 | 8 |
 
 ### CELL after live number format changes
 
@@ -2019,7 +2043,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 846 cases against saved Excel readings.
+# Replay all 853 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.
