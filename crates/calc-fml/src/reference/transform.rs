@@ -1632,11 +1632,13 @@ fn convert_notation_impl(
             }
             trimmed => body.replacen(':', trimmed, 1),
         };
-        // At entry the second end keeps a sheet of its own (`Data!R1C1:Data!R2C3` is
-        // `Data!$A$1:Data!$C$2`; Excel 16.0.20625, dc-qm205).
+        // At entry and in a copy the second end keeps a sheet of its own (`Data!R1C1:Data!R2C3` is
+        // `Data!$A$1:Data!$C$2`; Excel 16.0.20625, dc-qm205; `=SUM(Data!B1:Data!B2)` copied one row down is
+        // `=SUM(Data!B2:Data!B3)`; 16.0.20729, engine cases ms-reftext-copy and -fill).
+        let keeps_second = placing == Placing::Entry || from == to && placing != Placing::Name && reference_type.is_none();
         let second = split_range(selector).get(1).map_or("", |end| split_qualifier(end.trim()).0);
         let body = match body.split_once(':') {
-            Some((first, last)) if placing == Placing::Entry && !second.is_empty() => format!("{first}:{second}{last}"),
+            Some((first, last)) if keeps_second && !second.is_empty() => format!("{first}:{second}{last}"),
             _ => body,
         };
         replacements.push((site.span, format!("{qualifier}{body}")));

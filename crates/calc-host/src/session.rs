@@ -4202,8 +4202,11 @@ impl HostSession {
         edits: Vec<CellEdit>,
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
+        // A heading entered with them can rename a table's column, which writes other formulas anew; these are entered.
+        let entered = self.formulas_entered(&edits);
         let edits = self.authored_edits(edits);
         let mut anchors = self.spills_entered_into(&edits);
+        anchors.extend(entered);
         anchors.extend(self.formulas_entered(&edits));
         anchors.sort();
         anchors.dedup();
@@ -4217,40 +4220,64 @@ impl HostSession {
     /// manual-range-ops). The cells of the formulas `edits` enter then; none in the other modes, where the
     /// recalculation after the edit has them.
     fn formulas_entered(&self, edits: &[CellEdit]) -> Vec<CellKey> {
-        self.formulas_entered_as(edits, self.renames(edits))
+        self.formulas_entered_in(&self.host.model, edits)
     }
 
-    fn formulas_entered_as(&self, edits: &[CellEdit], follows: bool) -> Vec<CellKey> {
-        if self.host.calc_mode() != CalcMode::Manual || follows {
+    /// [`Self::formulas_entered`] for `edits` of `model`, which those of the same command before them made.
+    fn formulas_entered_in(&self, model: &calc_doc_model::ModelRoot, edits: &[CellEdit]) -> Vec<CellKey> {
+        if self.host.calc_mode() != CalcMode::Manual {
             return Vec::new();
         }
+        let renamed = Self::renamed(model, edits);
+        // A formula that reads what is renamed only follows it.
+        let follows = |at: &CellKey| match model.cell(*at) {
+            Some(CellInput::Formula(held)) if !renamed.is_empty() => {
+                let held = held.text().to_string_lossy().replace('\'', "").to_lowercase();
+                renamed.iter().any(|name| held.contains(name.as_str()))
+            }
+            _ => false,
+        };
         let entered = edits.iter().filter_map(|edit| match edit {
-            CellEdit::Set { at, input: calc_doc_model::CellInput::Formula(_) } => Some(*at),
+            CellEdit::Set { at, input: CellInput::Formula(_) } => Some(*at),
             CellEdit::SetArray { array, .. } => Some(array.area().first()),
             _ => None,
         });
-        entered.collect()
+        entered.filter(|at| !follows(at)).collect()
     }
 
-    /// Whether `edits`, not made yet, give a name, a table or a table's column another name, which the formulas they
-    /// write then only follow.
-    fn renames(&self, edits: &[CellEdit]) -> bool {
-        let held = self.host.model.definitions().tables();
-        edits.iter().any(|edit| match edit {
-            CellEdit::RestoreNames(_) => true,
-            // A name defined for formulas that have it already: those only keep their text.
-            CellEdit::SetName { .. } => edits.iter().any(|edit| {
-                matches!(edit, CellEdit::Set { input: CellInput::Formula(formula), .. } if formula.has_settled_names())
-            }),
-            CellEdit::Tables(tables) => tables.iter().any(|new| {
-                held.iter().any(|old| {
-                    old.part == new.part
-                        && old.area == new.area
-                        && (old.columns != new.columns || old.display_name != new.display_name)
-                })
-            }),
-            _ => false,
-        })
+    /// What `edits`, not made in `model` yet, give another name, as formulas may spell it, in lower case and without
+    /// apostrophes: a table or a table's column, and the empty text, which every formula has, for a defined name.
+    /// The formulas they write then only follow. Empty when they rename nothing.
+    fn renamed(model: &calc_doc_model::ModelRoot, edits: &[CellEdit]) -> Vec<String> {
+        let held = model.definitions().tables();
+        let spelled = |name: &str| name.replace('\'', "").to_lowercase();
+        let mut renamed = Vec::new();
+        for edit in edits {
+            match edit {
+                CellEdit::RestoreNames(_) => renamed.push(String::new()),
+                // A name defined for formulas that have it already: those only keep their text.
+                CellEdit::SetName { .. } => {
+                    let settled = edits.iter().any(|edit| {
+                        matches!(edit, CellEdit::Set { input: CellInput::Formula(formula), .. } if formula.has_settled_names())
+                    });
+                    renamed.extend(settled.then(String::new));
+                }
+                CellEdit::Tables(tables) => {
+                    for (new, old) in tables.iter().filter_map(|new| {
+                        Some((new, held.iter().find(|old| old.part == new.part && old.area == new.area)?))
+                    }) {
+                        if old.display_name != new.display_name {
+                            renamed.push(spelled(&old.display_name));
+                        }
+                        if old.columns != new.columns {
+                            renamed.extend(old.columns.iter().filter(|name| !new.columns.contains(name)).map(|name| spelled(name)));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        renamed
     }
 
     /// The anchors of the spills that still show over a merged area or a cell with content of its own, which an edit
@@ -4392,6 +4419,8 @@ impl HostSession {
         let mut steps = Vec::new();
         let mut moves = Vec::new();
         let mut selection = None;
+        // A unit that renames a table's column writes the formulas that follow it; those of the others are entered.
+        let mut entered = Vec::new();
         // Each unit's Undo restores the selection the unit before it left, not the group's first.
         let mut running = self.shown();
         for unit in units {
@@ -4400,6 +4429,7 @@ impl HostSession {
             let inverse = inverse(&model, &Way::of(&self.host), &edits)
                 .map_err(IntentError::Irreversible)?;
             let model_before = model.clone();
+            entered.extend(self.formulas_entered_in(&model, &edits));
             // A new sheet that begins the group is staged as the commit adds it, so the units after it fill it.
             let mut rest = edits.as_slice();
             if let [insert @ CellEdit::Sheet(
@@ -4450,7 +4480,7 @@ impl HostSession {
         let blocked = self.spills_entered_into(&all);
         self.commit_moves(&all, &moves, None, receipt)?;
         if self.host.calc_mode() == CalcMode::Manual {
-            self.unshown.extend(self.formulas_entered(&all));
+            self.unshown.extend(entered);
             self.replacing.extend(blocked);
         }
         if let Some(selection) = selection {
@@ -4621,10 +4651,9 @@ impl HostSession {
             }));
         }
         let taken = crate::history::shown_where(&self.host.engine, &self.host.model, &edits, &[]);
-        let renames = self.renames(&edits);
-        // Beside a new name: the formulas in cells that held none, so they did not follow it.
-        let mut anew = self.formulas_entered_as(&edits, false);
-        anew.retain(|at| renames && !matches!(self.host.model.cell(*at), Some(calc_doc_model::CellInput::Formula(_))));
+        let renames = !Self::renamed(&self.host.model, &edits).is_empty();
+        // Beside a new name: the formulas that did not follow it.
+        let anew = if renames { self.formulas_entered(&edits) } else { Vec::new() };
         let laid_out = if coordinates.is_empty() { crate::pivot::laid_out(&self.host, &edits) } else { Vec::new() };
         let earlier = (!laid_out.is_empty()).then(|| self.before_paste());
         self.commit_moves(&edits, &coordinates, None, receipt)?;
@@ -4633,6 +4662,9 @@ impl HostSession {
             // a table or its column, calculates nothing (Excel 16.0.20625, dc-v3ikr.57).
             let moved = (renames || !coordinates.is_empty())
                 && self.host.engine.hold_moved(&taken, &|at| {
+                    if anew.contains(&at) {
+                        return None;
+                    }
                     coordinates.iter().try_fold(at, |at, change| {
                         // What stood where a cut arrives is gone, its spill too.
                         change.cell(at).filter(|_| !change.overwrites(at))

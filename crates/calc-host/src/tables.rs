@@ -2833,9 +2833,37 @@ pub fn total_choices(host: &HostState, at: CellKey) -> Option<(Vec<(&'static str
     Some((functions.into(), chosen))
 }
 
+/// `formula` in small letters without the spaces that mean nothing: those inside a column's name stay, `Net Pay` is
+/// another column than `NetPay`.
+fn plain(formula: &str) -> String {
+    let (mut out, mut depth, mut escaped) = (String::new(), 0, false);
+    let mut space = String::new();
+    for c in formula.chars() {
+        if c.is_whitespace() && !escaped {
+            if depth > 0 {
+                space.push(c);
+            }
+            continue;
+        }
+        // Next to a bracket they mean nothing either.
+        if !out.ends_with('[') && !(c == ']' && !escaped) {
+            out.push_str(&space);
+        }
+        space.clear();
+        match c {
+            _ if escaped => escaped = false,
+            '\'' if depth > 0 => escaped = true,
+            '[' => depth += 1,
+            ']' => depth -= 1,
+            _ => {}
+        }
+        out.extend(c.to_lowercase());
+    }
+    out
+}
+
 /// The function of the total row that `formula` is in the column `index`, with or without the table's name.
 fn total_function(table: &Table, index: usize, formula: &str) -> Option<&'static str> {
-    let plain = |formula: &str| formula.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase();
     let typed = plain(formula);
     ["average", "countNums", "count", "max", "min", "stdDev", "sum", "var"].into_iter().find(|function| {
         let mut one = table.clone();

@@ -1115,26 +1115,32 @@ fn linear_equations(shape: &mut Shape, fallback: &Node) {
     }
     for (index, (text, written)) in texts.iter().zip(&written).enumerate() {
         let mut held: Vec<&mut ShapeEquation> = shape.equations.iter_mut().filter(|own| own.paragraph == index).collect();
-        let places: Vec<usize> = held.iter().map(|own| own.at).collect();
-        if let Some(lines) = between_words(text, &places, written) {
+        let places: Vec<(usize, &str)> = held.iter().map(|own| (own.at, own.linear.as_str())).collect();
+        if let Some(lines) = between_words(text, &places, written).map(|lines| lines.into_iter().map(str::to_owned).collect::<Vec<_>>()) {
             for (own, line) in held.iter_mut().zip(lines) {
-                own.linear = line.to_owned();
+                own.linear = line;
             }
         }
     }
 }
 
 /// What `written` has at `places` of `text`, where all else in it is `text`. `None` when it isn't, or when two places have
-/// nothing between them.
-fn between_words<'a>(text: &str, places: &[usize], written: &'a str) -> Option<Vec<&'a str>> {
-    let (&first, &last) = (places.first()?, places.last()?);
+/// nothing between them. Beside each place are the letters of its equation: they tell which `+` of `1+2+3` stands between
+/// the equations `1+2` and `3`, and `None` when they do not.
+fn between_words<'a>(text: &str, places: &[(usize, &str)], written: &'a str) -> Option<Vec<&'a str>> {
+    let (&(first, _), &(last, _)) = (places.first()?, places.last()?);
+    let bare = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).collect::<String>();
     let mut rest = written.strip_prefix(text.get(..first)?)?.strip_suffix(text.get(last..)?)?;
     let mut out = Vec::new();
     for pair in places.windows(2) {
-        let words = text.get(pair[0]..pair[1]).filter(|words| !words.is_empty())?;
-        let (line, after) = rest.split_once(words)?;
-        out.push(line);
-        rest = after;
+        let words = text.get(pair[0].0..pair[1].0).filter(|words| !words.is_empty())?;
+        let ends: Vec<usize> = (0..rest.len()).filter(|at| rest.is_char_boundary(*at) && rest[*at..].starts_with(words)).collect();
+        let end = match ends[..] {
+            [end] => end,
+            _ => ends.into_iter().find(|end| bare(&rest[..*end]) == bare(pair[0].1))?,
+        };
+        out.push(&rest[..end]);
+        rest = &rest[end + words.len()..];
     }
     out.push(rest);
     out.iter().all(|line| !line.is_empty()).then_some(out)
@@ -1842,5 +1848,17 @@ fn shape_properties(shape: &mut Shape, properties: &Node) {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn words_that_an_equation_holds_too_part_two_equations_in_their_place() {
+        let split = |written| super::between_words("+", &[(0, "1+2"), (1, "3")], written);
+        assert_eq!(split("1+2+\u{25ad}3"), Some(vec!["1+2", "\u{25ad}3"]));
+        assert_eq!(split("1+3"), Some(vec!["1", "3"]));
+        assert_eq!(split("4+5+6"), None);
     }
 }

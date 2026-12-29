@@ -124,18 +124,15 @@ impl RowAbove {
         (at.row() > like.row() && self.0.contains(like)).then_some(like)
     }
 
-    /// Whether the table's rules let the entries in. They are judged together, as the row they make.
-    fn check(&self, host: &calc_host::HostState, after: &calc_doc_model::ModelRoot, edits: &[CellEdit]) -> Result<(), Refusal> {
-        let governed = |at: CellKey| after.definitions().validations(at.sheet()).iter().flat_map(|rule| &rule.areas)
-            .any(|&(top, left, bottom, right)| (top..=bottom).contains(&at.row()) && (left..=right).contains(&at.column()));
+    /// Whether the table's rules let the entries in. They are judged where they go, in the workbook with the new row, and
+    /// together, as the row they make: a limit `=C2` of the row above is `=C3` for them.
+    fn check(&self, host: &calc_host::HostState, after: &Arc<calc_doc_model::ModelRoot>, edits: &[CellEdit]) -> Result<(), Refusal> {
         let entries: BTreeMap<_, _> = edits.iter().filter_map(|edit| match edit {
-            CellEdit::Set { at, input } if !matches!(input, CellInput::Formula(_)) => Some((self.like(*at)?, (*at, input))),
+            CellEdit::Set { at, input } => self.like(*at).map(|_| (*at, Some(input))),
             _ => None,
         }).collect();
-        let asked: Vec<_> = entries.iter().map(|(like, (_, input))| (*like, Some(*input))).collect();
-        let refused = host.check_entries(&asked, &[]).into_iter()
-            .map(|(like, failure)| (entries[&like].0, failure))
-            .find(|(at, failure)| failure.style == calc_host::ErrorStyle::Stop && governed(*at));
+        let entries: Vec<_> = entries.into_iter().collect();
+        let refused = host.check_entries_in(after, &entries).into_iter().find(|(_, failure)| failure.style == calc_host::ErrorStyle::Stop);
         match refused {
             Some((at, failure)) => Err(Refusal::Validation { target: source_area(GridArea::cell(at)), reason: failure.to_string() }),
             None => Ok(()),

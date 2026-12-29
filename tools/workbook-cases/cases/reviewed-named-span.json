@@ -1,0 +1,63 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "reviewed-named-span",
+  "description": "Compare one named cell and a named pair on the same two worksheets.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=COUNT(Pair)",
+          "B1": "=COUNT(North:South!$B$2:$B$3)",
+          "C1": "=COUNT(First)",
+          "A2": "=SUM(Pair)",
+          "B2": "=SUM(North:South!$B$2:$B$3)",
+          "C2": "=SUM(First)",
+          "A3": "=SHEETS(Pair)",
+          "B3": "=SHEETS(North:South!$B$2:$B$3)",
+          "C3": "=SHEETS(First)"
+        }
+      },
+      {
+        "name": "North",
+        "cells": {
+          "B2": 3,
+          "B3": 5
+        }
+      },
+      {
+        "name": "South",
+        "cells": {
+          "B2": 7,
+          "B3": 11
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Pair",
+        "refers_to": "=North:South!$B$2:$B$3"
+      },
+      {
+        "name": "First",
+        "refers_to": "=North:South!$B$2"
+      }
+    ]
+  },
+  "steps": [
+    [
+      "set",
+      "South!B3",
+      19
+    ],
+    [
+      "calculate-full"
+    ],
+    [
+      "calculate-rebuild"
+    ]
+  ],
+  "shape": [
+    "reviewed"
+  ]
+}

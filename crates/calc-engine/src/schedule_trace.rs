@@ -9,8 +9,8 @@ use std::cell::RefCell;
 /// A step of the scheduler. A formula is known by its node's slot.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ScheduleStep {
-    /// A recalculation starts with its first order.
-    Begin,
+    /// A recalculation that runs at most so many waves starts with its first order.
+    Begin(u32),
     /// The formula to evaluate next.
     Take(u32),
     /// The budget ended within the formula, which goes on first.

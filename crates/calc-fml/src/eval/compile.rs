@@ -1669,6 +1669,9 @@ impl<'c> Lowering<'c> {
                 argc,
                 admission,
                 lifted_admission: self.admission(place),
+                fallback_reference: tail
+                    && place == Place::Lambda
+                    && demand == calc_func::ArgumentDemand::FallbackOnError,
             },
         });
         for (index, argument) in arguments.into_iter().enumerate().rev() {
@@ -2538,27 +2541,54 @@ impl<'c> Lowering<'c> {
     /// The 3-D reference that the defined name `node` stands for, bound as [`Self::name_block`] binds a
     /// name's formula. As an argument it is what the reference itself is: with RegionData
     /// `=North:South!$B$2`, `=SUM(RegionData)`, `=SHEETS(RegionData)` and `=COUNT(RegionData)` read every
-    /// sheet of it (Excel 16.0.20729, engine cases creator-span-named, -retarget and -contract).
+    /// sheet of it, also in parentheses and through a name that stands for that name, where the reference
+    /// itself in parentheses is none (Excel 16.0.20729, engine cases creator-span-named, -retarget, -contract
+    /// and spanwrap-functions).
     fn named_span(&mut self, node: &SyntaxNode) -> Option<ReferenceOperand> {
+        self.span_of_name(node, self.name_context.lookup_sheet(), 0)
+    }
+
+    fn span_of_name(
+        &mut self,
+        node: &SyntaxNode,
+        lookup: calc_func::value::SheetId,
+        depth: usize,
+    ) -> Option<ReferenceOperand> {
+        if node.kind() == SyntaxKind::GroupingExpr {
+            return self.span_of_name(node.child_nodes().next()?, lookup, depth);
+        }
         let name = match node.kind() {
             SyntaxKind::IdentifierExpr => only_token(node)?.text(),
             SyntaxKind::QualifiedReferenceExpr => own_workbook_name(node)?.text(),
             _ => return None,
         };
-        if node.kind() == SyntaxKind::IdentifierExpr && self.local(&parameter_key(name)).is_some() {
+        if depth == 0 && node.kind() == SyntaxKind::IdentifierExpr && self.local(&parameter_key(name)).is_some() {
             return None;
         }
-        let scope = NameScope::Formula(self.name_context.lookup_sheet());
+        let scope = NameScope::Formula(lookup);
         // Few names hold one, so the rest are told apart before anything is parsed or noted as used.
         let NameDefinition::Formula(definition) = self.catalog.defined_name(name, scope) else {
             return None;
         };
-        if !(definition.contains('!') && definition.contains(':')) {
+        let direct = definition.contains('!') && definition.contains(':');
+        let another = depth < MAX_NAME_NESTING && !definition.contains(['!', '$', '(', '"', '{', '+', '-', '*', '/']);
+        if !direct && !another {
             return None;
         }
         let tree = parse_formula(&format!("={}", definition.strip_prefix('=').unwrap_or(&definition)));
         let expression = tree.expression().filter(|_| tree.diagnostics().is_empty())?;
-        if expression.kind() != SyntaxKind::SheetSpan3DReferenceExpr {
+        if !direct {
+            // The name of another name, whose own use is not in this formula's text.
+            let uses = self.name_uses.take();
+            let found = self.span_of_name(expression, lookup, depth + 1);
+            self.name_uses = uses;
+            if found.is_some() {
+                self.lookup_name(name, scope, node.span());
+            }
+            return found;
+        }
+        // `North:South!$B$2`, or with a second end `North:South!$B$2:$B$3`.
+        if !matches!(expression.kind(), SyntaxKind::SheetSpan3DReferenceExpr | SyntaxKind::RangeExpr) {
             return None;
         }
         self.lookup_name(name, scope, node.span());

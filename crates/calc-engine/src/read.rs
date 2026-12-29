@@ -3363,20 +3363,8 @@ impl HostFacts for WorkbookReader<'_> {
     }
 
     fn sheet_named(&mut self, name: &str) -> Option<SheetId> {
-        let wanted: Vec<u16> = name.encode_utf16().collect();
-        let fold = |units: &[u16]| -> Vec<u16> {
-            units
-                .iter()
-                .map(|&u| u8::try_from(u).map_or(u, |b| u16::from(b.to_ascii_uppercase())))
-                .collect()
-        };
-        let wanted = fold(&wanted);
-        self.view
-            .inputs
-            .sheets()
-            .iter()
-            .find(|entry| fold(entry.name().text().utf16_code_units()) == wanted)
-            .map(|entry| entry.id())
+        // As a reference in a formula finds it: `=SHEET("MÄRZ")` is the sheet März.
+        SnapshotCatalog::new(self.view.inputs).sheet_named(name)
     }
 
     fn sheet_name(&mut self, sheet: SheetId) -> Option<String> {

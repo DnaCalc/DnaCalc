@@ -49,9 +49,10 @@ impl Operands {
 
 impl CompiledPlan {
     /// What [`CompiledPlan::over_numbers`] holds. A formula that is one number written is not among
-    /// them: its value is held as written.
+    /// them: its value is held as written. Nor is one that looked up a name, which its result has to tell:
+    /// `=MAX(Region)`, where Region is `=North:South!$B$2`, reads single cells through one.
     pub(super) fn is_over_numbers(&self) -> bool {
-        self.blocks.first().is_some_and(|block| {
+        self.name_bindings.is_empty() && self.blocks.first().is_some_and(|block| {
             !matches!(block[..], [Instruction::Literal(_)]) && self.block_over_numbers(0, 0, true)
         })
     }

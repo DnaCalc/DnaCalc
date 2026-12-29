@@ -478,7 +478,7 @@ fn r1__a_copy_keeps_the_span_and_the_trim_markers() {
         ("SUM(Ja:Ma!A:B)", "SUM(Ja:Ma!A:B)"),
         ("SUM(Ja:Ma!1:2)", "SUM(Ja:Ma!2:3)"),
         ("SUM('Ja':Ma!A1)", "SUM('Ja':Ma!A2)"),
-        ("SUM(Ja!A1:Ja!B2)", "SUM(Ja!A2:B3)"),
+        ("SUM(Ja!A1:Ja!B2)", "SUM(Ja!A2:Ja!B3)"),
         ("ROWS(A1.:A4)", "ROWS(A2.:A5)"),
         ("ROWS(Ja!A1:.$A$4)", "ROWS(Ja!A2:.$A$4)"),
         ("ROWS(A1.:.A1)", "ROWS(A2.:.A2)"),
@@ -542,7 +542,7 @@ fn r1__the_r1c1_spelling_keeps_the_reference() {
         ("SUM(A1:Ja!B2)", "SUM(A1:Ja!B2)"),
         // Before a quoted name A1 is a cell, and both ends move.
         ("SUM(A1:'Q2 Data'!B2)", "SUM(A2:'Q2 Data'!B3)"),
-        ("SUM(Ja!A1:Ja!B2)", "SUM(Ja!A2:B3)"),
+        ("SUM(Ja!A1:Ja!B2)", "SUM(Ja!A2:Ja!B3)"),
     ] {
         let copy = relocate_formula(&root, &formula_text(source), here, at(ids[0], 6, 3));
         let copy = copy.unwrap().text().utf16_code_units().to_vec();

@@ -391,6 +391,8 @@ struct PendingLazy {
     values: Vec<Option<CalcValue>>,
     wanted: Option<usize>,
     cursor: BlockCursor,
+    /// The fallback of IFERROR or IFNA is a range of cells.
+    range_fallback: bool,
 }
 
 enum ClosureCall {
@@ -1455,6 +1457,7 @@ impl Run<'_, '_> {
                 argc,
                 admission,
                 lifted_admission,
+                fallback_reference,
             } = instruction
             {
                 match self.lazy_call_slice(
@@ -1463,6 +1466,7 @@ impl Run<'_, '_> {
                     *argc,
                     *admission,
                     *lifted_admission,
+                    *fallback_reference,
                     &mut cursor.lazy,
                     remaining,
                 ) {
@@ -3316,6 +3320,7 @@ impl Run<'_, '_> {
         argc: usize,
         admission: Admission,
         lifted_admission: Admission,
+        fallback_reference: bool,
         pending: &mut Option<Box<PendingLazy>>,
         remaining: &mut usize,
     ) -> Result<bool, EvalFault> {
@@ -3325,15 +3330,30 @@ impl Run<'_, '_> {
                 values: vec![None; argc],
                 wanted: Some(0),
                 cursor: BlockCursor::default(),
+                range_fallback: false,
             })
         });
+        let fallback = target.0.argument_demand() == ArgumentDemand::FallbackOnError;
         loop {
             if let Some(index) = call.wanted {
                 let evaluated = self
                     .block_slice(first_block + index, &mut call.cursor, remaining)
                     .and_then(|value| {
                         value
-                            .map(|value| self.admit(target, index, value, admission))
+                            .map(|value| {
+                                if !(fallback && index == 1) {
+                                    return self.admit(target, index, value, admission);
+                                }
+                                let is_reference = matches!(value.core_ref(), CoreRef::Reference(_));
+                                call.range_fallback = is_reference;
+                                if is_reference && fallback_reference {
+                                    return Ok(value);
+                                }
+                                // The fallback keeps its rows where the call's place takes several values, also
+                                // in an ordinary formula: `=ROWS(IFNA(A1,B1:B3))` is 3 (Excel 16.0.20729, engine
+                                // cases ms-emptybranch-positions and -size).
+                                self.admit(target, index, value, lifted_admission)
+                            })
                             .transpose()
                     });
                 let value = match evaluated {
@@ -3398,6 +3418,16 @@ impl Run<'_, '_> {
         let first = call.values[0].as_ref().expect("first argument");
         let fallback = target.0.argument_demand() == ArgumentDemand::FallbackOnError;
         let form = self.instance.plan.form;
+        // A range that takes the place of one error keeps its blank cells: with B1 blank and 4 in B2,
+        // `=COUNT(IFNA(A1,B1:B2))` is 1 and its COUNTA 2 (Excel 16.0.20729, engine cases
+        // ms-emptybranch-count, -stats, -shapes and -matrix). Beside an array of values each is a 0
+        // (-array: two input rows). A reference that a LAMBDA gives stays one.
+        if call.range_fallback && !is_lifted(target, form, 0, first) {
+            let value = call.values[1].take().expect("evaluated argument");
+            self.show_call(target, false);
+            self.stack.push(value.worked_out());
+            return Ok(LazyNext::Pushed);
+        }
         let lifted = is_lifted(target, form, 0, first)
             || (fallback
                 && call.values.get(1).and_then(Option::as_ref).is_some_and(|value| is_lifted(target, form, 1, value)));
@@ -3889,15 +3919,8 @@ impl Run<'_, '_> {
             .references
             .iter()
             .zip(plan.wrapped.iter())
-            .map(|(operand, wrapped)| {
-                operand.instantiate_for_record(*wrapped, anchor, record, records).ok_or_else(|| {
-                    not_modelled_by(
-                        "a criterion's relative reference to another sheet than the list's",
-                        "dc-bto1m",
-                    )
-                })
-            })
-            .collect::<Result<_, _>>()?;
+            .map(|(operand, wrapped)| operand.instantiate_for_record(*wrapped, anchor, record, records))
+            .collect();
         let instance = FormulaInstance { plan: Arc::clone(plan), anchor, areas };
         self.check_depth()?;
         let reader = self.reader;

@@ -1037,6 +1037,11 @@ enum Instruction {
         /// Selected range arguments of a lifted call retain its enclosing array
         /// context independently of scalar selector admission.
         lifted_admission: Admission,
+        /// IFERROR's and IFNA's fallback is given on as the reference it is: where the call is what a LAMBDA
+        /// gives (Excel 16.0.20729, engine cases ms-emptybranch-lambda, -parameter, -wrapped and -named:
+        /// `=ISREF(LAMBDA(x,IFNA(x,B1))(A1))` over #N/A is TRUE, `=ISREF(IFNA(A1,B1))`,
+        /// `=LAMBDA(x,ISREF(IFNA(x,B1)))(A1)` and `=ISREF(LET(x,A1,IFNA(x,B1)))` FALSE).
+        fallback_reference: bool,
     },
     /// Pops two references and pushes the reference from the top-left of the two to their
     /// bottom-right (the range operator `:` between references that are not one written range).

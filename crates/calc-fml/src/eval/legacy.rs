@@ -139,7 +139,10 @@ impl Place {
         if lazy {
             // IF's, IFERROR's and CHOOSE's arguments keep the place of the call, except in an
             // array place, where a range at their single-value parameters is intersected again.
+            // The fallback of IFERROR and IFNA keeps its range: `=ROWS(IFNA(A1,B1:B3))` over #N/A is 3 and shows
+            // no `@` (Excel 16.0.20729, engine cases ms-emptybranch-positions and -size).
             return match self {
+                Place::Array if index == 1 && ["IFERROR", "IFNA"].contains(&spelling) => Place::Array,
                 Place::Array => Place::Aggregate,
                 other => other,
             };
@@ -322,6 +325,9 @@ enum Shape {
     Scalar,
     Range,
     Array,
+    /// One value or several, which no answer of Excel's tells: `=INDEX(B1:B3,MATCH(..))` where one value is taken. As
+    /// an argument that takes several it shows no `@` either way.
+    Untold,
 }
 
 impl Shape {
@@ -335,7 +341,7 @@ impl Shape {
             (Self::Range, Admission::IntersectAll | Admission::IntersectReferences)
             | (Self::Array, Admission::IntersectAll) => Some(true),
             (Self::Array, Admission::IntersectReferences) => Some(false),
-            (_, Admission::Refuse) => None,
+            (Self::Untold, _) | (_, Admission::Refuse) => None,
         }
     }
 }
@@ -406,6 +412,22 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             }
             GroupingExpr if self.indirect => {
                 self.visit(node.child_nodes().next()?, place, admission, depth + 1)?
+            }
+            // Several areas and what two ranges share, as an argument that takes them.
+            UnionExpr | IntersectionExpr if !self.indirect => {
+                for part in node.child_nodes() {
+                    self.visit(part, place, Admission::Lift, depth + 1)?;
+                }
+                Shape::Untold
+            }
+            // `=@CELL("address",(B1:B3 B2:B3))` and `=@CELL("address",INDIRECT("B"&(C1-1)))` (Excel 16.0.20729, engine
+            // cases ms-reftext-reference and -lookup). Where Excel puts an `@` for a range in parentheses isn't asked.
+            GroupingExpr => {
+                let inner = node.child_nodes().next()?;
+                // Several areas are no range that is intersected: `=TYPE((A101,A102))`.
+                let areas = inner.kind() == UnionExpr && admission == Admission::IntersectReferences;
+                let shape = self.visit(inner, place, if areas { Admission::Lift } else { admission }, depth + 1)?;
+                return Some(shape);
             }
             CallExpr => self.call(node, place, depth)?,
             PrefixExpr if matches!(node.children().first(), Some(SyntaxChild::Token(op)) if op.text() == "@") =>
@@ -496,7 +518,18 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             let under = place.argument(&name, position, class, lazy);
             let legacy =
                 LegacyPlace::for_grouped_position(entry.parameters(), entry.groups(), position);
-            let admission = if !lazy && legacy.intersects_reference(place == Place::Array) {
+            // What SWITCH and IFS choose is not intersected where several values are taken:
+            // `=COUNT(SWITCH(ISNA(A1),TRUE,B1:B3,A1))` (Excel 16.0.20729, engine case ms-emptybranch-different).
+            let chosen = match entry.traits().paired_result {
+                calc_catalogue::PairedResult::None => false,
+                calc_catalogue::PairedResult::Odd => position % 2 == 1,
+                calc_catalogue::PairedResult::EvenAfterSelector => {
+                    position >= 2 && (position % 2 == 0 || position + 1 == args.len())
+                }
+            };
+            let admission = if chosen && matches!(place, Place::Aggregate | Place::Array) {
+                Admission::Lift
+            } else if !lazy && legacy.intersects_reference(place == Place::Array) {
                 Admission::IntersectReferences
             } else if class == Some(ParameterClass::Value) {
                 under.admission()
@@ -551,7 +584,12 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             let numbers = selectors
                 .iter()
                 .map(|arg| arg.text().parse::<f64>().ok())
-                .collect::<Option<Vec<_>>>()?;
+                .collect::<Option<Vec<_>>>();
+            let numbers = match numbers {
+                Some(numbers) => numbers,
+                None if self.indirect => return None,
+                None => return Some(Shape::Untold),
+            };
             if self.indirect && numbers.iter().any(|n| *n < 1.0) {
                 return None;
             }
@@ -586,9 +624,9 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
         if shapes.iter().enumerate().any(|(index, shape)| {
             *shape != Shape::Scalar && file_form.positions.get(index).copied().unwrap_or(false)
         }) {
-            return None;
+            return Some(Shape::Untold);
         }
-        Some(Shape::Scalar)
+        Some(if lazy && shapes.contains(&Shape::Untold) { Shape::Untold } else { Shape::Scalar })
     }
 }
 

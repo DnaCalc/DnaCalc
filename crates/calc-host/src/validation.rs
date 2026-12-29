@@ -533,6 +533,19 @@ impl HostState {
         failures
     }
 
+    /// [`Self::check_entries`] in the workbook as `after` has it, a table with one more row and the entries in it.
+    pub fn check_entries_in(
+        &self,
+        after: &std::sync::Arc<calc_doc_model::ModelRoot>,
+        entries: &[(CellKey, Option<&CellInput>)],
+    ) -> Vec<(CellKey, ValidationFailure)> {
+        let mut host = self.isolated_at(after.clone());
+        // What stands where it stood keeps its value.
+        host.engine = self.engine.rebuilt_holding_results(after, &|at| (self.model.cell(at) == after.cell(at)).then_some(at)).into();
+        host.functions = self.functions.clone();
+        host.check_entries(entries, &[])
+    }
+
     /// Whether `input` is an item of the typed list of the cell at `at`, which is allowed in whatever form typing it
     /// gives: 50% is a number, 1/2 a date.
     fn is_typed_item(&self, at: CellKey, input: Option<&CellInput>) -> bool {

@@ -1979,6 +1979,10 @@ impl EngineState {
             let Some(node) = state.node_at(to) else {
                 continue;
             };
+            if self.entered.contains(&old.id()) {
+                // What it shows is still an older formula's value.
+                state.entered.insert(node);
+            }
             if let Some(result) = self.results.of(old.id()) {
                 state
                     .results
