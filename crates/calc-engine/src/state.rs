@@ -2487,6 +2487,13 @@ impl EngineState {
         out.into_iter().collect()
     }
 
+    /// The formula cells that look `key` up, whether it is defined or not.
+    pub fn name_lookups(&self, key: &calc_value::NameKey) -> Vec<CellKey> {
+        let mut found = BTreeSet::new();
+        self.index.namespace_dependents(key, &mut found);
+        found.into_iter().filter_map(|node| Some(self.node(node)?.anchor())).collect()
+    }
+
     /// Names bound from this name's body in live caller contexts.
     pub fn name_prerequisites(&self, id: NameId) -> Vec<NameId> {
         self.index.name_children(id)

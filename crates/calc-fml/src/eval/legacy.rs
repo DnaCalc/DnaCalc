@@ -240,11 +240,11 @@ impl Place {
 }
 
 /// Show the measured intersections a legacy formula makes explicit in Formula2.
-/// The caller identifies simple defined references in workbook scope. A missing shape or
+/// The caller tells whether a name shows an `@` ([`name_shows_intersection`]). A missing shape or
 /// unmodelled syntax returns None, so the caller can report a typed readback refusal.
-pub fn explicit_legacy_intersections<'a>(
+pub fn explicit_legacy_intersections(
     text: &str,
-    named_reference: impl Fn(&str) -> Option<&'a str>,
+    name_shows: impl Fn(&str) -> Option<bool>,
 ) -> Option<String> {
     let tree = crate::parse_formula(text);
     if !tree.diagnostics().is_empty() {
@@ -252,13 +252,7 @@ pub fn explicit_legacy_intersections<'a>(
     }
     let mut renderer = Readback {
         indirect: false,
-        name_is_range: |name: &str| {
-            let tree = crate::parse_formula(named_reference(name)?);
-            if !tree.diagnostics().is_empty() {
-                return None;
-            }
-            spelled_reference_is_range(tree.expression()?)
-        },
+        name_is_range: name_shows,
         variables: Vec::new(),
         intersections: Vec::new(),
     };
@@ -271,6 +265,31 @@ pub fn explicit_legacy_intersections<'a>(
             .map(|at| (at, at, "@"))
             .collect(),
     )
+}
+
+/// Whether an ordinary formula shows `@` before a name with this formula, where it takes one value; `None` when the
+/// formula is not read. Only one cell and one
+/// constant show none: `=Grid!$A$1*2`, OFFSET, several areas and the name of another name show it, whatever they give
+/// (Excel 16.0.20729, engine cases nametext-kinds-*).
+pub fn name_shows_intersection(formula: &str) -> Option<bool> {
+    let tree = crate::parse_formula(formula);
+    if !tree.diagnostics().is_empty() {
+        return None;
+    }
+    let mut formula = tree.expression()?;
+    // A deleted cell is an error on its sheet.
+    if formula.kind() == SyntaxKind::QualifiedReferenceExpr
+        && let Some(cell) = formula.child_nodes().last()
+        && cell.kind() == SyntaxKind::ErrorLiteralExpr
+    {
+        formula = cell;
+    }
+    let constant = match formula.kind() {
+        SyntaxKind::NumberLiteralExpr | SyntaxKind::StringLiteralExpr | SyntaxKind::ErrorLiteralExpr => true,
+        SyntaxKind::IdentifierExpr => ["TRUE", "FALSE"].iter().any(|word| formula.text().eq_ignore_ascii_case(word)),
+        _ => false,
+    };
+    Some(!constant && spelled_reference_is_range(formula) != Some(false))
 }
 
 /// Read a cell or rectangle's syntactic shape without evaluating its values.

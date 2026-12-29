@@ -3819,6 +3819,14 @@ impl HostSession {
         // The formulas that are stored as they are written, by what their copies share, and whether they are dynamic.
         as_written: &mut HashMap<String, bool>,
     ) -> CellEdit {
+        // A formula that only keeps its text while a name changes is not written anew.
+        if let CellEdit::Set { at, input: CellInput::Formula(formula) } = &edit
+            && formula.has_settled_names()
+            && let Some(CellInput::Formula(held)) = model.cell(*at)
+            && (held.form(), held.text()) == (formula.form(), formula.text())
+        {
+            return edit;
+        }
         let shared = match &edit {
             CellEdit::Set { at, input: CellInput::Formula(formula) } => {
                 let text = String::from_utf16(formula.text().utf16_code_units()).ok();
@@ -4145,6 +4153,10 @@ impl HostSession {
         let held = self.host.model.definitions().tables();
         edits.iter().any(|edit| match edit {
             CellEdit::RestoreNames(_) => true,
+            // A name defined for formulas that have it already: those only keep their text.
+            CellEdit::SetName { .. } => edits.iter().any(|edit| {
+                matches!(edit, CellEdit::Set { input: CellInput::Formula(formula), .. } if formula.has_settled_names())
+            }),
             CellEdit::Tables(tables) => tables.iter().any(|new| {
                 held.iter().any(|old| {
                     old.part == new.part

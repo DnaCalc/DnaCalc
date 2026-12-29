@@ -3323,6 +3323,7 @@ impl HostFacts for WorkbookReader<'_> {
             return Some(table.map(|table| format!("{{{}}}", crate::data_table::shown_call(table))));
         };
         let legacy = array.is_none() && text.form() == calc_doc_model::FormulaForm::Legacy;
+        let entered = text;
         let text = String::from_utf16(text.text().utf16_code_units()).ok()?;
         if text.to_ascii_lowercase().contains(calc_catalogue::USER_DEFINED_FUNCTION_PREFIX) {
             return None;
@@ -3335,9 +3336,12 @@ impl HostFacts for WorkbookReader<'_> {
         let text = calc_fml::assist::shown_add_in_calls(&text, &loaded).unwrap_or(text);
         let names = definitions.name_table();
         let named = |name: &str| {
+            if let settled @ Some(_) = entered.settled_name(name) {
+                return settled;
+            }
             let sheet = calc_doc_model::value::NameScope::Sheet(cell.sheet());
             let node = names.lookup(sheet, name).or_else(|| names.lookup(calc_doc_model::value::NameScope::Workbook, name))?;
-            Some(node.definition().formula.as_str())
+            calc_fml::eval::name_shows_intersection(&node.definition().formula)
         };
         let shown = calc_fml::assist::worksheet_formula_display(&text, legacy.then_some(&named), own);
         Some(if array.is_some() { shown.map(|shown| format!("{{{shown}}}")) } else { shown })

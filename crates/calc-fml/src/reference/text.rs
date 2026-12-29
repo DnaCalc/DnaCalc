@@ -93,9 +93,10 @@ pub fn bind_text(
     anchor: FormulaAnchor,
     catalog: &dyn ReferenceCatalog,
 ) -> TextReference {
-    bind_text_with_spill(text, notation, anchor, catalog, |_| TextReference::NotModelled)
+    bind_from(text, notation, anchor, catalog, Within::outside(true), |_| TextReference::NotModelled)
 }
 
+/// The text of INDIRECT, which takes fewer names than a macro or a chart does ([`Within::follows`]).
 /// A spill address also needs the current worksheet extent. A static binding
 /// without a reader cannot decide whether the formula at that cell spills.
 pub(crate) fn bind_text_with_spill(
@@ -103,6 +104,34 @@ pub(crate) fn bind_text_with_spill(
     notation: ReferenceNotation,
     anchor: FormulaAnchor,
     catalog: &dyn ReferenceCatalog,
+    spill: impl FnOnce(CellKey) -> TextReference,
+) -> TextReference {
+    bind_from(text, notation, anchor, catalog, Within::outside(false), spill)
+}
+
+/// Where a text stands: in the names that led to it, the last of them `parent`.
+#[derive(Clone, Copy)]
+struct Within {
+    depth: usize,
+    parent: Option<calc_func::value::NameId>,
+    /// Whether the name of another name gives its reference, and one that works its reference out is left to the
+    /// caller, as for Name.RefersToRange. INDIRECT gives #REF! for both (Excel 16.0.20729, engine case
+    /// nametext-indirect, and calc-host-vba's fixture filters-and-sheets).
+    follows: bool,
+}
+
+impl Within {
+    const fn outside(follows: bool) -> Self {
+        Self { depth: 0, parent: None, follows }
+    }
+}
+
+fn bind_from(
+    text: &[u16],
+    notation: ReferenceNotation,
+    anchor: FormulaAnchor,
+    catalog: &dyn ReferenceCatalog,
+    within: Within,
     spill: impl FnOnce(CellKey) -> TextReference,
 ) -> TextReference {
     let Ok(text) = String::from_utf16(text) else {
@@ -117,13 +146,13 @@ pub(crate) fn bind_text_with_spill(
         if cell.contains(':') {
             return TextReference::Invalid;
         }
-        return match bind_str(cell, notation, anchor, anchor, catalog, 0, None) {
+        return match bind_str(cell, notation, anchor, anchor, catalog, within) {
             TextReference::Area(area) if area.cell_count() == 1 => spill(area.first()),
             TextReference::Area(_) => TextReference::Invalid,
             other => other,
         };
     }
-    bind_str(text, notation, anchor, anchor, catalog, 0, None)
+    bind_str(text, notation, anchor, anchor, catalog, within)
 }
 
 /// Reject unqualified reference text whose spelling cannot name a reference or defined name,
@@ -158,7 +187,7 @@ pub fn bind_text_without_context(text: &[u16], notation: ReferenceNotation) -> T
 /// as not modelled.
 const MAX_NAME_DEPTH: usize = 16;
 
-/// [`bind_text`] of decoded text, `depth` names deep, its relative coordinates spelled as offsets
+/// [`bind_text`] of decoded text, its relative coordinates spelled as offsets
 /// from `base` and placed from `anchor` (the two differ for a defined name's formula, which a file
 /// stores relative to A1).
 fn bind_str(
@@ -167,8 +196,7 @@ fn bind_str(
     base: FormulaAnchor,
     anchor: FormulaAnchor,
     catalog: &dyn ReferenceCatalog,
-    depth: usize,
-    parent: Option<calc_func::value::NameId>,
+    within: Within,
 ) -> TextReference {
     // A tab and a carriage return are characters no reference or name holds; a line feed and the
     // other control characters are not modelled (bead dc-m3u).
@@ -210,13 +238,13 @@ fn bind_str(
     };
     match target {
         Target::Shape(shape) => TextReference::Area(placed(shape, sheet, anchor.cell())),
-        Target::Name(name) => bind_name(&name, scope, anchor, catalog, depth, parent),
+        Target::Name(name) => bind_name(&name, scope, anchor, catalog, within),
         // A range whose endpoint could be a name names a reference only when that name does:
         // with no such name defined it names none (`A1:B` is #REF!, Excel 16.0.20430, bead
         // dc-51ka's oracle row); a range through a defined name is not modelled.
         Target::NamedRange(names) => {
             if names.iter().all(|name| {
-                let _ = catalog.name_binding(name, scope, parent);
+                let _ = catalog.name_binding(name, scope, within.parent);
                 catalog.defined_name(name, scope) == NameDefinition::Unknown
             }) {
                 TextReference::Invalid
@@ -284,18 +312,17 @@ fn operand_area(operand: ReferenceOperand, anchor: FormulaAnchor) -> TextReferen
 /// 2026-10-23: `=INDIRECT("LeftCell")` in E3, LeftCell being `RC[-1]` stored as `Nm!XFD1`, reads
 /// D3). A name whose formula is a constant names none (`=INDIRECT("Konst")`, Konst being 5, is
 /// #REF!, the same measurement), and so does one whose formula calculates a value (`=Grid!$A$1*3`, Excel
-/// 16.0.20729, engine case creator-bind-shadow). A name whose formula is anything else (a computed
-/// reference) is not modelled.
+/// 16.0.20729, engine case creator-bind-shadow). So does one that reaches a reference by another way than writing it:
+/// a function, several areas, brackets, an intersection or another name (engine case nametext-indirect).
 fn bind_name(
     name: &str,
     scope: NameScope,
     anchor: FormulaAnchor,
     catalog: &dyn ReferenceCatalog,
-    depth: usize,
-    parent: Option<calc_func::value::NameId>,
+    within: Within,
 ) -> TextReference {
     let binding = catalog
-        .name_binding(name, scope, parent)
+        .name_binding(name, scope, within.parent)
         .and_then(|proof| proof.resolved);
     match catalog.defined_name(name, scope) {
         // Tables and defined names share one namespace; a table's name alone names its data rows.
@@ -306,10 +333,10 @@ fn bind_name(
             _ => TextReference::Invalid,
         },
         NameDefinition::NotModelled => TextReference::NotModelled,
-        NameDefinition::Formula(_) if depth >= MAX_NAME_DEPTH => TextReference::NotModelled,
+        NameDefinition::Formula(_) if within.depth >= MAX_NAME_DEPTH => TextReference::NotModelled,
         NameDefinition::Formula(formula) => {
             let text = formula.strip_prefix('=').unwrap_or(&formula);
-            if is_value(text) {
+            if is_value(text) || !within.follows && (within.depth > 0 || is_worked_out(text)) {
                 return TextReference::Invalid;
             }
             let sheet = binding
@@ -330,20 +357,23 @@ fn bind_name(
             } else {
                 place
             };
-            match bind_str(
-                text,
-                ReferenceNotation::A1,
-                base,
-                place,
-                catalog,
-                depth + 1,
-                binding.map(|bound| bound.id),
-            ) {
-                TextReference::Area(area) => TextReference::Area(area),
-                _ => TextReference::NotModelled,
+            let inside = Within { depth: within.depth + 1, parent: binding.map(|bound| bound.id), ..within };
+            match bind_str(text, ReferenceNotation::A1, base, place, catalog, inside) {
+                TextReference::Invalid if within.follows => TextReference::NotModelled,
+                bound => bound,
             }
         }
     }
+}
+
+/// Whether a name's formula text works its reference out instead of writing it.
+fn is_worked_out(text: &str) -> bool {
+    use crate::syntax::SyntaxKind::{CallExpr, GroupingExpr, IntersectionExpr, InvokeExpr, UnionExpr};
+    let tree = crate::parse_formula(&format!("={text}"));
+    tree.diagnostics().is_empty()
+        && tree.expression().is_some_and(|formula| {
+            matches!(formula.kind(), CallExpr | GroupingExpr | IntersectionExpr | InvokeExpr | UnionExpr)
+        })
 }
 
 /// Whether a name's formula text is one constant, a number (signed or not), a text, TRUE or
@@ -1075,10 +1105,17 @@ mod tests {
             let units: Vec<u16> = text.encode_utf16().collect();
             bind_text(&units, ReferenceNotation::A1, anchor, &catalog)
         };
+        let in_indirect = |text: &str| {
+            let units: Vec<u16> = text.encode_utf16().collect();
+            bind_text_with_spill(&units, ReferenceNotation::A1, anchor, &catalog, |_| TextReference::NotModelled)
+        };
         assert_eq!(bound("Rate"), area(data, 2, 1, 2, 1));
         assert_eq!(bound("rate "), area(data, 2, 1, 2, 1));
         assert_eq!(bound("\\x"), area(data, 3, 1, 4, 2));
+        // The name of another name names none in INDIRECT only (Excel 16.0.20729, engine case nametext-indirect).
         assert_eq!(bound("Chain"), area(data, 2, 1, 2, 1));
+        assert_eq!(in_indirect("Chain"), TextReference::Invalid);
+        assert_eq!(in_indirect("Rate"), area(data, 2, 1, 2, 1));
         assert_eq!(bound("data!Local"), area(data, 2, 2, 2, 2));
         for text in ["NoSuchName", "data!Foo", "XFE1", "A1:B", "Local"] {
             assert_eq!(bound(text), TextReference::Invalid, "{text:?}");

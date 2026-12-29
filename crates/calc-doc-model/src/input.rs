@@ -102,6 +102,10 @@ pub struct FormulaText {
     /// so the reference stays #REF! when a sheet of that name is added later, and deleting such a
     /// sheet leaves the text as typed; entering the formula again binds it. The text shows no mark.
     unbound_sheets: Option<Arc<[String]>>,
+    /// The names before which an ordinary formula shows an `@`, or shows none, whatever they stand for now: a name got
+    /// another definition since the formula was entered, and Excel leaves the text as it was (Excel 16.0.20729,
+    /// engine cases nametext-narrowed and nametext-plain-widened).
+    settled_names: Option<Arc<[(String, bool)]>>,
 }
 
 #[derive(Clone, Debug)]
@@ -130,6 +134,7 @@ impl FormulaText {
             form,
             explicit_form: true,
             unbound_sheets: None,
+            settled_names: None,
         })
     }
 
@@ -139,6 +144,7 @@ impl FormulaText {
         let mut formula = Self::with_form(text, self.form)?;
         formula.explicit_form = self.explicit_form;
         formula.unbound_sheets = self.unbound_sheets.clone();
+        formula.settled_names = self.settled_names.clone();
         Ok(formula)
     }
 
@@ -160,6 +166,27 @@ impl FormulaText {
         self
     }
 
+    /// Whether the formula goes on showing an `@` before `name` where it takes one value, or none; `None` when the
+    /// name's definition decides.
+    pub fn settled_name(&self, name: &str) -> Option<bool> {
+        let settled = self.settled_names.as_deref()?.iter();
+        settled.into_iter().find(|(held, _)| crate::value::defined_names_equal(held, name)).map(|(_, shows)| *shows)
+    }
+
+    /// Whether a name's definition changed what the formula would show since it was entered.
+    pub fn has_settled_names(&self) -> bool {
+        self.settled_names.is_some()
+    }
+
+    /// This formula, which goes on showing an `@` before `name`, or none ([`Self::settled_name`]).
+    pub fn with_settled_name(mut self, name: &str, shows: bool) -> Self {
+        let mut all: Vec<(String, bool)> = self.settled_names.as_deref().unwrap_or(&[]).to_vec();
+        all.retain(|(held, _)| !crate::value::defined_names_equal(held, name));
+        all.push((name.to_owned(), shows));
+        self.settled_names = Some(all.into());
+        self
+    }
+
     pub fn member(block: Arc<FormulaBlock>, at: CellKey) -> Option<Self> {
         block.contains(at).then(|| Self {
             form: block.form(),
@@ -170,6 +197,7 @@ impl FormulaText {
                 text: Arc::new(OnceLock::new()),
             },
             unbound_sheets: None,
+            settled_names: None,
         })
     }
     /// Whether an ingress selected a dialect. `new` retains the legacy API's context-free
@@ -228,6 +256,7 @@ impl FormulaText {
             form: self.form,
             explicit_form: self.explicit_form,
             unbound_sheets: self.unbound_sheets.clone(),
+            settled_names: self.settled_names.clone(),
         }
     }
     /// Page reuse must keep representation changes, even when authored text is equal.
@@ -235,6 +264,7 @@ impl FormulaText {
         if self.form != other.form
             || self.explicit_form != other.explicit_form
             || self.unbound_sheets() != other.unbound_sheets()
+            || self.settled_names != other.settled_names
         {
             return false;
         }
@@ -258,6 +288,7 @@ impl PartialEq for FormulaText {
         // An unbound qualifier makes another formula of the same text (dc-s2nf4).
         self.form == other.form
             && self.unbound_sheets() == other.unbound_sheets()
+            && self.settled_names == other.settled_names
             && (self.same_storage(other) || self.rendered() == other.rendered())
     }
 }
@@ -267,6 +298,7 @@ impl Hash for FormulaText {
         self.form.hash(state);
         self.rendered().hash(state);
         self.unbound_sheets().hash(state);
+        self.settled_names.hash(state);
     }
 }
 
