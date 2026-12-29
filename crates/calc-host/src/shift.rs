@@ -133,7 +133,7 @@ fn prepare_shift(
             .any(|(row, why)| {
                 // A row that was hidden by hand stays hidden where it is: only its cells move.
                 why == calc_doc_model::RowHidden::Filtered
-                    && !model.definitions().axis_layouts().get(area.sheet(), calc_doc_model::Axis::Rows, row).hidden()
+                    && model.definitions().filter_hides(area.sheet(), row)
                     && !table
                     .and_then(|table| table.filter.as_ref())
                     .is_some_and(|filter| filter.filtered_rows.contains(&row))

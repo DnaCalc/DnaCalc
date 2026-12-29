@@ -1031,6 +1031,13 @@ impl Definitions {
         self
     }
 
+    /// Whether a filter of `sheet`, its own or a table's, hides `row` itself. A row hidden by hand or with its group
+    /// while a filter is on counts as [`RowHidden::Filtered`] too, though no filter hides it.
+    pub fn filter_hides(&self, sheet: SheetId, row: u32) -> bool {
+        let tables = self.tables.iter().filter(|table| table.sheet == sheet).filter_map(|table| table.filter.as_ref());
+        self.filters.get(&sheet).into_iter().chain(tables).any(|filter| filter.filtered_rows.contains(&row))
+    }
+
     /// Whether a filter of `sheet`, its own or a table's, has a condition.
     fn has_filter_condition(&self, sheet: SheetId) -> bool {
         let tables = self.tables.iter().filter(|table| table.sheet == sheet).filter_map(|table| table.filter.as_ref());
