@@ -76,7 +76,10 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 ## Waiting for Excel
 
 - [Removing subtotals when an original sale has a formula beginning with SUBTOTAL](excel-questions/remove-subtotal.md)
-- [Cutting a formula that uses a name defined through a second local name](excel-questions/cut-nested.md)
-- [Counting a cross-sheet reference through parentheses or another name](excel-questions/span-wrappers.md)
 - [Pasting into another workbook after changing the copied cells](excel-questions/paste-workbooks.md)
 - [Right-dragging a trend from two numbers below 98 or 99 blank rows](excel-questions/trend-menu.md)
+
+## Answered by Excel
+
+- [Cutting a formula keeps 26 and copies only the directly used names](excel-questions/cut-nested.md)
+- [COUNT sees all three sheets through a name, but zero inside parentheses around the range itself](excel-questions/span-wrappers.md)

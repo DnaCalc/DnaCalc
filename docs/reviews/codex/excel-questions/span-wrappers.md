@@ -1,6 +1,8 @@
 # Does a grouped or indirect 3-D reference still count all three cells?
 
-**Waiting for Excel · 2026-12-29**
+**Answered · 2026-12-29 · Excel for Windows 16.0.20729**
+
+The [recording](../../../../crates/calc-host/tests/fixtures/engine/spanwrap-functions/excel.json) gives **0 for a directly parenthesized reference** in A1 and 3 for every name in A2:A5, including `(Region)` and `Alias`. A6, the direct reference without parentheses, gives 3. The direct zero was correct. Track the lost counts through names with [named-span](../named-span.md), not as additional findings. See the [answer](../../codex-answers.md#excel-questionsspan-wrappersmd) and [workbook](../../../../crates/calc-host/tests/fixtures/engine/spanwrap-functions/scenario.json).
 
 Use four worksheets in order: Grid, North, Mid, South. Set B2 on North, Mid and South to 3, 7 and 11 respectively. Create workbook names `Region` referring to `=North:South!$B$2` and `Alias` referring to `=Region`.
 

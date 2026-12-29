@@ -1,6 +1,8 @@
 # Does cutting a formula to another sheet bring a name used inside a name?
 
-**Waiting for Excel · 2026-12-29**
+**Answered · 2026-12-29 · Excel for Windows 16.0.20729**
+
+Both cuts keep **26**. The [first recording](../../../../crates/calc-host/tests/fixtures/engine/cutnested-inner/excel.json) gives `#NAME?` for a new `=InitialCost` on Out, while the [second](../../../../crates/calc-host/tests/fixtures/engine/cutnested-both/excel.json) gives 13. The original [workbook](../../../../crates/calc-host/tests/fixtures/engine/cutnested-inner/book.xlsx) already stores `Sheet1!InitialCost*2` in `xl/workbook.xml`. Only the directly used names came along. Both moved totals change to 40 when the source changes to 20. The [answer](../../codex-answers.md#excel-questionscut-nestedmd) distinguishes a file that already contains an unqualified definition, which this recording does not test.
 
 Start with a blank workbook with two sheets, Sheet1 and Out. Put 13 in Sheet1!A1. Create these names, both scoped to Sheet1. Keep the second definition unqualified and record the definition Excel actually stores.
 
