@@ -12,6 +12,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Writing across a table heading skips the amount above it](header-write.md) and saves 20 instead of 70 | DNA Calc 278a68fb4 |
 | Open | [Moving a Status card changes Previous](board-header.md) when a named list takes its headers from another sheet | DNA Calc 8016095dc |
 | Open | [Entering a What-if case writes back a cleared value](scenario-clear.md) when it was the last override on one sheet | DNA Calc 8016095dc |
+| Open | [A copied checkbox points to 35 instead of False](copy-link.md) until the workbook reopens after a row insertion | DNA Calc 278a68fb4 |
 | Open | [Keeping a What-if trial changes its result from 75 to 36](scenario-fifth.md) because the view ignores the fifth input sheet | DNA Calc 8016095dc |
 | Open | [The Model map saves a number that an error replaced](paused-recording.md) when the change happens within one tick | DNA Calc 851ef0fbf |
 | Open | [Growing a table drops an amount from an imported sum](reverse-table.md) when the range endpoints are reversed | DNA Calc 0737b2069 |
