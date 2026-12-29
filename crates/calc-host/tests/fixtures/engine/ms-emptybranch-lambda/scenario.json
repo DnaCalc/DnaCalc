@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-emptybranch-lambda",
+  "shape": [
+    "emptybranch"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "IFNA function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/ifna-function",
+    "statement": "Microsoft describes an empty input or fallback cell as empty text. Compare the selected value inside a formula and after it reaches a worksheet cell."
+  },
+  "description": "Compare a bare fallback with the same IFNA inside LAMBDA. Change the type of the selected cell.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "F1": "=IFNA(A1,B1)",
+          "F2": "=LAMBDA(x,IFNA(x,B1))(A1)",
+          "F3": "=ISREF(IFNA(A1,B1))",
+          "F4": "=ISREF(LAMBDA(x,IFNA(x,B1))(A1))",
+          "F5": "=COUNT(IFNA(A1,B1))",
+          "F6": "=COUNT(LAMBDA(x,IFNA(x,B1))(A1))",
+          "F7": "=COUNTA(IFNA(A1,B1))",
+          "F8": "=COUNTA(LAMBDA(x,IFNA(x,B1))(A1))",
+          "F9": "=SUM(IFNA(A1,B1))",
+          "F10": "=SUM(LAMBDA(x,IFNA(x,B1))(A1))",
+          "F11": "=AVERAGE(IFNA(A1,B1))",
+          "F12": "=AVERAGE(LAMBDA(x,IFNA(x,B1))(A1))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A1","=NA()"],
+    ["type","Grid!B1","0"],
+    ["formula","Grid!B1","=\"\""],
+    ["formula","Grid!B1","=TRUE"],
+    ["formula","Grid!B1","=\"5\""],
+    ["type","Grid!B1","pear"],
+    ["clear","Grid!B1"],
+    ["formula","Grid!A1","=1/0"],
+    ["type","Grid!A1","2"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

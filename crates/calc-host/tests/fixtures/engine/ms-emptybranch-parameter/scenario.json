@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-emptybranch-parameter",
+  "shape": [
+    "emptybranch"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "IFNA function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/ifna-function",
+    "statement": "Microsoft describes an empty input or fallback cell as empty text. Compare the selected value inside a formula and after it reaches a worksheet cell."
+  },
+  "description": "Pass the fallback by reference, capture it in the body, or force a value. Compare LET, IF and IFERROR.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "F1": "=ISREF(LAMBDA(x,IFNA(x,B1))(A1))",
+          "F2": "=COUNT(LAMBDA(x,IFNA(x,B1))(A1))",
+          "F3": "=ISREF(LAMBDA(x,IFERROR(x,B1))(A1))",
+          "F4": "=COUNT(LAMBDA(x,IFERROR(x,B1))(A1))",
+          "F5": "=ISREF(LAMBDA(x,y,IFNA(x,y))(A1,B1))",
+          "F6": "=COUNT(LAMBDA(x,y,IFNA(x,y))(A1,B1))",
+          "F7": "=ISREF(LAMBDA(x,IFNA(A1,x))(B1))",
+          "F8": "=COUNT(LAMBDA(x,IFNA(A1,x))(B1))",
+          "F9": "=ISREF(LAMBDA(x,IFNA(x,B1+0))(A1))",
+          "F10": "=COUNT(LAMBDA(x,IFNA(x,B1+0))(A1))",
+          "F11": "=ISREF(LAMBDA(x,IF(ISNA(x),B1,x))(A1))",
+          "F12": "=COUNT(LAMBDA(x,IF(ISNA(x),B1,x))(A1))",
+          "F13": "=ISREF(LET(x,A1,IFNA(x,B1)))",
+          "F14": "=COUNT(LET(x,A1,IFNA(x,B1)))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A1","=NA()"],
+    ["type","Grid!B1","9"],
+    ["clear","Grid!B1"],
+    ["formula","Grid!A1","=1/0"],
+    ["type","Grid!A1","2"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
