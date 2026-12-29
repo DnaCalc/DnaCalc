@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **830 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **846 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 830 or select a group](#run-from-the-repository-root).
+[Run all 846 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -85,6 +85,58 @@ This snapshot covers all 957 workbooks on 29 December 2026. Only the cases under
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 
 ## Further experiments
+
+### CELL after live number format changes
+
+[Microsoft on CELL](https://support.microsoft.com/en-us/excel/functions/cell-function) advises recalculation after changing the number format. [DNA Calc's classifier](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-func/src/format/cell_info.rs#L1-L12) distinguishes format strings saved in files from those assigned through Excel's NumberFormat property. These are live edits on en-ZA Excel with a period decimal separator and a space for grouping. They do not establish how a saved format will reopen or how other locales classify it.
+
+* [Grouped number](ms-cellformat-group/scenario.json) — A1 contains 1234 and F1 is `=CELL("format",A1)`. Both first show G. After assigning `#,##0.00` both still show G at step 1, with DNA Calc reporting AwaitingRecalc. At step 2 ordinary calculation gives Excel `F2` and DNA Calc `,2`. The text difference survives full calculation. Changing to `0.00` and calculating gives `F2` in both.
+* [Manual calculation](ms-cellformat-manualgroup/scenario.json) — calculating just the reader gives `F0` versus `,0`. At the next workbook calculation a dependent IF returns 1 versus 0. The comma difference also occurs with scaling commas, a blank read through INDEX, and after copying over an equal value and clearing the destination. Percent and scientific controls agree after calculation.
+* [Color](ms-cellformat-negative/scenario.json) — with `[<0][Red]0;0`, calculation gives `F0-` versus `F0` and CELL("color") gives 1 versus 0. A dependent IF returns 10 (`4024000000000000`) versus 20 (`4034000000000000`). Changing the sign and calculating in full leave this difference in place. The [manual variants](ms-cellformat-condition/scenario.json) include reversed token order and unconditional color. Moving red to the second section with `0;[Red]0` restores agreement on calculation.
+* [Currency](ms-cellformat-symbol/scenario.json) — `R 0` gives `C0` versus `F0`. Quoting R gives `C0` in both. Escaping R with a backslash gives `F0` versus `C0`.
+* **How to read the counts** — 78 verdicts compare different values. The other 57 flag DNA Calc's pending calculation state in automatic mode. Some pending cells still hold a prior difference. In [same format](ms-cellformat-same/scenario.json) and [unrelated blank](ms-cellformat-outside/scenario.json) the values agree throughout. Excel reports calculation complete while DNA Calc reports AwaitingRecalc on CELL formulas or their dependents. A simple addition stays current. Ordinary calculation clears these flags. [Manual control](ms-cellformat-manual/scenario.json) matches throughout.
+
+```powershell
+cargo xtask scenario --case ms-cellformat-condition --case ms-cellformat-empty --case ms-cellformat-group --case ms-cellformat-groupcopy --case ms-cellformat-manual --case ms-cellformat-manualgroup --case ms-cellformat-negative --case ms-cellformat-outside --case ms-cellformat-same --case ms-cellformat-scaling --case ms-cellformat-sections --case ms-cellformat-symbol --out target/cell-format
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 12 workbooks and 135 states. Of 377 formula readings, 242 matched and 135 differed. A fresh Excel session reproduced all 135 states in 12 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-cellformat-condition](ms-cellformat-condition/scenario.json) | Compare negative, nonpositive and nonnegative thresholds, reversed token order and an unconditional color. | 30 | 0 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-cellformat-empty](ms-cellformat-empty/scenario.json) | Compare a formatted blank with a rectangle and an INDEX reference before and after entry and clearing. | 16 | 0 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-cellformat-group](ms-cellformat-group/scenario.json) | Compare a grouped number and an ungrouped number with two decimal places. | 4 | 0 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-cellformat-groupcopy](ms-cellformat-groupcopy/scenario.json) | Copy the same numeric value over an unformatted cell and then clear its contents. | 18 | 0 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-cellformat-manual](ms-cellformat-manual/scenario.json) | Change format in manual mode, calculate just the readers and then calculate the workbook. | 0 | 0 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-cellformat-manualgroup](ms-cellformat-manualgroup/scenario.json) | In manual mode calculate the direct reader, then all formulas, then return to automatic calculation. | 9 | 0 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-cellformat-negative](ms-cellformat-negative/scenario.json) | Conditionally color negatives in the first section. Change the sign, recalculate fully and move the color to the second section. | 20 | 0 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-cellformat-outside](ms-cellformat-outside/scenario.json) | Format an unrelated blank, then change the input format and calculate just the direct reader. | 4 | 0 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-cellformat-same](ms-cellformat-same/scenario.json) | Assign General to an unchanged cell and then repeat an explicit format. | 6 | 0 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-cellformat-scaling](ms-cellformat-scaling/scenario.json) | Compare scaling commas with a grouping comma and percent. | 9 | 0 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-cellformat-sections](ms-cellformat-sections/scenario.json) | Use colored negative and parenthesized sections. Change the sign without changing the number format. | 11 | 0 |
+| [Microsoft / CELL function](https://support.microsoft.com/en-us/excel/functions/cell-function) | [ms-cellformat-symbol](ms-cellformat-symbol/scenario.json) | Compare literal, quoted and escaped currency symbols and an unadorned number. | 8 | 0 |
+
+### Which sheet supplies a calculated database criterion?
+
+[Microsoft on formula criteria](https://support.microsoft.com/en-us/excel/functions/dcounta-function) suggests a relative reference to the first record. The [reference code](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-fml/src/reference/mod.rs#L344-L371) identifies a moving row on another sheet as unmeasured. These four workbooks distinguish the list sheet, the sheet containing the formula criterion and an explicitly named sheet. DNA Calc reports one unsupported reference pattern across 132 readings. All 352 evaluated results match.
+
+* [Minimal case](ms-dbcriteria-minimal/scenario.json) — Data has three sales of 1, 4 and 16. The criterion in H2 is `=Flags!A2=1`. Flags has 0, 1 and 0 in A2:A4. On open Excel returns +0 (`0000000000000000`) for `=DSUM(A1:B4,2,H1:H2)` and DNA Calc refuses F1. Setting Flags!A2 to 1 selects all three sales in Excel. Changing Flags!A3 leaves 21. Fix the row at step 3 with `=Flags!A$2=1` and both return 21, then 0 after an edit. Restore the relative row and the refusal returns through full calculation and rebuild.
+* [Criteria on Flags](ms-dbcriteria-local/scenario.json) — Excel gives 4 for `=A2=1` and 0 for `=Flags!A2=1` on open. After the Flags edits these give 4 and 21. The unqualified result follows edits to **Data** instead, changing to 5, 1 and 17 alongside `=Data!A2=1`. The [three-sheet case](ms-dbcriteria-third/scenario.json) separates these results even with the criteria on Grid.
+* [Criteria on Data](ms-dbcriteria-remote/scenario.json) — fixing only the column in `Flags!$A2` still produces a refusal. The fixed row and an INDEX over a fixed range evaluate in both engines. INDEX with the record's row selects 4, then 5, then 1 as the flags change. DCOUNTA and DGET also distinguish all records from a single selected record.
+
+```powershell
+cargo xtask scenario --case ms-dbcriteria-local --case ms-dbcriteria-minimal --case ms-dbcriteria-remote --case ms-dbcriteria-third --out target/database-criteria
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 4 workbooks and 35 states. Of 484 formula readings, 352 matched and 0 differed. DNA Calc refused 132 readings. A fresh Excel session reproduced all 35 states in 4 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / DCOUNTA function](https://support.microsoft.com/en-us/excel/functions/dcounta-function) | [ms-dbcriteria-local](ms-dbcriteria-local/scenario.json) | Place criteria on the flag sheet. Compare unqualified flags, explicitly qualified flags and a reference back to the list. | 0 | 54 |
+| [Microsoft / DCOUNTA function](https://support.microsoft.com/en-us/excel/functions/dcounta-function) | [ms-dbcriteria-minimal](ms-dbcriteria-minimal/scenario.json) | Change a reference to a fixed row, then restore the relative row. Compare the ordinary criterion cell with the selected sum. | 0 | 6 |
+| [Microsoft / DCOUNTA function](https://support.microsoft.com/en-us/excel/functions/dcounta-function) | [ms-dbcriteria-remote](ms-dbcriteria-remote/scenario.json) | Place criteria on the list sheet. Compare a relative row on the flag sheet with a fixed row and a lookup indexed by the record. | 0 | 54 |
+| [Microsoft / DCOUNTA function](https://support.microsoft.com/en-us/excel/functions/dcounta-function) | [ms-dbcriteria-third](ms-dbcriteria-third/scenario.json) | Put the list, flags and criteria on three sheets. Compare an unqualified row, explicit sheets, a rolling sum and a row number. | 0 | 18 |
 
 ### WEEKNUM can return a number after an out-of-range edit
 
@@ -1967,7 +2019,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 830 cases against saved Excel readings.
+# Replay all 846 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.
