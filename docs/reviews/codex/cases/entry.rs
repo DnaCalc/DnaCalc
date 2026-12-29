@@ -675,3 +675,69 @@ fn undo_iteration() {
     }
     assert_eq!([false, true].map(|old| run(old, true, true)), [expected; 2]);
 }
+
+#[test]
+fn repeat_reference() {
+    use calc_host::{
+        automation::HostRuntime, c_api_macros::{DialogScreen, DialogStep},
+        value::{CalcArray, CalcValue as V, ExcelText},
+    };
+    use std::{cell::{Cell, RefCell}, collections::BTreeMap, rc::Rc};
+    let text = |s: &str| V::text(ExcelText::from_interop_assignment(s));
+    let n = V::number;
+    let mut rows = vec![vec![V::empty(); 7]; 3];
+    rows[0][3] = n(300.);
+    rows[0][4] = n(200.);
+    rows[0][5] = text("Sales");
+    rows[1][0] = n(10.); // Reference
+    rows[2][0] = n(1.);
+    rows[2][5] = text("OK");
+    let table = V::array(CalcArray::from_rows(rows).unwrap());
+    let names = RefCell::new(BTreeMap::new());
+    let own = calc_xll_values::OwnNames(&names, |names| names);
+    let mut wrong = Vec::new();
+    for chosen in ["$C$2:$C$3", "$C$1:$C$1048576", "$C:$C", "Sheet1!$C:$C", "$2:$3"] {
+        let mut book = HostSession::open(
+            Arc::new(MemorySource::new(blank_package())), &Default::default(), Default::default(),
+        ).unwrap();
+        let sheet = book.host().sheets()[0].id();
+        let at = |row, col| CellKey::new(sheet, row, col).unwrap();
+        enter(&mut book, at(2, 3), "175");
+        enter(&mut book, at(3, 3), "7");
+        let runtime = HostRuntime::new();
+        let first = Cell::new(true);
+        runtime.set_dialog_box(DialogScreen { files: false, show: Rc::new(move |_, send| {
+            if first.replace(false) {
+                let event = format!(r#"{{"event":"changed","id":"item1","value":"{chosen}"}}"#);
+                assert!(matches!(send(&event), DialogStep::Wait));
+            }
+            matches!(send(r#"{"event":"accept"}"#), DialogStep::Close)
+        }) });
+        let mut references = Vec::new();
+        calc_skin_host::AddinMacros::default().run_unseen(
+            &runtime, &mut book, MacroSecurity::Guarded, "Sales", |workbook| {
+                let call = |target: V, member: &str, how: &str, arg: V| {
+                    let result = workbook.object(&[target, text(member), text(how), text(""), arg]);
+                    let mut cells = result.as_array().unwrap().iter_row_major();
+                    assert_ne!(cells.next(), Some(&text("x")), "{result:?}");
+                    cells.next().unwrap().clone()
+                };
+                let first = workbook.dialog(&table, &own).unwrap();
+                let again = workbook.dialog(&first, &own).unwrap();
+                for (cell, answer) in [("A8", first), ("A9", again)] {
+                    let reference = answer.as_array().unwrap().iter_row_major().nth(13).unwrap();
+                    let reference = reference.as_text().unwrap().to_string_lossy();
+                    let target = call(n(0.), "Range", "get", text(cell));
+                    call(target, "FormulaR1C1", "put", text(&format!("=SUM({reference})")));
+                    references.push(reference);
+                }
+                Ok(())
+            },
+        ).unwrap();
+        let results = [8, 9].map(|row| calculated(&book, at(row, 1)));
+        println!("{chosen}: {references:?} -> {results:?}");
+        assert_eq!(results[0], 182.);
+        if results[0].to_bits() != results[1].to_bits() { wrong.push(chosen); }
+    }
+    assert!(wrong.is_empty(), "accepting the returned table changed the sum: {wrong:?}");
+}

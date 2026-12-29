@@ -7,7 +7,7 @@ cargo build --locked --target-dir "$out" --config 'profile.dev.package."*".opt-l
     --message-format=json-render-diagnostics >"$out/entry-build.jsonl"
 deps="$out/debug/deps"
 args=()
-for lib in calc_host calc_skin calc_skin_host; do
+for lib in calc_host calc_skin calc_skin_host calc_xll_values; do
     rlib=$(jq -r --arg lib "$lib" 'select(.reason=="compiler-artifact" and .target.name==$lib) | .filenames[] | select(endswith(".rlib"))' "$out/entry-build.jsonl")
     args+=(--extern "$lib=$rlib")
 done
