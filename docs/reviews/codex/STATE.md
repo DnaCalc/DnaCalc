@@ -1,12 +1,12 @@
 # Independent review checkpoint
 
-Updated 2026-12-29 10:30 UTC. Continue until asked to stop or this machine cannot build or push. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here if present.
+Updated 2026-12-29 11:12 UTC. Continue until asked to stop or this machine cannot build or push. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here if present.
 
 Use only codex/findings in both repositories. No production edits. Only cases, scripts, generators and reports, all under docs/reviews/codex. Merge origin/master regularly. Fetch both roughly every 30 minutes, giving new commits priority. Push each finding with `git push origin HEAD:refs/heads/codex/findings`. Never push master. Use this file as the combined checkpoint after each round.
 
 ## Resume here
 
-Both repositories fetched 2026-12-29 10:27 UTC. Fetch again by 10:57. First regular report due 13:33, next look back by 16:28 if there is no further finding. No METHOD.md at startup. Five proven and open, none repaired, rejected or waiting for Excel. See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
+Both repositories fetched 2026-12-29 11:05 UTC and remote tips verified at 11:11. Fetch again by 11:35. First regular report due 13:33, next look back by 16:28 if there is no further finding. No METHOD.md at startup. Five proven and open, none repaired, rejected or waiting for Excel. See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
 
 - DNA Calc 846a73c0e. A structured SUBTOTAL can switch columns when two names differ by spacing. SHEET(text) disagrees with the binder and the any-case host contract on accented names. Controls proved both on a fresh build. The ordinary workbook checks passed the two small cases despite both faults. Compare the user’s input with what is stored.
 - CalcForms 3c6bba2. Changing one byte of a caption changed how the same VBA code decoded on reopen. Tested the exact DNA Calc dependency and a separate clean build with the target outside CalcForms. Byte equality alone missed it.
@@ -18,9 +18,7 @@ Both repositories fetched 2026-12-29 10:27 UTC. Fetch again by 10:57. First regu
 2. The first 171 scenarios included 60 rejected data table edits. Reran those with the correct D1:E4 rectangle, plus patterns for sorting, displayed precision and names. All 114 corrected inputs ran. Another 36 name changes isolated differences on saving and reentering the @ prefix, overlapping open dc-v3ikr.68 and dc-hkebk. Do not count them as new faults. Trials with 480 results agreed with entry and forced calculation. Sixteen shared range scenarios gave 51,172 comparisons without a discrepancy.
 3. Verified 83 compressed and raw answer files from CalcFunc-Evidence against manifest.tsv. Applied 521,741 distinct numeric argument and answer tuples from 13 functions to the library, excluding errors, unsupported rows and non-normal inputs other than zero. At least one of the Intel or AMD models matched each numeric result. Every direct answer obtained matched the general route for its own mode. This does not select a CPU for a recording of unknown provenance. Check recorded errors next and separate processor-specific cases. Check surviving reader formulas after sorting and filtering tables too.
 
-This machine has optional working files in /workspace/scratch. After a fetch, advance.py refreshes the queue. ledger.py and update_state.py maintain the completed groups. The workbook-fuzz binary lives under clean-3665567fc/debug. Only deploy/site/published.json changed between 3665567fc and 846a73c0e. Rebuilding and rerunning both controls on 846a73c0e gave identical output. Check render-build.log, skin-build.log and vba-workspace-tests.log. A historical manifest and lock mismatch at 1fb8de29c has already gone on master. Current dependency pins agree.
-
-Environment checks passed on 138 formula acceptance tests, 234 VBA syntax and project tests, five CalcForms file tests and two WebAssembly builds. CalcVBA's strict Clippy check fails on unchanged source at parser.rs:2208 with Rust 1.94.1 or call.rs:3212 with stable 1.101.0. Both native CLI builds worked. The workspace tests were started separately.
+This machine uses `. /workspace/scratch/activate` for Rust 1.94.1 and PowerShell 7.6. From DnaCalc, `python3 ../scratch/queue.py` reconstructs the pending list in ../scratch/todo from this ledger if the helper is available. All 29 CalcVBA commits remain covered through c95f5e977. The strict CalcVBA Clippy gate previously failed at parser.rs:2208 with Rust 1.94.1. Verify it again before a CalcVBA commit.
 
 ## Review queue
 
@@ -28,12 +26,12 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in eac
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | 846a73c0e7c8b2a642a6b65382c45df6b3a59cbb | a0f212ebb | 423 | 433 |
+| DnaCalc | 44098621a8e39903141a9c09936f27a0bf4dd457 | 87706dc7d | 466 | 411 |
 | CalcVBA | c95f5e977e47ec21530ec2fbcb1a7b094c2be265 | 82eac8194 | 29 | 0 |
 
 ## Work and proof
 
-Source the local tools with `. /workspace/.rust/activate`. Build outside read-only repos. For a clean proof use a fresh CARGO_TARGET_DIR, record the current origin/master SHA and verify no source diff outside the review directory. In CalcVBA run scripts/check.ps1 before commits and use the specified trailer. No fixes or relaxing checks.
+Source the local tools with `. /workspace/scratch/activate`. Build outside read-only repos. For a clean proof use a fresh CARGO_TARGET_DIR, record the current origin/master SHA and verify no source diff outside the review directory. In CalcVBA run scripts/check.ps1 before commits and use the specified trailer. No fixes or relaxing checks.
 
 After A, rotate B (same workbook, compare result bits, full and incremental, threads, undo and redo, save and reopen, host and library), C (valid VBA on VM3 and JIT, compare errors and effects as well as values) and D (valid file round trips for workbook, VBA and form fidelity). Keep work local to our code. Avoid hostile input and vulnerability testing. Do not repeat the Excel session's cases under crates/calc-host/tests/fixtures/engine.
 
@@ -47,7 +45,7 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 
 ### DnaCalc
 
-283 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only` within the queue at this tip. These are mechanical checks. Both parents are separate work.
+289 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only` within the queue at this tip. These are mechanical checks. Both parents are separate work.
 
 - 110ab1915, 1350f4304 — Equation fixture splits adjacent symbols into separate text runs. Compared drawing text with its parent and checked associated issue updates.
 - 950e9814f — Traced nightly command and working directory through cargo xtask. No release or publish commands run.
@@ -75,6 +73,15 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 - d19b192fc, c6ce7efe0, 75cb9b810 — Checked mixed text and number specialization and the processor-specific route using archive witnesses. Compared direct answers with the general path in Fast, Intel and AMD modes. No path disagreement among the tested numeric inputs.
 - 18f087de1 — Verified EXP and LN against 2,065 numeric records. Checked optimized numbers against the general path in each mode. Platform-dependent last bits require a matching processor before reporting any difference.
 - 94e52bd52, a0f212ebb — Checked the updated picker geometry and reference selection over another dialog, alongside consistent CalcForms and CalcVBA pins. No live desktop or browser test.
+
+- 0151e97bf, 69f050b08, 8e0fa3481, 44098621a — Two merge resolutions changed engine summary.json. Checked recorded hashes against available files at 940, 950, 957 and 966 cases. The filter-scope recordings include differences already counted by the authors. No live Excel run.
+- d9fc419ea — Compared all 822 witness rows by field. Only calc_func_commit changed, in 509 rows.
+- 16d6263d5, f8823f1f0 — Matched the five new tracker entries to the proposed exploratory calls, suspension, opt-out, slow functions and wizard detection. No runtime change.
+- 328ebf102, 794af1fe2, cb94e38ce, 373a96144, b5f1ae451 — Reviewed Safari's relay, restarts every five groups, notebook alignment, screen setup and ARM test changes. The empty-text shortcut would also consume a single space, but Session::keys sends ordinary Safari keys by actions. Dropped this lead. No Apple or Windows run.
+- 42a7b2fdf, 9c1a27998, 55eeaa2ca, 2190b8f4c, bbe1069bc, 278bb5e0b, 519e623ef — Traced the scheduling corrections, clock experiment, dependencies for values-only runs, runner choice and split browser and packed bundles. No workflow dispatched.
+- ab95f5360, 2b0a7abec, 57d4f3f70 — Matched the single shard count to the restricted package matrix. Inspected PNG upload type and test window reset. All four question commands present in the two app files and two catalogues.
+- 3231776f0, 11f68ccd2, 7f62e0062, ca25199fe, 7e174bd5c, f310e581c, ff7567481, 15894ade2 — Read the changes to platform instructions, add-in caveats, library version links and historical report pointers. No external installs or Excel claims.
+- 9a04e5865, a5b60ad04, 5a0ccb2b7, 143e90e7b, 042fe7913, 24077806c, 87706dc7d — Mac measurement notes, corrected dates and processor choices. Checked the LN and TAN time conversions for 100,000 cells. No independent Mac measurements.
 
 ### CalcVBA
 
