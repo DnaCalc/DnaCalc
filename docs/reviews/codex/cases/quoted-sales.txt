@@ -1,0 +1,17 @@
+# Two amounts before and after a rename, then reopened | 2/46/46;2/46/46;2/46/46
+Dim s, f
+Set s = Worksheets("Data")
+Worksheets("Results").Range("B2").Value2 = 17
+Worksheets("Spare").Range("B2").Value2 = 29
+ThisWorkbook.Names.Add "Revenue", "=Results:Spare!$B$2"
+s.Range("A1").Formula2 = "=COUNT(Revenue)"
+s.Range("B1").Formula2 = "=IFERROR(SUM(Revenue),0)"
+s.Range("C1").Formula2 = "=SUM(Results:Spare!$B$2)"
+r = s.Range("A1").Text & "/" & s.Range("B1").Text & "/" & s.Range("C1").Text
+Worksheets("Spare").Name = "East End"
+Application.CalculateFullRebuild
+r = r & ";" & s.Range("A1").Text & "/" & s.Range("B1").Text & "/" & s.Range("C1").Text
+f = ThisWorkbook.Path & "\revenue.xlsm": ThisWorkbook.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data")
+Application.CalculateFullRebuild
+r = r & ";" & s.Range("A1").Text & "/" & s.Range("B1").Text & "/" & s.Range("C1").Text
