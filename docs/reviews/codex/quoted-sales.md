@@ -31,6 +31,18 @@ Without VBA, `SUM(Revenue)` and `SHEETS(Revenue)` gave `#REF!` and `COUNT(Revenu
 
 Of 64 host cases, all 48 with East End, O'Brien or R&D failed. All 16 with East worked. Varied the first or last sheet, the name at creation or after renaming, workbook or local scope and one or four workers. Writing `$B$2:$B$2` instead of `$B$2` in the definition worked in all 64, as did using the reference directly.
 
-**Hypothesis:** `parse_formula` reports `QualifiedReferenceExpr` for `='Results:East End'!$B$2`. [Name handling](../../../crates/calc-fml/src/eval/compile.rs#L2590-L2601) checks for `SheetSpan3DReferenceExpr` (the unquoted form) or `RangeExpr` (the repeated address) before looking for a span. [Direct arguments](../../../crates/calc-fml/src/eval/compile.rs#L2617-L2625) can use the bound span immediately. Check aliases of such names too.
+## Quotes alone are enough on import
+
+Keep the tab names North and South. Editing the definition to add optional quotes left the host's stored text unquoted, so that comparison did not test the quoted form. Instead I wrote three XLSX files with XlsxWriter 3.3.7 and empty formula caches. The only difference under `xl/` was the definition in `workbook.xml`.
+
+| Stored `Revenue` | COUNT | SUM | SHEETS | MAX |
+|---|---:|---:|---:|---:|
+| `North:South!$B$2` | 2 | 46 | 2 | 29 |
+| `'North:South'!$B$2` | 0 | #REF! | #REF! | #REF! |
+| `'North:South'!$B$2:$B$2` | 2 | 46 | 2 | 29 |
+
+`(Revenue)`, `OtherName` defined as `=Revenue` and `(OtherName)` gave the same row as `Revenue`. The direct quoted reference always worked. Changing 29 to 37 raised the working sums to 54 and maxima to 37. The second row remained wrong, including after saving and reopening. The [recorded control](../../../crates/calc-host/tests/fixtures/engine/spanwrap-functions/excel.json) covers aliases and parentheses around names with unquoted tabs.
+
+**Hypothesis:** `parse_formula` reports `QualifiedReferenceExpr` for `='Results:East End'!$B$2`. [Name handling](../../../crates/calc-fml/src/eval/compile.rs#L2590-L2601) checks for `SheetSpan3DReferenceExpr` (the unquoted form) or `RangeExpr` (the repeated address) before looking for a span. [Direct arguments](../../../crates/calc-fml/src/eval/compile.rs#L2617-L2625) can use the bound span immediately.
 
 The [earlier repair](named-span.md) addressed two endpoints. Here the two-endpoint control works. The saved spelling is correct, unlike dc-tzorf, and neither tab resembles a cell address as in dc-0qa7k. The failure also occurs with the quoted name from the start, without any rename.
