@@ -30,9 +30,20 @@ function Check([string]$what, [scriptblock]$body) {
     }
 }
 
+# Waits for the end of a program, or stops it after three minutes.
+function Wait-End($run, [string]$what) {
+    # PowerShell knows the exit code only of a process whose handle was asked for.
+    [void]$run.Handle
+    if ($run.WaitForExit(180000)) { return }
+    $open = (Get-Process | Where-Object ProcessName -match 'msiexec|dna-calc|WebView2|cmd' | ForEach-Object { "$($_.ProcessName) $($_.Id)" }) -join ', '
+    Stop-Process -Id $run.Id -Force
+    throw "$what didn't end in three minutes. There are $open`n$((Get-Content (Join-Path $work 'msi.log') -Tail 40 -ErrorAction SilentlyContinue) -join "`n")"
+}
+
 function Invoke-Installer([string]$switch, [string]$file) {
     $log = Join-Path $work 'msi.log'
-    $run = Start-Process msiexec.exe -ArgumentList $switch, "`"$file`"", '/qn', '/norestart', '/l*v', "`"$log`"" -Wait -PassThru
+    $run = Start-Process msiexec.exe -ArgumentList $switch, "`"$file`"", '/qn', '/norestart', '/l*v', "`"$log`"" -PassThru
+    Wait-End $run "msiexec $switch"
     if ($run.ExitCode -ne 0) { throw "msiexec $switch ended with $($run.ExitCode)`n$((Get-Content $log -Tail 40) -join "`n")" }
 }
 
@@ -80,7 +91,8 @@ function Get-FromPage([string]$address, [string]$script) {
 function Invoke-Program([string[]]$arguments) {
     $out = Join-Path $work 'out.txt'
     $err = Join-Path $work 'err.txt'
-    $run = Start-Process $exe -ArgumentList $arguments -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+    $run = Start-Process $exe -ArgumentList $arguments -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+    Wait-End $run "$arguments"
     $said = (@(Get-Content $out) + @(Get-Content $err)) -join "`n"
     if ($run.ExitCode -ne 0) { throw "$arguments ended with $($run.ExitCode): $said" }
     $said
@@ -98,7 +110,8 @@ function Get-State {
 # The files that an installer holds, by name and hash.
 function Get-Held([string]$file) {
     $to = Join-Path $work ([IO.Path]::GetRandomFileName())
-    $run = Start-Process msiexec.exe -ArgumentList '/a', "`"$file`"", '/qn', "TARGETDIR=`"$to`"" -Wait -PassThru
+    $run = Start-Process msiexec.exe -ArgumentList '/a', "`"$file`"", '/qn', "TARGETDIR=`"$to`"" -PassThru
+    Wait-End $run 'msiexec /a'
     if ($run.ExitCode -ne 0) { throw "msiexec /a ended with $($run.ExitCode)" }
     $at = (Get-ChildItem $to -Recurse -Filter dna-calc-desktop.exe).DirectoryName
     Get-Hashes $at
