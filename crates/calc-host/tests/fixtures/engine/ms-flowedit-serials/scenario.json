@@ -1,0 +1,60 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-flowedit-serials",
+  "shape": [
+    "flowedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "XIRR function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/xirr-function",
+    "statement": "XIRR pairs amounts with dates. A date before the starting date gives #NUM!"
+  },
+  "description": "Compare serial -1, a negative fraction, zero, the day before the start and a date past the calendar.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": -100,
+          "A2": 110,
+          "B1": 43500,
+          "B2": 43865,
+          "B3": 44230,
+          "A3": "=IFERROR(XIRR(A1:A3,B1:B3),7)",
+          "D1": "=A3",
+          "D5": "=A3"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.001
+    ]
+  },
+  "steps": [
+    ["set","Grid!B2",-1],
+    ["calculate"],
+    ["set","Grid!B2",43865],
+    ["calculate"],
+    ["set","Grid!B2",-0.5],
+    ["calculate"],
+    ["set","Grid!B2",43865],
+    ["calculate"],
+    ["set","Grid!B2",0],
+    ["calculate"],
+    ["set","Grid!B2",43865],
+    ["calculate"],
+    ["set","Grid!B2",43499],
+    ["calculate"],
+    ["set","Grid!B2",43865],
+    ["calculate"],
+    ["set","Grid!B2",2958466],
+    ["calculate"],
+    ["set","Grid!B2",43865],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

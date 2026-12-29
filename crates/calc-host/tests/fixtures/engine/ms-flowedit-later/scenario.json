@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-flowedit-later",
+  "shape": [
+    "flowedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "XIRR function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/xirr-function",
+    "statement": "XIRR starts an iterative search with an optional guess. Compare the result and residual after changing inputs."
+  },
+  "description": "Shift the search away from zero and change which side of a later midpoint contains the rate.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": -1,
+          "A2": "=1+C1/2*D1",
+          "B1": 43500,
+          "B2": 43865,
+          "D1": 1.25,
+          "C1": "=2*(1E-8/(1-3E-8))",
+          "E1": "=XIRR(A1:A2,B1:B2,C1)",
+          "F1": "=E1/C1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!D1",1.75],
+    ["set","Grid!D1",1.25],
+    ["set","Grid!D1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
