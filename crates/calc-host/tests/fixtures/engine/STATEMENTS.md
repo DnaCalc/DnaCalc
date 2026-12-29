@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **1027 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1042 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 1027 or select a group](#run-from-the-repository-root).
+[Run all 1042 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,41 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### When a saved zero changes a spill after reopening
+
+Microsoft describes [underflow and the lower limit for normal numbers](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) and [how Excel recalculates dependents and volatile functions](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation). DNA Calc's [save code](https://github.com/DnaCalc/DnaCalc/blob/588c3093ff7ac2e9d9e432896da5049fc68d2192/crates/calc-doc/src/save/mod.rs#L1308-L1313) explicitly caches subnormal results as zero. These experiments use Excel's own saved files. The following observations concern which values each engine exposes on opening and recalculating them.
+
+* **Two identical formulas can disagree.** In [fresh](ms-reopen-fresh/scenario.json), B1 computes `=1.5*2^-1022-2^-1022`. The worksheet XML stores zero for B1 and 0.5 for C1 (`=B1*2^1022`). At state 0 Excel reads positive zero in B1 and DNA Calc gives 2^-1023 (`0008000000000000`). Ordinary calculation leaves that difference in place. Entering the same reader in C2 gives Excel 0 beside 0.5 at state 2. DNA Calc gives 0.5 in both. Calculating C1, B1 and then both readers separately restores agreement at state 6.
+* **Changing which cell depends on the edit reverses the effect.** In [same-edit](ms-reopen-same-edit/scenario.json), writing zero over zero in A2 changes C2 alone among the two scaled readers. At state 1 Excel's sequence shrinks from three rows to one and its sum drops from 6 to 1. DNA Calc keeps three rows and 6. Repeating the exponent in A1 restores agreement. With A2 also in B1's [IF condition](ms-reopen-source-edit/scenario.json), the very first edit restores agreement. With [INDIRECT in C1](ms-reopen-volatile-reader/scenario.json), the saved 0.5 is already zero in Excel at state 0 while C2 still reads 0.5. Making the source volatile instead restores the tiny value on open for both scalar and array formulas.
+* **Calculation scope matters.** The middle element B2 of [this spill](ms-reopen-child/scenario.json) opens as zero in Excel and 2^-1023 in DNA Calc. After calculating only C1:F3 in manual mode, Excel counts two zeros and returns a one-row sequence. DNA Calc counts one zero and returns three rows. Targeting B2 then the readers leaves this split until ordinary calculation at state 5. Targeting [the anchor](ms-reopen-anchor/scenario.json) restores B2 at state 3 and the readers catch up at state 4. [Calculating both together](ms-reopen-together/scenario.json) restores agreement at state 3.
+* **The arithmetic path matters.** Adjacent operands give opening zeros in Excel versus `0000000000000001` and `8000000000000001` in DNA Calc. After refreshing source and readers, both engines scale these to ±2^-52 and give SIGN results of 0 and -1 respectively. EXP(-709) also opens as zero versus `0008bfe55de02338`. Division by two gives zero throughout in both engines. The smallest normal result and crossing the boundary by a live edit also match throughout.
+
+Ten workbooks diverged and five controls matched. These are related observations of the saved values and their dependents. All agreed after full calculation and rebuild. No refused operations or formula text differences were observed.
+
+```powershell
+cargo xtask scenario --case ms-reopen-anchor --case ms-reopen-child --case ms-reopen-exponential --case ms-reopen-fresh --case ms-reopen-half-division --case ms-reopen-least --case ms-reopen-least-negative --case ms-reopen-live --case ms-reopen-normal --case ms-reopen-same-edit --case ms-reopen-source-edit --case ms-reopen-together --case ms-reopen-volatile-array --case ms-reopen-volatile-reader --case ms-reopen-volatile-source --out target/reopening-numbers
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `588c3093ff7a` were compared across 15 workbooks and 141 states. Of 794 formula readings, 656 matched and 138 differed. A fresh Excel session reproduced all 141 states in 15 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Floating-point arithmetic in Excel](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) | [ms-reopen-anchor](ms-reopen-anchor/scenario.json) | Target the spill anchor between two reader calculations. Track the child, INDEX, COUNTIF and downstream sequence. | 15 | 0 |
+| [Microsoft / Floating-point arithmetic in Excel](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) | [ms-reopen-child](ms-reopen-child/scenario.json) | Recalculate the readers and then only a spill child containing the saved zero. Check when the downstream sequence regrows. | 23 | 0 |
+| [Microsoft / Floating-point arithmetic in Excel](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) | [ms-reopen-exponential](ms-reopen-exponential/scenario.json) | Compare a tiny EXP result with its saved readers and a fresh calculation, independently of cell precedents. | 10 | 0 |
+| [Microsoft / Floating-point arithmetic in Excel](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) | [ms-reopen-fresh](ms-reopen-fresh/scenario.json) | Compare saved and newly entered readers of half the smallest normal number, then recalculate the source and readers separately. | 11 | 0 |
+| [Microsoft / Floating-point arithmetic in Excel](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) | [ms-reopen-half-division](ms-reopen-half-division/scenario.json) | Reach half the smallest normal by division and test whether calculating the source recovers a nonzero result. | 0 | 0 |
+| [Microsoft / Floating-point arithmetic in Excel](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) | [ms-reopen-least](ms-reopen-least/scenario.json) | Subtract adjacent normal doubles and read the least positive result through SIGN, equality and scaling. | 8 | 0 |
+| [Microsoft / Floating-point arithmetic in Excel](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) | [ms-reopen-least-negative](ms-reopen-least-negative/scenario.json) | Reverse the adjacent operands to obtain the least negative magnitude and check its saved sign. | 10 | 0 |
+| [Microsoft / Floating-point arithmetic in Excel](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) | [ms-reopen-live](ms-reopen-live/scenario.json) | Start at a normal difference and enter the subnormal range by editing the exponent after opening. | 0 | 0 |
+| [Microsoft / Floating-point arithmetic in Excel](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) | [ms-reopen-normal](ms-reopen-normal/scenario.json) | Keep the difference exactly at the smallest normal double as a control for the reader sequence. | 0 | 0 |
+| [Microsoft / Floating-point arithmetic in Excel](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) | [ms-reopen-same-edit](ms-reopen-same-edit/scenario.json) | Rewrite the input of just one reader with the same zero and check which scaled values and spill dimensions change. | 23 | 0 |
+| [Microsoft / Floating-point arithmetic in Excel](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) | [ms-reopen-source-edit](ms-reopen-source-edit/scenario.json) | Put the same zero in the source condition as well, then repeat the reader edit and switch branches. | 1 | 0 |
+| [Microsoft / Floating-point arithmetic in Excel](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) | [ms-reopen-together](ms-reopen-together/scenario.json) | Include both spills and their readers in the same range calculation after reading the saved zero. | 9 | 0 |
+| [Microsoft / Floating-point arithmetic in Excel](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) | [ms-reopen-volatile-array](ms-reopen-volatile-array/scenario.json) | Make the array source volatile and check whether its middle element recovers before any reader edit. | 0 | 0 |
+| [Microsoft / Floating-point arithmetic in Excel](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) | [ms-reopen-volatile-reader](ms-reopen-volatile-reader/scenario.json) | Put INDIRECT in one reader and compare its opening value with a direct reader beside it. | 28 | 0 |
+| [Microsoft / Floating-point arithmetic in Excel](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) | [ms-reopen-volatile-source](ms-reopen-volatile-source/scenario.json) | Put INDIRECT in the source so the saved zero can be replaced during opening. | 0 | 0 |
 
 ### What DCOUNT sees after clearing a record, growing a spill or reopening a book
 
@@ -2429,7 +2464,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 1027 cases against saved Excel readings.
+# Replay all 1042 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.

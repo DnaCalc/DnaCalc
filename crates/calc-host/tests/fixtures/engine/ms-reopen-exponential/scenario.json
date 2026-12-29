@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-reopen-exponential",
+  "shape": [
+    "reopen"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Floating-point arithmetic in Excel",
+    "url": "https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result",
+    "statement": "Excel has finite binary precision and a lower limit for normal numbers. Compare values on reopening with fresh calculations."
+  },
+  "description": "Compare a tiny EXP result with its saved readers and a fresh calculation, independently of cell precedents.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": "=EXP(-709)",
+          "C1": "=B1*2^1022",
+          "C2": "=B1=0",
+          "C3": "=SIGN(B1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calculate"],
+    ["calc-mode","manual"],
+    ["calculate-range","Grid!C1:C3"],
+    ["calculate-range","Grid!B1"],
+    ["calculate-range","Grid!C1:C3"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

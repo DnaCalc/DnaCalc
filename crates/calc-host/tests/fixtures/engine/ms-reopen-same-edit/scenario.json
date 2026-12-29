@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-reopen-same-edit",
+  "shape": [
+    "reopen"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Floating-point arithmetic in Excel",
+    "url": "https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result",
+    "statement": "Excel has finite binary precision and a lower limit for normal numbers. Compare values on reopening with fresh calculations."
+  },
+  "description": "Rewrite the input of just one reader with the same zero and check which scaled values and spill dimensions change.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1022,
+          "A2": 0,
+          "B1": "=1.5*2^-A1-2^-A1",
+          "C1": "=B1*2^1022",
+          "C2": "=B1*2^1022+A2",
+          "D1": "=SEQUENCE(1+4*C2)",
+          "E1": "=ROWS(D1#)",
+          "E2": "=SUM(D1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",0],
+    ["calculate"],
+    ["formula","Grid!F1","=B1*2^1022"],
+    ["set","Grid!A2",1],
+    ["set","Grid!A1",1022],
+    ["set","Grid!A2",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
