@@ -237,6 +237,8 @@ fn slopes_in_workbooks_agree_with_whole_trials() {
                     let mut weights = vec![0.0; results.len()];
                     weights[result] = 1.0;
                     let back = point.backward(&weights).swap_remove(input);
+                    // A step of a rounded value can lie between the two trials: such a slope says so.
+                    if let Slope::By { warning: Some(_), .. } = slope { *told.entry("with a warning").or_default() += 1; continue }
                     let own = match (slope, &back) {
                         // Terms that nearly cancel leave the last digits to the order in which they are added.
                         (Slope::By { slope: a, .. }, Slope::By { slope: b, .. }) if near(*a, *b, 1e-9) || (a - b).abs() < 1e-13 => *a,

@@ -74,7 +74,7 @@ impl Moving {
 /// The slopes of one operation for its arguments, given these and its value; `None` where no rule holds.
 fn rule(name: &str, given: &[f64], moves: &[bool], value: f64) -> Option<[f64; 2]> {
     const ROOT_OF_TAU: f64 = 2.506_628_274_631_000_2;
-    let density = |x: f64| (-0.5 * x * x).exp() / ROOT_OF_TAU;
+    let density = |x: f64| libm::exp(-0.5 * x * x) / ROOT_OF_TAU;
     let slopes = match (name, given) {
         ("+", [_, _]) => [1.0, 1.0],
         ("-", [_, _]) => [1.0, -1.0],
@@ -83,14 +83,14 @@ fn rule(name: &str, given: &[f64], moves: &[bool], value: f64) -> Option<[f64; 2
         ("*", &[x, y]) => [y, x],
         ("/", &[_, y]) => [1.0 / y, -value / y],
         ("%", [_]) => [0.01, 0.0],
-        ("^" | "POWER", &[x, y]) if x > 0.0 || x < 0.0 && !moves[1] => [y * value / x, if moves[1] { value * x.ln() } else { 0.0 }],
+        ("^" | "POWER", &[x, y]) if x > 0.0 || x < 0.0 && !moves[1] => [y * value / x, if moves[1] { value * libm::log(x) } else { 0.0 }],
         ("EXP", [_]) => [value, 0.0],
         ("LN", &[x]) => [1.0 / x, 0.0],
         ("LOG10", &[x]) => [1.0 / (x * std::f64::consts::LN_10), 0.0],
         ("SQRT", [_]) => [0.5 / value, 0.0],
         ("ABS", &[x]) => [x.signum(), 0.0],
-        ("SIN", &[x]) => [x.cos(), 0.0],
-        ("COS", &[x]) => [-x.sin(), 0.0],
+        ("SIN", &[x]) => [libm::cos(x), 0.0],
+        ("COS", &[x]) => [-libm::sin(x), 0.0],
         ("NORM.S.DIST", &[x, whole]) if !moves[1] => [if whole != 0.0 { density(x) } else { -x * value }, 0.0],
         ("NORMSDIST", &[x]) => [density(x), 0.0],
         ("NORM.S.INV" | "NORMSINV", [_]) => [1.0 / density(value), 0.0],
