@@ -31,6 +31,12 @@ The [paired cases](cases/drop-link.txt) failed on clean isolated master `487f6c2
 
 In a further 36 combinations per backend, 18 lost the formula. On Data and the original Results sheet, `C5` and `$C5` failed unless reopened between inserting and choosing. `C$5` and `$C$5` worked throughout. With a newly added Units sheet, even `Units!$C$5` failed unless the workbook was saved and reopened **before** inserting. Check that case alongside [sparkline sources on new sheets](sparkline-sales.md). The [earlier linked name case](drop-name.md) requires a name and creates the link after inserting. This case uses one sheet, no names and a link set before inserting.
 
+## The list can also show the wrong column
+
+The [third case](cases/drop-link.txt#L27) uses `ListFillRange` instead of `LinkedCell`. On a new Units sheet put 30 and 20 in D2:D3 and 18 and 40 in E2:E3. Point a drop-down on Data at `Units!$D$2:$D$3`. Delete empty column A and change the second source value, now in C3, to 39.
+
+Both engines showed **20, 40, 40, 40** for the second item before deletion, after deletion, after changing C3 and after XLSM reopen. Expect 20, 20, 39, 39. The saved worksheet has 39 in C3 and 40 in D3. The control properties and VML both keep `Units!$D$2:$D$3`. Reopening before the deletion kept the fixed reference on the correct data in the three-item comparison. Chart series reading the same amounts followed them throughout.
+
 ## Where to look
 
-[Setting the value](../../../crates/calc-host/src/automation/drawing_facts.rs#L2521-L2562) uses the [displayed link](../../../crates/calc-host/src/sparklines.rs#L506-L521) to [write the item number](../../../crates/calc-host/src/sparklines.rs#L397-L413). **Hypothesis:** the [live reference](../../../crates/calc-host/src/sparklines.rs#L28-L34) goes through [the name rewriter on the loaded workbook](../../../crates/calc-host/src/chart.rs#L1618-L1642), whereas [saving](../../../crates/calc-doc/src/save/structural.rs#L2405-L2425) rewrites a relative formula with a cell anchor. Check `ListFillRange` and column insertions on the same paths.
+[Setting the value](../../../crates/calc-host/src/automation/drawing_facts.rs#L2521-L2562) uses the [displayed link](../../../crates/calc-host/src/sparklines.rs#L506-L521) to [write the item number](../../../crates/calc-host/src/sparklines.rs#L397-L413). **Hypothesis:** the [live reference](../../../crates/calc-host/src/sparklines.rs#L28-L34) goes through [the name rewriter on the loaded workbook](../../../crates/calc-host/src/chart.rs#L1618-L1642), whereas [saving](../../../crates/calc-doc/src/save/structural.rs#L2405-L2425) rewrites a relative formula with a cell anchor. Both the linked cell and the list source use `current_reference`.

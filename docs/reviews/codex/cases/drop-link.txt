@@ -24,3 +24,17 @@ r = d.LinkedCell & "/" & s.Range("C6").Value2 & "/" & s.Range("C5").Formula & "/
 f = ThisWorkbook.Path & "\result.xlsm": s.Parent.SaveCopyAs f
 Set s = Workbooks.Open(f).Worksheets("Data"): Set d = s.DropDowns(1)
 r = r & ";" & d.LinkedCell & "/" & s.Range("C6").Value2 & "/" & s.Range("C5").Formula & "/" & s.Range("D7").Text
+# source on a new sheet after deleting blank column A | 20/20/39/39
+Dim y, d, f
+Set y = Worksheets.Add(After:=Worksheets(3)): y.Name = "Units"
+y.Range("D2:E2").Value = Array(30, 18): y.Range("D3:E3").Value = Array(20, 40)
+Set d = Worksheets("Data").DropDowns.Add(10,10,70,20)
+d.ListFillRange = "Units!$D$2:$D$3"
+r = d.List(2) & "/"
+y.Columns(1).Delete
+r = r & d.List(2) & "/"
+y.Range("C3").Value2 = 39
+r = r & d.List(2) & "/"
+f = ThisWorkbook.Path & "\list.xlsm": ThisWorkbook.SaveCopyAs f
+Set d = Workbooks.Open(f).Worksheets("Data").DropDowns(1)
+r = r & d.List(2)
