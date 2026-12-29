@@ -99,6 +99,7 @@ This snapshot covers all 1133 workbooks on 29 December 2026. Only the cases unde
 | Two arrays that grow into the same free cell at once | The array that has the cell keeps it. Otherwise neither the place nor the direction decides: the same change can end one way the first time and the other way the second. DNA Calc takes the first cell in row order. | `twospills-*`, `trialmeet-two-spills` |
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 | Not looked at yet: subtotals of GROUPBY and PIVOTBY after a key changes | The order in which a subtotal adds its rows, how groups sort when no subtotals show, and which spelling a repeated label gets. See [the experiment](#groupby-and-pivotby-after-a-key-changes). | `ms-groupedit-*` |
+| Not looked at yet: formulas that stop using their own value | What a circular formula shows after an edit takes its own cell out of the branch, or a ranked function no longer reads it. See [the experiment](#when-a-formula-stops-using-its-own-value). | `cw-loopoff-*`, `ms-distedit-*` |
 
 ## Further experiments
 
