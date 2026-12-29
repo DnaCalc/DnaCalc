@@ -52,6 +52,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Reopening a sheet changes a button caption](caption-space.md) so it no longer matches the cell that supplied the text | DNA Calc 278a68fb4 |
 | Open | [SHEET returns #N/A for an uppercase accented name](sheet-case.md) that resolves as a worksheet reference | DNA Calc 846a73c0e |
 | Open | [The workbook says a division by zero rises](undefined-response.md) when a client asks which way a result changes | DNA Calc 851ef0fbf |
+| Open | [The library benchmark edits the wrong worksheet](drive-sheet.md) and reads back the expected amount from that same wrong cell | DNA Calc 2c1d3a83c |
 | Open | [A failed model run passes comparison](failed-rerun.md) when the output folder still holds answers from a previous run | DNA Calc 2c1d3a83c |
 | Open | [The workbook fuzzer flags a correct table expansion](growth-check.md) as a broken reference | DNA Calc 0737b2069 |
 | Open | [The fuzzer rejects a fixed whole column](whole-reentry.md) because its displayed formula uses the recorded shorthand | DNA Calc d62ca0311 |
