@@ -542,3 +542,64 @@ fn symmetric_jump() {
         if x == 0. { 0. } else { x.signum() }
     });
 }
+
+#[test]
+fn undo_iteration() {
+    use calc_host::{
+        Axis, AxisChange, AxisEdit, CalcMode, CellEdit, IterationSettings, ProjectedValue,
+        ProjectionRequest, SessionCommand as Command, Unobserved, WorkBudget,
+    };
+    let run = |old: bool, insert: bool, undo: bool| {
+        let mut b = HostSession::open(
+            Arc::new(MemorySource::new(blank_package())), &Default::default(), Default::default(),
+        ).unwrap();
+        let sheet = b.host().sheets()[0].id();
+        let at = CellKey::new(sheet, 1, 1).unwrap();
+        let send = |b: &mut HostSession, command| {
+            assert!(b.execute(command).accepted());
+            while b.has_pending_calculation() {
+                b.advance(WorkBudget::UNLIMITED, &mut Unobserved);
+            }
+        };
+        let settings = IterationSettings::new(true, 1, 0.001);
+        send(&mut b, Command::SetCalcMode(CalcMode::Manual));
+        send(&mut b, Command::Edit { edits: vec![CellEdit::SetIteration(settings)] });
+        if old {
+            send(&mut b, Command::EnterCell { at, text: "=23+50".into() });
+            assert_eq!(calculated(&b, at), 73.);
+        }
+        let formula = "=IFERROR(A1+7,100)";
+        let edits = b.prepare_cell_entry(at, formula).unwrap();
+        send(&mut b, Command::Edit { edits });
+        let pending = |b: &HostSession| {
+            assert_eq!(b.host().calc_mode(), CalcMode::Manual);
+            assert_eq!(b.host().model().definitions().iteration(), settings);
+            assert_eq!(calc_host::shown_formula(b.host().model(), at).unwrap(), formula);
+            let p = calc_host::project(b.host(), &ProjectionRequest { cells: vec![at] }).unwrap();
+            let v = p.cells()[0].value();
+            assert!(!matches!(v, ProjectedValue::Calculated { .. }));
+            assert_eq!(v.shown().and_then(|x| x.as_number()), old.then_some(73.));
+        };
+        pending(&b);
+        if insert {
+            send(&mut b, Command::EditAxis(AxisEdit::new(sheet, Axis::Rows, AxisChange::Insert, 10, 1).unwrap()));
+            pending(&b);
+        }
+        if undo {
+            send(&mut b, Command::Undo);
+            pending(&b);
+        }
+        let results = [0, 1].map(|_| {
+            send(&mut b, Command::Recalculate);
+            calculated(&b, at)
+        });
+        println!("previous 73={old}, insert row 10={insert}, undo={undo}: {results:?}");
+        results.map(f64::to_bits)
+    };
+    let expected = [7f64, 14.].map(f64::to_bits);
+    for old in [false, true] {
+        assert_eq!(run(old, false, false), expected);
+        assert_eq!(run(old, true, false), expected);
+    }
+    assert_eq!([false, true].map(|old| run(old, true, true)), [expected; 2]);
+}

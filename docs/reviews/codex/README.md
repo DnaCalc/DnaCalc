@@ -25,6 +25,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Changing a caption changes the text of VBA code on reopen](form-caption.md) in a standalone Windows-1252 form | CalcForms 3c6bba2 |
 | Open | [Pasting a table heading and a formula together keeps the old number](paste-header.md) in manual mode, and new formulas read it | DNA Calc ef08af54e |
 | Open | [Reopening before deleting a column changes a new formula's result](moved-fixed.md) from 111 to 99 in manual mode | DNA Calc 851ef0fbf |
+| Open | [Undoing an empty row changes a counter from 7 to 80](undo-iteration.md) when a program defers the first calculation | DNA Calc 2c1d3a83c |
 | Open | [An App checks a new quantity against the previous row's limit](entry-relative.md), storing invalid quantities or refusing valid ones | DNA Calc 6c40827c2 |
 | Open | [An App accepts a formula that breaks a fixed Stop rule](entry-formula.md) even when it refuses the same number | DNA Calc d8235ca46 |
 | Open | [Editing a numerator loses both array results and their total](array-ratios.md) because a previous-row division is refused as circular | DNA Calc 96f49e65d |
