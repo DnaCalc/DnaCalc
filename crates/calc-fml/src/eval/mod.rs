@@ -852,8 +852,9 @@ pub struct UserFunctionEffects {
     pub(crate) watching: bool,
     /// Only functions that promise to use their arguments alone are called.
     pub(crate) withheld: bool,
-    /// A person asked for this value: functions are called, also where the values are only looked at.
-    pub(crate) asked: bool,
+    /// What functions are called for. For [`calc_func::CallPurpose::Entry`] they are called also where the values are
+    /// only looked at.
+    pub(crate) purpose: calc_func::CallPurpose,
 }
 
 /// Maximum number of name-body invocation records retained per formula evaluation.
@@ -931,25 +932,25 @@ pub struct UserCallRecord {
 impl UserFunctionEffects {
     /// For an evaluation that a function ends when it does something its arguments don't account for. A function whose
     /// registration tells as much is not called.
-    pub fn watching() -> Self {
-        Self { watching: true, ..Self::default() }
+    pub fn watching(purpose: calc_func::CallPurpose) -> Self {
+        Self { watching: true, purpose, ..Self::default() }
     }
 
     /// For a value that a person asks for while they type a formula. The cells hold what they show, so a function may
     /// read them and the workbook. One that gives its value later, or takes it from a live source, has none.
     pub fn asked() -> Self {
-        Self { asked: true, ..Self::default() }
+        Self { purpose: calc_func::CallPurpose::Entry, ..Self::default() }
     }
 
     /// Whether a function that does this ends the evaluation.
     pub(crate) fn ends(&self, what: &calc_func::BeyondArguments) -> bool {
-        use calc_func::BeyondArguments::{Later, LiveData};
-        self.watching || self.asked && matches!(what, Later | LiveData)
+        use calc_func::BeyondArguments::{HeldBack, Later, LiveData};
+        self.watching || self.purpose == calc_func::CallPurpose::Entry && matches!(what, Later | LiveData | HeldBack(_))
     }
 
     /// As [`Self::watching`], and no function is called but those that promise to use their arguments alone.
-    pub fn withholding() -> Self {
-        Self { withheld: true, ..Self::watching() }
+    pub fn withholding(purpose: calc_func::CallPurpose) -> Self {
+        Self { withheld: true, ..Self::watching(purpose) }
     }
 
     /// Conservative callback/request evidence, excluding passive definition-body telemetry.
@@ -972,7 +973,7 @@ impl UserFunctionEffects {
     }
     /// The first thing a function did in the evaluation that its arguments don't account for, with the function's name.
     pub fn beyond_arguments(&self) -> Option<(&str, calc_func::BeyondArguments)> {
-        self.beyond.as_ref().map(|(name, what)| (&**name, *what))
+        self.beyond.as_ref().map(|(name, what)| (&**name, what.clone()))
     }
     /// Returns the RTD inputs observed by the evaluation.
     pub fn external_inputs(&self) -> &[calc_func::RtdRead] {

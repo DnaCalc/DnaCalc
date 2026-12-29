@@ -202,6 +202,7 @@ pub(crate) fn trials(
         state.iter().map(|(at, value)| Ok((own(*at)?, given(value)?))).collect::<Result<Vec<_>, Refusal>>()
     }).collect::<Result<Vec<_>, _>>()?;
     let answers = host.with_fast_calc_of(|fast| {
+        let fast = fast.exploring();
         let fast = if calls { fast } else { fast.without_calls() };
         let mut answers = Vec::new();
         for state in states {

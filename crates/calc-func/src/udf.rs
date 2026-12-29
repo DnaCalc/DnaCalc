@@ -406,7 +406,7 @@ pub enum ReferenceRead {
 
 /// What a user function did, in one call, that its arguments don't account for. Such a call can't stand for what the
 /// function would give if cells held other values.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum BeyondArguments {
     /// It made its formula volatile.
     Volatile,
@@ -420,6 +420,39 @@ pub enum BeyondArguments {
     Later,
     /// It wasn't called, because user functions aren't at this moment.
     NotCalled,
+    /// It asked not to be used at this moment, for this reason ([`UserFunctionContext::hold_back`]).
+    HeldBack(std::sync::Arc<str>),
+}
+
+/// What user functions are called for (docs/design/fast-calc/SPEC.md, 5.5).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum CallPurpose {
+    /// The workbook is calculated.
+    #[default]
+    Calculation,
+    /// Goal Seek or another search tries values.
+    Search,
+    /// A person looks at what other values would give, and nobody entered them.
+    Exploring,
+    /// A person enters a formula and sees what it comes to.
+    Entry,
+}
+
+impl CallPurpose {
+    /// Whether a person only looks, and has not asked for a result to keep.
+    pub fn is_exploratory(self) -> bool {
+        matches!(self, Self::Exploring | Self::Entry)
+    }
+
+    /// The word that a function gets.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Calculation => "calculation",
+            Self::Search => "search",
+            Self::Exploring => "exploring",
+            Self::Entry => "entry",
+        }
+    }
 }
 
 /// A user function. The default host entry reads references eagerly; adapters can instead
@@ -558,6 +591,15 @@ pub trait UserFunctionContext {
     /// The cells of the formula responsible for the call: more than one for an array formula entered over a range.
     fn caller_area(&self) -> Option<crate::value::GridArea> {
         self.caller().map(crate::value::GridArea::cell)
+    }
+    /// What the function is called for.
+    fn purpose(&self) -> CallPurpose {
+        CallPurpose::default()
+    }
+    /// The function gives no result now, for this reason: what it returns is thrown away. False where that can't be, as
+    /// in an ordinary calculation.
+    fn hold_back(&mut self, _reason: &str) -> bool {
+        false
     }
     /// The calculation's settings: the workbook's date system, the host's locale profile and the
     /// clock. `None` when the host gives none; a call that needs one of them refuses.

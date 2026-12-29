@@ -90,7 +90,7 @@ pub use calc_func::{
 mod callable;
 pub mod rtd;
 pub use calc_func::{
-    BeyondArguments, ReferenceRead, UserFunction, UserFunctionContext, UserFunctionInvocation, UserFunctionStep,
+    BeyondArguments, CallPurpose, ReferenceRead, UserFunction, UserFunctionContext, UserFunctionInvocation, UserFunctionStep,
     UserInvocationFrame, UserReevaluationReason, UserView, AppSettings,
 };
 pub use callable::{

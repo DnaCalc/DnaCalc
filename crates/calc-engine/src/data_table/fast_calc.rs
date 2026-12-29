@@ -76,6 +76,7 @@ pub struct FastCalc<'a> {
     precision_as_displayed: bool,
     functions: Option<calc_fml::CallableTable>,
     withheld: bool,
+    purpose: calc_fml::CallPurpose,
     circular: BTreeSet<CellKey>,
     sets: AffectedSets,
     /// For the changed cells of a trial.
@@ -137,6 +138,7 @@ impl<'a> FastCalc<'a> {
             precision_as_displayed,
             functions: None,
             withheld: false,
+            purpose: calc_fml::CallPurpose::Search,
             circular: state.circular_cells().into_iter().collect(),
             sets: AffectedSets::default(),
             behind: RefCell::default(),
@@ -153,6 +155,12 @@ impl<'a> FastCalc<'a> {
     /// moment at which nobody asked for them (docs/design/fast-calc/SPEC.md, 5.5).
     pub fn without_calls(mut self) -> Self {
         self.withheld = true;
+        self
+    }
+
+    /// For a person who looks at what other values would give, where the functions are told so. Else they hear of a search.
+    pub fn exploring(mut self) -> Self {
+        self.purpose = calc_fml::CallPurpose::Exploring;
         self
     }
 
@@ -213,6 +221,7 @@ impl<'a> FastCalc<'a> {
             reads: RefCell::default(),
             sizes: RefCell::default(),
             withheld: self.withheld,
+            purpose: self.purpose,
         };
         let what_if = WhatIf {
             trial: Some(&trial),

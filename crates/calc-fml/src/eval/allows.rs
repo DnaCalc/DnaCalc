@@ -18,6 +18,8 @@ pub enum Why {
     Asynchronous,
     /// User functions aren't called at this moment, and the formula calls one.
     NotCalled,
+    /// A user function asked not to be used while values are tried, for this reason.
+    HeldBack(String),
     /// The value comes from outside: RTD, a web service, a file.
     LiveData,
     /// The cell belongs to a data table that the inputs change.
@@ -63,6 +65,7 @@ impl Why {
             Self::AsksTheWorkbook => "AsksTheWorkbook",
             Self::Asynchronous => "Asynchronous",
             Self::NotCalled => "NotCalled",
+            Self::HeldBack(_) => "HeldBack",
             Self::LiveData => "LiveData",
             Self::DataTable => "DataTable",
             Self::Circular => "Circular",
@@ -83,7 +86,7 @@ impl Why {
     pub fn is_of_a_user_function(&self) -> bool {
         matches!(
             self,
-            Self::Volatile | Self::ReadsOtherCells(_) | Self::AsksTheWorkbook | Self::Asynchronous | Self::NotCalled | Self::LiveData | Self::UserFunction
+            Self::Volatile | Self::ReadsOtherCells(_) | Self::AsksTheWorkbook | Self::Asynchronous | Self::NotCalled | Self::HeldBack(_) | Self::LiveData | Self::UserFunction
         )
     }
 }
@@ -97,6 +100,7 @@ impl From<BeyondArguments> for Why {
             BeyondArguments::Workbook => Self::AsksTheWorkbook,
             BeyondArguments::Later => Self::Asynchronous,
             BeyondArguments::NotCalled => Self::NotCalled,
+            BeyondArguments::HeldBack(reason) => Self::HeldBack(reason.to_string()),
         }
     }
 }

@@ -1399,7 +1399,8 @@ fn run(
                 id.and_then(|id| state.registrations.get(&id).cloned())
             };
             let Some(registration) = registration else {
-                return Ok(Some(CalcValue::error(WorksheetErrorCode::Name)));
+                let own = text(&values[0]).ok().and_then(|name| exploring(&name, &values[1..], match &mut frame.context { Some(context) => Some(&mut **context), None => None }));
+                return Ok(Some(own.unwrap_or_else(|| CalcValue::error(WorksheetErrorCode::Name))));
             };
             if registration.uses.get() == 0 {
                 return Ok(Some(CalcValue::error(WorksheetErrorCode::Name)));
@@ -1717,6 +1718,19 @@ fn register(frame: &mut Frame<'_>, values: &[CalcValue]) -> Result<CalcValue, (i
     state.names.insert(key, id);
     state.registered_revision += 1;
     Ok(CalcValue::number(id as f64))
+}
+
+/// The two functions of DNA Calc that tell a function what it is called for and let it hold back
+/// (docs/design/fast-calc/SPEC.md, 5.5). Excel doesn't know their names and gives `#NAME?`, so one add-in serves both.
+fn exploring(name: &str, values: &[CalcValue], context: Option<&mut dyn UserFunctionContext>) -> Option<CalcValue> {
+    if name.eq_ignore_ascii_case("DNACALC.PURPOSE") {
+        Some(CalcValue::text(ExcelText::from_interop_assignment(context.map(|context| context.purpose()).unwrap_or_default().word())))
+    } else if name.eq_ignore_ascii_case("DNACALC.HOLDBACK") {
+        let reason = values.first().and_then(|value| text(value).ok()).unwrap_or_default();
+        Some(CalcValue::logical(context.is_some_and(|context| context.hold_back(&reason))))
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]

@@ -560,6 +560,8 @@ struct Trial<'a> {
     reads: RefCell<Option<BTreeMap<CellKey, CalcValue>>>,
     /// No user function is called but those that promise to use their arguments alone.
     withheld: bool,
+    /// What user functions are called for.
+    purpose: calc_fml::CallPurpose,
     /// The arrays whose size it asks for.
     sizes: RefCell<BTreeSet<CellKey>>,
 }
@@ -833,8 +835,8 @@ impl WhatIf<'_> {
             None => instance.plan().calls_only_on_arguments(functions),
         });
         let mut effects = match self.trial {
-            Some(trial) if trial.withheld => calc_fml::UserFunctionEffects::withholding(),
-            _ => calc_fml::UserFunctionEffects::watching(),
+            Some(trial) if trial.withheld => calc_fml::UserFunctionEffects::withholding(trial.purpose),
+            _ => calc_fml::UserFunctionEffects::watching(self.trial.map(|trial| trial.purpose).unwrap_or_default()),
         };
         let mut reader = WhatIfReader { what_if: self, denial: Cell::new(None) };
         let mut scratch = EvalScratch::new();
