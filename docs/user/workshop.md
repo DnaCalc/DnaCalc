@@ -46,6 +46,10 @@ A built add-in loads through the [Add-ins window](add-ins.md#load-an-add-in), wh
 Most people who make add-ins with Excel-DNA do it in Microsoft's Visual Studio, on Windows. You can go on exactly as you do for Excel. The
 Workshop finds Visual Studio 2022 and 2026, and a project in your list opens there.
 
+**Start a new add-in.** Run `dotnet new install ExcelDna.Templates` once. From then on Visual Studio's **Create a new project** lists
+**Excel-DNA Add-In with function**. The template names .NET 6, which Microsoft no longer supports: in the project file, change
+`net6.0-windows` to `net10.0-windows`.
+
 **Start DNA Calc with F5.** Press **Add DNA Calc to its Run button** beside your project in the Workshop. In Visual Studio, click the arrow
 beside the green Run button and choose **DNA Calc**. From then on F5 builds the add-in, starts DNA Calc with it, and stops at your
 breakpoints. Choose **Excel** from the same arrow to go back. This works for .NET and for .NET Framework 4.8.
