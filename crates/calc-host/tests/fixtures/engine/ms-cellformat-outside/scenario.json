@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-cellformat-outside",
+  "shape": [
+    "cellformat"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "CELL function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/cell-function",
+    "statement": "Microsoft advises recalculation to update CELL(\"format\",reference) after changing the number format of the referenced cell."
+  },
+  "description": "Format an unrelated blank, then change the input format and calculate just the direct reader.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "F1": "=CELL(\"format\",A1)",
+          "F2": "=F1&\"!\"",
+          "F3": "=A1+1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["number-format","Grid!H8","0.00"],
+    ["calculate"],
+    ["number-format","Grid!A1","0.00"],
+    ["calculate-range","Grid!F1"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

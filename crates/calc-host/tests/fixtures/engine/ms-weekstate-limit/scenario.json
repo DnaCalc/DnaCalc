@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-weekstate-limit",
+  "shape": [
+    "weekstate"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "WEEKNUM function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/weeknum-function",
+    "statement": "Microsoft specifies #NUM! for a return type outside the listed range. Test whether earlier calls change this result."
+  },
+  "description": "Start with ISO weeks, cross from 21 to 22, switch the earlier call from Monday to Sunday, then return to a valid type.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 44928,
+          "A2": 2,
+          "A3": 21,
+          "F1": "=0*WEEKNUM(A1,A2)+WEEKNUM(A1,A3)",
+          "F2": "=WEEKNUM(A1,1)",
+          "F3": "=WEEKNUM(A1,2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!A3","22"],
+    ["type","Grid!A2","1"],
+    ["type","Grid!A3","-1"],
+    ["type","Grid!A3","0"],
+    ["type","Grid!A3","99"],
+    ["type","Grid!A2","12"],
+    ["type","Grid!A3","2"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

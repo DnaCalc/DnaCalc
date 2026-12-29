@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-cellformat-sections",
+  "shape": [
+    "cellformat"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "CELL function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/cell-function",
+    "statement": "Microsoft advises recalculation to update CELL(\"format\",reference) after changing the number format of the referenced cell."
+  },
+  "description": "Use colored negative and parenthesized sections. Change the sign without changing the number format.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1234,
+          "F1": "=CELL(\"format\",A1)",
+          "F2": "=CELL(\"color\",A1)",
+          "F3": "=CELL(\"parentheses\",A1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["number-format","Grid!A1","#,##0;[Red](#,##0)"],
+    ["calculate"],
+    ["type","Grid!A1","-1234"],
+    ["number-format","Grid!A1","0;[Red](0)"],
+    ["calculate"],
+    ["number-format","Grid!A1","(0);[Red]0"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
