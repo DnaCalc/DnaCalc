@@ -1099,9 +1099,13 @@
     {"id":"view.other","args":null,"label":"Go to the other view"},
     {"id":"view.show","args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"label":"Show a view"},
     {"id":"view.what-if","args":null,"label":"Show What-if"},
+    {"id":"what-if.act","args":null,"label":"What if we do this?","enabled_when":"block:what-if","chords":[{"chord":"1","when":"block:what-if","layer":"view"}]},
     {"id":"what-if.every","args":null,"label":"Show every input","enabled_when":"block:what-if","chords":[{"chord":"A","when":"block:what-if","layer":"view"}]},
     {"id":"what-if.keep","args":null,"label":"Keep the values you try as a case","enabled_when":"block:what-if && writable","chords":[{"chord":"K","when":"block:what-if && writable","layer":"view"}]},
+    {"id":"what-if.matters","args":null,"label":"What matters?","enabled_when":"block:what-if","chords":[{"chord":"2","when":"block:what-if","layer":"view"}]},
     {"id":"what-if.now","args":null,"label":"Back to the values of the worksheet","enabled_when":"block:what-if","chords":[{"chord":"0","when":"block:what-if","layer":"view"}]},
+    {"id":"what-if.sure","args":null,"label":"How sure?","enabled_when":"block:what-if","chords":[{"chord":"4","when":"block:what-if","layer":"view"}]},
+    {"id":"what-if.takes","args":null,"label":"What does it take?","enabled_when":"block:what-if","chords":[{"chord":"3","when":"block:what-if","layer":"view"}]},
     {"id":"workshop.open","args":null,"label":"Workshop: editors for macros, Python and add-in projects","enabled_when":"!editing && !mode:key-tips","chords":[{"chord":"Alt+Shift+F11","when":"!editing && !mode:key-tips","layer":"view"}]}
   ],
   "panels": [
