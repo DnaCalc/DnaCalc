@@ -1,6 +1,6 @@
 # Mini-Apps: a workbook that opens as an App
 
-Design, 29 December 2026. Step 1 is built.
+Design, 29 December 2026. Steps 1 and 2 are built.
 
 A mini-App is an ordinary Excel workbook with three things in it: an App page (`dna.page/1`), a note that says *open as this App* (an
 arrangement with the App alone, in the workbook's own `arrangement` document), and, if the maker wants it, Excel's Protect Workbook
@@ -24,6 +24,38 @@ type stays out of the file, and closing asks nothing.
 
 **Looking inside.** *Show the workbook* opens the Grid and all views in the same window. *Show only the App* goes back.
 
+## Pages
+
+A workbook has one App, and an App can have several pages. With a second page it gets a menu under its name: a row of page names, and one
+list on a phone. All pages show the same workbook, so what is entered on one page counts on every other at once.
+
+- A page is made, named, moved and removed in the App builder, and a part can move to another page. The builder shows one page at a time, the
+  same one as the App. Removing the last page but one takes the menu away.
+- *Add a button that goes to* puts a button for another page on this one. It follows the page when its name changes. Ctrl+Page Down and
+  Ctrl+Page Up go to the next and the previous page, as they do between worksheets.
+- *Reset* and *Print* are for the page that shows. *Compare from here*, scenarios and *Apply inputs* are for the whole App.
+- Which page shows belongs to the window. An App opens at its first page. A link or a command line that names a page is not built; a
+  published web page can have it as `#page=Schedule`.
+
+In the file this is the App page as before, with `tabs` as its root (`dna.page/1`), so an older DNA Calc also shows the pages.
+
+## A form that adds a row to a list
+
+An App can hold an **entry form** for a table of the workbook, as a questionnaire fills a sheet. It has a field for each column, and *Submit*
+puts the row at the bottom of the table.
+
+- The columns come from the table. A column with a formula has no field: the new row calculates it. A list of allowed values gives a list to
+  choose from, a checkbox a checkbox. The input message of the data validation stands under its field.
+- A field must be filled in when its column has data validation without *Ignore blank*. An entry that the validation refuses stays in its
+  field with the reason, and no row is added.
+- The row is one step for Undo. A table takes in the empty row under it. With a total row, or something else under it, it makes room first.
+  A table on a protected worksheet takes no new row, as in Excel.
+- What is typed and not submitted stays while the person looks at another page, and is not saved.
+
+The rows are in the workbook, so this is for one person at a time, or for a file that goes round. Many people who fill in one list need a
+place where the workbook lives, which is the hosted service. The form then stays as it is, and only where Submit sends the row changes
+(`send` in `apps/dna-kit/src/page/entry.rs`).
+
 | The workbook has | *Show the workbook* in DNA Calc | In Excel |
 |---|---|---|
 | no protection | opens at once | opens as usual |
@@ -39,6 +71,10 @@ calculates on a server today and does not refuse the rest yet.
 
 - `apps/dna-kit/src/arrange/mini_app.rs` decides once for each workbook, when its presentation arrives, whether the window shows the App
   alone. It does not follow later changes, so the maker's window does not jump.
+- `PageRenderer` draws the menu of pages; `apps/dna-view-app/src/pages.rs` holds which page shows and the page commands. The blocks are
+  `page-link` and `entry-form`.
+- A table on a page is bound to the table by its name, so it also shows the rows that are added later. An App page made before
+  29 December holds the table's range: take the table off the page and add it again.
 - The password is checked with `Operation::CheckStructurePassword` (contract 1.119), which changes nothing.
 - `PageRenderer` puts what a person sets beside what follows from it, for a page that is a plain list with both. A page with a layout of
   its own keeps it, and so does a printed one.
@@ -63,8 +99,9 @@ added to a signed program breaks its signature, and every App would be a new, un
 ## Order
 
 1. The mini-App in a file, and the look of the App and its builder. Built.
-2. Several Apps in a workbook, a start that asks for fields and results, editing on the page itself.
-3. Calculator or form, and stable names for fields and results.
-4. The web folder, with `dnacalc publish`.
-5. The single HTML file, then a smaller player for it.
-6. Links that carry values, pages that we host, the compiled calculation.
+2. Several pages with a menu, and a form that adds a row to a list. Built.
+3. A start that asks for fields and results, editing on the page itself.
+4. Calculator or form, and stable names for fields and results.
+5. The web folder, with `dnacalc publish`.
+6. The single HTML file, then a smaller player for it.
+7. Links that carry values, pages that we host, the compiled calculation.

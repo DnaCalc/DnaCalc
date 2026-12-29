@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-filterband-all",
+  "shape": [
+    "filterband"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://www.decisionmodels.com/calcsecretsi.htm",
+    "section": "Autofilter",
+    "statement": "Williams reports that applying AutoFilter marks formulas within the filtered range for recalculation even when the criterion stays the same."
+  },
+  "description": "Apply a criterion that retains every row while H2 stays empty.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Amount",
+          "A2": 2,
+          "A3": 4,
+          "D4": 8,
+          "F1": "=SUBTOTAL(9,D4)+0*H2",
+          "H8": 0
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",4,1],
+    ["filter","Grid!A1:A3",1,"<9"],
+    ["calculate"],
+    ["filter-off","Grid"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

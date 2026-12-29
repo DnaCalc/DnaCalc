@@ -15,8 +15,8 @@ Both page and Windows builds explicitly use this workspace's `target` directory,
 artifact paths the packager reads even when `CARGO_TARGET_DIR` is inherited from the caller.
 
 `cargo xtask package installer [--out DIR] [--wixl PATH]` builds those folders, then two unsigned
-per-user MSIs with wixl (msitools 0.106). To package existing folders without rebuilding, pass
-`--package DIR`; both folders and their `package-manifest.json` must be present. The command checks
+per-user MSIs with wixl, `msibuild` and `msiinfo` (msitools 0.103 or 0.106; the last two beside
+`PATH`, or on the search path). To package existing folders without rebuilding, pass `--package DIR`; both folders and their `package-manifest.json` must be present. The command checks
 every input size and SHA-256, takes the version and commit from that manifest, and writes:
 
 - `DNA-Calc-<version>-win-x64.msi` and `DNA-OneCalc-<version>-win-x64.msi`;
