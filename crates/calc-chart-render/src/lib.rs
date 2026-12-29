@@ -4,6 +4,7 @@
 mod custom_geometry;
 pub mod drawn;
 mod hierarchy;
+mod metafile;
 mod omml;
 pub mod picture;
 mod raster;
