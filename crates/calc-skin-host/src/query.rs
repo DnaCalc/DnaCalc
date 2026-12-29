@@ -1627,7 +1627,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         | WorkbookQuery::Issues { .. }
         | WorkbookQuery::Structure { .. }
         | WorkbookQuery::OutputCandidates { .. } => Some("Choose a smaller worksheet area"),
-        WorkbookQuery::InputCandidates { .. } => Some("Choose a smaller worksheet area or open Forms maker"),
+        WorkbookQuery::InputCandidates { .. } => Some("Choose a smaller worksheet area or open the App builder"),
         WorkbookQuery::CalculationScope { .. } => Some("Show fewer results on the page"),
         WorkbookQuery::Objects { .. } => Some("Choose a sheet with fewer objects or increase the budget"),
         WorkbookQuery::ChartImage { .. } => Some("Choose a chart with fewer points"),

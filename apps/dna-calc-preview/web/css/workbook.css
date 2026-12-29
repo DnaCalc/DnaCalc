@@ -1181,6 +1181,9 @@
 }
 @media (max-width: 38rem) {
     .dna-book-name { inline-size: 3.5rem; }
+    /* On a phone the bar keeps the mark, and its room goes to the workbook and the view. */
+    .dna-book-mast { gap: var(--dna-gap-1); padding-inline: var(--dna-gap-1); }
+    .dna-book-mast > strong { display: none; }
     .dna-book-bridge { flex-wrap: wrap; }
     .dna-book-seam { flex-basis: 100%; }
 }

@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-filterresize-hide",
+  "shape": [
+    "filterresize"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/subtotal-function",
+    "section": "SUBTOTAL function",
+    "statement": "Codes 9 and 109 both exclude filtered rows. Code 9 includes manually hidden rows and code 109 excludes them."
+  },
+  "description": "Filter Stock, then hide the row below it by hand. Read that row alone and as part of a longer range.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Amount",
+          "A2": 2,
+          "A3": 4,
+          "A4": 8,
+          "D2": 2,
+          "D3": 4,
+          "D4": 8,
+          "F3": "=SUBTOTAL(9,D2:D4)",
+          "F4": "=SUBTOTAL(109,D2:D4)",
+          "F1": "=SUBTOTAL(9,D4)",
+          "F2": "=SUBTOTAL(109,D4)"
+        },
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "A1:A3"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:A3",1,"<4"],
+    ["hide-rows","Grid",4,1],
+    ["calculate"],
+    ["calculate-full"],
+    ["show-rows","Grid",4,1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -554,6 +554,7 @@ fn operation_label(operation: &Operation) -> &'static str {
         Operation::PasteCut { .. } => "Paste",
         Operation::Protect { .. } => "Protection",
         Operation::Unprotect { .. } => "Unprotect",
+        Operation::CheckStructurePassword { .. } => "Password",
         Operation::ChangeEditRange { .. } => "Allow Edit Ranges",
         Operation::UnlockRange { .. } => "Unlock Range",
         Operation::ClearCopyMark { .. } => "Clear copy mark",

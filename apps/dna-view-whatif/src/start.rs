@@ -2,7 +2,7 @@
 //! cells on a worksheet of its own.
 
 use crate::edits;
-use crate::state::State;
+use crate::state::{self, State};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{CellFormatting, Change, ModelChange};
 use dna_kit::Session;
@@ -53,7 +53,7 @@ const READY: [Ready; 3] = [
     },
 ];
 
-fn make(session: Session, ready: &'static Ready) -> Result<(), String> {
+fn make(session: Session, state: State, ready: &'static Ready) -> Result<(), String> {
     const LABEL: &str = "Make a model to try";
     // The workbook takes a format as a change of its own, for the worksheet that was made.
     let made = StoredValue::new(None);
@@ -69,7 +69,9 @@ fn make(session: Session, ready: &'static Ready) -> Result<(), String> {
         made.set_value(Some(sheet));
         ready.rows.iter().enumerate().flat_map(|(row, (label, value))| [(1, *label), (2, *value)].map(|(column, text)| (row, column, text)))
             .filter(|(_, _, text)| !text.is_empty())
-            .map(|(row, column, text)| enter(Key(sheet.0, sheet.1, row as u32 + 1, column), text)).collect()
+            .map(|(row, column, text)| enter(Key(sheet.0, sheet.1, row as u32 + 1, column), text))
+            // The choice stays when another model is opened after this one. A view that can't be written shows it all the same.
+            .chain(state::written(session, state).unwrap_or_default()).collect()
     }, formats)
 }
 
@@ -87,7 +89,7 @@ pub(crate) fn page(session: Session, state: State) -> impl IntoView {
                         <button type="button" data-what-if-ready=ready.id on:click=move |_| {
                             // Who chooses a model to try has said what to look at.
                             state.setting.update(|setting| setting.begun = true);
-                            told(session, make(session, ready));
+                            told(session, make(session, state, ready));
                         }>
                             <strong>{ready.name}</strong>
                             <span>{ready.what}</span>

@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **770 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **780 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 770 or select a group](#run-from-the-repository-root).
+[Run all 780 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -85,6 +85,34 @@ This snapshot covers all 947 workbooks on 29 December 2026. Only the cases under
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 
 ## Further experiments
+
+### Resizing a filtered table and hiding a row below it
+
+[Microsoft](https://support.microsoft.com/en-us/excel/reapply-a-filter-and-sort-or-clear-a-filter) says applying a filter again can change the result after edits or recalculation. We asked whether resizing Stock has the same effect. [DNA Calc checks the criteria when the filter area changes](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-host/src/tables.rs#L2068-L2089). In these tests a repeated filter step sends the same criterion to the current table range. It uses [Range.AutoFilter](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/tools/excel-session/scenario-job.ps1#L229-L232) in Excel and [TableFilter](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/tools/workbook-cases/src/scenario/edits.rs#L364-L382) in DNA Calc.
+
+- **Grow.** [Filter 2 and 4 for values below 4](ms-filterresize-grow/scenario.json), then extend Stock over 8 at step 2. Excel gives 10 (`n:4024000000000000`) for `SUBTOTAL(9,Stock[Amount])`. DNA Calc gives 2 (`n:4000000000000000`). Full calculation preserves the difference. Issuing the criterion again gives 2 in both. [Adding 1 instead](ms-filterresize-pass/scenario.json) agrees throughout.
+- **Change an existing row.** Change the filtered 4 to 3 [directly](ms-filterresize-edit/scenario.json) or [through a formula](ms-filterresize-formula/scenario.json), then extend Stock over 1. Excel includes 2 and 1. DNA Calc also includes 3. [Resizing to the same area](ms-filterresize-stay/scenario.json) leaves 3 excluded in both until the next filter step.
+- **Shrink.** [Remove the filtered 8 from Stock](ms-filterresize-shrink/scenario.json) while keeping the worksheet cells. Column D holds the same numbers outside the table. Both subtotals over D2:D4 stay at 2 in Excel even after calculating their cells directly. DNA Calc gives 10. Full calculation brings Excel to 10. [Removing a visible row](ms-filterresize-visible/scenario.json) agrees throughout. [Growing back immediately](ms-filterresize-regrow/scenario.json) gives Excel 10 inside Stock and 2 in column D until full calculation. DNA Calc gives 2 for both until the criterion is issued again, when both engines agree on 2.
+- **Hide outside the table.** [Microsoft describes how SUBTOTAL treats hidden rows](https://support.microsoft.com/en-us/excel/functions/subtotal-function). [With Stock filtered](ms-filterresize-hide/scenario.json), hide row 4 just below it. Excel gives zero (`n:0000000000000000`) for `SUBTOTAL(9,D4)`. DNA Calc gives 8 (`n:4020000000000000`). Code 109 gives zero in both. Showing the row restores agreement. [Without the filter](ms-filterresize-nofilter/scenario.json), both engines include the hidden 8 with code 9.
+
+```powershell
+cargo xtask scenario --case ms-filterresize-edit --case ms-filterresize-formula --case ms-filterresize-grow --case ms-filterresize-hide --case ms-filterresize-nofilter --case ms-filterresize-pass --case ms-filterresize-regrow --case ms-filterresize-shrink --case ms-filterresize-stay --case ms-filterresize-visible --out target/filter-resize
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 10 workbooks and 84 states. Of 204 formula readings, 173 matched and 31 differed. A fresh Excel session reproduced all 84 states in 10 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Reapply a filter and sort, or clear a filter](https://support.microsoft.com/en-us/excel/reapply-a-filter-and-sort-or-clear-a-filter) | [ms-filterresize-edit](ms-filterresize-edit/scenario.json) | Change a filtered 4 to 3. Extend Stock over a matching value and reissue the filter. | 2 | 0 |
+| [Microsoft / Reapply a filter and sort, or clear a filter](https://support.microsoft.com/en-us/excel/reapply-a-filter-and-sort-or-clear-a-filter) | [ms-filterresize-formula](ms-filterresize-formula/scenario.json) | Let a formula in the filtered row change from 4 to 3. Calculate before extending Stock. | 2 | 0 |
+| [Microsoft / Reapply a filter and sort, or clear a filter](https://support.microsoft.com/en-us/excel/reapply-a-filter-and-sort-or-clear-a-filter) | [ms-filterresize-grow](ms-filterresize-grow/scenario.json) | Extend Stock over an 8 that fails the current filter. Calculate before issuing the filter again. | 3 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-filterresize-hide](ms-filterresize-hide/scenario.json) | Filter Stock, then hide the row below it by hand. Read that row alone and as part of a longer range. | 6 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-filterresize-nofilter](ms-filterresize-nofilter/scenario.json) | Hide the row below Stock without filtering. Use the same four readers. | 0 | 0 |
+| [Microsoft / Reapply a filter and sort, or clear a filter](https://support.microsoft.com/en-us/excel/reapply-a-filter-and-sort-or-clear-a-filter) | [ms-filterresize-pass](ms-filterresize-pass/scenario.json) | Change only the new amount from 8 to 1 so it meets the criterion. | 0 | 0 |
+| [Microsoft / Reapply a filter and sort, or clear a filter](https://support.microsoft.com/en-us/excel/reapply-a-filter-and-sort-or-clear-a-filter) | [ms-filterresize-regrow](ms-filterresize-regrow/scenario.json) | Remove the last filtered row and restore it. Compare the table and outside subtotals after range and full calculation. | 12 | 0 |
+| [Microsoft / Reapply a filter and sort, or clear a filter](https://support.microsoft.com/en-us/excel/reapply-a-filter-and-sort-or-clear-a-filter) | [ms-filterresize-shrink](ms-filterresize-shrink/scenario.json) | Drop a filtered row from Stock. Recalculate the two subtotals outside the table before applying the criterion again. | 6 | 0 |
+| [Microsoft / Reapply a filter and sort, or clear a filter](https://support.microsoft.com/en-us/excel/reapply-a-filter-and-sort-or-clear-a-filter) | [ms-filterresize-stay](ms-filterresize-stay/scenario.json) | Change a filtered 4 to 3. Resize to the original area and reissue the filter. | 0 | 0 |
+| [Microsoft / Reapply a filter and sort, or clear a filter](https://support.microsoft.com/en-us/excel/reapply-a-filter-and-sort-or-clear-a-filter) | [ms-filterresize-visible](ms-filterresize-visible/scenario.json) | Repeat the shrink with a matching last row. | 0 | 0 |
 
 ### A quoted colon changes which cell a formula reads after a table grows
 
@@ -1770,7 +1798,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 770 cases against saved Excel readings.
+# Replay all 780 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.

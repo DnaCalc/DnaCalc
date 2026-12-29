@@ -486,6 +486,19 @@ pub fn vacates_chart_sheet(model: &ModelRoot, batch: &OpBatch) -> bool {
         && model.sheet_by_id(*sheet).is_some_and(|entry| entry.kind() == calc_doc_model::SheetKind::Chart)
 }
 
+/// Whether the batch takes a worksheet away, hides it or shows it, after the names and the view documents that go with
+/// it: a view that keeps its formulas on a worksheet of its own goes with that worksheet in one step.
+pub fn accompanies_sheet(batch: &OpBatch) -> bool {
+    let Some((
+        WorkbookOp::EditSheet(calc_doc_model::SheetEdit::Remove { .. } | calc_doc_model::SheetEdit::SetVisibility { .. }),
+        beside,
+    )) = batch.operations.split_last() else {
+        return false;
+    };
+    !beside.is_empty()
+        && beside.iter().all(|op| matches!(op, WorkbookOp::EditView(_) | WorkbookOp::SetNameFormula { .. } | WorkbookOp::RestoreNames(_)))
+}
+
 /// Applies worksheet lifecycle operations using the canonical model reference rewriter.
 /// Sheet identities are supplied by the host and retained across Undo and Redo.
 ///
@@ -528,7 +541,7 @@ pub fn prepare_sheet_edit(
             WorkbookOp::Clear { area } => moves_pivot || initializing == Some(area.sheet()),
             WorkbookOp::EditAxis(_) => false,
             WorkbookOp::SetCharts { .. } => initializing.is_some() || vacates_chart_sheet(model, batch),
-            _ => initializing.is_some(),
+            _ => initializing.is_some() || accompanies_sheet(batch),
         };
         if !allowed {
             return Err(EditError::NotAxisEdit { operation });

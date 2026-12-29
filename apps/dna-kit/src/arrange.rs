@@ -14,6 +14,7 @@ use crate::{Registry, Session};
 
 pub mod editor;
 pub mod grid;
+pub mod mini_app;
 pub mod qat;
 pub mod ribbon;
 pub mod suggest;
@@ -41,6 +42,8 @@ struct Held {
     settings: Settings,
     /// Followed instead of the person's settings until they keep or discard it.
     trial: Option<Suggestion>,
+    /// The open workbook's App alone, while the window shows nothing else of it.
+    app: Option<Suggestion>,
     stages: Vec<ViewId>,
     tools: Vec<String>,
     /// The commands that open a view or a tool, by the view or the tool's own command.
@@ -103,6 +106,7 @@ impl Held {
             }),
             settings: Settings::open(startup.settings),
             trial: None,
+            app: None,
             stages: views.into_iter().map(|spec| spec.id).collect(),
             tools,
             commands,
@@ -121,7 +125,7 @@ impl Held {
     }
 
     fn resolve(&self, session: Session) -> (WindowArrangement, Vec<Rc<Definition>>) {
-        self.resolve_as(session, self.trial.as_ref())
+        self.resolve_as(session, self.trial.as_ref().or(self.app.as_ref()))
     }
 
     fn given(&self) -> Option<&Deployment> {

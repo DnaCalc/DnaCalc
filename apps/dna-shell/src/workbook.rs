@@ -8,6 +8,7 @@
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query;
 use calc_skin::{Batch, CalculationMode, Change, ModelChange, ModelProperty, ModelPropertyDiff, Operation, Origin, Reversibility, Selection, SheetSummary, SourceRef, Stamp, ViewId, address};
+use dna_kit::arrange::mini_app;
 use dna_kit::session::ViewCause;
 use dna_kit::commands::{Args, CommandId, CommandSpec, Layer, StateBinding, When};
 use dna_kit::session::key_input;
@@ -348,6 +349,7 @@ pub fn start(registry: &Registry, session: Session, startup: dna_kit::arrange::S
     session.install(quick_access::commands(session));
     session.install(dna_kit::dialogs::settings_file::commands(session));
     session.install(suggestion::commands(session));
+    session.install(mini_app::commands(session));
     session.install(update::commands(session));
     session.install(dna_kit::workshop::commands(session));
     registry.arrange(session, startup);
@@ -468,6 +470,9 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         spec("shell.search", "Search commands and cells", ""),
         move |_| {
             session.dismiss_key_tips();
+            if untrack(|| mini_app::shows_only_app(session)) {
+                return Err("This window shows only the App.".into());
+            }
             chrome.search.update(|open| *open = !*open);
             Ok(())
         },
@@ -633,7 +638,10 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
             state: None,
             about: Default::default(),
         },
-        move |_| session.request_view(untrack(|| dna_kit::arrange::grid::look(session)), ViewCause::Person),
+        move |_| match untrack(|| mini_app::shows_only_app(session)) {
+            true => mini_app::show_workbook(session),
+            false => session.request_view(untrack(|| dna_kit::arrange::grid::look(session)), ViewCause::Person),
+        },
     );
     for chord in BACK_TO_GRID_KEYS {
         session.bind(Layer::Shell, When::ALWAYS, chord, CommandId::new(BACK_TO_GRID));
@@ -1321,12 +1329,12 @@ pub fn workbook(
                 {move || (!own_chrome.get()).then(|| view! { <i class="dna-book-divider" aria-hidden="true"></i> })}
                 {move || (!own_chrome.get() && !own_ribbon.get()).then(|| view! {
                     {command_button(session, dna_kit::files::PAGE, "File")}
-                    {move || session.summary().filter(|book| book.macros).map(|_| command_button(session, macros::COMMAND, "Run macro…"))}
+                    {move || session.summary().filter(|book| book.macros && !mini_app::shows_only_app(session)).map(|_| command_button(session, macros::COMMAND, "Run macro…"))}
                 })}
                 {quick_access::bar(session, dna_skin_runtime::qat::QatPosition::Above)}
                 {update::button(session)}
                 {view_menu::view(session)}
-                <button type="button" data-command="shell.search" on:click=move |_| { let _ = session.command("shell.search"); }>"Go to" {(!dna_kit::mac::on_mac()).then(|| view! { <kbd>"Alt+Q"</kbd> })}</button>
+                <button type="button" data-command="shell.search" hidden=move || mini_app::shows_only_app(session) on:click=move |_| { let _ = session.command("shell.search"); }>"Go to" {(!dna_kit::mac::on_mac()).then(|| view! { <kbd>"Alt+Q"</kbd> })}</button>
                 {command_button(session, "shell.help", "Help")}
                 {chrome.proposals.opener(session)}
                 {chrome.studio.banner(session)}

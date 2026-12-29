@@ -2,7 +2,7 @@
 //! asks for it, and its cells can be read, moved and deleted as any cell can.
 
 use super::*;
-use calc_skin::{Batch, Change, DependencyDirection, DependencyGrouping, DependencyKind, DependencyTarget, ModelChange};
+use calc_skin::{Batch, Change, DependencyDirection, DependencyGrouping, DependencyKind, DependencyTarget, ModelChange, PresentationChange};
 use dna_kit::Seam;
 
 const NAME: &str = "Notebook";
@@ -118,6 +118,10 @@ pub(super) fn flag(state: State) -> impl IntoView {
 pub(super) fn tell_uses(state: State) {
     let reads = state.session.following::<query::Deps>();
     dna_kit::dialog::sheet_use(state.session, move |gone| {
+        // The question about a Notebook that goes counts what others read.
+        if state.leaving.with(Option::is_some) {
+            return None;
+        }
         let snapshot = state.snapshot().ok()?;
         let at = |item: &Item| snapshot.source(item.id).and_then(first_cell);
         let mut using: std::collections::BTreeSet<AnchorId> = snapshot.chain.cells.iter()
@@ -161,4 +165,130 @@ pub(super) fn tell_uses(state: State) {
             count => Some(format!("{count} Notebook entries use this sheet. Their references to it will break.")),
         }
     });
+}
+
+/// A Notebook that is to be deleted, and the worksheet with its formulas.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Leaving {
+    doc: DocId,
+    name: String,
+    sheet: calc_skin::SheetSummary,
+}
+
+/// What becomes of the worksheet.
+#[derive(Clone, Copy, PartialEq)]
+enum After {
+    Delete,
+    Stay,
+    Unhide,
+}
+
+/// Deletes the Notebook that is open. One with formulas of its own asks about their worksheet first.
+pub(super) fn leave(state: State) -> Result<(), String> {
+    let doc = untrack(|| state.snapshot())?.doc.ok_or("There is nothing to delete.")?;
+    let Some(sheet) = untrack(|| sheet(state)) else {
+        return NOTEBOOKS.delete(state.session);
+    };
+    let name = untrack(|| NOTEBOOKS.all(state.session)).into_iter().find(|own| own.doc == doc).map_or_else(|| NAME.into(), |own| own.name);
+    state.leaving.set(Some(Leaving { doc, name, sheet }));
+    Ok(())
+}
+
+pub(super) fn question(state: State) -> impl IntoView {
+    let session = state.session;
+    let atlas = session.following::<query::DependencyAtlasOf>();
+    let names = session.following::<query::Inventory>();
+    let asks = move || state.leaving.with(Option::is_some);
+    // How many formulas elsewhere read the worksheet. A formula that uses a name of this Notebook reads it too.
+    let readers = Memo::new(move |_| {
+        let answer = atlas.at(asks().then_some(query::DependencyAtlasOf));
+        let sheet = state.leaving.with(|leaving| leaving.as_ref().map(|leaving| leaving.sheet.sheet))?;
+        let Live::Ready(answer) = answer else { return None };
+        Some(draft::body(answer.body)?.links.iter().filter(|link| link.precedent == sheet && link.consumer != sheet).map(|link| link.readers).sum::<u64>())
+    });
+    // The names of its cells mean nothing without them.
+    let own = Memo::new(move |_| {
+        let answer = names.at(asks().then(|| query::Inventory { kinds: vec![calc_skin::InventoryKind::NamedRanges] }));
+        let sheet = state.leaving.with(|leaving| leaving.as_ref().map(|leaving| leaving.sheet.sheet))?;
+        let Live::Ready(answer) = answer else { return None };
+        Some(answer.body.into_iter().filter_map(|item| match item {
+            calc_skin::InventoryItem::Name { scope: calc_skin::NameScope::Workbook, name, source: Some(area), .. } if Sheet(area.0.0, area.0.1) == sheet => Some(name),
+            _ => None,
+        }).collect::<Vec<_>>())
+    });
+    move || state.leaving.get().map(|leaving| {
+        let sheet = leaving.sheet.clone();
+        let texts = move || {
+            // Asked for while the question stands, so that they are here with the answer.
+            own.track();
+            let first = format!("Delete {}? Its formulas are on the worksheet {}{}. What should happen to that worksheet?",
+                leaving.name, sheet.name, if sheet.visible { "" } else { ", which is hidden" });
+            let read = readers.get().filter(|readers| *readers > 0).map(|readers| if readers == 1 {
+                "1 formula elsewhere reads it. Without the worksheet, that formula shows an error.".to_owned()
+            } else {
+                format!("{readers} formulas elsewhere read it. Without the worksheet, they show an error.")
+            });
+            [first].into_iter().chain(read).chain(dna_kit::dialog::sheet_uses(session, sheet.sheet)).collect()
+        };
+        let delete = ("delete", "Delete worksheet".to_owned());
+        let buttons = if leaving.sheet.visible {
+            vec![delete, ("stay", "Keep worksheet".into())]
+        } else {
+            vec![delete, ("stay", "Leave hidden".into()), ("unhide", "Unhide".into())]
+        };
+        // Enter takes the answer that loses nothing.
+        dna_kit::dialog::choose("notebook-delete", texts, buttons, 1, move |chosen| {
+            let after = match chosen {
+                Some("delete") => Some(After::Delete),
+                Some("stay") => Some(After::Stay),
+                Some("unhide") => Some(After::Unhide),
+                _ => None,
+            };
+            let done = after.map_or(Ok(()), |after| delete_with(state, after, own.get_untracked()));
+            state.leaving.set(None);
+            dna_kit::changes::told(session, done);
+        })
+    })
+}
+
+/// The Notebook and its worksheet go in one step of Undo.
+fn delete_with(state: State, after: After, names: Option<Vec<String>>) -> Result<(), String> {
+    let leaving = state.leaving.get_untracked().ok_or("There is nothing to delete.")?;
+    if !untrack(|| matches!(state.session.seam(), Seam::Idle)) {
+        return Err("Finish the change in progress first.".into());
+    }
+    let snapshot = untrack(|| state.snapshot())?;
+    if snapshot.doc != Some(leaving.doc) {
+        return Err("The Notebook changed. Try again.".into());
+    }
+    let sheet = leaving.sheet.sheet;
+    let ids = snapshot.chain.cells.iter().map(|item| item.id).chain(snapshot.chain.home);
+    let mut changes: Vec<Change> = ids.filter(|id| snapshot.anchor(*id).is_some())
+        .map(|anchor| Change::Presentation(PresentationChange::RemoveAnchor { anchor })).collect();
+    changes.push(Change::Presentation(PresentationChange::RemoveDoc { doc: leaving.doc }));
+    match after {
+        After::Delete => {
+            let names = names.ok_or("The names of the workbook are still being read. Try again.")?;
+            changes.extend(names.into_iter().map(|name| super::names::change(calc_skin::NameChange::Remove { name })));
+            changes.push(Change::Model(ModelChange::DeleteSheet { sheet, confirmed: true }));
+        }
+        After::Unhide => changes.push(Change::Model(ModelChange::SetSheetHidden { sheet, hidden: false })),
+        After::Stay => {}
+    }
+    let mut batch = Batch {
+        id: String::new(),
+        workbook: Some(snapshot.part.stamp.workbook),
+        base: Some(snapshot.part.stamp.model),
+        expects: vec![],
+        selection_seq: None,
+        label: Some(format!("Delete {}", leaving.name)),
+        changes,
+    };
+    if after != After::Stay {
+        super::names::pin_workbook_revision(state.session, &snapshot, &mut batch)?;
+    }
+    let gone: Vec<Key> = snapshot.chain.cells.iter().filter_map(|item| snapshot.source(item.id).and_then(first_cell))
+        .filter(|at| after == After::Delete && Sheet(at.0, at.1) == sheet).collect();
+    state.send(batch, move |_| gone.into_iter().for_each(|at| state.session.revert_held(at)));
+    Ok(())
 }
