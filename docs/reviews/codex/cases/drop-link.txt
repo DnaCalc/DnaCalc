@@ -1,0 +1,26 @@
+# select after inserting | C6/2/=30+5/70;C6/2/=30+5/70
+Dim s, d, f
+Set s = ThisWorkbook.Worksheets("Data")
+s.Range("C4").Formula = "=30+5": s.Range("C5").Value2 = 1: s.Range("D6").Formula2 = "=C4*2"
+Set d = s.DropDowns.Add(10,10,70,20)
+d.AddItem "New": d.AddItem "Paid": d.LinkedCell = "C5"
+s.Rows(1).Insert
+d.Value = 2
+r = d.LinkedCell & "/" & s.Range("C6").Value2 & "/" & s.Range("C5").Formula & "/" & s.Range("D7").Text
+f = ThisWorkbook.Path & "\result.xlsm": s.Parent.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data"): Set d = s.DropDowns(1)
+r = r & ";" & d.LinkedCell & "/" & s.Range("C6").Value2 & "/" & s.Range("C5").Formula & "/" & s.Range("D7").Text
+# reopen between inserting and selecting | C6/2/=30+5/70;C6/2/=30+5/70
+Dim s, d, f
+Set s = ThisWorkbook.Worksheets("Data")
+s.Range("C4").Formula = "=30+5": s.Range("C5").Value2 = 1: s.Range("D6").Formula2 = "=C4*2"
+Set d = s.DropDowns.Add(10,10,70,20)
+d.AddItem "New": d.AddItem "Paid": d.LinkedCell = "C5"
+s.Rows(1).Insert
+f = ThisWorkbook.Path & "\inserted.xlsm": s.Parent.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data"): Set d = s.DropDowns(1)
+d.Value = 2
+r = d.LinkedCell & "/" & s.Range("C6").Value2 & "/" & s.Range("C5").Formula & "/" & s.Range("D7").Text
+f = ThisWorkbook.Path & "\result.xlsm": s.Parent.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data"): Set d = s.DropDowns(1)
+r = r & ";" & d.LinkedCell & "/" & s.Range("C6").Value2 & "/" & s.Range("C5").Formula & "/" & s.Range("D7").Text
