@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-groupedit-table",
+  "shape": [
+    "groupedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "GROUPBY function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/groupby-function",
+    "statement": "GROUPBY groups and aggregates records. The field relationship can be a hierarchy or a table. Test label spelling after a change of case."
+  },
+  "description": "Switch to a table relationship and collapse both rows into one group.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": "a",
+          "A3": "b",
+          "B2": "x",
+          "B3": "x",
+          "C2": 1,
+          "C3": 2,
+          "G2": "=GROUPBY(A2:B3,C2:C3,SUM,0,0,,,1)",
+          "L2": "=EXACT(H3,B2)",
+          "L3": "=SUM(I2:I3)",
+          "L4": "=SUM(FILTER(I2:I3,EXACT(H2:H3,B2),0))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B3","X"],
+    ["set","Grid!A3","a"],
+    ["set","Grid!A3","b"],
+    ["set","Grid!B3","x"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

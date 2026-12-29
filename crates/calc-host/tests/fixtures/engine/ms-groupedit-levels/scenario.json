@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-groupedit-levels",
+  "shape": [
+    "groupedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "GROUPBY function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/groupby-function",
+    "statement": "GROUPBY groups and aggregates records. Test whether changing a key changes the labels or the values of subtotals."
+  },
+  "description": "Show subtotals above the data at two levels. Drop and restore the middle record.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": "a",
+          "A3": "a",
+          "A4": "a",
+          "B2": "X",
+          "B3": "X",
+          "B4": "Y",
+          "C2": 10000000000000000,
+          "C3": 1,
+          "C4": -10000000000000000,
+          "D2": 1,
+          "D3": 1,
+          "D4": 1,
+          "G2": "=GROUPBY(HSTACK(D2:D4,A2:B4),C2:C4,SUM,0,-3,,D2:D4=1)",
+          "L2": "=J2",
+          "L3": "=J3",
+          "L4": "=J4"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B3","Z"],
+    ["set","Grid!D3",0],
+    ["set","Grid!D3",1],
+    ["set","Grid!B3","X"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

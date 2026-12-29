@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-groupedit-rank",
+  "shape": [
+    "groupedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "GROUPBY function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/groupby-function",
+    "statement": "GROUPBY groups and aggregates records. Test whether changing a key changes the labels or the values of subtotals."
+  },
+  "description": "Sort by the sum. Exchange the highest value without changing either key.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": "b",
+          "A3": "b",
+          "B2": "Y",
+          "B3": "X",
+          "C2": 1,
+          "C3": 2,
+          "G2": "=GROUPBY(A2:B3,C2:C3,SUM,0,2,-3)",
+          "L2": "=EXACT(G2,A2)",
+          "L3": "=I4"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3","B"],
+    ["set","Grid!C2",5],
+    ["set","Grid!B2","V"],
+    ["set","Grid!C2",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
