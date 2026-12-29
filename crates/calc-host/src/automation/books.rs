@@ -556,6 +556,12 @@ impl HostRuntime {
         });
         drop(replaced);
     }
+    /// Whether another object model than `model` answers for the open workbook `id`: add-ins have one of their own.
+    pub(super) fn another_answers(&self, id: u64, model: &WorkbookAutomation) -> bool {
+        let books = self.books.borrow();
+        let entry = books.entries.iter().find(|entry| entry.id == id);
+        entry.is_some_and(|entry| !std::ptr::addr_eq(entry.automation.as_ptr(), model))
+    }
     /// Run `call` while `handle` answers for the open workbook `id`, whose session it holds.
     pub(super) fn standing_in<T>(&self, id: u64, handle: &Rc<dyn crate::runtime::BookHandle>, call: impl FnOnce() -> T) -> T {
         /// Gives the workbook its own object model back, also when the call panics.
