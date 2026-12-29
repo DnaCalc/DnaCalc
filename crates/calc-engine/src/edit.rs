@@ -653,24 +653,33 @@ pub fn prepare_edit_showing<'s, 'r>(
         }
     }
 
-    // Cells merged or unmerged block a spill or let it go, though no input of theirs changes: the
-    // array formulas that fill them, or would, are placed again (dc-0hs9q).
+    // Cells merged or unmerged block a spill or let it go, though no input of theirs changes, and so does a table that
+    // comes, goes or gets another place: the array formulas that fill them, or would, are placed again (dc-0hs9q;
+    // Excel 16.0.20729, engine cases ms-tablespill-*).
     for op in &change.operations {
-        let WorkbookOp::SetMerges { sheet, areas } = op else {
-            continue;
+        let (before, after): (Vec<GridArea>, Vec<GridArea>) = match op {
+            WorkbookOp::SetMerges { sheet, areas } => {
+                (crate::spill::merged_areas(state, inputs, *sheet).to_vec(), areas.to_vec())
+            }
+            WorkbookOp::SetTables(next) => (
+                inputs.definitions().tables().iter().map(|table| table.area).collect(),
+                next.iter().map(|table| table.area).collect(),
+            ),
+            _ => continue,
         };
-        let before = crate::spill::merged_areas(state, inputs, *sheet);
         let changed: Vec<GridArea> = before
             .iter()
-            .filter(|area| !areas.contains(area))
-            .chain(areas.iter().filter(|area| !before.contains(area)))
+            .filter(|area| !after.contains(area))
+            .chain(after.iter().filter(|area| !before.contains(area)))
             .copied()
             .collect();
+        if changed.is_empty() {
+            continue;
+        }
         let spills = state.spills.iter().map(|spill| (spill.anchor(), spill.area()));
         let blocked = state.blocked_spills.iter().map(|(at, extent)| (*at, *extent));
         for (anchor, area) in spills.chain(blocked) {
-            if area.sheet() == *sheet
-                && changed.iter().any(|merge| crate::spill::merge_blocks(area, *merge))
+            if changed.iter().any(|other| crate::spill::merge_blocks(area, *other))
                 && let Some(node) = state.node_at(anchor).filter(|node| !leaving.contains(node))
             {
                 seeds.push(InputSeed::Spill {
