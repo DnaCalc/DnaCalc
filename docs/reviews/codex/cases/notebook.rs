@@ -96,3 +96,47 @@ fn inserted_column() {
         assert_eq!(after, ["25", "28"], "the new B2 was never the label of C2");
     }
 }
+
+#[test]
+fn reused_name() {
+    use calc_skin::{NameChange, NameScope};
+    for edit in ["=7*8", "=SEQUENCE(2)"] {
+        let page = Page::open();
+        let at = start(&page, "Retail = 7*6");
+        command(&page, "view.classic");
+        let (a, b) = (page.at(1, 1), page.at(1, 2));
+        assert_ne!((a.0, a.1), (at.0, at.1));
+        page.session.select_cell(a);
+        page.settle();
+        assert!(page.press("Ctrl+F3", Focus::Stage));
+        for change in [
+            NameChange::Rename { name: "Retail".into(), to: "RetailNew".into() },
+            NameChange::Define { name: "Retail".into(), formula: "=99".into(), comment: None },
+        ] {
+            let base = page.session.stamp().unwrap().model;
+            page.session.run(&dna_kit::Invocation {
+                command: dna_kit::commands::CommandId::new("classic.change-name"),
+                args: serde_json::json!((base, NameScope::Workbook, change)),
+            }).unwrap();
+            page.settle();
+        }
+        assert!(page.press("Escape", Focus::ActionField));
+        write(&page, a, "=SUM(Retail)");
+        write(&page, b, "=SUM(RetailNew)");
+        let read = |p: &Page| [p.shown(a), p.shown(b)];
+        assert_eq!(read(&page), ["99", "42"]);
+        replace(&page, at, edit);
+        let after = read(&page);
+        command(&page, "edit.undo");
+        assert_eq!(read(&page), ["99", "42"]);
+        command(&page, "edit.redo");
+        assert_eq!(read(&page), after);
+        let saved = reopen(&page);
+        assert_eq!(read(&saved), after);
+        assert_eq!(input(&saved, a), "=SUM(Retail)");
+        assert_eq!(input(&saved, b), "=SUM(RetailNew)");
+        println!("{edit}: SUM(Retail) and SUM(RetailNew) after edit, Redo and XLSX reopen: {after:?}");
+        assert_eq!(after[0], "99", "the new Retail is independent of the Notebook");
+        assert_eq!(after[1], if edit == "=7*8" { "56" } else { "3" });
+    }
+}

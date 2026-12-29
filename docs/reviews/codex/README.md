@@ -7,6 +7,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Retrying Restore drops the workbook that just came back](recovery-retry.md) when the second file was temporarily unavailable | DNA Calc 8016095dc |
 | Open | [Editing a Notebook result deletes a formula in an inserted column](notebook-column.md) and saves 3 instead of 28 | DNA Calc 588c3093f |
 | Open | [Choosing a drop-down item overwrites a formula on the wrong sheet](drop-name.md) when a linked name contains a digit and a row was inserted | DNA Calc 278a68fb4 |
+| Open | [A Notebook edit takes over a reused workbook name](notebook-name.md), changing a sum on another sheet from 99 to 3 | DNA Calc 588c3093f |
 | Open | [Replacing blanks in B2:B3 fills cells outside the range](replace-blanks.md) and saves an unrelated total as 12 instead of 5 | DNA Calc 851ef0fbf |
 | Open | [Undo restores a sale but leaves it out of another workbook's total](undo-linked-total.md), saving 20 instead of 51 | DNA Calc 851ef0fbf |
 | Open | [An unused form makes a macro write 2 instead of 175](page-members.md) when its control and page names match an unrelated property access | DNA Calc 278a68fb4 |
