@@ -11,7 +11,7 @@ Goal Seek, the Solver and the What-if view all ask one question: what would thes
 In the real Solver set-ups we have, it never gave a value that differs from a real entry. It is also fast enough: 22 µs for a state in the median. So:
 
 - **We build no second model.** Today's trial code stays the only one. Every gain in the engine's speed is then a gain for searches too.
-- **Three faults in today's trials are repaired first.** The review reproduced them outside those set-ups (4.2).
+- **Three faults in today's trials are repaired first.** The review reproduced them outside those set-ups (4.2). The first is already repaired.
 - **Goal Seek moves onto trials**, and falls back on ordinary calculation where a trial refuses.
 - **Its search is corrected separately**, because that needs new answers from Excel.
 - **The Solver gets its own spec.** This one only leaves it a good place to stand.
@@ -67,11 +67,11 @@ The What-if view and data tables use this code already, so these are worth makin
 
 | Today | Example | Repair |
 |---|---|---|
-| A formula with a VBA or add-in function gives `#NAME?`, which other formulas then turn into ordinary numbers | With A1 tried as 2, `=IFERROR(AddFunc(A1),-7)` gives -7; an entry gives 4002 | `WhatIf::evaluate` refuses a formula with such calls, as `recalc.rs` does when it has no functions. A function that declares itself free of side effects may be let in, by the rule being added for `DNACALC.UNCERTAIN` |
+| A formula with a VBA or add-in function gives `#NAME?`, which other formulas then turn into ordinary numbers | With A1 tried as 2, `=IFERROR(AddFunc(A1),-7)` gives -7; an entry gives 4002 | `WhatIf::evaluate` refuses a formula with such calls, as `recalc.rs` does when it has no functions. Done in `f840780d4`. A function that declares itself free of side effects is let in |
 | `COUNTBLANK` gets no answer to "do these rows hold a cell", and leaves out Excel's extra count of whole blocks | A1 and A5000 filled, `=COUNTBLANK(A1:C100)`: 299 tried, 335 entered | `WhatIfReader` answers `rows_hold_a_cell` as the ordinary reader does, with the tried cells added |
 | `DCOUNT` and its family see the last used row without the tried cells | A criterion that reads H30, tried as -1: 3 tried, 29 entered | `last_used_row` takes in the tried cells, as `is_formula` beside it does |
 
-The `#NAME?` that a data table shows over such a function would become a refusal too. What a data table should show there is Excel's to say, and is asked with the other questions in 4.5. Until then its cells keep what they show today.
+A data table over such a function still shows `#NAME?`, as before. What it should show is Excel's to say, and is asked with the other questions in 4.5.
 
 ### 4.3 Trials that stay open
 
@@ -106,7 +106,7 @@ It doesn't matter for Goal Seek whether anybody listens to events, since Excel r
 
 - "What waits" is what an ordinary calculation works out: all that follows from the written cell, and all that was waiting before. This replaces today's full calculation. Excel does the same: a user function that doesn't read the changing cell isn't called.
 - The number is written even if the cell already holds it, as at the first trial. This never changes what is found. But today's code leaves that write out and gets by because it calculates everything; an ordinary calculation would then find nothing to do, and a VBA or add-in function behind the goal would run once less than in Excel.
-- A macro does this in the live workbook, the dialog in its copy, as both do now. If the dialog's copy can't work out the goal because of a VBA or add-in function, it says so and names the function. Today it says "Reference isn't valid."
+- A macro does this in the live workbook, the dialog in its copy, as both do now. Where the goal follows from the changing cell through a VBA or add-in function, the copy can't serve, because it has none. The dialog then searches in the live workbook with the macro's code. Found or not, it's at most one step of Undo, and after a failure the first value is put back. Today it says "Reference isn't valid."
 
 **The end.**
 
@@ -184,8 +184,8 @@ The Solver stays greyed out. Its spec will settle these, and Appendix B has what
 | An error such as `#N/A` | The error. It's a value |
 | A circular reference | Refused. In 4 of the 139 set-ups. Entering serves |
 | A data table that the inputs reach | Refused. Entering serves |
-| A VBA or add-in function | Refused, after the repair in 4.2, unless the function declares itself free of side effects. Entering serves for a macro |
-| RTD | Refused |
+| A VBA or add-in function | The trial doesn't call it, unless it declares itself free of side effects. Goal Seek works all the same: it enters the values, and the function runs. The What-if view shows no result |
+| An `RTD` formula that itself follows from the changed cell | The trial doesn't ask for new data. Goal Seek enters. An `RTD` value that doesn't follow from the cell is read as it stands |
 | A formula that no calculation of ours can work out, such as one with an unknown function | No value on either road. A search says which cell |
 | A formula waiting for a calculation in manual mode | Calculated in the trial, as the judge would |
 | A link to another workbook | The value the file holds. Goal Seek refuses it, as today |
@@ -196,7 +196,7 @@ The Solver stays greyed out. Its spec will settle these, and Appendix B has what
 | Step | Contents | Done when |
 |---|---|---|
 | 1 | The test (4.1), then the three repairs (4.2) | The review's examples are tests and pass. No difference in the real set-ups, with at least 5,000 values that moved |
-| 2 | Goal Seek on trials (4.3, 4.4), with the search as it is | On both roads and for both callers, the six searches make the same trials as today. The tests cover a user function that must not be called, manual mode, a failure, events and Undo. The time is measured before and after in the five largest set-ups, from the first changing cell to the objective |
+| 2 | Goal Seek on trials (4.3, 4.4), with the search as it is | On both roads and for both callers, the six searches make the same trials as today. The tests cover a goal behind a VBA or add-in function from the macro and from the dialog, a user function that must not be called, manual mode, a failure, events and Undo. The time is measured before and after in the five largest set-ups, from the first changing cell to the objective |
 | 3 | The search as Excel does it (4.5) | The questions are answered by Excel, and each rule holds for cases that didn't help to find it |
 | 4 | Faster trials (4.6) | Only when a real workbook asks for it |
 
@@ -204,7 +204,7 @@ Steps 1 and 2 need no Excel. Step 3 needs a few short runs of it.
 
 ## 8. Still open
 
-1. **Should the dialog search in the live workbook where a VBA or add-in function is behind the goal?** Excel's dialog can, and ours can't. This spec keeps the copy and gives a clear message.
+1. **What should a search do while `RTD` or an asynchronous function is still waiting for its answer?** Today it ends with an error. What Excel does isn't recorded.
 2. **Which worksheets get `Calculate`** after a search when formulas on several sheets follow from the changing cell? Our Excel trials had one sheet.
 3. **The 4 set-ups with a circular reference** are large project models. Entering takes about 20 ms for each state there.
 
