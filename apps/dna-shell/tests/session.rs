@@ -5227,7 +5227,8 @@ fn forms_maker_binds_a_table_candidate_as_a_read_only_frame() {
     let PageNode::Stack { children } = doc.root else { panic!("expected a page stack"); };
     let [PageNode::Part { component, bind, .. }] = children.as_slice() else { panic!("expected a table control"); };
     assert_eq!(component, "data-frame");
-    assert_eq!(bind["rows"].address, "Src!B2:E14");
+    assert_eq!(bind["rows"].address, "TblSrc[#All]");
+    // Bound by its name, so the part keeps showing the whole table when rows are added.
     assert_eq!(part.body.anchors[0].area, Some(table.area));
     assert_eq!(session.stamp().unwrap().model, model);
 }

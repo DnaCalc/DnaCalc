@@ -14488,13 +14488,24 @@ fn a_new_table_row_with_its_entries_is_one_change_that_a_view_of_the_table_follo
     // Over a total row the table makes room.
     commit(vec![Change::Model(ModelChange::ChangeTable { at: at(2, 1), change: TableEdit::Set { option: TableOption::TotalRow, on: true } })]).unwrap();
     assert_eq!(seen(), 4);
-    // What an App shows of a cell under the table goes down with the cell.
-    commit(vec![enter(at(6, 1), "Note"), Change::Presentation(PresentationChange::Bind { anchor: anchor(8), source: target(at(6, 1)) })]).unwrap();
+    // What an App shows of a cell under the table goes down with the cell, and so does the address its page keeps.
+    let document = DocId(std::num::NonZeroU128::new(9).unwrap());
+    let page = |address: &str| serde_json::json!({ "root": { "bind": { "value": { "anchor": anchor(8), "address": address } } } });
+    commit(vec![
+        enter(at(6, 1), "Note"),
+        Change::Presentation(PresentationChange::Bind { anchor: anchor(8), source: target(at(6, 1)) }),
+        Change::Presentation(PresentationChange::CreateDoc { doc: document, expect_view_rev: None, view: ViewId("forms".into()), sheet: None, schema: 1, body: page("Sheet1!A6") }),
+    ]).unwrap();
+    let kept = || ask(&operator, query::ViewPartOf).documents[0].body.clone();
+    let under = |address: &str| operator.ask(query::ResolveBound { bound: Bound { anchor: anchor(8), address: address.into() } }.request(), BUDGET).is_ok();
     let below = || Change::Model(ModelChange::ShiftTable { selected: Area(at(3, 1), at(3, 1)), shift: TableShift::RowBelow });
     assert!(matches!(commit(vec![below(), enter(at(4, 2), "60")]), Err(Refusal::Validation { .. })));
     commit(vec![below(), enter(at(4, 1), "North"), enter(at(4, 2), "6")]).unwrap();
     assert_eq!(texts(4), ["North", "6", "12"]);
     assert_eq!(seen(), 5);
-    let under = |address: &str| operator.ask(query::ResolveBound { bound: Bound { anchor: anchor(8), address: address.into() } }.request(), BUDGET).is_ok();
-    eprintln!("UNDER {} {}", under("Sheet1!A6"), under("Sheet1!A7"));
+    assert_eq!(texts(7), ["Note"]);
+    assert_eq!((under("Sheet1!A6"), under("Sheet1!A7"), kept()), (false, true, page("Sheet1!A7")));
+    operator.run(Operation::Undo).unwrap();
+    while host.advance() {}
+    assert_eq!((texts(6), under("Sheet1!A6"), kept()), (vec!["Note".to_owned()], true, page("Sheet1!A6")));
 }

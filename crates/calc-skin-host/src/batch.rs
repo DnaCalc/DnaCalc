@@ -907,6 +907,45 @@ fn around(area: GridArea, at: CellKey) -> Option<GridArea> {
     GridArea::new(first, last).ok()
 }
 
+/// `part` after `command` moved cells: what a view stands on goes along, and so does the address that a page keeps
+/// beside it, so a field under a table still shows its cell when the table gets a row.
+fn carry_view_part(state: &State, part: &mut calc_doc_model::ViewPart, command: &calc_host::WorkbookCommand) {
+    let Some(mut next) = state.session().carried_view_part(part, command) else { return };
+    let book = crate::query::address_book(state);
+    let source = |anchor: &ViewAnchor| anchor.area().filter(|_| !anchor.spill).map(source_area);
+    let moved: BTreeMap<String, (SourceRef, String)> = part.anchors().filter_map(|old| {
+        let (from, to) = (source(old)?, source(next.anchor(old.id)?)?);
+        let id = serde_json::to_value(AnchorId(old.id.0)).ok()?.as_str()?.to_owned();
+        (from != to).then(|| to.display(&book)).flatten().map(|to| (id, (from, to)))
+    }).collect();
+    fn follow(value: &mut serde_json::Value, moved: &BTreeMap<String, (SourceRef, String)>, book: &AddressBook) -> bool {
+        match value {
+            serde_json::Value::Array(items) => items.iter_mut().fold(false, |any, item| follow(item, moved, book) | any),
+            serde_json::Value::Object(fields) => {
+                let to = fields.get("anchor").and_then(|id| moved.get(id.as_str()?))
+                    .filter(|(from, _)| fields.get("address").and_then(|address| address.as_str())
+                        .is_some_and(|address| SourceRef::parse(address, Notation::A1, book).ok().as_ref() == Some(from)))
+                    .map(|(_, to)| to.clone());
+                if let Some(to) = to {
+                    fields.insert("address".into(), to.into());
+                    return true;
+                }
+                fields.values_mut().fold(false, |any, item| follow(item, moved, book) | any)
+            }
+            _ => false,
+        }
+    }
+    let documents: Vec<_> = next.documents().filter_map(|document| {
+        let mut body = serde_json::from_str(&document.body).ok()?;
+        let body = follow(&mut body, &moved, &book).then(|| encode_document(&body).ok()).flatten()?;
+        Some(calc_doc_model::ViewDocument { body, ..document.clone() })
+    }).collect();
+    for document in documents {
+        next = next.with_document(document);
+    }
+    *part = next;
+}
+
 /// `member`: one sheet's part of a group's change, whose shape [`prepare_grouped`] has checked.
 fn prepare_one(
     state: &mut State,
@@ -1978,6 +2017,7 @@ fn prepare_one(
                         )
                         .expect("a row of the range");
                         let shift = calc_host::WorkbookCommand::ShiftCells { area: top, down: true, insert: true, from_after: false };
+                        carry_view_part(state, &mut part, &shift);
                         let bare = state.session().without_filter_under(area).map_err(|reason| Refusal::Excel { reason })?;
                         let shift = match bare {
                             Some((without, bare)) => {
@@ -2057,13 +2097,14 @@ fn prepare_one(
                     let table = host.model().definitions().tables().iter().find(|table| table.area.contains(first));
                     let cells = table.and_then(|table| shift.cells(*selected, &crate::query::table_bounds(table)))
                         .ok_or_else(|| Refusal::Excel { reason: "Select data rows or columns of one table.".into() })?;
-                    let (cells, part) = (grid_area(cells)?, table.expect("a table").part.clone());
+                    let (cells, of) = (grid_area(cells)?, table.expect("a table").part.clone());
                     let change = match (shift.rows(), shift.inserts()) {
-                        (true, insert) => calc_host::TableChange::ShiftRow { part, cells, insert },
-                        (false, true) => calc_host::TableChange::InsertColumn { part, cells },
-                        (false, false) => calc_host::TableChange::DeleteColumn { part, cells },
+                        (true, insert) => calc_host::TableChange::ShiftRow { part: of, cells, insert },
+                        (false, true) => calc_host::TableChange::InsertColumn { part: of, cells },
+                        (false, false) => calc_host::TableChange::DeleteColumn { part: of, cells },
                     };
                     let command = calc_host::WorkbookCommand::Table { revision: base.model.0, change };
+                    carry_view_part(state, &mut part, &command);
                     edits.extend(held.prepare_workbook_command(command).map_err(refusal)?);
                     let end = if shift.rows() {
                         CellKey::new(cells.sheet(), calc_host::value::MAX_ROWS, cells.last().column())
@@ -2629,6 +2670,7 @@ fn prepare_one(
                         }
                         None => {
                             let command = calc_host::WorkbookCommand::ShiftCells { area, down, insert, from_after: false };
+                            carry_view_part(state, &mut part, &command);
                             edits.extend(state.session().prepare_workbook_command(command).map_err(refusal)?);
                             // Everything from the rectangle to the end of its rows or columns moves.
                             let end = if down {
