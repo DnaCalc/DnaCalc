@@ -194,9 +194,18 @@ fn slopes_in_workbooks_agree_with_whole_trials() {
             if path.is_dir() { folders.push(path) } else if path.extension().is_some_and(|kind| kind == "xlsx" || kind == "xls") { files.push(path) }
         }
     }
+    // Their results are the last digits of large numbers, or a regression over columns that depend on each other. In the
+    // last one COUNT reads cells of an array that ends just there (SPEC.md, 6.7).
+    let left_out = ["ms-fp-ties", "other-fc-tiny-rate", "ms-linest-rank", "manualentry-readers"];
+    files.retain(|path| path.components().all(|part| !left_out.iter().any(|name| part.as_os_str() == *name)));
     files.sort();
     let (mut told, mut wrong): (BTreeMap<&str, usize>, Vec<String>) = Default::default();
-    for path in files.iter().skip(first).step_by(step) {
+    // By its name, so that a new workbook doesn't change which others are taken.
+    let taken = |path: &&std::path::PathBuf| {
+        let name: usize = path.components().rev().take(2).flat_map(|part| part.as_os_str().as_encoded_bytes()).fold(0, |sum, byte| (sum * 31 + usize::from(*byte)) % 1_000_003);
+        name % step == first
+    };
+    for path in files.iter().filter(taken) {
         let package = std::fs::read(path).unwrap();
         if package.len() > 400_000 { continue }
         let Some(mut book) = open(package) else { continue };

@@ -1221,14 +1221,15 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
         }
         let width = u64::from(area.column_count());
         let first = area.first();
-        // Reads the cells of indexes `from..to` (row-major) through the engine's reader, one row
-        // segment at a time.
+        // Reads the cells of indexes `from..to` (row-major) through the engine's reader: the rest of a row, the whole
+        // rows after it at once, and the beginning of the last row.
         let mut plain =
             |from: u64, to: u64, sink: &mut dyn FnMut(CellRun<'_>) -> ControlFlow<()>| {
                 let mut at = from;
                 while at < to {
                     let row = at / width;
-                    let row_end = ((row + 1) * width).min(to);
+                    let last_row = if at % width == 0 { (to / width).max(row + 1) - 1 } else { row };
+                    let row_end = ((last_row + 1) * width).min(to);
                     let segment = GridArea::new(
                         CellKey::new(
                             area.sheet(),
@@ -1238,12 +1239,12 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
                         .expect("a cell of the area"),
                         CellKey::new(
                             area.sheet(),
-                            first.row() + row as u32,
+                            first.row() + last_row as u32,
                             first.column() + ((row_end - 1) % width) as u32,
                         )
                         .expect("a cell of the area"),
                     )
-                    .expect("one row of the area");
+                    .expect("rows of the area");
                     let mut stopped = false;
                     base.read_area(request, segment, &mut |run| {
                         let flow = sink(run);

@@ -144,7 +144,7 @@ impl HostState {
 | Any other built-in function that gives a number | Yes | By steps |
 | `MAX`, `MIN`, `ABS`, `MEDIAN` | Yes | Yes. Doubtful at a tie |
 | `IF`, `IFS`, `CHOOSE`, comparisons | Yes | Of the branch taken, with a warning. Doubtful exactly at the border |
-| `ROUND`, `INT`, `CEILING`, `MOD` and the like | Yes | By steps, with a warning that it is flat between jumps |
+| `ROUND`, `INT`, `CEILING`, `MOD`, and what uses whole days or whole numbers: `YEAR`, `DAYS`, `FACT` | Yes | By steps, with a warning that it is flat between jumps |
 | Lookups (`INDEX`, `MATCH`, `XLOOKUP`, `VLOOKUP`), `COUNTIF` | Yes | For the value that is returned. For the key, 0 or doubtful, with a warning |
 | Text, logical or date in between | Yes | 0 through a text or logical, with a warning. A date is a number |
 | An error such as `#N/A` | The error. It's a value | None |
@@ -408,7 +408,7 @@ Each answer is one of these:
 | Doubtful, with the cell | On the way is a formula whose two sides disagree: a tie in `MAX`, `ABS` at 0, a row number in `INDEX`, a condition exactly at its border | Settle it with two whole trials, one on each side |
 | None, with the reason | The result is an error or not a number, or something in section 5 stands in the way | Search without slopes |
 
-Two things aren't visible at the point itself and come as a warning beside the slope: a rounding (`ROUND`, `INT`) is flat between its jumps, and a condition, lookup or text can switch to another branch further away.
+Two things aren't visible at the point itself and come as a warning beside the slope: a rounding (`ROUND`, `INT`, `YEAR`) is flat between its jumps, and a condition, lookup or text can switch to another branch further away.
 
 A doubtful cell doesn't always mean a doubtful result. In four real workbooks a condition compares two sums that move together. Moved alone, either sum makes it jump. In the whole model nothing jumps, and two whole trials give 0.0065841 on both sides. So the engine reports the cell and doesn't guess.
 
@@ -496,6 +496,7 @@ Trying the 3,002 inputs one at a time takes at least 3,002 trials, about 12 s. T
 - **Rules for more functions** come when a real workbook spends its time in steps. A formula that is stepped over a range of 10,000 moving cells is evaluated 20,000 times, and that is where a rule pays first. Until there is one, the survey says so.
 - **Large array formulas.** One that is stepped is worked out twice, as a whole, for each moving cell it reads. If it is most of the model, the tape costs about as much as trying the inputs one at a time. With 200 moving cells it took the time of about 140 to 450 trials. The slopes are right, but nothing is gained. Rules for arithmetic element by element, `MMULT` and the functions that only move values would change that, and come first when a real model needs them.
 - **User functions.** One that only uses its arguments is stepped like any other, with two calls for each number it reads. It can't give its own slopes.
+- **An array that changes its size exactly at the point**, as `=SEQUENCE(A1)` does where A1 is a whole number. A formula that asks for its size says so. One that only counts its cells, `=COUNT(D1:D3)`, has the slope 0 without a warning.
 
 ## 7. Goal Seek
 
@@ -637,6 +638,7 @@ All changing cells of the 139 set-ups were moved. In 94 of them some slope isn't
 - **The other 32**: in 28 the input is a leftover such as 2.7E-16, and the step of the comparison was too small to see. The slope there is 1, as the tape says. The remaining 4 are marked doubtful, and are the condition described in 6.3.
 - **Doubtful cells** were met in 10 set-ups.
 - **Forward and backward** agree in every pair.
+- **In all test workbooks of the repository** up to 400 kB, about 9,000 pairs: every slope agrees with whole trials or carries its mark, apart from four workbooks about last digits and about the limit on arrays in 6.7.
 - **Where the local slopes came from**: of 17,046 formulas, 7,923 by rules, 1,638 by sums, 7,462 by steps, and 23 had no value. 62 of the 94 set-ups needed no steps. No rule gave another value than the evaluator.
 - **Time of the tape against one trial**: a quarter of the set-ups below 0.4, half below 0.9, three quarters below 2.2, the worst 18.
 - **Chain of 1,000 formulas**: trial 2.6 ms, tape 1.2 ms, backward 0.07 ms.

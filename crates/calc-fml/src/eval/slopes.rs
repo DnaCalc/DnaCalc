@@ -121,7 +121,12 @@ impl CompiledPlan {
             }
             match name {
                 "ROUND" | "ROUNDUP" | "ROUNDDOWN" | "INT" | "TRUNC" | "CEILING" | "CEILING.MATH" | "CEILING.PRECISE" | "ISO.CEILING"
-                | "FLOOR" | "FLOOR.MATH" | "FLOOR.PRECISE" | "MROUND" | "EVEN" | "ODD" | "MOD" | "QUOTIENT" | "FIXED" | "DOLLAR" => {
+                | "FLOOR" | "FLOOR.MATH" | "FLOOR.PRECISE" | "MROUND" | "EVEN" | "ODD" | "MOD" | "QUOTIENT" | "FIXED" | "DOLLAR"
+                // These use whole numbers or whole days of what they are given.
+                | "YEAR" | "MONTH" | "DAY" | "HOUR" | "MINUTE" | "SECOND" | "WEEKDAY" | "WEEKNUM" | "ISOWEEKNUM" | "DATE" | "EDATE"
+                | "EOMONTH" | "DAYS" | "DAYS360" | "YEARFRAC" | "DATEDIF" | "NETWORKDAYS" | "NETWORKDAYS.INTL" | "WORKDAY"
+                | "WORKDAY.INTL" | "TIME" | "SEQUENCE" | "FACT" | "FACTDOUBLE" | "COMBIN" | "COMBINA" | "PERMUT" | "PERMUTATIONA"
+                | "GCD" | "LCM" => {
                     return Some(Warning::Rounding);
                 }
                 "IF" | "IFS" | "CHOOSE" | "SWITCH" | "IFERROR" | "IFNA" | "INDEX" | "MATCH" | "XMATCH" | "LOOKUP" | "VLOOKUP" | "HLOOKUP"
