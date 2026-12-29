@@ -1,0 +1,18 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "moved-fixed",
+  "description": "Moving a fixed array onto a spill should give the same result with or without an intervening save and reopen.",
+  "workbook": {
+    "sheets": [{
+      "name": "S",
+      "cells": {"A1": "=SEQUENCE(1,2,11,3)"},
+      "arrays": [["C1:C2", "={41;47}"]]
+    }]
+  },
+  "steps": [
+    ["calc-mode", "manual"],
+    ["delete-cols", "S", 2, 1],
+    ["type", "S!F1", "=IFERROR(A1,-1)+100"],
+    ["calculate"]
+  ]
+}
