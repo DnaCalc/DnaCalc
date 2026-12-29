@@ -22,8 +22,9 @@ New-Item -ItemType Directory -Force $work | Out-Null
 
 function Check([string]$what, [scriptblock]$body) {
     try {
+        $clock = [Diagnostics.Stopwatch]::StartNew()
         $said = & $body
-        Write-Host "INSTALLER ok      $what $said"
+        Write-Host "INSTALLER ok      $what $said [$([int]$clock.Elapsed.TotalSeconds) s]"
     } catch {
         $script:failed++
         Write-Host "INSTALLER FAILED  $what`n$_"
@@ -50,6 +51,36 @@ function Invoke-Installer([string]$switch, [string]$file) {
 Add-Type -Namespace Msi -Name Native -UsingNamespace System.Text -MemberDefinition @'
 [DllImport("msi.dll", CharSet = CharSet.Unicode)] static extern uint MsiEnumProductsW(uint index, StringBuilder product);
 [DllImport("msi.dll", CharSet = CharSet.Unicode)] static extern uint MsiGetProductInfoW(string product, string property, StringBuilder value, ref uint size);
+[DllImport("msi.dll", CharSet = CharSet.Unicode)] static extern uint MsiOpenDatabaseW(string file, IntPtr how, out uint data);
+[DllImport("msi.dll", CharSet = CharSet.Unicode)] static extern uint MsiDatabaseOpenViewW(uint data, string sql, out uint view);
+[DllImport("msi.dll")] static extern uint MsiViewExecute(uint view, uint record);
+[DllImport("msi.dll")] static extern uint MsiViewFetch(uint view, out uint record);
+[DllImport("msi.dll")] static extern int MsiRecordGetInteger(uint record, uint field);
+[DllImport("msi.dll")] static extern uint MsiDatabaseCommit(uint data);
+[DllImport("msi.dll")] static extern uint MsiCloseHandle(uint handle);
+static void Must(uint said, string what) {
+    if (said != 0) throw new Exception(what + ": Windows Installer says " + said);
+}
+public static int Sql(string file, string[] lines) {
+    uint data, view, record;
+    int number = 0;
+    Must(MsiOpenDatabaseW(file, (IntPtr)1, out data), file);
+    try {
+        foreach (var line in lines) {
+            Must(MsiDatabaseOpenViewW(data, line, out view), line);
+            try {
+                Must(MsiViewExecute(view, 0), line);
+                if (line.StartsWith("SELECT")) {
+                    Must(MsiViewFetch(view, out record), line);
+                    number = MsiRecordGetInteger(record, 1);
+                    MsiCloseHandle(record);
+                }
+            } finally { MsiCloseHandle(view); }
+        }
+        Must(MsiDatabaseCommit(data), "commit");
+    } finally { MsiCloseHandle(data); }
+    return number;
+}
 public static string Product(uint index) {
     var product = new StringBuilder(39);
     return MsiEnumProductsW(index, product) == 0 ? product.ToString() : "";
@@ -122,19 +153,8 @@ function Get-Hashes([string]$at) {
 
 # Runs SQL on an MSI, and gives the number in the first field of what it selects.
 function Invoke-Sql([string]$file, [string[]]$sql) {
-    $installer = New-Object -ComObject WindowsInstaller.Installer
-    $data = $installer.OpenDatabase($file, 1)
-    foreach ($line in $sql) {
-        $view = $data.OpenView($line)
-        $view.Execute()
-        if ($line -like 'SELECT*') { $view.Fetch().IntegerData(1) }
-        $view.Close()
-    }
-    $data.Commit()
-    foreach ($object in $view, $data, $installer) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($object) }
-    # A record that is still held would keep the file open.
-    [GC]::Collect()
-    [GC]::WaitForPendingFinalizers()
+    $said = [Msi.Native]::Sql($file, $sql)
+    if ($sql[-1] -like 'SELECT*') { $said }
 }
 
 function Start-Open {

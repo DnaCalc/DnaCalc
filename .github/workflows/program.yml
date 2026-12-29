@@ -226,6 +226,8 @@ jobs:
           persist-credentials: false
       - name: The newest version over the one before it
         shell: pwsh
+        # Before the job's own limit, so that its log is kept.
+        timeout-minutes: 15
         run: |
           New-Item -ItemType Directory -Force target/result, target/msi | Out-Null
           $all = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" | ConvertFrom-Json |
