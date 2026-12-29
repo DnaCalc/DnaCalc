@@ -11,7 +11,7 @@
 //!    each page embedded in its executable (`DNACALC_ONECALC_PAGE`, `DNACALC_CALC_PAGE`, read by the
 //!    executables' `build.rs`, which also make them window programs);
 //!    with `--tuned` a recording of the calculation at work is made first and the compiler uses it (`tuned.rs`):
-//!    a faster program from a build that takes twice as long;
+//!    a faster program from a build that takes twice as long; `--recording <file>` uses one made elsewhere;
 //!    With `--dna-kode <folder>`, DNA Calc's folder also gets DNA Kode, as its project delivers it, and CalcVBA's
 //!    `calcvba-service.exe` and `calcvba-cli.exe`, built from the CalcVBA that DNA Calc itself is built with;
 //!    `DnaCalc.Clock.xll`, the clock of models for Excel, and `DnaCalc.Uncertain.xll`, the function
@@ -38,7 +38,7 @@ mod installer;
 mod update;
 const WINDOWS_TARGET: &str = "x86_64-pc-windows-msvc";
 
-pub const USAGE: &str = "usage: cargo xtask package onecalc [--out <dir>] [--no-zip] [--without-calc | --dna-kode <its folder>] [--tuned] [--target x86_64-pc-windows-msvc]\n       cargo xtask package installer [--package <existing package dir>] [--out <dir>] [--wixl <path>]\n       cargo xtask package onecalc-clean-run --package <DNA-OneCalc folder> --work <empty dir> --out <dir> [--fixtures <dir>] [--x5 <X5Native64.xll>]";
+pub const USAGE: &str = "usage: cargo xtask package onecalc [--out <dir>] [--no-zip] [--without-calc | --dna-kode <its folder>] [--tuned | --recording <file>] [--target x86_64-pc-windows-msvc]\n       cargo xtask package installer [--package <existing package dir>] [--out <dir>] [--wixl <path>]\n       cargo xtask package onecalc-clean-run --package <DNA-OneCalc folder> --work <empty dir> --out <dir> [--fixtures <dir>] [--x5 <X5Native64.xll>]";
 
 /// The folder the zip holds, and the executable's name in it.
 pub const FOLDER: &str = "DNA-OneCalc";
@@ -128,6 +128,7 @@ fn build(raw: &[String]) -> ExitCode {
     let mut zip = true;
     let mut calc = true;
     let mut tuned = false;
+    let mut recording = None;
     let mut dna_kode = None;
     let mut args = raw.iter();
     while let Some(arg) = args.next() {
@@ -140,6 +141,14 @@ fn build(raw: &[String]) -> ExitCode {
             "--no-zip" => zip = false,
             "--without-calc" => calc = false,
             "--tuned" => tuned = true,
+            "--recording" => match args.next().map(fs::canonicalize) {
+                Some(Ok(file)) => recording = Some(file),
+                Some(Err(why)) => {
+                    eprintln!("--recording: {why}");
+                    return ExitCode::from(2);
+                }
+                None => return ExitCode::from(2),
+            },
             "--dna-kode" => match args.next() {
                 Some(path) => dna_kode = Some(PathBuf::from(path)),
                 None => return ExitCode::from(2),
@@ -150,7 +159,7 @@ fn build(raw: &[String]) -> ExitCode {
             }
         }
     }
-    if dna_kode.is_some() && !calc {
+    if (dna_kode.is_some() && !calc) || (tuned && recording.is_some()) {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     }
@@ -159,7 +168,7 @@ fn build(raw: &[String]) -> ExitCode {
         .and_then(|cwd| Workspace::load(&cwd))
         .and_then(|ws| {
             let out = out.unwrap_or_else(|| ws.root.join("target/onecalc-package"));
-            package(&ws, &out, zip, calc, tuned, dna_kode.as_deref())
+            package(&ws, &out, zip, calc, tuned, recording, dna_kode.as_deref())
         });
     match result {
         Ok(manifest) => {
@@ -173,7 +182,7 @@ fn build(raw: &[String]) -> ExitCode {
     }
 }
 
-fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool, tuned: bool, dna_kode: Option<&Path>) -> Result<Value, String> {
+fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool, tuned: bool, recording: Option<PathBuf>, dna_kode: Option<&Path>) -> Result<Value, String> {
     // What goes with DNA Calc comes first: a fault in it shows before the long builds.
     own_identity(&ws.root)?;
     let mut beside = Vec::new();
@@ -250,17 +259,21 @@ fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool, tuned: bool, dna_k
                 .env("DNACALC_CALC_PAGE", &calc_block)
                 .env("DNACALC_BUILD", number);
         }
-        if tuned {
+        if tuned || recording.is_some() {
             build.args(crate::tuned::PACKAGES);
         }
         build
     };
     let mut flags = "-C target-feature=+crt-static".to_owned();
-    if tuned {
-        let recording = crate::tuned::record(ws, WINDOWS_TARGET, &flags, &build)?;
-        flags = crate::tuned::flags(&flags, &recording);
+    let recorded = if tuned { Some(crate::tuned::record(ws, WINDOWS_TARGET, &flags, &build)?) } else { recording.clone() };
+    if let Some(file) = &recorded {
+        flags = crate::tuned::flags(&flags, file);
     }
-    let built = cargo::output(&mut build(&ws.target_dir(), &flags))?;
+    let mut build = build(&ws.target_dir(), &flags);
+    if recorded.is_some() {
+        crate::tuned::except(&mut build)?;
+    }
+    let built = cargo::output(&mut build)?;
     if !built.status.success() {
         return Err(format!(
             "cargo build failed:\n{}",
