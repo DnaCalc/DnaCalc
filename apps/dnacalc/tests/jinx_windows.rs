@@ -101,8 +101,12 @@ fn java_macros_use_excels_objects_in_the_engine() {
         .collect();
     let objects = ("Objects", include_str!("fixtures/jinx/Objects.java"));
     let folder = prepared("objects", &[SAMPLE, objects], &jars);
-    let report = engine(&folder, &["run", BOOK, "--macro", "jo.fill", "H3", "H4", "I2"]);
-    assert_eq!(values(&report), json!([3.5, "3.5", true]), "{report}");
+    // com4j (native/safearray.h) makes the outer index of a Java array the second one of Automation's, so rows and columns
+    // are exchanged before Excel or DNA Calc sees them. A text that reads as a number is entered as one.
+    let report = engine(&folder, &["run", BOOK, "--macro", "jo.fill", "H1", "I1", "H2", "I2", "H3", "H4"]);
+    assert_eq!(values(&report), json!([1.0, 2.5, "a", true, 1.0, 1.0]), "{report}");
+    let report = engine(&folder, &["run", BOOK, "--macro", "jo.plain", "K1", "L1", "K2", "L2", "K3", "L3"]);
+    assert_eq!(values(&report), json!(["Ticker", "Price", 1.5, 2.5, 3.0, 4.0]), "{report}");
     let report = engine(&folder, &["run", BOOK, "--macro", "jo.litter", "H7"]);
     assert_eq!(values(&report), json!(["done"]), "{report}");
     std::fs::remove_dir_all(&folder).unwrap();
