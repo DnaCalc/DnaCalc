@@ -2992,7 +2992,7 @@ fn worksheet(
         },
     );
     if editable {
-        pinch::listen(session, focus);
+        pinch::listen(session, focus, desk);
     }
     let worksheet = view! {
         <div class="dna-sheet" data-dnacalc=if excerpt.is_some() { "sheet-excerpt" } else { "grid" } tabindex="0" node_ref=focus
