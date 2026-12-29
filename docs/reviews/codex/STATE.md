@@ -1,12 +1,14 @@
 # Independent review checkpoint
 
-Updated 2026-12-29 20:52 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
+Updated 2026-12-29 21:01 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
 
 Use only codex/findings in both repositories. No production edits. Only cases, scripts, generators and reports, all under docs/reviews/codex. Merge origin/master regularly. Fetch both roughly every 30 minutes, giving new commits priority. Push each finding with `git push origin HEAD:refs/heads/codex/findings`. Never push master. Use this file as the combined checkpoint after each round.
 
 ## Resume here
 
 Fetched both repositories 2026-12-29 20:49 UTC. Next scheduled fetch 21:19. Last report 17:33, next due 21:33. Last [look back](METHOD.md) 13:31, next tomorrow or after six active testing hours without a finding since 20:48, whichever comes first. **78 proven: 63 open, 15 repaired, none rejected.** [Three waiting for Excel](README.md#waiting-for-excel). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
+
+- DNA Calc 0354694cb and CalcVBA 3a3215f11 (20:52–21:01). Does the native add-in lose the call through LET as the page does? No. All 120 recalculated results and 120 saved values agreed. Also checked whether writes preceding an overflow reach a caller through another procedure. All 336 programs (seed 29122901, sources and VM3/JIT pairs kept locally) agreed with a separate calculation of the returned type and value, error, position, amounts and strings. Varied Long and Variant locals, array elements and record fields, early return, error handler, Resume Next and overflow crossing 32,767. No embedded macros run. In Chromium on 2c1d3a83c a quick Alt+Down, E, C, Enter left 126 visible instead of 114. The C reached the menu before it replayed E. Check against slower entry and on the clean build.
 
 - DNA Calc 0354694cb (20:41–20:52). Does the comparison count every workbook? [Two cases called scenario.json](scenario-pair.md) hid a change from 16 to 19 and even an entire missing workbook. Distinct filenames exposed all 13 missing answers. No collision in the default bank. No new commits in either repository. The argument dialog and chart appear to share a problem with a second selection. Waiting for the clean browser build.
 
@@ -80,7 +82,7 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in eac
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | 0354694cb47f90a30077b521e7c3ef08512fc721 | 8f3c54ccc | 947 | 8 |
+| DnaCalc | 0354694cb47f90a30077b521e7c3ef08512fc721 | dbb88a3a5 | 951 | 4 |
 | CalcVBA | 3a3215f11b3341808c6887b8a702f450a1c70393 | 6d364c952 | 47 | 0 |
 
 ## Work and proof
@@ -101,6 +103,7 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 
 310 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only` within the queue at this tip. These are mechanical checks. Both parents are separate work.
 
+- dbb88a3a5, 7653cd656, d23475a13, ac7056334 — Checked Mac versus Linux library selection, registration, argument types, Windows-only expectations and test output across line endings. Passed four header tests, four invocation tests, three Unix loader tests, two portable Declare tests, 19 app driver and interop tests and the native add-in cache test. Used the project's portable C fixture on Linux with six inputs, ten formulas and two saves per input. Direct calls, LET, LAMBDA, a host SUM, non-ASCII text, a weighted transpose and a shortened array agreed including numeric bits and the cache read back without the add-in. No Mac or Windows run, installer, workflow or macro batch.
 - 8f3c54ccc, c8919380c, e241a500a, 9abe3b526 — Checked the installed names against the editor and the two binary targets at the pinned CalcVBA revision. Passed 14 package tests including the extra nested folders, loader shortcut, installer transaction and ZIP contents. Four editor tests passed including startup through the loader. Parsed the two release scripts without running them. No Windows installer, Start menu or signing run.
 - 1f259a9f8, bc53cb80f, fb1b2021d, dfc809d9f — Can a workbook stay open through a deferred update? Nine finisher tests passed on Linux, including keeping a workbook open, an older updater missing files, an executable in use and a nested helper holding its folder. Checked how the application maps that folder to DNA Kode and reopens files after a cancelled exit. No desktop update attempted. The Mac excludes running-file checks.
 - d15c75ef1, 63906214b, 3796b3a04, d6ee8b530 — Compared the runtime requirements read from a .dna tag, a settings file and the same settings via CustomRuntimeConfiguration. All 1,296 triples agreed for versions 6, 8 and 10, six roll-forward choices, application-wide overrides, one or two frameworks, with and without the byte order mark. Seven discovery tests passed. Matched the two runtime components and target versions against the Windows test script and parsed it, without changing any installation or starting COM.
