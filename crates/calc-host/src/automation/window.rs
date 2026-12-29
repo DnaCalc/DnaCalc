@@ -34,6 +34,11 @@ fn refused() -> AutoError {
     AutoError::excel(1004, "Application-defined or object-defined error")
 }
 
+/// `Windows("Book7.xlsx")` where no such book is open.
+fn missing() -> AutoError {
+    AutoError::excel(9, "Subscript out of range")
+}
+
 impl WorkbookAutomation {
     pub(super) fn register_window(handlers: &mut Handlers<Self>) -> Vec<String> {
         let mut pending = Vec::new();
@@ -236,18 +241,21 @@ impl WorkbookAutomation {
             })
         })
     }
-    /// `Window.Close`: closes one of a workbook's windows. Closing its last window closes the workbook (not modelled here).
+    /// `Window.Close`: closes one of a workbook's windows. Closing its last window closes the workbook, with the same arguments.
     fn window_close(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.len() > 2 {
             return Err(geometry::bad_count());
         }
         let window = self.live_window(target)?;
+        let mut closed = false;
         self.with_target(target, |_, _| {
-            if !self.runtime().windows.close(window) {
-                return Err(AutoError::not_modelled("Window.Close of a workbook's last window", REMAINDER));
-            }
-            Ok(AutoValue::Bool(true))
-        })
+            closed = self.runtime().windows.close(window);
+            Ok(AutoValue::Empty)
+        })?;
+        if !closed {
+            self.invoke_named(&object("Workbook", ObjectKey::Workbook(window.workbook)), "Close", InvokeKind::Method, &call.args)?;
+        }
+        Ok(AutoValue::Bool(true))
     }
 
     /// Index the application's or workbook's windows by active-first position or by caption.
@@ -267,12 +275,12 @@ impl WorkbookAutomation {
                         })
                     }
                     other => {
-                        let i = geometry::integer(other).map_err(|_| refused())?;
-                        let idx = usize::try_from(i.checked_sub(1).ok_or_else(refused)?).map_err(|_| refused())?;
+                        let i = geometry::integer(other).map_err(|_| missing())?;
+                        let idx = usize::try_from(i.checked_sub(1).ok_or_else(missing)?).map_err(|_| missing())?;
                         windows.get(idx)
                     }
                 };
-                Ok(Self::window_object(found.ok_or_else(refused)?.0))
+                Ok(Self::window_object(found.ok_or_else(missing)?.0))
             });
         }
         self.with_target(target, |_, meta| {
@@ -290,13 +298,13 @@ impl WorkbookAutomation {
                     })
                 }
                 other => {
-                    let i = geometry::integer(other).map_err(|_| refused())?;
-                    usize::try_from(i.checked_sub(1).ok_or_else(refused)?)
+                    let i = geometry::integer(other).map_err(|_| missing())?;
+                    usize::try_from(i.checked_sub(1).ok_or_else(missing)?)
                         .ok()
                         .and_then(|idx| numbers.get(idx).copied())
                 }
             };
-            let number = found.ok_or_else(refused)?;
+            let number = found.ok_or_else(missing)?;
             Ok(Self::window_object(WindowId { workbook: meta.workbook, number }))
         })
     }
@@ -335,7 +343,17 @@ impl WorkbookAutomation {
 
     fn window_visible_range(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
+        self.pane_cells(target, call, (true, true))
+    }
+
+    /// The cells that a window shows, or one of its panes: `scrolled` says for rows and columns whether they are those that
+    /// scroll or the frozen ones.
+    pub(super) fn pane_cells(&self, target: &ObjectRef, call: &Call<'_>, scrolled: (bool, bool)) -> Reply {
         let (window, sheet) = self.window_sheet(target)?;
+        let read = |member: &str| -> Result<f64, AutoError> { super::report_draw::number(&self.invoke_named(target, member, InvokeKind::Get, &[])?) };
+        let first = (read("ScrollRow")? as u32, read("ScrollColumn")? as u32);
+        let frozen = (read("SplitRow")? as u32, read("SplitColumn")? as u32);
+        let room = (read("UsableHeight")? - super::everyday::HEADINGS.1 * 0.75, read("UsableWidth")? - super::everyday::HEADINGS.0 * 0.75);
         let unavailable = || {
             AutoError::not_modelled("Window.VisibleRange without a displayed worksheet viewport", REMAINDER)
         };
@@ -343,16 +361,29 @@ impl WorkbookAutomation {
             .get(window)
             .and_then(|record| record.visible_range)
             .filter(|area| area.sheet() == sheet)
-            .ok_or_else(unavailable)?;
+            // What the page said before the window was scrolled is no longer true.
+            .filter(|area| (area.first().row(), area.first().column()) == first);
         self.with_target(target, |access, _| {
             let Access::Session(session, _) = access else {
                 return Err(unavailable());
             };
             let cell = self.window_view_cell(window, session);
             let view = session.host().sheet_view_with(sheet, &cell).ok_or_else(unavailable)?;
-            if view.frozen.is_some() || view.split.is_some() {
-                return Err(AutoError::not_modelled("Window.VisibleRange with split or frozen panes", REMAINDER));
+            if view.frozen.is_none() && view.split.is_some() {
+                return Err(AutoError::not_modelled("Window.VisibleRange with split panes", REMAINDER));
             }
+            // Without a page that says what it shows: as many cells as the window has room for.
+            let last = area.map_or_else(|| {
+                let host = session.host();
+                let (left, top) = host.cell_corner(sheet, first.0, first.1);
+                let frozen = host.cell_corner(sheet, frozen.0 + 1, frozen.1 + 1);
+                let point = host.point_at(sheet, left + (room.1 - frozen.0).max(0.0), top + (room.0 - frozen.1).max(0.0));
+                (point.row + 1, point.column + 1)
+            }, |area| (area.last().row(), area.last().column()));
+            let rows = if scrolled.0 { (first.0, last.0.max(first.0)) } else { (1, frozen.0.max(1)) };
+            let columns = if scrolled.1 { (first.1, last.1.max(first.1)) } else { (1, frozen.1.max(1)) };
+            let corner = |row, column| CellKey::new(sheet, row, column).map_err(|_| refused());
+            let area = GridArea::new(corner(rows.0, columns.0)?, corner(rows.1, columns.1)?).map_err(|_| refused())?;
             let reference = ReferenceLike::from_areas(vec![area]).map_err(|_| refused())?;
             self.acquire(access, &reference, RangeAxis::Cells)
         })
@@ -923,7 +954,13 @@ impl WorkbookAutomation {
     }
 
     fn freeze_panes(&self, target: &ObjectRef, sheet: SheetId, freeze: bool) -> Reply {
-        let _ = target;
+        let mut shown = (28, 15);
+        if freeze && let Ok(AutoValue::Object(range)) = self.invoke_named(target, "VisibleRange", InvokeKind::Get, &[]) {
+            self.with_range(&range, |_, _, range, _| {
+                shown = (range.areas()[0].row_count(), range.areas()[0].column_count());
+                Ok(AutoValue::Empty)
+            })?;
+        }
         self.with_write(|session| {
             let (rows, columns) = if freeze {
                 let active = session.selection().active.ok_or_else(|| {
@@ -931,15 +968,11 @@ impl WorkbookAutomation {
                 })?;
                 let stored = session.host().sheet_view(sheet).unwrap_or_default();
                 let (top, left) = stored.top_left.unwrap_or((1, 1));
-                let rows = active.row().saturating_sub(top);
-                let columns = active.column().saturating_sub(left);
-                if rows == 0 && columns == 0 {
-                    return Err(AutoError::not_modelled(
-                        "Window.FreezePanes at the first visible cell (Excel freezes at the window's middle)",
-                        REMAINDER,
-                    ));
+                match (active.row().saturating_sub(top), active.column().saturating_sub(left)) {
+                    // At the first cell shown Excel freezes in the middle of the window.
+                    (0, 0) => (shown.0 / 2, shown.1 / 2),
+                    steps => steps,
                 }
-                (rows, columns)
             } else {
                 (0, 0)
             };

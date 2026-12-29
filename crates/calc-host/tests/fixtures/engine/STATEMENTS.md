@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **678 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **799 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,11 +26,11 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 678 or select a group](#run-from-the-repository-root).
+[Run all 799 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
-This snapshot covers the first 765 workbooks on 28 December 2026. Only the cases under "Open", a few `fuzz-*` cases and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 957 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -50,17 +50,478 @@ This snapshot covers the first 765 workbooks on 28 December 2026. Only the cases
 | A column formula under a filter | It goes into the rows that show. | `ms-columncalc-filter` |
 | Hidden rows and filters | Applying a filter shows the rows hidden by hand that meet it. A text key ignores the spaces around a cell's text, and a blank key also finds empty text. | `creator-filterkey-*`, `creator-vismask-*`, `creator-visibility-mixed`, `cw-rowcalc-*` |
 | `@` in shown formulas | A formula entered through Range.Formula shows every `@` that Formula2 has. | `ms-dialect-*` |
+| A formula whose result covers cells it reads | `=A1:C5` in B3 is a numeric 0 and does not spill. One entered beside its source finishes once and then stands on a circle. A file's values of such a spill stay as they are. | `gc-self-overlap`, `gc-footprint-*`, `gc-fringe-*`, `spill-own-source*`, `circle-spill-readers` |
+| Readers of a spill that reads its own cells | Once the block is cleared the spill shows, and a formula that reads its first cell keeps `#SPILL!`. | `gc-fill-crossing`, `spill-own-source-readers` |
+| Readers of `B2#` when a row of the spill is hidden | They keep their value until the anchor's own row is hidden or shown, or something calculates them. | `creator-spillhide-*`, `creator-hiddenagg-spill` |
+| Several rows shown at once under a filter | When one of them shows already, the rows the filter hides stay hidden and a SUBTOTAL stays as it was. When all of them are hidden, they are shown. See the [mixed selection tests](#showing-a-mix-of-visible-and-filtered-rows). | `cw-rowcalc-unhide`, `show-rows-filter`, `cw-showmix-*` |
+| Range.Calculate on part of a circular chain | With iteration on, the cell is worked out once from the values that the cells outside the range hold. | `other-ic-range-*`, `other-ic-interest-partial`, `circle-part*` |
+| An old array formula that reads its own cells | Each cell is worked out after those it reads, so a running total over itself is no circle. A cell that needs itself puts the array on one: it shows one pass over zeros and then stays. With iteration on each pass reads the whole array as the last pass left it. | `creator-cse-*`, `array-own-cells*` |
+| Its own cell in a record or an array criterion that is left out | DSUM and the other database functions read the field only in the records that meet the criteria, and SUMIF with a criterion for each cell reads only the rows that criterion selects. | `own-cell-left-out`, `own-cell-iterated` |
+| A what-if table whose input cell is deleted | The table stays and shows `#REF!`, with `=TABLE(,#REF!)`. CalculateRowMajorOrder and Range.Calculate leave its cells. | `table-input-deleted*`, `table-range-calculate` |
+| Sums near zero in a name | The last addition of a name's formula is adjusted near zero, also in an array of one element. | `near-zero-lambda` |
+| The input cell of a what-if table during a trial | It holds the trial value and no formula: ISFORMULA is FALSE, FORMULATEXT #N/A, and SUBTOTAL counts it although a subtotal stands there. Hidden and filtered rows still count as such. | `ms-trialinput-*`, `cw-trialinput-*` |
+| A what-if table whose input cell belongs to an array | All its cells show `#REF!` for as long as the input cell holds an array formula (dynamic or Ctrl+Shift+Enter, also of one cell or blocked) or lies in what one fills. | `gc-trialspill-*`, `trialarray-*` |
+| When a what-if table calculates again | The input cell is no precedent of the table, and a change does not travel through cells that a volatile input cell makes calculate every time. The table keeps its values until its formulas or its row or column values are entered, a change reaches them another way, or everything is calculated. Then the whole table is calculated. | `other-trialform-*`, `trialstale-*`, `trialdue-*` |
+| A what-if table over RAND | It was refused. Each cell draws its own numbers now, also through cells that do not read the input cell. | tests/acceptance.rs of calc-engine |
+| Arrays in the trials of what-if tables and of the What-if view | A trial gives what an entry gives where arrays grow into one cell, where the changed cell stood in an array's way or in what it fills, for an array in one cell, and for SUBTOTAL over an array of subtotals. | `trialmeet-*`, tests/trials.rs of calc-host |
+| A formula sorted past the edge of the sheet | A range with one end past the edge keeps its part on the sheet, as `=SUM(F1:F2)` for `=SUM(F1:F3)` one row up. With both ends past it is `#REF!`, as in a copy. | `creator-sortrefs-*` |
+| Part of a spill copied under manual calculation | Until it is calculated the copy shows the values of all copied cells, as a spill of that size. | `other-spillpaste-*` |
+| Names that follow a formula cut to another sheet | The other sheet gets the name only when the formula uses it as a name without its sheet, and neither that sheet nor the workbook has one. A text, INDIRECT, `Grid!UnitPrice` and a variable of LET take nothing along. | `other-cutname-*` |
+| Long chains of spills that read each other's second cell | They all settle, however long the chain is. DNA Calc stopped after 32 rounds and refused the rest. | `gc-wave-*` |
+| A minus directly before a zero | It is part of the number each time a formula is read: a file's `=--0` is `=-0` once opened. `=- 0` stays. | `signed-zeros` |
+| A range written over every row or column | `=ROWS(A1:A1048576)` shows and saves as `=ROWS(A:A)`, and `A1:XFD1` as `1:1`, unless only one end is fixed. In memory it keeps both ends, so a fill down gives `#REF!` until the file is opened again. Inserted and deleted rows leave it whole. | `other-copyedge-*`, `wholelines-*` |
+| Number formats under precision as displayed | Every format given calculates what is volatile, also of an empty cell or one that has the format already, but a formula whose format stays is not calculated. Setting the option again calculates everything. Under manual calculation it only rounds what the cells show, and what reads them waits. | `ms-showspill-*`, `showspill-general`, tests/manual_calculation.rs of calc-host |
+| A table in the way of a spill | A formula outside a table spills over no cell of it, a blank one neither. A table that comes, goes or gets another size blocks the spill or lets it go, under manual calculation at the next calculation. | `ms-tablespill-*` |
+| An entry right under a table | What a program writes over a filled cell joins the table as in a blank one. Every formula there makes a total row, also one that does not read the table. A number put in a total row becomes a text. A formula beside the headers names the new column `0`. | `ms-tableentry-*`, `entrytable-*` |
+| An entry into a spill that waits | Under manual calculation the spill's formula shows `#SPILL!` at once and is not calculated, though its next result would leave that cell free. | `ms-stockresize-*`, `manualentry-*` |
+| Ranges that follow a table | When a table gets rows, a range over all its rows grows with it, in array formulas too. A reference to one cell stays, whatever else its formula holds. | `other-tablereach-*` |
+| The `@` before a name | An ordinary formula shows it before every name but one cell or one constant, also before two areas, OFFSET and the name of a name. It stays as written when the name gets another definition. | `other-areaorder-*`, `nametext-*` |
+| INDIRECT with the text of a name | It takes a name that writes its cell or range. One that works it out (a function, two areas, brackets, an intersection, another name) gives `#REF!`. | `other-areaorder-*`, `nametext-indirect` |
 
 | Open | What Excel does | Workbooks |
 |---|---|---|
-| A formula whose result covers cells it reads | `=A1:C5` in B3 is a numeric 0 and does not spill. The rule is known from the `gc-footprint-*` readings; the repair is written. | `gc-self-overlap`, `gc-footprint-*`, `gc-fringe-*` |
-| Readers of `B2#` when a row of the spill is hidden | They keep their value until the anchor's own row is hidden or shown, or something calculates them (dc-2vcn1). | `creator-spillhide-*`, `creator-hiddenagg-spill` |
-| Several rows shown at once under a filter | See the [mixed selection tests](#showing-a-mix-of-visible-and-filtered-rows). Two excluded rows can be shown together, but including a visible row leaves the totals unchanged in Excel. | `cw-rowcalc-unhide` |
-| A reader below a spill that reads its own cells | It keeps #SPILL! after the block is cleared. | `gc-fill-crossing` |
-| Range.Calculate on part of a circular chain | With iteration on, the cell is worked out from the values that the cells outside the range hold. | `other-ic-range-*`, `other-ic-interest-partial` |
-| An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
+| All data rows of a table deleted with their sheet rows | Excel deletes all rows but one, calculates, and empties the last without calculating. So a reader shows the last row's value until the next calculation. DNA Calc shows 0 at once. Automatic calculation only. | `list-rows-all-deleted` |
+| Two arrays that grow into the same free cell at once | The array that has the cell keeps it. Otherwise neither the place nor the direction decides: the same change can end one way the first time and the other way the second. DNA Calc takes the first cell in row order. | `twospills-*`, `trialmeet-two-spills` |
+| A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 
 ## Further experiments
+
+### Two subtotals of the same hidden cell can differ by 8 in either direction
+
+[Charles Williams](https://www.decisionmodels.com/calcsecretsi.htm) describes volatility in OFFSET, INDIRECT, SUMIF, IF branches and formulas that depend on volatile cells. We used the [filter outside the subtotal range](ms-filterscope-repeat/scenario.json) to make differences in recalculation visible. The tests record values after each operation. They do not count function calls.
+
+In [the OFFSET case](cw-filtervolatile-offset/scenario.json), D4 holds 8. F1 contains `=SUBTOTAL(9,D4)`, F2 contains `=SUBTOTAL(9,OFFSET(D4,0,0))` and F3 subtracts F2 from F1. The filter covers A1:A3. DNA Calc gives 8, 8 and zero at every step.
+
+| Step | Operation | Excel F1 | Excel F2 | Excel F3 |
+|---|---|---:|---:|---:|
+| 1 | Hide row 4 | 8 | 8 | 0 |
+| 2 | Filter A1:A3 for values below 4 | 8 | 0 | 8 |
+| 3 | Calculate | 8 | 0 | 8 |
+| 4 | Remove the filter | 8 | 0 | 8 |
+| 5 | Calculate | 8 | 8 | 0 |
+
+At step 2 Excel returns zero (`n:0000000000000000`) for F2 and DNA Calc returns 8 (`n:4020000000000000`). Both [the direct reference alone](cw-filtervolatile-direct/scenario.json) and [the INDEX control](cw-filtervolatile-index/scenario.json) agree throughout.
+
+- [Filter before hiding](cw-filtervolatile-reverse/scenario.json) and Excel gives zero for both subtotals. Removing the filter and calculating brings back only the OFFSET result, making F3 **−8** (`n:c020000000000000`). Full calculation restores agreement. [INDIRECT](cw-filtervolatile-indirect/scenario.json) gives both +8 and −8 in one run when full calculation intervenes. [Calculating all three cells together in manual mode](cw-filtervolatile-manual/scenario.json) keeps their difference at zero.
+- Three pairs add zero to the same direct subtotal. Excel gives **0 and 8** at step 2 in each pair. Compare [TODAY in an unused branch with a reference to a volatile cell there](cw-filtervolatile-branch/scenario.json), [INDEX selecting a volatile or constant zero](cw-filtervolatile-selected/scenario.json) and [a short or full SUMIF sum range](cw-filtervolatile-sumif/scenario.json). DNA Calc gives 8 for both members. The recorded values are independent of the date.
+- [An identical edit also separates two readers](cw-filtervolatile-dirty/scenario.json). After filtering, entering 1 in K8 leaves both at 8. At step 4 entering 1 over 1 in H8 changes only the Excel subtotal with `+0*H8` to zero. After removing the filter, another identical H8 entry brings it back to 8.
+
+```powershell
+cargo xtask scenario --case cw-filtervolatile-branch --case cw-filtervolatile-direct --case cw-filtervolatile-dirty --case cw-filtervolatile-index --case cw-filtervolatile-indirect --case cw-filtervolatile-manual --case cw-filtervolatile-offset --case cw-filtervolatile-reverse --case cw-filtervolatile-selected --case cw-filtervolatile-sumif --out target/filter-volatile
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 10 workbooks and 84 states. Of 252 formula readings, 202 matched and 50 differed. A fresh Excel session reproduced all 84 states in 10 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / Volatile Functions and IF](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-branch](cw-filtervolatile-branch/scenario.json) | Compare TODAY in an unused branch with an unused reference to a volatile cell. | 6 | 0 |
+| [Charles Williams / Volatile Functions](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-direct](cw-filtervolatile-direct/scenario.json) | Remove OFFSET and its dependent while leaving all operations in place. | 0 | 0 |
+| [Charles Williams / Volatile Functions](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-dirty](cw-filtervolatile-dirty/scenario.json) | Re-enter the same value in a zero-weighted precedent after an unrelated edit. Repeat after clearing the filter. | 6 | 0 |
+| [Charles Williams / Volatile Functions](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-index](cw-filtervolatile-index/scenario.json) | Replace OFFSET with INDEX pointing to D4. Keep the subtraction. | 0 | 0 |
+| [Charles Williams / Volatile Functions](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-indirect](cw-filtervolatile-indirect/scenario.json) | Compare a direct reference with INDIRECT. Issue a full calculation before removing the filter. | 8 | 0 |
+| [Charles Williams / Volatile Functions](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-manual](cw-filtervolatile-manual/scenario.json) | Hide first in automatic mode and then switch to manual. Calculate both readers and the difference together. | 4 | 0 |
+| [Charles Williams / Volatile Functions](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-offset](cw-filtervolatile-offset/scenario.json) | Hide row 4 and filter rows 1 to 3. Read D4 directly and through OFFSET, then subtract the results. | 6 | 0 |
+| [Charles Williams / Volatile Functions](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-reverse](cw-filtervolatile-reverse/scenario.json) | Filter before hiding the row. Calculate after removing the filter while D4 remains hidden. | 8 | 0 |
+| [Charles Williams / Dependents of Volatile functions](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-selected](cw-filtervolatile-selected/scenario.json) | Add zero through INDEX. Select either the volatile zero or a constant zero outside the filtered rows. | 6 | 0 |
+| [Charles Williams / Volatile Functions and SUMIF](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filtervolatile-sumif](cw-filtervolatile-sumif/scenario.json) | Add zero from SUMIF with two different sum range lengths. Keep all arguments away from the filtered rows. | 6 | 0 |
+
+### Hiding an already hidden row switches a subtotal twice
+
+[Microsoft's SUBTOTAL reference](https://support.microsoft.com/en-us/excel/functions/subtotal-function) distinguishes manually hidden rows from filtered rows. The [earlier table case](ms-filterresize-hide/scenario.json) suggested testing whether a filter on a separate range affects that distinction. In the [smallest example](ms-filterscope-repeat/scenario.json), D4 contains 8 and F1 contains `=SUBTOTAL(9,D4)`. The filter covers only A1:A3. The [Excel driver](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/tools/excel-session/scenario-job.ps1#L223-L234) sets the entire row's Hidden property on every hide call.
+
+| Step | Operation | Excel F1 | DNA Calc F1 |
+|---|---|---:|---:|
+| 1 | Hide row 4 | 8 | 8 |
+| 2 | Filter A1:A3 for values below 4 | 8 | 8 |
+| 3 | Hide row 4 again | 0 | 8 |
+| 4 | Remove the filter | 0 | 8 |
+| 5 | Hide row 4 a third time | 8 | 8 |
+
+The first difference at step 3 is `n:0000000000000000` versus `n:4020000000000000`. No step shows the row. [Three hides without a filter](ms-filterscope-none/scenario.json) leave 8 in both engines.
+
+- **Which calculation matters?** After hiding first and then filtering, [calculating F1 directly](ms-filterscope-range/scenario.json) leaves 8. [Calculating the sheet](ms-filterscope-sheet/scenario.json) also leaves 8. Full calculation changes Excel to zero. After removing the filter, sheet calculation leaves zero and full calculation restores 8. [Filtering a table](ms-filterscope-table/scenario.json) also separates range from full calculation. In [manual mode](ms-filterscope-manual/scenario.json), filtering first and then hiding makes the next calculation of F1 return zero in Excel.
+- **Must any row fail the filter?** [A criterion accepting every record](ms-filterscope-all/scenario.json) still produces zero in Excel when row 4 is then hidden. Both engines give 8 for `AGGREGATE(9,0,D4)` and zero for `AGGREGATE(9,1,D4)` and `SUBTOTAL(109,D4)`. See [Microsoft's AGGREGATE options](https://support.microsoft.com/en-us/excel/functions/aggregate-function).
+- **Which sheet matters?** [Filter Grid and hide row 4 on both sheets](ms-filterscope-cross/scenario.json). In Excel, readers on either sheet give zero for Grid!D4 and 8 for Out!D4. DNA Calc gives 8 for both. [Rows above and far below the filter](ms-filterscope-distant/scenario.json) show the same effect on Grid. Removing the filter followed by full calculation restores agreement.
+
+```powershell
+cargo xtask scenario --case ms-filterscope-all --case ms-filterscope-cross --case ms-filterscope-distant --case ms-filterscope-manual --case ms-filterscope-none --case ms-filterscope-range --case ms-filterscope-repeat --case ms-filterscope-sheet --case ms-filterscope-table --out target/filter-scope
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 9 workbooks and 83 states. Of 187 formula readings, 159 matched and 28 differed. A fresh Excel session reproduced all 83 states in 9 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-filterscope-all](ms-filterscope-all/scenario.json) | Apply a criterion that accepts every row. Compare SUBTOTAL and AGGREGATE over the hidden cell before and after clearing the filter. | 4 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-filterscope-cross](ms-filterscope-cross/scenario.json) | Filter Grid and hide row 4 first on Out and then on Grid. Each sheet reads both cells. | 6 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-filterscope-distant](ms-filterscope-distant/scenario.json) | Hide one row above the filtered list and another far below it. Clear the filter while both stay hidden. | 7 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-filterscope-manual](ms-filterscope-manual/scenario.json) | Use manual calculation. Remove the filter and calculate, then repeat the hide and calculate once more. | 5 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-filterscope-none](ms-filterscope-none/scenario.json) | Repeat the same three hides without filtering. | 0 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-filterscope-range](ms-filterscope-range/scenario.json) | Calculate just the subtotal while the filter is active and once more after removing it. | 0 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-filterscope-repeat](ms-filterscope-repeat/scenario.json) | Hide row 4 before filtering rows 1 to 3. Repeat the same hide after applying the filter and again after removing it. | 2 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-filterscope-sheet](ms-filterscope-sheet/scenario.json) | Calculate the sheet while the filter is active and again after removing it. Compare full calculation. | 3 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-filterscope-table](ms-filterscope-table/scenario.json) | Filter a table after hiding a row outside it. Calculate the subtotal alone and then the workbook in full. | 1 | 0 |
+
+### Resizing a filtered table and hiding a row below it
+
+[Microsoft](https://support.microsoft.com/en-us/excel/reapply-a-filter-and-sort-or-clear-a-filter) says applying a filter again can change the result after edits or recalculation. We asked whether resizing Stock has the same effect. [DNA Calc checks the criteria when the filter area changes](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-host/src/tables.rs#L2068-L2089). In these tests a repeated filter step sends the same criterion to the current table range. It uses [Range.AutoFilter](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/tools/excel-session/scenario-job.ps1#L229-L232) in Excel and [TableFilter](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/tools/workbook-cases/src/scenario/edits.rs#L364-L382) in DNA Calc.
+
+- **Grow.** [Filter 2 and 4 for values below 4](ms-filterresize-grow/scenario.json), then extend Stock over 8 at step 2. Excel gives 10 (`n:4024000000000000`) for `SUBTOTAL(9,Stock[Amount])`. DNA Calc gives 2 (`n:4000000000000000`). Full calculation preserves the difference. Issuing the criterion again gives 2 in both. [Adding 1 instead](ms-filterresize-pass/scenario.json) agrees throughout.
+- **Change an existing row.** Change the filtered 4 to 3 [directly](ms-filterresize-edit/scenario.json) or [through a formula](ms-filterresize-formula/scenario.json), then extend Stock over 1. Excel includes 2 and 1. DNA Calc also includes 3. [Resizing to the same area](ms-filterresize-stay/scenario.json) leaves 3 excluded in both until the next filter step.
+- **Shrink.** [Remove the filtered 8 from Stock](ms-filterresize-shrink/scenario.json) while keeping the worksheet cells. Column D holds the same numbers outside the table. Both subtotals over D2:D4 stay at 2 in Excel even after calculating their cells directly. DNA Calc gives 10. Full calculation brings Excel to 10. [Removing a visible row](ms-filterresize-visible/scenario.json) agrees throughout. [Growing back immediately](ms-filterresize-regrow/scenario.json) gives Excel 10 inside Stock and 2 in column D until full calculation. DNA Calc gives 2 for both until the criterion is issued again, when both engines agree on 2.
+- **Hide outside the table.** [Microsoft describes how SUBTOTAL treats hidden rows](https://support.microsoft.com/en-us/excel/functions/subtotal-function). [With Stock filtered](ms-filterresize-hide/scenario.json), hide row 4 just below it. Excel gives zero (`n:0000000000000000`) for `SUBTOTAL(9,D4)`. DNA Calc gives 8 (`n:4020000000000000`). Code 109 gives zero in both. Showing the row restores agreement. [Without the filter](ms-filterresize-nofilter/scenario.json), both engines include the hidden 8 with code 9.
+
+```powershell
+cargo xtask scenario --case ms-filterresize-edit --case ms-filterresize-formula --case ms-filterresize-grow --case ms-filterresize-hide --case ms-filterresize-nofilter --case ms-filterresize-pass --case ms-filterresize-regrow --case ms-filterresize-shrink --case ms-filterresize-stay --case ms-filterresize-visible --out target/filter-resize
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 10 workbooks and 84 states. Of 204 formula readings, 173 matched and 31 differed. A fresh Excel session reproduced all 84 states in 10 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Reapply a filter and sort, or clear a filter](https://support.microsoft.com/en-us/excel/reapply-a-filter-and-sort-or-clear-a-filter) | [ms-filterresize-edit](ms-filterresize-edit/scenario.json) | Change a filtered 4 to 3. Extend Stock over a matching value and reissue the filter. | 2 | 0 |
+| [Microsoft / Reapply a filter and sort, or clear a filter](https://support.microsoft.com/en-us/excel/reapply-a-filter-and-sort-or-clear-a-filter) | [ms-filterresize-formula](ms-filterresize-formula/scenario.json) | Let a formula in the filtered row change from 4 to 3. Calculate before extending Stock. | 2 | 0 |
+| [Microsoft / Reapply a filter and sort, or clear a filter](https://support.microsoft.com/en-us/excel/reapply-a-filter-and-sort-or-clear-a-filter) | [ms-filterresize-grow](ms-filterresize-grow/scenario.json) | Extend Stock over an 8 that fails the current filter. Calculate before issuing the filter again. | 3 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-filterresize-hide](ms-filterresize-hide/scenario.json) | Filter Stock, then hide the row below it by hand. Read that row alone and as part of a longer range. | 6 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-filterresize-nofilter](ms-filterresize-nofilter/scenario.json) | Hide the row below Stock without filtering. Use the same four readers. | 0 | 0 |
+| [Microsoft / Reapply a filter and sort, or clear a filter](https://support.microsoft.com/en-us/excel/reapply-a-filter-and-sort-or-clear-a-filter) | [ms-filterresize-pass](ms-filterresize-pass/scenario.json) | Change only the new amount from 8 to 1 so it meets the criterion. | 0 | 0 |
+| [Microsoft / Reapply a filter and sort, or clear a filter](https://support.microsoft.com/en-us/excel/reapply-a-filter-and-sort-or-clear-a-filter) | [ms-filterresize-regrow](ms-filterresize-regrow/scenario.json) | Remove the last filtered row and restore it. Compare the table and outside subtotals after range and full calculation. | 12 | 0 |
+| [Microsoft / Reapply a filter and sort, or clear a filter](https://support.microsoft.com/en-us/excel/reapply-a-filter-and-sort-or-clear-a-filter) | [ms-filterresize-shrink](ms-filterresize-shrink/scenario.json) | Drop a filtered row from Stock. Recalculate the two subtotals outside the table before applying the criterion again. | 6 | 0 |
+| [Microsoft / Reapply a filter and sort, or clear a filter](https://support.microsoft.com/en-us/excel/reapply-a-filter-and-sort-or-clear-a-filter) | [ms-filterresize-stay](ms-filterresize-stay/scenario.json) | Change a filtered 4 to 3. Resize to the original area and reissue the filter. | 0 | 0 |
+| [Microsoft / Reapply a filter and sort, or clear a filter](https://support.microsoft.com/en-us/excel/reapply-a-filter-and-sort-or-clear-a-filter) | [ms-filterresize-visible](ms-filterresize-visible/scenario.json) | Repeat the shrink with a matching last row. | 0 | 0 |
+
+### A quoted colon changes which cell a formula reads after a table grows
+
+Two implementation details suggested these tests. DNA Calc [checks the formula for a colon before rewriting references](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-engine/src/structural.rs#L530-L560) and [skips existing legacy arrays when collecting formulas](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-host/src/tables.rs#L484-L527). The Excel results below come from resizing Stock in the saved workbooks.
+
+- In the [one-formula case](other-tablereach-colon/scenario.json), A2 contains 10 and A3 contains 20. At step 1 grow Stock from A1:A2 to A1:A3. Excel keeps `=A2+LEN(":")` and returns 11 (`n:4026000000000000`). DNA Calc changes A2 to A3 and returns 21 (`n:4035000000000000`). The difference survives rebuild. [Changing the quoted colon to a comma](other-tablereach-comma/scenario.json) gives agreement throughout.
+- [Put 10 in both rows](other-tablereach-equal/scenario.json) and the first result matches bit for bit. FORMULATEXT already shows the different references. Changing A2 to 15 gives 16 in Excel and 11 in DNA Calc.
+- A colon in [an unrelated range](other-tablereach-elsewhere/scenario.json) also moves the reference. Shrinking Stock back leaves it pointing outside the table. [Starting with two data rows](other-tablereach-two/scenario.json) prevents the difference. [Entering a number in the blank row below Stock](other-tablereach-absolute/scenario.json) even moves `$A$2` to `$A$3` in DNA Calc. In [a formula with both forms](other-tablereach-degenerate/scenario.json), both engines extend `A2:A2` to `A2:A3`. Only DNA Calc moves the separate A2 as well.
+- **Legacy array formulas.** Grow Stock from A1:A4 to A1:A5. Both engines extend [an ordinary SUM](other-tablereach-ordinary/scenario.json) through A5. For [the same SUM entered as a legacy array](other-tablereach-legacy/scenario.json), Excel extends the range and returns 150 (`n:4062c00000000000`). DNA Calc retains A2:A4 and returns 70 (`n:4051800000000000`). Changing A5 to 90 gives 160 versus 70 through rebuild.
+
+There were 25 formula text differences in addition to the value comparisons below. Neither engine refused an edit in this set.
+
+```powershell
+cargo xtask scenario --case other-tablereach-absolute --case other-tablereach-colon --case other-tablereach-comma --case other-tablereach-degenerate --case other-tablereach-elsewhere --case other-tablereach-equal --case other-tablereach-legacy --case other-tablereach-ordinary --case other-tablereach-two --out target/table-reach
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 9 workbooks and 46 states. Of 122 formula readings, 76 matched and 46 differed. A fresh Excel session reproduced all 46 states in 9 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [DNA Calc / Rewriting a reference as a table changes size](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-engine/src/structural.rs#L530-L560) | [other-tablereach-absolute](other-tablereach-absolute/scenario.json) | Fix both coordinates of the single cell. Grow Stock by entering a number below it. | 8 | 0 |
+| [DNA Calc / Rewriting a reference as a table changes size](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-engine/src/structural.rs#L530-L560) | [other-tablereach-colon](other-tablereach-colon/scenario.json) | Grow a one-row table under a single-cell reference. The only colon is inside a text literal. | 3 | 0 |
+| [DNA Calc / Rewriting a reference as a table changes size](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-engine/src/structural.rs#L530-L560) | [other-tablereach-comma](other-tablereach-comma/scenario.json) | Change only the quoted character from a colon to a comma. | 0 | 0 |
+| [DNA Calc / Rewriting a reference as a table changes size](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-engine/src/structural.rs#L530-L560) | [other-tablereach-degenerate](other-tablereach-degenerate/scenario.json) | Use A2:A2 as a range alongside the single-cell reference. | 10 | 0 |
+| [DNA Calc / Rewriting a reference as a table changes size](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-engine/src/structural.rs#L530-L560) | [other-tablereach-elsewhere](other-tablereach-elsewhere/scenario.json) | Put the colon in an unrelated range. Change the first data cell after resizing. | 10 | 0 |
+| [DNA Calc / Rewriting a reference as a table changes size](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-engine/src/structural.rs#L530-L560) | [other-tablereach-equal](other-tablereach-equal/scenario.json) | Expand over another 10. Read the formula text before changing A2 to 15. | 7 | 0 |
+| [DNA Calc / Selecting formulas to update after a table resize](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-host/src/tables.rs#L484-L527) | [other-tablereach-legacy](other-tablereach-legacy/scenario.json) | Resize Stock with a single-cell legacy array formula. | 8 | 0 |
+| [DNA Calc / Selecting formulas to update after a table resize](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-host/src/tables.rs#L484-L527) | [other-tablereach-ordinary](other-tablereach-ordinary/scenario.json) | Use the same sum as an ordinary formula and change the new last row. | 0 | 0 |
+| [DNA Calc / Rewriting a reference as a table changes size](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-engine/src/structural.rs#L530-L560) | [other-tablereach-two](other-tablereach-two/scenario.json) | Start with two data rows. The formula still reads A2 and a separate range. | 0 | 0 |
+
+### When an entry below a table becomes data or a total
+
+Microsoft describes [automatic expansion into empty rows](https://learn.microsoft.com/en-us/office/vba/api/excel.autocorrect.autoexpandlistrange) and explains why [a column sum excludes the total row](https://support.microsoft.com/en-us/excel/using-structured-references-with-excel-tables). We tested two questions beyond those descriptions. Can writing an unchanged value add a row? Can a formula with no reference to the table become a total?
+
+These cases use the scenario [`type` step](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/tools/workbook-cases/src/scenario.rs#L1640-L1653). It assigns [Range.Formula](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/tools/excel-session/scenario-job.ps1#L216) in Excel and sends a program entry to DNA Calc. The observations concern that operation. We did not simulate keyboard input or change Excel's automatic expansion settings. DNA Calc checks [whether the destination was blank](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-host/src/session.rs#L2603-L2617) and [whether a formula refers to the table](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-host/src/tables.rs#L2208-L2226). Those checks suggested the controls.
+
+- **Same value, new membership.** Stock has one data cell, A2 with 10. [Write 20 over 20 in A3](ms-tableentry-same/scenario.json). At step 1 Excel counts two data rows and sums 30 (`n:403e000000000000`). DNA Calc counts one and sums 10 (`n:4024000000000000`). Explicitly resizing Stock to A1:A3 restores agreement. Both grow when [A3 starts blank](ms-tableentry-empty/scenario.json) and neither grows [across a gap](ms-tableentry-gap/scenario.json). In [manual mode](ms-tableentry-manual/scenario.json) the row counts diverge when D1 alone is calculated. The sums still agree until ordinary calculation.
+- **Same number, different row.** With A3 blank, [enter 11](ms-tableentry-number/scenario.json) and both engines sum 21. [Enter `=10+1`](ms-tableentry-constant/scenario.json) instead. Both report three rows for `Stock[#All]`. Excel reads 11 from the totals row and sums 10 over the data. DNA Calc counts two data rows and sums 21 (`n:4035000000000000`). The [single-reader case](ms-tableentry-bare/scenario.json) retains the difference through rebuild.
+- [Referencing A2](ms-tableentry-inside/scenario.json) gives a total in both engines. [Referencing H1](ms-tableentry-outside/scenario.json) gives a total only in Excel. Changing H1 to 40 gives data sums of 10 and 51. [Entering another number underneath](ms-tableentry-newrow/scenario.json) leaves one data row in Excel and gives three in DNA Calc.
+
+```powershell
+cargo xtask scenario --case ms-tableentry-bare --case ms-tableentry-constant --case ms-tableentry-empty --case ms-tableentry-gap --case ms-tableentry-inside --case ms-tableentry-manual --case ms-tableentry-newrow --case ms-tableentry-number --case ms-tableentry-outside --case ms-tableentry-same --out target/table-entry
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 10 workbooks and 55 states. Of 178 formula readings, 119 matched and 59 differed. A fresh Excel session reproduced all 55 states in 10 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Using structured references with Excel tables](https://support.microsoft.com/en-us/excel/using-structured-references-with-excel-tables) | [ms-tableentry-bare](ms-tableentry-bare/scenario.json) | Enter a constant expression under Stock and observe only the data sum. | 3 | 0 |
+| [Microsoft / Using structured references with Excel tables](https://support.microsoft.com/en-us/excel/using-structured-references-with-excel-tables) | [ms-tableentry-constant](ms-tableentry-constant/scenario.json) | Enter a constant expression below Stock. | 12 | 0 |
+| [Microsoft / AutoCorrect.AutoExpandListRange property](https://learn.microsoft.com/en-us/office/vba/api/excel.autocorrect.autoexpandlistrange) | [ms-tableentry-empty](ms-tableentry-empty/scenario.json) | Enter the same number in a blank cell directly below Stock, then explicitly include that row. | 0 | 0 |
+| [Microsoft / AutoCorrect.AutoExpandListRange property](https://learn.microsoft.com/en-us/office/vba/api/excel.autocorrect.autoexpandlistrange) | [ms-tableentry-gap](ms-tableentry-gap/scenario.json) | Write the existing number back one row farther down. | 0 | 0 |
+| [Microsoft / Using structured references with Excel tables](https://support.microsoft.com/en-us/excel/using-structured-references-with-excel-tables) | [ms-tableentry-inside](ms-tableentry-inside/scenario.json) | Enter a formula below Stock referring to a cell inside the table. Change that cell. | 0 | 0 |
+| [Microsoft / AutoCorrect.AutoExpandListRange property](https://learn.microsoft.com/en-us/office/vba/api/excel.autocorrect.autoexpandlistrange) | [ms-tableentry-manual](ms-tableentry-manual/scenario.json) | Repeat the existing number in manual mode. Calculate the data row count before the sum. | 9 | 0 |
+| [Microsoft / Using structured references with Excel tables](https://support.microsoft.com/en-us/excel/using-structured-references-with-excel-tables) | [ms-tableentry-newrow](ms-tableentry-newrow/scenario.json) | Enter the same formula below Stock and then another number below the result. | 19 | 0 |
+| [Microsoft / Using structured references with Excel tables](https://support.microsoft.com/en-us/excel/using-structured-references-with-excel-tables) | [ms-tableentry-number](ms-tableentry-number/scenario.json) | Enter the number 11 in place of the expression that evaluates to 11. | 0 | 0 |
+| [Microsoft / Using structured references with Excel tables](https://support.microsoft.com/en-us/excel/using-structured-references-with-excel-tables) | [ms-tableentry-outside](ms-tableentry-outside/scenario.json) | Enter a formula below Stock referring to a cell outside the table. Change that cell. | 12 | 0 |
+| [Microsoft / AutoCorrect.AutoExpandListRange property](https://learn.microsoft.com/en-us/office/vba/api/excel.autocorrect.autoexpandlistrange) | [ms-tableentry-same](ms-tableentry-same/scenario.json) | Write the existing number back directly below Stock, then explicitly include that row. | 4 | 0 |
+
+### Writing into the last row of a spill before a pending shrink
+
+[Microsoft](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) describes how structured references track table rows and how an occupied cell can block a spill. These experiments ask which cells still count as part of the spill under manual calculation.
+
+- In the [minimal case](ms-stockresize-minimal/scenario.json), D1 contains `=SEQUENCE(A1)` and A1 is 2. Switch to manual, change A1 to 1 and write 99 into D2. Both still showed the two original rows before that last edit. At step 3 Excel immediately shows `#SPILL!` (`e:2045`) in D1. DNA Calc gives 1 (`n:3ff0000000000000`). Ordinary calculation restores agreement with 99 still in D2.
+- [Shrinking Stock](ms-stockresize-shrink/scenario.json) from two data rows to one gives the same result with `=Stock[Cost]` away from the table. Calculating only `=SUM(D1#)` gives the error in Excel and 10 in DNA Calc. [Calculating D1 before the write](ms-stockresize-refresh/scenario.json) restores agreement. [Keeping both rows](ms-stockresize-steady/scenario.json) gives the error in both engines.
+- [Shrinking from three rows to two](ms-stockresize-tail/scenario.json) and writing in D3 also empties D2 in Excel. Calculate just the readers at step 4. Excel gives `#SPILL!` for the spill sum and zero (`n:0000000000000000`) for `=D2`. DNA Calc gives 3 and 2. [Writing in D2 instead](ms-stockresize-inside/scenario.json) blocks both spills and all readings agree.
+- [Clearing the new value](ms-stockresize-clear/scenario.json) before calculating leaves the error in Excel. The spill total still reads it until ordinary calculation. No edits were refused.
+
+```powershell
+cargo xtask scenario --case ms-stockresize-clear --case ms-stockresize-inside --case ms-stockresize-minimal --case ms-stockresize-refresh --case ms-stockresize-shrink --case ms-stockresize-steady --case ms-stockresize-tail --out target/stock-resize
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 7 workbooks and 65 states. Of 140 formula readings, 128 matched and 12 differed. A fresh Excel session reproduced all 65 states in 7 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-stockresize-clear](ms-stockresize-clear/scenario.json) | Clear the new value before calculating anything. Calculate the spill total while the anchor still shows its earlier result. | 4 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-stockresize-inside](ms-stockresize-inside/scenario.json) | After the same shrink, write into the second row instead. That cell belongs to both the old and new output. | 0 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-stockresize-minimal](ms-stockresize-minimal/scenario.json) | Request one row in place of two and write into the last displayed child before calculating. Observe only the array. | 1 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-stockresize-refresh](ms-stockresize-refresh/scenario.json) | Calculate the anchor after shrinking Stock and before writing into the former child. | 0 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-stockresize-shrink](ms-stockresize-shrink/scenario.json) | Shrink Stock from two data rows to one in manual mode. Write into the last displayed child and calculate the spill total first. | 3 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-stockresize-steady](ms-stockresize-steady/scenario.json) | Keep both rows in Stock and write into the child. Clear the obstruction after calculating. | 0 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-stockresize-tail](ms-stockresize-tail/scenario.json) | Shrink from three rows to two. Write into the third row and read the spill total and the surviving middle cell separately. | 4 | 0 |
+
+### A blank table cell blocks a spill from outside the table
+
+[Microsoft's guidance on #SPILL!](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) covers a formula inside an Excel table. In these tests the formula is always outside. The [DNA Calc check for tables](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-engine/src/spill.rs#L270-L275) checks whether the table contains the anchor.
+
+- [Expand](ms-tablespill-expand/scenario.json) opens with `=SEQUENCE(1,3)` in A3 spilling through C3, one row below Stock. At step 1 extend the table from C1:C2 to C1:C3. Excel returns `#SPILL!` (`e:2045`) in A3. C3 is blank and the table sum stays 10 (`n:4024000000000000`). DNA Calc keeps the spill, so C3 holds 3 and the table sum becomes 13 (`n:402a000000000000`). Full calculation and rebuild preserve the difference.
+- [Release](ms-tablespill-release/scenario.json) starts with the overlap. Shrinking the table restores the spill immediately in automatic mode. In [manual mode](ms-tablespill-manual/scenario.json), Excel waits for ordinary calculation.
+- Widening the spill into a blank table cell also shows the difference. Narrowing it restores agreement. The same width changes [below the table](ms-tablespill-below/scenario.json) agree throughout.
+- Clearing 99 from C3 while it belongs to Stock releases the spill only in DNA Calc. Shrinking Stock first leaves 99 blocking both engines until it is cleared.
+
+```powershell
+cargo xtask scenario --case ms-tablespill-below --case ms-tablespill-clear --case ms-tablespill-expand --case ms-tablespill-literal --case ms-tablespill-manual --case ms-tablespill-release --case ms-tablespill-width --out target/table-spill
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `dfef5e0be682` were compared across 7 workbooks and 38 states. Of 152 formula readings, 108 matched and 44 differed. A fresh Excel session reproduced all 38 states in 7 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Table formula and #SPILL!](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-tablespill-below](ms-tablespill-below/scenario.json) | Repeat the width changes on the first row below the table. | 0 | 0 |
+| [Table formula and #SPILL!](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-tablespill-clear](ms-tablespill-clear/scenario.json) | Clear the last table value before shrinking the table. | 4 | 0 |
+| [Table formula and #SPILL!](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-tablespill-expand](ms-tablespill-expand/scenario.json) | Extend the table over the last cell of a working spill. Keep the overlap through rebuild. | 16 | 0 |
+| [Table formula and #SPILL!](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-tablespill-literal](ms-tablespill-literal/scenario.json) | Shrink the table before clearing the same value. | 0 | 0 |
+| [Table formula and #SPILL!](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-tablespill-manual](ms-tablespill-manual/scenario.json) | Shrink the table in manual mode, then request ordinary calculation. | 12 | 0 |
+| [Table formula and #SPILL!](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-tablespill-release](ms-tablespill-release/scenario.json) | Start with a blank table cell at the end of the intended spill. Remove the last table row. | 4 | 0 |
+| [Table formula and #SPILL!](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-tablespill-width](ms-tablespill-width/scenario.json) | Widen the spill by one column into a blank table cell, then narrow it. | 8 | 0 |
+
+### Changing a name can change the text of a formula that uses it
+
+[Mynda Treacy's INDEX examples](https://www.myonlinetraininghub.com/5-excel-index-function-secrets) use numbered areas in the order supplied. That prompted a comparison of two adjacent areas with one range covering the same cells. We tested how [implicit intersection](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/eval/refops.rs#L168-L186) and [INDIRECT](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/reference/text.rs#L1063-L1084) respond to changing the definition of `Pieces`, initially `Grid!$A$1:$A$2`.
+
+- In [union](other-areaorder-union/scenario.json), step 1 changes the name to two areas, A1:A2 and A3:A4. D1 gives `#VALUE!` in both engines. Excel's `FORMULATEXT(D1)` keeps `=@Pieces` while DNA Calc returns `=Pieces`. The worksheet's length calculation gives 8 (`n:4020000000000000`) versus 7 (`n:401c000000000000`). Full calculation leaves this difference intact. Entering the formula after creating the union reproduces it.
+- [Narrowing the name to A1](other-areaorder-one/scenario.json) produces the same text difference even though D1 stays 1. Extending the name to A1:A4 as one area keeps both engines in agreement.
+- [Parenthesizing the original two-cell reference](other-areaorder-paren/scenario.json) leaves `AREAS(Pieces)` at 1 and `SUM(Pieces)` at 3. Excel's `SUM(INDIRECT("Pieces"))` changes from 3 to `#REF!` (`e:2023`). DNA Calc refuses that evaluation. Defining two adjacent areas gives the same refusal, while the single four-cell range works. Editing A2 still updates the direct sum.
+
+Restoring the original name restores agreement in every case. The four refusals below count two observations in each of two workbooks.
+
+```powershell
+cargo xtask scenario --case other-areaorder-fresh --case other-areaorder-long --case other-areaorder-one --case other-areaorder-paren --case other-areaorder-two --case other-areaorder-union --case other-areaorder-whole --out target/area-order
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `dfef5e0be682` were compared across 7 workbooks and 43 states. Of 152 formula readings, 136 matched and 12 differed. DNA Calc refused 4 readings. A fresh Excel session reproduced all 43 states in 7 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [DNA Calc / Implicit intersection of a name](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/eval/refops.rs#L168-L186) | [other-areaorder-fresh](other-areaorder-fresh/scenario.json) | Enter the intersection after defining the union. | 4 | 0 |
+| [DNA Calc / Implicit intersection of a name](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/eval/refops.rs#L168-L186) | [other-areaorder-long](other-areaorder-long/scenario.json) | Extend the name to the same four cells in a single area. | 0 | 0 |
+| [DNA Calc / Implicit intersection of a name](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/eval/refops.rs#L168-L186) | [other-areaorder-one](other-areaorder-one/scenario.json) | Narrow the name to one cell and restore it. | 4 | 0 |
+| [DNA Calc / INDIRECT and defined names](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/reference/text.rs#L1063-L1084) | [other-areaorder-paren](other-areaorder-paren/scenario.json) | Wrap the original reference in parentheses. Read the name directly and through INDIRECT. | 0 | 2 |
+| [DNA Calc / INDIRECT and defined names](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/reference/text.rs#L1063-L1084) | [other-areaorder-two](other-areaorder-two/scenario.json) | Define the name as two adjacent areas. Read it directly and through INDIRECT. | 0 | 2 |
+| [DNA Calc / Implicit intersection of a name](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/eval/refops.rs#L168-L186) | [other-areaorder-union](other-areaorder-union/scenario.json) | Expand a name from a single area to two adjacent areas. Check the explicit intersection and its formula text. | 4 | 0 |
+| [DNA Calc / INDIRECT and defined names](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/reference/text.rs#L1063-L1084) | [other-areaorder-whole](other-areaorder-whole/scenario.json) | Extend the name as a single area. Read it directly and through INDIRECT. | 0 | 0 |
+
+### Setting displayed precision again can recalculate a spill
+
+[Microsoft](https://support.microsoft.com/en-us/excel/set-rounding-precision) describes how displayed precision affects numbers. These experiments ask when a new format takes effect. With A1 set to 3, B1 spills `=SEQUENCE(2)/A1`. We enable precision as displayed and give B2 the format `0.00`. D1 reads B2 and D2 sums `B1#`.
+
+- In the [control](ms-showspill-child/scenario.json), both engines keep B2 at `n:3fe5555555555558` (about 0.666667) through ordinary calculation. Full calculation gives 0.67 (`n:3fe570a3d70a3d71`).
+- [Set the same option again](ms-showspill-again/scenario.json) at step 3 and Excel immediately gives 0.67. DNA Calc keeps the earlier value. The Excel driver assigns `PrecisionAsDisplayed = $true` each time. [DNA Calc returns early](https://github.com/DnaCalc/DnaCalc/blob/35fcccdf919f0e8f5367811c674ebdfafa8f3922/crates/calc-host/src/session.rs#L2866-L2869) when already enabled.
+- [Assign General to B1](ms-showspill-general/scenario.json), its existing format, and the result reverses. Excel keeps the earlier value and DNA Calc gives 0.67. Both differences survive ordinary calculation and disappear on full calculation. Changing B1 to `0.0` instead updates B2 immediately in both engines.
+- With [INDIRECT](ms-showspill-volatile/scenario.json) reading A1, Excel gives 0.67 at step 2 as soon as B2 is formatted. DNA Calc reports pending recalculation and keeps the earlier value until ordinary calculation.
+
+All five differing states also affect D1 and D2. The runner counts B1 as a mismatch in each because its spill differs or calculation is pending. B1's own numeric bits agree.
+
+```powershell
+cargo xtask scenario --case ms-showspill-again --case ms-showspill-change --case ms-showspill-child --case ms-showspill-general --case ms-showspill-volatile --out target/show-spill
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `35fcccdf919f` were compared across 5 workbooks and 33 states. Of 99 formula readings, 84 matched and 15 differed. A fresh Excel session reproduced all 33 states in 5 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Set rounding precision](https://support.microsoft.com/en-us/excel/set-rounding-precision) | [ms-showspill-again](ms-showspill-again/scenario.json) | Enable precision as displayed again after formatting only the second spill cell. | 6 | 0 |
+| [Microsoft / Set rounding precision](https://support.microsoft.com/en-us/excel/set-rounding-precision) | [ms-showspill-change](ms-showspill-change/scenario.json) | Change the anchor from General to one decimal place after formatting the spill child. | 0 | 0 |
+| [Microsoft / Set rounding precision](https://support.microsoft.com/en-us/excel/set-rounding-precision) | [ms-showspill-child](ms-showspill-child/scenario.json) | Format only the second cell of a spill after enabling precision as displayed. Compare ordinary and full calculation. | 0 | 0 |
+| [Microsoft / Set rounding precision](https://support.microsoft.com/en-us/excel/set-rounding-precision) | [ms-showspill-general](ms-showspill-general/scenario.json) | Assign General to the anchor, which already uses General, after formatting only the spill child. | 6 | 0 |
+| [Microsoft / Set rounding precision](https://support.microsoft.com/en-us/excel/set-rounding-precision) | [ms-showspill-volatile](ms-showspill-volatile/scenario.json) | Use INDIRECT to read the same divisor. Change the format of only the spill child. | 3 | 0 |
+
+### Two formulas that Excel reports as identical can fill differently
+
+The [DNA Calc reference rules](https://github.com/DnaCalc/DnaCalc/blob/35fcccdf919f0e8f5367811c674ebdfafa8f3922/crates/calc-fml/src/reference/transform.rs#L1374-L1388) distinguish a copy from a sort at the sheet edge. We tried filling from an explicit range that spans every row or column. Both engines agree on the filled values. The difference appears in worksheet formulas that read the source text.
+
+- In [reenter](other-copyedge-reenter/scenario.json), step 1 assigns `=ROWS(A1:A1048576)` to C3. Both engines return 1,048,576. Excel's `FORMULATEXT(C3)` gives `=ROWS(A:A)` and its length is 10 (`n:4024000000000000`). DNA Calc keeps the explicit endpoints and returns length 18 (`n:4032000000000000`). Filling down gives `#REF!` in both engines.
+- At step 3, enter exactly the shorthand Excel just reported. Both text readers now agree. Filling down gives 1,048,576. Restoring the original input reproduces the difference and the next fill gives `#REF!` again. The text difference survives full calculation and rebuild.
+- In [opened](other-copyedge-opened/scenario.json), Excel saves the original explicit input as `ROWS(A:A)` in the worksheet XML. After reopening, both engines fill down successfully. Fixing only the last row also gives agreement, with 1,048,575 rows in the filled range.
+- The same distinction applies across a row. Excel reports `=COLUMNS(1:1)` with length 13, while DNA Calc reports `=COLUMNS(A1:XFD1)` with length 17.
+
+```powershell
+cargo xtask scenario --case other-copyedge-fixed --case other-copyedge-opened --case other-copyedge-reenter --case other-copyedge-width --out target/copy-edge
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `35fcccdf919f` were compared across 4 workbooks and 23 states. Of 82 formula readings, 62 matched and 20 differed. A fresh Excel session reproduced all 23 states in 4 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [DNA Calc / Relative references in copies and sorts](https://github.com/DnaCalc/DnaCalc/blob/35fcccdf919f0e8f5367811c674ebdfafa8f3922/crates/calc-fml/src/reference/transform.rs#L1374-L1388) | [other-copyedge-fixed](other-copyedge-fixed/scenario.json) | Anchor only the last row. Check the text and row count after filling down. | 0 | 0 |
+| [DNA Calc / Relative references in copies and sorts](https://github.com/DnaCalc/DnaCalc/blob/35fcccdf919f0e8f5367811c674ebdfafa8f3922/crates/calc-fml/src/reference/transform.rs#L1374-L1388) | [other-copyedge-opened](other-copyedge-opened/scenario.json) | Enter the same formula before saving the workbook. Reopen it and fill down. | 0 | 0 |
+| [DNA Calc / Relative references in copies and sorts](https://github.com/DnaCalc/DnaCalc/blob/35fcccdf919f0e8f5367811c674ebdfafa8f3922/crates/calc-fml/src/reference/transform.rs#L1374-L1388) | [other-copyedge-reenter](other-copyedge-reenter/scenario.json) | Fill down, re-enter the displayed shorthand and fill again. Restore the explicit endpoints and repeat. | 12 | 0 |
+| [DNA Calc / Relative references in copies and sorts](https://github.com/DnaCalc/DnaCalc/blob/35fcccdf919f0e8f5367811c674ebdfafa8f3922/crates/calc-fml/src/reference/transform.rs#L1374-L1388) | [other-copyedge-width](other-copyedge-width/scenario.json) | Enter both endpoints of a full row and fill right. Read the formula and its length. | 8 | 0 |
+
+### Sorting a formula can shorten its range at the edge of a sheet
+
+[Peter Lo, section 2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) warns about relative references to cells outside the sorted area. We tested what happens when sorting moves only part of a referenced range past the first or last row.
+
+- In [clip](creator-sortrefs-clip/scenario.json), the first sort moves B3 up to B2. Excel changes `=SUM(F1:F3)` to `=SUM(F1:F2)` and returns 33 (`n:4040800000000000`). DNA Calc writes `=SUM(#REF!)` and returns `e:2023`. In Excel, editing F3 has no effect and editing F2 changes the sum to 36. Sorting back gives `=SUM(F2:F3)` and 61. The difference survives full calculation and rebuild.
+- Excel keeps even a single surviving cell as `F1:F1`. If both cells leave the sheet, both engines return `#REF!`. Fixing the first row with `F$1` also gives agreement. At the bottom edge Excel shortens the range to `F1048575:F1048576` and counts two rows. DNA Calc returns `#REF!`.
+- In [manual mode](creator-sortrefs-manual/scenario.json), both engines move the saved 66 with the formula at step 2. The formula texts already differ. Calculating B2 alone reveals 33 versus `#REF!` at step 3. The dependent C1 still shows 1 until ordinary calculation gives 34 versus `#REF!`. Across the six books, 20 formula texts differ in addition to the value comparisons below.
+
+```powershell
+cargo xtask scenario --case creator-sortrefs-bottom --case creator-sortrefs-clip --case creator-sortrefs-fixed --case creator-sortrefs-gone --case creator-sortrefs-manual --case creator-sortrefs-one --out target/sort-refs
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `3231776f0e1b` were compared across 6 workbooks and 37 states. Of 45 formula readings, 22 matched and 23 differed. A fresh Excel session reproduced all 37 states in 6 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Peter Lo / Sorting cells that contain formulas, §2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) | [creator-sortrefs-bottom](creator-sortrefs-bottom/scenario.json) | Move a formula down one row across the lower sheet boundary. Count the surviving rows and sort back. | 4 | 0 |
+| [Peter Lo / Sorting cells that contain formulas, §2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) | [creator-sortrefs-clip](creator-sortrefs-clip/scenario.json) | Move a sum up one row. Edit a cell that left the range and a cell still in it, then reverse the sort. | 6 | 0 |
+| [Peter Lo / Sorting cells that contain formulas, §2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) | [creator-sortrefs-fixed](creator-sortrefs-fixed/scenario.json) | Fix only the first row of the same range and repeat the edits and reverse sort. | 0 | 0 |
+| [Peter Lo / Sorting cells that contain formulas, §2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) | [creator-sortrefs-gone](creator-sortrefs-gone/scenario.json) | Move the same sum up two rows so neither cell of the reference remains on the sheet. | 0 | 0 |
+| [Peter Lo / Sorting cells that contain formulas, §2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) | [creator-sortrefs-manual](creator-sortrefs-manual/scenario.json) | Sort in manual mode, calculate just the moved formula, then calculate its dependent. | 9 | 0 |
+| [Peter Lo / Sorting cells that contain formulas, §2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) | [creator-sortrefs-one](creator-sortrefs-one/scenario.json) | Leave just one cell of the range on the sheet and sort back. | 4 | 0 |
+
+### What-if tables can keep the previous results after an input formula changes
+
+The [array check in DNA Calc](https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296) can return `#REF!` for every output when the table runs. These tests ask when Excel updates those outputs. Each table substitutes D4 (7) for B1 and evaluates both `=B1` and the independent `=40+2`.
+
+- In [direct](other-trialform-direct/scenario.json), both engines open with `#REF!` in E4 and F4. At step 1 replace `=INDIRECT("A1")` with `=A1`. Both read the new formula and B1 stays 1. Excel keeps both errors (`e:2023`) through ordinary calculation. DNA Calc immediately returns 7 (`n:401c000000000000`) and 42 (`n:4045000000000000`). Full calculation restores agreement.
+- The previous formula matters. Replace `=OFFSET(A1,0,0)` with `=INDIRECT("A1")` and Excel keeps 7 and 42 through ordinary calculation while DNA Calc returns two errors. Editing D4 to 11 brings both to `#REF!`. Start with `=A1` and the same replacement gives two errors immediately in both engines.
+- Switching from `=A1` to INDIRECT and back leaves Excel showing the errors until an edit to A1. Even changing B1 from INDIRECT to `=2` leaves the errors in place through ordinary calculation, despite B1 changing value. Editing D4 then gives 11 and 42 in both engines.
+
+```powershell
+cargo xtask scenario --case other-trialform-control --case other-trialform-direct --case other-trialform-offset --case other-trialform-roundtrip --case other-trialform-value --out target/trial-forms
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `4c3f82c16004` were compared across 5 workbooks and 30 states. Of 150 formula readings, 134 matched and 16 differed. A fresh Excel session reproduced all 30 states in 5 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [DNA Calc / What-if inputs and array formulas](https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296) | [other-trialform-control](other-trialform-control/scenario.json) | Start with a direct reference instead of OFFSET, then make exactly the same switch to INDIRECT and trial edit. | 0 | 0 |
+| [DNA Calc / What-if inputs and array formulas](https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296) | [other-trialform-direct](other-trialform-direct/scenario.json) | Replace a saved INDIRECT input with a direct reference to the same cell. Compare ordinary and full calculation. | 4 | 0 |
+| [DNA Calc / What-if inputs and array formulas](https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296) | [other-trialform-offset](other-trialform-offset/scenario.json) | Replace a saved OFFSET input with INDIRECT and change the trial value after ordinary calculation. | 4 | 0 |
+| [DNA Calc / What-if inputs and array formulas](https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296) | [other-trialform-roundtrip](other-trialform-roundtrip/scenario.json) | Switch a direct input to INDIRECT and back. Change its precedent after ordinary calculation. | 4 | 0 |
+| [DNA Calc / What-if inputs and array formulas](https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296) | [other-trialform-value](other-trialform-value/scenario.json) | Replace INDIRECT with a constant formula that changes the input value. | 4 | 0 |
+
+### A spill at a what-if input changes even an independent result
+
+[GridCraft #3919](https://github.com/storytold/gridcraft/issues/3919) describes a table writing over an existing spill. These tests reverse the question. The result area is clear and stays separate from the spill. What if the input cell belongs to a dynamic array?
+
+- [Use a spill child](gc-trialspill-child/scenario.json). B1 contains `=SEQUENCE(2)`. A one-input table tries 7 in B2. Its headers read `=B2` and `=40+2`. At open, Excel returns `#REF!` (`e:2023`) in **both** E4 and F4. DNA Calc returns 7 (`n:401c000000000000`) and 42. The original 1 and 2 remain in B1:B2 in both engines. [Creating the table after opening](gc-trialspill-create/scenario.json) reproduces the difference at step 1.
+- [Grow into the input](gc-trialspill-grow/scenario.json). With a single row both engines accept B2 as the input. Growing to two rows changes both Excel results to errors. Shrinking back restores agreement at 11 and 42. Growing again restores the difference, which survives full calculation and rebuild.
+- [Use the anchor itself](gc-trialspill-single/scenario.json). Even `=SEQUENCE(1)` produces the two trial errors in Excel. Changing it to `=1` keeps the displayed value and clears the errors. Restoring the array formula brings them back. The [scalar control](gc-trialspill-scalar/scenario.json), two literal cells and a trial applied to the height input all agree.
+
+All 48 differences are trial results. The formulas and spill cells agree. Each table has two output columns so the independent calculation is visible alongside the input reader.
+
+```text
+cargo xtask scenario --case gc-trialspill-child --case gc-trialspill-grow --case gc-trialspill-single --case gc-trialspill-scalar --out target/trial-spills
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `d184250eb742` were compared across 8 workbooks and 47 states. Of 226 formula readings, 178 matched and 48 differed. A fresh Excel session reproduced all 47 states in 8 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [gridcraft #3919](https://github.com/storytold/gridcraft/issues/3919) | [gc-trialspill-anchor](gc-trialspill-anchor/scenario.json) | Use the spill anchor as input. Shrink to one cell, replace the formula with a scalar and restore it. | 12 | 0 |
+| [gridcraft #3919](https://github.com/storytold/gridcraft/issues/3919) | [gc-trialspill-child](gc-trialspill-child/scenario.json) | Use the second cell of a two-row spill as the trial input. Compare a direct reader with an independent expression. | 8 | 0 |
+| [gridcraft #3919](https://github.com/storytold/gridcraft/issues/3919) | [gc-trialspill-create](gc-trialspill-create/scenario.json) | Create the table while its input is a spill child. Move the spill boundary off the input and back. | 8 | 0 |
+| [gridcraft #3919](https://github.com/storytold/gridcraft/issues/3919) | [gc-trialspill-fixed](gc-trialspill-fixed/scenario.json) | Use two constants in place of the spill. Repeat the edits from the growth case. | 0 | 0 |
+| [gridcraft #3919](https://github.com/storytold/gridcraft/issues/3919) | [gc-trialspill-grow](gc-trialspill-grow/scenario.json) | Expand a spill into the trial input, change the trial, shrink the spill and expand again. | 10 | 0 |
+| [gridcraft #3919](https://github.com/storytold/gridcraft/issues/3919) | [gc-trialspill-height](gc-trialspill-height/scenario.json) | Use the cell controlling the spill height as input, with all results outside the spill. | 0 | 0 |
+| [gridcraft #3919](https://github.com/storytold/gridcraft/issues/3919) | [gc-trialspill-scalar](gc-trialspill-scalar/scenario.json) | Start with a scalar formula returning the same value. Change the trial and the formula. | 0 | 0 |
+| [gridcraft #3919](https://github.com/storytold/gridcraft/issues/3919) | [gc-trialspill-single](gc-trialspill-single/scenario.json) | Start with a one-cell SEQUENCE. Change the trial, switch to an equal scalar and switch back. | 10 | 0 |
+
+### A what-if trial can count a subtotal that the worksheet skips
+
+[Charles Williams](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) describes repeated calculation with substituted inputs. [Microsoft](https://support.microsoft.com/en-us/excel/functions/subtotal-function) explains how SUBTOTAL treats nested subtotals, hidden rows and filters. We asked whether the input cell still looks like a formula during a trial.
+
+- In the [single-trial example](ms-trialinput-subtotal/scenario.json), A2 holds `=SUBTOTAL(9,A1)`. Both engines give 0 for the outer `=SUBTOTAL(9,A2)` in D4. At open, the table substitutes 7 for A2. Excel gives 7 (`n:401c000000000000`) in D5 while DNA Calc gives 0. The adjacent SUM trial gives 7 in both. Changing the trial to 11 gives 11 versus 0, even after a full calculation and rebuild. Replacing the inner subtotal with [SUM](ms-trialinput-sum/scenario.json) restores agreement. A subtotal in an [untaken IF branch](ms-trialinput-branch/scenario.json) also triggers the difference.
+- [Hiding the input row](ms-trialinput-hide/scenario.json) makes both engines return 0 for code 109. Code 9 still differs. [Filtering the row out](ms-trialinput-filter/scenario.json) makes both codes agree at 0. The differences return when the filter is removed.
+- [Inspecting a plain formula](cw-trialinput-inspect-formula/scenario.json) exposes the distinction even when the trial equals the original value. During the trial Excel returns FALSE for ISFORMULA and `#N/A` for FORMULATEXT. DNA Calc returns TRUE and `=A1`. Arithmetic agrees. Replacing the formula with its value clears both differences and re-entering it brings them back.
+
+All seven cases use multiple result columns so the arithmetic control is visible alongside the test. In a separate exploratory table with only one result cell the readers disagreed on whether that cell held a formula even when the values matched. That observation is excluded from these counts. The recorded formula texts agree throughout this batch.
+
+```text
+cargo xtask scenario --case ms-trialinput-subtotal --case ms-trialinput-sum --case cw-trialinput-inspect-formula --out target/trial-inputs
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `d184250eb742` were compared across 7 workbooks and 36 states. Of 219 formula readings, 183 matched and 36 differed. A fresh Excel session reproduced all 36 states in 7 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [cw-trialinput-inspect-formula](cw-trialinput-inspect-formula/scenario.json) | Start with a trial equal to the formula result. Change the trial, replace the formula with its value, then restore it. Compare ISFORMULA, FORMULATEXT and arithmetic. | 10 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [cw-trialinput-inspect-value](cw-trialinput-inspect-value/scenario.json) | Start with a literal input equal to the first trial. Change the trial and then the input. Read the same three properties. | 0 | 0 |
+| [Microsoft / SUBTOTAL remarks](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-trialinput-branch](ms-trialinput-branch/scenario.json) | Keep the subtotal in an unselected IF branch of the input. Replace the formula with an equal constant and restore it. | 4 | 0 |
+| [Microsoft / SUBTOTAL remarks](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-trialinput-filter](ms-trialinput-filter/scenario.json) | Filter the input row out, change the trial and remove the filter. The table occupies separate rows. | 8 | 0 |
+| [Microsoft / SUBTOTAL remarks](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-trialinput-hide](ms-trialinput-hide/scenario.json) | Hide the input row, change the trial and show the row again. Compare both subtotal codes with SUM. | 10 | 0 |
+| [Microsoft / SUBTOTAL remarks](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-trialinput-subtotal](ms-trialinput-subtotal/scenario.json) | Use a subtotal as the input of a single trial. Read it through another subtotal and change the trial value. | 4 | 0 |
+| [Microsoft / SUBTOTAL remarks](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-trialinput-sum](ms-trialinput-sum/scenario.json) | Replace the inner subtotal with SUM over the same cell. Keep the outer subtotal and trial identical. | 0 | 0 |
+
+### Copying part of a spill in manual mode changes the next total
+
+The [copy implementation](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1503-L1532) checks whether a selection reaches the last cell of a dynamic spill. That suggested checking what Excel shows at the destination before the copied formula recalculates.
+
+1. In the [one-formula workbook](other-spillpaste-prefix/scenario.json), A1 contains `=SEQUENCE(3)`. Switch to manual calculation and copy A1:A2 to E1. At step 2, E1 shows 1 in both engines. Excel reports a spill covering E1:E2 and shows 2 (`n:4000000000000000`) in E2. DNA Calc reports no spill at E1 and leaves E2 empty.
+2. [Calculate only H1](other-spillpaste-sum/scenario.json), which sums E1:G3. Excel returns 3 and DNA Calc returns 1. Ordinary workbook calculation produces E1:E3 in both engines and both totals become 6. Copying only the anchor, copying the entire spill or using automatic calculation gives matching readings throughout.
+3. Copying the [first column](other-spillpaste-column/scenario.json) or the [top left square](other-spillpaste-corner/scenario.json) of a three-by-three spill reproduces the difference in two dimensions. Excel shows just the copied rectangle until calculation. Even with [a pending shrink](other-spillpaste-dirty/scenario.json), calculating the source alone leaves the copied values in place in Excel. Workbook calculation restores agreement in all five affected cases.
+
+The comparison also records 16 missing spill cell readings separately from the formula differences. All formula texts matched.
+
+```text
+cargo xtask scenario --case other-spillpaste-prefix --case other-spillpaste-sum --case other-spillpaste-whole --out target/spill-copy
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `87706dc7dcb1` were compared across 8 workbooks and 55 states. Of 143 formula readings, 128 matched and 15 differed. A fresh Excel session reproduced all 55 states in 8 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [DNA Calc / Copying spill results](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1503-L1532) | [other-spillpaste-anchor](other-spillpaste-anchor/scenario.json) | Copy just the anchor in manual mode. Calculate the total before the workbook. | 0 | 0 |
+| [DNA Calc / Copying spill results](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1503-L1532) | [other-spillpaste-auto](other-spillpaste-auto/scenario.json) | Copy the same two rows in automatic mode. | 0 | 0 |
+| [DNA Calc / Copying spill results](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1503-L1532) | [other-spillpaste-column](other-spillpaste-column/scenario.json) | Take the entire first column of a square spill in manual mode. Calculate the destination total separately. | 3 | 0 |
+| [DNA Calc / Copying spill results](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1503-L1532) | [other-spillpaste-corner](other-spillpaste-corner/scenario.json) | Copy the upper left two by two square of a three by three spill in manual mode. Calculate the destination total separately. | 3 | 0 |
+| [DNA Calc / Copying spill results](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1503-L1532) | [other-spillpaste-dirty](other-spillpaste-dirty/scenario.json) | In manual mode request a shrink from three rows to one, then copy two rows. Calculate the total, the source and the workbook separately. | 5 | 0 |
+| [DNA Calc / Copying spill results](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1503-L1532) | [other-spillpaste-prefix](other-spillpaste-prefix/scenario.json) | In manual mode copy the first two of three rows, including the anchor. No other inputs or readers. | 1 | 0 |
+| [DNA Calc / Copying spill results](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1503-L1532) | [other-spillpaste-sum](other-spillpaste-sum/scenario.json) | Copy the first two rows in manual mode and calculate only the destination total before calculating the workbook. | 3 | 0 |
+| [DNA Calc / Copying spill results](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1503-L1532) | [other-spillpaste-whole](other-spillpaste-whole/scenario.json) | Copy all three rows in manual mode. Calculate the total before the workbook. | 0 | 0 |
+
+### Cutting a text formula to another sheet changes what a name means
+
+[HyperFormula #1411](https://github.com/handsontable/hyperformula/issues/1411) asks which changed cells a cut and paste reports. That prompted a check of cells outside the destination. The [DNA Calc move logic](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1683-L1726) and its [text search](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L2507-L2514) suggested testing which spellings cause a local name to travel. The experiments compare worksheet values and formula text. They do not inspect a change list or the name table.
+
+- [A quoted word](other-cutname-literal/scenario.json) is enough. Only Grid defines `UnitPrice`, pointing at A1 with value 2. On Out, C1 contains `=UnitPrice` and starts at `#NAME?` in both engines. At step 1 cut `="UnitPrice"` from Grid!B1 to Out!B1. The text agrees, yet C1 stays at `#NAME?` in Excel and becomes 2 (`n:4000000000000000`) in DNA Calc. A new reader in D1 reproduces the difference. Changing Grid!A1 to 11 changes both DNA Calc readers. [Joining two strings](other-cutname-joined/scenario.json) gives the same displayed text and the readers agree. A LET variable also leaves them in agreement.
+- [A qualified reference](other-cutname-qualified/scenario.json) still reads Grid in both engines, but only DNA Calc resolves the unqualified readers on Out. With [INDIRECT](other-cutname-indirect/scenario.json), the moved cell itself gives Excel `#REF!` and DNA Calc 2. Moving [an unqualified reference](other-cutname-direct/scenario.json) makes all three cells follow Grid in both engines.
+- [A workbook definition](other-cutname-global/scenario.json) changes the direct reference result. Excel follows Out!A1 from 7 to 17 while DNA Calc follows Grid!A1 from 2 to 11. Moving just the literal also redirects the two readers in DNA Calc. Giving Out its own local definition prevents that difference.
+
+All five divergences persist through full calculation and dependency rebuild. The formula texts match throughout.
+
+```text
+cargo xtask scenario --case other-cutname-literal --case other-cutname-joined --case other-cutname-global --out target/cut-names
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `87706dc7dcb1` were compared across 9 workbooks and 57 states. Of 153 formula readings, 93 matched and 60 differed. A fresh Excel session reproduced all 57 states in 9 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [DNA Calc / Cross-sheet cuts and local names](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1683-L1726) | [other-cutname-direct](other-cutname-direct/scenario.json) | Use the actual local name in the moved formula. Change the cell it refers to. | 0 | 0 |
+| [DNA Calc / Cross-sheet cuts and local names](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1683-L1726) | [other-cutname-global](other-cutname-global/scenario.json) | Give UnitPrice a workbook definition as well as a Grid definition. Move a direct reference and edit the two inputs separately. | 17 | 0 |
+| [DNA Calc / Cross-sheet cuts and local names](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1683-L1726) | [other-cutname-indirect](other-cutname-indirect/scenario.json) | Use the text as the address in INDIRECT. Check the moved formula and two unqualified readers. | 14 | 0 |
+| [DNA Calc / Cross-sheet cuts and local names](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1683-L1726) | [other-cutname-joined](other-cutname-joined/scenario.json) | Build the same text from two strings. Neither string contains the full name. | 0 | 0 |
+| [DNA Calc / Cross-sheet cuts and local names](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1683-L1726) | [other-cutname-let](other-cutname-let/scenario.json) | Bind UnitPrice inside LET and return that variable. Check whether unrelated readers can resolve UnitPrice. | 0 | 0 |
+| [DNA Calc / Cross-sheet cuts and local names](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1683-L1726) | [other-cutname-literal](other-cutname-literal/scenario.json) | Move a formula returning the name as text. Compare an existing Out reader with one entered after the cut. | 9 | 0 |
+| [DNA Calc / Cross-sheet cuts and local names](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1683-L1726) | [other-cutname-qualified](other-cutname-qualified/scenario.json) | Qualify the name with its original sheet. Compare the moved formula with unqualified readers. | 9 | 0 |
+| [DNA Calc / Cross-sheet cuts and local names](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1683-L1726) | [other-cutname-shadow](other-cutname-shadow/scenario.json) | With a workbook definition present, move only the literal text. Edit the two inputs separately. | 11 | 0 |
+| [DNA Calc / Cross-sheet cuts and local names](https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1683-L1726) | [other-cutname-taken](other-cutname-taken/scenario.json) | Also define UnitPrice locally on Out. Check whether moving a literal changes which input the readers follow. | 0 | 0 |
 
 ### A spill chain can finish while its last reader is refused
 
@@ -1412,13 +1873,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 678 cases against saved Excel readings.
+# Replay all 799 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
-# Replay the 129 cases from other implementations and conformance reports.
+# Replay the 171 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 497 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 553 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.
@@ -1571,6 +2032,39 @@ questions after the rules were written down.
 | [row-major-circle](row-major-circle/scenario.json), [row-major-circle-off](row-major-circle-off/scenario.json), [row-major-circle-passes](row-major-circle-passes/scenario.json), [row-major-circle-fresh](row-major-circle-fresh/scenario.json) | The same holds for circular formulas, with iteration on or off and whatever the maximum number of iterations. `=D1+1` in D1 goes up by 1 for each call. Range.Calculate leaves the circle as it is. |
 | [circle-automatic](circle-automatic/scenario.json) | Under automatic calculation both range methods do what F9 does: every circle of the workbook goes on, wherever the range lies. DNA Calc reported a failure here. |
 | [lifted-text-choose](lifted-text-choose/scenario.json), [lifted-text-others](lifted-text-others/scenario.json), [lifted-text-arrays](lifted-text-arrays/scenario.json), [lifted-text-errors](lifted-text-errors/scenario.json), [lifted-text-readers](lifted-text-readers/scenario.json), [lifted-text-fresh](lifted-text-fresh/scenario.json) | IFERROR and IFNA have the limit of 255 too when their first argument is an array: longer text counts as `#VALUE!`. ERROR.TYPE has it always. IF, IFS, SWITCH and the other functions asked have none. HYPERLINK gives every link of an array the first of its names. |
+
+Twenty-five more followed on the same day, on what the repairs left open:
+
+| Cases | What they ask |
+|---|---|
+| [spill-own-source](spill-own-source/scenario.json), [spill-own-source-stored](spill-own-source-stored/scenario.json), [spill-own-source-readers](spill-own-source-readers/scenario.json), [spill-turns](spill-turns/scenario.json), [circle-spill-readers](circle-spill-readers/scenario.json), [circle-readers](circle-readers/scenario.json) | Spills over their own source, as entered, as opened from a file, and once unblocked, with the cells that read them. |
+| [array-own-cells](array-own-cells/scenario.json), [array-own-cells-iterated](array-own-cells-iterated/scenario.json) | Twelve old array formulas that read their own cells: which stand on a circle, and what they show. |
+| [own-cell-left-out](own-cell-left-out/scenario.json), [own-cell-iterated](own-cell-iterated/scenario.json) | Functions with a condition that leaves the formula's own row out. |
+| [circle-part](circle-part/scenario.json), [circle-part-five](circle-part-five/scenario.json), [circle-part-off](circle-part-off/scenario.json), [table-range-calculate](table-range-calculate/scenario.json) | Range.Calculate on part of a circle, and on a what-if table. |
+| [show-rows-filter](show-rows-filter/scenario.json), [subtotal-nested](subtotal-nested/scenario.json), [near-zero-lambda](near-zero-lambda/scenario.json), [toolpak-shown](toolpak-shown/scenario.json), [signed-zeros](signed-zeros/scenario.json) | Rows shown under a filter, nested totals, sums near zero, and formula texts. |
+| [table-input-deleted](table-input-deleted/scenario.json), [table-input-deleted-manual](table-input-deleted-manual/scenario.json), [reference-deleted-manual](reference-deleted-manual/scenario.json), [list-rows-all-deleted](list-rows-all-deleted/scenario.json), [list-rows-all-deleted-manual](list-rows-all-deleted-manual/scenario.json), [transposed-whole-lines](transposed-whole-lines/scenario.json) | What stays when the cells a formula names are deleted, and whole rows and columns pasted transposed. |
+
+Six more followed on what-if tables, after the cases gc-trialspill-*:
+
+| Cases | What Excel answered |
+|---|---|
+| [trialarray-legacy-anchor](trialarray-legacy-anchor/scenario.json), [trialarray-legacy-child](trialarray-legacy-child/scenario.json), [trialarray-legacy-single](trialarray-legacy-single/scenario.json) | An input cell of a Ctrl+Shift+Enter array gives `#REF!` too, the only cell of one included. |
+| [trialarray-blocked](trialarray-blocked/scenario.json) | A blocked anchor as input gives `#REF!`; the blocking cell as input gives values until the way is free. |
+| [trialarray-two-inputs](trialarray-two-inputs/scenario.json), [trialarray-manual](trialarray-manual/scenario.json) | One of two input cells in a spill is enough. Under manual calculation the change shows at the next calculation. |
+
+Eight more asked when such a table calculates again, after the cases other-trialform-*. One rule fits all answers:
+a change stops at cells that are calculated every time anyway, and a table is no such cell when its input cell alone
+is volatile.
+
+| Cases | What Excel answered |
+|---|---|
+| [trialstale-from](trialstale-from/scenario.json), [trialstale-to](trialstale-to/scenario.json) | A volatile formula in the input cell (OFFSET, RAND, NOW, an IF with RAND in the branch not taken), or in a cell it reads, keeps its replacement from the table. An ordinary one does not. |
+| [trialstale-refresh](trialstale-refresh/scenario.json), [trialdue-rows](trialdue-rows/scenario.json) | Entering a formula or a row or column value of the table calculates the whole table. The input cell, its precedents, Range.Calculate, Worksheet.Calculate and F9 do not. |
+| [trialstale-header](trialstale-header/scenario.json), [trialdue-changes](trialdue-changes/scenario.json) | A volatile cell that reaches the table past its input cell makes it calculate every time. |
+| [trialdue-unread](trialdue-unread/scenario.json) | A table whose formulas do not read the input cell does not notice its change, not even to an array. |
+| [trialstale-manual](trialstale-manual/scenario.json) | Under manual calculation the same holds at the next calculation. |
+
+`trialstale-draws` of the same set is not here, because its RAND cells never compare.
 
 What no workbook here can show: how often a function is called, which needs a
 function that counts, and what conditional formats do during a range calculation.
@@ -1916,3 +2410,30 @@ formula values that differed across all states, including downstream cells.
 | [PhpSpreadsheet #707](https://github.com/PHPOffice/PhpSpreadsheet/issues/707) | [other-php-average-anchor](other-php-average-anchor/scenario.json) | Use a single-cell average range beside a full-size control. Change a selected cell outside the explicit address, then an excluded cell. | 0 |
 | [PhpSpreadsheet #707](https://github.com/PHPOffice/PhpSpreadsheet/issues/707) | [other-php-average-manual](other-php-average-manual/scenario.json) | After an out-of-range edit compare ordinary calculation with a targeted recalculation of the two averages. | 0 |
 | [PhpSpreadsheet #707](https://github.com/PHPOffice/PhpSpreadsheet/issues/707) | [other-php-average-shift](other-php-average-shift/scenario.json) | Insert a row inside the criteria and data ranges, populate it, then delete a different entry. | 0 |
+
+### Counts that follow cells they do not name, and arrays that meet
+
+An independent review of the engine asked these. Excel's COUNTBLANK over blank rows, and DCOUNT over rows below the data, follow what other cells of the sheet hold, and keep their result until everything is calculated.
+
+| Workbook | What Excel does |
+|---|---|
+| [outside-countblank](outside-countblank/scenario.json) | A number beside or below the counted cells changes the count at the next full calculation only. After a counted cell is cleared the count differs from the one of a full calculation, and DNA Calc gives the latter at once. |
+| [outside-dcount](outside-dcount/scenario.json) | The same for DCOUNT. A formula that names the cell too gets the new count at once. |
+| [trialmeet-grows](trialmeet-grows/scenario.json) | In a trial with a blank the array fills the input cell, and with a number there it is `#SPILL!`. |
+| [trialmeet-blocker](trialmeet-blocker/scenario.json), [trialmeet-boxed](trialmeet-boxed/scenario.json), [trialmeet-subtotals](trialmeet-subtotals/scenario.json), [trialmeet-two-spills](trialmeet-two-spills/scenario.json) | Each asks for a trial and then enters the same value. |
+| [twospills-open](twospills-open/scenario.json), [twospills-open-turned](twospills-open-turned/scenario.json), [twospills-down-last](twospills-down-last/scenario.json), [twospills-right-last](twospills-right-last/scenario.json), [twospills-readers](twospills-readers/scenario.json), [twospills-far](twospills-far/scenario.json) | Which of two arrays gets a cell that both want, with other histories and places. |
+| [trialmeet-clear](trialmeet-clear/scenario.json) | Cells in an array's way are cleared and filled again, and a value takes the place of the array's formula. |
+| [trialmeet-computed-automatic](trialmeet-computed-automatic/scenario.json), [trialmeet-computed-manual](trialmeet-computed-manual/scenario.json) | A formula that finds a table's cell through INDIRECT, only after another input changed, has the table's new value. |
+| [trialmeet-faces](trialmeet-faces/scenario.json) | A LAMBDA value shows as `#CALC!` in a table's cell too, and an array in one cell shows its first value. |
+| [trialmeet-precision](trialmeet-precision/scenario.json) | Under precision as displayed 2.34 entered in a cell with the format `0.0` is 2.3. The table's own value 1.27 for that cell stays 1.27. |
+| [trialmeet-waiting](trialmeet-waiting/scenario.json) | Under manual calculation Range.Calculate on the table leaves it as it is. The next calculation gives each trial the new values, also of a formula that only one trial reads. |
+| [sortrefs-mixed](sortrefs-mixed/scenario.json) | Ranges with a fixed end, whole rows, several columns and ends in the other order are shortened by a sort past the edge. The same formulas copied there are `#REF!`. |
+| [wholelines-entered](wholelines-entered/scenario.json), [wholelines-opened](wholelines-opened/scenario.json) | The same formulas over every row or column, entered and read from a file, are filled down. Where a relative end moves, the entered ones give `#REF!` and those from the file do not. A range over the whole sheet gives `#REF!` in both. |
+| [wholelines-copied](wholelines-copied/scenario.json) | A copy to another column works and one to another row gives `#REF!`. Inserted or deleted rows leave `=ROWS(A1:A1048576)` at 1,048,576. |
+| [showspill-general](showspill-general/scenario.json) | Under precision as displayed a new format of a spill's first cell calculates the spill, the one it has already does not, and one of its other cells waits. Four more workbooks of that round hold RAND and are tests of calc-host instead. |
+| [entrytable-over](entrytable-over/scenario.json), [entrytable-over-wide](entrytable-over-wide/scenario.json) | Numbers, texts and formulas written over what stands right under or beside a table. |
+| [entrytable-formulas](entrytable-formulas/scenario.json), [entrytable-right](entrytable-right/scenario.json), [entrytable-parts](entrytable-parts/scenario.json) | Formulas entered under a table make a total row, to its right a column. Then the total is cleared, replaced and written under. |
+| [manualentry-pending](manualentry-pending/scenario.json), [manualentry-readers](manualentry-readers/scenario.json) | Entries into spills that wait for another size under manual calculation, and what their readers show. |
+| [nametext-kinds-opened](nametext-kinds-opened/scenario.json), [nametext-kinds-entered](nametext-kinds-entered/scenario.json) | `=@Name` for 16 kinds of names, from a file and entered: the text keeps its `@` for all. |
+| [nametext-narrowed](nametext-narrowed/scenario.json), [nametext-plain-widened](nametext-plain-widened/scenario.json) | A name goes from a range to one cell, a constant and two areas, and the other way. Each formula keeps the text it was entered with, and one without `@` calculates as if it had one. |
+| [nametext-indirect](nametext-indirect/scenario.json) | SUM, ISREF and ROWS of INDIRECT for the same 16 names: only the two that write one cell or one range are references. |

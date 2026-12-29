@@ -4,6 +4,8 @@ Owner, 2026-11-20 evening: "gather everything (the designs work, brief, skin dis
 
 **Current rule on screen technology:** [RETARGETING.md](RETARGETING.md) says what `calc-skin` and CalcForms each cover, so that drawing code can be rewritten for another platform.
 
+**Views of our own:** [BOARD.md](BOARD.md) and [WHAT_IF.md](WHAT_IF.md) hold the ideas behind those views, and [MINI_APPS.md](MINI_APPS.md) those behind a workbook that opens as its App. [MAKE_A_VIEW.md](../../guide/MAKE_A_VIEW.md) says how anyone, or their agent, makes such a view in a fork.
+
 **The terminal window:** [TERMINAL_APP.md](TERMINAL_APP.md) says how `dnacalc tui` works over the same contract, and where the contract is not enough without a page.
 
 ## The questions for Sunday

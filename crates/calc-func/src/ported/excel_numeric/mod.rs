@@ -619,9 +619,22 @@ fn tan_with<F: Fpu>(x: f64) -> f64 {
     F::store(&v, CW)
 }
 
-/// Coefficients in ascending degree. Store both the product and the sum
-/// at each step, including when the x87 rounds the product twice.
-fn stored_horner<F: Fpu>(x: f64, mut coefficients: impl DoubleEndedIterator<Item = f64>) -> f64 {
+/// A polynomial, its coefficients in ascending degree, with each product and each sum stored from the x87.
+pub(crate) fn excel_stored_horner(x: f64, coefficients: impl DoubleEndedIterator<Item = f64> + Clone) -> f64 {
+    stored_horner::<Native>(x, coefficients)
+}
+
+/// [`excel_stored_horner`] on one backend: where it is sure without the x87, all give the same.
+fn stored_horner<F: Fpu>(x: f64, coefficients: impl DoubleEndedIterator<Item = f64> + Clone) -> f64 {
+    #[cfg(not(feature = "x87-count"))]
+    if let Some(value) = sure::polynomial(x, coefficients.clone()) {
+        return value;
+    }
+    stored_steps::<F>(x, coefficients)
+}
+
+/// Store both the product and the sum at each step, including when the x87 rounds the product twice.
+fn stored_steps<F: Fpu>(x: f64, mut coefficients: impl DoubleEndedIterator<Item = f64>) -> f64 {
     let mut value = coefficients.next_back().expect("nonempty polynomial");
     for coefficient in coefficients.rev() {
         let product = F::store(&F::mul(&load(x), &load(value), CW), CW);
@@ -634,6 +647,7 @@ fn stored_horner<F: Fpu>(x: f64, mut coefficients: impl DoubleEndedIterator<Item
 /// Distinct from the shared internal `lgamma`; only the published GAMMALN
 /// surfaces route here.
 mod gammaln;
+pub(crate) mod sure;
 pub(crate) use gammaln::{gamma_excel, gamma_from_reflection, gammaln_excel};
 
 const EXP_TABLE_BITS: u32 = 7;

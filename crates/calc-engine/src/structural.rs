@@ -285,6 +285,20 @@ pub fn relocate_formula_among(
     })
 }
 
+/// [`relocate_formula_among`] for a formula that a sort moves: references that name a sheet stay, and a range that goes
+/// past the edge of the sheet with one end keeps its part on the sheet.
+pub fn relocate_formula_sorted(
+    copies: &mut calc_fml::reference::Relocator,
+    root: &ModelRoot,
+    formula: &FormulaText,
+    from: CellKey,
+    to: CellKey,
+) -> Option<FormulaText> {
+    placed(root, formula, |text, catalog| {
+        copies.relocated(text, from, to, || calc_fml::reference::relocated_sorted(text, from, to, catalog))
+    })
+}
+
 /// [`relocate_formula`] for a copy of the cells `source` that is pasted with rows and columns exchanged.
 pub fn relocate_formula_transposed(
     root: &ModelRoot, formula: &FormulaText, source: GridArea, from: CellKey, to: CellKey,
@@ -520,10 +534,12 @@ pub fn reach_new_rows(root: &ModelRoot, formula: &str, at: CellKey, data: GridAr
         return None;
     }
     let whole = format!("={}", formula.strip_prefix('=').unwrap_or(formula));
+    let mut units: Vec<u16> = whole.encode_utf16().collect();
     let mut found: Vec<(usize, usize)> = reference_sites(root, &whole, at)
         .into_iter()
-        .filter(|(_, _, area)| {
-            area.last().row() == data.last().row() && data.contains(area.last())
+        // A reference to one cell stays, `A2:A2` is a range (Excel 16.0.20729, engine cases other-tablereach-*).
+        .filter(|(start, end, area)| {
+            units[*start..*end].contains(&u16::from(b':')) && area.last().row() == data.last().row() && data.contains(area.last())
                 && (data.first().column()..=data.last().column()).contains(&area.first().column())
                 && (area.first().row() == data.first().row() || header && area.first().row() + 1 == data.first().row())
         })
@@ -533,7 +549,6 @@ pub fn reach_new_rows(root: &ModelRoot, formula: &str, at: CellKey, data: GridAr
         return None;
     }
     found.sort_unstable();
-    let mut units: Vec<u16> = whole.encode_utf16().collect();
     let digits = |unit: &u16| (u16::from(b'0')..=u16::from(b'9')).contains(unit);
     let last = (i64::from(data.last().row()) + count).to_string();
     for (start, end) in found.into_iter().rev() {

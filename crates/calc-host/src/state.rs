@@ -331,6 +331,8 @@ pub struct HostState {
     pub(crate) calculation_interest: Vec<calc_doc_model::value::GridArea>,
     pub(crate) full_calculate_requested: bool,
     pub(crate) transformed_calculation_scope: Option<calc_engine::CalcScope>,
+    /// Whether the edits being committed are an undo's or a redo's.
+    pub(crate) replaying: bool,
     pub(crate) requested_calculation: Option<(calc_engine::CalcScope, calc_engine::EvalSelection)>,
     pub(crate) observe_requested_calculation: bool,
     pub(crate) calculation_source: Option<calc_engine::contract::CommandId>,
@@ -390,8 +392,9 @@ pub struct HostState {
     pub(crate) editor: crate::Editor,
     /// `Workbook.DisplayDrawingObjects` as set since the file was opened, saved as `showObjects`.
     pub(crate) display_objects: Option<calc_doc::DisplayObjects>,
-    /// The revision whose defined names were searched for the macro language's functions.
-    macro_names_seen: Option<AuthoredRevision>,
+    /// The definitions whose names were searched for the macro language's functions. An edit of cells
+    /// shares them from one revision to the next, so it causes no new search.
+    macro_names_seen: Option<Arc<calc_doc_model::Definitions>>,
     /// The content that is in the workbook's file (`Workbook.Saved`). `None` after `Saved = False`.
     pub(crate) saved: Option<AuthoredRevision>,
     /// The document properties set since opening.
@@ -638,6 +641,7 @@ impl HostState {
         if self.rtd_connector.is_some() {
             functions.register_rtd();
         }
+        crate::uncertain::register(&mut functions);
         self.functions.replace(functions);
         self.engine
             .set_callable_bindings(&self.model, self.functions.bindings());
@@ -714,10 +718,11 @@ impl HostState {
 
     /// Let the defined names call Excel's information functions, once one of them does.
     pub(crate) fn refresh_macro_functions(&mut self) {
-        if self.macros_disabled || self.macro_names_seen == Some(self.revision()) {
+        let definitions = self.model.definitions();
+        if self.macros_disabled || self.macro_names_seen.as_ref().is_some_and(|seen| Arc::ptr_eq(seen, definitions)) {
             return;
         }
-        self.macro_names_seen = Some(self.revision());
+        self.macro_names_seen = Some(Arc::clone(definitions));
         if crate::automation::information::add_macro_functions(&mut self.functions, &self.model) {
             self.engine.set_callable_bindings(&self.model, self.functions.bindings());
         }
@@ -939,6 +944,7 @@ impl HostState {
             calculation_interest: Vec::new(),
             full_calculate_requested: false,
             transformed_calculation_scope: None,
+            replaying: false,
             calculation_endings: Default::default(),
             requested_calculation: None,
             observe_requested_calculation: false,
@@ -979,6 +985,9 @@ impl HostState {
         // NOW, TODAY and a date read without a year are refused.
         let environment = host.entry_environment();
         host.engine.set_environment(Some(environment));
+        // What DNA Calc brings itself is there before anyone adds a function.
+        crate::uncertain::register(&mut host.functions);
+        host.engine.set_callable_bindings(&host.model, host.functions.bindings());
         host
     }
 
@@ -991,6 +1000,7 @@ impl HostState {
             engine,
             self.options.clone(),
         );
+        host.editor = self.editor;
         host.axis_edits = self.axis_edits.clone();
         host.moves = self.moves.clone();
         host.file = self.file.clone();
@@ -1320,6 +1330,11 @@ impl HostState {
                 && self.calc_mode() != CalcMode::Manual
                 && self.last_failure.is_none()
                 && (self.formulas_need_calculation() || self.resumes())
+    }
+
+    /// Whether the last edit left volatile formulas as they are, or `edited_nothing` says there was none.
+    pub(crate) fn volatile_formulas_rest(&self, edited_nothing: bool) -> bool {
+        (self.volatile_rests || edited_nothing) && self.engine.always_calculates(&self.model)
     }
 
     /// Whether automatic calculation has something to calculate.

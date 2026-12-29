@@ -239,24 +239,18 @@ fn dc_971p_40__a_changed_rule_leaves_the_color_of_a_filter() {
     assert!(format!("{:?}", look.font_color).to_lowercase().contains("0000ff"), "{look:?}");
 }
 
-/// A sort that would take a validation where its reference names no cell is refused, and changes no list.
+/// A sort leaves the validation rules where they are, and what they list with them (Excel 16.0.20729).
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
-fn dc_971p_40__a_sort_does_not_lose_the_reference_of_a_validation() {
+fn dc_971p_40__a_sort_leaves_the_validation_rules_where_they_are() {
     let mut book = book("");
     put(&mut book, &[("A1", "2"), ("A2", "1"), ("B2", "7"), ("C1", "7"), ("D1", "8"), ("C3", "9"), ("D3", "10"), ("B4", "9")]);
     list(&mut book, "$C1:$D1", vec![(2, 2, 2, 2), (4, 2, 4, 2)]);
-    assert_eq!(items(&book, "B4"), "9 10");
-    let intent = SkinIntent::Command(sort(&book, "A1", "B2", 1, false));
-    let done = book.dispatch(intent);
-    assert!(done.error.is_some_and(|error| format!("{error:?}").contains("lost by sorting")));
-    assert_eq!((items(&book, "B4"), shown(&book, "A1 A2")), ("9 10".into(), "2 1".into()));
-    // One that stays on the sheet follows its row.
-    list(&mut book, "$C2:$D2", vec![(2, 2, 2, 2), (4, 2, 4, 2)]);
-    put(&mut book, &[("C2", "3"), ("D2", "4"), ("C4", "5"), ("D4", "6")]);
+    let look = |book: &HostSession| format!("{}, {}, {}, {}", items(book, "B1"), items(book, "B2"), items(book, "B4"), shown(book, "A1 A2"));
+    let before = look(&book);
     let change = sort(&book, "A1", "B2", 1, false);
     command(&mut book, change);
-    holds(&mut book, |book| format!("{}, {}", items(book, "B1"), items(book, "B4")), "-, 5 6", "7 8, 5 6");
+    holds(&mut book, look, &before, &before.replace("2 1", "1 2"));
 }
 
 /// The cells that a paste skips as blank keep their rules.

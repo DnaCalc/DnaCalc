@@ -155,6 +155,8 @@ pub enum ObjectKey {
     AddIn(String),
     /// A file of `RecentFiles`, by its path. (dc-3zb90)
     RecentFile(String),
+    /// A toolbar of `Application.Toolbars`: the command bar of that name, or one of Excel's that has no name. (dc-3zb90)
+    Toolbar(String),
     /// The ribbon control that an add-in of its own program passes on to a macro, as its callback got it.
     RibbonControl { id: String, tag: String },
     /// A workbook of the session, by the host's workbook identity.
@@ -527,6 +529,8 @@ pub enum BookPart {
     Connections,
     /// One of them, by its number in the file: `WorkbookConnection`, `TextConnection`.
     Connection(u32),
+    /// A frozen pane of a window, by the window's number and its own (`Window.Panes(1)`).
+    FrozenPane(u32, u8),
     /// `Workbook.CustomViews`.
     CustomViews,
     /// One of them, by its identity. (dc-yw6b7)

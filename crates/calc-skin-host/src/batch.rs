@@ -93,6 +93,21 @@ pub(crate) fn detail_refusal(refused: calc_host::DetailRefusal) -> Refusal {
     }
 }
 
+/// Whether a batch gives a table a row under its last one, and after that only enters cells: a new row with what it holds.
+fn new_row_filled(request: &Batch) -> bool {
+    let [Change::Model(first), entries @ ..] = &request.changes[..] else { return false };
+    matches!(first, ModelChange::ChangeTable { change: calc_skin::TableEdit::Resize(_), .. }
+        | ModelChange::ShiftTable { shift: calc_skin::TableShift::RowBelow, .. })
+        && entries.iter().all(|change| matches!(change, Change::Model(ModelChange::Enter { .. } | ModelChange::EnterLiteral { .. })))
+}
+
+/// One worksheet changes, with nothing beside it but what belonged to it: names that go, and documents of views. A
+/// Notebook goes with its worksheet in one step of Undo this way.
+fn one_sheet(request: &Batch) -> bool {
+    let beside = |change: &&Change| matches!(change, Change::Presentation(_) | Change::Model(ModelChange::Name { change: NameChange::Remove { .. }, .. }));
+    request.changes.iter().filter(|change| !beside(change)).count() == 1
+}
+
 /// What a person's paste of `mode` writes: on a sheet that is protected without "Format cells" the content alone,
 /// and nothing for `Formats` (docs/research/protection-2026-12-22/commands.tsv). A program's paste brings the format.
 fn person_paste_mode(host: &calc_host::HostState, to: GridArea, mode: PasteMode) -> Option<PasteMode> {
@@ -877,6 +892,9 @@ fn prepare_one(
     let mut selection = None;
     let mut sheet_copy = None;
     let mut unconfirmed = false;
+    // The person already said yes to losing the worksheet, and with it to the names that go in the same step.
+    let agreed = request.changes.iter()
+        .any(|change| matches!(change, Change::Model(ModelChange::DeleteSheet { confirmed: true, .. })));
     let mut presentation = Vec::new();
     let mut warnings = Vec::new();
     let mut paste_plan = None;
@@ -978,7 +996,7 @@ fn prepare_one(
                 ModelChange::Name { scope, change } => {
                     require_current_model(request, base.model)?;
                     let (plan, prepared, used) = crate::names::prepare(state, scope.clone(), change, &request.changes)?;
-                    if used {
+                    if used && !agreed {
                         warnings.push("Other formulas read the name being removed.".into());
                     }
                     areas.extend(prepared.iter().filter_map(|edit| match edit {
@@ -1114,7 +1132,7 @@ fn prepare_one(
                 }
                 ModelChange::DeleteSheet { sheet, .. } | ModelChange::SetSheetHidden { sheet, hidden: true } => {
                     require_current_model(request, base.model)?;
-                    if request.changes.len() != 1 {
+                    if !one_sheet(request) {
                         return Err(invalid("Delete or hide one worksheet at a time."));
                     }
                     let session = state.session();
@@ -1135,10 +1153,10 @@ fn prepare_one(
                     let dialog = session.host().loaded().sheet(sheet).is_some_and(|tab| tab.preserved_kind() == Some("dialog sheet"));
                     // A view may show blank cells of it, which are lost to the view all the same.
                     let read = model.view_part().anchors().any(|anchor| anchor.area().is_some_and(|area| area.sheet() == sheet));
-                    if deleting && (chart || dialog || read || session.host().used_area(sheet).is_some()) {
+                    if deleting && !agreed && (chart || dialog || read || session.host().used_area(sheet).is_some()) {
                         // Excel asks before it deletes a worksheet that holds a value and any chart sheet. A dialog
                         // sheet's contents are not shown here, so it asks too.
-                        unconfirmed = !matches!(change, ModelChange::DeleteSheet { confirmed: true, .. });
+                        unconfirmed = true;
                         warnings.push("This sheet will be permanently deleted. Do you want to continue?".into());
                     }
                     let change = if deleting {
@@ -1153,7 +1171,7 @@ fn prepare_one(
                 }
                 ModelChange::SetSheetHidden { sheet, hidden: false } => {
                     require_current_model(request, base.model)?;
-                    if request.changes.len() != 1 {
+                    if !one_sheet(request) {
                         return Err(invalid("Unhide one worksheet at a time."));
                     }
                     let session = state.session();
@@ -1420,6 +1438,11 @@ fn prepare_one(
                 ModelChange::SaveScenarioCells { scenario, areas } => {
                     require_current_model(request, base.model)?;
                     let change = save_scenario(state, scenario, ScenarioCells::Areas(areas), &mut edits)?;
+                    scenario_changes.push(change);
+                }
+                ModelChange::SaveScenarioValues { scenario, values } => {
+                    require_current_model(request, base.model)?;
+                    let change = save_scenario(state, scenario, ScenarioCells::Values(values), &mut edits)?;
                     scenario_changes.push(change);
                 }
                 ModelChange::EditScenario { scenario, change } => {
@@ -1963,7 +1986,7 @@ fn prepare_one(
                 }
                 ModelChange::ChangeTable { at, change } => {
                     require_current_model(request, base.model)?;
-                    if request.changes.len() != 1 {
+                    if request.changes.len() != 1 && !new_row_filled(request) {
                         return Err(invalid("Change a table as one workbook change"));
                     }
                     let at = cell(*at)?;
@@ -1973,7 +1996,7 @@ fn prepare_one(
                 }
                 ModelChange::ShiftTable { selected, shift } => {
                     require_current_model(request, base.model)?;
-                    if request.changes.len() != 1 {
+                    if request.changes.len() != 1 && !new_row_filled(request) {
                         return Err(invalid("Insert or delete table rows or columns as one workbook change"));
                     }
                     let first = grid_area(*selected)?.first();
@@ -3382,6 +3405,12 @@ fn prepare_one(
     } else {
         edits.push(CellEdit::View(Arc::new(part)));
     }
+    if request.changes.len() > 1 && one_sheet(request)
+        && request.changes.iter().any(|change| matches!(change, Change::Model(ModelChange::DeleteSheet { .. } | ModelChange::SetSheetHidden { .. })))
+    {
+        // The worksheet goes last, after what belonged to it.
+        edits.sort_by_key(|edit| matches!(edit, CellEdit::Sheet(calc_doc_model::SheetEdit::Remove { .. } | calc_doc_model::SheetEdit::SetVisibility { .. })));
+    }
     let mut writes = Vec::new();
     let mut properties = scenario_changes;
     let after = if edits.is_empty() {
@@ -3473,7 +3502,7 @@ fn prepare_one(
         let drawn = match edit {
             CellEdit::Charts { sheet, .. } => Some((*sheet, ModelProperty::Charts)),
             CellEdit::Sparklines { sheet, .. } => Some((*sheet, ModelProperty::Sparklines)),
-            CellEdit::Shapes { sheet, .. } => Some((*sheet, ModelProperty::Shapes)),
+            CellEdit::Shapes { sheet, .. } | CellEdit::Stacking { sheet, .. } => Some((*sheet, ModelProperty::Shapes)),
             _ => None,
         };
         if let Some((sheet, property)) = drawn {
@@ -3608,6 +3637,7 @@ fn literal_target(session: &HostSession, at: CellKey) -> Result<(), Refusal> {
 enum ScenarioCells<'a> {
     Bindings(&'a [Bound]),
     Areas(&'a [Area]),
+    Values(&'a [(Key, RawValue)]),
 }
 
 fn scenario_records(state: &State, sheet: Sheet, edits: &[CellEdit]) -> Result<(SheetId, WorksheetScenarios), Refusal> {
@@ -3654,6 +3684,9 @@ fn edit_scenario(state: &State, scenario: &ScenarioRef, change: &ScenarioChange,
         ScenarioChange::Remove => {
             records.entries.remove(i);
         }
+        ScenarioChange::Values { values } => {
+            records.entries[i].inputs = scenario_inputs(state, id, given_values(values)?)?.0;
+        }
     }
     let records = (!records.entries.is_empty()).then_some(records);
     edits.push(CellEdit::Scenarios { sheet: id, records });
@@ -3676,6 +3709,7 @@ fn save_scenario(
         return Err(invalid("A scenario with that name already exists on the worksheet"));
     }
     let mut cells = BTreeSet::new();
+    let mut given = None;
     let invalid_count = || invalid("Choose 1–32 changing cells on the worksheet");
     match source {
         ScenarioCells::Bindings(inputs) => {
@@ -3703,16 +3737,41 @@ fn save_scenario(
                 }
             }
         }
+        ScenarioCells::Values(values) => given = Some(given_values(values)?),
     }
-    if !(1..=32).contains(&cells.len()) {
-        return Err(invalid_count());
+    let current = || cells.into_iter().map(|at| (at, host.model().cell(at).cloned())).collect();
+    let (changing, values) = scenario_inputs(state, id, given.unwrap_or_else(current))?;
+    records.entries.push(WorksheetScenario {
+        source_index: None,
+        name: scenario.name.clone(),
+        user: None,
+        comment: None,
+        hidden: false,
+        // Prevent changes is on for a new scenario (Scenarios.Add: Locked is True when omitted).
+        locked: true,
+        inputs: changing,
+    });
+    edits.push(CellEdit::Scenarios { sheet: id, records: Some(records) });
+    Ok(ModelPropertyDiff::AddedScenario { scenario: scenario.clone(), values })
+}
+
+/// The changing cells of a scenario with these values, and each cell with its value as a person enters it. Each must
+/// give the exact value back when the scenario is shown.
+fn scenario_inputs(
+    state: &State,
+    sheet: SheetId,
+    cells: BTreeMap<CellKey, Option<CellInput>>,
+) -> Result<(Vec<ScenarioInput>, Vec<(Key, String)>), Refusal> {
+    if !(1..=32).contains(&cells.len()) || cells.keys().any(|at| at.sheet() != sheet) {
+        return Err(invalid("Choose 1–32 changing cells on the worksheet"));
     }
+    let held = state.session(); let host = held.host();
     let mut changing = Vec::with_capacity(cells.len());
     let mut values = Vec::with_capacity(cells.len());
-    for at in cells {
-        let current = host.model().cell(at);
-        let display = entry_text(current);
-        let text = match current {
+    for (at, wanted) in cells {
+        let wanted = wanted.as_ref();
+        let display = entry_text(wanted);
+        let text = match wanted {
             Some(CellInput::Text(text)) => {
                 let text = String::from_utf16(text.text().utf16_code_units())
                     .map_err(|_| unavailable("dc-zh096", "This scenario’s input text"))?;
@@ -3722,8 +3781,8 @@ fn save_scenario(
         };
         let replay = prepare_literal(&state.session(), at, &text)?;
         let same = match replay.edits.as_slice() {
-            [CellEdit::Set { input, .. }] => Some(input) == current,
-            [CellEdit::Clear { .. }] => current.is_none(),
+            [CellEdit::Set { input, .. }] => Some(input) == wanted,
+            [CellEdit::Clear { .. }] => wanted.is_none(),
             _ => false,
         };
         let value: Vec<u16> = text.encode_utf16().collect();
@@ -3738,18 +3797,30 @@ fn save_scenario(
         });
         values.push((Key::of(at), display));
     }
-    records.entries.push(WorksheetScenario {
-        source_index: None,
-        name: scenario.name.clone(),
-        user: None,
-        comment: None,
-        hidden: false,
-        // Prevent changes is on for a new scenario (Scenarios.Add: Locked is True when omitted).
-        locked: true,
-        inputs: changing,
-    });
-    edits.push(CellEdit::Scenarios { sheet: id, records: Some(records) });
-    Ok(ModelPropertyDiff::AddedScenario { scenario: scenario.clone(), values })
+    Ok((changing, values))
+}
+
+/// The values a view gives for a scenario's changing cells.
+fn given_values(values: &[(Key, RawValue)]) -> Result<BTreeMap<CellKey, Option<CellInput>>, Refusal> {
+    values.iter().map(|(at, value)| {
+        let input = if *value == RawValue::Blank { None } else { Some(literal_input(value)?) };
+        Ok((cell(*at)?, input))
+    }).collect()
+}
+
+/// The value that a scenario's text gives its changing cell.
+pub(crate) fn scenario_value(session: &HostSession, at: CellKey, text: &str) -> Option<RawValue> {
+    match prepare_typed(session, at, text).ok()?.edits.as_slice() {
+        [CellEdit::Set { input, .. }] => Some(match input {
+            CellInput::Number(number) => RawValue::Number { bits: number.get().to_bits() },
+            CellInput::Text(text) => RawValue::Text(text.text().utf16_code_units().to_vec()),
+            CellInput::Logical(value) => RawValue::Logical(*value),
+            CellInput::Error(code) => RawValue::Error(code.excel_spelling().into()),
+            CellInput::Formula(_) => return None,
+        }),
+        [CellEdit::Clear { .. }] => Some(RawValue::Blank),
+        _ => None,
+    }
 }
 
 /// Whether a view document belongs to what the workbook suggests of its window: the arrangement, or a view of

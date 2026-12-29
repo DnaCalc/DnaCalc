@@ -199,7 +199,7 @@ pub use format::{
 pub use format_edges::{EdgeChange, EdgeLine, EdgeWeight, EdgesPatch, decompose as decompose_edge};
 pub use model_clock::{ClockBalance, ModelClock, ModelClockTick};
 pub use name_calculation::{NameCalculation, NameCalculationProgress, NameCalculationResult};
-pub use calc_engine::{FormulaInspection, InspectionRefusal};
+pub use calc_engine::{FormulaInspection, InspectionRefusal, TrialRefusal};
 pub use names::{inspection_reason, NameDiagnosticEvaluation, NameEdit, NameTogether, NameInvocationView, lambda_parameters};
 pub mod chart;
 mod chart_design;
@@ -258,6 +258,8 @@ mod query;
 mod history;
 mod project;
 mod recalc;
+mod response;
+mod trials;
 mod save;
 mod save_calculation;
 mod sheet_copy;
@@ -269,6 +271,7 @@ mod shown;
 mod session_command;
 mod state;
 mod trial;
+mod uncertain;
 pub mod trendline;
 pub use trial::{CalculationTrial, TrialError, TrialGraph, TrialUnavailable};
 pub mod validation;
@@ -395,7 +398,7 @@ mod sparklines;
 pub use calc_doc_model::{
     ChartAnchor, ChartErrorBars, ChartLabels, ChartTrendline, CustomGeometry, DrawingNode, FormControl,
     GeometryCommand, GeometryPath, LineEnd, PictureMedia, Shape, ShapeBody, ShapeColour, ShapeFill,
-    ShapeGradient, ShapeKind, ShapeLine, ShapePattern, ShapePicture, ShapeEffects, ShapeShadow, ShapeStyle,
+    ShapeGradient, ShapeKind, ShapeLine, ShapePattern, ShapePicture, ShapeEffects, ShapeEquation, ShapeShadow, ShapeStyle,
     DEFAULT_TEXT_SIZE, ParagraphLook, RunLook, ShapeStyleRef, ShapeTextRun, TextSpace, Sparkline, SparklineGroup,
 };
 pub use shapes::{DrawingItem, Points, ShapeChange, ShapeOrder, shape_layers};

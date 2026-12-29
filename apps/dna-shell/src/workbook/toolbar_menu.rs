@@ -74,7 +74,7 @@ fn entries(session: Session, own: bool, place: Option<&str>, profile: &str, fold
     } else {
         let control = place.and_then(|place| RibbonProfile::resolved(profile)?.control(place));
         // What is not built yet can be asked for, by its name and where it stands.
-        let unbuilt = place.and_then(|place| RibbonProfile::resolved(profile)?.unbuilt(place));
+        let unbuilt = place.filter(|_| dna_kit::report::ADDRESS.is_some()).and_then(|place| RibbonProfile::resolved(profile)?.unbuilt(place));
         entries.extend(unbuilt.map(|command| CommandNode {
             args: json!({ "command": command }),
             ..CommandNode::button("toolbar.tell", "Tell us about this…", quick_access::TELL)

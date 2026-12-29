@@ -15,7 +15,7 @@ use dna_forms::{Event, Handle, Value};
 use leptos::prelude::*;
 
 /// The title Excel gives a prompt without one is its own name.
-const APPLICATION: &str = "DNA Calc";
+const APPLICATION: &str = calc_identity::THIS.name;
 
 /// The caption of a `MsgBox` result, with its access key.
 fn button(code: i32) -> (&'static str, Option<char>) {
@@ -233,6 +233,28 @@ fn deletion_box(session: Session, sheet: calc_skin::grid::Sheet, text: String) -
         _ => {}
     });
     alert_dialog("delete-sheet", "dna-delete", question, on_event, move || session.cancel())
+}
+
+/// A question of a view, with a button for each thing that can be done, and Cancel. `buttons` are names and captions, and
+/// Enter presses the one at `default`. `chosen` gets the name, or `None` for Cancel and Escape. `texts` may read signals.
+pub fn choose(
+    place: &'static str,
+    texts: impl Fn() -> Vec<String> + Send + Sync + 'static,
+    buttons: Vec<(&'static str, String)>,
+    default: usize,
+    chosen: impl Fn(Option<&str>) + Copy + Send + Sync + 'static,
+) -> impl IntoView {
+    let question = Signal::derive(move || Question {
+        title: APPLICATION.into(),
+        texts: texts().into_iter().enumerate().map(|(at, text)| (text, if at == 0 { marks([("id", "dna-choose-text")]) } else { marks([]) })).collect(),
+        buttons: buttons.iter().map(|(id, caption)| choice(*id, caption.clone())).chain([choice(CANCEL, "Cancel")]).collect(),
+        default,
+        ..Question::default()
+    });
+    let on_event = Callback::new(move |event| if let Event::Pressed { id } = event {
+        chosen(Some(id.as_str()).filter(|id| *id != CANCEL));
+    });
+    alert_dialog(place, "dna-choose", question, on_event, move || chosen(None))
 }
 
 /// The name of every Cancel button.

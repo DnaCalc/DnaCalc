@@ -106,10 +106,10 @@ pub(crate) fn prepare(
     if host.revision().get() != revision {
         return Err("The workbook changed before outlining (dc-971p)".into());
     }
-    crate::can_edit(
-        host,
-        CellKey::new(sheet, 1, 1).map_err(|_| "Invalid worksheet")?,
-    )?;
+    // A program has met the object model's own rules, which let some of it through on a protected sheet.
+    if !host.edited_by_a_program() || host.loaded().sheet(sheet).is_some_and(|held| held.is_macro_sheet()) {
+        crate::can_edit(host, CellKey::new(sheet, 1, 1).map_err(|_| "Invalid worksheet")?)?;
+    }
     let axis = if rows { Axis::Rows } else { Axis::Columns };
     let old = host.model().definitions().axis_layouts();
     let mut next = old.clone();

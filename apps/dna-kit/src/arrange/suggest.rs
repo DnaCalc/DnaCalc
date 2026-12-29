@@ -106,7 +106,7 @@ fn with_held<T>(session: Session, read: impl FnOnce(&Held) -> T) -> Result<T, St
 }
 
 /// The workbook's presentation, once all of it is here for the state the window shows.
-fn part(session: Session) -> Option<(Stamp, ViewPartFacts)> {
+pub(super) fn part(session: Session) -> Option<(Stamp, ViewPartFacts)> {
     let stamp = session.stamp()?;
     match session.view_part() {
         Live::Ready(answer)
@@ -141,6 +141,10 @@ pub fn offer(session: Session) -> Option<Result<Offer, String>> {
         return None;
     }
     let (stamp, part) = part(session)?;
+    // A mini-App opens by itself, and its two commands go to and fro.
+    if mini_app::stated(&part) && session.find_view(&ViewId(Arrangement::APP.into())).is_some_and(|app| app.missing(&part).is_none()) {
+        return None;
+    }
     let stated = stated(session, &part)?;
     if state.dismissed.with(|said| said.as_ref().is_some_and(|(workbook, what)| *workbook == stamp.workbook && *what == stated)) {
         return None;
@@ -374,9 +378,9 @@ fn with_views(session: Session, mut suggestion: Suggestion) -> Result<Suggestion
     })
 }
 
-fn write(session: Session, suggestion: Suggestion, label: &str, after: impl FnOnce() + 'static) -> Result<(), String> {
+pub(super) fn write(session: Session, suggestion: Suggestion, label: &str, after: impl FnOnce() + 'static) -> Result<(), String> {
     let (stamp, part) = untrack(|| part(session)).ok_or(READING)?;
-    submit(session, stamp, label, suggestion.changes(&part, stamp.view)?, after)
+    submit(session, stamp, "Removed the suggested views", suggestion.changes(&part, stamp.view)?, after)
 }
 
 fn submit(

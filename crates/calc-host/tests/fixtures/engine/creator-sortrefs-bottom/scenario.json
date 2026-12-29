@@ -1,0 +1,32 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-sortrefs-bottom",
+  "shape": [
+    "sortrefs"
+  ],
+  "source": {
+    "author": "Peter Lo",
+    "url": "https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9",
+    "section": "Sorting cells that contain formulas, §2.5",
+    "statement": "Lo warns that sorting can change the targets of relative references outside the sorted range. He recommends absolute references for those cells."
+  },
+  "description": "Move a formula down one row across the lower sheet boundary. Count the surviving rows and sort back.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": 2,
+          "A3": 1,
+          "B2": "=ROWS(F1048574:F1048576)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["sort","Grid!A2:B3",1,"asc",false],
+    ["sort","Grid!A2:B3",1,"desc",false],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

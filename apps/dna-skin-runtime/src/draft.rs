@@ -3,7 +3,7 @@
 
 use calc_skin::{Arrangement, ViewId, ViewManifest};
 
-use crate::workspace::{Deployment, WindowArrangement, Workspace};
+use crate::workspace::{self, Deployment, WindowArrangement, Workspace};
 
 /// What one Apply would save.
 #[derive(Clone, Debug, PartialEq)]
@@ -16,6 +16,8 @@ pub struct Draft {
     pub views: Vec<ViewManifest>,
     /// The person's versions of views that came with the installation.
     pub changed: Vec<crate::factory::Changed>,
+    /// Whether the Grid has menus in place of the ribbon, where the person said so.
+    menus: Option<bool>,
     /// The person chose an arrangement here, so it stands for the installation's of today.
     chose: bool,
 }
@@ -39,12 +41,22 @@ pub struct Row {
     pub first: bool,
     /// Why it cannot open.
     pub problem: Option<String>,
+    /// The line of the Grid, for both of its looks.
+    pub looks: bool,
+}
+
+/// The views that go when this one goes: the two looks of the Grid are one view to the person.
+fn together(now: &WindowArrangement, view: &ViewId) -> Vec<ViewId> {
+    match workspace::is_grid(view) && now.both_looks() {
+        true => vec![workspace::grid_look(false), workspace::grid_look(true)],
+        false => vec![view.clone()],
+    }
 }
 
 impl Draft {
     pub fn new(base: Option<Workspace>) -> Self {
         let own = base.clone().unwrap_or_default();
-        Self { base, arrangement: own.arrangement, views: own.views, changed: own.changed, chose: false }
+        Self { base, arrangement: own.arrangement, views: own.views, changed: own.changed, menus: own.menus, chose: false }
     }
 
     /// Whether to apply it would save anything. `amended` is as for [`Self::over`].
@@ -61,6 +73,7 @@ impl Draft {
             deployment: if self.chose { self.arrangement.as_ref().and(amended) } else { own.deployment.clone() },
             views: self.views.clone(),
             changed: self.changed.clone(),
+            menus: self.menus,
             ..own
         }
     }
@@ -79,6 +92,8 @@ impl Draft {
 
     /// Follows this arrangement, or with `None` what applies without a choice.
     pub fn follow(&mut self, arrangement: Option<Arrangement>) {
+        // It also says which look of the Grid the window opens on.
+        self.menus = None;
         self.chose = true;
         self.arrangement = arrangement;
     }
@@ -98,9 +113,10 @@ impl Draft {
 
     /// Whether another view has to be chosen to open first before the window can do without this one.
     pub fn needs_another(now: &WindowArrangement, view: &ViewId) -> bool {
+        let going = together(now, view);
         let offered = now.resolved.entries.iter().any(|entry| entry.id == *view);
-        let others = now.resolved.entries.iter().any(|entry| entry.usable && entry.id != *view);
-        offered && (!others || now.resolved.first.as_ref() == Some(view))
+        let others = now.resolved.entries.iter().any(|entry| entry.usable && !going.contains(&entry.id));
+        offered && (!others || now.resolved.first.as_ref().is_some_and(|first| going.contains(first)))
     }
 
     pub fn include(&mut self, now: &WindowArrangement, view: &ViewId) {
@@ -118,7 +134,7 @@ impl Draft {
     pub fn leave_out(&mut self, now: &WindowArrangement, view: &ViewId, next: Option<&ViewId>) -> Result<(), String> {
         self.unlist(now, view, next)?;
         // A Custom view would come back by itself.
-        if !Arrangement::BUILT_IN.contains(&view.0.as_str()) {
+        if !Arrangement::BUILT_IN.contains(&view.0.as_str()) && together(now, view).len() == 1 {
             if let Some(chosen) = &mut self.arrangement {
                 chosen.include_installed = false;
             }
@@ -127,13 +143,14 @@ impl Draft {
     }
 
     fn unlist(&mut self, now: &WindowArrangement, view: &ViewId, next: Option<&ViewId>) -> Result<(), String> {
-        let next = next.filter(|next| *next != view);
+        let going = together(now, view);
+        let next = next.filter(|next| !going.contains(next));
         let needs = Self::needs_another(now, view);
         if needs && next.is_none() {
             return Err("Choose the view that opens first instead.".into());
         }
         let chosen = self.chosen(now);
-        chosen.views.retain(|held| held != view);
+        chosen.views.retain(|held| !going.contains(held));
         if let Some(next) = next.filter(|_| needs) {
             if !chosen.views.contains(next) {
                 chosen.views.push(next.clone());
@@ -145,11 +162,20 @@ impl Draft {
 
     /// Moves a view one place up or down in the menu.
     pub fn shift(&mut self, now: &WindowArrangement, view: &ViewId, up: bool) {
+        let menus = workspace::grid_look(true);
         let chosen = self.chosen(now);
-        let Some(at) = chosen.views.iter().position(|held| held == view) else { return };
-        let to = if up { at.checked_sub(1) } else { Some(at + 1).filter(|to| *to < chosen.views.len()) };
-        if let Some(to) = to {
-            chosen.views.swap(at, to);
+        // The two looks of the Grid are one line, so they move together.
+        if now.both_looks() {
+            chosen.views.retain(|held| *held != menus);
+        }
+        if let Some(at) = chosen.views.iter().position(|held| held == view) {
+            let to = if up { at.checked_sub(1) } else { Some(at + 1).filter(|to| *to < chosen.views.len()) };
+            if let Some(to) = to {
+                chosen.views.swap(at, to);
+            }
+        }
+        if let Some(grid) = chosen.views.iter().position(|held| *held == workspace::grid_look(false)).filter(|_| now.both_looks()) {
+            chosen.views.insert(grid + 1, menus);
         }
     }
 

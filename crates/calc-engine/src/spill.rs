@@ -180,6 +180,13 @@ pub(crate) fn cached_spill(area: GridArea, values: CalcArray, fixed: bool) -> Sp
     }
 }
 
+/// The cells of an old array formula over `area`, each with what `value` gives for its place.
+pub(crate) fn cells_of(area: GridArea, value: impl Fn(usize) -> CalcValue) -> Spill {
+    let shape = ArrayShape { rows: area.row_count() as usize, cols: area.column_count() as usize };
+    let values = CalcArray::new(shape, (0..shape.rows * shape.cols).map(value).collect()).expect("a value for each cell");
+    Spill { area, values, fixed: true }
+}
+
 /// The most cells an array formula fills, as the largest range lifted as an array.
 const FILL_LIMIT: u64 = 1 << 24;
 
@@ -248,6 +255,27 @@ pub(crate) fn beside_anchor(extent: GridArea) -> impl Iterator<Item = GridArea> 
 /// or after the entry). An array of one cell spills nowhere: `=SEQUENCE(1)` there stays 1.
 pub(crate) fn merge_blocks(extent: GridArea, merge: GridArea) -> bool {
     extent.first() != extent.last() && meets(extent, merge)
+}
+
+/// Whether something that is no array stands in `extent`, which the array formula at `anchor` would fill: a cell with
+/// an input that is not `cleared`, a merge, a table, a pivot table, or a part of the sheet that is not loaded.
+pub(crate) fn stands_in(
+    state: &crate::EngineState,
+    inputs: &calc_doc_model::ModelRoot,
+    anchor: CellKey,
+    extent: GridArea,
+    cleared: impl Fn(CellKey) -> bool,
+) -> bool {
+    let definitions = inputs.definitions();
+    definitions.pivots().tables().any(|table| table.area.intersection(extent).is_some())
+        || inputs.cells(extent).into_iter().flatten().any(|(at, _)| at != anchor && !cleared(at))
+        // A formula in a table does not spill (Microsoft's description of #SPILL!, "Table formula"; dc-v3ikr.36), and
+        // one outside does not spill into a table, over its blank cells neither (Excel 16.0.20729, engine cases
+        // ms-tablespill-*).
+        || definitions.tables().iter().any(|table| table.area.intersection(extent).is_some())
+        // A merge blocks a spill whether or not its cells hold anything (dc-0hs9q).
+        || merged_areas(state, inputs, extent.sheet()).iter().any(|merge| merge_blocks(extent, *merge))
+        || definitions.unloaded_in(extent).next().is_some()
 }
 
 /// The merged areas of `sheet`: the authored set, or while the sheet keeps its imported ones,
@@ -429,6 +457,18 @@ impl SpillIndex {
         let spill = self.by_anchor.remove(&anchor)?;
         self.areas.remove(anchor, spill.area);
         Some(spill)
+    }
+
+    /// Puts in the spills that moved with their cells, each unless it meets another. Deleted rows or columns can
+    /// bring a spill onto one above or left of it, or onto an array over fixed cells, which keeps its cells whichever
+    /// stands first.
+    pub(crate) fn insert_apart(&mut self, mut moved: Vec<Spill>) {
+        moved.sort_by_key(|spill| !spill.is_fixed());
+        for spill in moved {
+            if self.meeting(spill.area()).is_empty() {
+                self.insert(spill);
+            }
+        }
     }
 
     /// The spill whose area holds `at`, its anchor included.

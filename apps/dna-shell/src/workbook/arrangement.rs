@@ -3,7 +3,7 @@
 
 use calc_skin::ViewId;
 use dna_kit::{Session, ViewCommand, arrange};
-use dna_skin_runtime::workspace::Condition;
+use dna_skin_runtime::workspace::{Condition, is_grid};
 use leptos::prelude::*;
 
 const REPAIR: &str = "arrange.repair-settings";
@@ -22,6 +22,7 @@ struct Outcome(RwSignal<Option<String>>);
 pub(super) fn commands(session: Session) -> Vec<ViewCommand> {
     let outcome = session.local::<Outcome>().0;
     vec![
+        ViewCommand::global(arrange::grid::MENUS, "Retro", &[], move |_| arrange::grid::switch(session)),
         ViewCommand::global(REPAIR, "Repair my saved views", &[], move |_| {
             let lost = arrange::repair(session)?;
             outcome.set(Some(match lost.as_slice() {
@@ -58,10 +59,16 @@ pub(super) fn commands(session: Session) -> Vec<ViewCommand> {
     ]
 }
 
-/// The views to switch between, in the arrangement's order.
+/// The views to switch between, in the arrangement's order. The Grid is there once, with the look it has.
 pub(super) fn choices(session: Session) -> Vec<ViewId> {
     let Some(now) = session.arrangement().filter(|now| now.resolved.can_switch) else { return Vec::new() };
-    now.resolved.stages().cloned().collect()
+    let grid = now.both_looks().then(|| arrange::grid::look(session));
+    now.resolved.stages()
+        .filter_map(|id| match &grid {
+            Some(look) if is_grid(id) => (id.0 == calc_skin::Arrangement::CLASSIC).then(|| look.clone()),
+            _ => Some(id.clone()),
+        })
+        .collect()
 }
 
 /// Nothing may open in this window.

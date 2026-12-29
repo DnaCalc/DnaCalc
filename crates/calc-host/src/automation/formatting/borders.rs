@@ -97,26 +97,42 @@ fn strips(area: GridArea, edge: i32) -> Result<Vec<Strip>, AutoError> {
     Ok(out)
 }
 
+/// The edges that an index of `Borders` stands for. `xlLeft` to `xlBottom` and 1 to 4, from before `xlEdgeLeft`, are that
+/// side of every cell (Excel 16.0.20729).
 fn edge_list(edge: i32) -> Vec<i32> {
-    if edge == 0 {
-        vec![LEFT, TOP, BOTTOM, RIGHT, INSIDE_VERTICAL, INSIDE_HORIZONTAL]
-    } else {
-        vec![edge]
+    match edge {
+        0 => vec![LEFT, TOP, BOTTOM, RIGHT, INSIDE_VERTICAL, INSIDE_HORIZONTAL],
+        1 | -4131 => vec![LEFT, INSIDE_VERTICAL],
+        2 | -4152 => vec![RIGHT, INSIDE_VERTICAL],
+        3 | -4160 => vec![TOP, INSIDE_HORIZONTAL],
+        4 | -4107 => vec![BOTTOM, INSIDE_HORIZONTAL],
+        edge => vec![edge],
     }
 }
 
-/// What a value given to a member of `Border` or `Borders` changes.
-fn border_change(call: &Call<'_>) -> Result<EdgeChange, AutoError> {
+/// What a value given to a member of `Border`, or of `Borders` (edge 0), changes.
+fn border_change(call: &Call<'_>, edge: i32) -> Result<EdgeChange, AutoError> {
     format_arity(call, 1)?;
     let mut change = EdgeChange::default();
     match call.member.name.as_str() {
-        "LineStyle" => change.line = Some(pick(LINES, super::listed_format_arg(&[(0, NO_LINE), (2, -4115)], call)?)?),
+        // The line styles of Excel 4 count too, those from 8 on by their pattern alone (Excel 16.0.20729).
+        "LineStyle" => {
+            const OLD: &[(i32, i32)] = &[(0, NO_LINE), (2, -4115), (3, -4118), (6, 13), (7, 1), (8, -4115), (9, -4119), (12, -4119)];
+            change.line = Some(pick(LINES, super::listed_format_arg(OLD, call)?).map_err(|_| unable_to_set("LineStyle"))?);
+        }
         "Weight" => change.weight = Some(pick(WEIGHTS, super::listed_format_arg(&[(3, -4138)], call)?)?),
-        "Color" => change.color = Some(rgb_color(integral_format_arg(call)?)?),
+        // -1 leaves the line as it is. An index of none or -1 takes all lines of `Borders` away, and changes nothing on one
+        // border (Excel 16.0.20729).
+        "Color" => change.color = Some(super::color_arg(call)?).filter(|rgb| *rgb != -1).map(rgb_color),
         "ThemeColor" => change.color = Some(FillColor::Theme(super::theme_color_arg(call)?)),
         "TintAndShade" => change.tint = Some(super::tint_arg(call)?),
         _ => {
-            change.color = Some(indexed_color(integral_format_arg(call)?)?);
+            let index = integral_format_arg(call)?;
+            match (index, edge) {
+                (NO_LINE | -1, 0) => change.line = Some(EdgeLine::None),
+                (NO_LINE | -1, _) => {}
+                _ => change.color = Some(indexed_color(index)?),
+            }
         }
     }
     Ok(change)
@@ -248,8 +264,8 @@ impl WorkbookAutomation {
     }
 
     fn style_border_put(&self, call: &Call<'_>, index: u32, edge: i32) -> Reply {
-        let change = border_change(call)?;
-        if edge == NO_EDGE {
+        let change = border_change(call, edge)?;
+        if edge == NO_EDGE || change == EdgeChange::default() {
             return Ok(AutoValue::Empty);
         }
         let mut edges = EdgesPatch::default();
@@ -279,7 +295,7 @@ impl WorkbookAutomation {
         if let ObjectKey::StyleEdge { workbook, index, .. } = target.key {
             return Ok(AutoValue::Object(object("Border", ObjectKey::StyleEdge { workbook, index, edge: Self::style_edge(edge)? })));
         }
-        if !(DIAGONAL_DOWN..=INSIDE_HORIZONTAL).contains(&edge) {
+        if !matches!(edge, 1..=INSIDE_HORIZONTAL | -4131 | -4152 | -4160 | -4107) {
             return Err(format_error());
         }
         self.edge_object(target, "Border", edge)
@@ -388,7 +404,11 @@ impl WorkbookAutomation {
         let ObjectKey::RangeEdge { edge: index, .. } = target.key else {
             return Err(geometry::type_mismatch());
         };
-        let change = border_change(call)?;
+        let change = border_change(call, index)?;
+        if change == EdgeChange::default() {
+            // It draws no line where there is none (Excel 16.0.20729).
+            return Ok(AutoValue::Empty);
+        }
         self.write_edges(target, call, move |area| {
             let mut out = Vec::new();
             for edge in edge_list(index) {
@@ -435,7 +455,7 @@ impl WorkbookAutomation {
             EdgeWeight::Thin
         };
         let color = if given(3) {
-            rgb_color(number(3)?)?
+            rgb_color(number(3)?)
         } else if given(2) {
             indexed_color(number(2)?)?
         } else {
@@ -509,6 +529,10 @@ impl WorkbookAutomation {
     }
 }
 
+fn unable_to_set(member: &str) -> AutoError {
+    AutoError::excel(1004, format!("Unable to set the {member} property of the Border class"))
+}
+
 pub(super) fn pick<T: Copy>(table: &[(i32, T)], value: i32) -> Result<T, AutoError> {
     table
         .iter()
@@ -517,22 +541,18 @@ pub(super) fn pick<T: Copy>(table: &[(i32, T)], value: i32) -> Result<T, AutoErr
         .ok_or_else(format_error)
 }
 
-pub(super) fn rgb_color(rgb: i32) -> Result<FillColor, AutoError> {
-    // Excel takes "16777216" and answers 0: it keeps the three bytes of the color (16.0.20729, ExcelQuestions4).
-    if rgb < 0 {
-        return Err(format_error());
-    }
+/// Excel takes "16777216" and answers 0: it keeps the three lowest bytes of the color, also below 0 (16.0.20729).
+pub(super) fn rgb_color(rgb: i32) -> FillColor {
     let rgb = rgb as u32;
-    Ok(FillColor::Rgb(format!(
+    FillColor::Rgb(format!(
         "{:06X}",
         (rgb & 0xFF) << 16 | rgb & 0xFF00 | rgb >> 16 & 0xFF
-    )))
+    ))
 }
 
 pub(super) fn indexed_color(index: i32) -> Result<FillColor, AutoError> {
     match index {
-        // The macro recorder writes ColorIndex = 0 for an automatic line, and xlColorIndexNone takes no line away
-        // (Excel 16.0.20729, dc-jiaqa).
+        // The macro recorder writes ColorIndex = 0 for an automatic line (Excel 16.0.20729, dc-jiaqa).
         AUTOMATIC_COLOR | NO_LINE | 0 => Ok(FillColor::Automatic),
         1..=56 => Ok(FillColor::Indexed(index as u8 + 7)),
         -1 => Err(AutoError::not_modelled("ColorIndex = -1 of a border", OWNER)),

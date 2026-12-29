@@ -389,18 +389,34 @@ impl WorkbookAutomation {
         })
     }
 
-    /// `ActiveWindow.SelectedSheets.HPageBreaks.Add`, as Excel's macro recorder writes it: the breaks of the active sheet.
-    /// Another collection of sheets has none (Excel 16.0.20729).
+    /// `ActiveWindow.SelectedSheets.HPageBreaks`, as Excel's macro recorder writes it: one more goes to each of the sheets,
+    /// and what it holds is the first one's (Excel 16.0.20729).
     fn selected_sheets_breaks(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        let ObjectKey::SheetGroup { workbook, selection_snapshot: true, .. } = target.key else {
-            return Err(AutoError::excel(450, "Wrong number of arguments or invalid property assignment"));
-        };
-        let book = object("Workbook", ObjectKey::Workbook(workbook));
-        let AutoValue::Object(sheet) = self.invoke_named(&book, "ActiveSheet", InvokeKind::Get, &[])? else {
-            return Err(AutoError::excel(450, "Wrong number of arguments or invalid property assignment"));
-        };
-        self.invoke_named(&sheet, &call.member.name, InvokeKind::Get, &[])
+        let breaks = object(&call.member.name, target.key.clone());
+        self.first_sheets_breaks(&breaks)?;
+        Ok(AutoValue::Object(breaks))
+    }
+
+    /// The breaks of each worksheet of a collection of sheets, `None` for those of one sheet.
+    fn breaks_of_sheets(&self, breaks: &ObjectRef) -> Result<Option<Vec<ObjectRef>>, AutoError> {
+        if matches!(breaks.key, ObjectKey::Report { .. }) {
+            return Ok(None);
+        }
+        let class = super::ownership::class_name(breaks);
+        let mut found = Vec::new();
+        for tab in self.tabs(&object("Sheets", breaks.key.clone()))? {
+            if matches!(tab.key, ObjectKey::Worksheet { .. })
+                && let Ok(AutoValue::Object(own)) = self.invoke_named(&tab, class, InvokeKind::Get, &[])
+            {
+                found.push(own);
+            }
+        }
+        if found.is_empty() { Err(refused()) } else { Ok(Some(found)) }
+    }
+
+    fn first_sheets_breaks(&self, breaks: &ObjectRef) -> Result<Option<ObjectRef>, AutoError> {
+        Ok(self.breaks_of_sheets(breaks)?.map(|mut found| found.remove(0)))
     }
 
     fn sheet_h_breaks(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -612,13 +628,25 @@ impl WorkbookAutomation {
         Ok(lines.into_values().collect())
     }
 
+    /// How many of the breaks count: a break right behind the last cell that prints does, one further off doesn't
+    /// (Excel 16.0.20729).
+    fn counted(s: &HostSession, sheet: SheetId, horizontal: bool, lines: &[BreakLine]) -> usize {
+        let geometry = print_plan::print_geometry(s.host(), sheet);
+        let printed = print_plan::print_areas(s.host(), sheet, "", &geometry, (0, 0)).unwrap_or_default();
+        let used = printed.first().map_or((0, 0), |area| (area.last().row(), area.last().column()));
+        let last = if horizontal { used.0 } else { used.1 };
+        lines.iter().filter(|line| last > 0 && line.line <= last + 1).count()
+    }
+
     fn breaks_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
+        if let Some(own) = self.first_sheets_breaks(target)? {
+            return self.breaks_count(&own, call);
+        }
         let horizontal = Self::breaks_direction(target)?;
         self.read_host(target, |s, sheet, _| {
-            Ok(AutoValue::I4(
-                Self::break_lines(s, sheet, horizontal)?.len() as i32,
-            ))
+            let lines = Self::break_lines(s, sheet, horizontal)?;
+            Ok(AutoValue::I4(Self::counted(s, sheet, horizontal, &lines) as i32))
         })
     }
 
@@ -626,12 +654,16 @@ impl WorkbookAutomation {
         if call.args.len() != 1 {
             return Err(geometry::bad_count());
         }
+        if let Some(own) = self.first_sheets_breaks(target)? {
+            return self.breaks_item(&own, call);
+        }
         let horizontal = Self::breaks_direction(target)?;
         let (workbook, _, _) = Self::report_key(target)?;
         self.read_host(target, |s, sheet, _| {
             let index = geometry::integer(call.arg(0))?;
             let lines = Self::break_lines(s, sheet, horizontal)?;
-            let found = usize::try_from(index - 1).ok().and_then(|n| lines.get(n));
+            let counted = &lines[..Self::counted(s, sheet, horizontal, &lines)];
+            let found = usize::try_from(index - 1).ok().and_then(|n| counted.get(n));
             let b = found.ok_or_else(|| AutoError::excel(9, "Subscript out of range"))?;
             Ok(report(
                 workbook,
@@ -651,6 +683,14 @@ impl WorkbookAutomation {
     fn breaks_add(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.len() != 1 {
             return Err(geometry::bad_count());
+        }
+        if let Some(all) = self.breaks_of_sheets(target)? {
+            let mut made = Ok(AutoValue::Empty);
+            for own in all.iter().rev() {
+                made = self.breaks_add(own, call);
+                made.as_ref().map_err(Clone::clone)?;
+            }
+            return made;
         }
         let horizontal = Self::breaks_direction(target)?;
         let (workbook, sheet, _) = Self::report_key(target)?;

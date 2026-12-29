@@ -34,7 +34,12 @@
 }
 /* A newer version waits: the one thing in the title bar that stands out. */
 .dna-workbook .dna-book-mast .dna-update-ready { border-color: currentColor; font-weight: 600; white-space: nowrap; }
-.dna-book-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dna-book-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+/* The workbook's name, then in small and quieter letters what state it is in, then a line before the buttons. */
+.dna-book-mast > strong { margin-inline-end: var(--dna-gap-1); font-weight: 400; opacity: 0.75; }
+.dna-book-state { font-size: 0.8rem; opacity: 0.75; white-space: nowrap; }
+.dna-book-state:not(:empty)::before { content: "·"; margin-inline-end: var(--dna-gap-2); }
+.dna-book-divider { inline-size: 1px; block-size: 1.4rem; margin-inline: var(--dna-gap-1); background: currentColor; opacity: 0.35; }
 .dna-view-menu { margin-inline-start: auto; }
 .dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item { font-weight: 600; }
 .dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item::after { content: " ▾"; }
@@ -93,10 +98,9 @@
 /* The title bar's own buttons are part of the bar. What opens from it is paper again. */
 .dna-workbook .dna-book-mast button { border-color: transparent; background: none; color: inherit; }
 .dna-workbook .dna-book-mast button:is(:hover, :focus-visible), .dna-workbook .dna-view-menu .dna-bar > .dna-bar-entry[data-open=true] > .dna-bar-item { background: color-mix(in srgb, var(--dna-chrome-ink) 16%, transparent); }
-.dna-book-own { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-1); }
-.dna-book-view-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-1); padding-inline-start: var(--dna-gap-1); border-inline-start: 1px solid var(--dna-line); }
-.dna-workbook .dna-book-own button { border-color: transparent; background: none; }
-.dna-workbook .dna-book-own button:hover { background: var(--dna-paper); }
+.dna-book-view-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-1); }
+.dna-workbook .dna-book-view-tools button { border-color: transparent; background: none; }
+.dna-workbook .dna-book-view-tools button:hover { background: var(--dna-paper); }
 .dna-book-deck { position: relative; flex-wrap: wrap; }
 .dna-book-key-tips {
     position: absolute;
@@ -383,7 +387,7 @@
 .dna-chart-parts-drawing svg { display: block; }
 .dna-chart-parts-drawing svg * { pointer-events: none; }
 .dna-chart-parts-drawing :is([data-chart-text], [data-series], [data-dnacalc]) { pointer-events: visiblePainted; }
-.dna-chart-parts-drawing :is(line, [fill="none"]):is([data-series], [data-dnacalc]) { pointer-events: stroke; stroke-width: 7px; }
+.dna-chart-parts-drawing :is(line, [fill="none"]):is([data-series], [data-dnacalc]) { pointer-events: stroke; stroke-width: 7px; stroke-dasharray: none; }
 /* The cells of the selected chart: its values blue, its categories purple, the names of its series red, as in Excel. */
 .dna-chart-range { position: absolute; box-sizing: border-box; border: 2px solid #4472c4; background: color-mix(in srgb, #4472c4 10%, transparent); }
 .dna-chart-range[data-range=categories] { border-color: #7030a0; background: color-mix(in srgb, #7030a0 10%, transparent); }
@@ -416,7 +420,15 @@
 /* A click takes hold of a shape only where it is painted: elsewhere in its box the cells below answer. */
 .dna-workbook .dna-sheet-object.dna-sheet-shape { background: transparent; pointer-events: none; line-height: normal; }
 .dna-sheet-shape svg :is(path, rect), .dna-sheet-object.dna-sheet-shape :is(img, p, math) { pointer-events: visiblePainted; }
-.dna-shape-math math { math-style: normal; }
+.dna-shape-math .dna-math-line { math-style: normal; }
+/* A fraction within a fraction keeps its size on a line of its own, as in Excel; one among words is small. */
+.dna-shape-math .dna-math-line mfrac > * { math-style: inherit; }
+.dna-shape-math .dna-math-line + br + .dna-math-line { margin-block-start: 0.3em; }
+.dna-shape-math mtd { padding: 0.1em 0.5em; }
+.dna-shape-math mtd:first-child { padding-inline-start: 0; }
+.dna-shape-math mtd:last-child { padding-inline-end: 0; }
+.dna-shape-math .dna-math-aligned mtd { padding-inline: 0; text-align: left; text-align: -webkit-left; }
+.dna-shape-math .dna-math-aligned mtd:nth-child(odd) { text-align: right; text-align: -webkit-right; }
 .dna-sheet-object img { display: block; position: absolute; max-width: none; max-height: none; pointer-events: none; }
 
 .dna-sheet td:has(> :is(.dna-formula-reference, .dna-copy-outline, .dna-review-marker)):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
@@ -1177,6 +1189,9 @@
 }
 @media (max-width: 38rem) {
     .dna-book-name { inline-size: 3.5rem; }
+    /* On a phone the bar keeps the mark, and its room goes to the workbook and the view. */
+    .dna-book-mast { gap: var(--dna-gap-1); padding-inline: var(--dna-gap-1); }
+    .dna-book-mast > strong { display: none; }
     .dna-book-bridge { flex-wrap: wrap; }
     .dna-book-seam { flex-basis: 100%; }
 }
@@ -1283,6 +1298,8 @@
 /* A light line between the groups. */
 .dna-workbook .dna-book-bars .dna-bar-separator { border-color: var(--dna-line); }
 .dna-book-deck[hidden] { display: none; }
+/* A view without tools of its own on this row has no row. Key tips still open here. */
+.dna-book-deck[data-empty=true] { min-height: 0; border-block-end-width: 0; }
 @media (max-width: 48rem) {
     .dna-book-work:has(> [data-slot=companion]) { flex-direction: column; }
     .dna-book-mount[data-slot=companion] { border-inline-start: 0; border-block-start: 1px solid var(--dna-line); }

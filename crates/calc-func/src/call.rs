@@ -105,8 +105,8 @@ pub trait CellReader {
 
     /// The cells of `area` as an earlier complete read gave them, when that read left them with the reader
     /// ([`CellReader::keep_cells`]). `None`: the caller reads the area. An answer stands for that read in all
-    /// it records.
-    fn shared_cells(&mut self, _area: GridArea) -> Option<Arc<HeldCells>> {
+    /// it records, so for one that `stops_at_error` cells are given only when none of them holds an error.
+    fn shared_cells(&mut self, _area: GridArea, _stops_at_error: bool) -> Option<Arc<HeldCells>> {
         None
     }
 
@@ -138,13 +138,71 @@ pub trait CellReader {
 #[derive(Debug, Default)]
 pub struct HeldCells {
     cells: Vec<(u64, CalcValue)>,
-    first_alike: OnceLock<Vec<usize>>,
+    holds_error: bool,
+    is_plain: bool,
+    alike: OnceLock<Alike>,
+}
+
+/// Which cells of a range no criterion can tell from each other, as groups numbered from 0.
+#[derive(Debug)]
+pub(crate) struct Alike {
+    /// The group of each cell.
+    pub(crate) group: Vec<u32>,
+    /// Where each group begins in `members`, and their end.
+    starts: Vec<u32>,
+    members: Vec<u32>,
+}
+
+impl Alike {
+    pub(crate) fn new(group: Vec<u32>, groups: usize) -> Self {
+        let mut starts = vec![0u32; groups + 1];
+        for of in &group {
+            starts[*of as usize + 1] += 1;
+        }
+        for at in 1..starts.len() {
+            starts[at] += starts[at - 1];
+        }
+        let (mut next, mut members) = (starts.clone(), vec![0; group.len()]);
+        for (cell, of) in (0..).zip(&group) {
+            let place = &mut next[*of as usize];
+            members[*place as usize] = cell;
+            *place += 1;
+        }
+        Alike { group, starts, members }
+    }
+    /// How many groups there are.
+    pub(crate) fn groups(&self) -> usize {
+        self.starts.len() - 1
+    }
+    /// The cells of `group`, in order; there is at least one.
+    pub(crate) fn members(&self, group: usize) -> &[u32] {
+        &self.members[self.starts[group] as usize..self.starts[group + 1] as usize]
+    }
 }
 
 impl HeldCells {
     /// `cells` by their offsets in the range, row by row, in increasing order.
     pub(crate) fn new(cells: Vec<(u64, CalcValue)>) -> Self {
-        HeldCells { cells, first_alike: OnceLock::new() }
+        let (mut holds_error, mut is_plain) = (false, true);
+        for (_, value) in &cells {
+            match value.core_ref() {
+                CoreRef::Number(n) => is_plain &= (n == 0.0 || n.is_normal()) && !value.is_excel_overflow(),
+                CoreRef::Error(_) => holds_error = true,
+                CoreRef::Text(_) | CoreRef::Logical(_) => {}
+                _ => is_plain = false,
+            }
+        }
+        HeldCells { cells, holds_error, is_plain, alike: OnceLock::new() }
+    }
+
+    /// Whether one of the cells holds an error, at which many functions stop reading.
+    pub fn holds_error(&self) -> bool {
+        self.holds_error
+    }
+
+    /// Whether every one holds an ordinary number, a text, a logical value or an error.
+    pub(crate) fn is_plain(&self) -> bool {
+        self.is_plain
     }
 
     /// The cells that hold a value, each with its offset in the range, row by row.
@@ -152,9 +210,16 @@ impl HeldCells {
         &self.cells
     }
 
-    /// For each of the cells the first that no criterion can tell from it.
-    pub(crate) fn first_alike(&self) -> &[usize] {
-        self.first_alike.get_or_init(|| crate::catalogue::conditional::first_alike(&self.cells))
+    /// The cells that no criterion can tell from each other.
+    pub(crate) fn alike(&self) -> &Alike {
+        self.alike.get_or_init(|| crate::catalogue::conditional::alike(&self.cells))
+    }
+
+    /// Which of the cells is at `offset` in the range.
+    pub(crate) fn at(&self, offset: u64) -> Option<usize> {
+        // Where no cell of the range is blank, each is at its own offset.
+        let same = usize::try_from(offset).ok().filter(|at| self.cells.get(*at).is_some_and(|(held, _)| *held == offset));
+        same.or_else(|| self.cells.binary_search_by_key(&offset, |(at, _)| *at).ok())
     }
 }
 
@@ -1408,6 +1473,30 @@ impl FunctionCallTarget<'_> {
         }
         .ok()?;
         value.as_number().filter(|number| value.is_plain() && ordinary(number) && !status.is_raised())
+    }
+
+    /// Whether [`invoke`] is all a call of this entry with `count` plain values needs: no cells, no host
+    /// and no other service than the numeric mode and the environment. An entry that asks for another
+    /// answers with a fault then. A cell can be given by its value where the parameter takes a value.
+    pub fn takes_plain_values(self, count: usize) -> bool {
+        use calc_catalogue::ContextFacility as Uses;
+        let traits = self.traits();
+        matches!(self.entry.kernel, Kernel::Eager(_))
+            && self.accepts(count)
+            && !traits.volatile
+            && !traits.computed_criteria
+            && !traits.lift_computed_array
+            && traits.paired_result == calc_catalogue::PairedResult::None
+            && !calc_catalogue::arguments::bounds_computed_text(self.spelling())
+            && (0..count).all(|index| self.entry.parameter_class(index) != ParameterClass::Reference)
+            && self.context_facilities().is_some_and(|uses| {
+                uses.iter().all(|uses| {
+                    matches!(
+                        uses,
+                        Uses::NumericMode | Uses::Environment | Uses::NumberSeparators | Uses::LotusEvaluation | Uses::Cells
+                    )
+                })
+            })
     }
 
     /// Runs this entry through [`invoke`].

@@ -48,9 +48,24 @@ if (!window.__dnacalcNative) {
     if (loading) loading.textContent = "Loading DNA Calc into your browser. The next start will be faster.";
   }, 2500);
 }
+// Carlito has Calibri's widths. Only Office sees the fonts that come with it on a Mac, so without these files a page there
+// would measure Calibri's texts in Helvetica. A computer that has Calibri fetches none. A text is measured as soon as it is
+// there, so the fonts come first. They are not in the stylesheet, because WebKit unloads those when a style changes.
+const fonts = Promise.allSettled([
+  ["Regular", "", {}],
+  ["Bold", " Bold", { weight: "700" }],
+  ["Italic", " Italic", { style: "italic" }],
+  ["BoldItalic", " Bold Italic", { style: "italic", weight: "700" }],
+].map(([file, name, look]) => {
+  const own = ["Calibri", "Carlito"].map(family => `local("${family}${name}"), local("${family}-${file}")`).join(", ");
+  const font = new FontFace("Carlito", `${own}, url("${new URL(`./Carlito-${file}.ttf`, import.meta.url)}")`, look);
+  document.fonts.add(font);
+  return font.load();
+}));
 const file = fetch(new URL("./dna-calc-preview-web_bg.wasm", import.meta.url));
 if (program) file.then(() => program.postMessage("desktop:prepare"), () => {});
 import("./dna-calc-preview-web.js")
+  .then(glue => Promise.race([fonts, new Promise(late => setTimeout(late, 5000))]).then(() => glue))
   .then(glue => glue.default({ module_or_path: file }))
   .catch(error => {
     window.__dnacalcPreviewFaults.push(String(error));

@@ -1366,9 +1366,12 @@ fn prepare_project_compiled(
     let mut sheets = BTreeSet::new();
     let mut documents = Vec::new();
     let mut workbook = false;
+    let named_pages = calcforms::named_pages(form_designs.values());
+    let own_control = modules.iter().any(|module| module.name.eq_ignore_ascii_case("Control"));
     let modules = modules
         .iter()
         .map(|module| {
+            let source = calcforms::pages_by_name(&module.source, &named_pages);
             let kind = match module.target {
                 ModuleTarget::Standard => ModuleKind::Standard,
                 ModuleTarget::Class => ModuleKind::Class,
@@ -1397,15 +1400,16 @@ fn prepare_project_compiled(
                 }
             };
             if kind == ModuleKind::Form {
-                let module = ProjectModule { name: module.name.clone(), source: module.source.clone(), kind };
+                let module = ProjectModule { name: module.name.clone(), source, kind };
                 return calcforms::compose(&module, &form_designs.get(&module.name).cloned().unwrap_or_default());
             }
             let source = match sheet_controls.iter().find(|(sheet, _)| module.target == ModuleTarget::Worksheet(*sheet)) {
-                Some((_, controls)) => calcforms::compose_sheet(&module.source, controls)?,
-                None => module.source.clone(),
+                Some((_, controls)) => calcforms::compose_sheet(&source, controls)?,
+                None => source,
             };
             let source = if calcforms || writes_forms { calcforms::own_operations(&source) } else { source };
             let source = if calcforms { calcforms::design_variables(&source) } else { source };
+            let source = if calcforms && !own_control { calcforms::control_variables(&source) } else { source };
             Ok(ProjectModule {
                 name: module.name.clone(),
                 source,

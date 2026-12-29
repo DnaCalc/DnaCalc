@@ -3,8 +3,16 @@
 use crate::Session;
 use leptos::prelude::*;
 
-/// Where a report goes: the text and nothing else, by one POST.
-pub const ADDRESS: &str = calc_skin::site::REPORTS;
+/// Where a report goes: the text and nothing else, by one POST. A fork may have no such place; then nothing offers a report.
+pub const ADDRESS: Option<&str> = calc_identity::THIS.reports;
+
+/// Who gets it, as a sentence names them.
+pub fn receiver() -> &'static str {
+    ADDRESS.map_or("nobody", calc_identity::host)
+}
+
+/// Why a build without an address sends none.
+pub const NOWHERE: &str = "This program has no place to send reports to.";
 
 /// What a report starts with.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -85,7 +93,10 @@ pub fn remember(email: Option<&str>) {
 
 /// Sends the text. `done` hears whether it arrived, or why not.
 pub fn send(text: &str, done: impl FnOnce(Result<(), String>) + 'static) {
-    page::send(text, done);
+    match ADDRESS {
+        Some(address) => page::send(address, text, done),
+        None => done(Err(NOWHERE.into())),
+    }
 }
 
 /// Sends a report whose box has closed, and says how it went. One that did not arrive comes back in its box.
@@ -138,7 +149,7 @@ mod page {
     /// A report that has no answer after this many milliseconds did not arrive.
     const PATIENCE: u32 = 20_000;
 
-    pub(super) fn send(text: &str, done: impl FnOnce(Result<(), String>) + 'static) {
+    pub(super) fn send(address: &str, text: &str, done: impl FnOnce(Result<(), String>) + 'static) {
         let request = RequestInit::new();
         request.set_method("POST");
         request.set_body(&text.into());
@@ -155,17 +166,17 @@ mod page {
             if let Some(done) = done.take() {
                 done(match status {
                     200..=299 => Ok(()),
-                    429 => Err("dnacalc.com is getting many reports now. Your report was not kept. Please try again later.".into()),
-                    _ => Err(format!("dnacalc.com did not take the report (answer {status}).")),
+                    429 => Err(format!("{} is getting many reports now. Your report was not kept. Please try again later.", super::receiver())),
+                    _ => Err(format!("{} did not take the report (answer {status}).", super::receiver())),
                 });
             }
         });
         let unreachable = Closure::once_into_js(move |_: JsValue| {
             if let Some(done) = failed.take() {
-                done(Err("No answer came from dnacalc.com, so your report may not have arrived.".into()));
+                done(Err(format!("No answer came from {}, so your report may not have arrived.", super::receiver())));
             }
         });
-        let asked = window().fetch_with_str_and_init(super::ADDRESS, &request);
+        let asked = window().fetch_with_str_and_init(address, &request);
         let _ = js_then(&asked, &answered, &unreachable);
     }
 
@@ -186,7 +197,7 @@ mod page {
     pub(super) fn place() -> String {
         "in a test".into()
     }
-    pub(super) fn send(_: &str, done: impl FnOnce(Result<(), String>) + 'static) {
+    pub(super) fn send(_: &str, _: &str, done: impl FnOnce(Result<(), String>) + 'static) {
         done(Err("There is no page to send from.".into()));
     }
 }

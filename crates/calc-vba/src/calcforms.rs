@@ -23,7 +23,7 @@ use calc_func::value::SheetId;
 use calc_object_model::{InvokeKind, Member, ObjectKey, ReportItem};
 use std::{
     cell::{Cell, RefCell},
-    collections::BTreeSet,
+    collections::{BTreeSet, VecDeque},
     rc::{Rc, Weak},
     sync::Arc,
 };
@@ -45,6 +45,9 @@ pub const DECLARED_LINE: &str = " ' DNA Calc: a control of the form";
 const PUMP_PROG_ID: &str = "CalcForms.Pump";
 /// The module of CalcForms' procedures that the host calls between macros.
 pub(crate) const LIFETIME_MODULE: &str = "CalcFormsWorkbookLifetime";
+/// Its procedure that shows the form of the name it gets.
+const SHOW: &str = "CalcFormsHostShowForm";
+pub const SHOW_FORM: &str = "CalcFormsWorkbookLifetime.CalcFormsHostShowForm";
 /// What loads and unloads a form that another project of the workbook made.
 pub(crate) const LOAD_FORM: &str = "CalcFormsWorkbookLifetime.CalcFormsHostLoad";
 pub(crate) const UNLOAD_FORM: &str = "CalcFormsWorkbookLifetime.CalcFormsHostUnload";
@@ -120,24 +123,103 @@ struct Window {
 }
 
 /// The window of a form in a run that nobody watches, whose caller said to close it
-/// ([`crate::dialog::DialogAnswers::userform_close`]).
-struct AnsweredWindow(Cell<bool>);
+/// ([`crate::dialog::DialogAnswers::userform_close`])
+/// or gave it [`FormStep`]s ([`play`]), after which it closes too.
+struct AnsweredWindow {
+    open: Cell<bool>,
+    steps: RefCell<VecDeque<FormStep>>,
+    /// The turns of the step under way.
+    turns: RefCell<VecDeque<String>>,
+    /// What the form last said of its controls.
+    controls: RefCell<serde_json::Value>,
+    /// How often it asked the form to close.
+    closed: Cell<u8>,
+}
+
+/// What a run that nobody watches does in a form.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FormStep {
+    /// Press the control in its middle.
+    Press(String),
+    /// Press the control and type this text over what it holds.
+    Type(String, String),
+}
+
+thread_local! {
+    static PLAYED: RefCell<Option<(String, VecDeque<FormStep>)>> = const { RefCell::new(None) };
+}
+
+/// Do `run`. The first window of the form `name` in it takes `steps` and then closes.
+pub fn play<R>(name: &str, steps: Vec<FormStep>, run: impl FnOnce() -> R) -> R {
+    PLAYED.with(|played| *played.borrow_mut() = Some((name.to_owned(), steps.into())));
+    let result = run();
+    PLAYED.with(|played| played.borrow_mut().take());
+    result
+}
+
+fn played(name: &str) -> Option<VecDeque<FormStep>> {
+    PLAYED.with(|played| {
+        let mut played = played.borrow_mut();
+        played.take_if(|(form, _)| form.eq_ignore_ascii_case(name)).map(|(_, steps)| steps)
+    })
+}
+
+impl AnsweredWindow {
+    fn new(steps: VecDeque<FormStep>) -> Self {
+        Self { open: Cell::new(true), steps: steps.into(), turns: RefCell::default(), controls: RefCell::default(), closed: Cell::new(0) }
+    }
+
+    fn next(&self) -> Result<Option<String>, String> {
+        if let Some(turn) = self.turns.borrow_mut().pop_front() {
+            return Ok(Some(turn));
+        }
+        let Some(step) = self.steps.borrow_mut().pop_front() else {
+            // A form whose QueryClose sets Cancel would wait for ever.
+            self.closed.set(self.closed.get() + 1);
+            return if self.closed.get() > 3 { Err("The form refuses to close.".into()) } else { Ok(None) };
+        };
+        let (FormStep::Press(name) | FormStep::Type(name, _)) = &step;
+        let controls = self.controls.borrow();
+        let control = controls.as_array().into_iter().flatten()
+            .find(|control| control["name"].as_str().is_some_and(|own| own.eq_ignore_ascii_case(name)))
+            .ok_or_else(|| {
+                let shown: Vec<_> = controls.as_array().into_iter().flatten().filter_map(|control| control["name"].as_str()).collect();
+                format!("The form shows no control {name}, only {}.", shown.join(", "))
+            })?;
+        if control["enabled"] != true {
+            return Err(format!("The control {name} is disabled."));
+        }
+        let [left, top, width, height] = [0, 1, 2, 3].map(|at| control["place"][at].as_f64().unwrap_or_default());
+        let (x, y) = ((left + width / 2.0) as i32, (top + height / 2.0) as i32);
+        let mut turns = self.turns.borrow_mut();
+        turns.extend(["mousedown", "mouseup"].map(|kind| format!("mouse\t{kind}\t{x}\t{y}\t1\t0")));
+        if let FormStep::Type(_, text) = &step {
+            turns.push_back("key\tkeydown\t65\t2".into());
+            turns.push_back(format!("char\t{text}"));
+        }
+        Ok(turns.pop_front())
+    }
+}
 
 impl FormView for AnsweredWindow {
     fn visible(&self) -> bool {
-        self.0.get()
+        self.open.get()
     }
     fn close(&self) {
-        self.0.set(false);
+        self.open.set(false);
+    }
+    fn describe(&self, controls: &str) -> Result<(), String> {
+        *self.controls.borrow_mut() = serde_json::from_str(controls).map_err(|error| error.to_string())?;
+        Ok(())
     }
     fn set_caption(&self, _caption: &str) -> Result<(), String> {
         Ok(())
     }
     fn next_input(&self) -> Result<Option<String>, String> {
-        Ok(None)
+        self.next()
     }
     fn try_input(&self) -> Result<Option<String>, String> {
-        Ok(Some(FormInput::Close.turn()))
+        Ok(Some(self.next()?.unwrap_or_else(|| FormInput::Close.turn())))
     }
 }
 
@@ -205,6 +287,7 @@ pub fn compose(module: &ProjectModule, design: &FormDesign) -> Result<ProjectMod
     let saved = design.saved.clone();
     form.back_color = saved.back_color;
     form.picture = saved.picture;
+    form.mouse_icon = saved.mouse_icon;
     form.properties = saved.properties;
     form.controls = saved.controls;
     form.missing = saved.missing;
@@ -430,7 +513,19 @@ pub fn sheet_controls_module(sheets: &[SheetControls], adds_controls: bool) -> P
 ///
 /// A project that `writes_forms` asks its changed self for a form it does not know.
 pub fn support_modules<'f>(forms: impl IntoIterator<Item = &'f str>, writes_forms: bool) -> impl Iterator<Item = ProjectModule> {
-    office::support_modules(forms).into_iter().map(move |unit| if writes_forms { with_written_forms(unit) } else { unit }).map(|unit| ProjectModule {
+    let forms: Vec<_> = forms.into_iter().collect();
+    // [`play`] of a form that no macro shows.
+    let mut show = format!("Public Sub {SHOW}(ByVal Name As String)\n    Select Case LCase$(Name)\n");
+    for form in forms.iter().filter(|form| form.chars().all(|letter| letter == '_' || letter.is_alphanumeric())) {
+        show.push_str(&format!("        Case \"{}\": {form}.Show\n", form.to_lowercase()));
+    }
+    show.push_str("        Case Else: Err.Raise 424\n    End Select\nEnd Sub\n");
+    office::support_modules(forms).into_iter().map(move |mut unit| {
+        if unit.module_name == LIFETIME_MODULE {
+            unit.source.push_str(&show);
+        }
+        if writes_forms { with_written_forms(unit) } else { unit }
+    }).map(|unit| ProjectModule {
         name: unit.module_name,
         source: own_lines(&unit.source),
         kind: match unit.module_kind {
@@ -523,16 +618,32 @@ pub fn design_variables(source: &str) -> String {
     if !source.to_ascii_lowercase().contains(".designer") {
         return source.to_owned();
     }
+    // Constants of MSForms are numbers.
+    as_objects(source, " as msforms.", |name| !name.starts_with("fm"))
+}
+
+/// A variable of the type Control takes a control of any class, and its members are those of the control's own class. No
+/// class of CalcForms stands for that, so it is a plain object variable, which also takes the variable's place where a
+/// procedure asks for a `ByRef Control`.
+pub fn control_variables(source: &str) -> String {
+    let source = as_objects(source, " as msforms.", |name| name == "control");
+    as_objects(&source, " as ", |name| name == "control")
+}
+
+/// `source` with `As Object` for the types that follow `marker` (in lower case) and that `takes` chooses by their
+/// lower-case name. Variables with events keep their type, and text in quotes stays as it is.
+fn as_objects(source: &str, marker: &str, takes: impl Fn(&str) -> bool) -> String {
     source.split_inclusive('\n').map(|line| {
-        const TYPE: &str = " as msforms.";
         let lower = line.to_ascii_lowercase();
         let mut out = String::new();
         let mut from = 0;
-        while let Some(at) = lower[from..].find(TYPE).map(|at| at + from) {
-            let name = at + TYPE.len();
-            let end = lower[name..].find(|c: char| !c.is_ascii_alphanumeric()).map_or(line.len(), |end| end + name);
-            // Constants of MSForms are numbers.
-            let kept = line[..at].matches('"').count() % 2 == 1 || lower[..at].contains("withevents ") || lower[name..].starts_with("fm");
+        while let Some(at) = lower[from..].find(marker).map(|at| at + from) {
+            let name = at + marker.len();
+            let end = lower[name..].find(|c: char| !c.is_alphanumeric() && c != '_').map_or(line.len(), |end| end + name);
+            let kept = line[..at].matches('"').count() % 2 == 1
+                || lower[..at].contains("withevents ")
+                || lower[end..].starts_with('.')
+                || !takes(&lower[name..end]);
             out.push_str(&line[from..at]);
             out.push_str(if kept { &line[at..end] } else { " As Object" });
             from = end;
@@ -561,6 +672,40 @@ pub fn own_operations(source: &str) -> String {
             }
         }
         out
+    }).collect()
+}
+
+/// The pages of the MultiPages in `designs`, by the lower-case name of the MultiPage. The type that Excel makes for a form's
+/// MultiPage has a member for each page.
+pub fn named_pages<'a>(designs: impl IntoIterator<Item = &'a FormDesign>) -> Vec<(String, String)> {
+    let books = designs.into_iter().flat_map(|design| &design.saved.controls).filter(|own| own.kind == ControlKind::MultiPage);
+    books.flat_map(|book| book.pages.iter().map(|page| (book.name.to_lowercase(), page.name.to_lowercase()))).collect()
+}
+
+/// `MultiPage1.Page1` as `MultiPage1.Pages("Page1")`, for the pages that [`named_pages`] gives. The class of a MultiPage is
+/// one for all forms here, and the page's name would be no member of it.
+pub fn pages_by_name(source: &str, pages: &[(String, String)]) -> String {
+    let is_letter = |letter: char| letter.is_alphanumeric() || letter == '_';
+    if pages.is_empty() {
+        return source.to_owned();
+    }
+    source.split_inclusive('\n').map(|line| {
+        let mut out = String::new();
+        let mut from = 0;
+        for (dot, _) in line.match_indices('.') {
+            let before = line[..dot].trim_end_matches(is_letter).len();
+            let end = line[dot + 1..].find(|letter| !is_letter(letter)).map_or(line.len(), |end| dot + 1 + end);
+            let (book, page) = (line[before..dot].to_lowercase(), &line[dot + 1..end]);
+            let own = !book.is_empty() && pages.iter().any(|(own, name)| *own == book && *name == page.to_lowercase());
+            // Text in quotes, and a comment behind the last of them.
+            let quoted = line[..dot].matches('"').count() % 2 == 1 || line[..dot].split('"').step_by(2).any(|code| code.contains('\''));
+            if own && !quoted {
+                out.push_str(&line[from..=dot]);
+                out.push_str(&format!("Pages(\"{page}\")"));
+                from = end;
+            }
+        }
+        out + &line[from..]
     }).collect()
 }
 
@@ -638,7 +783,9 @@ fn pump(member: &str, args: &[Variant], context: &mut TypedContext) -> Result<Va
     match member.to_ascii_lowercase().as_str() {
         "opened" => {
             let presenter = crate::forms::presenter();
-            let answered = presenter.is_none() && dialog::userform_close(&text(0));
+            let steps = if presenter.is_some() { None } else { played(&text(0)) };
+            let steps = steps.or_else(|| (presenter.is_none() && dialog::userform_close(&text(0))).then(VecDeque::new));
+            let answered = steps.is_some();
             if presenter.is_none() && !answered {
                 return Err("UserForm.Show requires a window or an explicit close answer (dc-0ayrx)".into());
             }
@@ -653,7 +800,7 @@ fn pump(member: &str, args: &[Variant], context: &mut TypedContext) -> Result<Va
             };
             let view = match presenter {
                 Some(presenter) => presenter.present(&window)?,
-                None => Rc::new(AnsweredWindow(Cell::new(true))),
+                None => Rc::new(AnsweredWindow::new(steps.unwrap_or_default())),
             };
             let id = NEXT_WINDOW.with(|next| next.replace(next.get() + 1));
             WINDOWS.with(|windows| {
@@ -722,7 +869,7 @@ fn pump(member: &str, args: &[Variant], context: &mut TypedContext) -> Result<Va
         }
         "pointer" => {
             if let Some(view) = view(whole(0)) {
-                view.show_pointer(whole(1))?;
+                view.show_pointer(whole(1), text(2).parse().ok().and_then(drawing::cursor))?;
             }
             Ok(Variant::empty())
         }
@@ -1022,6 +1169,8 @@ pub struct SheetDrawing {
     pub focus: String,
     /// The mouse pointer over them, as MousePointer numbers them.
     pub pointer: i32,
+    /// The CSS cursor of the picture that is the pointer where that is 99.
+    pub pointer_picture: Option<String>,
     /// After how many ms the arrow that the mouse holds goes a step further.
     pub repeat: Option<u32>,
 }
@@ -1055,6 +1204,7 @@ pub(crate) fn draw_sheet(
     DRAWN.set(false);
     let mut drawing =
         SheetDrawing { scene: now.scene, focus: now.focus, pointer: now.pointer, repeat: now.repeat, ..SheetDrawing::default() };
+    drawing.pointer_picture = now.pointer_picture.and_then(|picture| drawing::cursor(picture.0));
     match (scene, known) {
         (Some(scene), _) => {
             let places = sheet::SheetPlace::read(&call(sheet::PLACE_SHEET_CONTROLS, &[module.clone()])?)?;

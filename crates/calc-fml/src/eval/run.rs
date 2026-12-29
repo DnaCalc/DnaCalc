@@ -1090,7 +1090,11 @@ impl Run<'_, '_> {
         pending: &mut Option<Box<PendingUserCall>>,
         quantum: usize,
     ) -> Result<bool, EvalFault> {
-        if self.read_policy == crate::ReadPolicy::DiagnosticSnapshot {
+        if self.read_policy == crate::ReadPolicy::DiagnosticSnapshot
+            && !binding
+                .and_then(|handle| self.functions?.resolve(handle))
+                .is_some_and(|function| function.allows_trials())
+        {
             return Err(not_modelled_by(
                 "a diagnostic snapshot calling a user function without an effect-free capability",
                 "dc-hsa5",
@@ -1562,7 +1566,7 @@ impl Run<'_, '_> {
                     Instruction::NearZeroGuard { skip } => {
                         // Stack: left, right, result.
                         let top = self.stack.len() - 1;
-                        let nonzero = |value: &CalcValue| matches!(value.as_number(), Some(n) if n != 0.0);
+                        let nonzero = |value: &CalcValue| matches!(one_number(value), Some(n) if n != 0.0);
                         let result = &self.stack[top];
                         if !nonzero(result) {
                             let result = self.stack.pop().expect("the operation's result");
@@ -4137,10 +4141,10 @@ impl Run<'_, '_> {
     fn near_zero_check(&mut self) -> Result<(), EvalFault> {
         let base = self.stack.len() - 5;
         let value = self.stack[base + 2].clone();
-        let value = match value.as_number().filter(|result| *result != 0.0) {
+        let value = match one_number(&value).filter(|result| *result != 0.0) {
             None => value,
             Some(result) => {
-                let mut left = self.stack[base + 3].as_number();
+                let mut left = one_number(&self.stack[base + 3]);
                 if left.is_none()
                     && self.reader.lotus_evaluation()
                     && matches!(self.stack[base].core_ref(), calc_func::value::CoreRef::Text(_))
@@ -4151,12 +4155,25 @@ impl Run<'_, '_> {
                 let Some(left) = left else {
                     return Err(EvalFault::NearZeroFinalSum { result });
                 };
-                CalcValue::number(calc_func::adjust_final_sum(left, result))
+                match calc_func::adjust_final_sum(left, result) {
+                    adjusted if adjusted == result => value,
+                    adjusted if value.as_number().is_some() => CalcValue::number(adjusted),
+                    adjusted => CalcValue::array(calc_func::value::CalcArray::from_scalar(CalcValue::number(adjusted))),
+                }
             }
         };
         self.stack.truncate(base);
         self.stack.push(value);
         Ok(())
+    }
+}
+
+/// The number `value` is, or the one an array of one element holds: a final sum of two of those is adjusted near
+/// zero too, as in `=BYCOL(A1:A2,LAMBDA(c,INDEX(c,1)+INDEX(c,2)))` (Excel 16.0.20729, engine case near-zero-lambda).
+fn one_number(value: &CalcValue) -> Option<f64> {
+    match value.as_array().filter(|array| !array.is_boxed() && array.cell_count() == 1) {
+        Some(array) => array.get(0, 0)?.as_number(),
+        None => value.as_number(),
     }
 }
 
@@ -5310,7 +5327,7 @@ impl CallableInvoker for Callables<'_, '_, '_> {
 }
 
 /// The evaluated arguments of an eager call.
-struct Evaluated<'v>(&'v [CalcValue]);
+pub(super) struct Evaluated<'v>(pub(super) &'v [CalcValue]);
 
 impl PreparedArguments for Evaluated<'_> {
     fn count(&self) -> usize {

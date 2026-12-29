@@ -230,12 +230,24 @@ fn a_named_value_that_formulas_read_is_an_input_candidate() {
     while host.advance() {}
     let query = query::InputCandidates { scope: SourceRef::Sheet(sheet) };
     let answer = query::InputCandidates::decode(connection.ask(query.request(), BUDGET).unwrap()).unwrap();
-    let named: Vec<_> = answer.body.into_iter()
+    let named: Vec<_> = answer.body.iter()
         .filter(|candidate| candidate.signal == calc_skin::InputSignal::NamedValue)
-        .map(|candidate| (candidate.at, candidate.label))
+        .map(|candidate| (candidate.at, candidate.label.clone()))
         .collect();
     // Not the value that nothing reads, and not the formula.
     assert_eq!(named, [(cell(20), Some("Unit price".to_owned()))]);
+    // A list of choices is the stronger sign, and the cell keeps its name.
+    let mut list = batch(2, vec![Change::Model(ModelChange::SetValidation {
+        selected: Area(cell(20), cell(20)),
+        settings: ValidationSettings::List { source: "120,240".into() },
+    })]);
+    list.workbook = Some(answer.stamp.workbook);
+    list.base = Some(answer.stamp.model);
+    connection.commit(list).unwrap();
+    while host.advance() {}
+    let answer = query::InputCandidates::decode(connection.ask(query.request(), BUDGET).unwrap()).unwrap();
+    let listed: Vec<_> = answer.body.into_iter().map(|candidate| (candidate.at, candidate.signal, candidate.label)).collect();
+    assert_eq!(listed, [(cell(20), calc_skin::InputSignal::ValidationList, Some("Unit price".to_owned()))]);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -3582,6 +3594,59 @@ fn worksheet_shapes_carry_their_appearance_and_print() {
     assert_eq!(preview.pictures.len(), objects.drawings.len());
 }
 
+/// dc-zjsg.11: an equation is drawn in its place in the text. One that DNA Calc cannot draw, and all of them on paper,
+/// are the line of text that Excel wrote for them.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_11__equations_are_drawn_among_the_words_and_print() {
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/equations.xlsx"));
+    let connection = port(&host);
+    let objects = read_objects(&connection, sheet);
+    let text = |name: &str| objects.drawings.iter().find(|drawing| drawing.name == name).unwrap().appearance.as_ref().unwrap().text.clone().unwrap();
+    let runs = |name: &str, paragraph: usize| -> Vec<(String, bool)> {
+        text(name).paragraphs[paragraph].runs.iter().map(|run| (run.text.clone(), run.math.is_some())).collect()
+    };
+    let run = |text: &str, math| (text.to_owned(), math);
+    assert_eq!((text("TextBox 1").paragraphs[0].align.as_str(), runs("TextBox 1", 0)), ("l", vec![run("(𝑎+𝑏)/2", true)]));
+    assert!(text("TextBox 1").paragraphs[0].runs[0].math.as_deref().unwrap().starts_with("<math class=\"dna-math-line\"><mrow><mfrac>"));
+    assert_eq!(runs("TextBox 2", 0), [run("Above", false)]);
+    assert_eq!(runs("TextBox 2", 1), [
+        run("The mean ", false), run("(𝑎+𝑏)/2", true), run(" and the square ", false), run("𝑥^2", true), run(".", false),
+    ]);
+    let square = &text("TextBox 2").paragraphs[1].runs[3];
+    assert_eq!((square.colour.as_str(), square.size), ("#C00000", 14.0 * 96.0 / 72.0));
+    assert_eq!(runs("TextBox 3", 0), [run("𝐱=▭𝑦", false)]);
+    let group = objects.drawings.iter().find(|drawing| drawing.name == "Group 4").unwrap().appearance.as_ref().unwrap();
+    // Alone in its box it has the line to itself, in the middle, also when the file doesn't say so.
+    let alone = &group.children[1].shape.text.as_ref().unwrap().paragraphs[0];
+    assert_eq!(alone.align, "ctr");
+    assert!(alone.runs[0].math.as_deref().unwrap().starts_with("<math class=\"dna-math-line\">"));
+    let preview = ask(&connection, query::PrintPreviewOf { sheet });
+    assert_eq!(preview.pictures.len(), objects.drawings.len());
+}
+
+/// dc-zjsg.11: an equation of Office's old Equation Editor shows its metafile, on the sheet and on paper. A sheet with one
+/// whose picture isn't drawn still says so instead of printing without it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_11__old_equations_show_and_print_their_metafiles() {
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/old-equations.xlsx"));
+    let connection = port(&host);
+    let shown = |sheet| -> Vec<(String, bool)> {
+        let objects = read_objects(&connection, sheet);
+        objects.drawings.iter().map(|drawing| {
+            let url = drawing.picture.as_ref().unwrap().data_url.as_deref();
+            assert!(url.is_none_or(|url| url.starts_with("data:image/svg+xml;base64,")));
+            (drawing.name.clone(), url.is_some())
+        }).collect()
+    };
+    assert_eq!(shown(sheet), [("Object 1".to_owned(), true), ("Object 2".to_owned(), true)]);
+    assert_eq!(ask(&connection, query::PrintPreviewOf { sheet }).pictures.len(), 2);
+    let other = ask(&connection, query::Summary).sheets[1].sheet;
+    assert_eq!(shown(other), [("Object 1025".to_owned(), false)]);
+    assert!(matches!(connection.ask(query::PrintPreviewOf { sheet: other }.request(), BUDGET), Err(Refusal::NotModelled { .. })));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn charts_and_shapes_share_the_order_the_file_stacks_them_in() {
@@ -3622,8 +3687,8 @@ fn worksheet_objects_keep_pictures_sparklines_and_linked_controls() {
     assert_eq!(check.caption.as_deref(), Some("Include tax"));
     assert_eq!(check.linked_cell, Some(Key(sheet.0, sheet.1, 2, 2)));
     assert_eq!(check.linked_value, Some(RawValue::Logical(true)));
-    assert!(objects.drawings.iter().any(|shape| shape.hidden && shape.text.as_ref()
-        .is_some_and(|text| text.iter().any(|line| line == "Include tax"))));
+    // The file's hidden shape of a control says the same once more and is no object of its own.
+    assert!(objects.drawings.iter().all(|shape| objects.controls.iter().all(|control| control.name != shape.name)));
     let list = objects.controls.iter().find(|control| control.id == 1029).unwrap();
     assert_eq!(list.items.len(), 4);
     assert_eq!(list.selected, Some(2));
@@ -12746,6 +12811,30 @@ fn dc_38964__a_table_takes_in_the_row_typed_under_it_and_rows_inserted_with_its_
     commit(&host, 4, enter(16, 1, "Total"));
     assert_eq!(held(&host).0, 13);
 
+    // A new row and what it holds are one change and one step back. Nothing else may come with the table's change.
+    let resize = ModelChange::ChangeTable { at: at(4, 1), change: calc_skin::TableEdit::Resize(Area(at(4, 1), at(13, 8))) };
+    for (first, conditional) in [(resize, 40), (shift(12, 12, TableShift::RowBelow), 41)] {
+        let host = jobs();
+        let send = |id: u64, changes: Vec<ModelChange>| {
+            let port = port(&host);
+            let stamp = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+            let mut request = batch(id, changes.into_iter().map(Change::Model).collect());
+            (request.base, request.workbook) = (Some(stamp.model), Some(stamp.workbook));
+            let done = port.commit(request);
+            while host.advance() {}
+            done
+        };
+        send(1, vec![first.clone(), enter(13, 1, "Harbour wall"), enter(13, 2, "Van Wyk")]).unwrap();
+        assert_eq!(held(&host), reads(13, 13, conditional));
+        assert_eq!([1, 2, 6].map(|column| text(&host, 13, column)), ["Harbour wall", "Van Wyk", "0"]);
+        assert_eq!(held(&open(saved(&host))), reads(13, 13, conditional));
+        port(&host).run(Operation::Undo).unwrap();
+        while host.advance() {}
+        assert_eq!((held(&host).0, text(&host, 13, 1)), (12, String::new()));
+        assert!(send(2, vec![enter(13, 1, "Harbour wall"), first.clone()]).is_err());
+        assert!(send(3, vec![first.clone(), first]).is_err());
+    }
+
     // Rows inserted and deleted take the rules along.
     for (top, bottom, how, expected, cell, shown) in [
         (12, 12, TableShift::RowBelow, reads(13, 13, 41), (13, 6), "0"),
@@ -14234,4 +14323,133 @@ fn registers_that_take_turns_keep_the_value_of_the_tick_before() {
         put(vec![enter(at(2), "FALSE"), enter(at(4), "1")]);
         assert_eq!((read(5), read(x), read(y)), (0.0, 10.0, 5.0));
     }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_hul4_a_formula_says_which_way_it_answers_to_a_cell() {
+    use calc_skin::Response::{self, Falls, Rises, Stays, Unknown};
+    let (host, sheet) = workbook();
+    let connection = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    // Level, Goal and Loss in A1:A3, a word in A4.
+    let mut first = batch(1, vec![enter(at(1, 1), "50"), enter(at(2, 1), "70"), enter(at(3, 1), "-2"), enter(at(4, 1), "word"), enter(at(5, 1), "=A1*2")]);
+    first.base = Some(connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model);
+    connection.commit(first).unwrap();
+    while host.advance() {}
+    let formulas: &[(&str, Response)] = &[
+        ("=(A2-A1)/4", Falls),
+        ("=A1*5%", Rises),
+        ("=A1*A3", Falls),
+        ("=A2/A1", Falls),
+        ("=MAX(0,A2-A1)", Falls),
+        ("=MAX(0,A1-A2)", Stays),
+        ("=-A1^2", Rises),
+        ("=A2*2", Stays),
+        ("=IF(A1>3,A1,-A1)", Rises),
+        ("=SUM(A1:A3)", Rises),
+        ("=INDEX(A1:A3,2)-OFFSET(A2,-1,0)", Falls),
+        ("=LET(gap,A2-A1,gap*gap)", Falls),
+        ("=VLOOKUP(70,A2:B3,1)+A1+A2-A1", Stays),
+        ("=A1&\"\"", Unknown),
+        ("=RAND()+A1", Unknown),
+        // Only what the cell does to this formula itself, and not what it does to A5.
+        ("=A5-A1", Falls),
+    ];
+    let mut second = batch(2, formulas.iter().zip(1..).map(|((formula, _), row)| enter(at(row, 4), formula)).collect());
+    second.base = Some(connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model);
+    connection.commit(second).unwrap();
+    while host.advance() {}
+    let before = connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let ask = |of: Vec<(Key, Key)>| connection.ask(query::ResponsesOf { of }.request(), BUDGET).map(|answer| query::ResponsesOf::decode(answer).unwrap().body);
+    let answers = ask((1..=formulas.len() as u32).map(|row| (at(row, 4), at(1, 1))).collect()).unwrap();
+    for ((formula, expected), answer) in formulas.iter().zip(answers) {
+        assert_eq!(answer, *expected, "{formula}");
+    }
+    // A word has no small rise, and a value answers to nothing.
+    assert_eq!(ask(vec![(at(1, 4), at(4, 1)), (at(1, 1), at(2, 1))]).unwrap(), [Unknown, Unknown]);
+    assert_eq!(connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp, before, "asking changes nothing");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn what_if_puts_the_end_of_the_longest_calculation_first() {
+    let (host, sheet) = localized_workbook();
+    let connection = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let cells = [
+        // Three totals of one step each.
+        (1, 1, "7"), (2, 1, "=A1+1"), (3, 1, "=A1+2"), (4, 1, "=A1+3"),
+        (1, 2, "5"), (2, 2, "=B1*2"), (3, 2, "=SUM(B1:B2)"), (4, 2, "=B3-1"),
+        // One formula for three years: its last cell stands for the row.
+        (6, 1, "=$B$2*3"), (6, 2, "=$B$2*3"), (6, 3, "=$B$2*3"),
+        // The formula of a circle ends there.
+        (1, 3, "=C2+B1"), (2, 3, "=C1"), (3, 3, "=C2"),
+    ];
+    connection.commit(batch(1, cells.map(|(row, column, text)| enter(at(row, column), text)).into())).unwrap();
+    let drivers = ask(&connection, query::DriversOf { scope: SourceRef::Workbook });
+    let cells = |list: &[Driver]| list.iter().map(|driver| driver.at).collect::<Vec<_>>();
+    assert_eq!(cells(&drivers.inputs), [at(1, 1), at(1, 2)]);
+    let results = cells(&drivers.results);
+    let circle = |at: &&Key| at.3 == 3 && at.2 < 4;
+    assert_eq!(
+        results.iter().filter(|at| !circle(at)).copied().collect::<Vec<_>>(),
+        [at(4, 2), at(6, 3), at(4, 1), at(3, 1), at(2, 1), at(6, 2), at(6, 1)],
+    );
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn what_if_finds_inputs_and_results_tries_values_and_keeps_cases() {
+    let (host, sheet) = localized_workbook();
+    let connection = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let text = |text: &str| RawValue::Text(text.encode_utf16().collect());
+    let number = |value: f64| RawValue::Number { bits: value.to_bits() };
+    let cells = [
+        (1, 1, "Loan"), (1, 2, "1000"), (2, 1, "Rate:"), (2, 2, "5%"), (3, 1, "Product"), (3, 2, "House"),
+        (4, 2, "2026"), (4, 3, "2027"),
+        (5, 1, "Interest"), (5, 2, "=B1*B2"), (5, 3, "=B5*2"), (6, 1, "Check"), (6, 2, "=IF(C5>0,\"ok\",\"low\")"),
+        (7, 1, "Unused"), (7, 2, "9"),
+    ];
+    connection.commit(batch(1, cells.map(|(row, column, text)| enter(at(row, column), text)).into())).unwrap();
+    let drivers = ask(&connection, query::DriversOf { scope: SourceRef::Workbook });
+    let told = |list: &[Driver]| list.iter().map(|driver| (driver.at, driver.label.clone().unwrap_or_default())).collect::<Vec<_>>();
+    assert_eq!(told(&drivers.inputs), [(at(1, 2), "Loan".into()), (at(2, 2), "Rate".into())]);
+    // The check reads the interest of 2027 and gives a text, so that interest is still a last result.
+    assert_eq!(told(&drivers.results), [(at(5, 3), "Interest, 2027".into())]);
+
+    let answers = ask(&connection, query::TrialsOf {
+        states: vec![vec![], vec![(at(2, 2), number(0.075))], vec![(at(1, 2), text("much"))], vec![(at(2, 2), RawValue::Blank)]],
+        results: vec![at(2, 2), at(5, 3), at(6, 2)],
+    });
+    let shows = |value, text: &str| TrialAnswer::Shows { value, text: text.into() };
+    assert_eq!(answers[0], [shows(number(0.05), "5%"), shows(number(100.), "100"), shows(text("ok"), "ok")]);
+    assert_eq!(answers[1], [shows(number(0.075), "8%"), shows(number(150.), "150"), shows(text("ok"), "ok")]);
+    assert_eq!(answers[2][1], shows(RawValue::Error("#VALUE!".into()), "#VALUE!"));
+    assert_eq!(answers[3][2], shows(text("low"), "low"));
+    let too_many = WorkbookQuery::Trials { states: vec![vec![]; MOST_TRIALS], results: vec![at(5, 3), at(6, 2)] };
+    assert!(matches!(connection.ask(too_many, BUDGET), Err(Refusal::OverBudget { .. })));
+
+    let commit = |seq, change| {
+        let stamp = connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        connection.commit(Batch { workbook: Some(stamp.workbook), base: Some(stamp.model), ..batch(seq, vec![Change::Model(change)]) })
+    };
+    let scenario = ScenarioRef { sheet, name: "Dear".into() };
+    let values = vec![(at(2, 2), number(0.075)), (at(3, 2), text("Flat"))];
+    commit(2, ModelChange::SaveScenarioValues { scenario: scenario.clone(), values: values.clone() }).unwrap();
+    let cases = || ask(&connection, query::ScenarioCasesOf { sheet });
+    assert_eq!((cases()[0].scenario.name.as_str(), &cases()[0].values), ("Dear", &values));
+    assert_eq!(ask(&connection, query::DriversOf { scope: SourceRef::Workbook }), drivers, "the cells keep their values");
+    let other = vec![(at(2, 2), number(0.1))];
+    commit(3, ModelChange::EditScenario { scenario: scenario.clone(), change: ScenarioChange::Values { values: other.clone() } }).unwrap();
+    assert_eq!(cases()[0].values, other);
+    connection.run(Operation::Undo).unwrap();
+    assert_eq!(cases()[0].values, values);
+    commit(4, ModelChange::ShowScenario { scenario: scenario.clone() }).unwrap();
+    let shown = ask(&connection, query::TrialsOf { states: vec![vec![]], results: vec![at(5, 3), at(3, 2)] });
+    assert_eq!(shown[0], [shows(number(150.), "150"), shows(text("Flat"), "Flat")]);
+    assert!(commit(5, ModelChange::SaveScenarioValues { scenario, values }).is_err(), "the name is taken");
+    let formula = ScenarioRef { sheet, name: "Formula".into() };
+    assert!(commit(6, ModelChange::SaveScenarioValues { scenario: formula, values: vec![(at(5, 2), number(1.))] }).is_err());
 }

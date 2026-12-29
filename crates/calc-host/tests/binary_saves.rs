@@ -285,6 +285,17 @@ fn a_column_saved_with_a_format_alone_has_its_width() {
     assert!(columns[1..].iter().all(|column| column.split('>').next().unwrap().contains("width=\"9.140625\"")), "{columns:?}");
 }
 
+/// Excel saves a range over every row as its columns, and shows it so, but fills it by the ends that were entered.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_range_over_every_row_is_saved_as_its_columns() {
+    let mut book = open(FEATURES);
+    let at = CellKey::new(first(&book), 40, 8).unwrap();
+    act(&mut book, SkinIntent::EnterCell { at, text: "=ROWS(A1:A1048576)+COLUMNS($A$1:$XFD$1)+ROWS(A1:A$1048576)".into() });
+    let saved = String::from_utf8(binary_part(&save(&mut book, SaveFormat::Xml).unwrap(), "xl/worksheets/sheet1.xml")).unwrap();
+    assert!(saved.contains(">ROWS(A:A)+COLUMNS($1:$1)+ROWS(A1:A$1048576)<"), "{saved}");
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn a_binary_save_writes_page_settings_and_the_tabs_color() {
@@ -488,7 +499,7 @@ fn a_binary_save_writes_new_changed_and_removed_tables() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn a_binary_save_writes_entered_formulas_of_many_kinds() {
-    const FORMULAS: [&str; 27] = [
+    const FORMULAS: [&str; 28] = [
         "=IF( A1>0, YEAR(A2), -1 )",
         "=IFERROR(VLOOKUP(A1,$A$1:$D$9,2,FALSE),\"\")",
         "=INDEX(A1:C5, , 2)+MATCH(A1,A1:A5,0)",
@@ -516,6 +527,7 @@ fn a_binary_save_writes_entered_formulas_of_many_kinds() {
         "=ISO.CEILING(4.3,2)",
         "=SUM(UNIQUE(A1:A5))",
         "=MMULT({1,2},{3;4})",
+        "=ROWS(A1:A1048576)+COLUMNS($A$1:$XFD$1)",
     ];
     let enter = |book: &mut HostSession| {
         let sheet = first(book);

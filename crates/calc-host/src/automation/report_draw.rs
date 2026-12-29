@@ -79,9 +79,13 @@ fn colour_to_rgb(hex: u32) -> i64 {
 /// The list that a recorded macro writes as text: `={1,2.5}`, `={"a","b"}` or one number alone.
 fn written_list(text: &str) -> Option<Vec<AutoValue>> {
     let text = text.trim();
+    let equals = text.starts_with('=');
     let text = text.strip_prefix('=').unwrap_or(text).trim();
     let number = |text: &str| text.trim().parse::<f64>().ok().filter(|number| number.is_finite()).map(AutoValue::R8);
-    let mut rest = text.strip_prefix('{')?.strip_suffix('}')?;
+    // `="FO 1"` is a list of one text; without the equals sign the quotation marks are an error (Excel 16.0.20729).
+    let Some(mut rest) = text.strip_prefix('{').and_then(|text| text.strip_suffix('}')) else {
+        return written_text(text).filter(|_| equals).map(|text| vec![AutoValue::text(&text)]);
+    };
     let mut list = Vec::new();
     loop {
         rest = rest.trim_start();
@@ -107,6 +111,13 @@ fn written_list(text: &str) -> Option<Vec<AutoValue>> {
         }
         rest = after.strip_prefix([',', ';'])?;
     }
+}
+
+/// The text that `text` is as a constant of a formula: `"FO 1"`.
+pub(super) fn written_text(text: &str) -> Option<String> {
+    let inside = text.strip_prefix('"')?.strip_suffix('"')?;
+    let doubled = inside.replace("\"\"", "");
+    (!doubled.contains('"')).then(|| inside.replace("\"\"", "\""))
 }
 
 /// The areas of a reference as text: several stand in brackets with commas between them.
@@ -330,6 +341,7 @@ impl WorkbookAutomation {
         for (i, slot) in place.iter_mut().enumerate() {
             *slot = number(call.arg(i))?;
         }
+        let place = super::drawing_facts::turned(place);
         self.command(call, |s| {
             // Excel numbers the new chart's series from the count of its automatic source (Q18).
             let unique_start =
@@ -1235,12 +1247,27 @@ impl WorkbookAutomation {
         })?;
         Ok(AutoValue::text(&name))
     }
+    /// The kind of the plot that a series is drawn in.
+    fn series_kind(&self, target: &ObjectRef) -> Result<String, AutoError> {
+        let key = Self::held_series(target)?;
+        self.real_chart_in(target, |_, _, chart| {
+            let (plot, _) = Self::series_location(chart, Self::series_place(chart, key)?)?;
+            Ok(chart.plots[plot].kind.clone())
+        })?
+    }
     /// `Series.Formula`.
     pub(super) fn series_formula(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let (place, series) = self.series_at(target)?;
         let place = self.series_number(target, place)?;
-        Ok(AutoValue::text(&crate::chart::series_formula(&series, place + 1)))
+        let mut formula = crate::chart::series_formula(&series, place + 1);
+        // A bubble series names its sizes too. Without any, Excel 16.0.20729 writes one lone bracket.
+        if self.series_kind(target)? == "bubbleChart" {
+            let sizes = crate::chart::sizes_text(&series);
+            formula.truncate(formula.len() - 1);
+            formula = format!("{formula},{})", if sizes.is_empty() { "{" } else { &sizes });
+        }
+        Ok(AutoValue::text(&formula))
     }
     /// `Series.Values` / `Series.XValues`: the points the series reads now (cells' values), as a
     /// one-dimensional, 1-based array; a series without the data answers Empty.
@@ -1266,11 +1293,14 @@ impl WorkbookAutomation {
                 names.resize(count, None);
                 names
             });
-            Ok(Some(read(&series.categories).or_else(shared).unwrap_or_else(counted)))
+            // Numbers that stand in the formula itself are texts here (Excel 16.0.20729).
+            let written = || {
+                let data = series.categories.as_ref().filter(|data| data.formula.is_none() && data.numeric)?;
+                Some(data.cache.iter().map(|point| point.as_ref().map(|point| CalcValue::text(calc_value::ExcelText::from_interop_assignment(point)))).collect())
+            };
+            Ok(Some(written().or_else(|| read(&series.categories)).or_else(shared).unwrap_or_else(counted)))
         })??;
-        let Some(points) = result else {
-            return Ok(AutoValue::Empty);
-        };
+        let points = result.unwrap_or_default();
         let values = points
             .iter()
             .map(|p| match p {
@@ -1306,6 +1336,9 @@ impl WorkbookAutomation {
             AutoValue::Text(text) => {
                 let text = text.to_string_lossy();
                 match written_list(&text) {
+                    // None at all.
+                    None if text.is_empty() && values => (None, Some(ChartSeriesSource::Literal(ChartData::default()))),
+                    None if text.is_empty() => (None, Some(ChartSeriesSource::Reference(String::new()))),
                     Some(mut list) => {
                         // A text among the values counts as nothing, also one that reads as a number.
                         for text in list.iter_mut().filter(|item| values && matches!(item, AutoValue::Text(_))) {
@@ -1353,7 +1386,7 @@ impl WorkbookAutomation {
                     let cells = geometry::address(&ReferenceLike::area(*area), AddressOptions::default(), None)?;
                     ChartSeriesSource::Reference(format!("{qualifier}{cells}"))
                 }
-                (None, Some(ChartSeriesSource::Reference(text))) => {
+                (None, Some(ChartSeriesSource::Reference(text))) if !text.is_empty() => {
                     let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
                     let found = |cells: &str| matches!(s.host().resolve_reference_text(origin, cells), crate::ReferenceTarget::Area(_));
                     if !written_areas(text).iter().all(|cells| found(cells)) {
@@ -2068,7 +2101,7 @@ impl WorkbookAutomation {
         no_args(call)?;
         if let Some(part) = Self::chart_shape_part(target) {
             return self
-                .real_chart(target, |c| c.drawing_id)?
+                .real_chart_in(target, |host, sheet, chart| host.chart_identity(sheet, chart))?
                 .map(|id| AutoValue::I4(id as i32))
                 .ok_or_else(|| {
                     AutoError::not_modelled(

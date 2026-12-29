@@ -1,0 +1,52 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "trialarray-legacy-anchor",
+  "shape": [
+    "trialspill"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions that followed gc-trialspill-*",
+    "statement": "A what-if table whose input cell belongs to a dynamic array shows #REF! in all its cells. Which other arrays do that?"
+  },
+  "description": "The input cell is the first cell of an array formula entered with Ctrl+Shift+Enter over two cells.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ],
+        "arrays": [
+          [
+            "B1:B2",
+            "=SEQUENCE(2)"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "set",
+      "Grid!D4",
+      11
+    ],
+    [
+      "calculate-full"
+    ],
+    [
+      "calculate-rebuild"
+    ]
+  ]
+}

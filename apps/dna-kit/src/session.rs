@@ -436,6 +436,7 @@ impl Session {
         };
         self.follow_book(&inner);
         self.choose_opening_view(&inner);
+        crate::arrange::mini_app::follow(self);
         if let Some(workbook) = inner.skin_workbook.get()
             && self.peek(Client::stamp).map(|stamp| stamp.workbook) != Some(workbook)
         {
@@ -1370,6 +1371,13 @@ impl Session {
             Live::Ready(answer) => Some(answer.body),
             _ => None,
         }
+    }
+
+    /// Whether the active cell's entry is still on its way, as just after a press on another cell.
+    pub fn entry_is_coming(self) -> bool {
+        self.selection.track();
+        let held = self.inner().entry.get();
+        held.is_some_and(|(_, watch)| matches!(self.read(watch), Live::Idle | Live::Loading | Live::Outdated))
     }
 
     // Watches

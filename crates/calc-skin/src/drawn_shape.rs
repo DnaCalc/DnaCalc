@@ -33,9 +33,6 @@ pub struct DrawnShape {
     /// A custom geometry's paths (`geometry` is `custom`), their points as fractions of the box.
     #[serde(default)]
     pub custom: Vec<DrawnPath>,
-    /// An equation drawn from its own markup (dc-zjsg.11), in place of its fallback picture and text.
-    #[serde(default)]
-    pub math: Option<DrawnMath>,
     /// The geometry's text rectangle `[l, t, r, b]` as fractions of the box, from its custom or ECMA-376 preset
     /// definition; `None` leaves it to [`text_rect`].
     #[serde(default)]
@@ -107,7 +104,7 @@ pub struct ShapeShadow {
 pub struct DrawnPicture {
     /// `a:srcRect` `[l, t, r, b]` as fractions of the image (negative extends it past its box).
     pub crop: [f64; 4],
-    /// For an image the page cannot decode (EMF or WMF without a PNG inside, TIFF, a part too large
+    /// For an image the page cannot decode (TIFF, an EMF or WMF with something that is not drawn, a part too large
     /// to keep): the typed label to draw in its box, with the picture's size when the file says it.
     pub placeholder: Option<String>,
     pub description: Option<String>,
@@ -132,18 +129,6 @@ fn flip_style(flip: [bool; 2]) -> String {
         (false, false) => String::new(),
         (h, v) => format!("transform:scale({},{});", if h { -1 } else { 1 }, if v { -1 } else { 1 }),
     }
-}
-
-/// An equation as the page lays it out: MathML Core, one `math` element a line, placed in the shape's text rectangle
-/// with its insets and vertical anchor, justified `left`, `center` or `right`, at `size` pixels (100%) in `colour`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct DrawnMath {
-    pub markup: String,
-    pub align: String,
-    pub size: f64,
-    pub colour: String,
-    pub inset: [f64; 4],
-    pub anchor: String,
 }
 
 /// A pattern fill (`a:pattFill`): the preset and its `#RRGGBB` (or `rgba(...)`) colours.
@@ -295,6 +280,9 @@ pub struct ShapeParagraphRun {
     /// More room between the letters, in pixels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spacing: Option<f64>,
+    /// An equation as MathML Core. [`Self::text`] is then the equation as a line of text, for a view that doesn't draw it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub math: Option<String>,
 }
 
 /// The size of raised and lowered letters, as a share of the size of the others.
@@ -1520,6 +1508,11 @@ fn finish(
             let _ = write!(out, "<p style=\"flex:none;{place};text-align:{align}\">");
             if !paragraph.runs.is_empty() && paragraph.runs.iter().map(|r| r.text.as_str()).collect::<String>() == paragraph.text {
                 for run in &paragraph.runs {
+                    if let Some(math) = &run.math {
+                        let _ = write!(out, "<span class=\"dna-shape-math\" style=\"font-size:{}px;font-weight:normal;font-style:normal;color:{};font-family:'Cambria Math','STIX Two Math',math\">{math}</span>",
+                            number(run.size * zoom), run.colour);
+                        continue;
+                    }
                     let face = font_family(run.face.as_deref());
                     let mut more = match (run.underline, run.strike) {
                         (true, true) => ";text-decoration:underline line-through",
@@ -1546,36 +1539,6 @@ fn finish(
             out.push_str("</p>");
         }
         out.push_str(if columns || text.centred { "</div></div>" } else { "</div>" });
-    }
-    if let Some(math) = &shape.math {
-        let [l, t, r, b] = math.inset.map(|v| v * zoom);
-        let [rl, rt, rr, rb] = match shape.custom_text {
-            Some([fl, ft, fr, fb]) => [fl * w, ft * h, fr * w, fb * h],
-            None => text_rect(&shape.geometry, w, h, &shape.adjust),
-        };
-        let justify = match math.anchor.as_str() {
-            "ctr" => "center",
-            "b" => "flex-end",
-            _ => "flex-start",
-        };
-        // Each line's `math` is laid out inline in display style (the `.dna-shape-math math` rule in workbook.css: an inline
-        // style on a MathML element would not survive the page's CSP), so the block's justification places it.
-        let lines = &math.markup;
-        let _ = write!(
-            out,
-            "<div class=\"dna-shape-math\" style=\"position:absolute;left:{}px;top:{}px;width:{}px;height:{}px;box-sizing:border-box;padding:{}px {}px {}px {}px;display:flex;flex-direction:column;justify-content:{justify};text-align:{};font-family:'Cambria Math','STIX Two Math',math;font-size:{}px;color:{};white-space:nowrap;overflow:visible\">{lines}</div>",
-            number(rl),
-            number(rt),
-            number((rr - rl).max(0.0)),
-            number((rb - rt).max(0.0)),
-            number(t),
-            number(r),
-            number(b),
-            number(l),
-            math.align,
-            number(math.size * zoom),
-            math.colour,
-        );
     }
     for (index, child) in shape.children.iter().enumerate() {
         let [rx, ry, rw, rh] = child.rel;
@@ -1659,7 +1622,6 @@ mod tests {
             pattern: None,
             custom: Vec::new(),
             custom_text: None,
-            math: None,
             adjust: Vec::new(),
             children: Vec::new(),
             id: 0,
@@ -1717,8 +1679,8 @@ mod tests {
         let mut shape = sample();
         let paragraph = &mut shape.text.as_mut().unwrap().paragraphs[0];
         paragraph.runs = vec![
-            ShapeParagraphRun { text: "a ".into(), face: None, size: 12.0, bold: true, italic: false, underline: false, colour: "#FF0000".into(), strike: false, raise: None, spacing: None },
-            ShapeParagraphRun { text: "< b".into(), face: None, size: 16.0, bold: false, italic: true, underline: false, colour: "#000000".into(), strike: false, raise: None, spacing: None },
+            ShapeParagraphRun { math: None, text: "a ".into(), face: None, size: 12.0, bold: true, italic: false, underline: false, colour: "#FF0000".into(), strike: false, raise: None, spacing: None },
+            ShapeParagraphRun { math: None, text: "< b".into(), face: None, size: 16.0, bold: false, italic: true, underline: false, colour: "#000000".into(), strike: false, raise: None, spacing: None },
         ];
         let markup = shape_markup(&shape, 80.0, 40.0, 1.0).unwrap();
         assert!(markup.contains("font-size:12px;font-weight:bold;font-style:normal;color:#FF0000\">a </span>"), "{markup}");

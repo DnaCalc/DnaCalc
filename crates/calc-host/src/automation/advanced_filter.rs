@@ -131,7 +131,7 @@ impl WorkbookAutomation {
     }
 
     /// `xlFilterInPlace`: hides the list's records that missed the criteria (never the header row) and shows the ones an
-    /// earlier in-place filter hid; the rows are remembered for FilterMode and ShowAllData (ww24 e/).
+    /// earlier in-place filter hid, on a protected sheet too; the rows are remembered for FilterMode and ShowAllData (ww24 e/).
     fn in_place_edits(
         &self,
         session: &HostSession,
@@ -141,7 +141,6 @@ impl WorkbookAutomation {
         unchanged: &std::cell::Cell<bool>,
     ) -> Result<SessionCommand, AutoError> {
         let sheet = list.sheet();
-        self.guard_area(session, list)?;
         let kept: std::collections::BTreeSet<usize> = kept.iter().copied().collect();
         let first = list.first().row();
         let hide: std::collections::BTreeSet<u32> = (1..list.row_count() as usize)
@@ -203,14 +202,15 @@ impl WorkbookAutomation {
             .count()
     }
 
-    /// The rows an in-place advanced filter hid on `sheet`, while no row has been inserted or deleted there since.
+    /// The rows an in-place advanced filter hid on `sheet`, while no row has been inserted or deleted there since. A filter
+    /// that hides nothing is no filter (Excel 16.0.20729).
     pub(super) fn in_place_rows(
         &self,
         host: &HostState,
         sheet: SheetId,
     ) -> Option<std::collections::BTreeSet<u32>> {
         let (edits, rows) = self.with_book_state(|state| state.in_place.get(&sheet).cloned())?;
-        (edits == Self::axis_edit_count(host, sheet)).then_some(rows)
+        (edits == Self::axis_edit_count(host, sheet) && !rows.is_empty()).then_some(rows)
     }
 }
 

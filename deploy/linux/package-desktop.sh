@@ -14,6 +14,8 @@ root=$(cd "$here/../.." && pwd)
 cd "$root"
 . "$here/common.sh"
 out=${1:-target/linux-packages}
+# A fork needs a name, updates and folders of its own (crates/calc-identity).
+cargo xtask package identity
 mkdir -p "$out"
 out=$(realpath "$out")
 target=x86_64-unknown-linux-gnu
@@ -28,8 +30,17 @@ if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
   echo "package-desktop.sh: this clone lacks the whole history: git fetch --unshallow" >&2
   exit 1
 fi
-DNACALC_BUILD=$(git rev-list --count HEAD) DNACALC_CALC_PAGE=$block \
-  cargo build --locked --release -p dna-calc-desktop --features window --target "$target" --target-dir "$build"
+DNACALC_BUILD=$(git rev-list --count HEAD)
+export DNACALC_BUILD DNACALC_CALC_PAGE=$block
+program=(-p dna-calc-desktop --features dna-calc-desktop/window)
+# DNACALC_TUNED=1: record the calculation at work first, and let the compiler use it (`cargo xtask tuned`). A faster
+# program from a build that takes twice as long.
+if [ -n "${DNACALC_TUNED:-}" ]; then
+  cargo xtask tuned --target "$target" --out "$out/recording.profdata" -- "${program[@]}"
+  export RUSTFLAGS="${RUSTFLAGS:-} -Cprofile-use=$out/recording.profdata"
+  program+=(-p calc-hosting-ffi -p model-drive)
+fi
+cargo build --locked --release "${program[@]}" --target "$target" --target-dir "$build"
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT

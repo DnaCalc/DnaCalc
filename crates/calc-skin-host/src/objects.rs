@@ -52,6 +52,9 @@ pub(crate) fn worksheet_objects(
     // An object this session made lies over those the file holds.
     let layer = |is: &dyn Fn(&(u32, String)) -> bool| layers.iter().position(is).unwrap_or(layers.len()) as u32;
     let shape_layers = calc_host::shape_layers(layers, host.shapes(id).iter().map(|shape| shape.id));
+    // Where this session gave all the objects an order, their places are those.
+    let stacked: Option<Vec<calc_host::DrawingItem>> = (!definitions.stacking(id).is_empty()).then(|| host.drawing_order(id));
+    let place = |is: &dyn Fn(&calc_host::DrawingItem) -> bool| stacked.as_ref()?.iter().position(is).map(|at| at as u32);
     let restricted = print.filter(|regions| regions.explicit);
     let (views, unread_charts) = if print.is_some() { host.printed_charts(id) } else { host.charts(id) };
     let charts = views
@@ -64,7 +67,9 @@ pub(crate) fn worksheet_objects(
             }
             let image = render_chart_image(&chart, None, print.is_some(), meter)?;
             // A chart keeps its name but not its id. Its frame is no drawing the reader holds.
-            let layer = layer(&|(id, name)| *name == chart.name && !shape_ids.contains(id));
+            let part = definitions.charts(id).iter().position(|held| held.part == chart.part);
+            let layer = place(&|item| matches!(item, calc_host::DrawingItem::Chart(at) if Some(*at) == part))
+                .unwrap_or_else(|| layer(&|(id, name)| *name == chart.name && !shape_ids.contains(id)));
             let design = print.is_none().then(|| definitions.charts(id).iter().find(|held| held.part == chart.part)).flatten()
                 .map(|held| Box::new(crate::chart_design::facts(host, id, &host.current_chart(id, held), &chart)));
             let shadow = chart.area_paint.shadow.as_ref().map(|shadow| {
@@ -141,7 +146,9 @@ pub(crate) fn worksheet_objects(
         let shown = host.shown_shape(id, shape);
         let shape = shown.as_ref();
         let mut object = drawing(host, sheet, shape, meter)?;
-        object.layer = shape_layers[&shape.id];
+        object.layer = place(&|item| *item == calc_host::DrawingItem::Shape(shape.id)).unwrap_or(shape_layers[&shape.id]);
+        // A press on a control that waits for the file's macros says so, or starts them.
+        object.has_macro |= shape.kept.as_deref() == Some("ActiveX control") && !live.runs() && host.has_vba_project();
         if let Some(place) = moved {
             object.frame = Some(frame(place));
         }

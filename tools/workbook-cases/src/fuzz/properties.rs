@@ -5,7 +5,7 @@ use super::always::{
     calculates_a_part, cuts_an_array, entered, never_taken, no_circle, reasoned, unasked, unowned,
 };
 use super::case::Case;
-use super::explain::{Area, Moves, TableFacts, settled, unexplained, unkept};
+use super::explain::{Area, Facts, Moves, TableFacts, settled, unexplained, unkept};
 use super::run::{
     Difference, Except, Run, State, Way, calculates, difference, open, run, start, state_of, take,
 };
@@ -289,6 +289,19 @@ fn kept_by(step: &[Value], before: &State, after: &State) -> (usize, Option<(Str
     }
 }
 
+/// Whether `step` deletes all the data rows of a table. The table keeps one, so other rows go than the step names.
+fn empties_a_table(step: &[Value], facts: &Facts) -> bool {
+    let deleted = |place: usize| step.get(place).and_then(Value::as_u64);
+    let (true, Some(first), Some(count)) = (step[0] == "delete-rows", deleted(2), deleted(3)) else {
+        return false;
+    };
+    facts.tables.iter().any(|table| {
+        let top = u64::from(table.area.first.0 + table.headers);
+        let bottom = u64::from(table.area.last.0 - table.totals);
+        first <= top && bottom < first + count
+    })
+}
+
 /// Where a step puts each cell, and whether a range that grows or shrinks by it is left out of what is judged.
 fn moves_of<'a>(
     step: &[Value],
@@ -505,7 +518,7 @@ pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
     let mut session = Some(session);
     checker.out.refused_entries = refused_entries;
     checker.out.slow = properties.len() > 1 && began.elapsed() > SLOW;
-    let reformatted = array_reformatted(case, &states);
+    let by_the_way = array_reformatted(case, &states) || spill_row_hidden(case, &states);
     for property in properties {
         if checker.out.slow
             && !matches!(
@@ -522,7 +535,7 @@ pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
         {
             continue;
         }
-        if reformatted
+        if by_the_way
             && !matches!(
                 property,
                 Property::Sound
@@ -646,6 +659,18 @@ pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
     checker.out.states = states;
     checker.out.states.truncate(own_steps + 1);
     checker.out
+}
+
+/// Whether a row was hidden or shown while a subtotal reads a spill as `B2#`: it keeps its value until its spill's first
+/// row is hidden or something calculates it (Excel 16.0.20729, engine cases creator-spillhide-*), so the values tell
+/// the way there.
+fn spill_row_hidden(case: &Case, states: &[State]) -> bool {
+    (case.steps.iter().zip(states)).any(|(step, before)| {
+        step[0].as_str().is_some_and(|op| ["hide-rows", "show-rows"].contains(&op) || op.starts_with("filter"))
+            && (before.book.sheets.iter().flat_map(|sheet| sheet.cells.values()))
+                .filter_map(|cell| cell.formula.as_deref())
+                .any(|text| text.contains('#') && ["SUBTOTAL(", "AGGREGATE("].iter().any(|name| text.contains(name)))
+    })
 }
 
 /// Whether a cell that an array fills got another number format under precision as displayed: it keeps the value
@@ -967,7 +992,7 @@ impl Checker<'_> {
         for k in 1..states.len() {
             let (before, after) = (&states[k - 1], &states[k]);
             let step = &self.case.steps[k - 1];
-            if after.refused.is_some() {
+            if after.refused.is_some() || empties_a_table(step, &before.facts) {
                 continue;
             }
             let moves = match moves_of(step, before, after) {
@@ -1015,15 +1040,7 @@ impl Checker<'_> {
             }
             let after = texts(&states[k]);
             let (step, facts) = (&self.case.steps[k - 1], &states[k - 1].facts);
-            // A table that would lose all its data rows keeps one, so other rows go than the step names.
-            if step[0] == "delete-rows"
-                && let (Some(first), Some(count)) = (step[2].as_u64(), step[3].as_u64())
-                && facts.tables.iter().any(|table| {
-                    let top = u64::from(table.area.first.0 + table.headers);
-                    let bottom = u64::from(table.area.last.0 - table.totals);
-                    first <= top && bottom < first + count
-                })
-            {
+            if empties_a_table(step, facts) {
                 before = after;
                 continue;
             }
@@ -1365,6 +1382,7 @@ impl Checker<'_> {
                     && !(k > 0 && calculates(&case.steps[k - 1]))
                     && (way.rebuild || way.loaded && states[..=k].iter().any(State::unvalued)),
                 uncalculated: way.loaded || way.reopened.is_some_and(|place| k >= place),
+                iterates: way.iterates,
                 same_way: way.threads > 0 || way.iterates,
                 filed: way.loaded || way.reopened.is_some_and(|place| k >= place),
                 ..Except::default()
@@ -1878,9 +1896,19 @@ impl Checker<'_> {
             return Ok(());
         }
         let names: Vec<&String> = last.book.sheets.iter().map(|sheet| &sheet.name).collect();
+        // A reference that ends at the last line of the sheet loses that line on the way: `=B:XFD` is `=C:XFD` once
+        // a column went in, and `=B:XFC` once it went out again, in Excel too.
+        let ends_at = |line: &str| {
+            let cells = last.book.sheets.iter().flat_map(|sheet| sheet.cells.values());
+            cells.filter_map(|cell| cell.formula.as_deref()).any(|formula| formula.contains(line))
+        };
+        let clipped = [ends_at("1048576"), ends_at("XFD")];
         let mut trips: Vec<(bool, [Value; 2])> = Vec::new();
         for (index, name) in names.iter().enumerate() {
-            for (axis, places) in [("rows", vec![1, 2, 5]), ("cols", vec![1, 3])] {
+            for (axis, places, clipped) in [("rows", vec![1, 2, 5], clipped[0]), ("cols", vec![1, 3], clipped[1])] {
+                if clipped {
+                    continue;
+                }
                 for place in places {
                     let step = |verb| json!([format!("{verb}-{axis}"), name, place, 1]);
                     trips.push((false, [step("insert"), step("delete")]));
@@ -1983,6 +2011,8 @@ impl Checker<'_> {
                     .formula
                     .as_ref()
                     .filter(|text| !text.starts_with("=TABLE("))
+                    // `=-0` typed again is `=0` (Excel 20729, engine case signed-zeros).
+                    .filter(|text| calc_fml::eval::without_signed_zeros(text).is_none())
                 else {
                     continue;
                 };

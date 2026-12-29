@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-tableentry-manual",
+  "shape": [
+    "tableentry"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.autocorrect.autoexpandlistrange",
+    "section": "AutoCorrect.AutoExpandListRange property",
+    "statement": "With automatic list expansion enabled, typing in an adjacent empty row or column can extend a list."
+  },
+  "description": "Repeat the existing number in manual mode. Calculate the data row count before the sum.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Cost",
+          "A2": 10,
+          "D1": "=ROWS(Stock[Cost])",
+          "D2": "=SUM(Stock[Cost])",
+          "A3": 20
+        },
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "A1:A2"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["type","Grid!A3","20"],
+    ["calculate-range","Grid!D1"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

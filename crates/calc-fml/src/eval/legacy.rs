@@ -240,11 +240,11 @@ impl Place {
 }
 
 /// Show the measured intersections a legacy formula makes explicit in Formula2.
-/// The caller identifies simple defined references in workbook scope. A missing shape or
+/// The caller tells whether a name shows an `@` ([`name_shows_intersection`]). A missing shape or
 /// unmodelled syntax returns None, so the caller can report a typed readback refusal.
-pub fn explicit_legacy_intersections<'a>(
+pub fn explicit_legacy_intersections(
     text: &str,
-    named_reference: impl Fn(&str) -> Option<&'a str>,
+    name_shows: impl Fn(&str) -> Option<bool>,
 ) -> Option<String> {
     let tree = crate::parse_formula(text);
     if !tree.diagnostics().is_empty() {
@@ -252,13 +252,7 @@ pub fn explicit_legacy_intersections<'a>(
     }
     let mut renderer = Readback {
         indirect: false,
-        name_is_range: |name: &str| {
-            let tree = crate::parse_formula(named_reference(name)?);
-            if !tree.diagnostics().is_empty() {
-                return None;
-            }
-            spelled_reference_is_range(tree.expression()?)
-        },
+        name_is_range: name_shows,
         variables: Vec::new(),
         intersections: Vec::new(),
     };
@@ -271,6 +265,31 @@ pub fn explicit_legacy_intersections<'a>(
             .map(|at| (at, at, "@"))
             .collect(),
     )
+}
+
+/// Whether an ordinary formula shows `@` before a name with this formula, where it takes one value; `None` when the
+/// formula is not read. Only one cell and one
+/// constant show none: `=Grid!$A$1*2`, OFFSET, several areas and the name of another name show it, whatever they give
+/// (Excel 16.0.20729, engine cases nametext-kinds-*).
+pub fn name_shows_intersection(formula: &str) -> Option<bool> {
+    let tree = crate::parse_formula(formula);
+    if !tree.diagnostics().is_empty() {
+        return None;
+    }
+    let mut formula = tree.expression()?;
+    // A deleted cell is an error on its sheet.
+    if formula.kind() == SyntaxKind::QualifiedReferenceExpr
+        && let Some(cell) = formula.child_nodes().last()
+        && cell.kind() == SyntaxKind::ErrorLiteralExpr
+    {
+        formula = cell;
+    }
+    let constant = match formula.kind() {
+        SyntaxKind::NumberLiteralExpr | SyntaxKind::StringLiteralExpr | SyntaxKind::ErrorLiteralExpr => true,
+        SyntaxKind::IdentifierExpr => ["TRUE", "FALSE"].iter().any(|word| formula.text().eq_ignore_ascii_case(word)),
+        _ => false,
+    };
+    Some(!constant && spelled_reference_is_range(formula) != Some(false))
 }
 
 /// Read a cell or rectangle's syntactic shape without evaluating its values.
@@ -493,6 +512,8 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             let shape = self.visit(argument, under, if refused { Admission::Lift } else { admission }, depth + 1)?;
             shapes.push(match shape {
                 Shape::Range if refused => Shape::Scalar,
+                // Nor before a call that gives a range: `=EDATE(OFFSET(A1,0,0,3),B1)` (engine case toolpak-shown).
+                Shape::Array if refused && gives_reference(argument) => Shape::Scalar,
                 Shape::Array if refused && shape.intersects(admission)? => {
                     self.intersections.push(argument.span().start);
                     Shape::Scalar
@@ -569,6 +590,13 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
         }
         Some(Shape::Scalar)
     }
+}
+
+/// Whether `node` is a call of OFFSET or INDIRECT, whose result is a reference.
+fn gives_reference(node: &SyntaxNode) -> bool {
+    matches!(node.children(), [SyntaxChild::Token(name), SyntaxChild::Node(_)]
+        if node.kind() == SyntaxKind::CallExpr
+            && ["OFFSET", "INDIRECT"].iter().any(|function| name.text().eq_ignore_ascii_case(function)))
 }
 
 /// The range operator of a trimmed range a file stores as a call: `C1:.C20` as `_xlfn._TRO_TRAILING(C1:C20)`.
@@ -717,7 +745,7 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn a_range_a_toolpak_function_refuses_shows_no_at() {
         let shown = |text: &str| explicit_legacy_intersections(text, |_| None);
-        for text in ["EDATE(A1:A3,B1)", "EOMONTH(A1:A3,B1)", "EDATE(A1,B1:B3)"] {
+        for text in ["EDATE(A1:A3,B1)", "EOMONTH(A1:A3,B1)", "EDATE(A1,B1:B3)", "EDATE(OFFSET(A1,0,0,3),B1)"] {
             assert_eq!(shown(text).as_deref(), Some(text));
         }
         assert_eq!(shown("ABS(A1:A3)").as_deref(), Some("ABS(@A1:A3)"));

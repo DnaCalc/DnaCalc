@@ -1,0 +1,151 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "nametext-indirect",
+  "shape": [
+    "names"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "implicit intersection of a name",
+    "statement": "A name can stand for one cell, a range, several areas or a calculation, and can change while a formula uses it."
+  },
+  "description": "SUM, AREAS and ROWS of INDIRECT with the text of a name of every kind.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 4,
+          "A4": 8,
+          "F1": "=SUM(INDIRECT(\"One\"))",
+          "G1": "=ISREF(INDIRECT(\"One\"))",
+          "H1": "=ROWS(INDIRECT(\"One\"))",
+          "F2": "=SUM(INDIRECT(\"Two\"))",
+          "G2": "=ISREF(INDIRECT(\"Two\"))",
+          "H2": "=ROWS(INDIRECT(\"Two\"))",
+          "F3": "=SUM(INDIRECT(\"Uni\"))",
+          "G3": "=ISREF(INDIRECT(\"Uni\"))",
+          "H3": "=ROWS(INDIRECT(\"Uni\"))",
+          "F4": "=SUM(INDIRECT(\"Paren\"))",
+          "G4": "=ISREF(INDIRECT(\"Paren\"))",
+          "H4": "=ROWS(INDIRECT(\"Paren\"))",
+          "F5": "=SUM(INDIRECT(\"Const\"))",
+          "G5": "=ISREF(INDIRECT(\"Const\"))",
+          "H5": "=ROWS(INDIRECT(\"Const\"))",
+          "F6": "=SUM(INDIRECT(\"Calc\"))",
+          "G6": "=ISREF(INDIRECT(\"Calc\"))",
+          "H6": "=ROWS(INDIRECT(\"Calc\"))",
+          "F7": "=SUM(INDIRECT(\"Single\"))",
+          "G7": "=ISREF(INDIRECT(\"Single\"))",
+          "H7": "=ROWS(INDIRECT(\"Single\"))",
+          "F8": "=SUM(INDIRECT(\"Off\"))",
+          "G8": "=ISREF(INDIRECT(\"Off\"))",
+          "H8": "=ROWS(INDIRECT(\"Off\"))",
+          "F9": "=SUM(INDIRECT(\"OffOne\"))",
+          "G9": "=ISREF(INDIRECT(\"OffOne\"))",
+          "H9": "=ROWS(INDIRECT(\"OffOne\"))",
+          "F10": "=SUM(INDIRECT(\"Idx\"))",
+          "G10": "=ISREF(INDIRECT(\"Idx\"))",
+          "H10": "=ROWS(INDIRECT(\"Idx\"))",
+          "F11": "=SUM(INDIRECT(\"Choice\"))",
+          "G11": "=ISREF(INDIRECT(\"Choice\"))",
+          "H11": "=ROWS(INDIRECT(\"Choice\"))",
+          "F12": "=SUM(INDIRECT(\"Alias\"))",
+          "G12": "=ISREF(INDIRECT(\"Alias\"))",
+          "H12": "=ROWS(INDIRECT(\"Alias\"))",
+          "F13": "=SUM(INDIRECT(\"AliasOne\"))",
+          "G13": "=ISREF(INDIRECT(\"AliasOne\"))",
+          "H13": "=ROWS(INDIRECT(\"AliasOne\"))",
+          "F14": "=SUM(INDIRECT(\"AliasUni\"))",
+          "G14": "=ISREF(INDIRECT(\"AliasUni\"))",
+          "H14": "=ROWS(INDIRECT(\"AliasUni\"))",
+          "F15": "=SUM(INDIRECT(\"Meet\"))",
+          "G15": "=ISREF(INDIRECT(\"Meet\"))",
+          "H15": "=ROWS(INDIRECT(\"Meet\"))",
+          "F16": "=SUM(INDIRECT(\"Arr\"))",
+          "G16": "=ISREF(INDIRECT(\"Arr\"))",
+          "H16": "=ROWS(INDIRECT(\"Arr\"))"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "One",
+        "refers_to": "=Grid!$A$1"
+      },
+      {
+        "name": "Two",
+        "refers_to": "=Grid!$A$1:$A$2"
+      },
+      {
+        "name": "Uni",
+        "refers_to": "=Grid!$A$1:$A$2,Grid!$A$3:$A$4"
+      },
+      {
+        "name": "Paren",
+        "refers_to": "=(Grid!$A$1:$A$2)"
+      },
+      {
+        "name": "Const",
+        "refers_to": "=0.05"
+      },
+      {
+        "name": "Calc",
+        "refers_to": "=Grid!$A$1:$A$2*2"
+      },
+      {
+        "name": "Single",
+        "refers_to": "=Grid!$A$1*2"
+      },
+      {
+        "name": "Off",
+        "refers_to": "=OFFSET(Grid!$A$1,0,0,2,1)"
+      },
+      {
+        "name": "OffOne",
+        "refers_to": "=OFFSET(Grid!$A$1,1,0)"
+      },
+      {
+        "name": "Idx",
+        "refers_to": "=INDEX(Grid!$A$1:$A$4,2)"
+      },
+      {
+        "name": "Choice",
+        "refers_to": "=CHOOSE(1,Grid!$A$1:$A$2)"
+      },
+      {
+        "name": "Alias",
+        "refers_to": "=Two"
+      },
+      {
+        "name": "AliasOne",
+        "refers_to": "=One"
+      },
+      {
+        "name": "AliasUni",
+        "refers_to": "=Uni"
+      },
+      {
+        "name": "Meet",
+        "refers_to": "=Grid!$A$1:$A$2 Grid!$A$2:$A$4"
+      },
+      {
+        "name": "Arr",
+        "refers_to": "={1,2}"
+      }
+    ]
+  },
+  "steps": [
+    [
+      "set",
+      "Grid!A2",
+      20
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

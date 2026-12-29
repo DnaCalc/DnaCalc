@@ -6,9 +6,8 @@
 # a pull request. At most two Macs at once: an account has five, and mac-numerics.yml takes three.
 name: every-system
 on:
-  # Every night at 02:40 in Johannesburg: tests and values. Not the libraries, which change with their releases.
-  schedule:
-    - cron: "40 0 * * *"
+  # Started from outside every night, tests and values: GitHub's own clock (`schedule`) started nothing in this repository,
+  # not even a trial for every ten minutes on 29 December 2026.
   workflow_dispatch:
     inputs:
       parts:
@@ -23,6 +22,10 @@ on:
         description: "The tests: only on these Windows and Linux machines, as a list"
         type: string
         default: '["windows-2025", "windows-11-arm", "ubuntu-24.04", "ubuntu-24.04-arm"]'
+      arm:
+        description: "Tests: build DNA Calc for Windows on ARM itself there, not for Intel"
+        type: boolean
+        default: false
       source:
         description: "The libraries: the tag of their release, or with 'build' any commit"
         type: string
@@ -59,16 +62,16 @@ jobs:
         run: |
           sudo rm -rf /usr/local/lib/android /opt/ghc /usr/share/swift /usr/share/dotnet
           df -h /
-      # CalcVBA's machine code needs a library that has nothing for Windows on ARM, so DNA Calc can't be built for it yet.
+      # People there get the program for Intel until the one for ARM itself is tested.
       - name: Windows on ARM runs the program for Intel
-        if: matrix.machine == 'windows-11-arm'
+        if: matrix.machine == 'windows-11-arm' && !inputs.arm
         shell: bash
         run: |
           version=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
           rustup toolchain install "$version-x86_64-pc-windows-msvc" --force-non-host --profile minimal
           echo "RUSTUP_TOOLCHAIN=$version-x86_64-pc-windows-msvc" >> "$GITHUB_ENV"
           echo "DNACALC_SYSTEM=windows-arm64-as-x64" >> "$GITHUB_ENV"
-      - if: matrix.machine != 'windows-11-arm'
+      - if: matrix.machine != 'windows-11-arm' || inputs.arm
         run: rustup toolchain install
       - name: Python for the test that paints
         shell: bash
@@ -80,7 +83,7 @@ jobs:
       - shell: bash
         env:
           ONLY: ${{ inputs.only }}
-        run: cargo xtask systems tests --shard ${{ matrix.shard }}/3 --only "$ONLY" --out target/systems
+        run: cargo xtask systems tests --shard ${{ matrix.shard }}/${{ inputs.only && 1 || 3 }} --only "$ONLY" --out target/systems
       - name: Disk left
         if: always()
         shell: bash
@@ -118,16 +121,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # CalcVBA's machine code needs a library that has nothing for Windows on ARM, so DNA Calc can't be built for it yet.
+      # People there get the program for Intel until the one for ARM itself is tested.
       - name: Windows on ARM runs the program for Intel
-        if: matrix.machine == 'windows-11-arm'
+        if: matrix.machine == 'windows-11-arm' && !inputs.arm
         shell: bash
         run: |
           version=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
           rustup toolchain install "$version-x86_64-pc-windows-msvc" --force-non-host --profile minimal
           echo "RUSTUP_TOOLCHAIN=$version-x86_64-pc-windows-msvc" >> "$GITHUB_ENV"
           echo "DNACALC_SYSTEM=windows-arm64-as-x64" >> "$GITHUB_ENV"
-      - if: matrix.machine != 'windows-11-arm'
+      - if: matrix.machine != 'windows-11-arm' || inputs.arm
         run: rustup toolchain install
       - run: cargo xtask systems values --out target/systems
       - if: always()
@@ -138,7 +141,9 @@ jobs:
 
   values-mac:
     name: values, ${{ matrix.machine }}
-    if: contains(inputs.parts || 'tests,values', 'values')
+    # After the tests, so that this workflow asks for two Macs at a time: a job that waits 15 minutes for one is given up.
+    needs: tests-mac
+    if: "!cancelled() && contains(inputs.parts || 'tests,values', 'values')"
     strategy:
       fail-fast: false
       max-parallel: 2

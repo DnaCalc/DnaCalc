@@ -76,6 +76,8 @@ pub enum Step {
     Unprotect(ProtectionTarget, Password),
     /// The password of the file that waits to open.
     Open(Password),
+    /// The password that shows the workbook behind an App.
+    LookInside(Password),
 }
 
 /// A protection as its dialog holds it.
@@ -320,6 +322,35 @@ static OPEN_FILE: Family = family(
     |state, _| Ok(Commit::Protection(Step::Open(Password(state.text(PASSWORD).to_owned())))),
 );
 
+static LOOK_INSIDE: Family = {
+    let mut family = family(
+        "show-workbook",
+        "Show the workbook",
+        |_| Spec {
+            id: "show-workbook",
+            title: "Show the workbook",
+            accept: "OK",
+            tabs: vec![Tab {
+                id: "show-workbook",
+                label: "Show the workbook",
+                fields: vec![
+                    Field::new(NOTE, "Its maker protected this workbook.", Kind::Note),
+                    password_field(PASSWORD, "&Password:"),
+                ],
+            }],
+        },
+        Family::ready,
+        |state, _| Ok(Commit::Protection(Step::LookInside(Password(state.text(PASSWORD).to_owned())))),
+    );
+    family.when = "mode:ready";
+    family
+};
+
+/// Asks for the password of a workbook that shows only its App.
+pub(crate) fn ask_to_look_inside(session: Session) -> Result<(), String> {
+    open_with_target(session, &LOOK_INSIDE, || Target::sheet(session))
+}
+
 /// Asks for the password of a file that needs one to open.
 pub(crate) fn ask_open_password(session: Session, name: String, bytes: Vec<u8>) {
     Held::of(session).file.set_value(Some((name, bytes)));
@@ -362,6 +393,7 @@ pub(crate) fn proceed(session: Session, target: Target, step: Step, confirmed: O
             let (name, bytes) = file.ok_or("Choose the file again.")?;
             session.open_with_password(name, bytes, Some(password.take()));
         }
+        (Step::LookInside(Password(password)), _) => crate::arrange::mini_app::give_password(session, target.workbook, password),
         (Step::Unprotect(of, Password(password)), _) => unprotect(session, target.workbook, of, Some(password)),
     }
     Ok(())
@@ -452,6 +484,11 @@ fn run(session: Session, of: fn(Sheet) -> ProtectionTarget) -> Result<(), String
             Ok(())
         }
     }
+}
+
+/// Protects the workbook's structure, or unprotects it, from a view without the worksheet.
+pub(crate) fn protect_workbook(session: Session) -> Result<(), String> {
+    run(session, |_| ProtectionTarget::Structure)
 }
 
 pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand> {

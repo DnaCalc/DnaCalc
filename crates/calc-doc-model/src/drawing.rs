@@ -444,7 +444,7 @@ pub struct ShapeBody {
     pub other_parts: bool,
     /// The indents and distances of each paragraph; one that is not here has none of its own.
     pub paragraphs: Vec<ParagraphLook>,
-    /// The first run's `a:noFill`: the text is there but not drawn (an equation's fallback picture carries it).
+    /// The first run's `a:noFill`: the text is there but not drawn.
     pub text_hidden: bool,
 }
 
@@ -587,6 +587,21 @@ impl ShapeBody {
     }
 }
 
+/// An equation in the text of a shape (`a14:m`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ShapeEquation {
+    /// The paragraph it stands in, and after how many bytes of that paragraph's text.
+    pub paragraph: usize,
+    pub at: usize,
+    /// Its `m:oMathPara` (a line of its own) or `m:oMath` (among the words).
+    pub markup: DrawingNode,
+    /// The equation as a line of text (`𝑎^2+1`), as Excel writes it for programs that don't read equations.
+    pub linear: String,
+    /// The size (hundredths of a point) and the color that it states first.
+    pub size: Option<i64>,
+    pub colour: Option<ShapeColour>,
+}
+
 /// An element of a part the drawing reader keeps as a tree (an equation's OMML, dc-zjsg.9): its local name, its
 /// attributes (a namespaced one as `m:val`, `r:id`), its text and its children.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -608,6 +623,11 @@ impl Shape {
     pub fn is_styled(&self) -> bool {
         self.style.as_ref().is_some_and(|style| style.fill.index > 1 || style.effect.index > 0)
             || self.children.iter().any(Shape::is_styled)
+    }
+
+    /// Whether the text of the object, or of one in it, holds an equation.
+    pub fn holds_equation(&self) -> bool {
+        !self.equations.is_empty() || self.children.iter().any(Self::holds_equation)
     }
 
     /// Whether the object, or one in it, shows the text of a cell.
@@ -699,6 +719,8 @@ pub struct Shape {
     pub prints: bool,
     /// `fLocksWithSheet` beside it (true when absent): the sheet's protection covers the object.
     pub locked: bool,
+    /// `xdr:sp fLocksText` (true when absent): the protection covers its text.
+    pub locks_text: bool,
     /// `a:prstGeom prst`, e.g. `rect`, `line`, `straightConnector1`; `None` for custom geometry.
     pub geometry: Option<String>,
     /// `a:xfrm`: offset and extent in EMU (inside a group: in the group's child space).
@@ -740,15 +762,14 @@ pub struct Shape {
     pub end: Option<ShapeConnection>,
     /// A group's children, in drawing order.
     pub children: Vec<Shape>,
-    /// An object DNA Calc keeps as stored and draws from what Excel stores beside it (dc-zjsg.9): `equation`
-    /// (its fallback picture), `ink` (its fallback picture), `SmartArt` (the drawing Excel caches) or `OLE object`
+    /// An object DNA Calc keeps as stored and draws from what Excel stores beside it (dc-zjsg.9): `ink` (its fallback picture), `SmartArt` (the drawing Excel caches) or `OLE object`
     /// (its picture). `None` for an ordinary object.
     pub kept: Option<String>,
     /// The class of the ActiveX control that an add-in put here while the program runs (`OLEObjects.Add`). The program shows
     /// the control's own window over the object's place, and a save leaves the object out.
     pub control: Option<String>,
-    /// An equation's OMML (`a14:m`'s `m:oMathPara` or `m:oMath`), for drawing it from its own markup.
-    pub math: Option<DrawingNode>,
+    /// The equations in the text, in its order. [`Self::text`] is without them.
+    pub equations: Vec<ShapeEquation>,
     /// What a [`ShapeKind::Slicer`] shows.
     pub slicer: Option<Box<Slicer>>,
     /// The relationship id of the part a kept object is drawn from (a SmartArt frame's data part, `r:dm`).
@@ -785,6 +806,7 @@ impl Shape {
             hidden: false,
             prints: true,
             locked: true,
+            locks_text: true,
             geometry: None,
             custom_geometry: None,
             style: None,
@@ -811,7 +833,7 @@ impl Shape {
             children: Vec::new(),
             kept: None,
             control: None,
-            math: None,
+            equations: Vec::new(),
             slicer: None,
             source_part: None,
             lang: None,
@@ -820,6 +842,17 @@ impl Shape {
             made: false,
         }
     }
+}
+
+/// One object of a sheet's drawing, by what tells it from the others.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum DrawnObject {
+    /// A chart, by its part.
+    Chart(String),
+    /// A shape or picture, by its identity.
+    Shape(u32),
+    /// A Forms control, by its identity.
+    Control(u32),
 }
 
 /// A legacy form control (dc-zjsg.8): the worksheet's `control` with its `controlPr` anchor and its ctrlProp part's
@@ -865,6 +898,8 @@ pub struct FormControl {
     pub locked: bool,
     /// `controlPr disabled`: it can't be used.
     pub disabled: bool,
+    /// `controlPr altText`: what a screen reader says of it.
+    pub description: Option<String>,
     /// The legacy drawing's `o:lock aspectratio`: one side changes with the other.
     pub lock_aspect: bool,
     /// How the caption is written.

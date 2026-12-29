@@ -1632,8 +1632,9 @@ pub(crate) fn apply(
                 }
                 constant => constant_of(constant)?.ok_or("the entry is no constant")?,
             };
+            // What a macro's assignment gives, so a table beside the cell takes it in.
             let edits = vec![CellEdit::Set { at, input }];
-            send(session, SkinIntent::Edit { edits }, drive)
+            send(session, SkinIntent::EnterValues { edits, entered: GridArea::cell(at) }, drive)
         }
         // A typed entry and Range.Formula2: the session reads the text as Excel reads an entry.
         // Range.Formula, which reads the text as US English whatever the region is.

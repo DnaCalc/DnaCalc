@@ -163,6 +163,8 @@ mod linked_workbooks;
 mod name_tables;
 #[cfg(not(target_arch = "wasm32"))]
 mod trusted_code;
+#[cfg(not(target_arch = "wasm32"))]
+mod tuned;
 // The corpus command takes captures through calc-oracle-excel, like the capture command.
 // The view contract's generated reference and its check (dc-gu3wk).
 #[cfg(not(target_arch = "wasm32"))]
@@ -279,6 +281,8 @@ fn main() -> ExitCode {
         Some((command, rest)) if command == "onecalc" => app::run_onecalc(rest),
         Some((command, rest)) if command == "site" => site::run(rest),
         Some((command, rest)) if command == "package" => package::run(rest),
+        Some((command, rest)) if command == "tuned" => tuned::run(rest),
+        Some((command, rest)) if tuned::is_rustc(command) => tuned::rustc(command, rest),
         Some((command, rest)) if command == "release" => site::downloads::run(rest),
         #[cfg(not(target_arch = "wasm32"))]
         Some((command, rest)) if command == "witness" => witness::run(rest),
@@ -334,6 +338,7 @@ fn main() -> ExitCode {
                 app::USAGE,
                 site::USAGE,
                 package::USAGE,
+                tuned::USAGE,
                 site::downloads::USAGE,
             ];
             #[cfg(not(target_arch = "wasm32"))]

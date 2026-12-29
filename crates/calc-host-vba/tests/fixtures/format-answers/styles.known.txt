@@ -1,5 +1,4 @@
 InUseParts
-ApplyParts
 StyleBorders
 StyleFacts
 BuiltIns

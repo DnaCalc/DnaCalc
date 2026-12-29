@@ -288,7 +288,7 @@ pub(super) fn face(session: Session, sheet: Sheet, name: &str, label: &str, cont
         <button type="button" class="dna-sheet-object dna-live-control" data-live-control=name.to_owned()
             aria-label=label.to_owned() aria-hidden=(!primary).then_some("true") tabindex=(!primary).then_some("-1")
             style:left=pixels(left) style:top=pixels(top) style:width=pixels(width) style:height=pixels(height)
-            style:cursor=pointer(control.pointer)
+            style:cursor=control.pointer_picture.clone().unwrap_or_else(|| pointer(control.pointer).to_owned())
             on:mousedown=move |event| if let Some(target) = pressed(&event, (0.0, 0.0)) { controls.press(session, target, &event) }
             on:mousemove=move |event| if focused && controls.held.with_value(Option::is_none) && let Some(target) = hovered(&event, (0.0, 0.0)) {
                 controls.tell_move(session, &target, target.at(&event), 0, &event);

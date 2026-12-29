@@ -128,7 +128,7 @@ fn report(session: Session, scope: CalculationScope, inputs: &[String], outputs:
             }}
         </section>
         <section data-scope="needs">
-            <h3>"What the host must provide"</h3>
+            <h3>"What it needs besides the workbook"</h3>
             {if needs.is_empty() {
                 view! { <p>"Nothing beyond ordinary worksheet functions."</p> }.into_any()
             } else {

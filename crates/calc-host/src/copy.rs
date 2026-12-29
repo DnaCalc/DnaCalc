@@ -691,6 +691,7 @@ impl CopySnapshot {
             None,
             false,
             false,
+            true,
             false,
             None,
         )
@@ -792,6 +793,7 @@ impl CopySnapshot {
             }),
             false,
             transpose,
+            false,
             true,
             whole,
         )
@@ -868,6 +870,7 @@ impl CopySnapshot {
             }),
             true,
             false,
+            false,
             true,
             None,
         )
@@ -931,7 +934,8 @@ fn last_edge(host: &HostState) -> u32 {
             let moved = |area: GridArea| host.axis_edits.iter().try_fold(area, |area, edit| calc_doc_model::moved_area(*edit, area));
             let cells = loaded.explicit_styles().filter(|(row, column, style)| *style != loaded.default_style(*row, *column))
                 .filter_map(|(row, column, _)| CellKey::new(id, row, column).ok().map(GridArea::cell));
-            last = cells.chain(loaded.default_styles().map(|run| run.area)).filter_map(moved).map(edge).fold(last, u32::max);
+            last = cells.chain(loaded.default_styles().map(|run| run.area))
+                .filter_map(|area| Some(crate::facts::still_whole(area, moved(area)?))).map(edge).fold(last, u32::max);
         }
     }
     last.max(1)
@@ -1458,7 +1462,7 @@ pub(crate) fn copy_edits(
 /// Under Manual calculation Excel places a copied or filled formula together with the value its source
 /// cell shows, stale or not (Excel 16.0.20625.20108, engine case manual-range-ops, states 3 to 6;
 /// dc-brv78). The source's published result, for each destination cell the source tiles onto. A formula that spills
-/// comes with its first value, and with its spill when all of that is copied (dc-v3ikr.43).
+/// comes with the values of the cells copied (dc-v3ikr.43).
 pub(crate) fn shown_values_of_sources(
     host: &HostState,
     from: GridArea,
@@ -1524,8 +1528,12 @@ fn show_value_of_source(
             held.extend(shown.filter(|_| spill.is_fixed()).map(|shown| (at, shown)));
             return;
         }
-        if !spill.is_fixed() && !transposed && from.contains(spill.area().last()) {
-            spills.extend(spill.moved_to(at));
+        // Of a spill the copied cells show until the formula is calculated, and no others (engine cases
+        // other-spillpaste-*).
+        if !spill.is_fixed() && !transposed
+            && let Some(part) = spill.area().intersection(from).filter(|part| part.cell_count() > 1 || *part == spill.area())
+        {
+            spills.extend(spill.part_at(part, at));
         }
     }
     if let Some(result @ (Calculated { .. } | FileCached(_))) =
@@ -1649,8 +1657,11 @@ pub(crate) fn move_outside_references(
                     .array_containing(at)
                     .filter(|a| a.anchor() == at)
                 {
+                    // The size a file stored for a spill would take what is cut onto its cells (dc-v3ikr).
+                    let met = array.kind() != ArrayKind::Legacy
+                        && target_cells.range(array.area().first()..=array.area().last()).any(|cell| array.area().contains(*cell));
                     edits.push(CellEdit::SetArray {
-                        array: *array,
+                        array: if met { ArrayFormula::new(GridArea::cell(at), array.kind()) } else { *array },
                         formula: moved,
                     });
                 } else {
@@ -1680,32 +1691,40 @@ pub(crate) fn move_outside_references(
     // sheet, takes the name with it: the target sheet is given a name of that scope with the
     // same formula, unless it holds one already, as Excel does (Excel 16.0.20430, 2026-10-27:
     // =LocalIn*2 moved from Data to Other kept its text and Other gained LocalIn =
-    // Data!$A$2; tests/fixtures/dc_gf0/cut-excel.json, local-name-to-other).
+    // Data!$A$2; tests/fixtures/dc_gf0/cut-excel.json, local-name-to-other). A text, a name with
+    // its sheet and a variable of LET take none, and where the workbook has the name, the moved
+    // formula reads that one (Excel 16.0.20729, engine cases other-cutname-*).
     if from.sheet() != to.sheet() && [from, to].iter().all(|area| model.sheet_by_id(area.sheet()).is_some()) {
         let source = calc_doc_model::NameScope::Sheet(from.sheet());
         let target = calc_doc_model::NameScope::Sheet(to.sheet());
-        let moving: Vec<String> = model
-            .cells(from)
-            .into_iter()
-            .flatten()
-            .filter_map(|(_, input)| match input {
-                CellInput::Formula(formula) => {
-                    Some(fold_defined_name(&formula.text().to_string_lossy()))
-                }
-                _ => None,
-            })
-            .collect();
-        for name in definitions
-            .name_table()
+        let names = definitions.name_table();
+        let local: Vec<_> = names
             .definitions()
             .filter(|name| name.scope == source)
-        {
-            let lower = fold_defined_name(&name.name);
-            let taken = definitions
-                .name_table()
-                .lookup(target, &name.name)
-                .is_some();
-            if taken || !moving.iter().any(|text| uses_name(text, &lower)) {
+            .filter(|name| {
+                [target, calc_doc_model::NameScope::Workbook].iter().all(|scope| names.lookup(*scope, &name.name).is_none())
+            })
+            .filter_map(|name| Some((name, names.lookup(source, &name.name)?.id(), fold_defined_name(&name.name))))
+            .collect();
+        let mut used = BTreeSet::new();
+        for (at, input) in model.cells(from).into_iter().flatten().filter(|_| !local.is_empty()) {
+            let CellInput::Formula(formula) = input else { continue };
+            let text = fold_defined_name(&formula.text().to_string_lossy());
+            if !local.iter().any(|(_, id, name)| !used.contains(id) && mentions(&text, name)) {
+                continue;
+            }
+            let Some((text, uses)) = calc_engine::cell_name_uses(model, at, &host.user_function_bindings()) else {
+                continue;
+            };
+            let units: Vec<u16> = text.encode_utf16().collect();
+            let bang = u16::from(b'!');
+            let qualified = |span: calc_fml::syntax::TextSpan| {
+                units[..span.start].last() == Some(&bang) || units[span.start..span.end()].contains(&bang)
+            };
+            used.extend(uses.into_iter().filter(|name| !qualified(name.span)).filter_map(|name| Some(name.resolved?.id)));
+        }
+        for (name, id, _) in local {
+            if !used.contains(&id) {
                 continue;
             }
             let formula = moved_names
@@ -1735,6 +1754,7 @@ fn copy_edits_from(
     series: Option<FillSeries<'_>>,
     partial: bool,
     transpose: bool,
+    sorted: bool,
     include_metadata: bool,
     // The whole columns and rows that the copy stands for, and where they go.
     whole: Option<(&CopyShape, GridArea)>,
@@ -1883,8 +1903,10 @@ fn copy_edits_from(
         if arrives { between.cut(named_from, to.first()) } else { between }
     });
     let copies = std::cell::RefCell::new(calc_fml::reference::Relocator::default());
-    let relocate = |root: &_, formula: &_, source, target| {
-        if transpose {
+    let relocate = |root: &_, formula: &calc_doc_model::FormulaText, source, target| {
+        if sorted {
+            calc_engine::relocate_formula_sorted(&mut copies.borrow_mut(), root, formula, source, target)
+        } else if transpose {
             calc_engine::relocate_formula_transposed(root, formula, from, source, target)
         } else {
             calc_engine::relocate_formula_among(&mut copies.borrow_mut(), root, formula, source, target)
@@ -2496,11 +2518,27 @@ fn splice_format(
     (table.cell_formats.len() - 1) as u32
 }
 
-/// Whether the formula `text` holds `name` as a whole word, both folded as defined names are
-/// compared: a name a formula may use. A text or
-/// another name that holds it as a word counts too, which only sets a formula again that did not
-/// need it.
-fn uses_name(text: &str, name: &str) -> bool {
+/// The cells that a sort fills keep the borders they have: only the other formats go along (Excel 16.0.20729).
+pub(crate) fn keep_borders(host: &HostState, edits: &mut Vec<CellEdit>) {
+    let mut table = (**host.styles()).clone();
+    let before = table.cell_formats.len();
+    let mut mixed: BTreeMap<(u32, u32), u32> = BTreeMap::new();
+    for edit in edits.iter_mut() {
+        let CellEdit::SetFormat { at, format: Some(style) } = edit else { continue };
+        let key = (host.cell_style(*at), *style);
+        *style = *mixed.entry(key).or_insert_with(|| {
+            let border = |style: u32| table.cell_formats.get(style as usize).and_then(|format| format.border_id).unwrap_or(0);
+            if border(key.0) == border(key.1) { key.1 } else { splice_format(&mut table, key.0, key.1, PasteMode::AllExceptBorders) }
+        });
+    }
+    if table.cell_formats.len() > before {
+        edits.insert(0, CellEdit::Styles(Arc::new(table)));
+    }
+}
+
+/// Whether the formula `text` holds `name` as a whole word, both folded as defined names are compared: the formulas
+/// worth looking at more closely. A text or another name that holds it as a word counts too.
+fn mentions(text: &str, name: &str) -> bool {
     let word = |c: char| c.is_alphanumeric() || c == '_' || c == '.' || c == '\\';
     text.match_indices(name).any(|(at, _)| {
         let before = text[..at].chars().next_back();

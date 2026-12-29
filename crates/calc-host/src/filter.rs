@@ -495,13 +495,20 @@ fn validate_area(
     // A header row alone gets its buttons too (Excel 16.0.20729, ExcelQuestions4).
     if host.model().definitions().tables().iter().any(|t| {
         table.is_none()
+            && hides_rows(t)
             && t.sheet == area.sheet()
             && t.area.first().row() <= area.last().row()
             && t.area.last().row() > area.first().row()
     }) {
-        return Err(refusal("on rows containing tables is not modelled"));
+        return Err(refusal("on rows of a filtered table is not modelled"));
     }
     Ok(())
+}
+
+/// Whether the table's own filter chooses rows. A filter beside a table without one hides the table's rows too
+/// (Excel 16.0.20729); two filters over the same rows are left out.
+fn hides_rows(table: &calc_doc_model::Table) -> bool {
+    table.filter.as_ref().is_some_and(|filter| !filter.columns.is_empty() || !filter.filtered_rows.is_empty())
 }
 
 /// A filter that begins over `area`: of a header merged across columns only the first has an arrow, and a merged cell
@@ -621,11 +628,12 @@ pub(crate) fn prepare_for(
         && table.is_none()
         && host.model().definitions().tables().iter().any(|t| {
             t.sheet == sheet
+                && hides_rows(t)
                 && t.area.first().row() <= filter.area.last().row()
                 && t.area.last().row() > filter.area.first().row()
         })
     {
-        return Err(refusal("on rows containing tables is not modelled"));
+        return Err(refusal("on rows of a filtered table is not modelled"));
     }
 
     let edit = filter_edit(matches!(change, FilterChange::Enable { .. } | FilterChange::Remove));
@@ -770,10 +778,21 @@ fn shown_rows(host: &HostState, filter: &AutoFilter) -> Vec<CellEdit> {
 }
 
 /// `bands` of rows of `sheet` hidden or shown under the filters that are on: which rows a filter now hides, as edits,
-/// where that changes. The rows it has are not hidden by hand.
+/// where that changes. The rows it has are not hidden by hand. Excel shows rows that a filter hides when all rows named
+/// at once are hidden; with one among them that shows already it leaves those that the filter hides (16.0.20729, engine
+/// cases cw-showmix-* and show-rows-filter).
 pub(crate) fn hidden_under_filters(host: &HostState, sheet: SheetId, bands: &[(u32, u32)], hidden: bool) -> (Vec<CellEdit>, BTreeSet<u32>) {
     let definitions = host.model().definitions();
     let mut taken = BTreeSet::new();
+    let shows_already = |&(first, last): &(u32, u32)| {
+        if definitions.axis_layouts().rows_hidden_by_default(sheet) {
+            return (first..=last).any(|row| !definitions.band_hidden(sheet, calc_doc_model::Axis::Rows, row));
+        }
+        definitions.hidden_rows(sheet, first, last).count() < (last - first + 1) as usize
+    };
+    if !hidden && bands.iter().any(shows_already) {
+        return (Vec::new(), taken);
+    }
     let mut changed = |filter: &AutoFilter| {
         if filter.columns.is_empty() || filter.unsupported || filter.area.sheet() != sheet {
             return None;
@@ -1073,7 +1092,7 @@ pub(crate) fn apply(
                 // row movement. Existing cellIs/expression admission stays unchanged.
                 let supported = matches!(rule.kind.as_str(), "cellIs" | "expression")
                     || *additional_pointwise.get_or_insert_with(|| {
-                        crate::copy_metadata::conditional_sort_supported(host, area.sheet(), None)
+                        crate::copy_metadata::pointwise_rules_only(host, area.sheet())
                     });
                 if rule.unread || !supported {
                     return Err(refusal(

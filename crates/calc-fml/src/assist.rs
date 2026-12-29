@@ -28,6 +28,7 @@ pub fn display_formula(text: &str) -> String {
 /// incomplete or unsupported syntax stays exactly as authored.
 pub fn display_formula_in(text: &str, own_table: Option<&str>) -> String {
     let shown = crate::eval::display_saved_reference_operators(&display_formula_functions(text));
+    let shown = crate::reference::whole_lines(&shown).unwrap_or(shown);
     display_table_references(&shown, own_table).unwrap_or(shown)
 }
 
@@ -39,16 +40,19 @@ pub fn display_formula_functions(text: &str) -> String {
 
 /// A formula as read by worksheet FORMULATEXT, which returns #N/A when the
 /// displayed source exceeds 8,192 UTF-16 code units including its leading `=`. `own_table` is the
-/// table the formula's cell stands in. `legacy` gives the formulas of names for an ordinary formula, whose
+/// table the formula's cell stands in. `legacy` tells which names show an `@` in an ordinary formula, whose
 /// omitted intersections show as `@` (Excel 16.0.20729, engine cases ms-dialect-*).
-pub fn worksheet_formula_display<'a>(
+pub fn worksheet_formula_display(
     text: &str,
-    legacy: Option<&dyn Fn(&str) -> Option<&'a str>>,
+    legacy: Option<&dyn Fn(&str) -> Option<bool>>,
     own_table: Option<&str>,
 ) -> Option<String> {
     const LIMIT: usize = 8_192;
     let text = crate::eval::display_saved_reference_operators(text);
     let mut shown = display_formula_tokens(&text, true);
+    if let Some(lines) = crate::reference::whole_lines(&shown) {
+        shown = lines;
+    }
     if let Some(named) = legacy {
         shown = crate::eval::explicit_legacy_intersections(&shown, named).unwrap_or(shown);
     }

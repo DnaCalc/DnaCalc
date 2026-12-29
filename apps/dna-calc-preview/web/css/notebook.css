@@ -14,6 +14,8 @@
     outline: none;
 }
 
+.dna-notebook-title { display: flex; margin-block-end: var(--dna-gap-2); padding-inline-start: var(--notebook-gutter); }
+
 .dna-notebook-start,
 .dna-notebook-inserter,
 .dna-notebook-chain:not(.dna-notebook-pipeline) {
@@ -265,6 +267,8 @@
 .dna-notebook-empty > .dna-notebook-hint { display: block; padding: .35rem .6rem; background: var(--dna-paper-2); border-radius: 4px; }
 .dna-notebook-cell > .dna-notebook-prose { grid-column: 2 / 4; grid-row: 1; }
 .dna-notebook-cell > :is(.dna-page-control, .dna-page-card, .dna-page-chart, figure) { grid-column: 2 / 4; grid-row: 1; }
+/* A picture has no line of text to stand on. Safari would raise a chart by its height, over the block before it. */
+.dna-notebook-cell > figure { align-self: start; }
 .dna-notebook label { display: inline-flex; align-items: center; gap: .4rem; }
 .dna-notebook-output .dna-notebook-tools { font-size: .8rem; color: var(--dna-ink-2); }
 .dna-notebook-hint { color: var(--dna-ink-2); font-size: 0.8rem; }

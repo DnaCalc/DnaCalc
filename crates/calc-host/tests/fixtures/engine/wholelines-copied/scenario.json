@@ -1,0 +1,83 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "wholelines-copied",
+  "shape": [
+    "trialarray"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions from the review of the Solver plan",
+    "statement": "A formula whose answer depends on cells it does not name, and arrays that meet or grow while a what-if table tries a value."
+  },
+  "description": "A formula with both ends of a whole column written is copied, and moved past an inserted row and column.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {}
+      },
+      {
+        "name": "Data",
+        "cells": {
+          "A1": 3
+        }
+      },
+      {
+        "name": "My Data",
+        "cells": {
+          "A1": 4
+        }
+      }
+    ]
+  },
+  "steps": [
+    [
+      "formula",
+      "Grid!C3",
+      "=ROWS(A1:A1048576)"
+    ],
+    [
+      "formula",
+      "Grid!C10",
+      "=ROWS(A1:A1048576)"
+    ],
+    [
+      "copy",
+      "Grid!C3",
+      "Grid!D3"
+    ],
+    [
+      "copy",
+      "Grid!C3",
+      "Grid!C5"
+    ],
+    [
+      "insert-cols",
+      "Grid",
+      2,
+      1
+    ],
+    [
+      "insert-rows",
+      "Grid",
+      8,
+      1
+    ],
+    [
+      "insert-rows",
+      "Grid",
+      1,
+      1
+    ],
+    [
+      "delete-rows",
+      "Grid",
+      1,
+      1
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

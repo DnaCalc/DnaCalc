@@ -33,7 +33,8 @@ Slide (a scroll bar, B3) and Names (a list, B4); the rounded rectangle Badge has
 
 `refedit.xlsm` is own work and was never in Excel: `workbook_with_refedit` (calc-host-vba `tests/opened_projects.rs`) writes it
 from `all-controls.xlsm`, with `RefEdit.bas` as the form's code and `PagesWorkbook.bas` as ThisWorkbook's. The form holds one
-RefEdit; its first value goes to A1, and what the person points at to A2.
+RefEdit; its first value goes to A1, and what the person points at to A2. The form has a picture for the mouse, a black square of
+16 by 16 with its point at 3, 4.
 
 `sheet-presses.xlsm` is own work and was never in Excel: `package` (calc-skin-host `tests/macro_pause.rs`) wrote it from its
 macro fixture. Worksheet_Change, Worksheet_SelectionChange and Workbook_SheetActivate add what they hear to F1.

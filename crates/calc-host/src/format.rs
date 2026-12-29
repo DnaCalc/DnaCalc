@@ -19,15 +19,38 @@ pub(crate) fn builtin_formats(options: &crate::HostOptions) -> BTreeMap<u32, Str
     }
     if let Some(profile) = &options.locale {
         codes.extend(accounting(profile));
+        codes.extend(money(profile));
         let date = profile.short_date_pattern.to_ascii_lowercase();
         codes.insert(14, date.clone());
         let hour = if options.time_leading_zero { "hh" } else { "h" };
         codes.insert(22, format!("{date} {hour}:mm"));
         if profile.id == calc_func::locale::LocaleId::EnZa {
-            codes.insert(37, "#,##0;-#,##0".to_owned());
             // Typed entries (docs/research/ww35-2026-12-05/typed-entry.tsv).
             codes.insert(15, "dd-mmm-yy".to_owned());
             codes.insert(16, "dd-mmm".to_owned());
+        }
+    }
+    for id in 23..=81 {
+        let like = calc_doc_model::number_format_like(id);
+        if like != id && let Some(code) = codes.get(&like) {
+            codes.insert(id, code.clone());
+        }
+    }
+    codes
+}
+
+/// The formats 5 to 8 of amounts of money and 37 to 40 of plain numbers, whose negative numbers stand in parentheses or
+/// after a minus sign.
+fn money(profile: &crate::FormatProfile) -> Vec<(u32, String)> {
+    let (before, after, parentheses) = currency_sign(profile);
+    let mut codes = Vec::new();
+    for (first, before, after) in [(5, before.as_str(), after.as_str()), (37, "", "")] {
+        for (at, (digits, red)) in [("#,##0", ""), ("#,##0", "[Red]"), ("#,##0.00", ""), ("#,##0.00", "[Red]")].into_iter().enumerate() {
+            codes.push((first + at as u32, if parentheses {
+                format!("{before}{digits}{after}_);{red}({before}{digits}{after})")
+            } else {
+                format!("{before}{digits}{after};{red}-{before}{digits}{after}")
+            }));
         }
     }
     codes
@@ -35,15 +58,7 @@ pub(crate) fn builtin_formats(options: &crate::HostOptions) -> BTreeMap<u32, Str
 
 /// The formats 41 to 44 of the Comma and Currency styles, which a file often names without their codes.
 fn accounting(profile: &crate::FormatProfile) -> [(u32, String); 4] {
-    use calc_func::locale::{CurrencyNegativePattern, CurrencyPlacement, CurrencySpacing, LocaleId};
-    let symbol = profile.currency_symbol;
-    let symbol = if symbol != "R" && symbol.chars().any(char::is_alphanumeric) { format!("\"{symbol}\"") } else { symbol.to_owned() };
-    let space = if profile.currency_spacing == CurrencySpacing::None { "" } else { " " };
-    let (before, after) = match profile.currency_placement {
-        CurrencyPlacement::Before => (format!("{symbol}{space}"), String::new()),
-        CurrencyPlacement::After => (String::new(), format!("{space}{symbol}")),
-    };
-    let parentheses = profile.id == LocaleId::EnUs || profile.currency_negative_pattern == CurrencyNegativePattern::Parentheses;
+    let (before, after, parentheses) = currency_sign(profile);
     let code = |digits: &str, places: &str, before: &str, after: &str| if parentheses {
         format!("_({before}* {digits}{after}_);_({before}* ({digits}){after};_({before}* \"-\"{places}{after}_);_(@_)")
     } else {
@@ -55,6 +70,20 @@ fn accounting(profile: &crate::FormatProfile) -> [(u32, String); 4] {
         (43, code("#,##0.00", "??", "", "")),
         (44, code("#,##0.00", "??", &before, &after)),
     ]
+}
+
+/// What stands before and after an amount of money, and whether negative ones stand in parentheses.
+fn currency_sign(profile: &crate::FormatProfile) -> (String, String, bool) {
+    use calc_func::locale::{CurrencyNegativePattern, CurrencyPlacement, CurrencySpacing, LocaleId};
+    let symbol = profile.currency_symbol;
+    let symbol = if symbol != "R" && symbol.chars().any(char::is_alphanumeric) { format!("\"{symbol}\"") } else { symbol.to_owned() };
+    let space = if profile.currency_spacing == CurrencySpacing::None { "" } else { " " };
+    let (before, after) = match profile.currency_placement {
+        CurrencyPlacement::Before => (format!("{symbol}{space}"), String::new()),
+        CurrencyPlacement::After => (String::new(), format!("{space}{symbol}")),
+    };
+    let parentheses = profile.id == LocaleId::EnUs || profile.currency_negative_pattern == CurrencyNegativePattern::Parentheses;
+    (before, after, parentheses)
 }
 
 #[cfg(test)]
@@ -80,7 +109,7 @@ mod regional_format_tests {
             ..Default::default()
         });
         assert_eq!(regional_currency_id(&mut imported, &code).unwrap(), 164);
-        assert_eq!(imported.number_format_code(0), None);
+        assert_eq!(imported.number_format_code(0), calc_doc_model::builtin_number_format(8));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

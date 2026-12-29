@@ -9160,6 +9160,8 @@ fn dc_oxh8w_8_print_setters_and_add_require_one_argument() {
     let (_, model, sheet) = blank_report();
     let setup = obj(invoke(&model, &sheet, "PageSetup", vec![]).unwrap());
     let breaks = obj(invoke(&model, &sheet, "HPageBreaks", vec![]).unwrap());
+    // A break counts once something stands under it.
+    invoke_kind(&model, &range(&model, "A15"), "Value", InvokeKind::Put, vec![AutoValue::I4(1)]).unwrap();
     let before = AutoValue::Object(range(&model, "A10"));
     let line = obj(invoke_kind(
         &model,
@@ -12491,10 +12493,12 @@ fn dc_b4k8c__a_macros_show_detail_puts_the_rows_on_a_sheet_without_a_heading() {
         let cell = obj(invoke(&model, &output, "Range", vec![AutoValue::text(at)]).unwrap());
         invoke_kind(&model, &cell, "ShowDetail", InvokeKind::Put, vec![AutoValue::Bool(value)])
     };
-    for refused in [show("B4", true), show("A1", true), show("D6", false)] {
+    let message = "Unable to set the ShowDetail property of the Range class";
+    for refused in [show("B4", true), show("D6", false)] {
         assert!(matches!(refused, Err(AutoError::NotModelled { .. })), "{refused:?}");
     }
-    let message = "Unable to set the ShowDetail property of the Range class";
+    // Outside the report it is about outlines.
+    assert_eq!(excel_error(show("A1", true)), (1004, message.to_owned()));
     // A label with no field under it.
     for value in [true, false] {
         assert_eq!(excel_error(show("B6", value)), (1004, message.to_owned()));
@@ -14559,7 +14563,7 @@ fn dc_oxh8w_15__clipboard_copy_cut_paste_special() {
     )
     .unwrap();
     assert_eq!(formula("A11"), "=A10+10");
-    // A Cut moves on paste, only All is allowed, and the clipboard is then spent.
+    // A Cut moves on Paste, and the clipboard is then spent.
     assert!(matches!(
         call("A10:A11", "Cut", vec![]).unwrap(),
         AutoValue::Bool(true)
@@ -14568,7 +14572,9 @@ fn dc_oxh8w_15__clipboard_copy_cut_paste_special() {
         call("C10", "PasteSpecial", vec![AutoValue::I4(-4163)]),
         Err(AutoError::Excel { number: 1004, .. })
     ));
-    call("C10", "PasteSpecial", vec![]).unwrap();
+    // PasteSpecial takes no cut cells at all (Excel 16.0.20729, real-macros-11), Paste does.
+    assert!(matches!(call("C10", "PasteSpecial", vec![]), Err(AutoError::Excel { number: 1004, .. })));
+    invoke_kind(&model, &sheet, "Paste", InvokeKind::Method, vec![AutoValue::Object(range(&model, "C10"))]).unwrap();
     assert_eq!(value("C10"), "1");
     assert_eq!(value("A10"), "", "the cut source is emptied");
     assert!(matches!(
@@ -14777,21 +14783,17 @@ fn dc_jtl4m__paste_special_operation_skip_blanks_and_worksheet_paste_special() {
     )
     .unwrap();
     assert_eq!([value("A15"), value("B15"), value("C15")], ["5", "", "7"]);
-    // Worksheet.PasteSpecial pastes the clipboard at the selection; Link and other formats are refused typed.
+    // Worksheet.PasteSpecial pastes the clipboard at the selection; Link is refused typed.
     let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
     select_cells(&host, (20, 1), (20, 1));
     model.context_changed(&host.session.borrow());
     invoke_kind(&model, &sheet, "PasteSpecial", InvokeKind::Method, vec![]).unwrap();
     assert_eq!([value("A20"), value("C20")], ["5", "7"]);
-    for args in [
-        vec![AutoValue::text("Text")],
-        vec![AutoValue::Missing, AutoValue::Bool(true)],
-    ] {
-        assert!(matches!(
-            invoke_kind(&model, &sheet, "PasteSpecial", InvokeKind::Method, args),
-            Err(AutoError::NotModelled { .. })
-        ));
-    }
+    // Copied cells go by no format (Excel 16.0.20729).
+    let text = invoke_kind(&model, &sheet, "PasteSpecial", InvokeKind::Method, vec![AutoValue::text("Text")]);
+    assert_eq!(excel_error(text).0, 1004);
+    let link = invoke_kind(&model, &sheet, "PasteSpecial", InvokeKind::Method, vec![AutoValue::Missing, AutoValue::Bool(true)]);
+    assert!(matches!(link, Err(AutoError::NotModelled { .. })));
 }
 
 /// dc-jtl4m: Worksheets.Add Count, worksheet-scoped Names.Add and a Sort of one cell (its current region).
@@ -15340,7 +15342,8 @@ fn dc_oxh8w_33_border_edges_read_defaults_and_refuse_bad_indexes() {
     let (_, model, _) = blank_report();
     let target = range(&model, "B2");
     let borders = obj(invoke(&model, &target, "Borders", vec![]).unwrap());
-    for bad in [0, 4, 13] {
+    // 1 to 4 are the sides of every cell, by the old numbers.
+    for bad in [0, 13] {
         assert_eq!(
             excel_error(invoke(&model, &borders, "Item", vec![AutoValue::I4(bad)])).0,
             1004
@@ -15358,10 +15361,11 @@ fn dc_oxh8w_33_border_edges_read_defaults_and_refuse_bad_indexes() {
     assert_eq!(i4(&model, &edge, "ColorIndex"), -4142);
 }
 
-/// xlColorIndexNone gives a border's line the automatic color (Excel 16.0.20729, 26 December 2026, dc-jiaqa).
+/// xlColorIndexNone takes the lines of all borders together away, and changes nothing on one border
+/// (Excel 16.0.20729, 28 December 2026, dc-jiaqa).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn border_color_index_none_keeps_the_line() {
+fn border_color_index_none_keeps_the_line_of_one_border() {
     let (host, model, _) = blank_report();
     let cell = range(&model, "B2");
     let borders = obj(invoke(&model, &cell, "Borders", vec![]).unwrap());
@@ -15369,13 +15373,14 @@ fn border_color_index_none_keeps_the_line() {
     put_font(&model, &borders, "ColorIndex", AutoValue::I4(-4142)).unwrap();
     for index in 7..=10 {
         let edge = border(&model, "B2", index);
-        assert_eq!(i4(&model, &edge, "LineStyle"), 1);
-        assert_eq!(i4(&model, &edge, "ColorIndex"), -4105);
+        assert_eq!(i4(&model, &edge, "LineStyle"), -4142);
+        assert_eq!(i4(&model, &edge, "ColorIndex"), -4142);
     }
 
     let edge = border(&model, "C4", 9);
     put_font(&model, &edge, "Color", AutoValue::I4(255)).unwrap();
     put_font(&model, &edge, "ColorIndex", AutoValue::I4(-4142)).unwrap();
+    assert_eq!(i4(&model, &edge, "Color"), 255);
     let reopened = reopen_formatting(&host);
     assert_eq!(i4(&reopened, &border(&reopened, "C4", 9), "LineStyle"), 1);
     assert_eq!(i4(&reopened, &border(&reopened, "C5", 8), "LineStyle"), 1);
@@ -15430,7 +15435,7 @@ fn dc_oxh8w_33_border_edge_of_a_range_marks_only_that_side_and_the_neighbour() {
         AutoValue::I4(255),
     )
     .unwrap();
-    for bad in [3, 99] {
+    for bad in [14, 99] {
         assert_eq!(
             excel_error(put_font(&model, &bottom, "LineStyle", AutoValue::I4(bad))).0,
             1004
@@ -20382,7 +20387,7 @@ fn dc_oxh8w_50__window_view_members_and_freeze_panes() {
         vec![AutoValue::I4(2)],
     );
     assert!(
-        matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+        matches!(r, Err(AutoError::Excel { number: 9, .. })),
         "{r:?}"
     );
     let put = |member: &str, value: AutoValue| {
@@ -20482,7 +20487,7 @@ fn dc_oxh8w_50__window_view_members_and_freeze_panes() {
 
 /// Application.CalculateBeforeSave and Workbook.PrecisionAsDisplayed puts (dc-oxh8w.53): the value
 /// reads back, a non-Boolean is a type mismatch (as the iteration puts), a put without a value is 1004, and PrecisionAsDisplayed
-/// True is a typed refusal owned by dc-oxh8w.64 while False is accepted.
+/// True and False are accepted, also under Manual calculation.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_53__calculate_before_save_and_precision_as_displayed_puts() {
@@ -20514,20 +20519,11 @@ fn dc_oxh8w_53__calculate_before_save_and_precision_as_displayed_puts() {
         invoke(&model, &book, "PrecisionAsDisplayed", vec![]),
         Ok(AutoValue::Bool(false))
     ));
-    let refused = put(&book, "PrecisionAsDisplayed", AutoValue::Bool(true)).unwrap_err();
-    assert!(
-        matches!(
-            refused,
-            AutoError::NotModelled {
-                owner: "dc-oxh8w.64",
-                ..
-            }
-        ),
-        "{refused:?}"
-    );
+    // Under Manual calculation too (Excel 16.0.20729, 29 December 2026, showspill-manual-first).
+    assert!(put(&book, "PrecisionAsDisplayed", AutoValue::Bool(true)).is_ok());
     assert!(matches!(
         invoke(&model, &book, "PrecisionAsDisplayed", vec![]),
-        Ok(AutoValue::Bool(false))
+        Ok(AutoValue::Bool(true))
     ));
     assert!(matches!(
         put(&book, "PrecisionAsDisplayed", AutoValue::text("x")),
@@ -21930,7 +21926,8 @@ fn dc_xki2a__clear_comments_honors_unprotect_after_reopening() {
             .iter().any(|note| note.at == target_at)
     };
     assert!(note_present());
-    assert!(matches!(clear(), Err(AutoError::Excel { number: 1004, .. })));
+    // No error, and the note stays (Excel 16.0.20729).
+    clear().unwrap();
     assert!(note_present());
     invoke_kind(&model, &sheet, "Unprotect", InvokeKind::Method, vec![]).unwrap();
     assert!(!reopened.session.borrow().host().sheet_contents_protected(sheet_id));
@@ -22560,7 +22557,7 @@ fn dc_p3rg9__window_caption_coercion_state_split_and_app_windows() {
             vec![bad.clone()],
         );
         assert!(
-            matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+            matches!(r, Err(AutoError::Excel { number: 9, .. })),
             "{bad:?}: {r:?}"
         );
     }
@@ -23260,7 +23257,10 @@ fn dc_6q9t4__write_paths_meet_the_protection_of_their_destination() {
         "Add",
         vec![AutoValue::I4(1), AutoValue::I4(3), AutoValue::text("=1")],
     );
-    assert!(protected_error(&r), "a rule over a locked cell: {r:?}");
+    assert!(
+        matches!(&r, Err(AutoError::Excel { number: 1004, description }) if description == "Application-defined or object-defined error"),
+        "a rule over a locked cell: {r:?}"
+    );
     // A one-cell Sort of an unlocked cell widens to its current region, which holds locked cells: H1:H3.
     let r = method(&range(&model, "H2"), "Sort", vec![a("H1")]);
     // Excel's text for a refused sort (mvf1 protection matrix, dc-irelq).
@@ -24624,7 +24624,8 @@ fn dc_hduqd__advanced_filter_in_place_hides_rows_and_show_all_data_undoes_it() {
     let first = filter();
     assert!(matches!(first, Ok(AutoValue::Bool(true))), "{first:?}");
     assert_eq!(hidden(), [false; 6]);
-    assert!(flag("FilterMode") && !flag("AutoFilterMode"));
+    // A filter that hides nothing is none (Excel 16.0.20729).
+    assert!(!flag("FilterMode") && !flag("AutoFilterMode"));
     invoke_kind(
         &model,
         &range(&model, "E2"),

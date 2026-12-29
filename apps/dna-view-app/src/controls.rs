@@ -325,18 +325,19 @@ pub(super) fn inspector(session: Session, document: DocId, page: Page) -> impl I
                     event.prevent_default();
                     if let Some(field) = label_field.get() { argument(session, "forms.label-part", field.value()); }
                 }>
-                    <label>"Control label " <input node_ref=label_field required prop:value=label/></label>
-                    <button type="submit" data-command="forms.label-part">"Save label"</button>
+                    <h2>"Selected part"</h2>
+                    <label>"Name on the page " <input node_ref=label_field required prop:value=label/></label>
+                    <button type="submit" data-command="forms.label-part">"Save"</button>
                 </form>
                 <p>{address}</p>
-                {can_rebind.then(|| button(session, "forms.rebind-part", "Bind to selected cell"))}
+                <div class="dna-page-tools">{can_rebind.then(|| button(session, "forms.rebind-part", "Use the selected cell"))}
                 {data_frame.then(|| view! {
                     {summary.map(|address| view! { <p>{format!("Annual summary · {address}")}</p> })}
                     {button(session, "forms.bind-annual-summary", "Bind selected range as annual summary")}
                 })}
                 {button(session, "forms.move-part-up", "Move earlier")}
                 {button(session, "forms.move-part-down", "Move later")}
-                {button(session, "forms.remove-part", "Remove control")}
+                {button(session, "forms.remove-part", "Remove")}</div>
             </aside>
         })
     }

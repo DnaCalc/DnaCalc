@@ -192,7 +192,7 @@ fn build(saved: Option<&Saved>) -> Result<Types, AutoError> {
 }
 
 /// The library id of DNA Calc's own type library.
-pub const LIBID: GUID = GUID::from_u128(0x7c1e5a42_3d9b_4f60_a6b1_5e2d8c4f9a17);
+pub const LIBID: GUID = GUID::from_u128(calc_identity::guid(calc_identity::THIS.com.libid));
 
 fn braced(g: &GUID) -> String {
     format!(

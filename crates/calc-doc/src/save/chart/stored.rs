@@ -66,7 +66,7 @@ fn flatten<'a>(shapes: &'a [Shape], out: &mut BTreeMap<u32, &'a Shape>) {
 /// at the top level (the same identity and kind) is kept, changed in place if it changed; one no longer there is
 /// deleted (its element may live on in a new group or out of its group: `originals`); the rest are new. A stored
 /// object changed outside its editable geometry, visibility, name, text, fill and outline is refused, as is any edit of a
-/// kept object (an equation, ink, SmartArt, OLE object: it stays as stored).
+/// kept object (ink, SmartArt, OLE object: it stays as stored).
 pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<StoredPlan<'a>, SaveRefusal> {
     // What an add-in's control stands on lives as long as the program.
     let saved = |all: &'a [Shape]| all.iter().filter(|shape| shape.control.is_none());
@@ -86,6 +86,12 @@ pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<Sto
                 kept_ids.insert(now.id);
                 order.push(Slot::Stored(now.id));
                 if now == *stored {
+                    continue;
+                }
+                // How a control follows its cells is said beside the control: `controls_edit::place_active_x` writes it.
+                if stored.kept.as_deref() == Some("ActiveX control")
+                    && *now == (Shape { edit_as: now.edit_as.clone(), ..(*stored).clone() })
+                {
                     continue;
                 }
                 if !rewritable(stored, now) || stored.kept.is_some() {
@@ -154,7 +160,7 @@ fn rewritable(stored: &Shape, now: &Shape) -> bool {
     same.link = stored.link.clone();
     (same.macro_name, same.text_link) = (stored.macro_name.clone(), stored.text_link.clone());
     (same.hidden, same.lock_aspect) = (stored.hidden, stored.lock_aspect);
-    (same.prints, same.locked) = (stored.prints, stored.locked);
+    (same.prints, same.locked, same.locks_text) = (stored.prints, stored.locked, stored.locks_text);
     // `save/slicers.rs` writes what a slicer shows.
     same.slicer = stored.slicer.clone();
     if let (Some(same), Some(stored)) = (&mut same.media, &stored.media)
@@ -573,7 +579,8 @@ fn object_patches(
     }
     let name = |shape: &Shape| calc_doc_model::file_macro(shape.macro_name.as_deref().unwrap_or_default()).to_string();
     let link = |shape: &Shape| shape.text_link.clone().unwrap_or_default();
-    for (name, was, is) in [("macro", name(stored), name(now)), ("textlink", link(stored), link(now))] {
+    let locks = |shape: &Shape| if shape.locks_text { "1" } else { "0" }.to_owned();
+    for (name, was, is) in [("macro", name(stored), name(now)), ("textlink", link(stored), link(now)), ("fLocksText", locks(stored), locks(now))] {
         if was == is {
             continue;
         }
@@ -937,6 +944,9 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 fn text_patches(ix: &Index<'_>, at: usize, obj: &El, stored: &Shape, now: &Shape, out: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
     if !matches!(obj.local.as_str(), "sp") {
         return Err(refuse("Only a shape or text box holds text"));
+    }
+    if !stored.equations.is_empty() {
+        return Err(refuse("The text of a shape with an equation in it cannot be changed yet"));
     }
     let paragraphs = match now.text.clone() {
         Some(text) if !text.is_empty() => text,
@@ -1455,21 +1465,31 @@ pub(crate) fn edit_with_charts(
 }
 
 /// The element of the stored object `stored` (at any depth of the original part `xml`) as `now` states it, to be
-/// written in a new place: into a group the session made, or out of a group it took apart. `None` when the part
-/// does not hold it once, outside any block of alternatives.
+/// written in a new place: into a group the session made, or out of a group it took apart. One that the part holds in
+/// each branch of a block of alternatives (a shape with an equation) goes with its block.
 pub(crate) fn element(xml: &XmlPart, stored: &Shape, now: &Shape, remap: &shapes::Names) -> Result<Vec<u8>, SaveRefusal> {
     let ix = index(xml)?;
     let objects = ix.objects(stored.id);
-    let [object] = objects[..] else {
-        return Err(refuse("A stored object held more than once in its drawing cannot be grouped or ungrouped"));
+    // The block whose branches hold the object itself.
+    let block = |object: usize| {
+        ix.els[object].parent.and_then(|branch| ix.els[branch].parent).filter(|&block| ix.els[block].local == "AlternateContent")
     };
-    if ix.ancestors(object).any(|a| ix.els[a].local == "AlternateContent") {
+    let whole = match objects[..] {
+        [] => return Err(refuse("A stored object is not in its drawing")),
+        [object] => block(object).unwrap_or(object),
+        [first, ..] => block(first).filter(|_| objects.iter().all(|&object| block(object) == block(first)))
+            .ok_or_else(|| refuse("A stored object held more than once in its drawing cannot be grouped or ungrouped"))?,
+    };
+    // Around whole anchors the block has no place among the objects of a group.
+    if ix.ancestors(whole).any(|a| ix.els[a].local == "AlternateContent") {
         return Err(refuse("A stored object kept with alternatives cannot be grouped or ungrouped yet"));
     }
     let mut patches = Vec::new();
-    object_patches(&ix, object, stored, now, remap, &mut patches)?;
-    child_patches(&ix, object, stored, now, remap, &mut patches)?;
-    let o = &ix.els[object];
+    for object in objects {
+        object_patches(&ix, object, stored, now, remap, &mut patches)?;
+        child_patches(&ix, object, stored, now, remap, &mut patches)?;
+    }
+    let o = &ix.els[whole];
     Ok(apply(ix.source, (o.start, o.end), patches))
 }
 
@@ -1567,11 +1587,20 @@ fn child_patches(
     }
     for (s, n) in stored.children.iter().zip(&now.children) {
         let inside: Vec<usize> = ix.objects(s.id).into_iter().filter(|&o| ix.ancestors(o).any(|a| a == group)).collect();
-        let [at] = inside[..] else {
-            return Err(refuse("A stored group's child is not held once in it"));
+        // A shape with an equation is in both branches of its block of alternatives.
+        let block = |at: usize| ix.els[at].parent.and_then(|branch| ix.els[branch].parent);
+        let once = match inside[..] {
+            [_] => true,
+            [first, ..] => inside.iter().all(|&at| block(at) == block(first)) && block(first).is_some_and(|at| ix.els[at].local == "AlternateContent"),
+            [] => false,
         };
-        object_patches(ix, at, s, n, remap, out)?;
-        child_patches(ix, at, s, n, remap, out)?;
+        if !once {
+            return Err(refuse("A stored group's child is not held once in it"));
+        }
+        for at in inside {
+            object_patches(ix, at, s, n, remap, out)?;
+            child_patches(ix, at, s, n, remap, out)?;
+        }
     }
     Ok(())
 }
@@ -1619,6 +1648,44 @@ pub(crate) fn arrange(xml: &XmlPart, layout: &[Slot], legacy: &BTreeSet<u32>, ne
         return Err(refuse("An empty drawing has nothing to put in order"));
     }
     patches.push(((root.close(), root.close()), rest));
+    Ok(apply(ix.source, (0, ix.source.len()), patches))
+}
+
+/// One object of a drawing part's order.
+pub(crate) enum Placed<'a> {
+    /// The shape, picture or control of this identity.
+    Object(u32),
+    /// The chart whose frame links to one of these relationships.
+    Chart(&'a BTreeSet<String>),
+}
+
+/// The drawing part with its top-level objects in the order of `order`, those that it does not name over them in the order
+/// they have. `missing` are the elements of objects that the part does not hold yet, by their places in `order`.
+pub(crate) fn restack(xml: &XmlPart, order: &[Placed<'_>], missing: impl Fn(usize) -> Option<Vec<u8>>) -> Result<Vec<u8>, SaveRefusal> {
+    let ix = index(xml)?;
+    let top = ix.top();
+    let place = |&(child, id): &(usize, Option<u32>)| {
+        let end = ix.els[child].end;
+        let chart = ix.els[child..].iter().take_while(|e| e.start < end).find_map(|e| e.chart_rel.as_ref());
+        order.iter().position(|placed| match placed {
+            Placed::Object(own) => chart.is_none() && id == Some(*own),
+            Placed::Chart(links) => chart.is_some_and(|link| links.contains(link)),
+        })
+    };
+    let mut all: Vec<(usize, Vec<u8>)> = top.iter().map(|top| (place(top).unwrap_or(order.len()), ix.bytes(top.0).to_vec())).collect();
+    for at in 0..order.len() {
+        if !all.iter().any(|(held, _)| *held == at) && let Some(element) = missing(at) {
+            all.push((at, element));
+        }
+    }
+    all.sort_by_key(|(at, _)| *at);
+    let all: Vec<u8> = all.into_iter().flat_map(|(_, bytes)| bytes).collect();
+    let Some((&(first, _), rest)) = top.split_first() else {
+        return super::super::parts::append_root(xml, &all);
+    };
+    let span = |child: usize| (ix.els[child].start, ix.els[child].end);
+    let mut patches = vec![(span(first), all)];
+    patches.extend(rest.iter().map(|&(child, _)| (span(child), Vec::new())));
     Ok(apply(ix.source, (0, ix.source.len()), patches))
 }
 

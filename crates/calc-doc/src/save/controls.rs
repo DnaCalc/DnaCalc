@@ -158,6 +158,30 @@ pub(super) fn first_buttons(controls: &[FormControl]) -> Vec<u32> {
     out
 }
 
+/// The hidden shape of a control in the sheet's drawing, as Excel writes it: its place there is the control's place in the
+/// order of all the sheet's objects.
+pub(super) fn twin(control: &FormControl) -> Vec<u8> {
+    let ChartAnchor::TwoCell { from, to } = &control.anchor else { return Vec::new() };
+    let point = |tag: &str, p: &calc_doc_model::DrawingPoint| {
+        format!(
+            "<xdr:{tag}><xdr:col>{}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff></xdr:{tag}>",
+            p.column, p.column_offset, p.row, p.row_offset
+        )
+    };
+    let edit_as = control.edit_as.as_deref().map_or_else(String::new, |how| format!(" editAs={}", quoted(how)));
+    let print = if control.prints { "" } else { " fPrintsWithSheet=\"0\"" };
+    format!(
+        "<mc:AlternateContent xmlns:mc=\"{MC}\"><mc:Choice xmlns:a14=\"http://schemas.microsoft.com/office/drawing/2010/main\" Requires=\"a14\">\
+         <xdr:twoCellAnchor xmlns:xdr=\"{XDR}\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"{edit_as}>{}{}\
+         <xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"{id}\" name={} hidden=\"1\"><a:extLst>\
+         <a:ext uri=\"{{63B3BB69-23CF-44E3-9099-C40C66FF867C}}\"><a14:compatExt spid=\"_x0000_s{id}\"/></a:ext></a:extLst></xdr:cNvPr>\
+         <xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></a:xfrm>\
+         <a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr></xdr:sp><xdr:clientData{print}/></xdr:twoCellAnchor></mc:Choice>\
+         <mc:Fallback/></mc:AlternateContent>",
+        point("from", from), point("to", to), quoted(&control.name), id = control.id,
+    ).into_bytes()
+}
+
 fn anchor(control: &FormControl) -> (String, String) {
     let ChartAnchor::TwoCell { from, to } = &control.anchor else { unreachable!("checked") };
     (sheet_anchor(from, to, control.edit_as.as_deref()), vml_points(from, to))
@@ -274,14 +298,19 @@ pub(super) fn item_list(control: &FormControl) -> String {
     format!("<itemLst xmlns=\"{X14}\">{items}</itemLst>")
 }
 
-pub(crate) fn vml_shape(control: &FormControl, first: bool) -> String {
-    let (_, vml_anchor) = anchor(control);
-    // These elements say that it does not move or size with its cells.
-    let mut data = String::from(match control.edit_as.as_deref() {
+/// How a control follows its cells, in its client data: what is there says what it does not do.
+pub(super) fn vml_follows(edit_as: Option<&str>) -> &'static str {
+    match edit_as {
         None => "",
         Some("oneCell") => "<x:SizeWithCells/>",
         Some(_) => "<x:MoveWithCells/><x:SizeWithCells/>",
-    });
+    }
+}
+
+pub(crate) fn vml_shape(control: &FormControl, first: bool) -> String {
+    let (_, vml_anchor) = anchor(control);
+    // These elements say that it does not move or size with its cells.
+    let mut data = String::from(vml_follows(control.edit_as.as_deref()));
     data.push_str(&format!("<x:Anchor>{vml_anchor}</x:Anchor>{}", if control.locked { "" } else { "<x:Locked>False</x:Locked>" }));
     if let Some(macro_name) = &control.macro_name {
         data.push_str(&format!("<x:FmlaMacro>{}</x:FmlaMacro>", escape(&file_macro(macro_name))));
@@ -352,10 +381,11 @@ pub(crate) fn vml_shape(control: &FormControl, first: bool) -> String {
     let (fill, stroke) = if matches!(control.kind.as_str(), "Button" | "GBox") { ("", "") } else { (" filled=\"f\" fillcolor=\"window [65]\"", " stroked=\"f\" strokecolor=\"windowText [64]\"") };
     let visibility = if control.hidden { ";visibility:hidden" } else { "" };
     format!(
-        "<v:shape id=\"_x0000_s{id}\" type=\"#_x0000_t201\" style=\"position:absolute;margin-left:0;margin-top:0;width:15pt;height:60pt;z-index:1;mso-wrap-style:tight{visibility}\" o:insetmode=\"auto\"{fill}{stroke} o:preferrelative=\"t\"><v:path o:connecttype=\"none\"/>{text}<o:lock v:ext=\"edit\" rotation=\"t\"{shape}/><x:ClientData ObjectType=\"{kind}\">{data}</x:ClientData></v:shape>",
+        "<v:shape id=\"_x0000_s{id}\" type=\"#_x0000_t201\"{alt} style=\"position:absolute;margin-left:0;margin-top:0;width:15pt;height:60pt;z-index:1;mso-wrap-style:tight{visibility}\" o:insetmode=\"auto\"{fill}{stroke} o:preferrelative=\"t\"><v:path o:connecttype=\"none\"/>{text}<o:lock v:ext=\"edit\" rotation=\"t\"{shape}/><x:ClientData ObjectType=\"{kind}\">{data}</x:ClientData></v:shape>",
         id = control.id,
         kind = vml_kind(&control.kind),
         shape = if control.lock_aspect { " aspectratio=\"t\"" } else { "" },
+        alt = control.description.as_ref().map(|text| format!(" alt={}", quoted(text))).unwrap_or_default(),
     )
 }
 
@@ -375,9 +405,14 @@ pub(super) fn div_side(control: &FormControl) -> &str {
     }
 }
 
+/// The caption of `control` as the text of a legacy drawing, which is HTML: a line ends with `<br>`, as Excel writes it.
+pub(super) fn vml_caption(control: &FormControl) -> String {
+    escape(control.caption.as_deref().unwrap_or_default()).replace("\r\n", "\n").replace('\n', "<br>\r\n")
+}
+
 /// What the `textbox` of the control's shape in the legacy drawing holds.
 pub(super) fn vml_text(control: &FormControl) -> String {
-    let mut text = escape(control.caption.as_deref().unwrap_or_default());
+    let mut text = vml_caption(control);
     let font = match &control.look.font {
         Some(font) => {
             for (on, name) in [(font.strike, "s"), (font.underline, "u"), (font.italic, "i"), (font.bold, "b")] {
@@ -542,9 +577,10 @@ pub(crate) fn control_markup(control: &FormControl, id: &str) -> String {
     let print = if control.prints { "" } else { " print=\"0\"" };
     let locked = if control.locked { "" } else { " locked=\"0\"" };
     let disabled = if control.disabled { " disabled=\"1\"" } else { "" };
+    let description = control.description.as_ref().map(|text| format!(" altText={}", quoted(text))).unwrap_or_default();
     let macro_attribute = control.macro_name.as_ref().map(|m| format!(" macro={}", quoted(&file_macro(m)))).unwrap_or_default();
     format!(
-        "<mc:AlternateContent xmlns:mc=\"{MC}\"><mc:Choice xmlns:x14=\"{X14}\" Requires=\"x14\"><control xmlns:r=\"{REL_ATTR}\" shapeId=\"{sid}\" r:id=\"{id}\" name={n}><controlPr defaultSize=\"0\" autoPict=\"0\"{macro_attribute}{print}{locked}{disabled}>{cell_anchor}</controlPr></control></mc:Choice></mc:AlternateContent>",
+        "<mc:AlternateContent xmlns:mc=\"{MC}\"><mc:Choice xmlns:x14=\"{X14}\" Requires=\"x14\"><control xmlns:r=\"{REL_ATTR}\" shapeId=\"{sid}\" r:id=\"{id}\" name={n}><controlPr defaultSize=\"0\" autoPict=\"0\"{macro_attribute}{print}{locked}{disabled}{description}>{cell_anchor}</controlPr></control></mc:Choice></mc:AlternateContent>",
         sid = control.id,
         n = quoted(&control.name),
     )

@@ -1,0 +1,181 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "trialstale-from",
+  "shape": [
+    "trialstale"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions that followed other-trialform-*",
+    "statement": "A what-if table keeps its results when a volatile formula in its input cell is replaced. When does it calculate again?"
+  },
+  "description": "The input cell's formula, volatile in different ways, is replaced by the array formula =SEQUENCE(1), one sheet after the other.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Offset",
+        "cells": {
+          "A1": 1,
+          "B1": "=OFFSET(A1,0,0)",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Rand",
+        "cells": {
+          "A1": 1,
+          "B1": "=1+0*RAND()",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Now",
+        "cells": {
+          "A1": 1,
+          "B1": "=1+0*NOW()",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Cell",
+        "cells": {
+          "A1": 1,
+          "B1": "=CELL(\"row\",A1)",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Branch",
+        "cells": {
+          "A1": 1,
+          "B1": "=IF(A1=1,A1,RAND())",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Through",
+        "cells": {
+          "A1": 1,
+          "B1": "=G1",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2",
+          "G1": "=OFFSET(A1,0,0)"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Plain",
+        "cells": {
+          "A1": 1,
+          "B1": "=A1",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "formula",
+      "Offset!B1",
+      "=SEQUENCE(1)"
+    ],
+    [
+      "formula",
+      "Rand!B1",
+      "=SEQUENCE(1)"
+    ],
+    [
+      "formula",
+      "Now!B1",
+      "=SEQUENCE(1)"
+    ],
+    [
+      "formula",
+      "Cell!B1",
+      "=SEQUENCE(1)"
+    ],
+    [
+      "formula",
+      "Branch!B1",
+      "=SEQUENCE(1)"
+    ],
+    [
+      "formula",
+      "Through!B1",
+      "=SEQUENCE(1)"
+    ],
+    [
+      "formula",
+      "Plain!B1",
+      "=SEQUENCE(1)"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

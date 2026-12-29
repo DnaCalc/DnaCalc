@@ -272,6 +272,8 @@ pub(crate) fn worksheet_function_call_active() -> bool {
 /// `Send + Sync`) and forwards non-DNA COM references to Windows COM when enabled.
 pub(crate) struct SpreadsheetHost {
     base: Arc<dyn HostServices>,
+    /// What `SaveSetting` writes in a project that has no way to the person's settings: Guarded, or on a page.
+    own_settings: Option<Arc<dyn HostServices>>,
     #[cfg(not(target_arch = "wasm32"))]
     native_local: Option<Arc<dyn HostServices>>,
     /// Whether `base` came from a mounted [`crate::files::FileSession`].
@@ -399,7 +401,7 @@ impl SpreadsheetHost {
         calcforms: bool,
     ) -> Self {
         let mounted_host = context.files().map(crate::files::FileSession::host);
-        // A Linux file session supplies both the path map and the Declare service.
+        // A Linux or Mac file session supplies both the path map and the Declare service.
         // Its Windows shims use the same mounted namespace and current directory as VBA.
         let native_dynlink = if (cfg!(windows) || mounted_host.is_none())
             && context.policy().is_some()
@@ -436,6 +438,10 @@ impl SpreadsheetHost {
                 .then(crate::files::native_local_host),
             detached_workbooks,
             base,
+            own_settings: (cfg!(target_arch = "wasm32") || context.policy() == Some(crate::policy::PolicyMode::Safe)).then(|| {
+                let policy = HostPolicy { deterministic_mode: true, ..HostPolicy::default() };
+                HostBuilder::new().profile(HalProfileId::Linux).policy(policy).build()
+            }),
             has_mounted_files,
             model_id,
             external_model,
@@ -457,6 +463,9 @@ impl SpreadsheetHost {
     }
 
     fn settings(&self) -> &dyn ProcessEnvHal {
+        if let Some(own) = &self.own_settings {
+            return own.process();
+        }
         // The Linux settings store already serves mounted VBA sessions. Use it for hosted
         // workbooks too. The enclosing PolicyHost still mediates each settings operation.
         #[cfg(target_os = "linux")]
@@ -793,7 +802,7 @@ impl UiInteractionHal for SpreadsheetHost {
 
 /// Supply the platform facilities. The enclosing PolicyHost authorizes each Declare call.
 fn platform_services(allow_com: bool, allow_dynamic_link: bool) -> Option<Arc<dyn HostServices>> {
-    if !(cfg!(windows) || (cfg!(target_os = "linux") && allow_dynamic_link)) {
+    if !(cfg!(windows) || (cfg!(any(target_os = "linux", target_os = "macos")) && allow_dynamic_link)) {
         return None;
     }
     let policy = HostPolicy {

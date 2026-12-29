@@ -4,8 +4,10 @@
 
 use calc_skin::ViewId;
 use calc_skin::nodes::{CommandNode, NodeKind};
+use dna_kit::arrange::{grid, mini_app};
 use dna_kit::command_bar::{BarKind, command_bar_with};
 use dna_kit::{Session, Slot, dock, session};
+use dna_skin_runtime::workspace::{grid_look, is_grid};
 use leptos::prelude::*;
 use std::rc::Rc;
 
@@ -15,6 +17,7 @@ const MENU: &str = "views";
 const TOOL: &str = "views.tool.";
 const BESIDE: &str = "views.beside.";
 const PANEL: &str = "views.panel.";
+const LOOK: &str = "views.grid-menus";
 const PANELS: &str = "views.panels";
 /// The App of the workbook and the builder that makes it. One place, so that either is easy to move.
 const WORKBOOKS_OWN: [&str; 2] = ["app", "forms"];
@@ -28,8 +31,11 @@ fn workbooks_app(session: Session) -> Option<String> {
 }
 
 /// Every view is named the same way, whether it came with DNA Calc or is the person's own. The App is named
-/// as its workbook names it.
+/// as its workbook names it, and the Grid is the Grid with either of its looks.
 fn name(session: Session, view: &ViewId) -> String {
+    if is_grid(view) && grid::both(session) {
+        return session.view_name(&grid_look(false));
+    }
     match view.0 == calc_skin::Arrangement::APP {
         true => workbooks_app(session).unwrap_or_else(|| session.view_name(view)),
         false => session.view_name(view),
@@ -52,6 +58,9 @@ fn title(session: Session) -> String {
 /// beside a view, and Customize, a panel with what the person can change.
 fn groups(session: Session) -> Vec<Vec<CommandNode>> {
     let Some(now) = session.arrangement() else { return Vec::new() };
+    if mini_app::shows_only_app(session) {
+        return vec![vec![CommandNode::button("views.show-workbook", "Show the workbook…", mini_app::SHOW_WORKBOOK)]];
+    }
     let choices = arrangement::choices(session);
     let mut groups = Vec::new();
     let mut beside_it = Vec::new();
@@ -62,10 +71,19 @@ fn groups(session: Session) -> Vec<Vec<CommandNode>> {
         let has_app = workbooks_app(session).is_some();
         let listed = |id: &&ViewId| id.0 != calc_skin::Arrangement::APP || has_app || session.view() == **id;
         let (apps, views): (Vec<&ViewId>, Vec<&ViewId>) = choices.iter().filter(listed).partition(|id| WORKBOOKS_OWN.contains(&id.0.as_str()));
-        for group in [views, apps] {
+        for (group, own) in [(views, false), (apps, true)] {
             if !group.is_empty() {
-                groups.push(group.into_iter().map(|id| view_node("views.", session, id)).collect());
+                let mut entries: Vec<_> = group.into_iter().map(|id| view_node("views.", session, id)).collect();
+                if own && mini_app::is_one(session) {
+                    entries.push(CommandNode::button("views.app-only", "Show only the App", mini_app::APP_ONLY));
+                }
+                groups.push(entries);
             }
+        }
+        // The Grid's other look is a switch, there while the Grid has the input.
+        if grid::both(session) && is_grid(&session.view()) {
+            let label = "Retro";
+            groups.insert(1.min(groups.len()), vec![CommandNode::toggle(LOOK, label, grid::MENUS)]);
         }
         let mut beside: Vec<_> = choices.iter().filter(listed)
             .filter(|id| session.staged(Slot::Stage).as_ref() != Some(*id))
@@ -142,6 +160,9 @@ fn marked(session: Session, node: &CommandNode) -> Option<bool> {
             // A tool that keeps its own place does not say whether it is open.
             None => dock.movable.then(|| dock::placed(session, id).is_some()),
         };
+    }
+    if node.id == LOOK {
+        return Some(session.view() == grid_look(true));
     }
     if let Some(id) = node.id.strip_prefix(BESIDE) {
         return Some(session.staged(Slot::Companion).is_some_and(|view| view.0 == id));

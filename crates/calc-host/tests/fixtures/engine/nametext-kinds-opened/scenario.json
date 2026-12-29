@@ -1,0 +1,130 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "nametext-kinds-opened",
+  "shape": [
+    "names"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "implicit intersection of a name",
+    "statement": "A name can stand for one cell, a range, several areas or a calculation, and can change while a formula uses it."
+  },
+  "description": "=@Name in a file, for names of every kind: one cell, a range, two areas, in brackets, a constant, calculations and other names.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 4,
+          "A4": 8,
+          "F1": "=@One",
+          "G1": "=FORMULATEXT(F1)",
+          "F2": "=@Two",
+          "G2": "=FORMULATEXT(F2)",
+          "F3": "=@Uni",
+          "G3": "=FORMULATEXT(F3)",
+          "F4": "=@Paren",
+          "G4": "=FORMULATEXT(F4)",
+          "F5": "=@Const",
+          "G5": "=FORMULATEXT(F5)",
+          "F6": "=@Calc",
+          "G6": "=FORMULATEXT(F6)",
+          "F7": "=@Single",
+          "G7": "=FORMULATEXT(F7)",
+          "F8": "=@Off",
+          "G8": "=FORMULATEXT(F8)",
+          "F9": "=@OffOne",
+          "G9": "=FORMULATEXT(F9)",
+          "F10": "=@Idx",
+          "G10": "=FORMULATEXT(F10)",
+          "F11": "=@Choice",
+          "G11": "=FORMULATEXT(F11)",
+          "F12": "=@Alias",
+          "G12": "=FORMULATEXT(F12)",
+          "F13": "=@AliasOne",
+          "G13": "=FORMULATEXT(F13)",
+          "F14": "=@AliasUni",
+          "G14": "=FORMULATEXT(F14)",
+          "F15": "=@Meet",
+          "G15": "=FORMULATEXT(F15)",
+          "F16": "=@Arr",
+          "G16": "=FORMULATEXT(F16)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "One",
+        "refers_to": "=Grid!$A$1"
+      },
+      {
+        "name": "Two",
+        "refers_to": "=Grid!$A$1:$A$2"
+      },
+      {
+        "name": "Uni",
+        "refers_to": "=Grid!$A$1:$A$2,Grid!$A$3:$A$4"
+      },
+      {
+        "name": "Paren",
+        "refers_to": "=(Grid!$A$1:$A$2)"
+      },
+      {
+        "name": "Const",
+        "refers_to": "=0.05"
+      },
+      {
+        "name": "Calc",
+        "refers_to": "=Grid!$A$1:$A$2*2"
+      },
+      {
+        "name": "Single",
+        "refers_to": "=Grid!$A$1*2"
+      },
+      {
+        "name": "Off",
+        "refers_to": "=OFFSET(Grid!$A$1,0,0,2,1)"
+      },
+      {
+        "name": "OffOne",
+        "refers_to": "=OFFSET(Grid!$A$1,1,0)"
+      },
+      {
+        "name": "Idx",
+        "refers_to": "=INDEX(Grid!$A$1:$A$4,2)"
+      },
+      {
+        "name": "Choice",
+        "refers_to": "=CHOOSE(1,Grid!$A$1:$A$2)"
+      },
+      {
+        "name": "Alias",
+        "refers_to": "=Two"
+      },
+      {
+        "name": "AliasOne",
+        "refers_to": "=One"
+      },
+      {
+        "name": "AliasUni",
+        "refers_to": "=Uni"
+      },
+      {
+        "name": "Meet",
+        "refers_to": "=Grid!$A$1:$A$2 Grid!$A$2:$A$4"
+      },
+      {
+        "name": "Arr",
+        "refers_to": "={1,2}"
+      }
+    ]
+  },
+  "steps": [
+    [
+      "calculate-full"
+    ]
+  ]
+}

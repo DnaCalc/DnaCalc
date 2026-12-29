@@ -66,6 +66,7 @@ mod validation;
 mod validation_rule;
 mod waiting_macro;
 mod watched;
+mod what_if;
 mod wire_session;
 mod workbook_choices;
 
@@ -2283,6 +2284,14 @@ impl WorkbookPort for Connection {
                     return Err(Refusal::StaleSelection);
                 }
                 protection::unprotect(&mut state, target, secret)?;
+                return Ok(state.stamp());
+            }
+            Operation::CheckStructurePassword { workbook, credential } => {
+                let secret = self.take_secret(credential)?;
+                if workbook != before.workbook {
+                    return Err(Refusal::StaleSelection);
+                }
+                protection::check_structure(&state, secret.as_ref())?;
                 return Ok(state.stamp());
             }
             Operation::StepWorksheetZoom { workbook, sheet, inward } => {

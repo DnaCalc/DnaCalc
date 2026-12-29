@@ -68,6 +68,9 @@ impl WorkbookAutomation {
                     BookPart::Xml(XmlPlace::Part(_)) => ("CustomXMLParts", BookPart::Xml(XmlPlace::Parts(None))),
                     BookPart::Xml(_) => return self.xml_parent(target),
                     BookPart::Connection(_) if matches!(class_name(target), "TextConnection" | "OLEDBConnection" | "ODBCConnection" | "Ranges") => ("WorkbookConnection", part.clone()),
+                    BookPart::FrozenPane(number, _) => {
+                        return Ok(AutoValue::Object(object("Panes", ObjectKey::BookWindow { workbook: *workbook, number: *number })));
+                    }
                     BookPart::TableStyle(_) => ("TableStyles", BookPart::TableStyles),
                     BookPart::StyleElements(name) => ("TableStyle", BookPart::TableStyle(name.clone())),
                     BookPart::StyleElement(name, _, StylePart::Itself) => ("TableStyleElements", BookPart::StyleElements(name.clone())),
@@ -90,6 +93,10 @@ impl WorkbookAutomation {
                 let key = ObjectKey::BookPart { workbook: *workbook, part: collection };
                 self.with_target(target, |_, _| Ok(AutoValue::Object(object(class, key.clone()))))
             }
+            // The page breaks of several sheets.
+            _ if matches!(class_name(target), "HPageBreaks" | "VPageBreaks") && !matches!(target.key, ObjectKey::Report { .. }) => {
+                self.with_target(target, |_, _| Ok(AutoValue::Object(object("Sheets", target.key.clone()))))
+            }
             ObjectKey::Worksheet { workbook, .. }
             | ObjectKey::PivotCache { workbook, .. }
             | ObjectKey::Styles(workbook)
@@ -104,18 +111,16 @@ impl WorkbookAutomation {
                 // The font, interior or borders of the style.
                 _ => self.with_target(target, |_, _| Ok(AutoValue::Object(object("Style", target.key.clone())))),
             },
-            ObjectKey::RangeEdge { reference, .. } if class_name(target) == "Error" => self.with_range(target, |_, _, _, _| {
-                Ok(AutoValue::Object(object("Errors", ObjectKey::RangeEdge { reference: reference.clone(), edge: 0 })))
-            }),
+            ObjectKey::RangeEdge { .. } if class_name(target) == "Error" => {
+                self.about_same_cells(target, "Errors", |reference| ObjectKey::RangeEdge { reference, edge: 0 })
+            }
             // A color stop belongs to the stops, those to the gradient, and that to the interior.
             ObjectKey::RangeEdge { reference, .. } if matches!(class_name(target), "ColorStop" | "ColorStops" | "LinearGradient" | "RectangularGradient") => {
                 let interior = object("Interior", ObjectKey::RangeFormat(reference.clone()));
                 match class_name(target) {
-                    "ColorStop" => self.with_range(target, |_, _, _, _| {
-                        Ok(AutoValue::Object(object("ColorStops", ObjectKey::RangeEdge { reference: reference.clone(), edge: 0 })))
-                    }),
+                    "ColorStop" => self.about_same_cells(target, "ColorStops", |reference| ObjectKey::RangeEdge { reference, edge: 0 }),
                     "ColorStops" => self.invoke_named(&interior, "Gradient", InvokeKind::Get, &[]),
-                    _ => self.with_range(target, |_, _, _, _| Ok(AutoValue::Object(interior.clone()))),
+                    _ => self.about_same_cells(target, "Interior", ObjectKey::RangeFormat),
                 }
             }
             ObjectKey::RangeFormat(reference) if class_name(target) == "Hyperlinks" => {
@@ -130,7 +135,7 @@ impl WorkbookAutomation {
             ObjectKey::Host(_) if class_name(target).starts_with("FileDialog") && class_name(target) != "FileDialog" => {
                 small_objects::picker_owner(target)
             }
-            ObjectKey::Application | ObjectKey::AddIn(_) | ObjectKey::RecentFile(_) | ObjectKey::Windows(_) | ObjectKey::MultiThreadedCalculation | ObjectKey::Host(_) => {
+            ObjectKey::Application | ObjectKey::AddIn(_) | ObjectKey::RecentFile(_) | ObjectKey::Toolbar(_) | ObjectKey::Windows(_) | ObjectKey::MultiThreadedCalculation | ObjectKey::Host(_) => {
                 self.owned_application(target, call)
             }
             _ => Err(AutoError::not_modelled(call.label(), OWNERSHIP)),

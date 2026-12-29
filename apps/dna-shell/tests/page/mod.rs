@@ -72,6 +72,7 @@ impl Page {
             dna_view_notebook::install(registry);
             dna_view_map::install(registry);
             dna_view_board::install(registry);
+            dna_view_whatif::install(registry);
             dna_view_app::install(registry);
             dna_view_custom::install(registry);
             // The window's own tool, as the browser page and the desktop install it.

@@ -31,7 +31,7 @@ use super::kit::{self, Grid, fail, grid};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::variance_common::{VarianceDivisor, stdev_from_values, variance_from_values};
-use crate::value::{CalcValue, CellKey, CoreRef, GridArea, WorksheetErrorCode};
+use crate::value::{CalcValue, CellKey, CoreRef, GridArea, ReferenceLike, WorksheetErrorCode};
 use crate::FloatStatus;
 
 type W = WorksheetErrorCode;
@@ -351,13 +351,14 @@ fn criterion_verdict(site: &Site<'_>, criterion: &Criterion, cell: &CalcValue) -
 fn database_grid(
     site: &Site<'_>,
     a: &[CalcValue],
+    ready: bool,
     sv: &mut EvalServices<'_>,
 ) -> Step<(Grid, Option<BlankRecords>)> {
     if let CoreRef::Reference(reference) = a[0].core_ref()
         && let [area] = reference.areas()
     {
         let first = area.first();
-        let (grid, held_rows) = kit::used_grid(site, a, 0, 1, sv)?;
+        let (grid, held_rows) = kit::used_grid(site, a, 0, 1, ready, sv)?;
         let all_rows = area.row_count() as usize;
         let blank = (held_rows < all_rows).then(|| BlankRecords {
             sheet: area.sheet(),
@@ -367,6 +368,90 @@ fn database_grid(
         return Ok((grid, blank));
     }
     Ok((grid(site, a, 0, sv)?, None))
+}
+
+/// [`database_grid`] with the cells that are not worked out yet, by row and column of the grid, left blank. Of the
+/// field Excel reads only the records that meet the criteria, so `=DSUM(A1:B4,2,D1:D2)` in B4 is on no circular
+/// reference where its own record does not meet them (Excel 16.0.20729, engine case own-cell-left-out).
+fn database_ready(
+    site: &Site<'_>,
+    a: &[CalcValue],
+    sv: &mut EvalServices<'_>,
+) -> Step<(Grid, Option<BlankRecords>, Vec<(usize, usize)>)> {
+    let area = match (database_grid(site, a, true, sv), a[0].as_reference().map(|reference| reference.areas())) {
+        (Err(Exit::Fault(FunctionFault::ReferenceUnreadable { .. })), Some([area])) => *area,
+        (read, _) => return read.map(|(grid, blank)| (grid, blank, Vec::new())),
+    };
+    let cells = std::cell::RefCell::new(Vec::new());
+    let read = |sv: &mut EvalServices<'_>, part: GridArea| -> Step<bool> {
+        let before = cells.borrow().len();
+        let reader = super::aggregate::reader(site, sv, 0)?;
+        let read = super::aggregate::read_reference_by(site, reader, &ReferenceLike::area(part), 0, true, &mut |_, key, value| {
+            cells.borrow_mut().push((key, value.clone()));
+            Ok(())
+        });
+        match read {
+            Err(Exit::Fault(FunctionFault::ReferenceUnreadable { .. })) => {
+                cells.borrow_mut().truncate(before);
+                Ok(false)
+            }
+            read => read.map(|()| true),
+        }
+    };
+    // Halve what can't be read until single cells are left.
+    let mut unread = Vec::new();
+    let mut parts = vec![area];
+    while let Some(part) = parts.pop() {
+        if read(sv, part)? {
+            continue;
+        }
+        let (first, last) = (part.first(), part.last());
+        let key = |row, column| CellKey::new(part.sheet(), row, column).expect("a cell of the database");
+        let halves = if first == last {
+            unread.push(((first.row() - area.first().row()) as usize, (first.column() - area.first().column()) as usize));
+            continue;
+        } else if first.column() < last.column() {
+            let middle = (first.column() + last.column()) / 2;
+            [(first, key(last.row(), middle)), (key(first.row(), middle + 1), last)]
+        } else {
+            let middle = (first.row() + last.row()) / 2;
+            [(first, key(middle, last.column())), (key(middle + 1, first.column()), last)]
+        };
+        parts.extend(halves.map(|(first, last)| GridArea::new(first, last).expect("a part of the database")));
+    }
+    let cols = area.column_count() as usize;
+    let place = |key: CellKey| ((key.row() - area.first().row()) as usize, (key.column() - area.first().column()) as usize);
+    let held: Vec<_> = (cells.into_inner().into_iter())
+        .filter(|(_, value)| !matches!(value.core_ref(), CoreRef::Empty | CoreRef::Missing))
+        .map(|(key, value)| (place(key), value))
+        .collect();
+    let held_rows = held.iter().map(|((row, _), _)| row + 1).chain(unread.iter().map(|(row, _)| row + 1)).max().unwrap_or(1);
+    let rows = (held_rows + 1).min(area.row_count() as usize);
+    if rows as u64 * cols as u64 > kit::GRID_LIMIT {
+        return Err(site.not_modelled(Some(0)));
+    }
+    let mut grid = vec![CalcValue::empty(); rows * cols];
+    for ((row, column), value) in held {
+        grid[row * cols + column] = value;
+    }
+    let blank = (held_rows < area.row_count() as usize).then(|| BlankRecords {
+        sheet: area.sheet(),
+        first: area.first().row() + held_rows as u32,
+        last: area.last().row(),
+    });
+    Ok((Grid { rows, cols, cells: grid, held: true }, blank, unread))
+}
+
+/// Reads one column of the database, which leaves the wait for its cells that are not worked out yet.
+fn read_column(site: &Site<'_>, a: &[CalcValue], column: usize, sv: &mut EvalServices<'_>) -> Step<CalcValue> {
+    let unreadable = Exit::Fault(FunctionFault::ReferenceUnreadable { id: site.id(), index: 0 });
+    let Some([area]) = a[0].as_reference().map(|reference| reference.areas()) else { return Err(unreadable) };
+    let at = area.first().column() + column as u32;
+    let key = |row| CellKey::new(area.sheet(), row, at).expect("a cell of the database");
+    let part = GridArea::new(key(area.first().row()), key(area.last().row())).expect("a column of the database");
+    let reader = super::aggregate::reader(site, sv, 0)?;
+    super::aggregate::read_reference(site, reader, &ReferenceLike::area(part), 0, &mut |_, _, _| Ok(()))?;
+    Err(unreadable)
 }
 
 /// The rows of a database below its last held row, which its last record stands for.
@@ -408,7 +493,7 @@ pub fn records_meeting(
     let (list_area, criteria_area) = (area(0, list)?, area(2, criteria)?);
     let a = [list.clone(), CalcValue::missing(), criteria.clone()];
     let mut choose = || -> Step<Vec<usize>> {
-        let (database, blank_records) = database_grid(&site, &a, sv)?;
+        let (database, blank_records) = database_grid(&site, &a, false, sv)?;
         let headers = database.cells[..database.cols]
             .iter()
             .map(|cell| label(&site, 0, cell))
@@ -492,7 +577,7 @@ fn database(
             return fail(W::Value);
         }
     }
-    let (database, blank_records) = database_grid(site, a, sv)?;
+    let (database, blank_records, unread) = database_ready(site, a, sv)?;
     if database.rows == 0 || database.cols == 0 {
         return fail(W::Value);
     }
@@ -530,6 +615,10 @@ fn database(
         Some([area]) => Some(*area),
         _ => None,
     };
+    // A label or a condition that needs a cell not worked out yet waits for it, or is circular.
+    if let Some(&(_, column_of)) = unread.iter().find(|&&(row, at)| row == 0 || Some(at) != column) {
+        return read_column(site, a, column_of, sv);
+    }
     // A blank record gives a field nothing, so only a count of records asks for each of them.
     let each_blank = column.is_none() && blank_records.is_some();
     // The call's floating-point status ([`crate::float_status`]) starts clear; its criteria raise
@@ -551,6 +640,9 @@ fn database(
         }
         return site.number(count as f64);
     };
+    if unread.iter().any(|&(row, _)| records.contains(&(row - 1))) {
+        return read_column(site, a, column, sv);
+    }
     let cell = |record: usize| &database.cells[(record + 1) * database.cols + column];
     if kind == Kind::Get {
         // A record whose field cell is blank is not a value to get (Excel 16.0.20625,

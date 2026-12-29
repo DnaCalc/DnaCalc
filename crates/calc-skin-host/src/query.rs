@@ -750,6 +750,9 @@ pub(crate) fn invalidated(
         WorkbookQuery::PivotFreshness { .. } => authored || recalculated,
         WorkbookQuery::CalcState => true,
         WorkbookQuery::CalcChanges | WorkbookQuery::CalcIteration | WorkbookQuery::CalcExecution => recalculated,
+        WorkbookQuery::Responses { .. } | WorkbookQuery::Trials { .. } => authored || recalculated || rtd_changed,
+        WorkbookQuery::Drivers { .. } => authored || recalculated,
+        WorkbookQuery::ScenarioCases { .. } => authored,
         WorkbookQuery::Rules { .. } => authored || recalculated,
     }
 }
@@ -1624,7 +1627,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         | WorkbookQuery::Issues { .. }
         | WorkbookQuery::Structure { .. }
         | WorkbookQuery::OutputCandidates { .. } => Some("Choose a smaller worksheet area"),
-        WorkbookQuery::InputCandidates { .. } => Some("Choose a smaller worksheet area or open Forms maker"),
+        WorkbookQuery::InputCandidates { .. } => Some("Choose a smaller worksheet area or open the App builder"),
         WorkbookQuery::CalculationScope { .. } => Some("Show fewer results on the page"),
         WorkbookQuery::Objects { .. } => Some("Choose a sheet with fewer objects or increase the budget"),
         WorkbookQuery::ChartImage { .. } => Some("Choose a chart with fewer points"),
@@ -2322,6 +2325,32 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             };
             query::CalcIteration::encode(&evidence)?
         }
+        WorkbookQuery::Responses { of } => {
+            if of.len() > calc_skin::MOST_RESPONSES {
+                return Err(over_budget(of.len() as u64, 0));
+            }
+            let answers = of.iter().map(|&(reader, input)| {
+                let (reader, input) = (cell(reader)?, cell(input)?);
+                checked_sheet(host, Sheet::of(input.sheet()))?;
+                meter.work(1, 0, 0)?;
+                Ok(match host.response(reader, input) {
+                    Some(std::cmp::Ordering::Greater) => calc_skin::Response::Rises,
+                    Some(std::cmp::Ordering::Less) => calc_skin::Response::Falls,
+                    Some(std::cmp::Ordering::Equal) => calc_skin::Response::Stays,
+                    None => calc_skin::Response::Unknown,
+                })
+            }).collect::<Result<Vec<_>, Refusal>>()?;
+            query::ResponsesOf::encode(&answers)?
+        }
+        WorkbookQuery::Drivers { scope } => {
+            query::DriversOf::encode(&crate::what_if::drivers(state, scope, &mut meter)?)?
+        }
+        WorkbookQuery::Trials { states, results } => {
+            query::TrialsOf::encode(&crate::what_if::trials(host, states, results, &mut meter)?)?
+        }
+        WorkbookQuery::ScenarioCases { sheet } => {
+            query::ScenarioCasesOf::encode(&crate::what_if::cases(state, *sheet, &mut meter)?)?
+        }
         WorkbookQuery::ViewPart => {
             let part = host.model().view_part();
             let anchors = part
@@ -2690,6 +2719,11 @@ fn print_preview(
         if objects.unread_charts + objects.unread_drawings > 0 {
             return Err(unavailable("dc-971p.57", "Classic printing of worksheet objects"));
         }
+        // An embedded object or an ActiveX control is its picture; without one that can be drawn, paper would miss it (dc-zjsg.11).
+        let embedded = |drawing: &DrawingObject| host.loaded().sheet(id).is_some_and(|source| source.shapes().shapes.iter().any(|shape| shape.id == drawing.id && matches!(shape.kept.as_deref(), Some("OLE object" | "ActiveX control"))));
+        if let Some(object) = objects.drawings.iter().find(|drawing| drawing.picture.as_ref().is_some_and(|picture| picture.data_url.is_none()) && embedded(drawing)) {
+            return Err(unavailable("dc-971p.57", &format!("Printing the picture of {}", object.name)));
+        }
         if let Some(control) = objects.controls.iter().find(|control| control.frame.is_none()) {
             return Err(unavailable("dc-971p.57", &format!("Printing form control {}", control.name)));
         }
@@ -2736,7 +2770,8 @@ fn print_preview(
         let printable = drawing.frame.is_some() && if drawing.slicer.is_some() {
             true
         } else if drawing.kind == DrawingKind::Picture {
-            drawing.geometry.as_deref() == Some("rect")
+            // An embedded object's picture has no outline of its own.
+            drawing.geometry.as_deref().is_none_or(|outline| outline == "rect")
                 && drawing.picture.as_ref().is_some_and(|picture| picture.data_url.is_some())
         } else {
             // The page counts the images it waits for before printing, and not those inside a shape.

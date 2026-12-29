@@ -1,7 +1,7 @@
 //! Where the blocks of a model stand: from left to right in the direction of the wires, with the wires that close a
 //! loop below. A person can move a block; the rest keep their places.
 
-use crate::blocks::{Into, Kind, Picture};
+use crate::blocks::{Into, Kind, Picture, Wire};
 use std::collections::BTreeMap;
 
 pub(super) const WIDTH: f64 = 184.0;
@@ -43,13 +43,55 @@ pub(super) fn height(kind: Kind) -> f64 {
         Kind::Stock | Kind::Memory => 98.0,
         Kind::Clock => 60.0,
         Kind::Value => 58.0,
-        Kind::Range | Kind::Run | Kind::Table | Kind::Missing => 54.0,
+        Kind::Range | Kind::Table | Kind::Sheet | Kind::Region | Kind::Missing => 54.0,
+        Kind::Run => 74.0,
         _ => 78.0,
     }
 }
 
+/// The most blocks without a wire that stand in one column with the rest.
+const LOOSE: usize = 4;
+
 /// `moved` holds the places a person chose.
 pub(super) fn layout(picture: &Picture, moved: &BTreeMap<usize, (f64, f64)>) -> Layout {
+    let joined = |at: &usize| picture.wires.iter().any(|wire| wire.from == *at || wire.to == *at);
+    let (held, loose): (Vec<usize>, Vec<usize>) = (0..picture.blocks.len()).partition(joined);
+    if loose.len() <= LOOSE {
+        return flow(picture, moved);
+    }
+    // Many blocks that nothing joins would make one long column. They stand in rows below the rest.
+    let place = |at: usize| held.iter().position(|&held| held == at).expect("a block with a wire");
+    let part = Picture {
+        blocks: held.iter().map(|&at| picture.blocks[at].clone()).collect(),
+        wires: picture.wires.iter().map(|wire| Wire { from: place(wire.from), to: place(wire.to), ..*wire }).collect(),
+        ..Picture::default()
+    };
+    let drawn = flow(&part, &moved.iter().filter_map(|(at, spot)| Some((held.iter().position(|held| held == at)?, *spot))).collect());
+    let mut places = vec![Place::default(); picture.blocks.len()];
+    for (&at, spot) in held.iter().zip(&drawn.places) {
+        places[at] = *spot;
+    }
+    let across = ((drawn.width / (WIDTH + GAP_Y)) as usize).max((loose.len() as f64 * 1.2).sqrt().ceil() as usize).clamp(4, 7);
+    let mut y = drawn.height.max(MARGIN);
+    for row in loose.chunks(across) {
+        let tall = row.iter().map(|&at| height(picture.blocks[at].kind)).fold(0.0, f64::max);
+        for (column, &at) in row.iter().enumerate() {
+            let own = Place { x: MARGIN + column as f64 * (WIDTH + GAP_Y), y, height: height(picture.blocks[at].kind) };
+            places[at] = moved.get(&at).map_or(own, |&(x, y)| Place { x, y, ..own });
+        }
+        y += tall + GAP_Y;
+    }
+    let edge = |far: &dyn Fn(&Place) -> f64| places.iter().map(far).fold(0.0, f64::max) + MARGIN;
+    Layout {
+        width: drawn.width.max(edge(&|place| place.x + WIDTH)),
+        height: drawn.height.max(edge(&|place| place.y + place.height)),
+        wires: drawn.wires,
+        places,
+    }
+}
+
+/// The blocks in columns, each to the right of what it reads.
+fn flow(picture: &Picture, moved: &BTreeMap<usize, (f64, f64)>) -> Layout {
     let count = picture.blocks.len();
     if count == 0 {
         return Layout::default();
@@ -142,6 +184,17 @@ pub(super) fn layout(picture: &Picture, moved: &BTreeMap<usize, (f64, f64)>) -> 
                 middle[*at] = y;
             }
         }
+    }
+    // Blocks that nothing joins to the others drift away from them. A band across the whole picture with nothing in
+    // it is closed.
+    let mut down: Vec<usize> = (0..spots.len()).collect();
+    down.sort_by(|&a, &b| (middle[a] - spots[a].height / 2.0).total_cmp(&(middle[b] - spots[b].height / 2.0)));
+    let (mut reach, mut closed) = (f64::INFINITY, 0.0);
+    for at in down {
+        let top = middle[at] - closed - spots[at].height / 2.0;
+        closed += (top - reach - GAP_Y).max(0.0);
+        middle[at] -= closed;
+        reach = if reach.is_finite() { reach.max(middle[at] + spots[at].height / 2.0) } else { middle[at] + spots[at].height / 2.0 };
     }
     let top = (0..spots.len()).map(|at| middle[at] - spots[at].height / 2.0).fold(f64::INFINITY, f64::min);
     let left = |rank: usize| MARGIN + rank as f64 * (WIDTH + GAP_X);
@@ -289,16 +342,16 @@ fn ranks(picture: &Picture) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::blocks::{Block, Wire};
+    use crate::blocks::Block;
     use calc_skin::grid::{Area, Key};
 
     fn picture(kinds: &[Kind], wires: &[(usize, usize, Into)]) -> Picture {
         Picture {
             blocks: (1..).zip(kinds).map(|(row, &kind)| {
                 let at = Key(0, 0, row, 1);
-                Block { kind, area: Area(at, at), name: None, entry: String::new(), memory: None }
+                Block::new(kind, Area(at, at))
             }).collect(),
-            wires: wires.iter().map(|&(from, to, into)| Wire { from, to, into, dynamic: false }).collect(),
+            wires: wires.iter().map(|&(from, to, into)| Wire { from, to, into, dynamic: false, step: None }).collect(),
             ..Picture::default()
         }
     }
@@ -341,5 +394,33 @@ mod tests {
                 assert!(a.x != b.x || a.y + a.height <= b.y || b.y + b.height <= a.y, "{a:?} {b:?}");
             }
         }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_part_of_its_own_stands_right_below_the_rest() {
+        // A chain with two readers of its middle, and two blocks that only know each other.
+        let drawn = layout(&picture(&[Kind::Formula; 8], &[
+            (0, 1, Into::Formula), (1, 2, Into::Formula), (1, 3, Into::Formula), (1, 4, Into::Formula), (4, 5, Into::Formula), (6, 7, Into::Formula),
+        ]), &BTreeMap::new());
+        let mut bands: Vec<(f64, f64)> = drawn.places.iter().map(|place| (place.y, place.y + place.height)).collect();
+        bands.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut reach = bands[0].1;
+        for (top, bottom) in bands {
+            assert!(top <= reach + GAP_Y + 1.0, "nothing stands between {reach} and {top}");
+            reach = reach.max(bottom);
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn blocks_that_nothing_joins_stand_in_rows_below_the_rest() {
+        let book = picture(&[Kind::Sheet; 40], &[(3, 7, Into::Formula)]);
+        let drawn = layout(&book, &BTreeMap::new());
+        assert!(drawn.places[7].x > drawn.places[3].x && drawn.wires.len() == 1);
+        let below = drawn.places[3].y + drawn.places[3].height;
+        assert!(drawn.places.iter().enumerate().all(|(at, place)| at == 3 || at == 7 || place.y > below));
+        assert!(drawn.height < 700.0, "{}", drawn.height);
+        assert_eq!(drawn.places.iter().map(|place| (place.x as i64, place.y as i64)).collect::<std::collections::BTreeSet<_>>().len(), 40);
     }
 }

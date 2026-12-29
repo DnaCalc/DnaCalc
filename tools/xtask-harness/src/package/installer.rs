@@ -32,12 +32,13 @@ fn execute(raw: &[String]) -> Result<(), String> {
     }
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     let ws = Workspace::load(&cwd)?;
+    super::own_identity(&ws.root)?;
     let out = out.unwrap_or_else(|| ws.root.join("target/windows-msi"));
     let package_dir = match package_dir {
         Some(path) => path,
         None => {
             let path = ws.root.join("target/onecalc-package");
-            package(&ws, &path, false, true, None)?;
+            package(&ws, &path, false, true, false, None, None)?;
             path
         }
     };
@@ -70,9 +71,16 @@ fn execute(raw: &[String]) -> Result<(), String> {
         let extra = if folder == CALC_FOLDER { extra_names(&manifest["calc_files"]) } else { Vec::new() };
         // The folder's files beyond those that the source names are added to a copy of it.
         let copy = out.join(format!("{source}.wxs"));
-        if !extra.is_empty() {
-            let whole = fs::read_to_string(&source_file).map_err(|e| e.to_string())?;
-            fs::write(&copy, with_extra_files(&whole, &extra)?).map_err(|e| e.to_string())?;
+        let fork = calc_identity::THIS != calc_identity::OURS;
+        if !extra.is_empty() || fork {
+            let mut whole = fs::read_to_string(&source_file).map_err(|e| e.to_string())?;
+            if !extra.is_empty() {
+                whole = with_extra_files(&whole, &extra)?;
+            }
+            if fork {
+                whole = of_a_fork(&whole, &calc_identity::THIS);
+            }
+            fs::write(&copy, whole).map_err(|e| e.to_string())?;
         }
         let built = cargo::output(
             Command::new(&wixl)
@@ -99,7 +107,7 @@ fn execute(raw: &[String]) -> Result<(), String> {
                 ))
                 .arg("-o")
                 .arg(out.join(&name))
-                .arg(if extra.is_empty() { &source_file } else { &copy }),
+                .arg(if extra.is_empty() && !fork { &source_file } else { &copy }),
         )?;
         let _ = fs::remove_file(&copy);
         if !built.status.success() {
@@ -224,7 +232,7 @@ fn is_extra(name: &str) -> bool {
 
 fn extra_names(rows: &Value) -> Vec<String> {
     let names = rows.as_array().into_iter().flatten().filter_map(|row| row["name"].as_str());
-    names.filter(|name| !BASE.contains(name)).map(str::to_owned).collect()
+    names.filter(|name| !BASE.contains(name) && ![CLOCK, UNCERTAIN].contains(name)).map(str::to_owned).collect()
 }
 
 /// The folders that hold `names`, each after the one it is in; the program's own is "".
@@ -289,6 +297,23 @@ fn with_extra_files(source: &str, names: &[String]) -> Result<String, String> {
     Ok(format!("{before}{directories}{components}{feature}{features}{after}"))
 }
 
+/// The installer of a fork: its own name, and Guids made from ours and that name, the same from build to build. With ours it
+/// would take the place of an installed DNA Calc. The clock add-in (DnaCalc.Clock) stays one for all, as models name it.
+fn of_a_fork(source: &str, fork: &calc_identity::Identity) -> String {
+    let mut text = String::new();
+    let mut rest = source;
+    while let Some((at, mark)) = [" Guid=\"", " UpgradeCode=\""].iter().filter_map(|mark| rest.find(mark).map(|at| (at, mark))).min() {
+        let (before, after) = rest.split_at(at + mark.len());
+        let (guid, after) = after.split_once('"').unwrap_or((after, ""));
+        let own = guid_of(&calc_verdict::sha256_hex(format!("{}:{guid}", fork.name).as_bytes()));
+        text += &format!("{before}{own}\"");
+        rest = after;
+    }
+    text += rest;
+    let program = fork.com.prog_id.strip_suffix(".Application").unwrap_or(fork.com.prog_id);
+    text.replace("DnaCalc.Workbook", &format!("{program}.Workbook")).replace("DNA OneCalc", &format!("{} OneCalc", fork.name)).replace("DNA Calc", fork.name)
+}
+
 /// An update can add files to DNA Kode's folders that the MSI does not know: uninstalling removes them too. wixl has no
 /// word for this, so the rows are written into the finished MSI, by msibuild, which comes with it.
 fn remove_what_updates_added(msi: &Path, names: &[String]) -> Result<(), String> {
@@ -309,6 +334,8 @@ fn verify_payload(dir: &Path, rows: &Value, folder: &str) -> Result<(), String> 
     let mut expected = BASE.to_vec();
     if folder == FOLDER {
         expected.push(EXE);
+    } else {
+        expected.extend([CLOCK, UNCERTAIN]);
     }
     let rows = rows
         .as_array()
@@ -349,6 +376,26 @@ fn record_file(dir: &Path, name: &str) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Native-only: it reads the installers' sources.
+    #[test]
+    fn a_forks_installer_leaves_an_installed_dna_calc_alone() {
+        let fork = calc_identity::Identity {
+            name: "Acme Calc",
+            com: calc_identity::Com { prog_id: "AcmeCalc.Application", ..calc_identity::OURS.com },
+            ..calc_identity::OURS
+        };
+        for source in [include_str!("../../../../deploy/windows/dna-calc.wxs"), include_str!("../../../../deploy/windows/dna-onecalc.wxs")] {
+            let own = of_a_fork(source, &fork);
+            let guids = |text: &str| -> Vec<String> {
+                text.split(['"']).filter(|part| part.len() == 36 && part.matches('-').count() == 4).map(str::to_owned).collect()
+            };
+            assert_eq!(guids(source).len(), guids(&own).len());
+            assert!(guids(source).len() > 2 && guids(source).iter().all(|guid| !own.contains(guid.as_str())));
+            assert!(!own.contains("DNA Calc") && !own.contains("DnaCalc.Workbook") && own.contains("Name=\"Acme Calc"));
+            assert_eq!(own, of_a_fork(source, &fork));
+        }
+    }
 
     /// Native-only: validates package provenance and the MSI's numeric limits before invoking wixl.
     #[test]
@@ -409,7 +456,7 @@ mod tests {
             std::env::temp_dir().join(format!("dnacalc-installer-test-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let mut rows = Vec::new();
-        for name in [CALC_EXE, "XLCALL32.DLL", "README.txt", "LICENSE"] {
+        for name in [CALC_EXE, "XLCALL32.DLL", CLOCK, UNCERTAIN, "README.txt", "LICENSE"] {
             fs::write(dir.join(name), name).unwrap();
             rows.push(record_file(&dir, name).unwrap());
         }
@@ -424,6 +471,23 @@ mod tests {
         assert!(verify_payload(&dir, &rows, CALC_FOLDER).is_err());
         assert!(verify_payload(&dir, &json!([{ "name": "../outside" }]), CALC_FOLDER).is_err());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Native-only: the installer writes the entry by which Excel finds the clock, as the add-in itself does.
+    #[test]
+    fn the_installer_registers_the_clock_as_the_add_in_does() {
+        let source = include_str!("../../../../deploy/windows/dna-calc.wxs");
+        let add_in = include_str!("../../../../crates/calc-clock-addin/src/register.rs");
+        let class = add_in.split_once("from_u128(0x").unwrap().1.split_once(')').unwrap().0.replace('_', "-").to_uppercase();
+        assert_eq!(class.len(), 36);
+        assert!([CLOCK, UNCERTAIN].iter().all(|name| source.contains(&format!("Name=\"{name}\""))));
+        for entry in [
+            format!("Key=\"Software\\Classes\\DnaCalc.Clock\\CLSID\" Type=\"string\" Value=\"{{{class}}}\""),
+            format!("Key=\"Software\\Classes\\CLSID\\{{{class}}}\\InprocServer32\" Type=\"string\" Value=\"[INSTALLDIR]{CLOCK}\""),
+            format!("Key=\"Software\\Classes\\CLSID\\{{{class}}}\\InprocServer32\" Name=\"ThreadingModel\" Type=\"string\" Value=\"Apartment\""),
+        ] {
+            assert!(source.contains(&entry), "{entry}");
+        }
     }
 
     /// Native-only: DNA Kode's folders and CalcVBA's programs are in the source, in the folders they belong in.

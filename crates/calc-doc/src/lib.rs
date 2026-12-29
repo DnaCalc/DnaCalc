@@ -142,7 +142,7 @@ pub use blank::{
 };
 pub use calc_doc_model as model;
 pub use edit::{
-    EditError, PreparedEdit, prepare_edit, prepare_sheet_edit, prepare_structural_edit, vacates_chart_sheet,
+    EditError, PreparedEdit, accompanies_sheet, prepare_edit, prepare_sheet_edit, prepare_structural_edit, vacates_chart_sheet,
 };
 pub use error::{OpenError, PartReadError, UnsafeName};
 pub use load::{
@@ -150,7 +150,7 @@ pub use load::{
     ChartSeries, ColorScale, ColumnSpan, ConditionalFormat, ConditionalRule, CustomProperty,
     DataBar, DateSystem, DisplayObjects, DocumentProperties, theme_file, DrawingPoint, EditRange,
     FORMULA_MAX_UTF16_CODE_UNITS, FileProtection, FormulaRecord, IconSet, NO_ICON, LayoutWarning, LoadError,
-    LoadRepair, LoadedSheet, LoadedWorkbook, PropertiesError, PropertiesOfFile, PropertyKind, ReviewLink, ReviewNote,
+    LoadRepair, LoadedSheet, LoadedWorkbook, PropertiesError, PropertiesOfFile, PropertyKind, ReviewLink, ReviewNote, SheetPlaces,
     RowFormat, SharedFormula, SheetActiveXControl, SheetCharts, SheetGeometry, SheetReview,
     SheetView, SheetViewMode, SheetZooms, TextQueryTable, Threshold, Validation, load,
     load_preserving_sheet_ids,

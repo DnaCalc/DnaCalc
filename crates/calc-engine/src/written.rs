@@ -10,8 +10,10 @@ use std::ops::RangeInclusive;
 
 use calc_value::{CellKey, GridArea, SheetId};
 
-/// The rows of one block of the next level are 2 to this power.
+/// A block has 2 to this power rows, and a large one that many blocks.
 const SHIFT: u32 = 6;
+/// The part of a row that tells its place in its block.
+const ROW: u32 = (1 << SHIFT) - 1;
 
 /// The latest version of every written cell and area. A version is never lower than the one before.
 #[derive(Clone, Debug, Default)]
@@ -20,38 +22,53 @@ pub(crate) struct Written {
     areas: HashMap<GridArea, u64>,
 }
 
-/// The written rows of one column: each row, each block of 64 rows, each block of 4,096.
+/// The written rows of one column in blocks of 64, and the latest version in each 4,096 rows.
 #[derive(Clone, Debug, Default)]
-struct Column([BTreeMap<u32, u64>; 3]);
+struct Column {
+    blocks: BTreeMap<u32, Block>,
+    large: BTreeMap<u32, u64>,
+}
+
+/// The versions of 64 rows, 0 for one never written, and the latest of them.
+#[derive(Clone, Debug)]
+struct Block {
+    latest: u64,
+    rows: Box<[u64; 1 << SHIFT]>,
+}
 
 impl Column {
     fn note(&mut self, row: u32, version: u64) {
-        for (level, held) in self.0.iter_mut().enumerate() {
-            let held = held.entry(row >> (SHIFT * level as u32)).or_default();
+        let block = self.blocks.entry(row >> SHIFT).or_insert_with(|| Block { latest: 0, rows: Box::new([0; 1 << SHIFT]) });
+        let held = &mut block.rows[(row & ROW) as usize];
+        for held in [held, &mut block.latest, self.large.entry(row >> (2 * SHIFT)).or_default()] {
             *held = version.max(*held);
         }
     }
 
+    fn at(&self, row: u32) -> u64 {
+        self.blocks.get(&(row >> SHIFT)).map_or(0, |block| block.rows[(row & ROW) as usize])
+    }
+
     /// The latest version in `rows`: whole blocks where they fit, single rows at the ends.
     fn latest(&self, rows: RangeInclusive<u32>) -> u64 {
-        let (mut first, mut end) = (*rows.start(), *rows.end() + 1);
-        let mut latest = 0;
-        for (level, held) in self.0.iter().enumerate() {
-            let mut take = |from: u32, to: u32| {
-                if from < to {
-                    latest = held.range(from..to).map(|(_, version)| *version).fold(latest, u64::max);
+        let within = |from: u32, to: u32| {
+            let blocks = self.blocks.range(from >> SHIFT..to.div_ceil(1 << SHIFT).max(from >> SHIFT));
+            blocks.map(move |(at, block)| {
+                let start = at << SHIFT;
+                if from <= start && start + ROW < to {
+                    return block.latest;
                 }
-            };
-            let (up, down) = (first.div_ceil(1 << SHIFT) << SHIFT, end >> SHIFT << SHIFT);
-            if level + 1 == self.0.len() || up >= down {
-                take(first, end);
-                return latest;
-            }
-            take(first, up);
-            take(down, end);
-            (first, end) = (up >> SHIFT, down >> SHIFT);
+                let (first, end) = (from.max(start) - start, to.min(start + ROW + 1) - start);
+                block.rows[first as usize..end as usize].iter().copied().max().unwrap_or(0)
+            })
+        };
+        let (first, end) = (*rows.start(), *rows.end() + 1);
+        let (up, down) = (first.div_ceil(1 << (2 * SHIFT)), end >> (2 * SHIFT));
+        if up >= down {
+            return within(first, end).max().unwrap_or(0);
         }
-        latest
+        let large = self.large.range(up..down).map(|(_, version)| *version);
+        large.chain(within(first, up << (2 * SHIFT))).chain(within(down << (2 * SHIFT), end)).max().unwrap_or(0)
     }
 }
 
@@ -69,6 +86,11 @@ impl Written {
     /// The latest version of a write that meets `area`; 0 when there is none.
     pub(crate) fn latest(&self, area: GridArea) -> u64 {
         let (first, last) = (area.first(), area.last());
+        if first == last && self.areas.is_empty() {
+            // One cell, as nearly every formula reads them.
+            let column = self.columns.get(&(first.sheet(), first.column()));
+            return column.map_or(0, |column| column.at(first.row()));
+        }
         let cells = self
             .columns
             .range((first.sheet(), first.column())..=(first.sheet(), last.column()))
@@ -107,7 +129,8 @@ mod tests {
         };
         let (mut written, mut all) = (Written::default(), Vec::new());
         for version in 1..=600 {
-            let at = area(if version % 40 == 0 { 9 } else { 1 });
+            // The first hundred are cells only.
+            let at = area(if version > 100 && version % 40 == 0 { 9 } else { 1 });
             written.note(at, version);
             all.push((at, version));
             for height in [1, 70, 5_000, 1_048_576] {

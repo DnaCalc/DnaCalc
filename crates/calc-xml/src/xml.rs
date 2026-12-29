@@ -361,6 +361,17 @@ pub struct XmlReader<'a> {
     default_namespace: Option<Option<XmlStr>>,
     /// The depths of the open elements whose start tags may have declared a namespace.
     declaring: Vec<u32>,
+    /// The names of the open elements of a legacy drawing with line breaks written as in HTML, whose end tags are
+    /// checked here; `None` for any other part, whose end tags the inner reader checks.
+    html_breaks: Option<Vec<Vec<u8>>>,
+    /// The end of such a line break, which the next event gives.
+    break_end: Option<XmlName>,
+}
+
+/// Whether `text` is a legacy drawing in which a line of a text box ends with `<br>`, without an end tag: Excel writes
+/// it so in the text of buttons, labels and notes, and no other part may.
+fn has_html_breaks(text: &[u8]) -> bool {
+    text.trim_ascii_start().starts_with(b"<xml ") && text.windows(4).any(|tag| tag == b"<br>")
 }
 
 fn utf8(bytes: &[u8], position: u64) -> Result<String, XmlError> {
@@ -401,7 +412,8 @@ impl<'a> XmlReader<'a> {
         let mut inner = NsReader::from_reader(rest);
         let config = inner.config_mut();
         config.expand_empty_elements = true;
-        config.check_end_names = true;
+        let html_breaks = has_html_breaks(rest).then(Vec::new);
+        config.check_end_names = html_breaks.is_none();
         config.check_comments = true;
         let failure = if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
             Some(XmlError::UnsupportedEncoding {
@@ -429,7 +441,25 @@ impl<'a> XmlReader<'a> {
             span: (0, 0),
             default_namespace: None,
             declaring: Vec::new(),
+            html_breaks,
+            break_end: None,
         }
+    }
+
+    /// Notes the start tag `name`, whose range is `self.span`, and says whether it is a line break without an end tag.
+    fn starts_html_break(&mut self, name: &[u8]) -> bool {
+        let Some(open) = &mut self.html_breaks else { return false };
+        if name == b"br" && self.span.1 - self.span.0 == b"<br>".len() && !self.inner.get_ref().starts_with(b"</br>") {
+            return true;
+        }
+        open.push(name.to_vec());
+        false
+    }
+
+    /// Checks the end tag `name` where the inner reader doesn't.
+    fn ends_open_element(&mut self, name: &[u8]) -> Result<(), XmlError> {
+        let matches = self.html_breaks.as_mut().is_none_or(|open| open.pop().is_some_and(|open| open == name));
+        if matches { Ok(()) } else { Err(self.malformed("an end tag of another element")) }
     }
 
     /// The byte range of the part that the last event returned was read from: a start tag's
@@ -537,6 +567,9 @@ impl<'a> XmlReader<'a> {
                     if self.root_closed {
                         return Err(self.malformed("a second document element"));
                     }
+                    if self.starts_html_break(start.name().as_ref()) {
+                        continue;
+                    }
                     self.depth += 1;
                     skip_depth += 1;
                     if self.depth > self.limits.max_depth {
@@ -576,6 +609,7 @@ impl<'a> XmlReader<'a> {
                     }
                 }
                 Event::End(end) => {
+                    self.ends_open_element(end.name().as_ref())?;
                     let _ = self.element_name(end.name())?;
                     if self.declaring.last() == Some(&self.depth) {
                         self.declaring.pop();
@@ -625,6 +659,10 @@ impl<'a> XmlReader<'a> {
     }
 
     fn advance(&mut self) -> Result<Option<XmlEvent>, XmlError> {
+        if let Some(name) = self.break_end.take() {
+            self.span.0 = self.span.1;
+            return Ok(Some(XmlEvent::End(name)));
+        }
         loop {
             if self.done {
                 return Ok(None);
@@ -655,6 +693,11 @@ impl<'a> XmlReader<'a> {
                 Event::Start(start) => {
                     if self.root_closed {
                         return Err(self.malformed("a second document element"));
+                    }
+                    if self.starts_html_break(start.name().as_ref()) {
+                        let name = self.element_name(start.name())?;
+                        self.break_end = Some(name.clone());
+                        return Ok(Some(XmlEvent::Start(XmlElement { name, attributes: Vec::new() })));
                     }
                     self.depth += 1;
                     if self.depth > self.limits.max_depth {
@@ -702,6 +745,7 @@ impl<'a> XmlReader<'a> {
                     return Ok(Some(XmlEvent::Start(XmlElement { name, attributes })));
                 }
                 Event::End(end) => {
+                    self.ends_open_element(end.name().as_ref())?;
                     let name = self.element_name(end.name())?;
                     if self.declaring.last() == Some(&self.depth) {
                         self.declaring.pop();
@@ -908,6 +952,29 @@ mod tests {
         }
     }
 
+    /// Excel ends a line in the text of a button or a note with `<br>` alone. The break is an element without content,
+    /// and the rest of the legacy drawing reads as it stands.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_legacy_drawing_breaks_lines_as_html_does() {
+        let text = b"<xml xmlns:v=\"urn:v\"><v:t><font>a<br>b</font></v:t><v:s/></xml>";
+        let mut reader = XmlReader::new(text, XmlLimits::default());
+        let mut read = Vec::new();
+        while let Some(event) = reader.next_event().unwrap() {
+            let (from, to) = reader.span();
+            let source = String::from_utf8_lossy(&text[from..to]).into_owned();
+            read.push(match event {
+                XmlEvent::Start(element) => format!("+{} {source}", element.name.local.as_str()),
+                XmlEvent::End(name) => format!("-{} {source}", name.local.as_str()),
+                XmlEvent::Text(text) => text,
+            });
+        }
+        assert_eq!(
+            read[1..].join("|"),
+            "+t <v:t>|+font <font>|a|+br <br>|-br |b|-font </font>|-t </v:t>|+s <v:s/>|-s |-xml </xml>"
+        );
+    }
+
     /// The end of the document element skipped after its start tag, or the refusal.
     fn skip_through(text: &[u8], limits: XmlLimits) -> Result<usize, XmlError> {
         let mut reader = XmlReader::new(text, limits);
@@ -945,6 +1012,11 @@ mod tests {
             br#"<r xmlns="urn:x"><a xmlns="urn:y"><b/></a><b/></r>"#.to_vec(),
             b"<r><a></b></r>".to_vec(),
             b"<r><a>".to_vec(),
+            // Line breaks of a legacy drawing, without an end tag, and the same in any other part.
+            b"<xml xmlns:v=\"urn:v\"><v:t><font>a<br>\r\n </font><b>c<br/>d<br></br></b></v:t></xml>".to_vec(),
+            b"<xml xmlns:v=\"urn:v\"><v:t>a<br></v:u></xml>".to_vec(),
+            b"<xml xmlns:v=\"urn:v\"><v:t>a<br>".to_vec(),
+            b"<r><a>b<br></a></r>".to_vec(),
             b"<r><a/>".to_vec(),
             b"<r><!DOCTYPE x></r>".to_vec(),
             b"<r><?xml version=\"1.0\"?></r>".to_vec(),

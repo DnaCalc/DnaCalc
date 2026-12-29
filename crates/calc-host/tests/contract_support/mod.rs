@@ -30,6 +30,9 @@ fn calculation(calculation: &Calculation) -> String {
                 pass(version);
             }
         }
+        if let Some(version) = &mut reads.cells.value {
+            pass(version);
+        }
         let (destination, observed) = (stamp.destination(), stamp.observed());
         (destination, target, observed, origin, since, reads, certification, stamp.completion)
     });

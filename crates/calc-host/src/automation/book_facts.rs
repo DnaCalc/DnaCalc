@@ -418,15 +418,13 @@ impl WorkbookAutomation {
         let color = match call.member.name.as_str() {
             "Color" if matches!(call.arg(0), AutoValue::Bool(false)) => None,
             "Color" => {
-                let rgb = u32::try_from(geometry::integer(call.arg(0))?).ok().filter(|rgb| *rgb <= 0xFF_FFFF).ok_or_else(refused)?;
-                let text = format!("{:06X}", (rgb & 0xFF) << 16 | rgb & 0xFF00 | rgb >> 16);
+                let crate::FillColor::Rgb(text) = super::formatting::color_of(call)? else { return Err(refused()) };
                 crate::format::color(&text).map_err(|_| refused())?
             }
             "ColorIndex" => match geometry::integer(call.arg(0))? {
                 -4142 => None,
                 index @ 1..=56 => Some(calc_doc_model::StyleColor { indexed: Some((index + 7).to_string()), ..Default::default() }),
-                0 | 57.. => return Err(AutoError::excel(9, "Subscript out of range")),
-                _ => return Err(refused()),
+                _ => return Err(AutoError::excel(9, "Subscript out of range")),
             },
             // A tint of 0 leaves the color as it is, which is what the recorder writes.
             "TintAndShade" if super::report_draw::number(call.arg(0))? == 0.0 => {
@@ -439,11 +437,8 @@ impl WorkbookAutomation {
 
     fn change_sheet(&self, target: &ObjectRef, call: &Call<'_>, edit: impl Fn(SheetId) -> CellEdit) -> Reply {
         let ObjectKey::Report { sheet, .. } = target.key else { return Err(geometry::type_mismatch()) };
-        self.mutate_with_owner(target, call, RANGES, |session, _| {
-            // Protection leaves the tab of a chart sheet as it is to change.
-            if !crate::chart::is_chart_sheet(session.host(), sheet) {
-                self.guard_edit_as(session, sheet, crate::ProtectedEdit::Sheet, refused)?;
-            }
+        // The tab of a protected sheet changes too (Excel 16.0.20729).
+        self.mutate_with_owner(target, call, RANGES, |_, _| {
             Ok(SessionCommand::Edit { edits: vec![edit(sheet)] })
         })
     }
@@ -451,7 +446,16 @@ impl WorkbookAutomation {
     fn change_outline(&self, target: &ObjectRef, call: &Call<'_>, rows: bool, change: OutlineChange) -> Reply {
         let ObjectKey::Report { sheet, .. } = target.key else { return Err(geometry::type_mismatch()) };
         self.mutate_with_owner(target, call, RANGES, |session, _| {
-            self.guard_edit_as(session, sheet, crate::ProtectedEdit::Sheet, refused)?;
+            // AllowFormattingRows lets rows close and open (Excel 16.0.20729).
+            let edit = match (call.member.name.as_str(), rows) {
+                ("ShowLevels", true) => crate::ProtectedEdit::Rows,
+                ("ShowLevels", false) => crate::ProtectedEdit::Columns,
+                _ => crate::ProtectedEdit::Sheet,
+            };
+            self.guard_edit_as(session, sheet, edit, || match call.member.name.as_str() {
+                "ShowLevels" => super::protection::protected_command(),
+                name => AutoError::excel(1004, format!("Unable to set the {name} property of the Outline class")),
+            })?;
             let revision = session.host().revision().get();
             Ok(SessionCommand::Command(WorkbookCommand::Outline { sheet, rows, revision, change: change.clone() }))
         })

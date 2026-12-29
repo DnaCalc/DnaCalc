@@ -146,7 +146,7 @@ pub(crate) fn check_copyable(
         return refuse("a chart that could not be read in place of cells");
     }
     if crate::shapes::for_sheet_copy(host, source).is_err() {
-        return refuse("SmartArt, an equation, ink, a slicer or another object that cannot be copied");
+        return refuse("SmartArt, ink, a slicer or another object that cannot be copied");
     }
     if defs.scenarios(source).is_some() {
         return refuse("scenarios");
@@ -423,6 +423,9 @@ pub(crate) fn prepare(
     }
     // A button's macro stays that of the source where this has macros. Else it is looked for in the workbook of the copy.
     if from.is_some() {
+        if shapes.iter().any(calc_doc_model::Shape::holds_equation) {
+            return Err(SheetCopyRefusal::NotModelled { what: "an equation that goes to another workbook".into(), owner: OWNER });
+        }
         let home = host.model().definitions().macro_enabled().then_some(source_name.as_str());
         shapes.iter_mut().for_each(|shape| crate::shapes::without_file(shape, home));
     }
@@ -445,6 +448,19 @@ pub(crate) fn prepare(
     }
     if !controls.is_empty() {
         edits.push(CellEdit::Controls { sheet: added, controls });
+    }
+    // The order that a session gave the objects goes along.
+    if !defs.stacking(source).is_empty() {
+        use calc_doc_model::DrawnObject;
+        let parts: Vec<String> = edits.iter().filter_map(|edit| if let CellEdit::Charts { charts, .. } = edit { Some(charts) } else { None })
+            .flatten().map(|chart| chart.part.clone()).collect();
+        let order = host.drawing_order(source).into_iter().map(|item| match item {
+            crate::DrawingItem::Chart(at) => DrawnObject::Chart(parts[at].clone()),
+            crate::DrawingItem::Shape(id) if host.shapes(source).iter().any(|shape| shape.id == id && shape.kept.is_some()) => DrawnObject::Shape(numbered(id)),
+            crate::DrawingItem::Shape(id) => DrawnObject::Shape(id),
+            crate::DrawingItem::Control(id) => DrawnObject::Control(numbered(id)),
+        }).collect();
+        edits.push(CellEdit::Stacking { sheet: added, order });
     }
     let groups = crate::sparklines::for_sheet_copy(host, source, &name);
     if !groups.is_empty() {

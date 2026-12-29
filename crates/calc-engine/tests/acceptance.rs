@@ -5056,6 +5056,55 @@ fn dc_m3u__data_tables() {
     assert_eq!(state.stale(&root), Some(vec![]));
 }
 
+/// Each cell of a what-if table draws random numbers of its own, also where the formula reads a cell that draws and no
+/// input cell, and draws again at every calculation (Excel 16.0.20729, engine questions trialstale-draws). An input cell
+/// that draws leaves the table as it is until everything is calculated.
+#[test]
+fn a_what_if_table_draws_anew_for_every_cell() {
+    use calc_doc_model::{DataTable, DataTableInputs};
+    let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+    let s = ids.issue().unwrap();
+    let c = |row, column| CellKey::new(s, row, column).unwrap();
+    let cells = vec![
+        (c(1, 1), formula("RAND()")),
+        (c(3, 3), formula("B1+A1")),
+        (c(3, 4), formula("RAND()+B1*0")),
+        (c(4, 2), number(1.0)),
+        (c(5, 2), number(1.0)),
+        // A second table, whose input cell draws.
+        (c(1, 8), formula("RAND()")),
+        (c(1, 9), number(1.0)),
+        (c(3, 9), formula("H1+I1")),
+        (c(4, 8), number(7.0)),
+    ];
+    let tables = vec![
+        DataTable::new(area(s, 4, 3, 5, 4), DataTableInputs::Column(c(1, 2))).unwrap(),
+        DataTable::new(area(s, 4, 9, 4, 9), DataTableInputs::Column(c(1, 8))).unwrap(),
+    ];
+    let root =
+        l3_root(&[(s, "Draws")], cells, Definitions::new(vec![], vec![], vec![], []).with_data_tables(tables));
+    let mut state = EngineState::new(&root);
+    recalc(&mut state, &root, &mut Unobserved);
+    let drawn = |state: &EngineState| -> Vec<u64> {
+        let cells = [c(4, 3), c(5, 3), c(4, 4), c(5, 4), c(3, 3)];
+        cells.iter().map(|cell| l1_value(state, *cell).as_number().unwrap().to_bits()).collect()
+    };
+    let first = drawn(&state);
+    assert_eq!(first.iter().collect::<std::collections::BTreeSet<_>>().len(), 5, "every cell its own number");
+    assert_eq!(l1_value(&state, c(4, 9)), CalcValue::number(8.0));
+
+    let root = edit(&mut state, &root, vec![set(c(1, 9), number(2.0))]);
+    recalc(&mut state, &root, &mut Unobserved);
+    let second = drawn(&state);
+    assert!(first.iter().zip(&second).all(|(first, second)| first != second), "drawn again");
+    assert_eq!(l1_value(&state, c(4, 9)), CalcValue::number(8.0), "the change of I1 goes through I3 alone");
+    assert!(!state.needs_recalc(&root) && !state.formulas_wait());
+
+    state.mark_all_pending();
+    recalc(&mut state, &root, &mut Unobserved);
+    assert_eq!(l1_value(&state, c(4, 9)), CalcValue::number(9.0));
+}
+
 /// Every cell of a what-if table is its formula's value in a workbook whose input cells hold the
 /// cell's row and column values (dc-o2rgq), whatever the shape of the reads that meet the
 /// substituted cells: one cell, an input beside formulas, a block with cells of its own between
@@ -5566,7 +5615,7 @@ fn contract_successor_rejects_conflicts_and_reuses_independent_spill() {
     );
     assert_ne!(
         book.state.requirement_at(b).unwrap().required,
-        prior_c.reads.dependencies[0].versions.required
+        prior_c.reads.cells.required
     );
     let old = book.hold_candidates(calc_engine::EvalSelection::DirtyAndVolatile);
     let old_id = old.admission().command;
@@ -7632,7 +7681,9 @@ fn names_are_reference_or_value_participants_with_contextual_alias_edges() {
             (at(b, 1, 5), formula("ISREF(Amount)")),
             (at(b, 1, 6), formula("Outer+Outer")),
             (at(b, 1, 7), formula("Outer")),
+            // INDIRECT takes no name of another name (Excel 16.0.20729, engine case nametext-indirect).
             (at(b, 1, 8), formula("SUM(INDIRECT(\"One!Alias\"))")),
+            (at(b, 1, 9), formula("SUM(INDIRECT(\"One!Block\"))")),
         ],
         Definitions::new(
             vec![],
@@ -7655,7 +7706,8 @@ fn names_are_reference_or_value_participants_with_contextual_alias_edges() {
     assert_eq!(l1_value(&state, at(b, 1, 3)), CalcValue::logical(true));
     assert_eq!(l1_value(&state, at(b, 1, 4)), CalcValue::number(2.0));
     assert_eq!(l1_value(&state, at(b, 1, 5)), CalcValue::logical(false));
-    assert_eq!(l1_value(&state, at(b, 1, 8)), CalcValue::number(7.0));
+    assert_eq!(l1_value(&state, at(b, 1, 8)), CalcValue::error(WorksheetErrorCode::Ref));
+    assert_eq!(l1_value(&state, at(b, 1, 9)), CalcValue::number(7.0));
     let table = root.definitions().name_table();
     let alias = table.lookup(NameScope::Sheet(a), "Alias").unwrap().id();
     let block = table.lookup(NameScope::Sheet(a), "Block").unwrap().id();
@@ -7693,7 +7745,8 @@ fn names_are_reference_or_value_participants_with_contextual_alias_edges() {
     recalc(&mut state, &root, &mut Unobserved);
     assert_eq!(l1_value(&state, at(b, 1, 2)), CalcValue::number(3.0));
     assert_eq!(l1_value(&state, at(b, 1, 4)), CalcValue::number(1.0));
-    assert_eq!(l1_value(&state, at(b, 1, 8)), CalcValue::number(3.0));
+    assert_eq!(l1_value(&state, at(b, 1, 8)), CalcValue::error(WorksheetErrorCode::Ref));
+    assert_eq!(l1_value(&state, at(b, 1, 9)), CalcValue::number(3.0));
     assert_eq!(
         root.definitions()
             .name_table()
@@ -7717,7 +7770,9 @@ fn names_dynamic_indirect_misses_follow_scoped_creation_and_delete_recreate() {
             (c(2), number(22.0)),
             (c(3), formula("INDIRECT(\"Future\")")),
             (c(4), formula("IF(FALSE,INDIRECT(\"Unseen\"),9)")),
-            (c(5), formula("INDIRECT(\"Alias\")")),
+            (c(5), formula("SUM(Alias)")),
+            // The name of another name (Excel 16.0.20729, engine case nametext-indirect).
+            (c(6), formula("INDIRECT(\"Alias\")")),
         ],
         Definitions::new(
             vec![],
@@ -7750,6 +7805,7 @@ fn names_dynamic_indirect_misses_follow_scoped_creation_and_delete_recreate() {
     recalc(&mut state, &root, &mut Unobserved);
     assert_eq!(l1_value(&state, c(3)), CalcValue::number(11.0));
     assert_eq!(l1_value(&state, c(5)), CalcValue::number(11.0));
+    assert_eq!(l1_value(&state, c(6)), CalcValue::error(WorksheetErrorCode::Ref));
     let alias = root
         .definitions()
         .name_table()
@@ -7791,6 +7847,7 @@ fn names_dynamic_indirect_misses_follow_scoped_creation_and_delete_recreate() {
     );
     assert!(state.name_node(&root, old).is_none());
     assert_eq!(l1_value(&state, c(5)), CalcValue::number(22.0));
+    assert_eq!(l1_value(&state, c(6)), CalcValue::error(WorksheetErrorCode::Ref));
     let current = root
         .definitions()
         .name_table()
@@ -7799,7 +7856,7 @@ fn names_dynamic_indirect_misses_follow_scoped_creation_and_delete_recreate() {
         .id();
     assert_eq!(state.name_prerequisites(alias), [current]);
     assert!(state.name_dependents(old).is_empty());
-    root = edit(&mut state, &root, vec![clear(GridArea::cell(c(5)))]);
+    root = edit(&mut state, &root, [c(5), c(6)].map(|at| clear(GridArea::cell(at))).to_vec());
     recalc(&mut state, &root, &mut Unobserved);
     assert!(state.name_prerequisites(alias).is_empty());
     assert!(state.name_dependents(alias).is_empty());
@@ -7870,13 +7927,14 @@ fn names_nested_workbook_aliases_preserve_their_use_context() {
     for (col, value) in [
         (2, 93.0),
         (3, 93.0),
-        (4, 93.0),
         (5, 3.0),
         (6, 90.0),
-        (7, 3.0),
-        (8, 90.0),
     ] {
         assert_eq!(l1_value(&state, at(b, 1, col)), CalcValue::number(value));
+    }
+    // INDIRECT takes no name of another name (Excel 16.0.20729, engine case nametext-indirect).
+    for col in [4, 7, 8] {
+        assert_eq!(l1_value(&state, at(b, 1, col)), CalcValue::error(WorksheetErrorCode::Ref));
     }
     let old = state.requirement_at(at(b, 1, 6)).unwrap();
     root = edit(
@@ -7895,13 +7953,14 @@ fn names_nested_workbook_aliases_preserve_their_use_context() {
     for (col, value) in [
         (2, 97.0),
         (3, 97.0),
-        (4, 97.0),
         (5, 7.0),
         (6, 90.0),
-        (7, 7.0),
-        (8, 90.0),
     ] {
         assert_eq!(l1_value(&state, at(b, 1, col)), CalcValue::number(value));
+    }
+    // INDIRECT takes no name of another name (Excel 16.0.20729, engine case nametext-indirect).
+    for col in [4, 7, 8] {
+        assert_eq!(l1_value(&state, at(b, 1, col)), CalcValue::error(WorksheetErrorCode::Ref));
     }
 }
 

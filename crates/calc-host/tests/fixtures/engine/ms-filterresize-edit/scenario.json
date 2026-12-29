@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-filterresize-edit",
+  "shape": [
+    "filterresize"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/reapply-a-filter-and-sort-or-clear-a-filter",
+    "section": "Reapply a filter and sort, or clear a filter",
+    "statement": "Applying a filter again can change the results after data is added, edited or removed, or after formulas recalculate."
+  },
+  "description": "Change a filtered 4 to 3. Extend Stock over a matching value and reissue the filter.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Amount",
+          "A2": 2,
+          "A3": 4,
+          "A4": 1,
+          "F1": "=SUBTOTAL(9,Stock[Amount])"
+        },
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "A1:A3"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:A3",1,"<4"],
+    ["set","Grid!A3",3],
+    ["table-resize","Stock","Grid!A1:A4"],
+    ["calculate"],
+    ["filter","Grid!A1:A4",1,"<4"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -320,7 +320,7 @@ impl Step {
         }
         let held: BTreeSet<CellKey> = held.iter().flat_map(|held| held.cells()).collect();
         let mut found = BTreeSet::new();
-        for area in touched(&self.forward) {
+        for area in GridArea::join_all(touched(&self.forward)) {
             let formulas = model.cells(area).into_iter().flatten().filter(|(_, input)| matches!(input, CellInput::Formula(_)));
             found.extend(formulas.map(|(at, _)| at).filter(|at| !held.contains(at)));
         }
@@ -357,7 +357,7 @@ pub(crate) fn shown_where(
     edits: &[CellEdit],
     lost: &[CellKey],
 ) -> calc_engine::DeletedResults {
-    let mut areas = touched(edits);
+    let mut areas = GridArea::join_all(touched(edits));
     for edit in edits {
         if let CellEdit::Merges { sheet, areas: merges } = edit {
             let before = model.definitions().merges(*sheet).unwrap_or_default();
@@ -379,7 +379,7 @@ fn only_whole(definitions: &calc_doc_model::Definitions, model: &ModelRoot, edit
         CellEdit::Tables(tables) => Some(tables),
         _ => None,
     });
-    let areas = touched(edits);
+    let areas = GridArea::join_all(touched(edits));
     let formulas_change = tables.is_some_and(|tables| {
         definitions.tables().iter().any(|old| match tables.iter().find(|new| new.part == old.part) {
             None => true,
@@ -449,7 +449,8 @@ pub(crate) fn inverse_coordinates(
 /// The areas each edit touches, each once, in order.
 pub(crate) fn touched(edits: &[CellEdit]) -> Vec<GridArea> {
     let mut areas: Vec<GridArea> = Vec::new();
-    let mut seen = std::collections::HashSet::new();
+    // None is there twice while they are single cells in order, as a block is written.
+    let mut seen: Option<std::collections::HashSet<GridArea>> = None;
     for edit in edits {
         let area = match edit {
             CellEdit::Set { at, .. } => GridArea::cell(*at),
@@ -467,6 +468,7 @@ pub(crate) fn touched(edits: &[CellEdit]) -> Vec<GridArea> {
             | CellEdit::Charts { .. }
             | CellEdit::Shapes { .. }
             | CellEdit::Controls { .. }
+            | CellEdit::Stacking { .. }
             | CellEdit::Sparklines { .. }
             | CellEdit::PageSetup { .. }
             | CellEdit::TabColor { .. }
@@ -492,7 +494,11 @@ pub(crate) fn touched(edits: &[CellEdit]) -> Vec<GridArea> {
             | CellEdit::RestoreNames(_)
             | CellEdit::SetIteration(_) => continue,
         };
-        if seen.insert(area) {
+        let follows = areas.last().is_none_or(|last| last.first() < area.first()) && area.cell_count() == 1;
+        if seen.is_none() && !follows {
+            seen = Some(areas.iter().copied().collect());
+        }
+        if seen.as_mut().is_none_or(|seen| seen.insert(area)) {
             areas.push(area);
         }
     }
@@ -543,7 +549,8 @@ pub(crate) fn inverse(
             deleted: Default::default(),
         });
     }
-    let areas = touched(edits);
+    let written = touched(edits);
+    let areas = GridArea::join_all(written.iter().copied());
     let definitions = model.definitions();
     let mut arrays = Vec::new();
     for area in &areas {
@@ -569,18 +576,14 @@ pub(crate) fn inverse(
     // The inputs to put back: those of the touched areas, and those of each array formula's area
     // that is authored again, which re-authoring it clears (a value in a dynamic array's area,
     // which blocks its spill, lies outside the touched areas when only the anchor was edited).
-    let mut prior = BTreeMap::new();
     let restored = arrays.iter().map(|array| array.area());
-    for area in areas.iter().copied().chain(restored) {
-        for (at, input) in model.cells(area).into_iter().flatten() {
-            prior.entry(at).or_insert_with(|| input.clone());
-        }
-    }
+    let cells = areas.into_iter().chain(restored).flat_map(|area| model.cells(area).into_iter().flatten());
+    let mut prior: BTreeMap<_, _> = cells.map(|(at, input)| (at, input.clone())).collect();
     // A file holds the #SPILL! of a pivot without room in its cell; the pivot shows it, and no command can write it.
     prior.retain(|at, input| {
         !matches!(input, CellInput::Error(_)) || !definitions.pivots().tables().any(|table| table.collapsed && table.area.contains(*at))
     });
-    let mut inverse: Vec<CellEdit> = areas
+    let mut inverse: Vec<CellEdit> = written
         .into_iter()
         .map(|area| CellEdit::Clear { area })
         .collect();
@@ -734,6 +737,17 @@ pub(crate) fn inverse(
             inverse.push(CellEdit::Controls {
                 sheet: *sheet,
                 controls: definitions.controls(*sheet).to_vec(),
+            });
+        }
+    }
+    let mut stacking_sheets = BTreeSet::new();
+    for edit in edits {
+        if let CellEdit::Stacking { sheet, .. } = edit
+            && stacking_sheets.insert(*sheet)
+        {
+            inverse.push(CellEdit::Stacking {
+                sheet: *sheet,
+                order: definitions.stacking(*sheet).to_vec(),
             });
         }
     }

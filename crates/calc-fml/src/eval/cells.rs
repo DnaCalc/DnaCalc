@@ -479,8 +479,8 @@ impl CellReader for ReaderCells<'_, '_> {
         self.shared.reader.borrow_mut().keep_sum(area, crate::reference::AreaSum { sum, blanks: Vec::new() });
     }
 
-    fn shared_cells(&mut self, area: GridArea) -> Option<std::sync::Arc<calc_func::HeldCells>> {
-        self.shared.reader.borrow_mut().shared_cells(self.shared.request, area).map(|kept| kept.cells)
+    fn shared_cells(&mut self, area: GridArea, stops_at_error: bool) -> Option<std::sync::Arc<calc_func::HeldCells>> {
+        self.shared.reader.borrow_mut().shared_cells(self.shared.request, area, stops_at_error).map(|kept| kept.cells)
     }
 
     fn wants_cells(&mut self, area: GridArea) -> bool {

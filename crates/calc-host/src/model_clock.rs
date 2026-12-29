@@ -1,72 +1,27 @@
-//! An in-process RTD clock driven by elapsed time supplied by the workbook owner.
+//! An in-process RTD clock driven by elapsed time supplied by the workbook owner. It counts with calc-clock, as the
+//! add-in that serves the same name to Excel does, and it is asked before any server that is registered.
 
 use crate::{
     FormulaResult, HostState, RtdConnection, RtdConnector, RtdLease, TopicKey,
     value::{CalcValue, CellKey},
 };
+use calc_clock::{Controls, PROG_ID, Ticker};
 use calc_doc_model::CellInput;
 use calc_fml::reference::column_letters;
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc, time::Duration};
-
-pub(crate) const PROG_ID: &str = "dnacalc.clock";
-const MAX_TICK: u64 = 1 << 53;
-
-#[derive(Debug)]
-struct Controls {
-    period: Duration,
-    running: bool,
-    step: u64,
-    reset: u64,
-}
-
-impl Controls {
-    fn read(args: &[String]) -> Option<Self> {
-        let [model, kind, tail @ ..] = args else {
-            return None;
-        };
-        if model.is_empty() || kind != "tick" || tail.len() > 4 {
-            return None;
-        }
-        let arg = |index| {
-            tail.get(index)
-                .map(String::as_str)
-                .filter(|text| !text.is_empty())
-        };
-        let rate = arg(0).unwrap_or("1").parse::<f64>().ok()?;
-        let period = Duration::try_from_secs_f64(rate.recip()).ok()?;
-        if period.is_zero() {
-            return None;
-        }
-        let running = match arg(1).unwrap_or("TRUE") {
-            "TRUE" => true,
-            "FALSE" => false,
-            _ => return None,
-        };
-        let step = arg(2).unwrap_or("0").parse().ok()?;
-        let reset = arg(3).unwrap_or("0").parse().ok()?;
-        Some(Self {
-            period,
-            running,
-            step,
-            reset,
-        })
-    }
-}
 
 #[derive(Debug)]
 struct Model {
     caller: CellKey,
     topic: TopicKey,
-    controls: Controls,
+    ticker: Ticker,
     lease: RtdLease,
     sequence: u64,
-    tick: u64,
-    elapsed: Duration,
 }
 
 impl Model {
     fn value(&self) -> CalcValue {
-        CalcValue::number(self.tick as f64)
+        CalcValue::number(self.ticker.tick() as f64)
     }
 
     fn connection(&self) -> RtdConnection {
@@ -226,7 +181,7 @@ impl ModelClock {
         }
         let content = value.as_text()?.to_string_lossy();
         let (stamp, _) = content.split_once('|')?;
-        (stamp == format!("{}:{}", model.controls.reset, model.tick)).then_some((*tick, model.tick))
+        (stamp == format!("{}:{}", model.ticker.resets(), model.ticker.tick())).then_some((*tick, model.ticker.tick()))
     }
 
     /// Hold elapsed time while the workbook is busy. Publish one due tick per model at a time.
@@ -236,15 +191,9 @@ impl ModelClock {
             .models
             .values_mut()
             .filter_map(|model| {
-                if !model.controls.running || model.tick == MAX_TICK {
+                if !model.ticker.advance(elapsed, workbook_idle) {
                     return None;
                 }
-                model.elapsed = model.elapsed.saturating_add(elapsed);
-                if !workbook_idle || model.elapsed < model.controls.period {
-                    return None;
-                }
-                model.elapsed -= model.controls.period;
-                model.tick += 1;
                 model.sequence += 1;
                 Some(ModelClockTick {
                     topic: model.topic.clone(),
@@ -264,7 +213,7 @@ impl RtdConnector for ModelClock {
         caller: CellKey,
         declared: bool,
     ) -> Result<RtdConnection, String> {
-        if topic.progid != PROG_ID || !topic.server.is_empty() {
+        if !topic.progid.eq_ignore_ascii_case(PROG_ID) || !topic.server.is_empty() {
             return self
                 .fallback
                 .borrow()
@@ -272,33 +221,19 @@ impl RtdConnector for ModelClock {
                 .ok_or_else(|| "RTD server unavailable".to_owned())?
                 .connect(topic, caller, declared);
         }
-        let controls = Controls::read(&topic.strings).ok_or("Invalid DnaCalc.Clock topic")?;
-        let name = &topic.strings[0];
+        let (name, controls) = Controls::read(&topic.strings).ok_or("Invalid DnaCalc.Clock topic")?;
         let mut state = self.state.borrow_mut();
-        let (tick, elapsed) = match state.models.get(name) {
+        let ticker = match state.models.get(name) {
             Some(model) if model.topic == *topic => return Ok(model.connection()),
             Some(model) if model.caller != caller => {
                 return Err("DnaCalc.Clock model already has a controlling cell".into());
             }
             Some(model) => {
-                let reset = model.controls.reset != controls.reset;
-                let tick = if reset {
-                    0
-                } else {
-                    model.tick
-                        + u64::from(model.tick < MAX_TICK && model.controls.step != controls.step)
-                };
-                let elapsed = if !reset
-                    && model.controls.running == controls.running
-                    && model.controls.period == controls.period
-                {
-                    model.elapsed
-                } else {
-                    Duration::ZERO
-                };
-                (tick, elapsed)
+                let mut ticker = model.ticker.clone();
+                ticker.change(controls);
+                ticker
             }
-            None => (0, Duration::ZERO),
+            None => Ticker::new(controls),
         };
         state.last_lease = state
             .last_lease
@@ -307,14 +242,12 @@ impl RtdConnector for ModelClock {
         let model = Model {
             caller,
             topic: topic.clone(),
-            controls,
+            ticker,
             lease: RtdLease(state.last_lease),
             sequence: 1,
-            tick,
-            elapsed,
         };
         let connection = model.connection();
-        state.models.insert(name.clone(), model);
+        state.models.insert(name.to_owned(), model);
         Ok(connection)
     }
 }

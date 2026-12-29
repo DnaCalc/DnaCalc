@@ -16,6 +16,7 @@ mod manage_addins;
 mod update;
 mod window;
 mod windows;
+mod workshop;
 #[cfg(windows)]
 mod classic_com;
 #[cfg(windows)]
@@ -72,7 +73,8 @@ struct Options {
     /// Extra Chromium switches, for measuring a flag.
     webview_args: String,
     hidden: bool,
-    /// Save downloads here, without the save dialog (the smoke suite's way to run the save cases).
+    /// Save here without a dialog, workbooks too: for the smoke suite, where nobody answers. An open dialog holds the
+    /// program's tick, so nothing would calculate behind it for the rest of the run.
     save_dir: Option<PathBuf>,
     /// Answer the page's print requests without the native print dialog, which blocks the page
     /// until a person closes it (a headless browser's `print()` also returns at once).
@@ -97,9 +99,15 @@ struct Options {
     /// `--debug-vba`: once the person enables a workbook's macros, its project runs under the VBA
     /// debugger and an IDE attaches to this process by its id (dc-21icn).
     debug_vba: bool,
+    /// `--debugging`, or `DNACALC_DEBUGGING=1` as Excel-DNA's entry for Visual Studio has it, because a DNA Calc from
+    /// before the option ignores that and refuses the other: a debugger started the program and may end it at any moment, which is no crash. Nothing is offered for
+    /// recovery, now or at the next start, and the program doesn't update itself.
+    debugging: bool,
     /// `--edit-macros`: the shown workbook's macros are in a folder that a code editor opens, and
     /// its edits come into the workbook.
     edit_macros: bool,
+    /// `--editor`: the program that opens macros in this run, whatever the person chose in the Workshop.
+    editor: Option<PathBuf>,
 }
 
 fn options(args: &[String]) -> Result<Options, String> {
@@ -125,7 +133,9 @@ fn options(args: &[String]) -> Result<Options, String> {
         trust_macros: false,
         macros: None,
         debug_vba: false,
+        debugging: std::env::var_os("DNACALC_DEBUGGING").is_some_and(|value| value == "1"),
         edit_macros: false,
+        editor: None,
     };
     let mut args = args.iter().enumerate();
     while let Some((position, arg)) = args.next() {
@@ -162,7 +172,15 @@ fn options(args: &[String]) -> Result<Options, String> {
             "--open" => o.open = Some(PathBuf::from(value()?)),
             "--trust-macros" => o.trust_macros = true,
             "--debug-vba" => o.debug_vba = true,
+            "--debugging" => o.debugging = true,
             "--edit-macros" => o.edit_macros = true,
+            "--editor" => {
+                let program = PathBuf::from(value()?);
+                if !program.is_absolute() || !program.is_file() {
+                    return Err(format!("--editor needs the full path of a program, not {}", program.display()));
+                }
+                o.editor = Some(program);
+            }
             "--macros" => {
                 let text = value()?;
                 o.macros = Some(
@@ -270,6 +288,8 @@ struct App {
     vba_debugging: RefCell<Option<crate::vba_debug::VbaDebugging>>,
     vba_debug_tried: Cell<Option<calc_skin::WorkbookId>>,
     dna_kode_start: macro_tools::DnaKodeStart,
+    /// What opens once the person has chosen an editor in the Workshop.
+    waiting: RefCell<Option<workshop::Waiting>>,
     /// The page's messages that arrived while VBA was stopped and wait for the stopped call to return,
     /// in order, and whether they are being delivered now.
     break_held: RefCell<VecDeque<(Rc<Window>, String)>>,
@@ -783,6 +803,15 @@ impl App {
             // A page that loads again gets an empty workbook, and the one it had goes.
             let had = window.workbook.get();
             let given = window.given.take();
+            if self.options.one_window && had.is_some() {
+                // Each test begins with a page of its own: no workbook of the one before may stay open behind it.
+                let runtime = calc_host::automation::HostRuntime::thread_default();
+                for other in runtime.open_workbook_ids().into_iter().filter(|other| Some(*other) != had) {
+                    runtime.detach_workbook(other);
+                }
+                // Nor what that one cut or copied.
+                let _ = runtime.execute_app(calc_host::automation::Actor::User, calc_host::automation::AppCommand::ClearMark);
+            }
             match given.map_or_else(|| self.open_skin_primary(), Ok) {
                 Ok(wire) => {
                     note("workbook open");
@@ -1065,7 +1094,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         if crate::embedded::has_page()
             && calc_platform_desktop::dialogs::message(
                 std::ptr::null_mut(),
-                "DNA Calc",
+                calc_identity::THIS.name,
                 &format!(
                     "{text}
 
@@ -1082,7 +1111,7 @@ Open the download page now?"
     // Per-monitor awareness: the page renders at the display's real scale.
     #[cfg(windows)]
     calc_platform_desktop::per_monitor_dpi_aware();
-    let shell = Rc::new(Shell::new("DNA Calc")?);
+    let shell = Rc::new(Shell::new(calc_identity::THIS.name)?);
     let frame = shell.workbook_hwnd();
     #[cfg(windows)]
     shell.start_with(window::start_look());
@@ -1187,7 +1216,7 @@ Open the download page now?"
         (set, rtd)
     };
     note("add-ins and COM");
-    let window = Rc::new(Window::new(shell.clone(), browser, &o, crate::journal::Number::first(&calc_platform_desktop::folders::page_data()))?);
+    let window = Rc::new(Window::new(shell.clone(), browser, &o, crate::journal::Number::first(&calc_platform_desktop::folders::page_data(), o.debugging))?);
     note("page prepared");
     drop(session);
     let provisional = calc_skin_host::SkinHost::attach(
@@ -1202,6 +1231,7 @@ Open the download page now?"
     // As in Excel, a start for a COM client brings no add-ins: the client loads what it needs.
     let addin_list =
         crate::addins::Addins::new(runtime.clone(), &addins, vba_addins, &settings, !o.embedding, macro_policy);
+    addin_list.debugging.set(o.debugging);
     for path in &o.addins {
         addin_list.load_for_this_run(path, o.windows_compatibility, macro_policy)?;
     }
@@ -1214,7 +1244,7 @@ Open the download page now?"
         active: RefCell::new(window.clone()),
         serving: RefCell::default(),
         // A COM client's program shows its workbooks in the window that `Application.Hwnd` names.
-        own_windows: (!o.automation && !o.headless && !o.one_window && o.probe.is_none()).then(windows::Windows::new),
+        own_windows: (!o.automation && !o.headless && !o.one_window && o.probe.is_none()).then(|| windows::Windows::new(o.debugging)),
         options: o.clone(),
         addins: RefCell::new(addins),
         addin_list,
@@ -1236,6 +1266,7 @@ Open the download page now?"
         vba_debugging: RefCell::new(None),
         vba_debug_tried: Cell::new(None),
         dna_kode_start: macro_tools::DnaKodeStart::default(),
+        waiting: RefCell::default(),
         break_held: RefCell::default(),
         replaying: Cell::new(false),
         updates: Rc::new(updates),

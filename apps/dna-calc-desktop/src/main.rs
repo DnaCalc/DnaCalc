@@ -60,6 +60,8 @@ mod support;
 #[allow(dead_code)]
 mod vba_project;
 mod workbooks;
+mod visual_studio;
+mod workshop;
 
 #[cfg(windows)]
 #[unsafe(no_mangle)]
@@ -201,7 +203,7 @@ fn run() -> Result<(), String> {
     if xlls.is_empty() && workbook.is_none() {
         return Err("provide --xll PATH or --workbook PATH".into());
     }
-    let shell = Shell::new("DNA Calc")?;
+    let shell = Shell::new(calc_identity::THIS.name)?;
     if let Some(path) = ready {
         std::fs::write(path, "ready").map_err(|e| e.to_string())?;
     }
@@ -324,7 +326,9 @@ usage: dna-calc [workbook] [options]
                       What it can do changes from version to version
   --size <w>x<h>      the size of the window
   --debug-vba         let an IDE debug the workbook's macros
+  --debugging         started by a debugger that may end it: no recovery and no updates in this run
   --edit-macros       write the workbook's macros to a folder for a code editor, and take its edits into the workbook
+  --editor <program>  open macros in this editor in this run, whatever is chosen in the Workshop
   --version, --help";
 
 fn main() -> std::process::ExitCode {
@@ -362,7 +366,7 @@ fn main() -> std::process::ExitCode {
                 {
                     calc_platform_desktop::dialogs::message(
                         std::ptr::null_mut(),
-                        "DNA Calc",
+                        calc_identity::THIS.name,
                         &why,
                         calc_platform_desktop::dialogs::Buttons::Ok,
                         true,
@@ -399,7 +403,7 @@ fn main() -> std::process::ExitCode {
                 // Started from the desktop's menu, the program has no terminal to say it in.
                 if embedded::has_page() && !std::io::IsTerminal::is_terminal(&std::io::stderr()) {
                     use calc_platform_desktop::dialogs::{Buttons, message};
-                    message(std::ptr::null_mut(), "DNA Calc", &why, Buttons::Ok, true);
+                    message(std::ptr::null_mut(), calc_identity::THIS.name, &why, Buttons::Ok, true);
                 }
                 std::process::ExitCode::FAILURE
             }

@@ -53,7 +53,7 @@ There are two programs to bring to the Mac:
 
 | Program | What it is | Mac state |
 |---|---|---|
-| `dnacalc` (`apps/dnacalc`) | A command line program. `dnacalc serve` also shows the full application in your browser | Runs: 1,436 of 1,436 formulas of the workbook of step 1 match. `serve` is untried in a browser |
+| `dnacalc` (`apps/dnacalc`) | A command line program. `dnacalc serve` also shows the full application in your browser | Runs: 1,436 of 1,436 formulas of the workbook of step 1 match. `serve` works in a browser. Of the page's 1,197 core cases on 2026-12-28 Safari passed all but 15: 9 press Option for Alt, which a Mac uses for characters, 4 paste (Safari's driver does not bring every Cmd+V to the page; by hand six of six arrived), 1 turns the wheel with Ctrl, which the driver leaves out, and 1 sends made-up key events that the cell's editor does not take |
 | `dna-calc-desktop` (`apps/dna-calc-desktop`) | The application with its own window. Runs on Windows and Linux | Runs in its own window. Steps 5 to 7 say what it still needs |
 
 **How the window program works.** The user interface is one web page (Rust compiled to WebAssembly, in
@@ -156,12 +156,17 @@ This shows the whole application on the Mac without our window, so it separates 
 window.
 
 ```sh
+rustup target add wasm32-wasip1                                   # rust-toolchain.toml does not name this one
 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 DNACALC_WEB_PROFILE=dev \
   cargo xtask app bundle classic-preview --out target/page        # 10 to 20 minutes the first time
 target/debug/dnacalc serve --assets target/page                   # prints an address; open it in Chrome, then in Safari
 ```
 
 Safari uses the same engine as our window will. Try the list of step 4 in it.
+
+The page's own cases run in Safari with `cargo xtask app smoke classic-preview --bundle target/page --browser safari --suite core`,
+in an hour. Allow it first (Safari's settings, Developer, "Allow remote automation"), quit Safari, and leave its window in front
+with the screen unlocked until the end: behind another window cases fail that otherwise pass.
 
 ### Step 4: the window
 
@@ -214,8 +219,11 @@ In order of how soon a person misses it:
 5. **Trackpad, Retina and dark mode.** Smooth scrolling, pinch, sharp text on a screen of scale 2, and the window moved
    between two screens of different scale.
 6. **Input methods.** Japanese or Chinese input in a cell and in the formula bar; press and hold for accents.
-7. **Fonts.** Workbooks name Calibri and Aptos, which a Mac lacks unless Office is installed. The page then takes
-   fonts of the same widths where we ship them. Compare column widths with Linux.
+7. **Fonts.** Workbooks name Calibri and Aptos, which a Mac lacks. Office keeps its fonts inside its own programs, so
+   other programs lack them there too. The page then takes fonts of the same widths where we ship them.
+   *Done: the page loads Carlito (`web/boot.js`), and Cambria, Consolas and Segoe UI have stand-ins that every Mac has. On a
+   Mac without them, AutoFit gave each text its room at 11 points and 100%, on a screen of scale 1. Not compared with a
+   Linux computer.*
 
 ### Step 6: macros, native libraries and add-ins
 
@@ -224,8 +232,8 @@ say Linux today:
 
 | What | Where | What to do |
 |---|---|---|
-| `Declare` into native libraries | `crates/calc-vba/src/runtime/spreadsheet.rs`, the three `target_os = "linux"` | Allow the Mac; `foo.dll` in a workbook looks for `libfoo.dylib` |
-| Add-ins in C, built for the Mac | `crates/calc-xll-host/src/sys/unix.rs`; the `cfg`s in `apps/dnacalc/src/{application_addins,lib,mounts,cells}.rs` | The Mac has no `dl_iterate_phdr`: list loaded libraries with `_dyld_image_count` and `_dyld_get_image_name`, stack limits with `pthread_get_stackaddr_np`. *`unix.rs` is done, and its tests pass on a Mac. `dnacalc` still refuses these add-ins on a Mac* |
+| `Declare` into native libraries | `crates/calc-vba/src/runtime/spreadsheet.rs`, the three `target_os = "linux"` | *Done: `foo.dll` in a workbook looks for `foo.dylib` and `libfoo.dylib`, and a call that takes `AddressOf` is still refused* |
+| Add-ins in C, built for the Mac | `crates/calc-xll-host/src/sys/unix.rs`; the `cfg`s in `apps/dnacalc/src/{application_addins,lib,mounts,cells}.rs` | The Mac has no `dl_iterate_phdr`: list loaded libraries with `_dyld_image_count` and `_dyld_get_image_name`, stack limits with `pthread_get_stackaddr_np`. *Done: the application and `dnacalc` load them* |
 | COM objects inside the process | `crates/calc-com-host/src/sysv.rs` (Intel's calling convention only) | Write the ARM one, or leave it refused; no add-in needs it yet |
 | VBA's compiler to machine code (JIT) | `calcvba-jit/src/native.rs` in the CalcVBA repository: three places take "System V" to mean "not Windows" | Apple's ARM convention is neither. On ARM, DNA Calc uses the interpreter, so this is only about speed. The memory must come from `mmap` with `MAP_JIT` in a signed program |
 | Office Add-ins, and all add-in managing | A thread of its own works on this for Linux | Take over what it did; Linux and Mac follow one rule |
@@ -366,7 +374,16 @@ it on a Mac: `cargo run --release -p calc-func --example processor-speed`.
 | AMD | 625 | 554 | 681 | 663 | 531 | 754 | 1,816 | 1,978 | 7,434 | the same |
 | Native, estimated | 180 | 180 | 185 | 185 | 190 | 185 | not known | not known | not known | not known |
 
-So 100,000 cells of LN or TAN take 0.1 to 0.2 seconds as Intel, and about 0.02 as native. Sums, products and lookups do not
+The same on the M3 Ultra (27 December 2026, issue 6), the middle one of three runs. Here "native" is the call of ABS on that Mac (about 0.1
+microseconds) and Apple's library function (2 to 4 ns), so it is an estimate too:
+
+| | LN | EXP | SIN | COS | TAN | ATAN | PMT | NORM.S.DIST | BINOM.DIST | SUM of three |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Intel | 384 | 955 | 1,121 | 1,124 | 1,026 | 1,586 | 1,610 | 1,779 | 4,415 | 154 |
+| AMD | 308 | 292 | 378 | 384 | 284 | 430 | 1,016 | 1,272 | 3,105 | 155 |
+| Native, estimated | 100 | 100 | 100 | 100 | 100 | 100 | not known | not known | not known | not known |
+
+So on the M3 100,000 cells of LN take 0.04 seconds as Intel and of TAN 0.1, against about 0.01 as native. Sums, products and lookups do not
 reach the four instructions and cost the same as Intel and as AMD.
 
 ### One Mac holds several witnesses
@@ -586,5 +603,9 @@ Add a line for each step you did: date, macOS version, Mac model, commit, what y
 | 2026-12-26 | step 7 | Mac with M3 Ultra, macOS 27.3 | a5d8dbbf5, with changes | `deploy/mac/package.sh`, in a pull request of its own, makes the program and a disk image of 83 MB, with the local signature. That build starts and quits; the one of the day before, from bc1ca910d, also calculated, ran the form of step 4 and saved. Not tried: any other Mac |
 | 2026-12-26 | section 4, steps 2 and 3 | Mac with M3 Ultra, macOS 27.3 | 6d376b280 | AMD and Intel: 51,882 of 51,882 the same as under Rosetta; Default: 133 differ in the last bits. Rosetta takes about 1.8 times the processor time of ARM (issue 6) |
 | 2026-12-26 | section 4, steps 4 to 6 | the same, Excel for Mac 16.118.1 | 6d376b280 | Excel for Mac rounds once and has Apple's elementary functions, native and under Rosetta (issue 6) |
+| 2026-12-27 | step 4 | Mac with M3 Ultra, macOS 27.3 | 196bb99b8, with changes | 5, 7 and 8. Copying out works. Paste from the ribbon put WebKit's own small Paste button in the way, and pasted the workbook's older copy when that was dismissed; Print opened no print window. Both repaired (`mac/view.rs`, `mac/page.js`): a portrait and a landscape sheet show in the system's print window with their own paper. Nothing was sent to a printer. The window took a new size while a workbook calculated for 40 seconds. Edit, Paste with the mouse pasted nothing in the sheet, and is repaired too (`mac/shell.rs`). Not tried: a menu held open |
+| 2026-12-27 | step 5 | Mac with M3 Ultra, macOS 27.3 | 196bb99b8 | Finder's Open With starts the program with the workbook, and opens a second one in a window of its own |
+| 2026-12-28 | tests and values, `every-system` | GitHub's machines: M Mac (macOS 15), Intel Mac (macOS 26), Linux and Windows, each on x64 and ARM | 638c58ea5 (values), 9473b9aad (tests) | the same questions on all six: 2.6 million answers of the engine, functions, macros and models, and 38 printed pages; no answer and no page differs. All tests pass on the Intel Mac in run 52246197915; on the M Mac two of three parts so far, because no machine was free for the third |
+| 2026-12-28 | the page in Safari | the same Mac with macOS 15 | c5a55689b | The machine has no graphics chip, so Safari waits 15 seconds for each WebGL drawing. With the sheet as a table its cases run (`program.yml`, part `safari`) |
 
 The project's own work item is dc-17spk.23. Commit messages of its own people begin with it; yours need not.

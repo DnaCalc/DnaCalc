@@ -1,0 +1,35 @@
+# Debugs Excel-DNA add-ins in DNA Calc from Visual Studio itself. Only started by hand: docs/maintenance/EVERY_SYSTEM.md.
+name: visual-studio
+on:
+  workflow_dispatch:
+    inputs:
+      machine:
+        description: "windows-2025-vs2026, or windows-2022 for Visual Studio 2022"
+        default: windows-2025-vs2026
+      parts:
+        description: excel-dna and excel-dna-net48 use Excel-DNA with the change in migration/exceldna-visual-studio
+        default: '["net10.0-windows", "net48", "templates", "excel-dna", "excel-dna-net48"]'
+permissions:
+  contents: read
+jobs:
+  debug:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.parts) }}
+    name: ${{ matrix.part }}
+    runs-on: ${{ inputs.machine }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/visual-studio-trial/run.ps1 -Part ${{ matrix.part }}
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: visual-studio-${{ inputs.machine }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/vs/result

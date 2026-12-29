@@ -456,8 +456,8 @@ impl Change<'_> {
     }
 }
 
-/// The text of `formula` copied so many rows down and columns right.
-fn copied(formula: &str, down: i64, right: i64) -> Option<String> {
+/// The parts of `formula` copied so many rows down and columns right.
+fn copied(formula: &str, down: i64, right: i64) -> Option<Vec<Part>> {
     let mut read = parts(formula)?;
     for part in &mut read {
         let Part::Reference { first, last, .. } = part else {
@@ -492,7 +492,31 @@ fn copied(formula: &str, down: i64, right: i64) -> Option<String> {
             }
         }
     }
-    Some(written(&read))
+    Some(read)
+}
+
+/// Whether `now` is the text of `parts`, a copy so many rows down and columns right. `A1:A1048576` shows as `A:A`, but
+/// a copy to another row makes it an error, and `1:1` is the same across columns. The text does not tell which was
+/// entered, so there the error is right too.
+fn reads_as(now: &str, parts: &[Part], down: i64, right: i64) -> bool {
+    let Some((part, rest)) = parts.split_first() else {
+        return now.is_empty();
+    };
+    let follows = |part: &Part| {
+        let text = written(std::slice::from_ref(part));
+        now.strip_prefix(text.as_str()).is_some_and(|now| reads_as(now, rest, down, right))
+    };
+    if follows(part) {
+        return true;
+    }
+    match part {
+        Part::Reference { sheet, first: (row, column), last: Some(_) }
+            if (row.is_none() && down != 0) || (column.is_none() && right != 0) =>
+        {
+            follows(&Part::Reference { sheet: sheet.clone(), first: (None, None), last: None })
+        }
+        _ => false,
+    }
 }
 
 /// The first formula whose text is not what `step` makes of it, or is not written as Excel writes any, with how many
@@ -655,7 +679,8 @@ pub(crate) fn miswritten(
                 continue;
             };
             judged += 1;
-            if plain(now) != wanted {
+            if !reads_as(&plain(now), &wanted, by.0, by.1) {
+                let wanted = written(&wanted);
                 let place = cell_name((row, column));
                 return (
                     judged,
@@ -689,6 +714,15 @@ mod tests {
         for unsure in ["=Rate+A1", "=SUM(A1#)", "=OFFSET(A1,1,0)", "=Stock[Qty]"] {
             assert_eq!(read(unsure), None, "{unsure}");
         }
+    }
+
+    #[test]
+    fn a_copy_of_whole_lines_may_be_an_error_where_its_ends_moved() {
+        let reads = |now: &str, formula: &str, down, right| reads_as(now, &copied(formula, down, right).unwrap(), down, right);
+        assert!(reads("=ROWS(A:A)", "=ROWS(A:A)", 1, 0) && reads("=ROWS(#REF!)", "=ROWS(A:A)", 1, 0));
+        assert!(reads("=COLUMNS(DATA!#REF!)", "=COLUMNS(Data!1:1)", 0, 1));
+        assert!(!reads("=ROWS(#REF!)", "=ROWS(A:A)", 0, 1) && !reads("=ROWS(B:B)", "=ROWS(A:A)", 1, 0));
+        assert!(!reads("=ROWS(#REF!)", "=ROWS(A1:A9)", 1, 0));
     }
 
     /// Every step Excel was recorded to take keeps the rules of this file, so they are Excel's. More answers can be
@@ -769,8 +803,12 @@ mod tests {
             // A formula entered before its sheet was there asks for a file and never follows the sheet.
             let unbound = path.ends_with("missing-sheet/excel.json")
                 && step.first() == Some(&Value::from("delete-sheet"));
+            // A table that would lose all its data rows keeps one, so other rows go than the step names.
+            let kept_row = path.to_string_lossy().contains("list-rows-all-deleted")
+                && step.first() == Some(&Value::from("delete-rows"));
             if state["error"].is_null()
                 && !unbound
+                && !kept_row
                 && step.first() != Some(&Value::from("rename-name"))
             {
                 let (count, wrong) = miswritten(&step, &before, &after, &fixed);

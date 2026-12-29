@@ -403,6 +403,20 @@ query!(
     /// The measured final pass of the latest observed iterative publication.
     CalcIteration => Evidence<crate::IterationFacts>, |_: &CalcIteration| WorkbookQuery::CalcIteration);
 query!(
+    /// How formulas answer to a small rise of one cell each reads, as pairs of the formula's cell and that cell.
+    ResponsesOf { of: Vec<(Key, Key)> } => Vec<crate::Response>,
+    |q: &ResponsesOf| WorkbookQuery::Responses { of: q.of.clone() });
+query!(
+    /// The cells a calculation begins with and its last results.
+    DriversOf { scope: SourceRef } => crate::Drivers, |q: &DriversOf| WorkbookQuery::Drivers { scope: q.scope.clone() });
+query!(
+    /// What results would show if other cells held other values: for each state, an answer for each result.
+    TrialsOf { states: Vec<Vec<(Key, crate::RawValue)>>, results: Vec<Key> } => Vec<Vec<crate::TrialAnswer>>,
+    |q: &TrialsOf| WorkbookQuery::Trials { states: q.states.clone(), results: q.results.clone() });
+query!(
+    /// A worksheet's scenarios with their values.
+    ScenarioCasesOf { sheet: Sheet } => Vec<crate::ScenarioCase>, |q: &ScenarioCasesOf| WorkbookQuery::ScenarioCases { sheet: q.sheet });
+query!(
     /// Authored notes, optionally limited to a single anchor.
     NotesOf { anchor: Option<crate::AnchorId> } => Vec<crate::AnchoredNote>, |q: &NotesOf| WorkbookQuery::Notes { anchor: q.anchor });
 query!(

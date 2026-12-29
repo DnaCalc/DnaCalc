@@ -514,10 +514,10 @@ impl WorkbookAutomation {
     }
 
     /// An argument as the text a user would type: text as it is, numbers by their shortest
-    /// round-trip decimal, logicals as TRUE/FALSE, Empty as nothing (a clear).
+    /// round-trip decimal, logicals as TRUE/FALSE, Empty and Null as nothing (a clear).
     pub(super) fn entry_of(value: &AutoValue) -> Result<String, AutoError> {
         Ok(match value {
-            AutoValue::Empty | AutoValue::Missing => String::new(),
+            AutoValue::Empty | AutoValue::Missing | AutoValue::Null => String::new(),
             AutoValue::Text(t) => t.to_string_lossy(),
             AutoValue::R8(n) => n.to_string(),
             AutoValue::I4(n) => n.to_string(),
@@ -567,7 +567,8 @@ impl WorkbookAutomation {
                 .map_err(|error| {
                     AutoError::not_modelled(format!("{}: {error}", call.label()), FORMULA_OWNER)
                 })?;
-            Ok(SessionCommand::Edit { edits: vec![edit] })
+            // An entry: calculated at once under manual calculation too.
+            Ok(SessionCommand::EnterValues { edits: vec![edit], entered: range.areas()[0] })
         })
     }
     /// `Range.FormulaR1C1` put: a formula's references are read relative to the cell they are entered in

@@ -4,7 +4,7 @@
 //! and returns no error.
 
 use crate::graph::Prerequisite;
-use crate::state::{EngineState, issue_node_id};
+use crate::state::{Binding, EngineState, issue_node_id};
 use calc_doc_model::{DataTable, 
     AuthoredRevision, Axis, CellInput, ModelRoot, OpBatch, SheetEdit, WorkbookOp, moved_area, moved_cell,
 };
@@ -174,6 +174,8 @@ impl std::error::Error for PrepareError {}
 #[must_use = "a prepared change applies nothing until commit_edit, and dropping it releases its node IDs"]
 #[derive(Debug)]
 pub struct PreparedEngineChange<'s, 'r> {
+    /// The cells of what-if tables whose own formulas, or row or column values, change.
+    tables_touched: Vec<NodeId>,
     state: &'s mut EngineState,
     invalidated: Vec<NodeId>,
     /// Those of the reached formulas that the edit reaches only through others; `invalidated` has the rest.
@@ -288,6 +290,17 @@ pub fn prepare_edit<'s, 'r>(
     inputs: &'r ModelRoot,
     change: &OpBatch,
 ) -> Result<PreparedEngineChange<'s, 'r>, PrepareError> {
+    prepare_edit_showing(state, inputs, change, &|_| true)
+}
+
+/// [`prepare_edit`] for a workbook that may calculate with precision as displayed: `shows_another` tells whether the
+/// batch gives a cell another number format than it shows now, which may come from the file.
+pub fn prepare_edit_showing<'s, 'r>(
+    state: &'s mut EngineState,
+    inputs: &'r ModelRoot,
+    change: &OpBatch,
+    shows_another: &dyn Fn(CellKey) -> bool,
+) -> Result<PreparedEngineChange<'s, 'r>, PrepareError> {
     let engine = state.revision();
     if change.base != engine || inputs.revision() != engine {
         return Err(PrepareError::StaleBase {
@@ -322,6 +335,7 @@ pub fn prepare_edit<'s, 'r>(
         });
         let pivot_results = moved_pivot_results(&state.pivot_results, change);
         return Ok(PreparedEngineChange {
+            tables_touched: Vec::new(),
             invalidated,
             downstream: Vec::new(),
             reached,
@@ -506,6 +520,7 @@ pub fn prepare_edit<'s, 'r>(
             | WorkbookOp::SetCharts { sheet, .. }
             | WorkbookOp::SetShapes { sheet, .. }
             | WorkbookOp::SetControls { sheet, .. }
+            | WorkbookOp::SetStacking { sheet, .. }
             | WorkbookOp::SetSparklines { sheet, .. }
             | WorkbookOp::SetReviewLinks { sheet, .. }
             | WorkbookOp::SetReviewNotes { sheet, .. }
@@ -520,6 +535,8 @@ pub fn prepare_edit<'s, 'r>(
     let mut leaving = BTreeSet::new();
     let mut set_cells = Vec::new();
     let mut rewritten = Vec::new();
+    // The cells whose formula is entered again as it was: their readers are no seeds.
+    let mut entered_again = Vec::new();
     let mut emptied = BTreeSet::new();
     for (&at, &input) in &after {
         let before = inputs.cell(at);
@@ -548,21 +565,30 @@ pub fn prepare_edit<'s, 'r>(
             // A literal written over the same literal; the same formula entered again replaces
             // its node above.
             rewritten.push(at);
+        } else if input.is_some() {
+            entered_again.push(at);
         }
     }
 
+    // The readers of every cell and area the batch writes, the nodes it removes among them.
+    let mut certificate_candidates = Vec::new();
+    for at in entered_again {
+        state.index.dependents_of_cell(inputs, at, &mut certificate_candidates);
+    }
+    let mut seeded = |at| {
+        let from = certificate_candidates.len();
+        state.index.dependents_of_cell(inputs, at, &mut certificate_candidates);
+        let mut dependents = certificate_candidates[from..].to_vec();
+        dependents.retain(|node| !leaving.contains(node));
+        dependents.sort_unstable();
+        dependents.dedup();
+        dependents
+    };
     let mut seeds: Vec<InputSeed<'r>> = set_cells
         .into_iter()
-        .map(|(at, before)| InputSeed::Cell {
-            at,
-            before,
-            dependents: state.dependents_of_cell(inputs, at, &leaving),
-        })
+        .map(|(at, before)| InputSeed::Cell { at, before, dependents: seeded(at) })
         .collect();
-    seeds.extend(rewritten.into_iter().map(|at| InputSeed::Rewrite {
-        at,
-        dependents: state.dependents_of_cell(inputs, at, &leaving),
-    }));
+    seeds.extend(rewritten.into_iter().map(|at| InputSeed::Rewrite { at, dependents: seeded(at) }));
     for area in cleared {
         let empties: Vec<CellKey> = emptied
             .range(area.first()..=area.last())
@@ -627,24 +653,33 @@ pub fn prepare_edit<'s, 'r>(
         }
     }
 
-    // Cells merged or unmerged block a spill or let it go, though no input of theirs changes: the
-    // array formulas that fill them, or would, are placed again (dc-0hs9q).
+    // Cells merged or unmerged block a spill or let it go, though no input of theirs changes, and so does a table that
+    // comes, goes or gets another place: the array formulas that fill them, or would, are placed again (dc-0hs9q;
+    // Excel 16.0.20729, engine cases ms-tablespill-*).
     for op in &change.operations {
-        let WorkbookOp::SetMerges { sheet, areas } = op else {
-            continue;
+        let (before, after): (Vec<GridArea>, Vec<GridArea>) = match op {
+            WorkbookOp::SetMerges { sheet, areas } => {
+                (crate::spill::merged_areas(state, inputs, *sheet).to_vec(), areas.to_vec())
+            }
+            WorkbookOp::SetTables(next) => (
+                inputs.definitions().tables().iter().map(|table| table.area).collect(),
+                next.iter().map(|table| table.area).collect(),
+            ),
+            _ => continue,
         };
-        let before = crate::spill::merged_areas(state, inputs, *sheet);
         let changed: Vec<GridArea> = before
             .iter()
-            .filter(|area| !areas.contains(area))
-            .chain(areas.iter().filter(|area| !before.contains(area)))
+            .filter(|area| !after.contains(area))
+            .chain(after.iter().filter(|area| !before.contains(area)))
             .copied()
             .collect();
+        if changed.is_empty() {
+            continue;
+        }
         let spills = state.spills.iter().map(|spill| (spill.anchor(), spill.area()));
         let blocked = state.blocked_spills.iter().map(|(at, extent)| (*at, *extent));
         for (anchor, area) in spills.chain(blocked) {
-            if area.sheet() == *sheet
-                && changed.iter().any(|merge| crate::spill::merge_blocks(area, *merge))
+            if changed.iter().any(|other| crate::spill::merge_blocks(area, *other))
                 && let Some(node) = state.node_at(anchor).filter(|node| !leaving.contains(node))
             {
                 seeds.push(InputSeed::Spill {
@@ -699,9 +734,8 @@ pub fn prepare_edit<'s, 'r>(
                 op,
                 WorkbookOp::SetDefaultRowHeight { .. }
                     | WorkbookOp::SetRowsHiddenByDefault { .. }
-                    | WorkbookOp::SetDefaultColumnWidth { .. }
                     | WorkbookOp::SetDataModel(_)
-            ) || matches!(op, WorkbookOp::SetAxisFormat(edit) if edit.axis() == Axis::Columns)
+            )
         })
         .then(|| state.nodes().map(|node| node.id()).collect());
     let relinked_books: Vec<_> = change.operations.iter().filter_map(|op| match op {
@@ -788,13 +822,12 @@ pub fn prepare_edit<'s, 'r>(
         // Qualified callable plans embed the path selected by their workbook ordinal.
         names_rebind.extend(state.nodes().map(|node| node.id()));
     }
+    // The readers of the cells set are among the candidates already.
     let mut regions: Vec<GridArea> = change
         .operations
         .iter()
         .filter_map(|op| match op {
-            WorkbookOp::SetCell { at, .. } | WorkbookOp::SetFormat { at, .. } => {
-                Some(GridArea::cell(*at))
-            }
+            WorkbookOp::SetFormat { at, .. } => Some(GridArea::cell(*at)),
             WorkbookOp::Clear { area } => Some(*area),
             WorkbookOp::SetArray { array, .. } => Some(array.area()),
             WorkbookOp::SetDataTable(table) => Some(table.area()),
@@ -832,12 +865,16 @@ pub fn prepare_edit<'s, 'r>(
             regions.push(area);
         }
     }
-    let mut certificate_candidates = BTreeSet::new();
     for region in &regions {
         state
             .index
             .dependents_of_area(inputs, *region, &mut certificate_candidates);
     }
+    let set = GridArea::join_all(change.operations.iter().filter_map(|op| match op {
+        WorkbookOp::SetCell { at, .. } => Some(GridArea::cell(*at)),
+        _ => None,
+    }));
+    regions.extend(&set);
     let mut roots: std::collections::BTreeSet<NodeId> = seeds
         .iter()
         .flat_map(|seed| match seed {
@@ -852,17 +889,16 @@ pub fn prepare_edit<'s, 'r>(
         NodeChange::Replaced { node, .. } | NodeChange::Removed { node, .. } => Some(*node),
         _ => None,
     }));
-    let rounded_again = rounded_again(state, inputs, change, &leaving);
+    let rounded_again = rounded_again(state, change, &leaving, shows_another);
     roots.extend(rounded_again.iter().copied());
     let areas = name_after.is_empty().then(|| {
         let changed = change.operations.iter().filter_map(|op| match op {
-            WorkbookOp::SetCell { at, .. } => Some(GridArea::cell(*at)),
             WorkbookOp::Clear { area } => Some(*area),
             WorkbookOp::SetArray { array, .. } => Some(array.area()),
             WorkbookOp::SetDataTable(table) => Some(table.area()),
             _ => None,
         });
-        changed.collect()
+        set.into_iter().chain(changed).collect()
     });
     let everything = schema_changed || dimensions_pending.is_some();
     let reached = if !relinked_books.is_empty() {
@@ -875,7 +911,12 @@ pub fn prepare_edit<'s, 'r>(
     if everything {
         roots.extend(state.nodes().map(|n| n.id()));
     }
-    let members = crate::recalc::edit_closure(state, inputs, roots.clone()).members().to_vec();
+    let members = if everything {
+        crate::recalc::edit_closure(state, inputs, roots.clone())
+    } else {
+        crate::recalc::edit_closure_kept(state, inputs, &roots)
+    };
+    let members = members.members().to_vec();
     let reached = if everything { reached } else { members.clone() };
     let (mut invalidated, downstream): (Vec<_>, Vec<_>) =
         members.into_iter().partition(|node| roots.contains(node));
@@ -886,13 +927,15 @@ pub fn prepare_edit<'s, 'r>(
             None
         }
     }));
+    let tables_touched = areas.as_deref().map_or_else(Vec::new, |areas| crate::table_waits::touched(state, inputs, areas));
     Ok(PreparedEngineChange {
+        tables_touched,
         invalidated,
         reached,
         downstream,
         areas,
         regions,
-        certificate_candidates,
+        certificate_candidates: certificate_candidates.into_iter().collect(),
         schema_changed,
         state,
         base: change.base,
@@ -945,6 +988,10 @@ fn deleted_area(op: &WorkbookOp) -> Option<GridArea> {
 /// only a row below B2 is meant, or the cells that its own result fills.
 fn reads_only_spills_from_above(state: &EngineState, node: NodeId, rows: GridArea) -> bool {
     let Some(record) = state.node(node) else { return false };
+    // `B2:INDEX(B2#,5)` reads the same cells as `B2#`, and Excel calculates it.
+    if matches!(state.bindings.get(&node), Some(Binding::Placed(instance, _)) if instance.plan().joins_references()) {
+        return false;
+    }
     let (placed, dynamic) = (record.prerequisites().unwrap_or_default(), record.dynamic_prerequisites());
     let anchors = || placed.iter().chain(dynamic).filter_map(|read| match read {
         Prerequisite::Cell(at) if !rows.contains(*at) => Some(*at),
@@ -977,6 +1024,10 @@ fn rows_shown_otherwise(inputs: &ModelRoot, change: &OpBatch) -> Vec<GridArea> {
             WorkbookOp::SetAxisFormat(edit) if edit.axis() == Axis::Rows => {
                 let at = |row| CellKey::new(edit.sheet(), row, 1).expect("a row of the sheet");
                 let now = definitions.axis_layouts().get(edit.sheet(), Axis::Rows, edit.index());
+                // A height or a level alone shows and hides nothing.
+                if now.hidden() == edit.format().hidden() && now.collapsed() == 0 && edit.format().collapsed() == 0 && edit.summary_after().is_none() {
+                    continue;
+                }
                 let grouped = [now, edit.format()].iter().any(|row| row.outline_level() > 0 || row.collapsed() > 0);
                 // A group that opens or closes hides other rows than those the batch names.
                 add(if grouped || edit.summary_after().is_some() {
@@ -986,7 +1037,11 @@ fn rows_shown_otherwise(inputs: &ModelRoot, change: &OpBatch) -> Vec<GridArea> {
                 });
             }
             WorkbookOp::SetAutoFilter { sheet, filter } => {
-                definitions.auto_filter(*sheet).into_iter().chain(filter).for_each(|filter| add(filter.area));
+                // Arrows alone hide and show nothing (Excel 16.0.20729).
+                let filters = || definitions.auto_filter(*sheet).into_iter().chain(filter);
+                if filters().any(|filter| !filter.arrows_alone()) {
+                    filters().for_each(|filter| add(filter.area));
+                }
             }
             WorkbookOp::SetTables(next) => {
                 let now = definitions.tables();
@@ -1030,52 +1085,28 @@ fn rows_shown_otherwise(inputs: &ModelRoot, change: &OpBatch) -> Vec<GridArea> {
 /// keeps its value until the array is calculated for another reason (Excel 16.0.20729, dc-v3ikr.45).
 fn rounded_again(
     state: &EngineState,
-    inputs: &ModelRoot,
     change: &OpBatch,
     leaving: &BTreeSet<NodeId>,
+    shows_another: &dyn Fn(CellKey) -> bool,
 ) -> Vec<NodeId> {
-    let mut styles_after = None;
-    let mut formats_after = BTreeMap::new();
+    let mut styles = false;
+    let mut given = BTreeSet::new();
     for op in &change.operations {
         match op {
-            WorkbookOp::SetFormat { at, format } => {
-                formats_after.insert(*at, *format);
+            WorkbookOp::SetFormat { at, .. } => {
+                given.insert(*at);
             }
-            WorkbookOp::SetStyles(styles) => styles_after = Some(styles.as_ref()),
+            WorkbookOp::SetStyles(_) => styles = true,
             _ => {}
         }
     }
-    if !state.displayed_precision || (styles_after.is_none() && formats_after.is_empty()) {
+    if !state.displayed_precision || !(styles || !given.is_empty()) {
         return Vec::new();
     }
-    let definitions = inputs.definitions();
-    let old = definitions.styles().as_ref();
-    let new = styles_after.unwrap_or(old);
-    // A cell without a style of its own here has the file's, an index into the same table.
-    let redefined = styles_after.is_some()
-        && (0..old.cell_formats.len() as u32)
-            .any(|style| old.number_format_code(style) != new.number_format_code(style));
-    let shows_another = |at: CellKey| {
-            let given = definitions.cell_format(at);
-            let before = given.or_else(|| old.runs.get(at));
-            let after = formats_after
-                .get(&at)
-                .copied()
-                .unwrap_or(given)
-                .or_else(|| new.runs.get(at));
-            match (before, after) {
-                (None, None) => redefined,
-                (Some(before), Some(after)) => {
-                    old.number_format_code(before) != new.number_format_code(after)
-                        || (before != after && old.number_format_code(before).is_none())
-                }
-                _ => true,
-            }
-        };
     state
         .nodes()
         .filter(|node| !leaving.contains(&node.id()))
-        .filter(|node| (styles_after.is_some() || formats_after.contains_key(&node.anchor())) && shows_another(node.anchor()))
+        .filter(|node| (styles || given.contains(&node.anchor())) && shows_another(node.anchor()))
         .map(|node| node.id())
         .collect()
 }
@@ -1141,6 +1172,7 @@ fn structural_moves(
                 }
                 | WorkbookOp::SetShapes { .. }
                 | WorkbookOp::SetControls { .. }
+                | WorkbookOp::SetStacking { .. }
                 | WorkbookOp::SetSparklines { .. }
                 | WorkbookOp::SetReviewLinks { .. }
                 | WorkbookOp::SetReviewNotes { .. }
@@ -1191,6 +1223,7 @@ fn structural_moves(
             }
             | WorkbookOp::SetShapes { .. }
             | WorkbookOp::SetControls { .. }
+            | WorkbookOp::SetStacking { .. }
             | WorkbookOp::SetSparklines { .. }
             | WorkbookOp::SetReviewLinks { .. }
             | WorkbookOp::SetReviewNotes { .. }
@@ -1200,7 +1233,7 @@ fn structural_moves(
             | WorkbookOp::SetFrozenPanes { .. } => unreachable!("refused above"),
             WorkbookOp::EditAxis(edit) => {
                 require_sheet(inputs, operation, edit.sheet())?;
-                // A data table that loses an input cell goes, and its cells are left without one (dc-v3ikr.52).
+                // A data table whose cells are deleted goes; one that loses an input cell stays, and gives #REF!.
                 tables.retain_mut(|table| {
                     let moved = table.moved(|area| moved_area(*edit, area), |at| moved_cell(*edit, at));
                     match moved {
@@ -1357,9 +1390,11 @@ pub fn commit_edit(mut change: PreparedEngineChange<'_, '_>) -> CommitReceipt {
         }
     }
     // New iteration settings (dc-y2o.2): the formulas the last recalculation found on a circular
-    // reference are calculated again under them.
+    // reference are calculated again under them, except those whose evaluation never met the circle
+    // (a blocked spill beside its reader): their results do not depend on the settings.
     if change.iteration_changed {
-        let members: Vec<NodeId> = state.cycle_members.iter().copied().collect();
+        let members: Vec<NodeId> =
+            state.cycle_members.difference(&state.cycle_unmet).copied().collect();
         state.pending.extend(members);
     }
     if let Some(moves) = change.moves.take() {
@@ -1372,6 +1407,7 @@ pub fn commit_edit(mut change: PreparedEngineChange<'_, '_>) -> CommitReceipt {
             removed,
         };
     }
+    crate::table_waits::touch(state, std::mem::take(&mut change.tables_touched));
     let mut added = Vec::new();
     let mut replaced = Vec::new();
     let mut removed = Vec::new();

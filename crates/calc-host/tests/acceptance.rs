@@ -1057,7 +1057,7 @@ fn edits_before_the_first_recalculation(case: &str) {
     // the observer stops its first read, Calc!A1's read of Inputs!A1 (Calc!A1 is the first ready
     // formula in cell order). Only the formula the file cached nothing for is stale, now because
     // the recalculation of revision 0 failed.
-    let mut unedited = Book::open(HostOptions::default());
+    let mut unedited = Book::open(fast());
     let mut stop = StopAt::new(1);
     assert_eq!(
         step(&mut unedited.host, WorkBudget::UNLIMITED, &mut stop),
@@ -1074,7 +1074,7 @@ fn edits_before_the_first_recalculation(case: &str) {
     b2.1 = "stale last none none recalc-failed".to_owned();
     assert_eq!(unedited.described(), failed_unedited);
 
-    let mut book = Book::open(HostOptions::default());
+    let mut book = Book::open(fast());
     assert_eq!(book.described(), opened(&book));
 
     // A command that sets Inputs!A3 to the text it holds commits revision 1 and changes no input

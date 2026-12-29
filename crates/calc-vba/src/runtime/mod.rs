@@ -223,6 +223,9 @@ impl Module {
         let library = (calcforms && debug).then(calcforms_calcvba_adapter::office::library_project);
         // Excel's RefEdit is a library of its own beside it.
         let refedit = calcforms && modules.iter().any(|module| module.source.to_ascii_lowercase().contains("refedit"));
+        if refedit {
+            calcforms_calcvba_adapter::refedit::let_code_add(&mut modules);
+        }
         let refedit_library = (refedit && debug).then(calcforms_calcvba_adapter::refedit::project);
         let automatic_events = document_events == crate::events::DocumentEvents::All;
         let _policy = crate::policy::compilation_scope(context, &references.compiler);

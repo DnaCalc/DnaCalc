@@ -1571,7 +1571,30 @@ impl WorkbookAutomation {
     pub(super) fn read_file(&self, path: &str) -> Option<Result<Vec<u8>, AutoError>> {
         self.host.workbook_files()?.read(path)
     }
+    /// `Workbooks.Add`. Without a template the workbook has as many sheets as `Application.SheetsInNewWorkbook` says.
     fn books_add(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let made = self.new_book(target, call)?;
+        let wanted = self.invoke_named(&self.application(), "SheetsInNewWorkbook", InvokeKind::Get, &[])?;
+        let (AutoValue::Object(book), AutoValue::Missing, AutoValue::I4(count @ 2..)) = (&made, call.arg(0), wanted) else {
+            return Ok(made);
+        };
+        // They are part of the new workbook, so no event tells of them.
+        let events = self.runtime().app.enable_events.replace(false);
+        let object = |target: &ObjectRef, member: &str, args: &[AutoValue]| match self.invoke_named(target, member, InvokeKind::Get, args)? {
+            AutoValue::Object(object) => Ok(object),
+            _ => Err(geometry::type_mismatch()),
+        };
+        let filled = object(book, "Worksheets", &[]).and_then(|sheets| {
+            let first = object(&sheets, "Item", &[AutoValue::I4(1)])?;
+            let after = AutoValue::Object(first.clone());
+            self.invoke_named(&sheets, "Add", InvokeKind::Method, &[AutoValue::Missing, after, AutoValue::I4(count - 1)])?;
+            self.invoke_named(&first, "Activate", InvokeKind::Method, &[])
+        });
+        self.runtime().app.enable_events.set(events);
+        filled.map(|_| made)
+    }
+
+    fn new_book(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_app_target(target, |_| {
             if call.args.len() > 1 {
                 return Err(geometry::bad_count());
@@ -1969,6 +1992,13 @@ impl WorkbookAutomation {
                 return Some(no_args(call).map(|()| value));
             }
         }
+        // The last window takes its workbook along, which closes from outside its own session.
+        if let ObjectKey::BookWindow { workbook, number } = target.key
+            && call.member.name == "Close"
+            && self.runtime().windows.is_last(crate::runtime::window_table::WindowId { workbook, number })
+        {
+            return Some(self.close_book(&book, call).map(|_| AutoValue::Bool(true)));
+        }
         if let Some(automation) = book.automation.as_ref().filter(|a| a.is_lent()) {
             return Some(automation.invoke_in(target, call));
         }
@@ -2006,7 +2036,11 @@ impl WorkbookAutomation {
         }
         let prior_f12 = runtime.app.shortcut_bindings.borrow().get(F12).cloned()
             .filter(|(workbook, procedure)| *workbook == book.id && !procedure.is_empty());
-        let closed = if save == Some(true) {
+        // A new workbook that counts as saved has nothing to ask about (Excel 16.0.20729).
+        let named = !book_path(&book.full_name).is_empty() || has_file_extension(&book.full_name);
+        let settled = save == Some(true) && filename.is_none() && !named
+            && matches!(self.invoke_named(&object("Workbook", ObjectKey::Workbook(book.id)), "Saved", InvokeKind::Get, &[]), Ok(AutoValue::Bool(true)));
+        let closed = if save == Some(true) && !settled {
             let read_only = self.runtime().with_books(|books| books.borrow().read_only.contains(&book.id));
             let file_backed = !book_path(&book.full_name).is_empty() || has_file_extension(&book.full_name);
             let filename = filename.as_deref().filter(|f| !f.is_empty());

@@ -1098,7 +1098,7 @@ fn finish_vml(
                 Some("none") => "filled=\"f\"".to_owned(),
                 fill => format!("fillcolor=\"#{}\"", fill.unwrap_or("ffffe1")),
             };
-            added.extend(format!("<v:shape xmlns:v=\"{VML}\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"{EXCEL}\" id=\"{id}\" type=\"#{type_id}\" style=\"position:absolute;width:144pt;height:72pt;visibility:{}\" {fill} o:insetmode=\"auto\"><v:fill color2=\"#ffffe1\"/><v:shadow on=\"t\" color=\"black\" obscured=\"t\"/><v:path o:connecttype=\"none\"/><v:textbox style=\"mso-direction-alt:auto{}\"><div style=\"text-align:left\"/></v:textbox><x:ClientData ObjectType=\"Note\"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>{anchor}</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>{row}</x:Row><x:Column>{col}</x:Column>{}</x:ClientData></v:shape>",if note.shown{"visible"}else{"hidden"},if frame.auto_size{FITS_TEXT}else{""},if note.shown{"<x:Visible/>"}else{""}).as_bytes());
+            added.extend(format!("<v:shape xmlns:v=\"{VML}\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"{EXCEL}\" id=\"{id}\" type=\"#{type_id}\" style=\"position:absolute;width:144pt;height:72pt;visibility:{}\" {fill} o:insetmode=\"auto\"><v:fill color2=\"#ffffe1\"/><v:shadow on=\"t\" color=\"black\" obscured=\"t\"/><v:path o:connecttype=\"none\"/><v:textbox style=\"mso-direction-alt:auto{}\"><div style=\"text-align:left\"/></v:textbox><x:ClientData ObjectType=\"Note\"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>{anchor}</x:Anchor>{}<x:AutoFill>False</x:AutoFill><x:Row>{row}</x:Row><x:Column>{col}</x:Column>{}</x:ClientData></v:shape>",if note.shown{"visible"}else{"hidden"},if frame.auto_size{FITS_TEXT}else{""},if frame.locked{""}else{"<x:Locked>False</x:Locked>"},if note.shown{"<x:Visible/>"}else{""}).as_bytes());
         }
     }
     let current = xml.with_bytes(splice.finish());
@@ -1183,13 +1183,14 @@ fn change_note_shapes(
         if !e.name.is(EXCEL, "ClientData") || e.attribute("ObjectType") != Some("Note") {
             continue;
         }
-        let (mut row, mut column, mut anchor, mut marks) = (None, None, None, Vec::new());
+        let (mut row, mut column, mut anchor, mut lock, mut marks) = (None, None, None, None, Vec::new());
         let end = loop {
             match reader.expect()? {
                 (XmlEvent::Start(e), at) if e.name.is(EXCEL, "Visible") => marks.push((at.0, reader.element_end()?)),
                 (XmlEvent::Start(e), at) if e.name.is(EXCEL, "Anchor") => {
                     anchor = Some((at.0, reader.element_end()?));
                 }
+                (XmlEvent::Start(e), at) if e.name.is(EXCEL, "Locked") => lock = Some((at.0, reader.element_end()?)),
                 (XmlEvent::Start(e), _) if e.name.is(EXCEL, "Row") || e.name.is(EXCEL, "Column") => {
                     let to = if e.name.local == "Row" { &mut row } else { &mut column };
                     loop {
@@ -1239,6 +1240,8 @@ fn change_note_shapes(
                 Some(span) => replacements.push((span, anchored)),
                 None => replacements.push(((end, end), anchored)),
             }
+            let open = if frame.locked { Vec::new() } else { format!("<Locked xmlns=\"{EXCEL}\">False</Locked>").into_bytes() };
+            replacements.push((lock.unwrap_or((end, end)), open));
             if let Some((span, style)) = &text_box {
                 let tag = RawTag::parse(&source[span.0..span.1]);
                 let mut style: Vec<_> = without(style, "mso-fit-shape-to-text").collect();
@@ -1833,10 +1836,12 @@ mod tests {
         let at = calc_doc_model::value::CellKey::new(calc_doc_model::value::SheetId::from_parts(0, 0), 2, 1).unwrap();
         let mut frame = calc_doc_model::NoteFrame::of_anchor(at, numbers, Some("FF8000".into()));
         frame.auto_size = true;
+        frame.locked = false;
         let changes = BTreeMap::from([((2, 1), NoteBox { shown: None, frame: Some((numbers, frame)) })]);
         let text = String::from_utf8(change_note_shapes(&part, &changes).unwrap()).unwrap().replace('"', "'");
         assert!(text.contains(&format!("<Anchor xmlns='{EXCEL}'>2, 0, 1, 0, 4, 0, 5, 0</Anchor>")), "{text}");
         assert!(text.contains("fillcolor='#ff8000'") && text.contains("mso-fit-shape-to-text:t"), "{text}");
+        assert_eq!(text.matches(&format!("<Locked xmlns='{EXCEL}'>False</Locked>")).count(), 1, "{text}");
         assert_eq!(text.matches("filled='f'").count(), 1, "{text}");
         assert_eq!(text.matches("1, 2, 3, 4, 5, 6, 7, 8").count(), 1, "{text}");
     }

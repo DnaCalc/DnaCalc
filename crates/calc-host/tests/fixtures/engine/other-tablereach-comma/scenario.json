@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-tablereach-comma",
+  "shape": [
+    "tablereach"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-engine/src/structural.rs#L530-L560",
+    "section": "Rewriting a reference as a table changes size",
+    "statement": "DNA Calc looks for references spanning the data rows, optionally including the header, and rewrites the trailing row number. This is the hypothesis under test."
+  },
+  "description": "Change only the quoted character from a colon to a comma.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Cost",
+          "A2": 10,
+          "A3": 20,
+          "D1": "=A2+LEN(\",\")"
+        },
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "A1:A2"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["table-resize","Stock","Grid!A1:A3"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

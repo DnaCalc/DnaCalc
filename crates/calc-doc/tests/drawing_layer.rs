@@ -1347,13 +1347,39 @@ fn dc_zjsg_2__custom_geometry_patterns_and_style_references_read_and_survive_sav
 }
 
 // dc-zjsg.9: kept-objects.xlsx (make-kept-objects.py) holds an equation, ink, a SmartArt diagram and an OLE object as
-// Excel stores them. Each is read as what DNA Calc draws for it (the equation's and the ink's fallback pictures, the
-// diagram's cached shapes, the OLE object's picture), marked kept; an untouched save keeps every part as stored.
+// Excel stores them. The equation is read as OMML; each of the others as what DNA Calc draws for it (the ink's fallback
+// picture, the diagram's cached shapes, the OLE object's picture), marked kept; an untouched save keeps every part as stored.
 const KEPT_OBJECTS: &[u8] = include_bytes!("fixtures/drawing/kept-objects.xlsx");
+
+// dc-zjsg.9: equations as Excel stores them (make-equations.py): alone, among words, in a group.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_9__equations_are_read_where_excel_puts_them() {
+    let bytes: &[u8] = include_bytes!("fixtures/drawing/equations.xlsx");
+    let loaded = load(bytes);
+    let read = loaded.sheets()[0].shapes();
+    assert_eq!(read.unread, 0, "{:?}", read.unread_by);
+    assert_eq!(read.shapes.iter().map(|s| (s.id, s.kept.as_deref())).collect::<Vec<_>>(), [(2, None), (3, None), (4, None), (5, None)]);
+    let held = |shape: &calc_doc_model::Shape| -> Vec<(usize, usize, String, String, Option<i64>)> {
+        shape.equations.iter().map(|e| (e.paragraph, e.at, e.markup.local.clone(), e.linear.clone(), e.size)).collect()
+    };
+    let equation = |paragraph, at, local: &str, linear: &str, size| (paragraph, at, local.to_owned(), linear.to_owned(), Some(size));
+    assert_eq!(held(&read.shapes[0]), [equation(0, 0, "oMathPara", "(𝑎+𝑏)/2", 1100)]);
+    // The text is that of the words, and each equation has its place in it.
+    assert_eq!(read.shapes[1].text.as_deref(), Some(&["Above".to_owned(), "The mean  and the square .".to_owned()][..]));
+    assert_eq!(held(&read.shapes[1]), [equation(1, 9, "oMath", "(𝑎+𝑏)/2", 1100), equation(1, 25, "oMath", "𝑥^2", 1400)]);
+    assert_eq!(read.shapes[1].equations[1].colour, Some(ShapeColour::Rgb(0xC00000)));
+    assert_eq!(held(&read.shapes[2]), [equation(0, 0, "oMath", "𝐱=▭𝑦", 1100)]);
+    let group = &read.shapes[3];
+    assert_eq!(group.children.iter().map(|s| s.id).collect::<Vec<_>>(), [6, 7]);
+    assert_eq!(held(&group.children[1]), [equation(0, 0, "oMath", "(𝑎+𝑏)/2", 1100)]);
+    let saved = save_untouched(bytes);
+    assert_eq!(part(&saved, "xl/drawings/drawing1.xml"), part(bytes, "xl/drawings/drawing1.xml"));
+}
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_zjsg_9__equations_ink_smartart_and_ole_objects_are_kept_and_drawn_from_their_fallbacks() {
+fn dc_zjsg_9__ink_smartart_and_ole_objects_are_kept_and_drawn_from_their_fallbacks() {
     let loaded = load(KEPT_OBJECTS);
     let read = loaded.sheets()[0].shapes();
     assert_eq!(read.unread, 0, "{:?}", read.unread_by);
@@ -1361,20 +1387,19 @@ fn dc_zjsg_9__equations_ink_smartart_and_ole_objects_are_kept_and_drawn_from_the
     assert_eq!(
         kinds,
         [
-            (2, "TextBox 1", ShapeKind::TextBox, Some("equation"), false),
+            (2, "TextBox 1", ShapeKind::TextBox, None, false),
             (3, "Ink 2", ShapeKind::Picture, Some("ink"), false),
             (4, "Diagram 3", ShapeKind::Group, Some("SmartArt"), false),
             (1025, "Object 1", ShapeKind::Shape, None, true),
             (1025, "Object 1", ShapeKind::Picture, Some("OLE object"), false),
         ]
     );
-    // The equation: the Fallback's picture fill and unfilled text, the Choice's OMML.
+    // The equation: the Choice's OMML, the Fallback's line of text.
     let equation = &read.shapes[0];
-    assert_eq!(equation.fill, ShapeFill::Picture("rId1".into()));
-    assert!(equation.body.text_hidden);
-    let image = equation.media.as_ref().unwrap().image.as_ref().unwrap();
-    assert_eq!((image.part.as_str(), image.content_type.as_str()), ("xl/media/image1.png", "image/png"));
-    let math = equation.math.as_ref().unwrap();
+    assert_eq!(equation.fill, ShapeFill::Solid(ShapeColour::Scheme("lt1".into())));
+    assert_eq!(equation.equations.len(), 1);
+    assert_eq!(equation.equations[0].linear, "𝑎/𝑏+𝑥^2+√𝑦+∑_(𝑖=1)^𝑛▒𝑖 (■8(1&0@0&1))");
+    let math = &equation.equations[0].markup;
     assert_eq!(math.local, "oMathPara");
     let omath = math.child("oMath").unwrap();
     assert_eq!(omath.children.iter().map(|c| c.local.as_str()).collect::<Vec<_>>(), ["f", "r", "sSup", "r", "rad", "r", "nary", "d"]);
@@ -1405,7 +1430,7 @@ fn dc_zjsg_9__equations_ink_smartart_and_ole_objects_are_kept_and_drawn_from_the
         "xl/diagrams/data1.xml",
         "xl/diagrams/drawing1.xml",
         "xl/embeddings/Package1.bin",
-        "xl/media/image1.png",
+        "xl/media/image2.png",
         "xl/media/image3.png",
     ] {
         assert_eq!(part(&saved, part_name), part(KEPT_OBJECTS, part_name), "{part_name}");
@@ -1579,6 +1604,7 @@ fn scroll_bar() -> calc_doc::model::FormControl {
         prints: true,
         locked: true,
         disabled: false,
+        description: None,
         lock_aspect: false,
         look: Default::default(),
         list: Default::default(),
@@ -1636,6 +1662,7 @@ fn plain_control(id: u32, kind: &str, from: (u32, u32), to: (u32, u32)) -> calc_
         prints: true,
         locked: true,
         disabled: false,
+        description: None,
         lock_aspect: false,
         look: Default::default(),
         list: Default::default(),
@@ -1955,6 +1982,30 @@ fn dc_wgh7b__controls_only_in_the_legacy_drawing_are_read() {
     assert_eq!((scroll.value, scroll.min, scroll.max, scroll.increment, scroll.page), (Some(30), Some(0), Some(100), Some(1), Some(10)));
     assert!(scroll.horizontal);
     assert_eq!((drop.range.as_deref(), drop.selected, drop.drop_lines), (Some("$D$2:$D$5"), Some(2), Some(8)));
+}
+
+/// Excel ends a line of a caption with `<br>` alone, and some files hold a place left of its cell. The other controls of the
+/// sheet are read as well, and cells under them can be sorted, for which every place must be known.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_legacy_caption_with_a_line_break_is_read() {
+    let drawing = LEGACY_2007.replacen("Make the\n", "Make the<br>\n", 1).replacen("2, 0, 10, 0", "2, -18600, 10, 0", 1);
+    assert!(drawing.contains("<br>") && drawing.contains("-18600"));
+    let loaded = load(&with_part(LEGACY_CONTROLS, "xl/drawings/vmlDrawing1.vml", drawing.as_bytes()));
+    let [button, _, _, drop] = &loaded.sheets()[0].shapes().controls[..] else { panic!("four controls") };
+    assert_eq!(button.caption.as_deref(), Some("Make the\nreport"));
+    let ChartAnchor::TwoCell { from, .. } = &drop.anchor else { panic!("anchored between two cells") };
+    assert_eq!((from.column, from.column_offset), (2, -18600 * 9525));
+    assert!(loaded.sheet_places(loaded.sheets()[0].id()).is_some());
+
+    // A new caption with lines is read again as written, and replaces a caption of several lines.
+    let sheet = first_sheet(&loaded);
+    let mut controls = loaded.model().definitions().controls(sheet).to_vec();
+    controls[0].caption = Some("Make\nthe\nweek".into());
+    controls[1].caption = Some("One\ntwo".into());
+    let (saved, _) = save_model(&loaded, &edited(&loaded, vec![WorkbookOp::SetControls { sheet, controls: controls.clone() }]));
+    assert!(stored_text(&saved, "xl/drawings/vmlDrawing1.vml").contains("Make<br>"));
+    assert_eq!(load(&saved).sheets()[0].shapes().controls, controls);
 }
 
 /// dc-wgh7b: the first change of such a sheet states all its controls in the worksheet too, as Excel does, and removing

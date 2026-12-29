@@ -18,9 +18,13 @@ on:
         type: string
         default: ""
       group:
-        description: "One group of cases alone, for a try in the browsers"
+        description: "One group of cases alone, for a try in the browsers (not in the window)"
         type: string
         default: ""
+      safari-on:
+        description: "Safari alone: on which Mac. When no macos-15 is to be had, macos-26-intel often is"
+        type: string
+        default: "macos-15"
 permissions:
   contents: read
   # To take the page of an earlier run.
@@ -70,7 +74,7 @@ jobs:
           ${{ fromJSON(contains(inputs.parts, 'browsers') && '[
           {"machine": "ubuntu-24.04", "browser": "chromium"}, {"machine": "ubuntu-24.04", "browser": "firefox"},
           {"machine": "windows-2025", "browser": "chromium"}, {"machine": "windows-2025", "browser": "firefox"},
-          {"machine": "macos-15", "browser": "safari"}]' || '[{"machine": "macos-15", "browser": "safari"}]') }}
+          {"machine": "macos-15", "browser": "safari"}]' || format('[{{"machine": "{0}", "browser": "safari"}}]', inputs.safari-on)) }}
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 300
     steps:
@@ -99,6 +103,18 @@ jobs:
         run: |
           sudo safaridriver --enable
           mkdir -p target/result
+          # The test's window is larger than this machine's screen at first, and the screen must not go to sleep.
+          caffeinate -dimsu > /dev/null 2>&1 &
+          cat > "$RUNNER_TEMP/screen.swift" <<'SWIFT'
+          import CoreGraphics
+          let screen = CGMainDisplayID()
+          let modes = (CGDisplayCopyAllDisplayModes(screen, nil) as? [CGDisplayMode] ?? []).filter { $0.width >= 1280 && $0.height >= 1080 }
+          if let mode = modes.min(by: { $0.width * $0.height < $1.width * $1.height }) { CGDisplaySetDisplayMode(screen, mode, nil) }
+          print("screen", CGDisplayPixelsWide(screen), CGDisplayPixelsHigh(screen))
+          SWIFT
+          swift "$RUNNER_TEMP/screen.swift" || true
+          # The machine draws without a graphics chip, and its Safari gets slower in a long run.
+          echo DNACALC_SETTLE_SECONDS=24 >> "$GITHUB_ENV"
           (for at in 1 2 3 4 5 6; do sleep 40; screencapture -x "target/result/screen-$at.png"; done) > /dev/null 2>&1 &
       - name: The page in the browser
         shell: bash
@@ -118,9 +134,13 @@ jobs:
           path: target/result
 
   window:
-    name: the window, windows-2025
+    name: the window, windows-2025, ${{ matrix.part }} of 4
     needs: page
     if: "!cancelled() && (needs.page.result == 'success' || inputs.page) && contains(inputs.parts, 'window')"
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     runs-on: windows-2025
     timeout-minutes: 300
     steps:
@@ -135,18 +155,26 @@ jobs:
           github-token: ${{ github.token }}
       - run: rustup toolchain install
       - *drivers
+      # Optimized a little, or a large workbook takes longer than its case waits.
       - run: cargo build --locked -p dna-calc-desktop
+        env:
+          CARGO_PROFILE_DEV_OPT_LEVEL: "1"
       - name: The cases of the page in the program's own window
         shell: bash
         run: |
           set -o pipefail
           mkdir -p target/result
-          cargo xtask app smoke classic-preview --bundle target/page/files --desktop target/debug/dna-calc-desktop.exe --suite ${{ inputs.suite }} ${{ inputs.group && format('--group {0}', inputs.group) }} | tee target/result/smoke.log
+          # The page starts slower with every group, so each part starts the program three times.
+          failed=0
+          for share in ${{ matrix.part }} $((${{ matrix.part }} + 4)) $((${{ matrix.part }} + 8)); do
+            cargo xtask app smoke classic-preview --bundle target/page/files --desktop target/debug/dna-calc-desktop.exe --suite ${{ inputs.suite }} --share $share/12 | tee "target/result/smoke-$share.log" || failed=1
+          done
+          exit $failed
       - *say
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: window-windows-2025
+          name: window-windows-2025-${{ matrix.part }}
           path: target/result
 
   mac:

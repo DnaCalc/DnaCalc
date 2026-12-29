@@ -123,6 +123,7 @@ mod span_memo;
 mod spill;
 mod state;
 mod structural;
+mod table_waits;
 mod work_count;
 mod written;
 #[cfg(feature = "schedule-trace")]
@@ -138,20 +139,20 @@ pub use detached::{
 pub use detached::{NameCalculationProgress, NameCalculationResult, NameCalculationWork};
 pub use edit::{
     CommitReceipt, InputSeed, NodeChange, PrepareError, PreparedEngineChange, commit_edit,
-    prepare_edit,
+    prepare_edit, prepare_edit_showing,
 };
-pub use data_table::shown_call;
+pub use data_table::{TrialRefusal, Trials, shown_call};
 pub use external::AsyncReturns;
 pub use graph::{AxisInterval, Prerequisite, SheetSpan};
 pub use pinned::PinnedCalculation;
 pub use random::{MAX_RECORDED_RANDOM_DRAWS, RandomDrawEvidence};
 pub use read::{
-    CachedReadLease, ObservedEvaluation, ReadObserver, Unobserved, resolve_reference_text,
+    CachedReadLease, ObservedEvaluation, ReadObserver, Unobserved, resolve_reference_text, same_table_bindings,
     unbound_sheet_names,
 };
 pub use recalc::{
     RecalcFailure, RecalcProgress, RecalcWork, StartError, WorkBudget, begin_recalc,
-    begin_recalc_scoped, begin_recalc_scoped_with_poststate, finish, publish_ready, step,
+    begin_recalc_scoped, begin_recalc_scoped_with_poststate, finish, finish_or_keep, publish_ready, step,
     supersede_recalc, supersede_recalc_scoped,
 };
 pub use result::{
@@ -162,7 +163,7 @@ pub use spill::Spill;
 pub use state::{CalculationInputVersion, DeletedResults, EngineState, FormulaNode, PrerequisiteError, Validation};
 pub use structural::{
     ReferenceRewriter, convert_defined_name_r1c1, copied_sheet_formula, copied_sheet_text, convert_formula_notation, convert_formula_reference_type, read_entry_in_r1c1,
-    move_edit, move_name, move_references, relocate_formula, relocate_formula_among, relocate_formula_transposed, formula_for_workbook, name_for_workbook,
+    move_edit, move_name, move_references, relocate_formula, relocate_formula_among, relocate_formula_sorted, relocate_formula_transposed, formula_for_workbook, name_for_workbook,
     reach_new_rows, reading_breaks, reference_sites, refers_to, relocate_formula_losslessly, shift_formula, with_own_sheet,
 };
 

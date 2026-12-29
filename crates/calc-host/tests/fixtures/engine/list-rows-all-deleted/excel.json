@@ -1,0 +1,29 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"list-rows-all-deleted",
+ "scenario_sha256":"ec3022ea5aa5e4eb0d8bc7d0cc4c6ae320e680a1c726e629390c45d61fdbc301","book_sha256":"fd7ad0c11fa2a3accaa65cf92944b696538499715b6d34922e9b36019d1f1b2d",
+ "environment":{"excel_version":"16.0","excel_build":"20729","excel_file_version":"16.0.20729.20116","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"eg2","time":"2026-12-28T07:42:10Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"Auto","cells":{"B1":"n:4028000000000000","B2":"n:4000000000000000","B3":"s:Name","C3":"s:Fee","J8":"s:Name","K8":"s:Fee","J9":"s:a","K9":"n:4014000000000000","J10":"s:b","K10":"n:401c000000000000","G12":"n:4028000000000000","G13":"n:4000000000000000"},"formulas":{"B1":"=SUM(Stock[Fee])","B2":"=ROWS(Stock[Fee])","B3":"=Stock[#Headers]","G12":"=SUM(Stock[Fee])","G13":"=ROWS(Stock)"},"spills":{"B3":"B3:C3"}},
+   {"name":"Part","cells":{"B1":"n:4028000000000000","B2":"n:4000000000000000","B3":"s:Name","C3":"s:Fee","J8":"s:Name","K8":"s:Fee","J9":"s:a","K9":"n:4014000000000000","J10":"s:b","K10":"n:401c000000000000","G12":"n:4028000000000000","G13":"n:4000000000000000"},"formulas":{"B1":"=SUM(Goods[Fee])","B2":"=ROWS(Goods[Fee])","B3":"=Goods[#Headers]","G12":"=SUM(Goods[Fee])","G13":"=ROWS(Goods)"},"spills":{"B3":"B3:C3"}}],
+   "counts":{"cells":24,"formulas":10,"spills":2},"digest":"6ae5975f015f32b49a457a7b6a2cff5dbba3523f82780e7916214d90d36400a9"},
+  {"step":1,"op":["delete-rows","Auto",9,2],"calculation_state":2,"sheets":[
+   {"name":"Auto","cells":{"B1":"n:4014000000000000","B2":"n:3ff0000000000000","G11":"n:4014000000000000","G12":"n:3ff0000000000000"},"cells_gone":["J9","K9","J10","K10","G13"],"formulas":{"G11":"=SUM(Stock[Fee])","G12":"=ROWS(Stock)"},"formulas_gone":["G13"],"spills":{},"spills_gone":[]},
+   {"name":"Part","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":20,"formulas":10,"spills":2},"digest":"e3060b18b900c6c6fde9e827abc413396f6de8bec3653676cd3957981a95aaa9"},
+  {"step":2,"op":["delete-rows","Part",9,1],"calculation_state":0,"sheets":[
+   {"name":"Auto","cells":{"B1":"n:0000000000000000","G11":"n:0000000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"Part","cells":{"B1":"n:401c000000000000","B2":"n:3ff0000000000000","J9":"s:b","K9":"n:401c000000000000","G11":"n:401c000000000000","G12":"n:3ff0000000000000"},"cells_gone":["J10","K10","G13"],"formulas":{"G11":"=SUM(Goods[Fee])","G12":"=ROWS(Goods)"},"formulas_gone":["G13"],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":18,"formulas":10,"spills":2},"digest":"cfe8c4d66152037d3ca2cb1881b878e082aa7d4e770727848c305d084561cbc4"},
+  {"step":3,"op":["delete-rows","Part",9,1],"calculation_state":2,"sheets":[
+   {"name":"Auto","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"Part","cells":{},"cells_gone":["J9","K9"],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":16,"formulas":10,"spills":2},"digest":"a6b1760a793619e55417ed287bbaacfd49fc3903351e4b717ae6ef5096855c75"},
+  {"step":4,"op":["set","Auto!K9",4],"calculation_state":0,"sheets":[
+   {"name":"Auto","cells":{"B1":"n:4010000000000000","K9":"n:4010000000000000","G11":"n:4010000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"Part","cells":{"B1":"n:0000000000000000","G11":"n:0000000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":17,"formulas":10,"spills":2},"digest":"5be00cc1eaa94d5d77fbc45dd92f274c6e120e8ac575316bdbf40093f9ee6c8f"},
+  {"step":5,"op":"calculate-full","calculation_state":0,"sheets":[
+   {"name":"Auto","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"Part","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":17,"formulas":10,"spills":2},"digest":"5be00cc1eaa94d5d77fbc45dd92f274c6e120e8ac575316bdbf40093f9ee6c8f"}
+ ]}

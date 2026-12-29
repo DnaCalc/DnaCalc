@@ -600,6 +600,8 @@ pub struct HostSession {
     pivot_fit: Option<PivotFit>,
     /// The arrays among them that took the place of another formula, whose value their cell may still show.
     replacing: BTreeSet<CellKey>,
+    /// The anchors that [`Self::spills_entered_into`] found last whose formula waited for a calculation already.
+    waiting_spills: BTreeSet<CellKey>,
     /// The running command moved cells, perhaps into a spill ([`Self::spills_over_content`]).
     moved: bool,
     pub(crate) history: History,
@@ -1009,6 +1011,7 @@ impl HostSession {
             owed: BTreeMap::new(),
             pivot_fit: None,
             replacing: BTreeSet::new(),
+            waiting_spills: BTreeSet::new(),
             moved: false,
             host,
             history: History::new(UNDO_LIMIT),
@@ -2276,7 +2279,7 @@ impl HostSession {
         if !self.table_typing().grow {
             return None;
         }
-        // A new column takes its name from what its header cell shows, so a formula typed there is calculated first
+        // The table takes in a header cell that shows something, so a formula typed there is calculated first
         // (dc-v3ikr.13).
         let top = entered.first();
         if crate::tables::beside(&self.host, entered, false).is_some_and(|(table, _)| table.area.first().row() == top.row()) {
@@ -2344,15 +2347,17 @@ impl HostSession {
         history: Option<SkinHistory>,
     ) -> IntentReceipt {
         if let SkinIntent::EnterValues { edits, entered } = intent {
-            let was_blank = !self.any_filled(&[entered]);
+            // No table grows around an array formula.
+            let array = edits.iter().any(|edit| matches!(edit, CellEdit::SetArray { .. }));
             let formulas = self.formulas_entered(&edits);
             let mut receipt = self.dispatch_with_history(ingress, SkinIntent::Edit { edits }, history);
             if receipt.error.is_none() {
                 self.collapse_spills(formulas, &mut receipt);
-                if was_blank && self.any_filled(&[entered]) {
+                // Over a cell that held something too (Excel 16.0.20729, engine case entrytable-over).
+                if !array && self.any_filled(&[entered]) {
                     let _ = self.grow_table(entered, None, &mut receipt);
                 }
-                if entered == GridArea::cell(entered.first()) {
+                if !array && entered == GridArea::cell(entered.first()) {
                     let _ = self.dispatch_column_fill(entered.first(), None, &mut receipt);
                 }
                 receipt.revision = self.host.revision();
@@ -2466,6 +2471,8 @@ impl HostSession {
                 // that are hidden, a filter applied again, and a sort that moves no row, but not over a single row
                 // (16.0.20729, engine cases cw-action-name, cw-rowpass-*, ms-pass-sort and ms-sortpass-*).
                 let calculates_again = match &command {
+                    // Under precision as displayed also a number format that a cell has (engine case showspill-looks).
+                    crate::WorkbookCommand::FormatCells { .. } => self.host.precision_as_displayed(),
                     crate::WorkbookCommand::Name(_)
                     | crate::WorkbookCommand::AxisFormat { rows: true, hidden: Some(true), .. } => true,
                     crate::WorkbookCommand::AutoFilter { change, .. } | crate::WorkbookCommand::TableFilter { change, .. } => {
@@ -2597,7 +2604,6 @@ impl HostSession {
                     Some(error) => Err(error),
                     None => {
                         let entered = crate::tables::entered_area(entries.iter().map(|(area, _)| *area));
-                        let was_blank = entered.is_some_and(|area| !self.any_filled(&[area]));
                         let done = self.prepare_entry_formats(&typed).and_then(|formats| {
                             let mut edits = typed.into_iter().flat_map(|entry| entry.edits).chain(formats).collect();
                             if self.table_typing().fill {
@@ -2606,9 +2612,10 @@ impl HostSession {
                             self.enter(edits, &mut receipt)
                         });
                         // What a program enters makes a table grow and fills a column as typing does (Excel
-                        // 16.0.20625, 25 December 2026, table-rows.tsv).
+                        // 16.0.20625, 25 December 2026, table-rows.tsv), over a cell that held something too (Excel
+                        // 16.0.20729, engine case ms-tableentry-same).
                         if let (Ok(()), Some(area)) = (&done, entered) {
-                            if was_blank && self.any_filled(&[area]) {
+                            if self.any_filled(&[area]) {
                                 let _ = self.grow_table(area, None, &mut receipt);
                             }
                             if area.first() == area.last() {
@@ -2862,15 +2869,7 @@ impl HostSession {
     }
 
     fn set_displayed_precision(&mut self, receipt: &mut IntentReceipt) -> Result<(), IntentError> {
-        if self.host.precision_as_displayed() {
-            return Ok(());
-        }
-        if self.host.calc_mode() != CalcMode::Automatic {
-            return Err(IntentError::Command(crate::CommandError::NotModelled {
-                what: "Enabling PrecisionAsDisplayed outside automatic calculation",
-                owner: "dc-oxh8w.64",
-            }));
-        }
+        // Set again it does the same once more (engine cases ms-showspill-again and showspill-manual).
         let mut edits = Vec::new();
         for sheet in self.host.model().sheets() {
             for (at, input) in self.host.model().sheet_cells(sheet.id()).into_iter().flatten() {
@@ -2895,6 +2894,22 @@ impl HostSession {
         }
         self.host.revoke_calculation_handles();
         self.host.options.precision_as_displayed = Some(true);
+        if self.host.calc_mode() == CalcMode::Manual {
+            // Excel rounds what the cells show and leaves what reads them to the next calculation (engine cases
+            // showspill-manual and showspill-manual-first).
+            let host = &self.host;
+            let shown = host.engine.shown_rounded(&|at, number| {
+                calc_func::round_displayed_precision(number, host.number_format(at)?)
+            });
+            for (at, value, spill) in shown {
+                self.host.engine.hold_value(at, value);
+                if let Some(spill) = spill {
+                    self.host.engine.hold_spill(spill);
+                }
+            }
+            receipt.deltas += self.deliver_changes(DeltaCause::Committed { revision: self.host.revision() }, false);
+            return Ok(());
+        }
         calculate_full(&mut self.host);
         self.recalculate(receipt);
         Ok(())
@@ -3087,7 +3102,7 @@ impl HostSession {
             }
             match result {
                 Ok(Some(success)) => Ok(success),
-                Ok(None) => Err(refused("the starting target is not numeric".into())),
+                Ok(None) => Err(AutoError::excel(1004, "Reference isn't valid.")),
                 Err(cause) if revision != model.revision() => Err(AutoError::AfterCommit {
                     revision: revision.get(),
                     cause: Box::new(cause),
@@ -3442,6 +3457,7 @@ impl HostSession {
                     | CellEdit::PaneLayout { .. }
                     | CellEdit::Charts { .. }
                     | CellEdit::Sparklines { .. }
+                    | CellEdit::Stacking { .. }
                     | CellEdit::Shapes { .. }
                     | CellEdit::View(_)
                     | CellEdit::Sheet(
@@ -3615,7 +3631,7 @@ impl HostSession {
             }
             CellEntry::Program { text, .. } => {
                 let read = match read_entry_at(text, &environment, &self.host.model, origin) {
-                    Err(EntryRefusal::Signed { .. }) => crate::entry::program_entry(text, &environment),
+                    Err(EntryRefusal::Signed { .. } | EntryRefusal::EmptyFormula) => crate::entry::program_entry(text, &environment),
                     read => read,
                 };
                 (read, Some(*text))
@@ -3791,8 +3807,9 @@ impl HostSession {
             .map(|(key, mut values)| (key, values.pop_front()))
             .collect();
         let mut as_written = HashMap::new();
-        edits
-            .into_iter()
+        let released = arrays_replaced(model, &edits).into_iter().map(|area| CellEdit::Clear { area });
+        released
+            .chain(edits)
             .map(|edit| Self::authored_with_names(model, functions, edit, &names, &mut as_written))
             .collect()
     }
@@ -3805,6 +3822,14 @@ impl HostSession {
         // The formulas that are stored as they are written, by what their copies share, and whether they are dynamic.
         as_written: &mut HashMap<String, bool>,
     ) -> CellEdit {
+        // A formula that only keeps its text while a name changes is not written anew.
+        if let CellEdit::Set { at, input: CellInput::Formula(formula) } = &edit
+            && formula.has_settled_names()
+            && let Some(CellInput::Formula(held)) = model.cell(*at)
+            && (held.form(), held.text()) == (formula.form(), formula.text())
+        {
+            return edit;
+        }
         let shared = match &edit {
             CellEdit::Set { at, input: CellInput::Formula(formula) } => {
                 let text = String::from_utf16(formula.text().utf16_code_units()).ok();
@@ -3971,22 +3996,17 @@ impl HostSession {
     /// calculation Excel collapses such a spill at once, without a calculation: the anchor shows #SPILL!
     /// and the other spilled cells are emptied, also when the file's values are still shown (Excel
     /// 16.0.20625.20108, engine case manual-spills, dc-sivbk; dc-p9ila, dc-v3ikr.39). An unmerge waits for Calculate.
-    fn spills_entered_into(&self, edits: &[CellEdit]) -> Vec<CellKey> {
+    /// A spill collapses so too when its formula waits for a calculation that would make it smaller (Excel 16.0.20729, engine cases
+    /// ms-stockresize-*).
+    fn spills_entered_into(&mut self, edits: &[CellEdit]) -> Vec<CellKey> {
         if self.host.calc_mode() != CalcMode::Manual {
             return Vec::new();
         }
-        let mut set = BTreeSet::new();
         let mut areas = Vec::new();
         for edit in edits {
             match edit {
-                CellEdit::Set { at, .. } => {
-                    set.insert(*at);
-                    areas.push(GridArea::cell(*at));
-                }
-                CellEdit::SetArray { array, .. } => {
-                    set.insert(array.anchor());
-                    areas.push(array.area());
-                }
+                CellEdit::Set { at, .. } => areas.push(GridArea::cell(*at)),
+                CellEdit::SetArray { array, .. } => areas.push(array.area()),
                 CellEdit::SetDataTable(table) => areas.push(table.area()),
                 CellEdit::Merges { sheet, areas: merges } => {
                     let before = self.host.merged_areas(*sheet);
@@ -3995,10 +4015,19 @@ impl HostSession {
                 _ => {}
             }
         }
-        let anchors: BTreeSet<CellKey> =
-            areas.into_iter().flat_map(|area| self.host.engine.spill_anchors_meeting(area)).collect();
+        let mut anchors: BTreeSet<CellKey> =
+            GridArea::join_all(areas).into_iter().flat_map(|area| self.host.engine.spill_anchors_meeting(area)).collect();
         // An anchor that gets something else holds no spill any more.
-        anchors.difference(&set).copied().collect()
+        for edit in edits {
+            match edit {
+                _ if anchors.is_empty() => break,
+                CellEdit::Set { at, .. } => anchors.remove(at),
+                CellEdit::SetArray { array, .. } => anchors.remove(&array.anchor()),
+                _ => false,
+            };
+        }
+        self.waiting_spills = anchors.iter().copied().filter(|at| self.host.engine.calculation_required_at(*at)).collect();
+        anchors.into_iter().collect()
     }
 
     /// However a formula comes into the workbook, Excel shows a value in it at once, under Manual calculation too:
@@ -4085,6 +4114,14 @@ impl HostSession {
                 self.recalculate(receipt);
             }
             self.recalc_budget = budget;
+            let spill = calc_doc_model::value::CalcValue::error(calc_doc_model::value::WorksheetErrorCode::Spill);
+            if self.waiting_spills.remove(&anchor)
+                && self.host.work.is_none()
+                && !self.host.engine.result(anchor).and_then(|result| result.calculated()).is_some_and(|(value, _)| *value == spill)
+            {
+                self.host.engine.hold_value(anchor, spill);
+                receipt.deltas += self.deliver_changes(DeltaCause::Committed { revision: self.host.revision() }, false);
+            }
         }
     }
 
@@ -4109,7 +4146,11 @@ impl HostSession {
     /// manual-range-ops). The cells of the formulas `edits` enter then; none in the other modes, where the
     /// recalculation after the edit has them.
     fn formulas_entered(&self, edits: &[CellEdit]) -> Vec<CellKey> {
-        if self.host.calc_mode() != CalcMode::Manual || self.renames(edits) {
+        self.formulas_entered_as(edits, self.renames(edits))
+    }
+
+    fn formulas_entered_as(&self, edits: &[CellEdit], follows: bool) -> Vec<CellKey> {
+        if self.host.calc_mode() != CalcMode::Manual || follows {
             return Vec::new();
         }
         let entered = edits.iter().filter_map(|edit| match edit {
@@ -4126,6 +4167,10 @@ impl HostSession {
         let held = self.host.model.definitions().tables();
         edits.iter().any(|edit| match edit {
             CellEdit::RestoreNames(_) => true,
+            // A name defined for formulas that have it already: those only keep their text.
+            CellEdit::SetName { .. } => edits.iter().any(|edit| {
+                matches!(edit, CellEdit::Set { input: CellInput::Formula(formula), .. } if formula.has_settled_names())
+            }),
             CellEdit::Tables(tables) => tables.iter().any(|new| {
                 held.iter().any(|old| {
                     old.part == new.part
@@ -4506,6 +4551,9 @@ impl HostSession {
         }
         let taken = crate::history::shown_where(&self.host.engine, &self.host.model, &edits, &[]);
         let renames = self.renames(&edits);
+        // Beside a new name: the formulas in cells that held none, so they did not follow it.
+        let mut anew = self.formulas_entered_as(&edits, false);
+        anew.retain(|at| renames && !matches!(self.host.model.cell(*at), Some(calc_doc_model::CellInput::Formula(_))));
         let laid_out = if coordinates.is_empty() { crate::pivot::laid_out(&self.host, &edits) } else { Vec::new() };
         let earlier = (!laid_out.is_empty()).then(|| self.before_paste());
         self.commit_moves(&edits, &coordinates, None, receipt)?;
@@ -4526,6 +4574,7 @@ impl HostSession {
                 self.unshown.extend(self.formulas_entered(&edits));
                 self.replacing.extend(over_a_result);
             }
+            self.unshown.extend(anew);
         } else if !coordinates.is_empty() && self.host.model.definitions().iteration().enabled() {
             // A circle whose cells moved iterates on from the values it had (Excel 16.0.20729, engine cases
             // creator-relocate-cycle and creator-shift-cycle).
@@ -4629,8 +4678,10 @@ impl HostSession {
         self.history.keep_shown(&self.host.engine, edits, self.host.calc_mode() == CalcMode::Manual);
         let filled = self.filled_by_new_rows(edits);
         let base = self.host.revision();
-        let committed =
-            dispatch_slice(&mut self.host, base, edits).map_err(IntentError::Command)?;
+        self.host.replaying = shown.is_some();
+        let committed = dispatch_slice(&mut self.host, base, edits);
+        self.host.replaying = false;
+        let committed = committed.map_err(IntentError::Command)?;
         self.unshown.extend(filled);
         self.moved |= !coordinates.is_empty() || edits.iter().any(|edit| matches!(edit, CellEdit::Axis(_)));
         // Under Automatic calculation the calculation that follows fills them.
@@ -5497,6 +5548,42 @@ impl HostSession {
         }
         delivered
     }
+}
+
+/// The array formulas of more than one cell whose cells `edits` all write, piece by piece. Excel lets an array go when
+/// all of it is replaced; the document refuses each piece as a change to a part, unless the array is cleared first.
+fn arrays_replaced(model: &calc_doc_model::ModelRoot, edits: &[CellEdit]) -> Vec<GridArea> {
+    let definitions = model.definitions();
+    if !definitions.arrays().any(|array| array.kind() == ArrayKind::Legacy && array.area().cell_count() > 1) {
+        return Vec::new();
+    }
+    // What is written of each array; `None` for one that an edit replaces as a whole.
+    let mut written = BTreeMap::<CellKey, (GridArea, Option<BTreeSet<CellKey>>)>::new();
+    for edit in edits {
+        let area = match edit {
+            CellEdit::Set { at, .. } => GridArea::cell(*at),
+            CellEdit::Clear { area } => *area,
+            CellEdit::SetArray { array, .. } => array.area(),
+            CellEdit::SetDataTable(table) => table.area(),
+            _ => continue,
+        };
+        for array in definitions.arrays_meeting(area) {
+            let whole = array.area();
+            if array.kind() != ArrayKind::Legacy || whole.cell_count() < 2 {
+                continue;
+            }
+            let part = area.intersection(whole);
+            let cells = &mut written
+                .entry(array.anchor())
+                .or_insert_with(|| (whole, (part != Some(whole)).then(BTreeSet::new)))
+                .1;
+            if let (Some(cells), Some(part)) = (cells, part) {
+                cells.extend(calc_func::area_cells(part));
+            }
+        }
+    }
+    let replaced = |cells: Option<BTreeSet<CellKey>>, whole: GridArea| cells.is_some_and(|cells| cells.len() as u64 == whole.cell_count());
+    written.into_values().filter_map(|(whole, cells)| replaced(cells, whole).then_some(whole)).collect()
 }
 
 /// The areas the workbook's conditional-format rules cover.

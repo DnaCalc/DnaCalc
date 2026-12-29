@@ -2,6 +2,7 @@ use calc_skin::query::AddinsOf;
 use calc_skin::{
     AddinCommand, AddinList, AddinState, FileMacros, MacroReview, MacroRun, MacroSecurity, Operation, Refusal, WorkbookId,
 };
+use dna_kit::dialogs::held_macro::REACHES;
 use dna_kit::dialogs::macro_security::OPEN as SECURITY;
 use dna_kit::{Invocation, Session};
 use dna_skin_runtime::client::refusal_text;
@@ -66,13 +67,7 @@ impl MacroCard {
             return;
         }
         self.busy.set(true);
-        let level = Some(MacroSecurity::Guarded);
-        session.operate_then(Operation::SetWorkbookMacros { workbook, level, unblock: false }, None, move |result| {
-            self.busy.set(false);
-            if let Err(why) = result {
-                session.refuse(why);
-            }
-        });
+        dna_kit::dialogs::held_macro::run_guarded(session, workbook, move |_| self.busy.set(false));
     }
 
     fn choose_level(self, session: Session, mode: MacroSecurity) {
@@ -174,7 +169,7 @@ impl MacroCard {
             let file = session.summary()?.file_macros?;
             let workbook = session.stamp()?.workbook;
             Some(if file.levels.is_empty() {
-                self.page_bar(session, workbook, file).into_any()
+                self.page_bar(session, file).into_any()
             } else {
                 self.file_bar(session, workbook, file)?.into_any()
             })
@@ -187,10 +182,13 @@ impl MacroCard {
         if self.hidden.get() == Some(workbook) {
             return None;
         }
-        let undecided = file.policy.own().is_none() && !file.enabled;
+        let undecided = file.undecided();
+        // A web page never learns where a file came from, and never goes above Guarded.
+        let page = !file.levels.contains(&MacroSecurity::Unguarded);
         let from = file.blocked.as_deref().map(|why| format!("{}. ", why.trim_end_matches('.')));
         let (about, says) = if let Some(why) = &file.error {
-            ("The macros could not start.", why.clone())
+            // Macros that run on opening come after the start: when one of them stops, the others still work.
+            (if file.enabled { "A macro that runs by itself stopped." } else { "The macros could not start." }, without_ticket(why))
         } else if !undecided {
             return None;
         } else if file.formulas_only {
@@ -201,13 +199,18 @@ impl MacroCard {
             ("Macros are off again.", format!(
                 "You chose {} for this file, and another program has changed it since.", level.label(),
             ))
+        } else if page && file.policy.level() == MacroSecurity::Guarded {
+            ("Macros wait.", format!("You can read and run one at a time, or start all of them. {REACHES}"))
+        } else if page {
+            ("Macros are off.", format!("A web page cannot tell where a file came from. {REACHES}"))
         } else {
             ("Macros are off.", format!(
                 "{}Guarded lets them work on this workbook and reach nothing else.", from.unwrap_or_default(),
             ))
         };
-        let guarded = undecided && !file.formulas_only && file.levels.contains(&MacroSecurity::Guarded);
-        let idle = move || !self.busy.get() && !session.mode().editing();
+        let guarded = file.offers_guarded();
+        let starting = move || dna_kit::dialogs::held_macro::starting(session);
+        let idle = move || !self.busy.get() && !starting() && !session.mode().editing();
         Some(view! {
             <section class="dna-macro-bar" data-dnacalc="macro-bar" aria-label="Workbook macros">
                 {shield()}
@@ -217,7 +220,8 @@ impl MacroCard {
                 <span class="dna-macro-bar-choices">
                     {guarded.then(|| view! {
                         <button type="button" class="dna-macro-main" data-dnacalc="run-guarded" disabled=move || !idle()
-                            on:click=move |_| self.run_guarded(session, workbook)>"Run Guarded"</button>
+                            on:click=move |_| self.run_guarded(session, workbook)>
+                            {move || if starting() { "Starting…" } else { "Run Guarded" }}</button>
                     })}
                     <button type="button" data-command=SECURITY disabled=move || !idle()
                         on:click=move |_| { let _ = session.command(SECURITY); }>
@@ -229,13 +233,13 @@ impl MacroCard {
         })
     }
 
-    /// The bar of a program that keeps no choice for one workbook: a page, or one level for the whole run.
-    fn page_bar(self, session: Session, workbook: WorkbookId, file: FileMacros) -> impl IntoView + use<> {
+    /// The bar of a program that takes no choice for this workbook: one level holds for the whole run, or a page has a
+    /// file that is known to be from the internet or the network.
+    fn page_bar(self, session: Session, file: FileMacros) -> impl IntoView + use<> {
         let policy = file.policy;
-        let enable = !file.enabled && policy.level() == MacroSecurity::Off && policy.pinned().is_none() && file.blocked.is_none();
         let status = if file.enabled { "Macros enabled for this workbook." } else { "Macros disabled for this workbook." };
-        // What the bar cannot enable for the whole file, the person can still review and run one at a time.
-        let review = !file.enabled && !enable && (policy.pinned().is_none() || policy.level() != MacroSecurity::Off);
+        // The person can still read the macros, and where the level lets them, run one at a time.
+        let review = !file.enabled && (policy.pinned().is_none() || policy.level() != MacroSecurity::Off);
         view! {
             <section class="dna-macro-bar" data-dnacalc="macro-bar" aria-label="Workbook macros">
                 {shield()}
@@ -243,7 +247,6 @@ impl MacroCard {
                     <strong>{status}</strong>" "
                     {file.blocked.map(|why| view! { <span>{why}" "</span> })}
                     {file.error.map(|why| view! { <span role="alert">{why}" "</span> })}
-                    {enable.then_some("Only enable code you trust. It can change this workbook, but not reach your files or other programs. ")}
                     <span class="dna-macro-level">{policy.summary()}</span>
                 </p>
                 <span class="dna-macro-bar-choices">
@@ -253,19 +256,6 @@ impl MacroCard {
                             on:click=move |_| {
                                 let _ = session.run(&Invocation { command: COMMAND.into(), args: Default::default() });
                             }>"Review a macro…"</button>
-                    })}
-                    {enable.then(|| view! {
-                        <button type="button" class="dna-macro-main" data-dnacalc="enable-file-macros"
-                            disabled=move || self.busy.get() || session.mode().editing()
-                            on:click=move |_| {
-                                if self.busy.get_untracked() { return; }
-                                self.close();
-                                self.busy.set(true);
-                                session.operate_then(Operation::EnableFileMacros { workbook }, None, move |result| {
-                                    self.busy.set(false);
-                                    if let Err(why) = result { session.refuse(why); }
-                                });
-                            }>"Enable macros for this file"</button>
                     })}
                 </span>
             </section>
@@ -313,8 +303,10 @@ impl MacroCard {
                     </form>
                     {move || self.review.get().map(|review| {
                         let level = review.policy.default_level();
-                        // Where Unguarded is offered, or a level is set for the whole run, the dialog has the choices.
-                        let here = !review.available_modes.contains(&MacroSecurity::Unguarded) && review.policy.pinned().is_none();
+                        // Where Unguarded is offered, or a level is set for the whole run or for this workbook, the dialog
+                        // has the choices.
+                        let here = !review.available_modes.contains(&MacroSecurity::Unguarded) && review.policy.pinned().is_none()
+                            && review.policy.own().is_none();
                         let levels = MacroSecurity::ALL.into_iter().filter(|_| here).map(|mode| {
                             let available = review.available_modes.contains(&mode);
                             view! {
@@ -376,11 +368,13 @@ impl MacroCard {
                             };
                             view! {
                                 <p data-dnacalc="macro-missing">{says}" "
-                                    <button type="button" data-dnacalc="macro-report" on:click=move |_| {
-                                        if let Err(why) = dna_kit::dialogs::report::open(session, about.clone()) {
-                                            session.say(why);
-                                        }
-                                    }>"Tell us about this…"</button>
+                                    {dna_kit::report::ADDRESS.map(|_| view! {
+                                        <button type="button" data-dnacalc="macro-report" on:click=move |_| {
+                                            if let Err(why) = dna_kit::dialogs::report::open(session, about.clone()) {
+                                                session.say(why);
+                                            }
+                                        }>"Tell us about this…"</button>
+                                    })}
                                 </p>
                             }
                         });
@@ -421,4 +415,31 @@ pub(super) fn stop_bar(session: Session) -> impl IntoView {
             <p role="status"><strong>"A macro is stopped in your code editor."</strong>" Go on or end it there."</p>
         </section>
     })
+}
+
+/// The text without the number of our own ticket that some messages of the macro runtime carry, `(…, dc-hsa5.12)`.
+fn without_ticket(why: &str) -> String {
+    let mut text = why.to_owned();
+    for lead in [", dc-", " (dc-"] {
+        while let Some(from) = text.find(lead) {
+            let rest = &text[from + lead.len()..];
+            let mut to = from + lead.len() + rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '.')).unwrap_or(rest.len());
+            if lead.ends_with("(dc-") && text[to..].starts_with(')') {
+                to += 1;
+            }
+            text.replace_range(from..to, "");
+        }
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_message_is_shown_without_the_number_of_our_ticket() {
+        let shown = super::without_ticket("VBA Open event failed (1004: Workbook.Save: no file [VBAProject], dc-hsa5.12)");
+        assert_eq!(shown, "VBA Open event failed (1004: Workbook.Save: no file [VBAProject])");
+        assert_eq!(super::without_ticket("document project (dc-hsa5.12): no"), "document project: no");
+        assert_eq!(super::without_ticket("a plain reason"), "a plain reason");
+    }
 }

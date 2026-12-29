@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-tablereach-legacy",
+  "shape": [
+    "tablereach"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-host/src/tables.rs#L484-L527",
+    "section": "Selecting formulas to update after a table resize",
+    "statement": "When collecting existing formulas for a table resize, DNA Calc skips cells in legacy arrays. The experiment compares the same SUM in both formula forms."
+  },
+  "description": "Resize Stock with a single-cell legacy array formula.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Cost",
+          "A2": 10,
+          "A3": 20,
+          "A4": 40,
+          "A5": 80,
+          "E1": "=FORMULATEXT(D1)",
+          "G1": "=SUM(Stock[Cost])"
+        },
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "A1:A4"
+          }
+        ],
+        "arrays": [
+          [
+            "D1:D1",
+            "=SUM(A2:A4)"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["table-resize","Stock","Grid!A1:A5"],
+    ["set","Grid!A5",90],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

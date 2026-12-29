@@ -10,6 +10,7 @@ description = "The shared DNA Calc application frame."
 portability = "portable"
 
 [dependencies]
+calc-identity = { path = "../../crates/calc-identity" }
 dna-skin-runtime = { path = "../dna-skin-runtime" }
 serde = "=1.0.229"
 serde_json = "=1.0.154"
@@ -19,7 +20,7 @@ dna-forms = { path = "../dna-forms" }
 dna-formula-ui = { path = "../dna-formula-ui" }
 dna-kit = { path = "../dna-kit" }
 # DomRect: the sheet tab menu's keyboard anchor (dc-s2xup).
-web-sys = { version = "=0.3.94", features = ["Blob", "DomRect", "Element", "EventTarget", "File", "FileList", "FileReader", "FocusOptions", "HtmlElement", "HtmlInputElement", "NodeList", "Storage", "Window"] }
+web-sys = { version = "=0.3.94", features = ["Blob", "DomRect", "Element", "EventTarget", "File", "FileList", "FileReader", "FocusOptions", "HtmlDocument", "HtmlElement", "HtmlInputElement", "NodeList", "Storage", "Window"] }
 
 # The session test drives the page core against the real workbook service.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
@@ -39,3 +40,4 @@ dna-view-app = { path = "../dna-view-app" }
 dna-view-custom = { path = "../dna-view-custom" }
 dna-view-map = { path = "../dna-view-map" }
 dna-view-board = { path = "../dna-view-board" }
+dna-view-whatif = { path = "../dna-view-whatif" }

@@ -292,9 +292,14 @@ impl WorkbookAutomation {
         }
         let button = if given(4) { geometry::boolean(call.arg(4))? } else { true };
         let (field, criteria) = match call.arg(0) {
-            AutoValue::Missing | AutoValue::Empty => (FilterField::Toggle, None),
+            AutoValue::Missing => (FilterField::Toggle, None),
+            // Empty counts as 0, which is no field, and a part of a number is cut off (Excel 16.0.20729).
+            AutoValue::Empty => return Err(refused()),
             other => {
-                let field = geometry::integer(other)?;
+                let field = match other {
+                    AutoValue::R8(number) => geometry::integer(&AutoValue::R8(number.trunc()))?,
+                    other => geometry::integer(other)?,
+                };
                 if field < 1 {
                     return Err(refused());
                 }
@@ -312,7 +317,13 @@ impl WorkbookAutomation {
         criteria: CriteriaRequest,
         button: bool,
     ) -> Reply {
-        self.mutate_range_with_owner(target, call, OWNER, |session, range| {
+        // On a protected sheet Excel refuses a macro every Range.AutoFilter (on, off or a criterion), AllowFiltering or
+        // not; AllowFiltering is for a person's drop-down arrows. Only UserInterfaceOnly lets it through (ww24/b case 1;
+        // mvf1 W4, docs/plan/windows-evidence/mvf1; dc-l74t0, dc-irelq).
+        let guard = |session: &HostSession, area: GridArea| {
+            self.guard_edit_as(session, area.sheet(), crate::ProtectedEdit::Sheet, super::protection::protected_command)
+        };
+        self.mutate_range_guarded(target, call, OWNER, guard, |session, range| {
             let mut area = range.areas()[0];
             let selected = area.first();
             let sheet = area.sheet();
@@ -325,25 +336,12 @@ impl WorkbookAutomation {
             ).map(|filter| filter.area);
             if let Some(table) = table {
                 area = crate::filter::table_filter_area(table).ok_or_else(error_1004)?;
-                self.guard_area(session, area)?;
             } else if area.cell_count() == 1 && existing.is_none() {
                 area = crate::filter::current_region(session.host().model(), area.first());
-                // The widened region is what the filter's header buttons and hidden rows touch.
-                self.guard_area(session, area)?;
             }
             // Cells of which only some are a table's have no filter (Excel 16.0.20729).
             if table.is_none() && definitions.tables().iter().any(|table| table.area.intersection(area).is_some()) {
                 return Err(refused());
-            }
-            // On a protected sheet Excel refuses a macro every Range.AutoFilter (on, off or a criterion), AllowFiltering
-            // or not; AllowFiltering is for a person's drop-down arrows. Only UserInterfaceOnly lets it through
-            // (ww24/b case 1; mvf1 W4, docs/plan/windows-evidence/mvf1; dc-l74t0, dc-irelq).
-            if session
-                .host()
-                .sheet_protection(sheet)
-                .is_some_and(|held| !held.user_interface_only)
-            {
-                return Err(super::protection::protected_command());
             }
             let change = match field {
                 FilterField::Toggle if existing.is_some() => FilterChange::Remove,
@@ -357,7 +355,7 @@ impl WorkbookAutomation {
                         FilterField::SelectedCell if base.contains(selected) && selected.row() > base.first().row() => {
                             selected.column()
                         }
-                        _ => return Err(error_1004()),
+                        _ => return Err(refused()),
                     };
                     let change = match &criteria {
                         CriteriaRequest::Comparison(criteria) => FilterChange::EnableColumn {
@@ -518,7 +516,7 @@ impl WorkbookAutomation {
                     table.area.contains(cell)
                         && table.filter.as_ref().is_some_and(|filter| !filter.columns.is_empty())
                 })
-            }).ok_or_else(error_1004)?;
+            }).ok_or_else(|| AutoError::excel(1004, "Unable to get the ShowAllData property of the Worksheet class"))?;
             Ok(SessionCommand::Command(WorkbookCommand::TableFilter {
                 sheet,
                 revision,

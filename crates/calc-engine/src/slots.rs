@@ -1,5 +1,6 @@
 //! Slot storage for calculation scratch and immutable requirement cuts.
 use std::collections::BTreeMap;
+use calc_value::NodeId;
 use std::sync::Arc;
 
 /// Small closures allocate only their members, including members near the end of a large
@@ -108,22 +109,71 @@ impl<T> Slots<T> {
     }
 }
 
-// Four bytes of a u32 slot select three bounded pointer pages and one value page.
-// A directory grows only within its 256-entry page, including for sparse high slots.
-// A cut shares its root in O(1); a write copies at most four bounded pages.
+/// Formulas in the order they were put in: put in, taken out and looked for in the same time however many there are.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct NodeSet {
+    /// One more than the place in `nodes`, by slot, in pages of 1024.
+    places: Vec<Option<Box<[u32; 1024]>>>,
+    nodes: Vec<NodeId>,
+}
+impl NodeSet {
+    pub fn contains(&self, node: NodeId) -> bool {
+        self.place(node).is_some()
+    }
+    fn place(&self, node: NodeId) -> Option<usize> {
+        let slot = node.slot() as usize;
+        let place = self.places.get(slot >> 10)?.as_ref()?[slot & 1023].checked_sub(1)? as usize;
+        (self.nodes[place] == node).then_some(place)
+    }
+    pub fn insert(&mut self, node: NodeId) {
+        match *self.place_mut(node) {
+            0 => {
+                self.nodes.push(node);
+                *self.place_mut(node) = self.nodes.len() as u32;
+            }
+            place => self.nodes[place as usize - 1] = node,
+        }
+    }
+    pub fn remove(&mut self, node: NodeId) {
+        let Some(place) = self.place(node) else { return };
+        *self.place_mut(node) = 0;
+        self.nodes.swap_remove(place);
+        if let Some(moved) = self.nodes.get(place).copied() {
+            *self.place_mut(moved) = place as u32 + 1;
+        }
+    }
+    fn place_mut(&mut self, node: NodeId) -> &mut u32 {
+        let slot = node.slot() as usize;
+        if self.places.len() <= slot >> 10 {
+            self.places.resize(slot / 1024 + 1, None);
+        }
+        &mut self.places[slot >> 10].get_or_insert_with(|| Box::new([0; 1024]))[slot & 1023]
+    }
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+    pub fn len(&self) -> usize {
+        self.nodes.len()
+    }
+    pub fn iter(&self) -> std::slice::Iter<'_, NodeId> {
+        self.nodes.iter()
+    }
+}
+
+// The upper half of a u32 slot selects a page of pages, its last two bytes the value page and the value.
+// A cut shares its root in O(1); a write copies at most the three pages on the way.
 type Page<T> = Arc<Vec<Option<T>>>;
 type Leaf<T> = Arc<[Option<T>; 256]>;
 #[derive(Clone, Debug)]
-pub(crate) struct SlotCut<T>(Page<Page<Page<Leaf<T>>>>);
+pub(crate) struct SlotCut<T>(Page<Page<Leaf<T>>>);
 impl<T> Default for SlotCut<T> {
     fn default() -> Self {
         Self(Arc::new(Vec::new()))
     }
 }
 
-fn page_entry<T: Clone>(page: &mut Page<T>, index: u8, create: impl FnOnce() -> T) -> &mut T {
+fn page_entry<T: Clone>(page: &mut Page<T>, index: usize, create: impl FnOnce() -> T) -> &mut T {
     let page = Arc::make_mut(page);
-    let index = usize::from(index);
     if page.len() <= index {
         page.resize_with(index + 1, || None);
     }
@@ -136,6 +186,10 @@ fn trim_page<T>(page: &mut Vec<Option<T>>) {
     }
 }
 
+fn path(slot: u32) -> [usize; 3] {
+    [slot >> 16, slot >> 8 & 0xff, slot & 0xff].map(|index| index as usize)
+}
+
 impl<T: Clone> SlotCut<T> {
     /// Where the first page lies, which no other cut held at the same time shares unless it holds
     /// the same values.
@@ -143,42 +197,29 @@ impl<T: Clone> SlotCut<T> {
         Arc::as_ptr(&self.0) as usize
     }
     pub fn get(&self, slot: u32) -> Option<&T> {
-        let [a, b, c, d] = slot.to_be_bytes();
-        self.0
-            .get(usize::from(a))?
-            .as_ref()?
-            .get(usize::from(b))?
-            .as_ref()?
-            .get(usize::from(c))?
-            .as_ref()?[usize::from(d)]
-        .as_ref()
+        let [a, b, c] = path(slot);
+        self.0.get(a)?.as_ref()?.get(b)?.as_ref()?[c].as_ref()
     }
     pub fn insert(&mut self, slot: u32, value: T) {
-        let [a, b, c, d] = slot.to_be_bytes();
-        let first = page_entry(&mut self.0, a, || Arc::new(Vec::new()));
-        let second = page_entry(first, b, || Arc::new(Vec::new()));
-        let leaf = page_entry(second, c, || Arc::new(std::array::from_fn(|_| None)));
-        Arc::make_mut(leaf)[usize::from(d)] = Some(value);
+        let [a, b, c] = path(slot);
+        let pages = page_entry(&mut self.0, a, || Arc::new(Vec::new()));
+        let leaf = page_entry(pages, b, || Arc::new(std::array::from_fn(|_| None)));
+        Arc::make_mut(leaf)[c] = Some(value);
     }
     pub fn remove(&mut self, slot: u32) {
         if self.get(slot).is_none() {
             return;
         }
-        let [a, b, c, d] = slot.to_be_bytes().map(usize::from);
+        let [a, b, c] = path(slot);
         let root = Arc::make_mut(&mut self.0);
-        let first = Arc::make_mut(root[a].as_mut().unwrap());
-        let second = Arc::make_mut(first[b].as_mut().unwrap());
-        let leaf = Arc::make_mut(second[c].as_mut().unwrap());
-        leaf[d] = None;
+        let pages = Arc::make_mut(root[a].as_mut().unwrap());
+        let leaf = Arc::make_mut(pages[b].as_mut().unwrap());
+        leaf[c] = None;
         if leaf.iter().all(Option::is_none) {
-            second[c] = None;
-            trim_page(second);
+            pages[b] = None;
+            trim_page(pages);
         }
-        if second.is_empty() {
-            first[b] = None;
-            trim_page(first);
-        }
-        if first.is_empty() {
+        if pages.is_empty() {
             root[a] = None;
             trim_page(root);
         }

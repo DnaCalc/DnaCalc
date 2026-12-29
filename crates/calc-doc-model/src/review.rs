@@ -62,6 +62,8 @@ pub struct NoteFrame {
     pub fill: Option<String>,
     /// The box keeps the size of its text (`TextFrame.AutoSize`).
     pub auto_size: bool,
+    /// A protected sheet keeps the box (`Shape.Locked`).
+    pub locked: bool,
 }
 
 /// A corner of a note's box: the cell it is in, counted from the note's cell, and the offset in that cell in pixels at
@@ -91,7 +93,7 @@ impl NoteFrame {
             rows: row as i32 + 1 - at.row() as i32,
             dy,
         };
-        Self { from: corner(left, dx, top, dy), to: corner(right, dx2, bottom, dy2), fill, auto_size: false }
+        Self { from: corner(left, dx, top, dy), to: corner(right, dx2, bottom, dy2), fill, auto_size: false, locked: true }
     }
 
     /// The numbers of `x:Anchor` for the note at `at`, kept inside the worksheet.
@@ -116,7 +118,7 @@ impl NoteFrame {
         } {
             anchor[corner] = crate::structural::kept_position(edit, anchor[corner] + 1) - 1;
         }
-        Self { auto_size: self.auto_size, ..Self::of_anchor(to, anchor, self.fill.clone()) }
+        Self { auto_size: self.auto_size, locked: self.locked, ..Self::of_anchor(to, anchor, self.fill.clone()) }
     }
 }
 

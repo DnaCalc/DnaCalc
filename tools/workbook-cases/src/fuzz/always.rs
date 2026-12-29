@@ -266,6 +266,11 @@ pub(crate) fn misread(
                 text.text().to_string_lossy(),
                 stored.text().to_string_lossy(),
             );
+            // A minus directly before a zero is part of the number each time the text is read, so `=-0` typed again is `=0`
+            // (Excel 20729, engine case signed-zeros). A table can get the name that a formula held for unknown.
+            if calc_fml::eval::without_signed_zeros(formula).is_some() || text == format!("{stored}[]") {
+                continue;
+            }
             // =Rate is the function RATE where no name Rate is, and the name where one is.
             if text.contains("_xleta.") != stored.contains("_xleta.") {
                 continue;

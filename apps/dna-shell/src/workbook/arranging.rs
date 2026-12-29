@@ -10,7 +10,7 @@ use dna_kit::pane_form::{self, Column, KeyInput, mark};
 use dna_kit::{Focus, Session, ViewCommand};
 use dna_skin_runtime::draft::{Origin, Row};
 use dna_skin_runtime::skin;
-use dna_skin_runtime::workspace::Source;
+use dna_skin_runtime::workspace::{Source, grid_look};
 use leptos::prelude::*;
 
 use super::studio::Studio;
@@ -42,7 +42,7 @@ pub(super) fn commands(session: Session) -> Vec<ViewCommand> {
 pub(super) fn probe(session: Session) -> serde_json::Value {
     editor::shown(session).map_or(serde_json::Value::Null, |shown| serde_json::json!({
         "rows": shown.rows.iter().map(|row| serde_json::json!({
-            "id": row.id, "name": row.name, "from": origin(row), "customized": customized(&shown, &row.id), "included": row.included, "first": row.first, "problem": row.problem,
+            "id": row.id, "name": row.name, "from": origin(row), "customized": customized(&shown, row), "included": row.included, "first": row.first, "problem": row.problem,
         })).collect::<Vec<_>>(),
         "summary": summary(&shown),
         "source": source(&shown),
@@ -62,9 +62,18 @@ fn origin(row: &Row) -> &'static str {
     }
 }
 
-/// The draft holds the person's version of this view that came with the installation.
-fn customized(shown: &Shown, view: &ViewId) -> bool {
-    shown.draft.changed.iter().any(|changed| changed.view.id == *view)
+/// The views this line stands for: one, or the two looks of the Grid.
+fn views(row: &Row) -> Vec<ViewId> {
+    if row.looks { vec![grid_look(false), grid_look(true)] } else { vec![row.id.clone()] }
+}
+
+/// The views of this line that came with the installation and that the draft holds the person's version of.
+fn changed(shown: &Shown, row: &Row) -> Vec<ViewId> {
+    views(row).into_iter().filter(|view| shown.draft.changed.iter().any(|changed| changed.view.id == *view)).collect()
+}
+
+fn customized(shown: &Shown, row: &Row) -> bool {
+    !changed(shown, row).is_empty()
 }
 
 /// Whose arrangement this is, and why it cannot be changed where it cannot.
@@ -79,10 +88,15 @@ fn source(shown: &Shown) -> &'static str {
 
 /// What the window would do, in the words of the menu.
 fn summary(shown: &Shown) -> String {
-    let name = |id: &ViewId| shown.rows.iter().find(|row| row.id == *id).map_or_else(|| id.0.clone(), |row| row.name.clone());
+    let name = |id: &ViewId| shown.rows.iter().find(|row| views(row).contains(id)).map_or_else(|| id.0.clone(), |row| row.name.clone());
     let resolved = &shown.would.resolved;
     let Some(first) = &resolved.first else { return "No view could open.".into() };
-    let others: Vec<String> = resolved.stages().filter(|id| *id != first).map(name).collect();
+    let first_line = shown.rows.iter().find(|row| views(row).contains(first)).map(|row| &row.id);
+    let others: Vec<String> = resolved.stages()
+        .filter(|id| *id != first && Some(*id) != first_line)
+        .filter(|id| shown.rows.iter().any(|row| row.id == **id))
+        .map(name)
+        .collect();
     if others.is_empty() {
         format!("The window opens on {} and stays there.", name(first))
     } else {
@@ -253,7 +267,10 @@ fn inside(session: Session, studio: Studio) -> impl IntoView {
                 } else if let Some(row) = view_of(&id, "down") {
                     act(editor::edit(session, |draft, now| draft.shift(now, &row.id, false)));
                 } else if let Some(row) = view_of(&id, "undo") {
-                    act(editor::undo_customization(session, &row.id));
+                    let changed = shown.with_untracked(|shown| shown.as_ref().map(|shown| changed(shown, &row))).unwrap_or_default();
+                    for view in changed {
+                        act(editor::undo_customization(session, &view));
+                    }
                 } else if let Some(row) = view_of(&id, "duplicate") {
                     act(editor::duplicate(session, &row.id));
                 } else if let Some(row) = view_of(&id, "export") {
@@ -271,7 +288,9 @@ fn inside(session: Session, studio: Studio) -> impl IntoView {
             act(if row.included {
                 editor::drop_view(session, &row.id, false)
             } else {
-                editor::edit(session, |draft, now| draft.include(now, &row.id))
+                editor::edit(session, |draft, now| for view in views(&row) {
+                    draft.include(now, &view);
+                })
             });
         } else if let Some(row) = view_of(&id, "first") {
             act(editor::edit(session, |draft, now| draft.open_first(now, &row.id)));
@@ -402,7 +421,7 @@ fn screen(shown: &Shown, cut_skin: Option<&calc_skin::SkinManifest>, entered: En
     pen.column.top += 15.;
     let last = shown.rows.iter().filter(|row| row.included).count();
     for (at, row) in shown.rows.iter().enumerate() {
-        view_row(&mut pen, row, at, last, &places, entered, customized(shown, &row.id));
+        view_row(&mut pen, row, at, last, &places, entered, customized(shown, row));
     }
     if !shown.draft.changed.is_empty() {
         pen.buttons(vec![(UNDO_ALL.into(), "Undo all customization", open, vec![mark("data-arrange", "undo-all")])], EDGE);
@@ -462,7 +481,7 @@ impl Columns {
 }
 
 fn view_row(pen: &mut Pen, row: &Row, at: usize, last: usize, places: &Columns, entered: Entered, customized: bool) {
-    let Row { id, name, origin: from, included, first, problem } = row;
+    let Row { id, name, origin: from, included, first, problem, looks } = row;
     let (open, top) = (pen.open, pen.column.top);
     let usable = problem.is_none();
     let own = *from == Some(Origin::Personal);
@@ -509,8 +528,9 @@ fn view_row(pen: &mut Pen, row: &Row, at: usize, last: usize, places: &Columns, 
     let came = if customized { format!("{} · customized", origin(row)) } else { origin(row).to_owned() };
     let what = problem.as_ref().map_or_else(|| came.clone(), |why| format!("{came} · {why}"));
     pen.column.top = pen.column.text(format!("{field} from"), &what, places.name, false, Vec::new()) + 3.;
-    if own || *from == Some(Origin::Installation) {
-        let mut all = vec![("duplicate", "Duplicate"), ("export", "Export")];
+    if own || *from == Some(Origin::Installation) || *looks && customized {
+        // The Grid is copied where its look is changed, in Customize.
+        let mut all = if *looks { Vec::new() } else { vec![("duplicate", "Duplicate"), ("export", "Export")] };
         if own {
             all.push(("remove", "Remove"));
         }

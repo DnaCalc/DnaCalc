@@ -3,9 +3,11 @@
 pub mod addin_menus;
 pub mod addin_ribbon;
 pub mod arrange;
+pub mod array_text;
 mod assistant;
 pub mod border_pen;
 pub mod shapes;
+pub mod changes;
 pub mod charts;
 pub mod checkboxes;
 pub mod pivots;
@@ -23,6 +25,7 @@ pub mod dock;
 #[cfg(target_arch = "wasm32")]
 mod extension;
 pub mod files;
+pub mod workshop;
 pub mod fill_lists;
 pub mod excel_version;
 pub mod processor;
@@ -37,6 +40,7 @@ pub mod addin_dialog;
 mod pane_place;
 mod pane_web;
 pub mod formula_bar;
+pub mod kept;
 pub mod live_tree;
 pub mod mac;
 pub mod functions;

@@ -185,7 +185,8 @@ pub fn program_entry_in(
     environment: Option<&CalcEnvironment>,
 ) -> Result<Option<(Entry, EntryFormat)>, EntryRefusal> {
     match read_entry_in(text, environment) {
-        Err(EntryRefusal::Signed { .. }) => Ok(Some((cell_text(text)?, EntryFormat::General))),
+        // `=` alone is a text too (Excel 16.0.20729).
+        Err(EntryRefusal::Signed { .. } | EntryRefusal::EmptyFormula) => Ok(Some((cell_text(text)?, EntryFormat::General))),
         other => other,
     }
 }

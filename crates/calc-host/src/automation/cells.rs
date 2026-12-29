@@ -60,6 +60,7 @@ impl WorkbookAutomation {
             return self.copy_to_another_book(target, destination, cut);
         }
         // A Copy only reads its source: the destination is what is written (a Cut also clears the source).
+        let opened = std::cell::Cell::new(None);
         self.mutate_table_pasting(target, call, true, |session, range| {
             let range = range.ok_or_else(geometry::type_mismatch)?;
             if range.area_count() != 1 {
@@ -82,8 +83,26 @@ impl WorkbookAutomation {
             if cut {
                 self.guard_locked(session, &range)?;
             }
+            let written = Self::written_area(from, to, false);
+            let mut mode = crate::PasteMode::All;
+            if !cut && Self::protects_from_macros(session, to.sheet()) {
+                mode = Self::mode_under_protection(session, to.sheet(), mode).unwrap_or(crate::PasteMode::Formulas);
+                opened.set((mode == crate::PasteMode::All).then_some(written));
+            }
+            // Merged cells go along, which the plain copy of cells knows nothing of.
+            let host = session.host();
+            let merged = |area: GridArea| host.merged_areas(area.sheet()).iter().any(|merge| merge.intersection(area).is_some());
+            if mode != crate::PasteMode::All || merged(from) || merged(written) {
+                let failed = |why: String| super::clipboard::paste_failed(&format!("Range.{}", call.member.name), why);
+                let snapshot = crate::CopySnapshot::capture(host, from).map_err(|why| failed(why.to_string()))?;
+                let plan = host.prepare_range_transfer(&snapshot, to, cut, false, mode).map_err(failed)?;
+                return Ok(SessionCommand::Command(WorkbookCommand::Paste(plan)));
+            }
             Ok(SessionCommand::Copy { from, to, cut })
         })?;
+        if let Some(area) = opened.take() {
+            self.keep_unlocked(target, call, area)?;
+        }
         Ok(AutoValue::Bool(true))
     }
 
@@ -93,6 +112,9 @@ impl WorkbookAutomation {
         let copied = self.copy_to_clipboard(target, cut).and_then(|_| {
             let mut to = destination.clone();
             to.interface = target.interface;
+            if let Some(clip) = self.runtime().app.clipboard.borrow_mut().as_mut() {
+                clip.go_straight();
+            }
             self.invoke_named(&to, "PasteSpecial", InvokeKind::Method, &[])
         });
         // What was marked before stays marked.
@@ -200,6 +222,7 @@ impl WorkbookAutomation {
         };
         // Marked cells go into the room that Insert makes for them.
         let clip = if insert { self.clip_to_insert(call)? } else { None };
+        let again = insert && clip.is_none() && self.runtime().app.clipboard.borrow().as_ref().is_some_and(|clip| clip.marked().is_some());
         let room = std::cell::Cell::new(None);
         let widened = |area: GridArea| match &clip {
             Some(clip) => clip.room_at(area),
@@ -224,7 +247,7 @@ impl WorkbookAutomation {
         }
         self.mutate_range_guarded(target, call, super::OWNER, guard, |session, range| {
             let area = widened(range.areas()[0])?;
-            room.set(Some(area));
+            let shift = clip.as_ref().map_or(shift, |clip| clip.way(range.areas()[0], shift));
             let sheet = area.sheet();
             let (first, last) = (area.first(), area.last());
             let whole_rows = first.column() == 1 && last.column() == MAX_COLUMNS;
@@ -241,11 +264,20 @@ impl WorkbookAutomation {
                         AutoError::excel(1004, "Application-defined or object-defined error")
                     })
             };
+            let place = |down: bool| -> Result<(), AutoError> {
+                if let Some(clip) = clip.as_ref().filter(|clip| clip.own) {
+                    clip.pushed(area, down)?;
+                }
+                room.set(Some((area, down)));
+                Ok(())
+            };
             // The whole sheet is every row: deleting it clears every cell and adjusts references as Excel does.
             if whole_rows {
+                place(true)?;
                 return axis_edit(Axis::Rows, first.row(), area.row_count());
             }
             if whole_columns {
+                place(false)?;
                 return axis_edit(Axis::Columns, first.column(), area.column_count());
             }
             let (vertical, horizontal) = if insert {
@@ -267,6 +299,7 @@ impl WorkbookAutomation {
                         || area.column_count() == 1 && area.row_count() == 1
                 }
             };
+            place(down)?;
             if !from_after && let Some(change) = Self::table_shift(session, area, shift, down, insert)? {
                 if let crate::TableChange::ShiftRow { part, insert: false, .. } = &change
                     && let Some(edits) = crate::tables::shown_rows_deleted(session, part)
@@ -288,9 +321,12 @@ impl WorkbookAutomation {
             }
             why => why,
         })?;
-        if let (Some(clip), Some(room)) = (&clip, room.get()) {
-            self.fill_room(target, call, clip, room)?;
-        } else if let Some(room) = room.get().filter(|room| from_after && (whole_rows(*room) || whole_columns(*room))) {
+        if again {
+            self.runtime().execute_app(self.actor(), crate::runtime::AppCommand::Unmark)?;
+        }
+        if let (Some(clip), Some((room, down))) = (&clip, room.get()) {
+            self.fill_room(target, call, clip, room, down)?;
+        } else if let Some((room, _)) = room.get().filter(|(room, _)| from_after && (whole_rows(*room) || whole_columns(*room))) {
             self.formats_from_after(target, call, room)?;
         }
         Ok(AutoValue::Bool(true))
@@ -395,26 +431,31 @@ impl WorkbookAutomation {
     fn clip_to_insert(&self, call: &Call<'_>) -> Result<Option<InsertedClip>, AutoError> {
         let runtime = self.runtime();
         let clipboard = runtime.app.clipboard.borrow();
-        let Some((clip, marked)) = clipboard.as_ref().and_then(|clip| Some((clip, clip.marked()?))) else {
+        let Some((clip, marked)) = clipboard.as_ref().filter(|clip| !clip.was_inserted()).and_then(|clip| Some((clip, clip.marked()?))) else {
             return Ok(None);
         };
-        let snapshots = clip.snapshots();
+        let mut snapshots = clip.snapshots();
         let [_] = &*snapshots else {
             return Err(AutoError::not_modelled(format!("{} of cells copied from several areas", call.label()), OWNER));
         };
         // The rows of whole columns that hold nothing are not among the copied cells.
         let area = marked.area();
         let cut = clip.is_cut();
-        if cut && (marked.workbook != self.metadata()?.workbook || !(whole_rows(area) || whole_columns(area))) {
-            return Err(AutoError::not_modelled(
-                format!("{} of cut cells that are not whole rows or columns of this workbook", call.label()), OWNER,
-            ));
+        let own = marked.workbook == self.metadata()?.workbook;
+        if cut && !own {
+            return Err(AutoError::not_modelled(format!("{} of cells cut in another workbook", call.label()), OWNER));
         }
-        Ok(Some(InsertedClip { snapshots: std::rc::Rc::clone(&snapshots), area, cut }))
+        if let Some(now) = self.with_access(|access| Ok(Self::marked_now(Self::session_of(&access, call)?, clip)))? {
+            snapshots = std::rc::Rc::from([now]);
+        }
+        Ok(Some(InsertedClip { snapshots, area, cut, own }))
     }
 
-    /// Puts the marked cells into the room made for them. The rows or columns of a Cut leave their old place.
-    fn fill_room(&self, target: &ObjectRef, call: &Call<'_>, clip: &InsertedClip, room: GridArea) -> Result<(), AutoError> {
+    /// Puts the marked cells into the room made for them. Cells that were cut leave their old place, which closes where
+    /// they were moved along their own rows or columns.
+    fn fill_room(&self, target: &ObjectRef, call: &Call<'_>, clip: &InsertedClip, room: GridArea, down: bool) -> Result<(), AutoError> {
+        // The room pushed the cells behind it along.
+        let source = if clip.own { clip.pushed(room, down)? } else { clip.area };
         if !clip.cut {
             self.mutate(target, call, |session, _| {
                 self.guard_area(session, room)?;
@@ -425,41 +466,51 @@ impl WorkbookAutomation {
                 .map(|plan| SessionCommand::Command(WorkbookCommand::Paste(plan)))
                 .map_err(|why| AutoError::excel(1004, format!("{} failed: {why}", call.label())))
             })?;
+            if let Some(held) = self.runtime().app.clipboard.borrow_mut().as_mut() {
+                held.inserted(source);
+            }
             return Ok(());
         }
-        let (rows, axis) = if whole_rows(room) { (true, Axis::Rows) } else { (false, Axis::Columns) };
-        let place = |area: GridArea| if rows { (area.first().row(), area.row_count()) } else { (area.first().column(), area.column_count()) };
-        let ((mut from, count), (to, _)) = (place(clip.area), place(room));
-        // The room pushed the cells behind it along.
-        if clip.area.sheet() == room.sheet() && from >= to {
-            from += count;
-        }
         let failed = |_| AutoError::excel(1004, "Insert method of Range class failed");
-        let whole = |sheet, from: u32, breadth: u32| {
-            let cell = |row, column| CellKey::new(sheet, row, column).map_err(failed);
-            if rows {
-                GridArea::new(cell(from, 1)?, cell(from + count - 1, breadth)?)
-            } else {
-                GridArea::new(cell(1, from)?, cell(breadth, from + count - 1)?)
-            }
-            .map_err(failed)
+        // Only the part of whole rows or columns that holds something moves.
+        let (rows, columns) = (whole_rows(room), whole_columns(room));
+        let part = |area: GridArea, used: Option<GridArea>| {
+            let last = CellKey::new(
+                area.sheet(),
+                if columns { used.map_or(1, |used| used.last().row()) } else { area.last().row() },
+                if rows { used.map_or(1, |used| used.last().column()) } else { area.last().column() },
+            );
+            GridArea::new(area.first(), last.map_err(failed)?).map_err(failed)
         };
-        let source = whole(clip.area.sheet(), from, if rows { MAX_COLUMNS } else { MAX_ROWS })?;
         self.mutate(target, call, |session, _| {
             self.guard_shift(session, source, false)?;
-            // Only the part of the rows or columns that holds something moves.
-            let breadth = session.host().used_extent(source.sheet())
-                .map_or(1, |used| if rows { used.last().column() } else { used.last().row() });
-            Ok(SessionCommand::Copy {
-                from: whole(source.sheet(), from, breadth)?,
-                to: whole(room.sheet(), to, breadth)?,
-                cut: true,
-            })
+            let host = session.host();
+            let used = host.used_extent(source.sheet());
+            let (from, to) = (part(source, used)?, part(room, used)?);
+            if rows || columns {
+                return Ok(SessionCommand::Copy { from, to, cut: true });
+            }
+            let why = |why: String| AutoError::excel(1004, format!("{} failed: {why}", call.label()));
+            let snapshot = crate::CopySnapshot::capture(host, from).map_err(|error| why(error.to_string()))?;
+            host.prepare_range_transfer(&snapshot, to, true, false, crate::PasteMode::All)
+                .map(|plan| SessionCommand::Command(WorkbookCommand::Paste(plan)))
+                .map_err(why)
         })?;
-        self.mutate(target, call, |_, _| {
-            AxisEdit::new(source.sheet(), axis, AxisChange::Delete, from, count).map(SessionCommand::EditAxis)
-                .map_err(|_| AutoError::excel(1004, "Insert method of Range class failed"))
-        })?;
+        if rows || columns {
+            let (axis, first, count) = if rows {
+                (Axis::Rows, source.first().row(), source.row_count())
+            } else {
+                (Axis::Columns, source.first().column(), source.column_count())
+            };
+            self.mutate(target, call, |_, _| {
+                AxisEdit::new(source.sheet(), axis, AxisChange::Delete, first, count).map(SessionCommand::EditAxis)
+                    .map_err(|_| AutoError::excel(1004, "Insert method of Range class failed"))
+            })?;
+        } else if clip.along(room, down) {
+            self.mutate(target, call, |_, _| {
+                Ok(SessionCommand::Command(WorkbookCommand::ShiftCells { area: source, down, insert: false, from_after: false }))
+            })?;
+        }
         self.runtime().execute_app(self.actor(), crate::runtime::AppCommand::ClearMark)?;
         Ok(())
     }
@@ -478,29 +529,83 @@ struct InsertedClip {
     snapshots: std::rc::Rc<[crate::CopySnapshot]>,
     area: GridArea,
     cut: bool,
+    /// Whether they are of the workbook they go into.
+    own: bool,
 }
 
 impl InsertedClip {
-    /// The cells an Insert at `at` moves away for these: as many as were copied, or a multiple of them where the range
-    /// has one. Whole rows and columns make room for whole rows and columns.
+    /// The cells an Insert at `at` moves away for these (Excel 16.0.20729, real-macros-11). Copied cells fill `at` where
+    /// it holds them a whole number of times; one row or one column of it takes as many as there are. Otherwise, and
+    /// where they were cut, they go in once.
     fn room_at(&self, at: GridArea) -> Result<GridArea, AutoError> {
         let failed = |_| AutoError::excel(1004, "Insert method of Range class failed");
         let (rows, columns) = (whole_rows(self.area), whole_columns(self.area));
-        // Copied cells fill whole rows and columns that hold them a whole number of times.
-        let fills = |whole: u32, copied: u32| !self.cut && whole.is_multiple_of(copied);
-        if !rows && whole_rows(at) && !fills(MAX_COLUMNS, self.area.column_count())
-            || !columns && whole_columns(at) && !fills(MAX_ROWS, self.area.row_count())
+        let apart = |own: bool, other: bool, first: u32| own && (first != 1 || other);
+        if !(rows && columns)
+            && (apart(rows, whole_columns(at), at.first().column()) || apart(columns, whole_rows(at), at.first().row()))
         {
-            return Err(AutoError::not_modelled("Range.Insert of whole rows or columns while other cells are marked for copying", OWNER));
+            return Err(AutoError::excel(1004, super::clipboard::NOT_THE_SAME_SIZE));
         }
-        let several = |wanted: u32, copied: u32| if !self.cut && wanted.is_multiple_of(copied) { wanted } else { copied };
-        let (top, height) = if columns { (1, MAX_ROWS) } else { (at.first().row(), several(at.row_count(), self.area.row_count())) };
-        let (left, width) = if rows { (1, MAX_COLUMNS) } else { (at.first().column(), several(at.column_count(), self.area.column_count())) };
-        GridArea::new(
-            CellKey::new(at.sheet(), top, left).map_err(failed)?,
-            CellKey::new(at.sheet(), top + height - 1, left + width - 1).map_err(failed)?,
-        )
-        .map_err(failed)
+        let own = (self.area.row_count(), self.area.column_count());
+        let wanted = (if columns { MAX_ROWS } else { at.row_count() }, if rows { MAX_COLUMNS } else { at.column_count() });
+        let fits = |wanted: u32, copied: u32| wanted == 1 || wanted.is_multiple_of(copied);
+        let (height, width) = if !self.cut && fits(wanted.0, own.0) && fits(wanted.1, own.1) {
+            (wanted.0.max(own.0), wanted.1.max(own.1))
+        } else {
+            own
+        };
+        if u64::from(height) * u64::from(width) > u64::from(MAX_ROWS) && !(height == MAX_ROWS && columns || width == MAX_COLUMNS && rows) {
+            let cells = u64::from(height) * u64::from(width);
+            return Err(AutoError::excel(1004, format!("Range.Insert failed: {}", crate::CopyRefusal::TooLarge { cells })));
+        }
+        let (top, left) = (at.first().row(), at.first().column());
+        GridArea::new(at.first(), CellKey::new(at.sheet(), top + height - 1, left + width - 1).map_err(failed)?).map_err(failed)
+    }
+
+    /// The way that the cells at `at` go: whole rows down and whole columns to the right, whatever the macro says.
+    fn way(&self, at: GridArea, said: Option<i64>) -> Option<i64> {
+        if whole_columns(at) {
+            Some(XL_SHIFT_TO_RIGHT)
+        } else if whole_rows(at) {
+            Some(XL_SHIFT_DOWN)
+        } else {
+            said
+        }
+    }
+
+    /// Whether the cells move along their own columns, or their own rows.
+    fn along(&self, room: GridArea, down: bool) -> bool {
+        let (own, to) = (self.area, room);
+        own.sheet() == to.sheet()
+            && if down {
+                (own.first().column(), own.last().column()) == (to.first().column(), to.last().column())
+            } else {
+                (own.first().row(), own.last().row()) == (to.first().row(), to.last().row())
+            }
+    }
+
+    /// Where the marked cells stand once `room` was made.
+    fn pushed(&self, room: GridArea, down: bool) -> Result<GridArea, AutoError> {
+        let own = self.area;
+        let bounds = |area: GridArea| {
+            let (first, last) = (area.first(), area.last());
+            let (rows, columns) = ((first.row(), last.row()), (first.column(), last.column()));
+            if down { (rows, columns) } else { (columns, rows) }
+        };
+        let ((from, across), (to, over)) = (bounds(own), bounds(room));
+        if own.sheet() != room.sheet() || from.1 < to.0 || across.1 < over.0 || over.1 < across.0 {
+            return Ok(own);
+        }
+        let by = to.1 - to.0 + 1;
+        // Copied cells that the room parts are not looked for again.
+        if from.0 < to.0 || across.0 < over.0 || over.1 < across.1 {
+            return if self.cut { Err(AutoError::not_modelled("Range.Insert of cut cells among themselves", OWNER)) } else { Ok(own) };
+        }
+        let moved = |at: CellKey| if down { CellKey::new(at.sheet(), at.row() + by, at.column()) } else { CellKey::new(at.sheet(), at.row(), at.column() + by) };
+        let failed = |_| AutoError::excel(1004, "Insert method of Range class failed");
+        // Whole rows and columns reach the end as before.
+        let last = moved(own.last()).map_err(failed)?;
+        GridArea::new(moved(own.first()).map_err(failed)?, last).map_err(failed)
     }
 }
 
@@ -535,10 +640,11 @@ impl WorkbookAutomation {
         let bad = || AutoError::excel(1004, "Application-defined or object-defined error");
         // xlGuess 0, xlYes 1, xlNo 2; xlPinYin 1, xlStroke 2; DataOption 0 or 1.
         // Excel 16.0.20625 sorts rows for xlTopToBottom (1) and columns for xlLeftToRight (2).
-        let header = number(7, 2)?;
+        // True is -1, which counts as 1 for the order and the header (Excel 16.0.20729).
+        let header = number(7, 2)?.abs();
         let orientation = number(10, 1)?;
         let method = number(11, 1)?;
-        let (order_a, order_b, order_c) = (number(1, 1)?, number(4, 1)?, number(6, 1)?);
+        let (order_a, order_b, order_c) = (number(1, 1)?.abs(), number(4, 1)?.abs(), number(6, 1)?.abs());
         if !(0..=2).contains(&header)
             || !(1..=2).contains(&orientation)
             || !(1..=2).contains(&method)
@@ -573,7 +679,7 @@ impl WorkbookAutomation {
             else {
                 return refuse("with a key that is not a Range");
             };
-            let descending = match number(order, 1)? {
+            let descending = match number(order, 1)?.abs() {
                 1 => false,
                 2 => true,
                 _ => {
@@ -599,6 +705,20 @@ impl WorkbookAutomation {
                     ));
                 }
             }
+            // A part of a table sorts the whole of it, and cells of which only some are a table's can't be sorted
+            // (Excel 16.0.20729). Excel sorts a table's header in among its rows where the macro says there is none;
+            // here the header stays.
+            let mut table_header = false;
+            for table in session.host().model().definitions().tables().iter().filter(|table| table.area.intersection(area).is_some()) {
+                let failed = || AutoError::excel(1004, "Sort method of Range class failed");
+                if table.area.intersection(area) != Some(area) {
+                    return Err(failed());
+                }
+                let last = CellKey::new(area.sheet(), table.area.last().row() - table.totals_rows, table.area.last().column());
+                area = last.ok().and_then(|last| GridArea::new(table.area.first(), last).ok()).ok_or_else(failed)?;
+                table_header = table.header_rows > 0;
+                break;
+            }
             // The region a one-cell Sort widened to is written too. Protection lets a Sort through only with
             // AllowSorting and unlocked cells, or UserInterfaceOnly (ww24/b case 1, dc-l74t0).
             self.guard_edit_as(session, area.sheet(), crate::ProtectedEdit::Sort(area), || {
@@ -620,7 +740,7 @@ impl WorkbookAutomation {
                     .map_err(|why| super::mutation::refused_edit(why, OWNER))?;
                 return Ok(SessionCommand::Edit { edits });
             }
-            let header = match header {
+            let header = table_header || match header {
                 0 => guess_sort_header(session.host(), area)?,
                 1 => true,
                 _ => false,
@@ -642,6 +762,10 @@ impl WorkbookAutomation {
                     column,
                     descending: *descending,
                 });
+            }
+            // A header alone is sorted already (Excel 16.0.20729).
+            if header && area.row_count() == 1 {
+                return Ok(SessionCommand::Edit { edits: Vec::new() });
             }
             // Without a key the first column is it.
             if sort_keys.is_empty() {
@@ -669,6 +793,7 @@ pub(super) fn guess_sort_header(host: &crate::HostState, area: GridArea) -> Resu
     use crate::ProjectedValue::{Calculated, Empty, FileCached, Literal, NotModeled, Stale};
     use std::borrow::Cow;
 
+    let area = crate::actions::sortable_part(host, area, true, &[]);
     let rows = area.row_count() as usize;
     if rows < 2 {
         return Ok(false);

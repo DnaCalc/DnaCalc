@@ -5,7 +5,7 @@
 
 - `DNA-OneCalc/`: `dna-onecalc-desktop.exe`, `dna-calc-desktop.exe` (the companion that "Open in DNA Calc"
   starts), `XLCALL32.DLL`, `README.txt`, `LICENSE`; and `DNA-OneCalc-<version>-win-x64.zip`.
-- `DNA-Calc/`: `dna-calc-desktop.exe`, `XLCALL32.DLL`, `README.txt`, `LICENSE`; and `DNA-Calc-<version>-win-x64.zip`.
+- `DNA-Calc/`: `dna-calc-desktop.exe`, `XLCALL32.DLL`, `DnaCalc.Clock.xll` (the clock of models, for Excel), `DnaCalc.Uncertain.xll` (the function DNACALC.UNCERTAIN, for Excel), `README.txt`, `LICENSE`; and `DNA-Calc-<version>-win-x64.zip`.
 - `package-manifest.json`: sizes, SHA-256 of every file and zip, executable imports, commit.
 
 On Linux the Windows executables use `cargo xwin build --release`; on Windows they use `cargo build`
@@ -51,7 +51,7 @@ also updates the MSI hashes in `installer-manifest.json` and regenerates `SHA256
 
 `cargo xtask package onecalc --dna-kode <folder>` adds a build of DNA Kode, as its project delivers it, to `DNA-Calc/DnaKode`, and CalcVBA's
 `calcvba-service.exe` and `calcvba-cli.exe` once beside `dna-calc-desktop.exe`. These two are built from the CalcVBA commit that DNA Calc is built
-with. DNA Calc names them to the editor it opens (`CALCVBA_SERVICE`, `CALCVBA_CLI`). `package installer` then puts all of it into DNA Calc's MSI, with a
+with. DNA Calc names both to the editor it opens (`CALCVBA_SERVICE`, `CALCVBA_CLI`), or neither where the person has named one of them. `package installer` then puts all of it into DNA Calc's MSI, with a
 component for each folder; uninstalling also removes what an update added to these folders. This needs `msibuild`, which comes with `wixl` or `msitools`.
 Neither the MSI nor DNA Calc brings .NET, which DNA Kode needs. DNA Calc starts `DnaKode.Loader.exe` where the
 folder has it (code_editor.rs has its exit codes), and that one looks for .NET and offers it. The MSI then has a Start menu entry for DNA Kode; where an

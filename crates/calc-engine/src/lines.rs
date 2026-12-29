@@ -16,8 +16,9 @@
 //! blank cells it met. A SUM whose read did anything but give values keeps nothing, and neither does one
 //! that met an error. The next SUM of the range takes the total for its own.
 //!
-//! So are the cells of a range that SUMIFS, COUNTIF and the functions like them read, from the second read on:
-//! a report asks the same few columns for each of its names.
+//! So are the cells of a range that SUMIFS, COUNTIF and the functions like them read, or MEDIAN, STDEV and the
+//! others that go through every value, from the second read on: a report asks the same few columns for each of
+//! its names, and a simulation's summary the same results for each figure.
 //!
 //! The lines go with the recalculation's work when it ends, and hold at most [`MOST_CELLS`] values.
 //!
@@ -55,7 +56,7 @@ pub(crate) struct Lines {
     cells: Mutex<HashMap<GridArea, Cells>>,
 }
 
-/// What a whole range's reads by conditional functions left.
+/// What the reads of a whole range's cells left.
 #[derive(Debug)]
 enum Cells {
     ReadOnce,

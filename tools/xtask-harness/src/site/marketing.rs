@@ -122,6 +122,11 @@ const HELP: &[(&str, &str, &str)] = &[
         "Which kinds of Excel add-in load on Windows, on Linux and in the browser, and what can be built again.",
     ),
     (
+        "workshop.md",
+        "/help/workshop/",
+        "The Workshop: choose the editor you write macros, scripts and add-ins in, and what it leaves alone.",
+    ),
+    (
         "your-own-agent.md",
         "/help/your-own-agent/",
         "Let your own AI agent into an open workbook, where it proposes changes that you accept or dismiss.",
@@ -1355,7 +1360,7 @@ fn fuzz_section(root: &Path) -> Result<String, String> {
     if asked > 0 {
         let evidence = format!(
             "{} functions · {} in the last bits · {} open differences · last visit {} · fuzz-status.tsv",
-            number(rows.len() as u64),
+            number(rows.iter().filter(|r| r.asked > 0).count() as u64),
             number(last_bits),
             number(open),
             escape(rows.iter().map(|r| r.last.as_str()).max().unwrap_or("-")),
@@ -1382,7 +1387,7 @@ fn fuzz_section(root: &Path) -> Result<String, String> {
         html.push_str("</tbody></table></div>");
     }
     html.push_str(
-        r#"<p class="site-note">From <code>crates/calc-func/fuzz-status.tsv</code>, which <code>cargo xtask fuzz smart keep</code> writes from the fuzzer's visits since 23 December 2026. A behaviour is settled when Excel has agreed on a case that shows it. Open differences are those today's code still has. The fuzzers before it made 1.8 billion comparisons with Excel. Browse full function cards in the <a href="/fun/function-bank.html">Function Bank</a>.</p>"#,
+        r#"<p class="site-note">From <code>crates/calc-func/fuzz-status.tsv</code>, which <code>cargo xtask fuzz smart keep</code> writes from the fuzzer's visits since 23 December 2026. A behaviour is settled when Excel has agreed on a case that shows it. Agreed counts what matched when it was asked; differences repaired since stay in that count. Open differences are those that were still there when the table was last made. The fuzzers before it made 1.8 billion comparisons with Excel. Browse full function cards in the <a href="/fun/function-bank.html">Function Bank</a>.</p>"#,
     );
     Ok(html)
 }
@@ -1706,6 +1711,9 @@ mod tests {
                 for &(file, route, _) in HELP {
                     let text = source(&dir, &format!("{}index.md", &route[1..]))?;
                     for link in text.split("](").skip(1).filter_map(|part| part.split_once(')')).map(|(link, _)| link) {
+                        // A page that HELP doesn't name keeps the name of its file here, which nothing answers to.
+                        let page = link.split('#').next().unwrap_or_default();
+                        assert!(page.contains('/') || !page.ends_with(".md"), "{file}: {link} is not in HELP");
                         let Some((page, place)) = link.split_once('#') else { continue };
                         let page = if page.is_empty() { route } else { page };
                         if page.starts_with("/help/") {
@@ -1912,7 +1920,7 @@ mod tests {
             engine: "abcdef1234".to_owned(),
             ..Line::default()
         };
-        let lines = [line("IRR", 1200, 1150, 3, "2026-12-24"), line("NORM.S.INV", 500, 500, 0, "2026-12-23")];
+        let lines = [line("IRR", 1200, 1150, 3, "2026-12-24"), line("NORM.S.INV", 500, 500, 0, "2026-12-23"), line("ACOT", 0, 0, 0, "2026-12-23")];
         fs::write(&path, text(&lines)).unwrap();
         let html = fuzz_section(&base).unwrap();
         assert!(html.contains("1,650 of 1,700 matched"), "{html}");

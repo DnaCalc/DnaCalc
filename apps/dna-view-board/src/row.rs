@@ -2,9 +2,10 @@
 //! comes from its cell: a list of allowed values, a checkbox, a formula, the number format and the fill. The panel
 //! has no settings of its own.
 
-use super::{BUDGET, found, model};
+use crate::model::{Kind, Source};
+use crate::sources::{self, BUDGET};
 use calc_skin::grid::{Area, Key};
-use calc_skin::{Batch, Change, Interest, ModelChange, SourceRef, TableEdit, TableInfo, TableShift, WorkbookCell, query};
+use calc_skin::{Batch, Change, Interest, ModelChange, TableEdit, TableShift, WorkbookCell, query};
 use dna_kit::{DockSide, DockSpec, Live, Session, ToolSpec, ViewCommand, dock};
 use leptos::prelude::*;
 
@@ -19,6 +20,13 @@ pub(super) fn shown(session: Session) -> bool {
 
 pub(super) fn toggle(session: Session) {
     dock::toggle(session, PANEL);
+}
+
+/// Shows the panel for the card that has the keyboard.
+pub(super) fn open(session: Session) {
+    if !shown(session) {
+        toggle(session);
+    }
 }
 
 pub(super) fn tool() -> ToolSpec {
@@ -46,15 +54,15 @@ fn mount(session: Session, side: DockSide) -> AnyView {
 /// The table and the row the panel shows.
 #[derive(Clone, PartialEq)]
 struct Place {
-    table: TableInfo,
+    table: Source,
     body: Area,
     row: u32,
 }
 
 impl Place {
-    fn of(tables: &[TableInfo], at: Key) -> Option<Self> {
+    fn of(tables: &[Source], at: Key) -> Option<Self> {
         tables.iter().find_map(|table| {
-            let body = model::body(table)?;
+            let body = table.body()?;
             let inside = (at.0, at.1) == (body.0.0, body.0.1) && (body.0.3..=body.1.3).contains(&at.3);
             (inside && (body.0.2..=body.1.2).contains(&at.2)).then(|| Self { table: table.clone(), body, row: at.2 })
         })
@@ -66,15 +74,9 @@ impl Place {
 }
 
 fn panel(session: Session, side: DockSide) -> impl IntoView {
-    let structure = session.following_with_budget::<query::StructureOf>(BUDGET);
     let cells = session.following_with_budget::<query::Cells>(BUDGET);
-    let spills = super::spills(session);
-    let tables = Memo::new(move |before: Option<&Vec<TableInfo>>| {
-        match structure.at(Some(query::StructureOf { scope: SourceRef::Workbook })) {
-            Live::Ready(answer) => found(answer.body).map(|structure| super::sources(structure, &spills)).unwrap_or_default(),
-            _ => before.cloned().unwrap_or_default(),
-        }
-    });
+    let lists = sources::lists(session);
+    let tables = Memo::new(move |_| lists.get().map(|lists| lists.all).unwrap_or_default());
     let place = Memo::new(move |_| session.active().and_then(|at| tables.with(|tables| Place::of(tables, at))));
     let read = Memo::new(move |before: Option<&(u32, Vec<WorkbookCell>)>| {
         let Some(place) = place.get() else { return (0, Vec::new()) };
@@ -85,18 +87,7 @@ fn panel(session: Session, side: DockSide) -> impl IntoView {
         }
     });
     // The fields are made anew for another table or row, and stay while their values change.
-    let top = session.following_with_budget::<query::Cells>(BUDGET);
-    let columns = Memo::new(move |before: Option<&Vec<String>>| {
-        let Some(place) = place.get() else { return Vec::new() };
-        if !place.table.columns.is_empty() {
-            return place.table.columns;
-        }
-        let Area(first, last) = place.table.area;
-        match top.at(Some(query::Cells { interest: Interest::Area(Area(first, Key(last.0, last.1, first.2, last.3))) })) {
-            Live::Ready(answer) => model::headers(place.table.area, &answer.body.cells),
-            _ => before.cloned().unwrap_or_default(),
-        }
-    });
+    let columns = Memo::new(move |_| place.with(|place| place.as_ref().map(|place| place.table.columns.clone()).unwrap_or_default()));
     let go = move |to: fn(&Place) -> u32| {
         if let (Some(place), Some(at)) = (place.get_untracked(), session.active()) {
             session.navigate_cell(Key(at.0, at.1, to(&place), at.3));
@@ -121,8 +112,8 @@ fn panel(session: Session, side: DockSide) -> impl IntoView {
                         on:click=move |_| go(|place| place.row - 1)>"Previous"</button>
                     <button type="button" data-row="next" disabled=move || place.get().is_none_or(|place| place.row >= place.body.1.2)
                         on:click=move |_| go(|place| place.row + 1)>"Next"</button>
-                    // The formula of a list says how many rows it has, so only a table can take one more.
-                    <Show when=move || place.get().is_some_and(|place| !place.table.columns.is_empty())>
+                    // Only a table says where its next row goes.
+                    <Show when=move || place.get().is_some_and(|place| place.table.kind == Kind::Table)>
                         <button type="button" data-row="add"
                             on:click=move |_| if let Some(place) = place.get_untracked() { add(session, &place) }>"Add row"</button>
                     </Show>
@@ -165,7 +156,8 @@ fn field(
         <label class="dna-row-field" style:border-inline-start-color=fill data-row-field=mark>
             <span>{name}</span>
             {move || match kind.get() {
-                "formula" => view! { <output>{text}</output> }.into_any(),
+                // The formula itself is a hover away: the Board has no formula bar.
+                "formula" => view! { <output title=move || cell.with(|cell| cell.as_ref().map(|cell| cell.input.clone()))>{text}</output> }.into_any(),
                 "checkbox" => view! {
                     <input type="checkbox"
                         prop:checked=move || cell.with(|cell| cell.as_ref().and_then(|cell| cell.mark.as_ref()?.checkbox)).unwrap_or(false)

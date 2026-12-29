@@ -8,6 +8,7 @@ use crate::printing::{Geometry, PageBreak as ModelBreak, PageSettings, PrintLimi
 use crate::value::{CellKey, GridArea};
 use calc_session_types::grid::Area;
 use calc_value::SheetId;
+use std::collections::BTreeMap;
 
 /// The geometry pagination reads: sizes, the default font's rates and the merges.
 pub fn print_geometry(host: &HostState, sheet: SheetId) -> Geometry {
@@ -62,6 +63,33 @@ pub fn page_settings(host: &HostState, sheet: SheetId) -> PageSettings {
             .collect(),
         row_breaks: setup.row_breaks.into_iter().map(brk).collect(),
         column_breaks: setup.column_breaks.into_iter().map(brk).collect(),
+    }
+}
+
+/// Whether cells with the format `format` show something without a value: a fill or a border.
+fn shows(styles: &calc_doc_model::StyleTable, format: u32) -> bool {
+    let Some(own) = styles.cell_formats.get(format as usize) else { return false };
+    let parent = own.xf_id.and_then(|id| styles.cell_style_formats.get(id as usize));
+    let fill = own.fill_id.or_else(|| parent.and_then(|parent| parent.fill_id)).and_then(|id| styles.fills.get(id as usize));
+    let border = own.border_id.or_else(|| parent.and_then(|parent| parent.border_id)).and_then(|id| styles.borders.get(id as usize));
+    let named = |name: &Option<String>| name.as_deref().is_some_and(|name| name != "none");
+    fill.is_some_and(|fill| fill.gradient.is_some() || named(&fill.pattern_type))
+        || border.is_some_and(|border| {
+            [&border.left, &border.right, &border.top, &border.bottom, &border.diagonal].into_iter().flatten().any(|edge| named(&edge.style))
+        })
+}
+
+/// Rows or columns, by the format that they have to the edge of the sheet.
+#[derive(Default)]
+struct Spans(BTreeMap<u32, Vec<(u32, u32)>>);
+
+impl Spans {
+    fn add(&mut self, format: u32, first: u32, last: u32) {
+        self.0.entry(format).or_default().push((first, last));
+    }
+
+    fn hold(&self, format: u32, first: u32, last: u32) -> bool {
+        self.0.get(&format).is_some_and(|spans| spans.iter().any(|span| span.0 <= first && last <= span.1))
     }
 }
 
@@ -136,12 +164,33 @@ pub fn print_areas(
             right = right.max(cell.column());
         }
     }
-    for r in crate::format_regions(host, GridArea::full_sheet(sheet))?
-        .into_iter()
-        .filter(|r| r.format != 0)
-    {
-        bottom = bottom.max(r.area.last().row());
-        right = right.max(r.area.last().column());
+    // Only a fill (white too) or a border adds pages: of a cell of its own, or of whole columns, which count to the right
+    // alone. Whole rows and the whole sheet add none (Excel 16.0.20729, 28 December 2026: printing/print-extent.tsv).
+    let mut regions = crate::format_regions(host, GridArea::full_sheet(sheet))?;
+    let mut shown = BTreeMap::new();
+    regions.retain(|region| *shown.entry(region.format).or_insert_with(|| shows(host.styles(), region.format)));
+    // Where columns and rows cross, their format comes in pieces, of which only the last reaches the edge.
+    let corner = regions.iter().find(|region| (region.area.last().row(), region.area.last().column()) == (calc_value::MAX_ROWS, calc_value::MAX_COLUMNS));
+    let background = corner.map(|region| region.format);
+    let mut rows = Spans::default();
+    let mut columns = Spans::default();
+    for (area, format) in regions.iter().map(|region| (region.area, region.format)) {
+        if area.last().column() == calc_value::MAX_COLUMNS {
+            rows.add(format, area.first().row(), area.last().row());
+        } else if area.last().row() == calc_value::MAX_ROWS {
+            columns.add(format, area.first().column(), area.last().column());
+            // Columns that look as the sheet does to its last cell are its background.
+            if background != Some(format) {
+                right = right.max(area.last().column());
+            }
+        }
+    }
+    for (area, format) in regions.iter().map(|region| (region.area, region.format)) {
+        if rows.hold(format, area.first().row(), area.last().row()) || columns.hold(format, area.first().column(), area.last().column()) {
+            continue;
+        }
+        bottom = bottom.max(area.last().row());
+        right = right.max(area.last().column());
     }
     for a in &geometry.merges {
         bottom = bottom.max(a.1.2);

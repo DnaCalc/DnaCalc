@@ -563,8 +563,12 @@ fn compile_analyzed_as(
         form,
         indirect_spill_anchor: form == FormulaForm::Dynamic,
         over_numbers: false,
+        over_plain: false,
+        user_calls: false,
     };
     plan.over_numbers = plan.is_over_numbers();
+    plan.over_plain = plan.is_over_plain();
+    plan.user_calls = plan.blocks.iter().flatten().any(|instruction| matches!(instruction, Instruction::UserCall { .. }));
     if plan.calls().any(|call| matches!(call.spelling(), "OFFSET" | "INDEX"))
         && let Some(array) = super::legacy::indirect_spill_anchor(expression)
     {
@@ -2412,7 +2416,10 @@ impl<'c> Lowering<'c> {
         // `=MAX(Owed)`, `=INDEX(Owed,2)` and `=ROWS(Owed)` entered through `Range.Formula` take all of
         // it, 10030, 4012, 2006 and 4).
         let form = std::mem::replace(&mut self.form, FormulaForm::Dynamic);
-        let lowered = self.lower_root(expression, sites, block, false, Place::Unknown);
+        // Its final `+` or `-` is adjusted near zero as a formula's is, also below another operation: with
+        // `=A1+A2` in Total, 1E15 and -1E15 with 0.125 more, `=Total` and `=1*Total` are 0 (Excel 16.0.20729,
+        // engine case near-zero-lambda).
+        let lowered = self.lower_root(expression, sites, block, true, Place::Unknown);
         self.form = form;
         self.nesting -= 1;
         self.name_ranges.push((block, self.blocks.len()));
@@ -3065,6 +3072,25 @@ mod tests {
             "=ROUND(A1,TRUE)", "=RAND()", "=A1+NOW()", "=LET(x,A1,x+1)", "=COUNT(A1)", "=IFERROR(A1/B1,0)",
         ] {
             assert!(!compiled(formula).unwrap().over_numbers(), "{formula}");
+        }
+    }
+
+    /// Which formulas single cells that hold plain values are enough for ([`CompiledPlan::over_plain`]).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn formulas_over_plain_values_are_known() {
+        for formula in [
+            "=A1&B1", "=TRIM(LEFT(A1,FIND(\",\",A1)-1))", "=$H$1&\"/\"&UPPER(C1)&\" \"&PROPER(B1)", "=IF(A1>1,\"x\",B1)",
+            "=IF(ISNUMBER(SEARCH(\"a\",D1)),VALUE(RIGHT(E1,3)),0)", "=TEXT(A1,\"0.00\")", "=IFERROR(A1/B1,\"\")", "=YEAR(A1)",
+            "=(A1>B1)*1",
+        ] {
+            assert!(compiled(formula).unwrap().over_plain(), "{formula}");
+        }
+        for formula in [
+            "=\"x\"", "=SUM(A1:A3)", "=SUM(A1)", "=ROW(A1)", "=IFERROR(A1,0)", "=RAND()", "=TODAY()", "=LET(x,A1,x)", "=INDIRECT(A1)",
+            "=IMABS(A1)", "=OFFSET(A1,1,1)", "=WEEKNUM(A1)",
+        ] {
+            assert!(!compiled(formula).unwrap().over_plain(), "{formula}");
         }
     }
 

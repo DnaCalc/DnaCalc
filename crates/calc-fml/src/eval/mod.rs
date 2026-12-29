@@ -42,6 +42,7 @@ mod entry;
 mod legacy;
 mod lift;
 mod numbers;
+mod plain;
 mod reading;
 mod refops;
 mod run;
@@ -56,11 +57,11 @@ pub(crate) use compile::{binding_call, file_unprefixed, without_prefix};
 pub(crate) use reading::{Names, names};
 pub(crate) use entry::MAX_ENTRY_NUMBER_DISPLAY_LEN;
 pub use entry::{
-    EntryRejection, GrammarRule, Rejection, canonicalize_entry_numbers, check_entry, check_entry_in, entry_notation,
+    EntryRejection, GrammarRule, Rejection, canonicalize_entry_numbers, check_entry, check_entry_in, entry_notation, without_signed_zeros,
     literal_forced_calls, saved_forced_calls,
 };
 pub use legacy::{
-    display_legacy_formula, display_saved_reference_operators, explicit_legacy_intersections,
+    display_legacy_formula, display_saved_reference_operators, explicit_legacy_intersections, name_shows_intersection,
 };
 pub use run::{
     ContinuationProgress, EvalContinuation, EvalFault, EvalStep, EXCEL_CALL_DEPTH, MAX_CALL_DEPTH, call_depth_limit,
@@ -106,6 +107,11 @@ pub struct CompiledPlan {
     /// Whether single cells that hold ordinary numbers are all an evaluation needs
     /// ([`FormulaInstance::over_ordinary_numbers`]).
     over_numbers: bool,
+    /// Whether single cells that hold plain values are all the formula needs
+    /// ([`FormulaInstance::over_plain_values`]).
+    over_plain: bool,
+    /// What [`CompiledPlan::has_user_calls`] answers: it is asked several times at each calculation.
+    user_calls: bool,
     name_bindings: Box<[crate::reference::NameBindingProof]>,
     callable_bindings: Box<[crate::CallableBindingProof]>,
     /// The C API add-ins' functions that the formula names bare: the register ID and the block that calls the function
@@ -180,6 +186,16 @@ impl<'e> EvaluatedNode<'e> {
 }
 
 pub use calc_syntax::FormulaForm;
+
+/// Whether `block` calls a function, or hands one on, for which `which` is true.
+fn calls(block: &[Instruction], which: impl Fn(&Target) -> bool) -> bool {
+    block.iter().any(|instruction| match instruction {
+        Instruction::Call { target, .. } | Instruction::LazyCall { target, .. } | Instruction::Function(target) => {
+            which(target)
+        }
+        _ => false,
+    })
+}
 
 impl CompiledPlan {
     /// The nodes a plan compiled by [`compile_traced`] shows [`EvaluationObserver::evaluated`] when
@@ -324,11 +340,7 @@ impl CompiledPlan {
     /// Conservative effect boundary for pure-result reuse. A user function in any branch
     /// keeps the whole formula out of that path until callable capabilities are modeled.
     pub fn has_user_calls(&self) -> bool {
-        self.blocks.iter().any(|block| {
-            block
-                .iter()
-                .any(|instruction| matches!(instruction, Instruction::UserCall { .. }))
-        })
+        self.user_calls
     }
 
     /// Whether the plan may call a D function, whose criteria are formulas compiled as it runs.
@@ -550,6 +562,17 @@ impl CompiledPlan {
         ))
     }
 
+    /// Whether the formula calls user functions, all of which allow [`calc_func::UserFunction::allows_trials`].
+    pub fn calls_for_trials(&self, functions: &crate::CallableTable) -> bool {
+        let mut calls = self.blocks.iter().flatten().filter_map(|instruction| match instruction {
+            Instruction::UserCall { binding, .. } => Some(binding.as_ref()),
+            _ => None,
+        }).peekable();
+        calls.peek().is_some() && calls.all(|binding| {
+            binding.and_then(|binding| functions.resolve(*binding)).is_some_and(|function| function.allows_trials())
+        })
+    }
+
     /// The plan's references in the order compile met them, those in arguments a lazy function
     /// may never ask for included.
     pub fn references(&self) -> &[ReferenceOperand] {
@@ -591,6 +614,11 @@ impl CompiledPlan {
                 }
                 _ => None,
             })
+    }
+
+    /// Whether a `:` joins references as the formula runs, as in `B2:INDEX(C1:C9,3)`.
+    pub fn joins_references(&self) -> bool {
+        self.blocks.iter().flatten().any(|instruction| matches!(instruction, Instruction::Range))
     }
 
     /// The calls of [`Self::calls`] that the formula's own text writes, in a LET or LAMBDA too, and not
@@ -676,15 +704,14 @@ impl CompiledPlan {
     }
 
     fn volatile_calls_where(&self, keep: impl Fn(Option<usize>) -> bool) -> bool {
-        self.blocks.iter().enumerate().any(|(index, block)| {
-            keep(self.name_owner(index))
-                && block.iter().any(|instruction| match instruction {
-                    Instruction::Call { target, .. }
-                    | Instruction::LazyCall { target, .. }
-                    | Instruction::Function(target) => target.0.traits().volatile,
-                    _ => false,
-                })
-        })
+        (self.blocks.iter().enumerate())
+            .any(|(index, block)| keep(self.name_owner(index)) && calls(block, |target| target.0.traits().volatile))
+    }
+
+    /// Whether the formula, or a defined name it uses, calls RAND, RANDBETWEEN or RANDARRAY.
+    pub fn draws(&self) -> bool {
+        let draws = |target: &Target| matches!(target.0.spelling(), "RAND" | "RANDBETWEEN" | "RANDARRAY");
+        self.blocks.iter().any(|block| calls(block, draws))
     }
 
     /// Whether the formula itself carries Excel's volatile token: it calls RAND, RANDBETWEEN,

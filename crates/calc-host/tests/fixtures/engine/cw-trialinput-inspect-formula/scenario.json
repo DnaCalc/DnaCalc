@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-trialinput-inspect-formula",
+  "shape": [
+    "trialinput"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/",
+    "section": "What-if tables",
+    "statement": "Williams describes repeated recalculation with different trial inputs, including trials that match the starting values."
+  },
+  "description": "Start with a trial equal to the formula result. Change the trial, replace the formula with its value, then restore it. Compare ISFORMULA, FORMULATEXT and arithmetic.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": "=A1",
+          "C5": 2,
+          "D4": "=ISFORMULA(A2)",
+          "E4": "=FORMULATEXT(A2)",
+          "F4": "=A2+0"
+        },
+        "data_tables": [
+          [
+            "C4:F5",
+            null,
+            "A2"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C5",11],
+    ["set","Grid!A2",2],
+    ["formula","Grid!A2","=A1"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

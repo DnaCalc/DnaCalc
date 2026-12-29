@@ -1,0 +1,66 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "trialmeet-blocker",
+  "shape": [
+    "trialarray"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions from the review of the Solver plan",
+    "statement": "A formula whose answer depends on cells it does not name, and arrays that meet or grow while a what-if table tries a value."
+  },
+  "description": "The input cell of a what-if table blocks a spill. The table tries a blank and a number there; with two input cells the spill grows into the blank one.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B2": 9,
+          "B1": "=SEQUENCE(2)",
+          "D1": "=SUM(B1:B2)",
+          "G3": "=B1",
+          "H3": "=B2",
+          "I3": "=D1",
+          "F5": 5,
+          "L1": 1,
+          "M1": "=SEQUENCE(L1)",
+          "N1": "=M2+0",
+          "P3": "=SUM(M1:N1)*100+N(M2)",
+          "Q3": 2,
+          "R3": 1,
+          "P5": 4
+        },
+        "data_tables": [
+          [
+            "F3:I5",
+            null,
+            "B2"
+          ],
+          [
+            "P3:R5",
+            "L1",
+            "M2"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "clear",
+      "Grid!B2"
+    ],
+    [
+      "set",
+      "Grid!B2",
+      9
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

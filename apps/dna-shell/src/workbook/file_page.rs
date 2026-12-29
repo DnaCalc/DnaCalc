@@ -3,12 +3,13 @@
 
 use calc_skin::query::PropertiesOf;
 use calc_skin::{Answer, WorkbookProperties, WorkbookPropertyKind};
-use dna_forms::{Control, Event, Face, Form, FormView, Handle, Kind, Place, Value};
+use dna_forms::{Control, Face, Form, Kind, Place, Value};
 use dna_kit::files::{self, Section};
-use dna_kit::pane_form::{self, Column, KeyInput, mark};
-use dna_kit::{Focus, Live, Session};
+use dna_kit::pane_form::{Column, mark};
+use dna_kit::{Live, Session};
 use leptos::prelude::*;
 
+use super::full_page::{self, FullPage};
 use super::{arranging, customize, update};
 
 /// The items, in Excel's order, each with the letter Excel's key tips give it.
@@ -90,10 +91,17 @@ fn options(session: Session) -> Vec<(&'static str, &'static str, &'static str)> 
         "The add-ins whose functions your workbooks can use",
     ));
     found.push((
-        dna_kit::dialogs::report::OPEN,
-        "Tell us what's missing…",
-        "Send us a short report. You see all of it before it goes",
+        dna_kit::workshop::OPEN,
+        "Workshop…",
+        "What you write macros, Python and add-ins in, and how to connect it",
     ));
+    if dna_kit::report::ADDRESS.is_some() {
+        found.push((
+            dna_kit::dialogs::report::OPEN,
+            "Tell us what's missing…",
+            "Send us a short report. You see all of it before it goes",
+        ));
+    }
     if update::offered(session) {
         found.push((
             update::OPEN,
@@ -127,19 +135,7 @@ pub(super) fn view(session: Session, stage: NodeRef<leptos::html::Main>) -> impl
     let shown = NodeRef::<leptos::html::Dialog>::new();
     dna_kit::dialog::show_modal(shown);
     let open = Memo::new(move |_| files::page(session).is_some());
-    Effect::new(move |was: Option<bool>| {
-        let open = open.get();
-        // What an item opened may already have the keys.
-        if was == Some(true) && !open {
-            request_animation_frame(move || {
-                let free = document().active_element().is_none_or(|now| now.tag_name() == "BODY");
-                if let Some(stage) = stage.get_untracked().filter(|_| free) {
-                    let _ = stage.focus();
-                }
-            });
-        }
-        open
-    });
+    full_page::keys_go_back(open, stage);
     let leave = move || {
         session.dismiss_key_tips();
         files::show(session, None);
@@ -157,7 +153,7 @@ pub(super) fn view(session: Session, stage: NodeRef<leptos::html::Main>) -> impl
     }
 }
 
-const BACK: &str = "back";
+pub(super) const BACK: &str = "back";
 /// The room at the edges, and between two parts.
 const EDGE: f64 = 9.;
 const GAP: f64 = 6.;
@@ -165,96 +161,35 @@ const ROW: f64 = 21.;
 
 /// The two forms: what can be done, and what is known of the workbook or the options.
 fn inside(session: Session, leave: impl Fn() + Copy + Send + Sync + 'static) -> impl IntoView {
-    let ready = pane_form::ready();
-    let (nav, section) = (NodeRef::<leptos::html::Nav>::new(), NodeRef::<leptos::html::Section>::new());
-    let (nav_size, section_size) = (pane_form::watched(nav), pane_form::watched(section));
     let read = session.following::<PropertiesOf>();
-    let items = Memo::new(move |_| items(session, nav_size.get()));
-    let part = Memo::new(move |_| match files::page(session) {
-        Some(Section::Options) => options_part(session, section_size.get()),
-        _ => info(session, section_size.get(), read.at(Some(PropertiesOf {}))),
-    });
-    let (left, right) = (Handle::default(), Handle::default());
-    // The keys go through the buttons of both forms.
-    let step = move |from: Option<&str>, key: &str| {
-        let buttons = |form: Memo<Form>| form.with_untracked(|form| {
-            let usable = form.controls.iter().filter(|control| control.enabled && !matches!(control.kind, Kind::Label { .. }));
-            usable.map(|control| control.id.clone()).collect::<Vec<_>>()
-        });
-        let first = buttons(items);
-        let all: Vec<String> = first.iter().cloned().chain(buttons(part)).collect();
-        let at = from.and_then(|from| all.iter().position(|id| id == from));
-        let last = all.len().saturating_sub(1);
-        let to = match (key, at) {
-            ("Home", _) | (_, None) => 0,
-            ("End", _) => last,
-            ("ArrowDown", Some(at)) => if at == last { 0 } else { at + 1 },
-            (_, Some(at)) => at.checked_sub(1).unwrap_or(last),
-        };
-        if let Some(id) = all.get(to) {
-            if to < first.len() { left.focus(id) } else { right.focus(id) }
-        }
-    };
-    let on_key = Callback::new(move |(key, from): (KeyInput, Option<String>)| {
-        if key.composing {
-            return false;
-        }
-        let function = key.key.len() > 1 && key.key.starts_with('F');
-        if key.ctrl || key.alt || key.meta || function {
-            return session.key_in_component(&key, Focus::Dialog, None);
-        }
-        let item = ITEMS.iter().find(|(.., letter)| key.key.eq_ignore_ascii_case(letter));
-        match key.key.as_str() {
-            "Escape" => leave(),
-            "Tab" => step(from.as_deref(), if key.shift { "ArrowUp" } else { "ArrowDown" }),
-            to @ ("ArrowDown" | "ArrowUp" | "Home" | "End") => step(from.as_deref(), to),
-            _ => match item {
-                Some((id, ..)) => act(session, id),
-                None => return false,
-            },
-        }
-        true
-    });
-    let on_event = Callback::new(move |event: Event| {
-        let Event::Pressed { id } = event else { return };
-        if id == BACK {
-            leave();
-        } else if let Some((id, ..)) = ITEMS.iter().find(|item| item.0 == id) {
-            act(session, id);
-        } else if let Some((id, ..)) = options(session).iter().find(|option| option.0 == id) {
-            // The part's own command takes the page's place.
-            let _ = session.command(*id);
-            files::show(session, None);
-        }
-    });
-    let sized = |size: RwSignal<(f64, f64)>| move || ready.get() && size.with(|size| size.0 > 0.);
-    let start = move || {
-        let new = items.with_untracked(|form| form.controls.iter().any(|control| control.id == files::NEW && control.enabled));
-        left.focus(if new { files::NEW } else { BACK });
-    };
-    // The keys that come before the forms are there, as in Alt F T typed in one go.
-    let early = window_event_listener(leptos::ev::keydown, move |event| {
-        use leptos::wasm_bindgen::JsCast;
-        let on_form = event.target().and_then(|at| at.dyn_into::<leptos::web_sys::Element>().ok())
-            .is_some_and(|at| at.closest(".dna-form").ok().flatten().is_some());
-        if !on_form && !event.default_prevented() && on_key.run((super::key_input(&event), None)) {
-            event.prevent_default();
-        }
-    });
-    on_cleanup(move || early.remove());
-    view! {
-        <nav node_ref=nav aria-label="File">
-            <Show when=sized(nav_size)>
-                {start()}
-                <FormView form=items handle=left on_event=on_event on_key=on_key beside=true/>
-            </Show>
-        </nav>
-        <section node_ref=section>
-            <Show when=sized(section_size)>
-                <FormView form=part handle=right on_event=on_event on_key=on_key beside=true/>
-            </Show>
-        </section>
-    }
+    full_page::inside(session, FullPage {
+        name: "File",
+        left: move |size| items(session, size),
+        right: move |size| match files::page(session) {
+            Some(Section::Options) => options_part(session, size),
+            _ => info(session, size, read.at(Some(PropertiesOf {}))),
+        },
+        pressed: move |id: String| {
+            if id == BACK {
+                leave();
+            } else if let Some((id, ..)) = ITEMS.iter().find(|item| item.0 == id) {
+                act(session, id);
+            } else if let Some((id, ..)) = options(session).iter().find(|option| option.0 == id) {
+                // The part's own command takes the page's place.
+                let _ = session.command(*id);
+                files::show(session, None);
+            }
+        },
+        letter: move |key: &str| {
+            let item = ITEMS.iter().find(|(.., letter)| key.eq_ignore_ascii_case(letter));
+            item.map(|(id, ..)| act(session, id)).is_some()
+        },
+        first: Callback::new(move |()| {
+            let new = untrack(|| files::limit(session, files::NEW)).is_none();
+            if new { files::NEW } else { BACK }.to_owned()
+        }),
+        leave: Callback::new(move |()| leave()),
+    })
 }
 
 fn line(column: &mut Column, id: &str, text: &str, bold: bool) {
@@ -262,7 +197,7 @@ fn line(column: &mut Column, id: &str, text: &str, bold: bool) {
 }
 
 /// What is inside the picture of an item.
-fn picture(id: &str) -> &'static str {
+pub(super) fn picture(id: &str) -> &'static str {
     match id {
         BACK => r#"<path d="M14 8H2.5 M7 3.5L2.5 8L7 12.5"/>"#,
         files::NEW => dna_kit::icons::picture("new").unwrap_or_default(),

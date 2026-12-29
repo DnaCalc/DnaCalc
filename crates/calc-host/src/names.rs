@@ -175,6 +175,55 @@ pub(crate) fn prepare_with_comment(
     comment: Option<&str>,
     together: &[NameTogether<'_>],
 ) -> Result<Vec<CellEdit>, String> {
+    let renames = edit.id.and_then(|id| host.name_node(id)).is_some_and(|node| {
+        node.definition().scope != edit.scope || node.definition().name != edit.name
+    });
+    let (scope, name, formula) = (edit.scope, edit.name.clone(), edit.formula.clone());
+    let mut edits = prepare_definition(host, edit, comment, together)?;
+    if !renames && !edits.is_empty() {
+        edits.extend(settled_marks(host, scope, &name, formula.as_deref()));
+    }
+    Ok(edits)
+}
+
+/// The ordinary formulas that show an `@` before `name`, or none, and would not once it has `formula`: they go on as they
+/// are ([`calc_doc_model::FormulaText::settled_name`]).
+fn settled_marks(host: &HostState, scope: NameScope, name: &str, formula: Option<&str>) -> Vec<CellEdit> {
+    use calc_doc_model::{CellInput, FormulaForm};
+    let model = host.model();
+    let names = model.definitions().name_table();
+    let held = |scope| names.lookup(scope, name).map(|node| node.definition().formula.as_str());
+    let shows = |formula: Option<&str>| formula.and_then(calc_fml::eval::name_shows_intersection);
+    let mut edits = Vec::new();
+    for at in host.engine.name_lookups(&calc_value::NameKey::new(scope, name)) {
+        let own = NameScope::Sheet(at.sheet());
+        let after = |asked| if asked == scope { formula } else { held(asked) };
+        let now = shows(held(own).or_else(|| held(NameScope::Workbook)));
+        let then = shows(after(own).or_else(|| after(NameScope::Workbook)));
+        let Some(input @ CellInput::Formula(text)) = model.cell(at) else { continue };
+        if (now == Some(true)) == (then == Some(true)) || text.form() != FormulaForm::Legacy || text.settled_name(name).is_some() || model.array_containing(at).is_some() {
+            continue;
+        }
+        let stored = crate::search::entry_text(Some(input));
+        let settled = text.clone().with_settled_name(name, now == Some(true));
+        // Where the name takes no single value the text is the same either way.
+        let without = crate::shown::shown_without_intersections(model, at, &stored);
+        let marked = |shows| crate::shown::intersections_with(model, at, &without, &|asked| {
+            calc_value::defined_names_equal(asked, name).then_some(shows)
+        });
+        if marked(true) != marked(false) {
+            edits.push(CellEdit::Set { at, input: CellInput::Formula(settled) });
+        }
+    }
+    edits
+}
+
+fn prepare_definition(
+    host: &HostState,
+    edit: NameEdit,
+    comment: Option<&str>,
+    together: &[NameTogether<'_>],
+) -> Result<Vec<CellEdit>, String> {
     if let Some(text) = comment {
         if text.encode_utf16().count() > 255 {
             return Err("A name comment can contain up to 255 characters.".into());
@@ -490,7 +539,7 @@ impl HostState {
         calc_engine::FormulaInspection::new(
             &self.engine,
             &self.model,
-            self.user_function_bindings(),
+            &self.functions,
             at,
         )
         .map_err(|_| "The workbook changed. Try again.".into())

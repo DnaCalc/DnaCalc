@@ -13,6 +13,10 @@ can, as in Excel. [Macros in DNA Calc](macros.md)
 **Add-ins.** Add-ins written in VBA load everywhere. Other kinds depend on where you run DNA Calc, because many Excel add-ins are Windows
 programs. [Add-ins in DNA Calc](add-ins.md)
 
+**The Workshop.** Excel has a Visual Basic window of its own. DNA Calc opens macros in a code editor on your computer instead, and the Workshop is
+the page where you choose it. **Alt+F11** opens it the first time, unless DNA Kode came with your DNA Calc: then macros open there and you need
+no choice. Projects of your own add-ins open from the Workshop too. [The Workshop](workshop.md)
+
 **A formula that DNA Calc cannot calculate.** Some parts of Excel are still missing. Where a formula needs one, DNA Calc does not guess: it
 refuses the formula and says what is missing. We call that a refusal. It never appears as an ordinary number.
 
@@ -32,10 +36,40 @@ in; choose another there. Every view shows the same workbook, and what you chang
 | View | What it is for |
 |---|---|
 | **Grid** | Excel's grid, ribbon and keys. DNA Calc opens in it. |
-| **Retro Grid** | The same grid with menus and toolbars, as Excel had before the ribbon. |
-| **Board** | The rows of a table as cards in columns, for example one column for each status. |
+| **Board** | The rows of a list as cards in lanes, for example one lane for each status. |
 | **Notebook** | Formulas one below the other, each with its result under it, and room for text. It works with the keys of Jupyter. |
 | **Model map** | A model as blocks and wires: named cells, and which formula uses which. It can run through time and draw what happens. |
+| **What-if** | How the results of a workbook follow its inputs, and its scenarios side by side, in one picture. |
+
+**Where the buttons are.** What belongs to the workbook is in the title bar in every view: **File**, Save, Undo, Redo and the view menu. The grid
+is the exception: there **File** is the first tab of the ribbon, as in Excel. In the other views the row below has only buttons for what that view
+shows. There is no Calculate button, because DNA Calc calculates after each entry. If a workbook is set to calculate manually, the status bar at the bottom says
+**Calculate** when formulas are waiting: press the word, or F9. To find any other command, press Alt+Q and type its name.
+
+**Several of one kind.** A workbook can have more than one Board, Notebook, Model map or What-if model, each for another part of the work. The
+name at the top left of the view opens the list: go to another one, give this one a name, start a new one or delete it. They are saved in the
+workbook. Excel keeps them in the file and doesn't show them. Deleting one leaves the cells as they are, and Undo brings it back.
+
+- Each *What-if* model has its own results, inputs, ranges and targets. The cases are the workbook's scenarios, so every model can use them.
+- Each *Board* shows a list that you choose, with its own lanes and card fields.
+- Each *Model map* has its own places for the blocks. Go to a worksheet or a part of one and press **Open this map here**, and that map begins there from then on.
+- Each *Notebook* has its own cells, and keeps its formulas on a worksheet of its own. One Notebook can use the names of another. When you
+  delete a Notebook, DNA Calc asks about that worksheet: delete it too, leave it hidden, or unhide it. It says so when formulas elsewhere still read it.
+
+**The grid without a ribbon.** If you prefer the menus and toolbars that Excel had before the ribbon, open the same menu in the grid and tick
+**Retro**. It is off at first. DNA Calc remembers your choice for the next time; click it again to have the
+ribbon back.
+
+**The Board.** Each row of a list is a card, and the cards stand in lanes. A list of jobs with a Status column shows one lane for each status.
+Drag a card to another lane, or press Ctrl with the left or right arrow, and the new status is entered in the row's cell. **+ Card** at the end
+of a lane adds a row. The list needs no table: headers in one row and the rows under it are enough. In an empty workbook the Board offers three
+boards to start with, or lanes with names of your own. Each is an ordinary Excel table.
+
+A long list works the same way. The Board shows how many rows each lane has and the first 20 cards; **Show more** brings the next. When no column
+is an obvious choice for the lanes, the Board starts with an overview of what each column holds, and you choose. **Columns** opens that
+overview at any time, and a click on a value there leaves only its rows. **Across** divides the lanes by a second column, for example by owner;
+**Total** adds up a column for each lane. **Card** says which fields a card shows, and its title. These choices are kept in the workbook. Double-click a card
+to see all its fields in the Row panel.
 
 **The Notebook.** In a notebook you work down a page instead of across a grid: type a formula, see its result under it, and go on with the next.
 Open it from the same menu and type `Flights = 4 * 850`. The result shows while you type. Shift+Enter keeps it and opens the next cell, where
@@ -50,11 +84,45 @@ file and calculate it.
 starts at 20 and gains `Tap - Leak`. The model then has a clock, and the bar at the top runs it, pauses it, takes one step or goes back to the
 start. A condition such as `Level > 30` stops it by itself. The dot on the edge of a block puts its value on the scope, which draws it while the
 model runs. **Feedback** lists every loop in the model and says whether it strengthens a change or works against it. When a circle of formulas
-has no answer in Excel, it says that too, with ways to solve it. All of it is in ordinary cells, on worksheets you can open. In Excel the clock
-itself stands still, because it is a part of DNA Calc. An empty workbook offers three small models to try.
+has no answer in Excel, it says that too, with ways to solve it. All of it is in ordinary cells, on worksheets you can open. For Excel
+the clock is a [small add-in](add-ins.md#models-with-a-clock-in-excel) that comes with DNA Calc for Windows. An empty workbook offers three small models to try.
+
+The Model map also shows a workbook you were given. A large one starts with a block for each worksheet, and a wire where one reads another.
+Double-click a worksheet to see its formulas; a formula that was filled down a column is one block, however long the column is. The path at
+the top leads back.
+
+**What-if.** Here you see what would happen if a number were different, without changing it. The first page asks what you want to explore: which
+results to look at, up to three, and which inputs could be different. DNA Calc finds them in the workbook: the results are formulas that nothing else
+reads, the inputs are numbers that formulas read. It ticks a proposal, and a bar beside each input says how much it moves the results you ticked.
+Change the ticks or add a cell, and press **Explore**. **Results and inputs…** leads back to this page. The view then shows your model as a table and as a picture, beside each other in a wide window and
+otherwise one at a time. A value that you type in the table moves in the picture too, and the other way round.
+
+A row above both lists five questions. Press one, or its number on the keyboard, and the view goes to its answer; the line under the row says
+where you are. *What if we do this?* has your cases as columns, and one more column for values to try. *What matters?* has the
+inputs in the order of their effect. *What does it take?* asks you for a target and says which value of each input would reach it. *How sure?* says how
+far each result may be off. *What is best?* is grey, because Solver isn't built yet. In the table each question has its answer in a sentence.
+
+In the picture each result has a column with one scale from top to bottom. Each input is a row
+with a curve on that scale: the bottom of the curve is the result with a low input, the top with a high one. A wide curve means that the
+input matters, and the widest stand first. A bend means a limit, and a vertical line means that the input changes nothing at the moment.
+
+Drag a point of a curve, or the slider of an input, and all other curves follow. The worksheet stays as it is until you press **Enter in cells**. **Keep** saves
+what you tried as an Excel scenario, and the scenarios that a workbook has already stand at the top of the picture. Type a target under a
+result to see at which value each input would reach it; Excel answers this for one input at a time, with Goal Seek. Unless you type a low and a high value
+for an input, it moves by a tenth to either side. Choose **Pair** on two inputs to see both at once, as a map.
+
+For *How sure?*, give the inputs that you don't know for certain a low, a most likely and a high value: 1 time in 10 the input is below the low
+one, and 1 time in 10 above the high one. DNA Calc keeps them in an ordinary table on a worksheet called Uncertainty, and calculates your workbook 300
+times with other values each time. The table then says between which values a result lies 8 times in 10, and how often it reaches the target. In the
+picture each of the 50 dots is one possible future. Press one to see which inputs it comes from.
 
 **Apps.** An App is a page that belongs to one workbook: fields to fill in and the results, for people who use the model and don't need to see
 its cells. You make one with the **App builder** in the same menu.
+
+You can send someone a workbook that opens as its App. In the App builder, under **When someone opens this workbook**, choose **It opens as this
+App**, then save the file. DNA Calc then shows the App alone, without worksheets, ribbon or other views. **Show the workbook** in the menu at the top
+right brings the rest. If you choose **Ask for a password**, DNA Calc asks for it there; it is the password of Excel's own Protect Workbook. This keeps
+people on the App, but it doesn't keep secrets: the formulas are in the file, and Excel shows the worksheets.
 
 **Panels.** A panel stands beside the view you are in. **Inspector** follows a number back to the cells it came from. You find them all under
 **Panels** in the same menu.

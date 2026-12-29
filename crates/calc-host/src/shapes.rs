@@ -7,7 +7,8 @@
 
 use crate::{CellEdit, HostState};
 use calc_doc_model::{
-    ChartAnchor, DrawingPoint, Shape, ShapeConnection, ShapeFill, ShapeFit, ShapeKind, ShapeLine, TextSpace,
+    DrawnObject,
+    ChartAnchor, DrawingPoint, Shape, ShapeBody, ShapeConnection, ShapeFill, ShapeFit, ShapeKind, ShapeLine, TextSpace,
 };
 use calc_value::SheetId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -294,6 +295,8 @@ pub enum ShapeChange {
         locked: Option<bool>,
         /// Printed.
         prints: Option<bool>,
+        /// Its text covered by the protection.
+        text: Option<bool>,
     },
     /// Whether the shape moves and sizes with cells: `None` or `twoCell`, `oneCell` (moves only), `absolute` (neither).
     EditAs {
@@ -490,7 +493,7 @@ impl CopiedShape {
         let shapes = Frame::new(host, sheet).current(host, host.shapes(sheet));
         let shape = shapes.iter().find(|shape| shape.id == id).ok_or_else(|| refusal("The shape no longer exists"))?;
         if shape.kept.is_some() || contains_kept(shape) {
-            return Err(refusal("An equation, ink, SmartArt, OLE or ActiveX object cannot be copied yet"));
+            return Err(refusal("Ink, SmartArt, an OLE or an ActiveX object cannot be copied yet"));
         }
         Ok(Self::of(host, sheet, shape, &Stored::of(host, sheet)))
     }
@@ -594,7 +597,7 @@ pub(crate) fn for_sheet_copy(host: &HostState, sheet: SheetId) -> Result<Vec<Sha
         // What the file has of an ActiveX control goes apart ([`crate::SheetCopy`]).
         let control = shape.kept.as_deref() == Some("ActiveX control");
         if shape.kept.is_some() && !control || contains_kept(shape) || shape.kind == ShapeKind::Slicer {
-            return Err(refusal("An equation, ink, SmartArt, OLE object or a slicer cannot be copied yet"));
+            return Err(refusal("Ink, SmartArt, an OLE object or a slicer cannot be copied yet"));
         }
         if !control {
             stored_elsewhere(host, sheet, shape, true)?;
@@ -757,7 +760,73 @@ impl HostState {
             items.push(((layer(&|(id, _)| *id == control.id), 0), DrawingItem::Control(control.id)));
         }
         items.sort_by_key(|(place, _)| *place);
-        items.into_iter().map(|(_, item)| item).collect()
+        let mut items: Vec<DrawingItem> = items.into_iter().map(|(_, item)| item).collect();
+        let stacking = definitions.stacking(sheet);
+        if !stacking.is_empty() {
+            // The shapes among themselves have the order of their list.
+            let place = |item: &DrawingItem| {
+                let object = self.drawn_object(sheet, *item);
+                stacking.iter().position(|held| *held == object).unwrap_or(stacking.len())
+            };
+            items.sort_by_key(place);
+            let mut shapes = shapes().filter(|id| stacking.contains(&DrawnObject::Shape(*id)));
+            for item in items.iter_mut().filter(|item| matches!(item, DrawingItem::Shape(id) if stacking.contains(&DrawnObject::Shape(*id)))) {
+                *item = DrawingItem::Shape(shapes.next().expect("one for each"));
+            }
+        }
+        items
+    }
+
+    /// The identity of a chart among the sheet's drawing objects. The file's charts keep it by their names alone, so there
+    /// is none where two objects have one name.
+    pub(crate) fn chart_identity(&self, sheet: SheetId, chart: &calc_doc_model::Chart) -> Option<u32> {
+        chart.drawing_id.or_else(|| {
+            let layers = self.loaded().sheet(sheet).map_or(&[][..], |own| own.shapes().layers.as_slice());
+            let mut same = layers.iter().filter(|(_, name)| *name == chart.name);
+            same.next().filter(|_| same.next().is_none()).map(|(id, _)| *id)
+        })
+    }
+
+    /// What [`calc_doc_model::Definitions::stacking`] calls `item`.
+    pub(crate) fn drawn_object(&self, sheet: SheetId, item: DrawingItem) -> DrawnObject {
+        match item {
+            DrawingItem::Chart(at) => DrawnObject::Chart(self.model().definitions().charts(sheet)[at].part.clone()),
+            DrawingItem::Shape(id) => DrawnObject::Shape(id),
+            DrawingItem::Control(id) => DrawnObject::Control(id),
+        }
+    }
+
+    /// The edits that put the object `moved` of `sheet` in another place among all the others. None where it is there already.
+    pub(crate) fn restack(&self, sheet: SheetId, moved: &DrawnObject, order: ShapeOrder) -> Vec<CellEdit> {
+        let mut objects: Vec<DrawnObject> = self.drawing_order(sheet).into_iter().map(|item| self.drawn_object(sheet, item)).collect();
+        let Some(at) = objects.iter().position(|object| object == moved) else { return Vec::new() };
+        let last = objects.len() - 1;
+        let to = match order {
+            ShapeOrder::Forward => (at + 1).min(last),
+            ShapeOrder::Backward => at.saturating_sub(1),
+            ShapeOrder::Front => last,
+            ShapeOrder::Back => 0,
+        };
+        if to == at {
+            return Vec::new();
+        }
+        let object = objects.remove(at);
+        objects.insert(to, object);
+        // The shapes' own list follows.
+        let mut shapes = self.shapes(sheet).to_vec();
+        let place = |id: u32| objects.iter().position(|object| *object == DrawnObject::Shape(id));
+        let mut sorted: Vec<Shape> = shapes.iter().filter(|shape| place(shape.id).is_some()).cloned().collect();
+        sorted.sort_by_key(|shape| place(shape.id));
+        let mut sorted = sorted.into_iter();
+        for shape in shapes.iter_mut().filter(|shape| place(shape.id).is_some()) {
+            *shape = sorted.next().expect("one for each");
+        }
+        let mut edits = Vec::new();
+        if shapes != self.shapes(sheet) {
+            edits.push(CellEdit::Shapes { sheet, shapes });
+        }
+        edits.push(CellEdit::Stacking { sheet, order: objects });
+        edits
     }
 
     /// The next shape identity of `sheet`: charts and shapes share one counter that starts at 2
@@ -765,7 +834,7 @@ impl HostState {
     /// deleted; in a reopened file the lowest free one is taken (dc-piw0.10 Q14).
     pub(crate) fn next_drawing_id(&self, sheet: SheetId) -> u32 {
         let charts = self.model().definitions().charts(sheet);
-        let anonymous = charts.iter().filter(|c| c.drawing_id.is_none()).count() as u32;
+        let anonymous = charts.iter().filter(|c| self.chart_identity(sheet, c).is_none()).count() as u32;
         // Every identity at any depth: a group's children have identities of their own in the drawing.
         fn all(shapes: &[Shape], out: &mut std::collections::BTreeSet<u32>) {
             for shape in shapes {
@@ -775,7 +844,7 @@ impl HostState {
         }
         let mut used: std::collections::BTreeSet<u32> = charts
             .iter()
-            .filter_map(|c| c.drawing_id)
+            .filter_map(|c| self.chart_identity(sheet, c))
             .chain(2..2 + anonymous)
             .collect();
         all(self.shapes(sheet), &mut used);
@@ -785,6 +854,21 @@ impl HostState {
             Some(floor) => (*floor).max(used.last().copied().unwrap_or(1)) + 1,
             None => (2u32..).find(|id| !used.contains(id)).unwrap_or(2),
         }
+    }
+
+    /// The identity of a new Forms control on `sheet`: each sheet's controls have a block of 1,024 of their own, counted
+    /// apart from the shapes (Excel 16.0.20729).
+    pub(crate) fn next_control_id(&self, sheet: SheetId) -> u32 {
+        let definitions = self.model().definitions();
+        if let Some(last) = definitions.controls(sheet).iter().map(|control| control.id).max() {
+            return last + 1;
+        }
+        let block = |id: u32| id / 1024 * 1024;
+        let taken = |start: u32| {
+            definitions.all_controls().any(|(_, held)| held.iter().any(|control| block(control.id) == start))
+                || self.model().sheets().iter().any(|entry| self.active_x_controls(entry.id()).iter().any(|control| block(control.id) == start))
+        };
+        (1..).map(|n: u32| n * 1024).find(|start| !taken(*start)).expect("a free block") + 1
     }
 
     /// The language tag Excel writes on every text run it creates (`a:rPr lang`): the machine's
@@ -1723,9 +1807,23 @@ fn anywhere(shapes: &mut [Shape], id: u32) -> Result<&mut Shape, String> {
     }
     let shape = within(shapes, id).ok_or_else(|| refusal("The shape no longer exists"))?;
     if shape.kept.is_some() || contains_kept(shape) {
-        return Err(refusal("An equation, ink, SmartArt, OLE or ActiveX object is kept as the file stores it"));
+        return Err(refusal("Ink, SmartArt, an OLE or an ActiveX object is kept as the file stores it"));
     }
     Ok(shape)
+}
+
+/// Another text would leave out the equations in this one.
+fn without_equations(shape: &Shape) -> Result<(), String> {
+    match shape.equations.is_empty() {
+        true => Ok(()),
+        false => Err(refusal("The text of a shape with an equation in it cannot be changed yet")),
+    }
+}
+
+/// Whether two texts have the same fonts.
+fn same_fonts(a: &ShapeBody, b: &ShapeBody) -> bool {
+    (&a.face, a.size, a.bold, a.italic, a.underline, &a.colour, &a.look, &a.runs)
+        == (&b.face, b.size, b.bold, b.italic, b.underline, &b.colour, &b.look, &b.runs)
 }
 
 /// Put the object `id` of a group at the left, top, width and height `wanted` (points on the sheet, `None` as it is): the
@@ -1865,7 +1963,7 @@ pub(crate) fn changed(
         let shape = &shapes[index];
         if shape.kept.is_some() || contains_kept(shape) {
             return Err(refusal(
-                "An equation, ink, SmartArt, OLE or ActiveX object is kept as the file stores it",
+                "Ink, SmartArt, an OLE or an ActiveX object is kept as the file stores it",
             ));
         }
         Ok(index)
@@ -2135,6 +2233,7 @@ pub(crate) fn changed(
             if !matches!(shape.kind, ShapeKind::Shape | ShapeKind::TextBox) {
                 return Err(refusal("Only a shape or text box holds text"));
             }
+            without_equations(shape)?;
             // A text of its own takes the place of a cell's.
             shape.text_link = None;
             // Excel (Q8): a carriage return or CR LF starts a paragraph; a bare line feed stays in
@@ -2151,6 +2250,7 @@ pub(crate) fn changed(
             if !matches!(shape.kind, ShapeKind::Shape | ShapeKind::TextBox) {
                 return Err(refusal("Only a shape or text box holds text"));
             }
+            without_equations(shape)?;
             shape.text_link = None;
             shape.text = paragraphs.iter().any(|text| !text.is_empty()).then_some(paragraphs);
             shape.body = *body;
@@ -2160,6 +2260,7 @@ pub(crate) fn changed(
             if !matches!(shape.kind, ShapeKind::Shape | ShapeKind::TextBox) {
                 return Err(refusal("Only a shape or text box shows a cell"));
             }
+            without_equations(shape)?;
             // What the cell shows now is kept in the file, as a reader without the cells has it.
             shape.text_link = link;
             let shown = host.shown_shape(sheet, shape).text.clone();
@@ -2170,16 +2271,23 @@ pub(crate) fn changed(
             anywhere(&mut shapes, id)?.macro_name = name;
         }
         ShapeChange::Body { id, body } => {
-            anywhere(&mut shapes, id)?.body = *body;
+            let shape = anywhere(&mut shapes, id)?;
+            // Excel gives the equation the font too, which is not written yet.
+            if !shape.equations.is_empty() && !same_fonts(&shape.body, &body) {
+                return Err(refusal("The font of a text with an equation in it cannot be changed yet"));
+            }
+            shape.body = *body;
         }
         ShapeChange::Link { id, link } => anywhere(&mut shapes, id)?.link = link,
-        ShapeChange::Follows { id, locked, prints } => {
+        ShapeChange::Follows { id, locked, prints, text } => {
             let index = find_editable(&shapes, id)?;
             let shape = &mut shapes[index];
             (shape.locked, shape.prints) = (locked.unwrap_or(shape.locked), prints.unwrap_or(shape.prints));
+            shape.locks_text = text.unwrap_or(shape.locks_text);
         }
         ShapeChange::EditAs { id, edit_as } => {
-            let index = find_editable(&shapes, id)?;
+            let control = shapes.iter().position(|shape| shape.id == id && shape.kept.as_deref() == Some("ActiveX control"));
+            let index = control.map_or_else(|| find_editable(&shapes, id), Ok)?;
             if originals.holds(&shapes[index]) && !matches!(shapes[index].anchor, ChartAnchor::TwoCell { .. }) {
                 return Err(refusal("The file states this shape's place by one cell or none, which is kept"));
             }

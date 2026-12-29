@@ -1,5 +1,5 @@
-//! The person's code editor: the program they chose, kept in the per-user settings folder, or DNA Kode where it is
-//! installed.
+//! Starts a code editor on a workbook's macros or on a project. Which editor that is, the person says in the Workshop
+//! (workshop.rs).
 #![cfg_attr(not(any(windows, feature = "window")), allow(dead_code))]
 
 use std::io::{BufRead, BufReader, Read};
@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-const FILE: &str = "macro-editor";
 /// The folder beside this program in which its installer puts DNA Kode.
 pub const DNA_KODE: &str = "DnaKode";
 /// DNA Kode's own program, and the small one that starts it: that one finds .NET, offers it where there is none, and needs
@@ -22,25 +21,15 @@ const IN_START_MENU: &str = "dna-kode-in-start-menu";
 const TOOLS: [(&str, &str); 2] = [("CALCVBA_SERVICE", "calcvba-service.exe"), ("CALCVBA_CLI", "calcvba-cli.exe")];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Editor(PathBuf);
-
-/// The editor the person chose, while it is still there.
-pub fn chosen(settings: &Path) -> Option<Editor> {
-    let program = PathBuf::from(std::fs::read_to_string(settings.join(FILE)).ok()?.trim());
-    (program.is_absolute() && program.is_file()).then_some(Editor(program))
-}
-
-/// Keeps `program` as the person's editor.
-pub fn choose(settings: &Path, program: PathBuf) -> Result<Editor, String> {
-    let name = program.to_str().ok_or("The name of this program can't be kept.")?;
-    std::fs::create_dir_all(settings)
-        .and_then(|()| std::fs::write(settings.join(FILE), name))
-        .map_err(|why| format!("The choice is not kept: {why}"))?;
-    Ok(Editor(program))
+pub struct Editor {
+    name: String,
+    program: PathBuf,
+    /// The terminal it runs in, with what goes before its own command there.
+    terminal: Option<(PathBuf, &'static [&'static str])>,
 }
 
 /// DNA Kode as it was installed with this program, beside it, or on the PATH.
-pub fn dna_kode() -> Option<Editor> {
+pub fn dna_kode() -> Option<PathBuf> {
     if !cfg!(windows) {
         return None;
     }
@@ -52,40 +41,59 @@ pub fn dna_kode() -> Option<Editor> {
         .chain(std::env::split_paths(&path))
         .map(|folder| folder.join(PROGRAM))
         .find(|program| program.is_file())
-        .map(Editor)
 }
 
 impl Editor {
-    pub fn name(&self) -> String {
-        if self.is_dna_kode() {
-            return "DNA Kode".to_owned();
-        }
-        self.0.file_stem().unwrap_or(self.0.as_os_str()).to_string_lossy().into_owned()
+    pub fn new(name: String, program: PathBuf) -> Self {
+        Self { name, program, terminal: None }
+    }
+
+    pub fn in_terminal(name: String, program: PathBuf, terminal: PathBuf, before: &'static [&'static str]) -> Self {
+        Self { name, program, terminal: Some((terminal, before)) }
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn program(&self) -> &Path {
+        &self.program
     }
 
     fn is_dna_kode(&self) -> bool {
-        self.0.file_stem().is_some_and(|name| name.to_string_lossy().to_lowercase().starts_with("dnakode"))
+        self.program.file_stem().is_some_and(|name| name.to_string_lossy().to_lowercase().starts_with("dnakode"))
     }
 
     /// DNA Kode's loader, where this is a DNA Kode that has one.
     fn loader(&self) -> Option<PathBuf> {
-        self.is_dna_kode().then(|| self.0.with_file_name(LOADER)).filter(|loader| loader.is_file())
+        self.is_dna_kode().then(|| self.program.with_file_name(LOADER)).filter(|loader| loader.is_file())
     }
 
-    /// Starts the editor on the project: DNA Kode opens the project file, others open the folder. DNA Kode's loader is
-    /// given back, because the person may have to answer it first ([`Loader::wait`]).
+    /// Starts the editor on the macros in the folder of `project`: DNA Kode opens the project file, others the folder.
+    /// DNA Kode's loader is given back, because the person may have to answer it first ([`Loader::wait`]).
     pub fn open(&self, project: &Path) -> Result<Option<Loader>, String> {
-        let folder = project.parent().unwrap_or(project);
+        self.start(if self.is_dna_kode() { project } else { project.parent().unwrap_or(project) })
+    }
+
+    /// Starts the editor on a file or folder.
+    pub fn start(&self, what: &Path) -> Result<Option<Loader>, String> {
         let loader = self.loader();
-        let mut start = Command::new(loader.as_ref().unwrap_or(&self.0));
+        let mut start = match &self.terminal {
+            Some((terminal, before)) => {
+                let mut start = Command::new(terminal);
+                start.args(*before).arg(&self.program);
+                start
+            }
+            None => Command::new(loader.as_ref().unwrap_or(&self.program)),
+        };
         start
-            .arg(if self.is_dna_kode() { project } else { folder })
-            .current_dir(folder)
+            .arg(what)
+            .current_dir(if what.is_dir() { what } else { what.parent().unwrap_or(what) })
             .stdin(Stdio::null())
             .stdout(if loader.is_some() { Stdio::piped() } else { Stdio::null() })
             .stderr(Stdio::null());
         if let Some(own) = std::env::current_exe().ok().as_deref().and_then(Path::parent) {
-            start.envs(tools(own, |name| std::env::var_os(name).is_some()));
+            start.envs(tools(own, |name| std::env::var_os(name).map(PathBuf::from)));
         }
         #[cfg(windows)]
         {
@@ -160,7 +168,7 @@ pub fn enter_start_menu(settings: &Path) -> Result<(), String> {
 /// installed, or its person wants none.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn missing_entry(own: &Path, menu: &Path, settings: &Path) -> Option<PathBuf> {
-    if !own.join(DNA_KODE).join(LOADER).is_file() || settings.join(IN_START_MENU).exists() || !menu.join("DNA Calc.lnk").is_file() {
+    if !own.join(DNA_KODE).join(LOADER).is_file() || settings.join(IN_START_MENU).exists() || !menu.join(format!("{}.lnk", calc_identity::THIS.name)).is_file() {
         return None;
     }
     let entry = menu.join("DNA Kode.lnk");
@@ -179,10 +187,18 @@ fn keep_entry(settings: &Path) {
     }
 }
 
-/// What an editor is told of CalcVBA's programs in `folder`, where the person has not said it already.
-fn tools(folder: &Path, said: impl Fn(&str) -> bool) -> Vec<(&'static str, PathBuf)> {
-    let there = TOOLS.map(|(variable, program)| (variable, folder.join(program)));
-    there.into_iter().filter(|(variable, program)| !said(variable) && program.is_file()).collect()
+/// What an editor is told of CalcVBA's programs in `folder`: both, or neither where the person named one of them, so that
+/// the two are never of different versions by our doing. `CALCVBA_SERVICE=off` stands, and names no program.
+fn tools(folder: &Path, named: impl Fn(&str) -> Option<PathBuf>) -> Vec<(&'static str, PathBuf)> {
+    let named = TOOLS.map(|(variable, _)| named(variable).filter(|named| !named.as_os_str().is_empty()));
+    if named[1].is_some() || named[0].as_deref().is_some_and(Path::is_file) {
+        return Vec::new();
+    }
+    let ours = TOOLS.map(|(variable, program)| (variable, folder.join(program)));
+    if !ours.iter().all(|(_, program)| program.is_file()) {
+        return Vec::new();
+    }
+    ours.into_iter().zip(named).filter(|(_, named)| named.is_none()).map(|(ours, _)| ours).collect()
 }
 
 #[cfg(test)]
@@ -190,32 +206,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_editor_is_told_of_calcvbas_programs_unless_the_person_named_others() {
+    fn an_editor_is_told_of_both_calcvba_programs_or_of_neither() {
         let folder = std::env::temp_dir().join(format!("dnacalc-tools-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
-        assert_eq!(tools(&folder, |_| false), []);
-        for (_, program) in TOOLS {
-            std::fs::write(folder.join(program), "").unwrap();
+        let [service, cli] = TOOLS.map(|(_, program)| folder.join(program));
+        std::fs::write(&service, "").unwrap();
+        assert_eq!(tools(&folder, |_| None), [], "one of the two is missing");
+        std::fs::write(&cli, "").unwrap();
+        let both = [("CALCVBA_SERVICE", service.clone()), ("CALCVBA_CLI", cli.clone())];
+        assert_eq!(tools(&folder, |_| None), both);
+        assert_eq!(tools(&folder, |_| Some(PathBuf::new())), both, "an empty variable says nothing");
+        for (one, _) in TOOLS {
+            assert_eq!(tools(&folder, |name| (name == one).then(|| service.clone())), [], "{one} is the person's");
         }
-        assert_eq!(tools(&folder, |_| false).len(), 2);
-        assert_eq!(tools(&folder, |name| name == "CALCVBA_SERVICE"), [("CALCVBA_CLI", folder.join("calcvba-cli.exe"))]);
-        std::fs::remove_dir_all(&folder).unwrap();
-    }
-
-    #[test]
-    fn the_chosen_editor_is_kept_while_it_is_installed_and_dna_kode_gets_the_project_file() {
-        let folder = std::env::temp_dir().join(format!("dnacalc-editor-{}", std::process::id()));
-        let settings = folder.join("settings");
-        assert_eq!(chosen(&settings), None);
-        std::fs::create_dir_all(&folder).unwrap();
-        let program = folder.join("my editor.exe");
-        std::fs::write(&program, "").unwrap();
-        let editor = choose(&settings, program.clone()).unwrap();
-        assert_eq!(editor.name(), "my editor");
-        assert_eq!(chosen(&settings), Some(editor));
-        std::fs::remove_file(&program).unwrap();
-        assert_eq!(chosen(&settings), None, "an editor that is gone is asked about again");
-        assert!(Editor("DnaKode.IDE.exe".into()).is_dna_kode());
+        let off = |name: &str| (name == "CALCVBA_SERVICE").then(|| PathBuf::from("off"));
+        assert_eq!(tools(&folder, off), [("CALCVBA_CLI", cli)]);
+        assert_eq!(tools(&folder, |name| (name == "CALCVBA_CLI").then(|| PathBuf::from("gone"))), []);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
@@ -225,7 +231,7 @@ mod tests {
         let (own, menu, settings) = (folder.join("own"), folder.join("menu"), folder.join("settings"));
         std::fs::create_dir_all(own.join(DNA_KODE)).unwrap();
         std::fs::create_dir_all(&menu).unwrap();
-        std::fs::write(menu.join("DNA Calc.lnk"), "").unwrap();
+        std::fs::write(menu.join(format!("{}.lnk", calc_identity::THIS.name)), "").unwrap();
         assert_eq!(missing_entry(&own, &menu, &settings), None, "this DNA Kode has no loader");
         std::fs::write(own.join(DNA_KODE).join(LOADER), "").unwrap();
         let entry = menu.join("DNA Kode.lnk");
@@ -235,7 +241,7 @@ mod tests {
         std::fs::remove_file(&entry).unwrap();
         assert_eq!(missing_entry(&own, &menu, &settings), None, "the person removed it");
         std::fs::remove_file(settings.join(IN_START_MENU)).unwrap();
-        std::fs::remove_file(menu.join("DNA Calc.lnk")).unwrap();
+        std::fs::remove_file(menu.join(format!("{}.lnk", calc_identity::THIS.name))).unwrap();
         assert_eq!(missing_entry(&own, &menu, &settings), None, "DNA Calc was not installed");
         std::fs::remove_dir_all(&folder).unwrap();
     }
@@ -253,7 +259,7 @@ mod tests {
             std::fs::write(&loader, format!("#!/bin/sh\n{text}\n")).unwrap();
             std::fs::set_permissions(&loader, std::fs::Permissions::from_mode(0o700)).unwrap();
         };
-        let answer = || Editor(program.clone()).open(&project).unwrap().unwrap().wait();
+        let answer = || Editor::new("DNA Kode".into(), program.clone()).open(&project).unwrap().unwrap().wait();
         script("printf '%s\\n' \"$1\"; sleep 30 & exit 0");
         let began = std::time::Instant::now();
         assert_eq!(answer(), Answer::Started(Some(project.to_str().unwrap().into())));
@@ -283,7 +289,8 @@ mod tests {
         let program = folder.join("editor");
         std::fs::write(&program, "#!/bin/sh\nprintf %s \"$1\" > \"$1/opened.part\" && mv \"$1/opened.part\" \"$1/opened\"\n").unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
-        assert!(Editor(program).open(&folder.join("Book.basproj")).unwrap().is_none());
+        let editor = Editor::in_terminal("Ed".into(), program, "/usr/bin/env".into(), &["-u", "NOTHING"]);
+        assert!(editor.open(&folder.join("Book.basproj")).unwrap().is_none());
         let by = std::time::Instant::now() + std::time::Duration::from_secs(20);
         while !folder.join("opened").exists() {
             assert!(std::time::Instant::now() < by, "the editor did not start");

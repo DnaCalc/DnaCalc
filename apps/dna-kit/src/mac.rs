@@ -37,6 +37,46 @@ pub fn control_held(event: &web_sys::MouseEvent) -> bool {
     event.ctrl_key() || on_mac() && event.meta_key()
 }
 
+/// Safari and the Mac window give a button that is clicked no focus, so what the focus leaves is told that it went nowhere:
+/// it closes or saves as for a click elsewhere, and what moves then takes the button from under the pointer. This gives the
+/// button the focus as every other browser does. It belongs on the `mousedown` of the part that watches its own focus.
+pub fn pressed_button_takes_focus(event: web_sys::MouseEvent) {
+    use leptos::wasm_bindgen::JsCast;
+    if !on_mac() || event.default_prevented() || event.button() != 0 {
+        return;
+    }
+    let button = event.target()
+        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+        .and_then(|target| target.closest("button").ok().flatten())
+        .and_then(|button| button.dyn_into::<web_sys::HtmlElement>().ok());
+    if let Some(button) = button {
+        let _ = button.focus();
+        // The browser's own answer to the press would take the focus away again.
+        event.prevent_default();
+    }
+}
+
+/// Safari and the Mac window scroll the sheet by themselves while a press on a cell is held outside the cells, beside the
+/// sheet's own scrolling and also over another sheet's tab. That comes with the browser's own answer to the press, so the
+/// sheet takes the focus here and the browser is left out. A text box in the sheet keeps its press.
+pub fn press_does_not_scroll(event: web_sys::MouseEvent) {
+    use leptos::wasm_bindgen::JsCast;
+    if !on_mac() || event.default_prevented() || event.button() != 0 {
+        return;
+    }
+    let Some(target) = event.target().and_then(|target| target.dyn_into::<web_sys::Element>().ok()) else { return };
+    let within = |selector: &str| target.closest(selector).ok().flatten();
+    if within("td[data-cell]").is_none() || within("textarea, input, select, button, a").is_some() {
+        return;
+    }
+    if let Some(sheet) = within("[data-dnacalc=grid]").and_then(|sheet| sheet.dyn_into::<web_sys::HtmlElement>().ok()) {
+        let options = web_sys::FocusOptions::new();
+        options.set_prevent_scroll(true);
+        let _ = sheet.focus_with_options(&options);
+        event.prevent_default();
+    }
+}
+
 /// A command's keys as the page shows them.
 pub fn shown(chord: &Chord) -> String {
     if on_mac() { signs(chord) } else { chord.to_string() }

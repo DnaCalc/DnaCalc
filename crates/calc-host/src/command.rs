@@ -11,7 +11,7 @@ use calc_doc_model::{
     WorkbookOp,
 };
 use calc_engine::{CalcTick, FormulaNode, InputSeed, NodeChange, PrepareError};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::{convert::Infallible, fmt, ops::ControlFlow};
 
@@ -63,6 +63,13 @@ pub enum CellEdit {
         sheet: calc_value::SheetId,
         /// The complete collection of Forms controls.
         controls: Vec<calc_doc_model::FormControl>,
+    },
+    /// Give the worksheet's drawing objects an order, from the bottom to the top.
+    Stacking {
+        /// The worksheet to edit.
+        sheet: calc_value::SheetId,
+        /// All the objects it has now.
+        order: Vec<calc_doc_model::DrawnObject>,
     },
     /// The sheet's sparkline groups (dc-zjsg.7).
     Sparklines {
@@ -272,6 +279,10 @@ impl CellEdit {
             CellEdit::Controls { sheet, controls } => WorkbookOp::SetControls {
                 sheet: *sheet,
                 controls: controls.clone(),
+            },
+            CellEdit::Stacking { sheet, order } => WorkbookOp::SetStacking {
+                sheet: *sheet,
+                order: order.clone(),
             },
             CellEdit::Sparklines { sheet, groups } => WorkbookOp::SetSparklines {
                 sheet: *sheet,
@@ -683,15 +694,37 @@ pub(crate) fn displayed_number(
         })
 }
 
-/// Whether an edit changes how the workbook looks and none of what volatile formulas are calculated for: Microsoft
-/// names entries, inserted and deleted cells, names, sheets, and rows hidden or shown. A formula that reads the format
-/// itself, as CELL does, is pending after the edit and calculates anyway.
+/// Whether Excel leaves its volatile formulas as they are after an edit under automatic calculation (Excel 16.0.20729,
+/// 113 actions of macros: calc-host-vba tests/fixtures/real-macros-6). A formula that reads the format itself, as CELL
+/// does, is pending after the edit and calculates anyway.
 fn changes_only_looks(before: &ModelRoot, op: &WorkbookOp) -> bool {
+    let definitions = before.definitions();
+    // A criterion calculates also where every row meets it (engine case cw-rowpass-all).
+    let arrows_alone = |filter: Option<&calc_doc_model::AutoFilter>| filter.is_none_or(calc_doc_model::AutoFilter::arrows_alone);
     match op {
         WorkbookOp::SetAxisFormat(edit) if edit.axis() == calc_doc_model::Axis::Rows => {
-            let row = before.definitions().axis_layouts().get(edit.sheet(), edit.axis(), edit.index());
-            row.hidden() == edit.format().hidden()
+            let row = definitions.axis_layouts().get(edit.sheet(), edit.axis(), edit.index());
+            row.hidden() == edit.format().hidden() && row.collapsed() == edit.format().collapsed() && edit.summary_after().is_none()
         }
+        // The other settings of a page calculate, a page break doesn't.
+        WorkbookOp::SetPageSetup { sheet, setup } => {
+            let mut now = definitions.page_setup(*sheet);
+            now.row_breaks.clone_from(&setup.row_breaks);
+            now.column_breaks.clone_from(&setup.column_breaks);
+            now == *setup
+        }
+        WorkbookOp::SetAutoFilter { sheet, filter } => arrows_alone(definitions.auto_filter(*sheet)) && arrows_alone(filter.as_ref()),
+        WorkbookOp::SetTables(next) => {
+            let now = definitions.tables();
+            calc_engine::same_table_bindings(now, next) && now.iter().chain(next).all(|table| arrows_alone(table.filter.as_ref()))
+        }
+        WorkbookOp::RestoreNames(names) => names.iter().all(|name| {
+            let mut shown = name.clone();
+            for record in &mut shown.records {
+                record.definition.hidden = !record.definition.hidden;
+            }
+            !definitions.name_table().restoration_changes(&shown)
+        }),
         _ => matches!(
             op,
             WorkbookOp::SetStyles(_)
@@ -700,8 +733,11 @@ fn changes_only_looks(before: &ModelRoot, op: &WorkbookOp) -> bool {
                 | WorkbookOp::SetDefaultColumnWidth { .. }
                 | WorkbookOp::SetTabColor { .. }
                 | WorkbookOp::SetShapes { .. }
+                | WorkbookOp::SetCharts { .. }
                 | WorkbookOp::SetReviewNotes { .. }
-                | WorkbookOp::SetPageSetup { .. }
+                | WorkbookOp::SetReviewLinks { .. }
+                | WorkbookOp::SetValidations { .. }
+                | WorkbookOp::SetConditionalRules { .. }
                 | WorkbookOp::SetFrozenPanes { .. }
                 | WorkbookOp::SetPaneLayout { .. }
                 | WorkbookOp::EditSkinLayout(_)
@@ -841,7 +877,10 @@ fn stage_slice<T>(
     }
 
     // Under automatic calculation Excel calculates its volatile formulas after an entry, not after such an edit.
-    let only_looks = batch.operations.iter().all(|op| changes_only_looks(&host.model, op));
+    // Under precision as displayed a format calculates them too, of any cell (engine case showspill-looks).
+    let formats = batch.operations.iter().any(|op| matches!(op, WorkbookOp::SetStyles(_) | WorkbookOp::SetFormat { .. }));
+    let only_looks = !(formats && host.precision_as_displayed())
+        && batch.operations.iter().all(|op| changes_only_looks(&host.model, op));
     let pivot_change = batch
         .operations
         .iter()
@@ -1196,8 +1235,11 @@ fn stage_slice<T>(
             }
         }
     }
-    crate::tables::validate_cells(host, &batch)
-        .map_err(|s| CommandError::Document(EditError::SheetOperation(s)))?;
+    // What undo and redo bring back stood in the workbook once.
+    if !host.replaying {
+        crate::tables::validate_cells(host, &batch)
+            .map_err(|s| CommandError::Document(EditError::SheetOperation(s)))?;
+    }
     for op in &batch.operations {
         if let WorkbookOp::SetTables(tables) = op {
             crate::tables::validate(host, tables, &crate::tables::proposed_merges(&batch.operations))
@@ -1206,7 +1248,7 @@ fn stage_slice<T>(
         if let WorkbookOp::SetValidations { sheet, rules } = op {
             let invalid = host.model.sheet_by_id(*sheet).is_none()
                 || host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet())
-                || host.sheet_edit_refused(*sheet)
+                || !host.edited_by_a_program() && host.sheet_edit_refused(*sheet)
                 || rules.len() > MOST_RULES
                 || rules.iter().any(|rule| {
                     rule.areas.is_empty()
@@ -1323,7 +1365,8 @@ fn stage_slice<T>(
         }
         if let WorkbookOp::SetReviewLinks { sheet, links } = op {
             if host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet())
-                || host.protection_refuses(*sheet, crate::ProtectedEdit::Links).unwrap_or(true)
+                // What a macro may change of links depends on the member (automation/range_rules.rs).
+                || !host.edited_by_a_program() && host.protection_refuses(*sheet, crate::ProtectedEdit::Links).unwrap_or(true)
             {
                 return Err(CommandError::Document(EditError::SheetOperation(
                     "Hyperlinks require an editable worksheet (dc-971p)".into(),
@@ -1347,7 +1390,9 @@ fn stage_slice<T>(
             let read = |rule: &calc_doc_model::ConditionalRuleSource| calc_doc::conditional_rule(rule).err();
             let refused = if host.loaded.sheet(*sheet).is_some_and(|s| s.conditional_formats().iter().any(|b| b.unread_container)) {
                 Some("the worksheet's file has rules that were not read".to_owned())
-            } else if host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet()) || host.sheet_edit_refused(*sheet) {
+            } else if host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet())
+                || !host.edited_by_a_program() && host.protection_refuses(*sheet, crate::ProtectedEdit::Format).unwrap_or(true)
+            {
                 Some("the worksheet cannot be edited".to_owned())
             } else if rules.len() > MOST_RULES {
                 Some(format!("{} rules, more than 65,536", rules.len()))
@@ -1401,7 +1446,10 @@ fn stage_slice<T>(
                 calc_doc_model::SheetEdit::Insert { .. } | calc_doc_model::SheetEdit::InsertChartSheet { .. }
             ))
         );
-    let vacates_sheet = calc_doc::vacates_chart_sheet(&host.model, &batch);
+    let accompanied = calc_doc::accompanies_sheet(&batch);
+    let names_go = accompanied && batch.operations.iter().any(|op| !matches!(op, WorkbookOp::EditView(_) | WorkbookOp::EditSheet(_)));
+    // The sheet's own operation comes last, and the engine stages that one.
+    let vacates_sheet = accompanied || calc_doc::vacates_chart_sheet(&host.model, &batch);
     let mut next_identity = None;
     let mut inserted = None;
     let document = if let Some(edit) = sheet_edit {
@@ -1459,10 +1507,20 @@ fn stage_slice<T>(
     let insertion = (initializes_sheet || fills_rows).then(|| &batch.operations[..moved_first])
         .or_else(|| vacates_sheet.then(|| &batch.operations[batch.operations.len() - 1..]))
         .map(|operations| OpBatch { base, operations: operations.to_vec() });
-    let engine = calc_engine::prepare_edit(
+    // Under precision as displayed a cell whose number format stays, as General assigned to one that has it, keeps
+    // its value (engine case ms-showspill-general).
+    let shown_anew: BTreeSet<CellKey> = if host.precision_as_displayed() && formats {
+        let after = FormatsAfter::new(host, edits);
+        let anchors = host.engine.nodes().map(FormulaNode::anchor);
+        anchors.filter(|at| after.number_format(*at) != host.number_format(*at)).collect()
+    } else {
+        BTreeSet::new()
+    };
+    let engine = calc_engine::prepare_edit_showing(
         &mut host.engine,
         &host.model,
         insertion.as_ref().unwrap_or(&batch),
+        &|at| shown_anew.contains(&at),
     )
     .map_err(CommandError::Engine)?;
 
@@ -1571,7 +1629,7 @@ fn stage_slice<T>(
 
     let committed = calc_engine::commit_edit(engine);
     host.install_skin_revision(document.into_model());
-    if tables_changed || initializes_sheet || fills_rows {
+    if tables_changed || initializes_sheet || fills_rows || names_go {
         host.engine = host
             .engine
             .rebuilt_holding_results(&host.model, &|at| Some(at))

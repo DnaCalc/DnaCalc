@@ -15,6 +15,7 @@ default = ["xll"]
 xll = ["dep:calc-xll-host"]
 
 [dependencies]
+calc-identity = { path = "../calc-identity" }
 calc-func = { path = "../calc-func" }
 calc-value = { path = "../calc-value" }
 calc-object-model = { path = "../calc-object-model" }

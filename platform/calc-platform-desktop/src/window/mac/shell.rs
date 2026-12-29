@@ -1,17 +1,18 @@
 //! The application's window on a Mac, its menu bar, and what Finder and the Dock ask of the program. A window is known
 //! to the rest of the program by a number, as on Windows; the number of a window that has closed finds nothing.
 use super::main_thread;
+use block2::RcBlock;
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::Retained,
-    runtime::{NSObject, NSObjectProtocol, ProtocolObject},
+    runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject, Sel},
     sel,
 };
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSApplicationTerminateReply, NSBackingStoreType,
     NSMenu, NSMenuItem, NSWindow, NSWindowDelegate, NSWindowStyleMask,
 };
-use objc2_foundation::{NSArray, NSNotification, NSPoint, NSRect, NSSize, NSString, NSURL};
+use objc2_foundation::{NSArray, NSNotification, NSNumber, NSPoint, NSRect, NSSize, NSString, NSURL};
 use std::{
     cell::{Cell, RefCell},
     ffi::c_void,
@@ -45,6 +46,11 @@ const FILE_MENU: [(&str, &str, &str); 5] = [
     ("Save As\u{2026}", "file.save-as", "S"),
     ("Print\u{2026}", "file.print", "p"),
 ];
+
+/// The Edit menu: each item's title, its key with Cmd, and what AppKit calls it. [`edit`] says who gets it.
+fn edit_menu() -> [(&'static str, &'static str, Sel); 4] {
+    [("Cut", "x", sel!(cut:)), ("Copy", "c", sel!(copy:)), ("Paste", "v", sel!(paste:)), ("Select All", "a", sel!(selectAll:))]
+}
 
 thread_local! {
     static WINDOWS: RefCell<Vec<Window>> = const { RefCell::new(Vec::new()) };
@@ -134,8 +140,39 @@ define_class!(
                 ASKED.with_borrow_mut(|asked| asked.push(Asked::Command(command)));
             }
         }
+
+        #[unsafe(method(editCommand:))]
+        fn edit_command(&self, item: &NSMenuItem) {
+            if let Some((_, key, action)) = usize::try_from(item.tag()).ok().and_then(|at| edit_menu().get(at).copied()) {
+                edit(key, action);
+            }
+        }
     }
 );
+
+/// Does an item of the Edit menu. WebKit's own Cut, Copy and Paste know only text, so a page has the item's key first
+/// (`page.js`), as when the person presses it. What the page leaves, and a field of the system's own windows, gets AppKit's
+/// `action`.
+fn edit(key: &str, action: Sel) {
+    let act = move || {
+        // SAFETY: an action of AppKit's own, for whatever has the keys.
+        unsafe { NSApplication::sharedApplication(main_thread()).sendAction_to_from(action, None, None) };
+    };
+    let holder = NSApplication::sharedApplication(main_thread()).keyWindow().and_then(|window| window.firstResponder());
+    let Some(page) = holder.filter(|holder| holder.respondsToSelector(sel!(evaluateJavaScript:completionHandler:))) else {
+        return act();
+    };
+    let script = NSString::from_str(&format!("window.__dnacalcEdit ? __dnacalcEdit(\"{key}\") : false"));
+    let answered = RcBlock::new(move |taken: *mut AnyObject, _: *mut AnyObject| {
+        // SAFETY: WebKit gives the script's value, a number for true and false, or nothing when it failed.
+        let taken = unsafe { taken.as_ref() }.and_then(|taken| taken.downcast_ref::<NSNumber>());
+        if !taken.is_some_and(|taken| taken.as_bool()) {
+            act();
+        }
+    });
+    // SAFETY: WebKit's method, with a string and a block of two objects. It calls the block on this thread.
+    let _: () = unsafe { msg_send![&*page, evaluateJavaScript: &*script, completionHandler: &*answered] };
+}
 
 impl Delegate {
     fn new(first: MainThreadMarker) -> Retained<Self> {
@@ -230,8 +267,8 @@ impl Drop for Shell {
     }
 }
 
-/// The menus that a Mac program has to have for its keys to work: Cmd+C and the others of the Edit menu reach the page
-/// through it, and Cmd+Q the program.
+/// The menus that a Mac program has to have for its keys to work: Cmd+C and the others of the Edit menu reach what
+/// has the keys through it, and Cmd+Q the program.
 fn menu_bar(title: &str, delegate: &Delegate) -> Retained<NSMenu> {
     let first = main_thread();
     let item = |menu: &NSMenu, title: &str, action, key: &str| {
@@ -267,10 +304,16 @@ fn menu_bar(title: &str, delegate: &Delegate) -> Retained<NSMenu> {
         }
     });
     add("Edit", &|menu| {
-        item(menu, "Cut", Some(sel!(cut:)), "x");
-        item(menu, "Copy", Some(sel!(copy:)), "c");
-        item(menu, "Paste", Some(sel!(paste:)), "v");
-        item(menu, "Select All", Some(sel!(selectAll:)), "a");
+        for (at, (title, key, _)) in edit_menu().into_iter().enumerate() {
+            // SAFETY: the delegate has this action, and lives as long as the program.
+            unsafe {
+                let item = menu.addItemWithTitle_action_keyEquivalent(
+                    &NSString::from_str(title), Some(sel!(editCommand:)), &NSString::from_str(key),
+                );
+                item.setTarget(Some(delegate));
+                item.setTag(at as isize);
+            }
+        }
     });
     add("Window", &|menu| {
         item(menu, "Minimize", Some(sel!(performMiniaturize:)), "m");

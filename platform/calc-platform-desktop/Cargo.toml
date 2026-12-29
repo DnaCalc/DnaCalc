@@ -19,6 +19,7 @@ window = [
 
 # The macro security level the two desktop applications store (macro_security.rs, dc-15dk).
 [dependencies]
+calc-identity = { path = "../../crates/calc-identity" }
 # What a page asks of characters and gets back (characters.rs, dc-bh2hz).
 calc-glyphs = { path = "../../crates/calc-glyphs" }
 calc-macro-security = { path = "../../crates/calc-macro-security" }
@@ -87,6 +88,11 @@ webkit2gtk = { version = "=3.1.0", optional = true }
 # On a Mac the events belong to the program's first thread, where the ordinary test harness runs nothing.
 [[test]]
 name = "mac_loop"
+harness = false
+required-features = ["window"]
+
+[[test]]
+name = "mac_page"
 harness = false
 required-features = ["window"]
 

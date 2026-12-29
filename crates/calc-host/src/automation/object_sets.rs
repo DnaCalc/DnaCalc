@@ -21,6 +21,16 @@ const SHARED: [&str; 24] = [
     "ListIndex", "Formula", "AutoSize",
 ];
 
+/// `Worksheet.CheckBoxes(9)` names the collection where `Worksheet.CheckBoxes.Item(9)` names Item (Excel 16.0.20729).
+pub(super) fn of_the_sheet(error: AutoError, collection: &str) -> AutoError {
+    match error {
+        AutoError::Excel { description, .. } if description == format!("Unable to get the Item property of the {collection} class") => {
+            AutoError::excel(1004, format!("Unable to get the {collection} property of the Worksheet class"))
+        }
+        other => other,
+    }
+}
+
 fn same(one: &AutoValue, other: &AutoValue) -> bool {
     format!("{one:?}") == format!("{other:?}")
 }
@@ -66,7 +76,7 @@ impl WorkbookAutomation {
                 let held = report(workbook, sheet, &c.member.name, ReportItem::Shapes);
                 match (c.args.as_slice(), &held) {
                     ([] | [AutoValue::Missing], _) => Ok(held),
-                    ([index], AutoValue::Object(set)) => m.invoke_named(set, "Item", Method, std::slice::from_ref(index)),
+                    ([index], AutoValue::Object(set)) => m.invoke_named(set, "Item", Method, std::slice::from_ref(index)).map_err(|error| of_the_sheet(error, &c.member.name)),
                     _ => Err(geometry::bad_count()),
                 }
             });
@@ -88,7 +98,7 @@ impl WorkbookAutomation {
                     _ => usize::try_from(geometry::integer(index)?).ok().and_then(|at| held.get(at.checked_sub(1)?)),
                 };
                 let (collection, class) = Self::drawn_set(t)?;
-                let (id, _) = found.ok_or_else(|| AutoError::excel(1004, format!("Unable to get the {collection} property of the Worksheet class")))?;
+                let (id, _) = found.ok_or_else(|| AutoError::excel(1004, format!("Unable to get the {} property of the {collection} class", c.member.name)))?;
                 let (workbook, sheet, _) = Self::report_key(t)?;
                 Ok(report(workbook, sheet, class, ReportItem::Shape(*id)))
             });
@@ -415,6 +425,16 @@ impl WorkbookAutomation {
         let member = call.member.name.as_str();
         if !of_a_class || matches!(member, "Parent" | "Application" | "Creator") {
             return None;
+        }
+        // An index into them counts all of the sheet's objects of the class (Excel 16.0.20729): the first of
+        // `CheckBoxes(Array("two", "three"))` is the first check box of the sheet.
+        if matches!(member, "Item" | "_Default") {
+            let sheet = object("Worksheet", ObjectKey::Worksheet { workbook: *workbook, sheet: *sheet });
+            let all = self.invoke_named(&sheet, class, InvokeKind::Method, &[]);
+            return Some(match all {
+                Ok(AutoValue::Object(all)) => self.invoke_named(&all, member, call.member.invoke, &call.args),
+                other => other,
+            });
         }
         let AutoValue::Object(objects) = report(*workbook, *sheet, "DrawingObjects", item.clone()) else { return None };
         Some(self.invoke_named(&objects, member, call.member.invoke, &call.args))

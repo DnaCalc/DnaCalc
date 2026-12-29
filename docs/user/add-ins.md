@@ -38,6 +38,48 @@ there.
 DNA Calc can run one version of .NET 6 or later at a time, as Excel can. The first add-in you load decides which. If another add-in then needs a
 version that does not go with it, it shows a message and does not load.
 
+## Models with a clock, in Excel
+
+A model that you make on the [Model map](README.md) can have a clock: it counts ticks, and the model moves on with each one. DNA Calc has
+that clock built in, on every system. In the workbook it is one formula, `=RTD("DnaCalc.Clock",…)`, on the worksheet Time. Everything
+else in the model is ordinary formulas.
+
+Excel for Windows runs the same model once it knows the clock. We tried three models with loops in it, and each tick gave the same values
+as DNA Calc, to the last bit. The clock for Excel is a small add-in, `DnaCalc.Clock.xll`. DNA Calc's
+Windows installer puts it in DNA Calc's folder (`%LOCALAPPDATA%\Programs\DNA Calc`) and tells Excel where it is, so there is nothing more to
+do. To give a model to someone without DNA Calc, send them that file too. They open it once in Excel, with File, Open, and from then
+on Excel starts the clock by itself. It needs no administrator rights, only counts, and never reads a workbook.
+
+- **The tick shows `#N/A`.** Excel looked for the clock before it was there, for example because the workbook was already open. Press
+  Ctrl+Alt+F9 and wait a few seconds. If it stays, close the workbook and open it again.
+- **The model runs slowly.** Excel fetches live data once in two seconds, unless you change that, so the model makes one step in two
+  seconds. In Excel's macro editor (Alt+F11), type
+  `Application.RTD.ThrottleInterval = 50` in the Immediate window and press Enter. That is the time in milliseconds, for all live data in
+  Excel, and Excel remembers it. With 0 there is no wait, and our models made 15 to 20 steps a second. No tick is left out, however slow Excel is: the clock waits until Excel has taken the last one.
+- **To start, pause or step it in Excel**, change the cells on the worksheet Time: `Running` to TRUE or FALSE, `Steps by hand` or `Starts
+  again` to one more.
+- **Keep calculation on automatic.** With manual calculation, ticks go by that Excel never calculates, and the model is then wrong.
+- **To remove it**, clear its tick in Excel's Add-ins window, or uninstall DNA Calc.
+- It is for 64-bit Excel.
+
+## Uncertain inputs, in Excel
+
+The function `=DNACALC.UNCERTAIN(name, low, most likely, high, run)` gives the value of an uncertain input in one run of a model. DNA Calc
+has it built in. For Excel on Windows it is a small add-in, `DnaCalc.Uncertain.xll`, in DNA Calc's folder
+(`%LOCALAPPDATA%\Programs\DNA Calc`). Open that file in Excel with File, Open to use it until you close Excel, or add it under File, Options, Add-ins, Go to
+have it every time. Both give the same values.
+
+To try a model many times, let the inputs read the number of the run:
+
+1. Type 0 in a cell, for example B1. It is the number of the run, and with 0 every input has its most likely value.
+2. In place of a price of 40, type `=DNACALC.UNCERTAIN("Price", 36, 40, 44, $B$1)`. Do the same for the other uncertain inputs, each with a name of
+   its own.
+3. Put the numbers 1 to 500 in a column. One row higher and one column to the right, refer to the result.
+4. Select both columns and choose Data, What-If Analysis, Data Table, with B1 as the column input cell. Each row is now one run.
+
+A run gives the same values each time, so the results only change when the model does. In DNA Calc's [What-if view](README.md) you don't need
+these steps: there, inputs stay plain numbers.
+
 ## An XLL add-in on Linux, on a Mac or in the browser
 
 An `.xll` file is a Windows program, so it cannot run on Linux, on a Mac or in a web page. Its source code often can. (On Linux you can also
@@ -92,7 +134,10 @@ not exist yet.
    waits. Press **Load it** if you trust where it came from. DNA Calc remembers that for this add-in and loads it again the next
    time it starts.
 
-In the browser, first set [macro security](macros.md) to **Guarded** under **View**, **Macros**. Every add-in there needs it.
+In the browser, first open the **Macro security** window (press **Alt+Q** and type `macro security`) and choose **Guarded** as the
+default. Every add-in there needs it. [Macros in DNA Calc](macros.md) says what the levels mean.
+
+**Make your own…** opens the [Workshop](workshop.md), where you choose the editor you write add-ins in.
 
 The same window lists the add-ins you have, turns them off, and says why one did not load. For a kind that does not load where you are, it
 gives the reason.

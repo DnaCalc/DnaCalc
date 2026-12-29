@@ -188,9 +188,11 @@ fn controls(package: &Package, part: &str, places: &mut SheetPlaces) -> Option<(
                 _ => {}
             },
             XmlEvent::Text(text) if anchor => {
-                let numbers: Vec<u32> = text.split(',').map(|number| number.trim().parse().ok()).collect::<Option<_>>()?;
-                let [left, _, top, _, right, _, bottom, _] = numbers[..] else { return None };
-                places.objects.push((top + 1, left + 1, bottom.max(top) + 1, right.max(left) + 1));
+                let [left, _, top, _, right, _, bottom, _] =
+                    super::drawing::vml_anchor(&text)?.map(|number| u32::try_from(number.max(0)).unwrap_or(u32::MAX));
+                places.objects.push((
+                    top.saturating_add(1), left.saturating_add(1), bottom.max(top).saturating_add(1), right.max(left).saturating_add(1),
+                ));
                 anchor = false;
             }
             XmlEvent::End(_) => anchor = false,

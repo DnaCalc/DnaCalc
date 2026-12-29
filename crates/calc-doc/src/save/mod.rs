@@ -174,7 +174,7 @@ impl Edited {
             .filter(|(own, _)| *own == sheet)
             .filter_map(|(_, control)| {
                 let shape = now.iter().find(|shape| shape.id == control.id)?;
-                Some(crate::SheetActiveXControl { name: shape.name.clone(), ..control.clone() })
+                Some(crate::SheetActiveXControl { name: shape.name.clone(), edit_as: shape.edit_as.clone(), ..control.clone() })
             })
             .collect();
         for control in &mut new {

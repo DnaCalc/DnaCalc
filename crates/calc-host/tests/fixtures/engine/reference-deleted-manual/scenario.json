@@ -1,0 +1,52 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "reference-deleted-manual",
+ "shape": [
+  "reference"
+ ],
+ "description": "Rows and columns that formulas read are deleted under manual calculation: do the formulas show #REF! at once?",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A1": "=B9+1",
+     "A2": "=IF(B9,1,SEQUENCE(1,2))",
+     "A3": "=SUM(B9:B10)",
+     "A4": "=A1",
+     "A5": "=E3*2",
+     "B9": 4,
+     "B10": 6,
+     "E3": 5
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "delete-rows",
+   "Grid",
+   9,
+   1
+  ],
+  [
+   "delete-rows",
+   "Grid",
+   9,
+   1
+  ],
+  [
+   "delete-cols",
+   "Grid",
+   5,
+   1
+  ],
+  [
+   "calculate"
+  ]
+ ]
+}
