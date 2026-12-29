@@ -1,0 +1,24 @@
+# direct, sheet name and workbook name should all read the copied table | 36:36:36/36:36:36/48:48:48/48:48:48/48:48:48/
+Dim b As Workbook, s As Worksheet, d As Worksheet, f As String
+Set s = ThisWorkbook.Worksheets("Data")
+s.Range("A1").Value2 = "Amount": s.Range("A2").Value2 = 17: s.Range("A3").Value2 = 19
+s.ListObjects.Add(xlSrcRange, s.Range("A1:A3"), , xlYes).Name = "Sales"
+ThisWorkbook.Names.Add "Revenue", "=SUM(Sales[Amount])"
+s.Names.Add "LocalRevenue", "=SUM(Sales[Amount])"
+s.Range("C1").Formula2 = "=SUM(Sales[Amount])"
+s.Range("C2").Formula2 = "=LocalRevenue": s.Range("C3").Formula2 = "=Revenue"
+r = s.Range("C1").Text & ":" & s.Range("C2").Text & ":" & s.Range("C3").Text & "/"
+Set b = Workbooks.Add: Set d = b.Worksheets(1): d.Name = "Archive"
+d.Range("A1").Value2 = "Amount": d.Range("A2").Value2 = 80: d.Range("A3").Value2 = 11
+d.ListObjects.Add(xlSrcRange, d.Range("A1:A3"), , xlYes).Name = "Sales"
+s.Copy After:=d: Set s = b.Worksheets(2)
+Application.CalculateFullRebuild
+r = r & s.Range("C1").Text & ":" & s.Range("C2").Text & ":" & s.Range("C3").Text & "/"
+s.Range("A3").Value2 = 31
+r = r & s.Range("C1").Text & ":" & s.Range("C2").Text & ":" & s.Range("C3").Text & "/"
+d.Range("A2").Value2 = 60
+r = r & s.Range("C1").Text & ":" & s.Range("C2").Text & ":" & s.Range("C3").Text & "/"
+f = ThisWorkbook.Path & "\done.xlsx": b.SaveCopyAs f
+Set b = Workbooks.Open(f): Set s = b.Worksheets(2)
+Application.CalculateFullRebuild
+r = r & s.Range("C1").Text & ":" & s.Range("C2").Text & ":" & s.Range("C3").Text & "/"
