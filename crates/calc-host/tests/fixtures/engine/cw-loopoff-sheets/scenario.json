@@ -1,0 +1,57 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-loopoff-sheets",
+  "shape": [
+    "loopoff"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2015/09/14/excel-circular-references-calculation-detection-control-and-removal/",
+    "section": "Controlling Circular References",
+    "statement": "Williams describes an IF switch for disabling a circular reference. Test when dependents see the reset value."
+  },
+  "description": "Read the loop from sheets before and after its own sheet.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Before",
+        "cells": {
+          "D1": "=Grid!A4",
+          "D5": "=Grid!A4"
+        }
+      },
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": 0,
+          "A4": "=IF(B1,A4+1,4)",
+          "D1": "=A4",
+          "D4": "=A4"
+        }
+      },
+      {
+        "name": "Later",
+        "cells": {
+          "D1": "=Grid!A4",
+          "D5": "=Grid!A4"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.001
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",1],
+    ["calculate"],
+    ["set","Grid!B1",0],
+    ["calculate"],
+    ["set","Grid!B1",1],
+    ["set","Grid!B1",0],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
