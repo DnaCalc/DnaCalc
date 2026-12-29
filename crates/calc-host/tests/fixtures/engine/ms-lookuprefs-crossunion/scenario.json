@@ -1,0 +1,64 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lookuprefs-crossunion",
+  "shape": [
+    "lookuprefs"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "CELL function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/cell-function",
+    "statement": "The address option of CELL returns the first cell reference as text. Compare a rectangle with a union on the same or a different sheet."
+  },
+  "description": "Compare mixed-sheet unions in both orders with a lookup that falls back to a local cell and then returns to Data.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "B2": "=D1*2",
+          "B4": "=D1+4",
+          "D1": 4,
+          "E1": 2,
+          "F1": "=CELL(\"address\",(XLOOKUP(E1,A1:A3,Data!B1:B3,Data!B4),B2))",
+          "F2": "=AREAS((XLOOKUP(E1,A1:A3,Data!B1:B3,Data!B4),B2))",
+          "F3": "=SUM((XLOOKUP(E1,A1:A3,Data!B1:B3,Data!B4),B2))",
+          "F4": "=ISREF((XLOOKUP(E1,A1:A3,Data!B1:B3,Data!B4),B2))",
+          "F5": "=CELL(\"address\",(B2,XLOOKUP(E1,A1:A3,Data!B1:B3,Data!B4)))",
+          "F6": "=AREAS((B2,XLOOKUP(E1,A1:A3,Data!B1:B3,Data!B4)))",
+          "F7": "=SUM((B2,XLOOKUP(E1,A1:A3,Data!B1:B3,Data!B4)))",
+          "F8": "=ISREF((B2,XLOOKUP(E1,A1:A3,Data!B1:B3,Data!B4)))",
+          "F9": "=CELL(\"address\",(XLOOKUP(E1,A1:A3,Data!B1:B3,B4),Data!B2))",
+          "F10": "=AREAS((XLOOKUP(E1,A1:A3,Data!B1:B3,B4),Data!B2))",
+          "F11": "=SUM((XLOOKUP(E1,A1:A3,Data!B1:B3,B4),Data!B2))",
+          "F12": "=ISREF((XLOOKUP(E1,A1:A3,Data!B1:B3,B4),Data!B2))"
+        }
+      },
+      {
+        "name": "Data",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "B1": 4,
+          "B2": "=D1*2",
+          "B3": "=D1+D1",
+          "B4": "=D1+4",
+          "C1": 1,
+          "C2": 2,
+          "C3": 3,
+          "D1": 4
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!E1","4"],
+    ["type","Grid!E1","2"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

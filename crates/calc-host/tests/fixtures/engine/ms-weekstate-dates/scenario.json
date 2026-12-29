@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-weekstate-dates",
+  "shape": [
+    "weekstate"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "WEEKNUM function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/weeknum-function",
+    "statement": "Microsoft specifies #NUM! for a return type outside the listed range. Test whether earlier calls change this result."
+  },
+  "description": "Insert a calendar or business day function between two WEEKNUM calls. Multiply the intervening result by zero.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 44928,
+          "A2": 2,
+          "A3": 21,
+          "F1": "=0*WEEKNUM(A1,A2)+WEEKNUM(A1,A3)",
+          "F2": "=0*WEEKNUM(A1,A2)+0*(DATE(2020,1,1))+WEEKNUM(A1,A3)",
+          "F3": "=0*WEEKNUM(A1,A2)+0*(EDATE(A1,0))+WEEKNUM(A1,A3)",
+          "F4": "=0*WEEKNUM(A1,A2)+0*(EOMONTH(A1,0))+WEEKNUM(A1,A3)",
+          "F5": "=0*WEEKNUM(A1,A2)+0*(YEARFRAC(A1,A1+365))+WEEKNUM(A1,A3)",
+          "F6": "=0*WEEKNUM(A1,A2)+0*(DAYS360(A1,A1+365))+WEEKNUM(A1,A3)",
+          "F7": "=0*WEEKNUM(A1,A2)+0*(NETWORKDAYS(A1,A1+2))+WEEKNUM(A1,A3)",
+          "F9": "=0*WEEKNUM(A1,A2)+0*(WORKDAY(A1,2))+WEEKNUM(A1,A3)",
+          "F10": "=0*WEEKNUM(A1,A2)+0*(WORKDAY.INTL(A1,2,1))+WEEKNUM(A1,A3)",
+          "F11": "=0*WEEKNUM(A1,A2)+0*(ISOWEEKNUM(A1))+WEEKNUM(A1,A3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!A3","22"],
+    ["type","Grid!A2","1"],
+    ["type","Grid!A3","2"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

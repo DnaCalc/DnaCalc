@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-weekstate-chain",
+  "shape": [
+    "weekstate"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "WEEKNUM function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/weeknum-function",
+    "statement": "Microsoft specifies #NUM! for a return type outside the listed range. Test whether earlier calls change this result."
+  },
+  "description": "Split the two calls across dependent cells. Edit the return type alone, then recalculate both cells.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 44928,
+          "A2": 2,
+          "A3": 21,
+          "F1": "=WEEKNUM(A1,A2)",
+          "F2": "=0*F1+WEEKNUM(A1,A3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!A3","22"],
+    ["type","Grid!A2","1"],
+    ["calculate-full"],
+    ["type","Grid!A3","2"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

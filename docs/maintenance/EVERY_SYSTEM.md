@@ -54,7 +54,7 @@ The parts of `every-system`, several with commas:
 - `libraries`: the packages of a library release, installed as a person would, with the samples and
   guide pages of that release.
 
-The parts of `program` are `browsers`, `window`, `mac` and `installer`. Its input `suite` chooses the `core` cases or the `full` ones.
+The parts of `program` are `browsers`, `window`, `mac` and `installer`; `open-update` is the half of `installer` that updates a DNA Calc with unsaved changes. Its input `suite` chooses the `core` cases or the `full` ones.
 Building the page takes nearly an hour, so a try can take the page of an earlier run, and one group of cases:
 `-f 'inputs[parts]=safari' -f 'inputs[page]=<number of that run>' -f 'inputs[group]=classic'`. The files of a run are kept for 90 days.
 The window's cases run with `--one-window`, since a second workbook otherwise gets a window that the driver doesn't see. With `--save-dir` the
