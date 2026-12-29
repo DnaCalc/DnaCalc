@@ -3682,6 +3682,12 @@ fn act_click(app: &App, session: &Session, name: &str) -> Result<(), String> {
             let current = session.element(&selector)?;
             session.post(&format!("/element/{current}/click"), json!({}))?;
         }
+        // A card that still gets its text moves its buttons between the look at the place and the click.
+        Err(error) if error.contains("element click intercepted") => {
+            thread::sleep(Duration::from_millis(300));
+            let current = session.element(&selector)?;
+            session.post(&format!("/element/{current}/click"), json!({}))?;
+        }
         Err(error) if error.contains("Element <g> could not be scrolled into view") => {
             let there = session.place(&element)?;
             session.post("/actions", json!({"actions":[{"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[
@@ -3876,7 +3882,18 @@ const ONLY_IN_A_BROWSER: &[(&str, &str)] = &[
     ("Customize the Ribbon shows the Developer tab", "the program has the Developer tab from the start"),
     ("Classic runs a reviewed workbook macro at Guarded", "the program knows where a file came from and says so"),
     ("Classic gives a macro the files a person chooses", "the program asks with the system's own dialog"),
+    ("An Office Add-in's streaming function", OWN_ADDINS),
+    ("An Office Add-in's asynchronous function", OWN_ADDINS),
+    ("An Office Add-in's task pane", OWN_ADDINS),
+    ("An add-in's functions are proposed", OWN_ADDINS),
+    ("Add-ins loads an Office Add-in's .zip", OWN_ADDINS),
+    ("Add-ins loads a C add-in rebuilt as a .wasm file", OWN_ADDINS),
+    ("An Excel-DNA add-in published for a browser", OWN_ADDINS),
+    ("A workbook's button updates its chart after one press", "the run starts the program at Guarded, so nothing asks"),
+    ("View, Switch Windows shows the workbooks", "the program asks with a box of the system when it closes"),
 ];
+
+const OWN_ADDINS: &str = "the program takes an add-in from its own computer and not from a page";
 
 /// Cases that the test machine's Safari can't play, and why.
 const NOT_IN_SAFARI: &[(&str, &str)] = &[
