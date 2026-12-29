@@ -27,7 +27,7 @@ if ($patched) {
     dotnet add "$work\get" package ExcelDna.AddIn --version $preview | Out-Null
     $package = "$env:USERPROFILE\.nuget\packages\exceldna.addin\$preview"; $tests = "$source\Source\Tests"
     New-Item -ItemType Directory -Force "$tests\.exceldna.addin" | Out-Null; Copy-Item "$package\tools" "$tests\.exceldna.addin" -Recurse
-    dotnet build "$source\Source\ExcelDna.AddIn.Tasks" -c Release -v q -nologo -m:1 -p:Version=1.10.0.6; if ($LASTEXITCODE) { throw 'the change does not build' }
+    dotnet build "$source\Source\ExcelDna.AddIn.Tasks" -c Release -v q -nologo -m:1 -p:AssemblyVersion=1.1.0.0; if ($LASTEXITCODE) { throw 'the change does not build' }
     if ($Part -eq 'excel-dna') {
         # There is no Excel, and these tests only look at what is written: any program of 64 bits stands for it.
         $env:ExcelDnaExcelExePath = "$env:WINDIR\System32\notepad.exe"
