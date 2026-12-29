@@ -1,0 +1,34 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "subtotal-space",
+  "description": "Keep the referenced column when the new row becomes a totals row.",
+  "shape": [
+    "tableentry"
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {
+          "A1": "Net Pay",
+          "B1": "NetPay",
+          "A2": 1,
+          "B2": 2
+        },
+        "tables": [
+          {
+            "name": "Sales",
+            "ref": "A1:B2"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "type",
+      "S!A3",
+      "=SUBTOTAL(109,Sales[NetPay])"
+    ]
+  ]
+}
