@@ -4,7 +4,7 @@
 
 use super::*;
 use calc_skin::query::ViewPartFacts;
-use calc_skin::{AnchorId, Change, DocId, PresentationChange};
+use calc_skin::{AnchorId, Change, DocId};
 use dna_kit::kept::{Free, Kept};
 use std::collections::BTreeMap;
 
@@ -109,15 +109,7 @@ pub(super) fn open_here(session: Session, state: MapState) -> Result<(), String>
     let opens = untrack(|| state.opens(session));
     write(session, "Open the map here", |part, free, map| {
         let mut changes = Vec::new();
-        let mut anchor = |area: Area| -> Result<AnchorId, String> {
-            let source = area_source(area);
-            if let Some(held) = part.anchors.iter().find(|anchor| anchor.source.as_ref() == Some(&source)) {
-                return Ok(held.id);
-            }
-            let id = AnchorId(free.next()?);
-            changes.push(Change::Presentation(PresentationChange::Bind { anchor: id, source }));
-            Ok(id)
-        };
+        let mut anchor = |area: Area| MAPS.anchor(part, free, area_source(area), &mut changes);
         map.start = match opens.scope {
             Scope::Book => None,
             Scope::Sheet(sheet) => {

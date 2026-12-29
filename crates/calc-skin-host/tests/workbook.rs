@@ -230,12 +230,24 @@ fn a_named_value_that_formulas_read_is_an_input_candidate() {
     while host.advance() {}
     let query = query::InputCandidates { scope: SourceRef::Sheet(sheet) };
     let answer = query::InputCandidates::decode(connection.ask(query.request(), BUDGET).unwrap()).unwrap();
-    let named: Vec<_> = answer.body.into_iter()
+    let named: Vec<_> = answer.body.iter()
         .filter(|candidate| candidate.signal == calc_skin::InputSignal::NamedValue)
-        .map(|candidate| (candidate.at, candidate.label))
+        .map(|candidate| (candidate.at, candidate.label.clone()))
         .collect();
     // Not the value that nothing reads, and not the formula.
     assert_eq!(named, [(cell(20), Some("Unit price".to_owned()))]);
+    // A list of choices is the stronger sign, and the cell keeps its name.
+    let mut list = batch(2, vec![Change::Model(ModelChange::SetValidation {
+        selected: Area(cell(20), cell(20)),
+        settings: ValidationSettings::List { source: "120,240".into() },
+    })]);
+    list.workbook = Some(answer.stamp.workbook);
+    list.base = Some(answer.stamp.model);
+    connection.commit(list).unwrap();
+    while host.advance() {}
+    let answer = query::InputCandidates::decode(connection.ask(query.request(), BUDGET).unwrap()).unwrap();
+    let listed: Vec<_> = answer.body.into_iter().map(|candidate| (candidate.at, candidate.signal, candidate.label)).collect();
+    assert_eq!(listed, [(cell(20), calc_skin::InputSignal::ValidationList, Some("Unit price".to_owned()))]);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

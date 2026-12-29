@@ -18,7 +18,7 @@ pub use frame::{
     mount, mount_docked, open, poll, press, probe, read, say, show, state, target,
 };
 pub(crate) use prompt::{addin_message, close_with_owner};
-pub use prompt::{mount_deletion, mount_prompts, sheet_use, sheet_uses};
+pub use prompt::{choose, mount_deletion, mount_prompts, sheet_use, sheet_uses};
 pub use model::{Choice, Field, FieldId, Focus, KeyAction, Kind, Own, Picks, Spec, State, Tab, Value, caption};
 
 use leptos::prelude::*;

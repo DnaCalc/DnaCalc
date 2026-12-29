@@ -247,3 +247,8 @@ pub(crate) fn unprotect(state: &mut State, target: ProtectionTarget, secret: Opt
         ProtectionTarget::Structure => state.session_mut().unprotect_workbook(password).map_err(refusal),
     }
 }
+
+/// Whether the password is the one of the workbook's protected structure.
+pub(crate) fn check_structure(state: &State, secret: Option<&Secret>) -> Result<(), Refusal> {
+    state.session().host().check_workbook_password(secret.map(|secret| secret.0.as_str())).map_err(refusal)
+}

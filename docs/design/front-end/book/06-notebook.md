@@ -26,6 +26,9 @@ Somebody who starts in an empty Notebook never meets an address, a sheet or a gr
 who comes from a model sees that model's cells. Addresses, **Show in the grid** and the tick for the hidden worksheet are in the side
 panel, so the worksheet is one press away and never in the way.
 
+Deleting a Notebook takes it off the list and asks what happens to its worksheet: delete it, leave it hidden or unhide it. When
+formulas elsewhere read that worksheet, the question says so. Whatever is chosen is one step of Undo.
+
 **The Name Box and the formula bar are not shown over the Notebook.** They follow the worksheet's selection, so what was typed in the
 bar went to a cell that nobody could see. A view says this with `ViewLayout.own_entry`; the bar stays over views in which the selection
 of the worksheet is what the person works on.

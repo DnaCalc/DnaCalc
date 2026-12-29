@@ -11,7 +11,7 @@ Each level uses only the one below it.
 | Level | Plain name | What it decides | Written as |
 |---|---|---|---|
 | 1 | **Arrangement** | Which views a window offers, in what order, which opens first, and which tools stand beside them | `dna.arrangement/1`, a file |
-| 2 | **View** | One way to work with the whole workbook, which can hold several of one view, each with a name and its own choice of cells: Classic, Inspector, Notebook, Model map, App, Forms maker, or a Custom view | a Rust crate that implements `View`, or a `dna.view/1` file |
+| 2 | **View** | One way to work with the whole workbook, which can hold several of one view, each with a name and its own choice of cells: Classic, Inspector, Notebook, Model map, App, App builder, or a Custom view | a Rust crate that implements `View`, or a `dna.view/1` file |
 | 3 | **Region** | A place in the window that holds something: title bar, command bar, formula bar row, work area, side panels, sheet tabs, status bar | `Region` and `ViewLayout`; `chrome`, `stage`, `dock` in a view file |
 | 4 | **Block** | A reusable part that fills a region: the worksheet grid, the ribbon, the formula bar, a chart, an input | `BlockSpec`; `block` or `component` in a file |
 | 5 | **Place** | One spot where a person can start a command: a ribbon button, a menu entry, a Quick Access Toolbar button, a key | `CommandNode`; a key binding in the keymap |

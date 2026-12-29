@@ -436,6 +436,7 @@ impl Session {
         };
         self.follow_book(&inner);
         self.choose_opening_view(&inner);
+        crate::arrange::mini_app::follow(self);
         if let Some(workbook) = inner.skin_workbook.get()
             && self.peek(Client::stamp).map(|stamp| stamp.workbook) != Some(workbook)
         {

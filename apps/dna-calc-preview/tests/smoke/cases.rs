@@ -21497,7 +21497,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     },
     // dc-vaqcu: the loan's app lists its cells; then an app over an add-in function and a circle.
     Case {
-        name: "Forms maker shows what an app depends on, names an add-in and names a circle",
+        name: "The App builder shows what an app depends on, names an add-in and names a circle",
         actions: &[
             Action::WriteCast("Loan"),
             Action::UploadDownloadTo("Loan.xlsx", "open-file"),
@@ -21899,7 +21899,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='view.forms']"),
             Action::Click("[data-command='view.app']"),
             Action::Click("[data-dnacalc=create-app]"),
-            Action::Wait(Check::Js("Forms maker has the new page", "__dnaProbe().view === 'forms' && !!document.querySelector('[data-command=\"forms.title\"]')")),
+            Action::Wait(Check::Js("the App builder has the new page", "__dnaProbe().view === 'forms' && !!document.querySelector('[data-command=\"forms.title\"]')")),
             // The list cell and the result are offered and added in place; the other input is chosen by hand.
             Action::Wait(Check::TextContains("[aria-label='Worksheet sources']", "Sheet1!A1")),
             Action::Click("[aria-label='Worksheet sources'] details:nth-of-type(1) [data-command='forms.add-cell']"),
@@ -21932,7 +21932,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             // Batched: two drafts are one change and one undo.
             Action::Click("[data-dnacalc=app] [data-command='view.forms']"),
             Action::Click("[data-command='forms.toggle-input']"),
-            Action::Wait(Check::TextContains("[data-dnacalc=forms]", "Batched")),
+            Action::Wait(Check::Js("entries wait for Apply", "document.querySelector('[data-command=\"forms.toggle-input\"]').checked")),
             Action::Click("[data-dnacalc=forms] [data-command='view.app']"),
             Action::Wait(Check::Js("the list cell offers its choices", "document.querySelector('[data-page-part=cell-0] select')?.disabled === false")),
             Action::Choose("[data-page-part=cell-0] select", "4"),
@@ -29581,8 +29581,74 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-kept=notebook] [data-kept-act=list]"),
             Action::Click("[data-kept-go=Notebook]"),
             Action::Wait(Check::TextContains("[data-notebook-cell]", "3400")),
+            // Deleting a Notebook asks about the worksheet with its formulas, and says who else reads it.
+            Action::Click("[data-kept=notebook] [data-kept-act=list]"),
+            Action::Click("[data-kept=notebook] [data-kept-act=delete]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=notebook-delete]", "on the worksheet Notebook, which is hidden")),
+            Action::Wait(Check::TextContains("[data-dnacalc=notebook-delete]", "1 formula elsewhere reads it")),
+            Action::Click("[data-dnacalc=notebook-delete] [data-prompt-button=cancel]"),
+            Action::Wait(Check::TextContains("[data-notebook-cell]", "3400")),
+            Action::Click("[data-kept=notebook] [data-kept-act=list]"),
+            Action::Click("[data-kept-go='Notebook 2']"),
+            Action::Wait(Check::TextContains("[data-notebook-cell]", "6800")),
+            Action::Click("[data-kept=notebook] [data-kept-act=list]"),
+            Action::Click("[data-kept=notebook] [data-kept-act=delete]"),
+            Action::Click("[data-dnacalc=notebook-delete] [data-prompt-button=delete]"),
+            Action::Wait(Check::TextContains("[data-notebook-cell]", "3400")),
+            // One Undo brings back the Notebook, its worksheet and its names.
+            Action::Click("[data-command='edit.undo']"),
+            Action::Wait(Check::TextContains("[data-notebook-cell]", "6800")),
+            Action::Click("[data-kept=notebook] [data-kept-act=list]"),
+            Action::Click("[data-kept=notebook] [data-kept-act=delete]"),
+            Action::Click("[data-dnacalc=notebook-delete] [data-prompt-button=unhide]"),
+            Action::Wait(Check::TextContains("[data-notebook-cell]", "3400")),
+            Action::Click("[data-command='view.classic']"),
+            Action::Wait(Check::TextContains("[aria-label='Worksheets']", "Notebook (2)")),
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
+    // Govert, 29 Dec 2026: a workbook that opens and works as a mini-App only, with a way in behind Excel's protection.
+    Case {
+        name: "A workbook that opens as its App shows the workbook on request, behind Protect Workbook's password",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "3\u{e007}=A1*2\u{e007}"),
+            Action::Click("[data-cell=A1]"),
+            Action::Click("[data-dnacalc=view-menu] [data-node='views']"),
+            Action::Click("[data-node='views.forms']"),
+            Action::Click("[data-command='forms.create']"),
+            Action::Into("[data-dnacalc=forms] form:has([data-command='forms.add-cell']) input", "Size"),
+            Action::Click("[data-dnacalc=forms] form [data-command='forms.add-cell']"),
+            Action::Wait(Check::TextContains("[data-page-part=cell-0]", "Size")),
+            Action::Wait(Check::Absent("[aria-label='Worksheets']")),
+            Action::Click("[data-command='forms.open-as-app']"),
+            Action::Wait(Check::TextContains("[data-dnacalc=app-opening]", "Anyone can choose")),
+            Action::Click("[data-command='forms.look-inside-password']"),
+            Action::Wait(Check::Rendered("[data-dialog='protect-workbook'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='protection.password']", "Sesame\u{e007}"),
+            Action::Wait(Check::Rendered("[data-dialog='confirm-workbook-password'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='protection.again']", "Sesame\u{e007}"),
+            Action::Wait(Check::TextContains("[data-dnacalc=app-opening]", "asks for the password you set")),
+            // The maker looks at it as the other person will.
+            Action::Click("[data-dnacalc=view-menu] [data-node='views']"),
+            Action::Click("[data-node='views.app-only']"),
+            Action::Wait(Check::Js("the App stands alone", "__dnaProbe().view === 'app' && __dnaProbe().arrangement.views.join() === 'app' \
+                && ![...document.querySelectorAll('[data-command=\"view.forms\"], [data-command=\"view.classic\"], [data-command=\"shell.search\"]')].some(button => button.offsetParent)")),
+            Action::Click("[data-dnacalc=view-menu] [data-node='views']"),
+            Action::Click("[data-node='views.show-workbook']"),
+            Action::Wait(Check::Rendered("[data-dialog='show-workbook'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='protection.password']", "sesame\u{e007}"),
+            Action::Wait(Check::TextContains("strip", "The password you supplied is not correct.")),
+            Action::Wait(Check::Js("the App is still alone", "__dnaProbe().view === 'app'")),
+            Action::Click("[data-dnacalc=view-menu] [data-node='views']"),
+            Action::Click("[data-node='views.show-workbook']"),
+            Action::Wait(Check::Rendered("[data-dialog='show-workbook'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='protection.password']", "Sesame\u{e007}"),
+            Action::Wait(Check::Js("the grid is here", "__dnaProbe().view === 'classic'")),
+        ],
+        checks: &[
+            Check::Js("the protection stays", "document.querySelector(\"[data-dnacalc='new-sheet']\").disabled"),
+        ],
     },
 ];
 
@@ -29596,7 +29662,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 752;
+const DIALOG_CASES: usize = 753;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -34379,4 +34445,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("what-if-table", 749),
     dialog_single_case("several-what-if", 750),
     dialog_single_case("several-views", 751),
+    dialog_single_case("mini-app", 752),
 ];

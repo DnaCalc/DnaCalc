@@ -1446,7 +1446,10 @@ fn stage_slice<T>(
                 calc_doc_model::SheetEdit::Insert { .. } | calc_doc_model::SheetEdit::InsertChartSheet { .. }
             ))
         );
-    let vacates_sheet = calc_doc::vacates_chart_sheet(&host.model, &batch);
+    let accompanied = calc_doc::accompanies_sheet(&batch);
+    let names_go = accompanied && batch.operations.iter().any(|op| !matches!(op, WorkbookOp::EditView(_) | WorkbookOp::EditSheet(_)));
+    // The sheet's own operation comes last, and the engine stages that one.
+    let vacates_sheet = accompanied || calc_doc::vacates_chart_sheet(&host.model, &batch);
     let mut next_identity = None;
     let mut inserted = None;
     let document = if let Some(edit) = sheet_edit {
@@ -1626,7 +1629,7 @@ fn stage_slice<T>(
 
     let committed = calc_engine::commit_edit(engine);
     host.install_skin_revision(document.into_model());
-    if tables_changed || initializes_sheet || fills_rows {
+    if tables_changed || initializes_sheet || fills_rows || names_go {
         host.engine = host
             .engine
             .rebuilt_holding_results(&host.model, &|at| Some(at))

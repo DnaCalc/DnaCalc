@@ -3,7 +3,7 @@
 //! documents and doesn't show them.
 
 use calc_skin::query::{ViewDocumentFacts, ViewPartFacts};
-use calc_skin::{Answer, Batch, Change, Coverage, DocId, PresentationChange, ViewId, WorkbookId};
+use calc_skin::{AnchorId, Answer, Batch, Change, Coverage, DocId, PresentationChange, SourceRef, ViewId, WorkbookId};
 use leptos::prelude::*;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -55,6 +55,14 @@ impl Free {
     pub fn next(&mut self) -> Result<NonZeroU128, String> {
         self.0 = self.0.checked_add(1).ok_or("The workbook has no free number for this.")?;
         NonZeroU128::new(self.0).ok_or_else(|| "The workbook has no free number for this.".into())
+    }
+}
+
+fn holds(body: &Value, id: &Value) -> bool {
+    match body {
+        Value::Array(items) => items.iter().any(|item| holds(item, id)),
+        Value::Object(members) => members.values().any(|item| holds(item, id)),
+        item => item == id,
     }
 }
 
@@ -153,9 +161,29 @@ impl Kept {
         })
     }
 
+    /// An anchor for these cells. One of another view is not used, because that view may remove it.
+    pub fn anchor(self, part: &ViewPartFacts, free: &mut Free, source: SourceRef, changes: &mut Vec<Change>) -> Result<AnchorId, String> {
+        let elsewhere = |id: AnchorId| serde_json::to_value(id).is_ok_and(|id| {
+            part.documents.iter().any(|doc| doc.view.0 != self.view && holds(&doc.body, &id))
+        });
+        if let Some(held) = part.anchors.iter().find(|anchor| anchor.source.as_ref() == Some(&source) && !elsewhere(anchor.id)) {
+            return Ok(held.id);
+        }
+        let id = AnchorId(free.next()?);
+        changes.push(Change::Presentation(PresentationChange::Bind { anchor: id, source }));
+        Ok(id)
+    }
+
     /// Writes the document that is open, or the first one of a workbook that has none. `body` gives what it holds, and
     /// the changes that must come before it. The name stays.
     pub fn keep(self, session: Session, label: &str, body: impl FnOnce(&ViewPartFacts, &mut Free) -> Result<(Vec<Change>, Value), String>) -> Result<(), String> {
+        let (part, changes) = self.written(session, body)?;
+        self.submit(session, &part, label.into(), changes);
+        Ok(())
+    }
+
+    /// The changes that [`Self::keep`] sends, for a view that makes them part of another step.
+    pub fn written(self, session: Session, body: impl FnOnce(&ViewPartFacts, &mut Free) -> Result<(Vec<Change>, Value), String>) -> Result<(Answer<ViewPartFacts>, Vec<Change>), String> {
         let part = self.writable_part(session)?;
         let mut free = Free::of(&part.body);
         let (mut changes, body) = body(&part.body, &mut free)?;
@@ -165,8 +193,7 @@ impl Kept {
             }),
             None => self.create(&part, DocId(free.next()?), body),
         });
-        self.submit(session, &part, label.into(), changes);
-        Ok(())
+        Ok((part, changes))
     }
 
     /// Makes another one and shows it: a copy of `from`, or an empty one. The view shows something in a workbook without
@@ -226,6 +253,11 @@ impl Kept {
 
 /// The name of what is open. It opens the list of the others, with what can be done with this one.
 pub fn switcher(session: Session, kept: Kept) -> impl IntoView {
+    switcher_with(session, kept, move || kept.delete(session))
+}
+
+/// The same for a view that has more to delete than its document, or asks first.
+pub fn switcher_with(session: Session, kept: Kept, delete: impl Fn() -> Result<(), String> + Copy + Send + Sync + 'static) -> impl IntoView {
     let all = Memo::new(move |_| kept.all(session));
     let open = Memo::new(move |_| kept.open(session).map(|doc| doc.id));
     let name = Memo::new(move |_| all.with(|all| all.iter().find(|own| Some(own.doc) == open.get()).map(|own| own.name.clone())).unwrap_or_else(|| kept.noun.into()));
@@ -269,7 +301,7 @@ pub fn switcher(session: Session, kept: Kept) -> impl IntoView {
                             <button type="button" data-kept-act="new" on:click=move |_| act(kept.add(session, None))>{format!("New {}", kept.noun)}</button>
                             {move || open.get().map(|own| view! {
                                 {kept.copies.then(|| view! { <button type="button" data-kept-act="copy" on:click=move |_| act(kept.add(session, Some(own)))>"Make a copy"</button> })}
-                                <button type="button" data-kept-act="delete" title="The cells of the workbook stay as they are. Undo brings it back." on:click=move |_| act(kept.delete(session))>"Delete"</button>
+                                <button type="button" data-kept-act="delete" title="The cells of the workbook stay as they are. Undo brings it back." on:click=move |_| act(delete())>"Delete"</button>
                             })}
                         </div>
                     })}

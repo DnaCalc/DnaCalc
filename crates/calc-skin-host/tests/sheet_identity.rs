@@ -5,7 +5,7 @@ use calc_host::{
     HostOptions, HostSession, MemorySource, OpenPolicy, SavePolicy, SheetChange, SkinIntent, WorkbookCommand,
     blank_package,
 };
-use calc_skin::grid::{Key, Sheet};
+use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, Query};
 use calc_skin::*;
 use calc_skin_host::{Connection, SkinHost};
@@ -531,7 +531,7 @@ fn dc_99tlz__a_page_sees_the_copy_as_it_saw_the_source() {
     page.go("Notes");
     let sheet = page.sheet("Notes");
     let at = Key(sheet.0, sheet.1, 6, 2);
-    page.port.select(Selection { seq: 0, target: SourceRef::Cells { sheet, areas: vec![calc_skin::grid::Area(at, Key(sheet.0, sheet.1, 8, 3))] }, active: Some(at), grouped: Vec::new(), item: None }, 50).unwrap();
+    page.port.select(Selection { seq: 0, target: SourceRef::Cells { sheet, areas: vec![Area(at, Key(sheet.0, sheet.1, 8, 3))] }, active: Some(at), grouped: Vec::new(), item: None }, 50).unwrap();
     page.selections();
     let source = selected();
     assert_eq!(source, ((6, 2), vec![(6, 8)]));
@@ -737,4 +737,53 @@ fn dc_ls3gu__an_empty_chart_sheet_is_saved_with_a_drawing_and_a_chart() {
         }
         bytes = page.copy();
     }
+}
+
+/// A Notebook goes with the worksheet of its formulas and their names, and one Undo brings all of it back.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_worksheet_goes_with_its_names_and_its_document_in_one_step() {
+    let page = Page::open(package());
+    let away = page.sheet("Away");
+    let at = Key(away.0, away.1, 1, 1);
+    page.port.commit(page.batch(ModelChange::Enter { at, text: "7".into(), over: false })).unwrap();
+    let name = |change| ModelChange::Name { scope: NameScope::Workbook, change };
+    page.port.commit(page.batch(name(NameChange::Define { name: "Flights".into(), formula: "=Away!$A$1".into(), comment: None }))).unwrap();
+    let reader = page.sheet("Data");
+    page.port.commit(page.batch(ModelChange::Enter { at: Key(reader.0, reader.1, 9, 9), text: "=Flights*2".into(), over: false })).unwrap();
+    let doc = DocId(std::num::NonZeroU128::new(1).unwrap());
+    let anchor = calc_skin::AnchorId(std::num::NonZeroU128::new(1).unwrap());
+    let mut keep = page.batch(ModelChange::SetSheetHidden { sheet: away, hidden: true });
+    keep.changes = vec![Change::Presentation(PresentationChange::CreateDoc {
+        doc, expect_view_rev: None, view: ViewId("notebook".into()), sheet: None, schema: 1, body: serde_json::json!({ "cells": [] }),
+    }), Change::Presentation(PresentationChange::Bind { anchor, source: SourceRef::Cells { sheet: away, areas: vec![Area(at, at)] } })];
+    page.port.commit(keep).unwrap();
+    let holds = || {
+        let part = query::ViewPartOf::decode(page.port.ask(query::ViewPartOf.request(), BUDGET).unwrap()).unwrap().body;
+        let names = query::Inventory { kinds: vec![InventoryKind::NamedRanges] };
+        let names = query::Inventory::decode(page.port.ask(names.request(), BUDGET).unwrap()).unwrap().body.len();
+        (part.documents.len(), names, page.tabs(), part.anchors.iter().map(|anchor| anchor.area).collect::<Vec<_>>())
+    };
+    let before = holds();
+    assert_eq!((before.0, before.1, before.3.as_slice()), (1, 1, &[Some(Area(at, at))][..]));
+    let mut batch = page.batch(ModelChange::DeleteSheet { sheet: away, confirmed: true });
+    batch.changes.splice(0..0, [
+        Change::Presentation(PresentationChange::RemoveAnchor { anchor }),
+        Change::Presentation(PresentationChange::RemoveDoc { doc }),
+        Change::Model(name(NameChange::Remove { name: "Flights".into() })),
+    ]);
+    // The person has been asked already, also about the formula that reads the name.
+    let asked = page.port.preview(&batch, PreviewDepth::WritesOnly).unwrap();
+    assert!(asked.refusal.is_none() && asked.warnings.is_empty(), "{asked:?}");
+    page.port.commit(batch.clone()).unwrap();
+    assert_eq!(holds(), (0, 0, "Data|Chart1|Notes|Secret~~".into(), Vec::new()));
+    page.port.run(Operation::Undo).unwrap();
+    assert_eq!(holds(), before);
+    page.port.run(Operation::Redo).unwrap();
+    assert_eq!(holds(), (0, 0, "Data|Chart1|Notes|Secret~~".into(), Vec::new()));
+    page.port.run(Operation::Undo).unwrap();
+    // With another change of the workbook beside it, it is still refused.
+    let mut two = page.batch(ModelChange::DeleteSheet { sheet: page.sheet("Away"), confirmed: true });
+    two.changes.push(Change::Model(ModelChange::Enter { at, text: "8".into(), over: false }));
+    assert!(matches!(page.port.commit(two), Err(Refusal::Invalid { .. })));
 }

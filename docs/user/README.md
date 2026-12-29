@@ -53,7 +53,8 @@ workbook. Excel keeps them in the file and doesn't show them. Deleting one leave
 - Each *What-if* model has its own results, inputs, ranges and targets. The cases are the workbook's scenarios, so every model can use them.
 - Each *Board* shows a list that you choose, with its own lanes and card fields.
 - Each *Model map* has its own places for the blocks. Go to a worksheet or a part of one and press **Open this map here**, and that map begins there from then on.
-- Each *Notebook* has its own cells, and keeps its formulas on a worksheet of its own. One Notebook can use the names of another.
+- Each *Notebook* has its own cells, and keeps its formulas on a worksheet of its own. One Notebook can use the names of another. When you
+  delete a Notebook, DNA Calc asks about that worksheet: delete it too, leave it hidden, or unhide it. It says so when formulas elsewhere still read it.
 
 **The grid without a ribbon.** If you prefer the menus and toolbars that Excel had before the ribbon, open the same menu in the grid and tick
 **Retro**. It is off at first. DNA Calc remembers your choice for the next time; click it again to have the
@@ -117,6 +118,11 @@ picture each of the 50 dots is one possible future. Press one to see which input
 
 **Apps.** An App is a page that belongs to one workbook: fields to fill in and the results, for people who use the model and don't need to see
 its cells. You make one with the **App builder** in the same menu.
+
+You can send someone a workbook that opens as its App. In the App builder, under **When someone opens this workbook**, choose **It opens as this
+App**, then save the file. DNA Calc then shows the App alone, without worksheets, ribbon or other views. **Show the workbook** in the menu at the top
+right brings the rest. If you choose **Ask for a password**, DNA Calc asks for it there; it is the password of Excel's own Protect Workbook. This keeps
+people on the App, but it doesn't keep secrets: the formulas are in the file, and Excel shows the worksheets.
 
 **Panels.** A panel stands beside the view you are in. **Inspector** follows a number back to the cells it came from. You find them all under
 **Panels** in the same menu.

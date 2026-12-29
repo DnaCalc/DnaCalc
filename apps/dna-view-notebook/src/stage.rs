@@ -68,13 +68,14 @@ pub(super) fn mount(state: State) -> impl IntoView {
     view! {
         <section node_ref=section class="dna-notebook" data-dnacalc="notebook" aria-label="Notebook" tabindex="0" on:keydown=keep_page_unmarked
             on:focusin=move |event| typing(event, true) on:focusout=move |event| typing(event, false)>
+            {home::question(state)}
             {super::blocks::inserter(state)}
             {super::names::lambda_form(state)}
             {move || match declaration.get() {
                 Err(message) => view! { <p role="status">{message}</p> }.into_any(),
                 Ok(_) => view! {
                     <header class="dna-notebook-title" on:focusin=move |_| dna_kit::changes::told(state.session, state.author.put_away(state))>
-                        {dna_kit::kept::switcher(state.session, NOTEBOOKS)}
+                        {dna_kit::kept::switcher_with(state.session, NOTEBOOKS, move || home::leave(state))}
                     </header>
                     <Show when=move || { state.session.held_edits() > 0 }>
                         <div class="dna-notebook-tools">
