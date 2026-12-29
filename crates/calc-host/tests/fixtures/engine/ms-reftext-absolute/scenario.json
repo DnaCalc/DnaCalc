@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-reftext-absolute",
+  "shape": [
+    "reftext"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "FORMULATEXT function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/formulatext-function",
+    "statement": "FORMULATEXT returns the formula bar text of the referenced cell. Check the result when both ends of a range carry the sheet name."
+  },
+  "description": "Copy a fully absolute formula over an equivalent, shorter reference.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "G1": "=FORMULATEXT(F1)",
+          "H1": "=LEN(G1)",
+          "G2": "=FORMULATEXT(F2)",
+          "H2": "=LEN(G2)",
+          "F1": "=SUM(Data!$B$1:Data!$B$2)",
+          "F2": "=SUM(Data!$B$1:$B$2)"
+        }
+      },
+      {
+        "name": "Data",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "B1": 4,
+          "B2": 8,
+          "B3": 16,
+          "B4": 32
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["copy","Grid!F1","Grid!F2"],
+    ["calculate"],
+    ["calculate-full"],
+    ["type","Grid!F2","=SUM(Data!$B$1:Data!$B$2)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

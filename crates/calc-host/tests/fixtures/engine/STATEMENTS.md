@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **853 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **866 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,11 +26,11 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 853 or select a group](#run-from-the-repository-root).
+[Run all 866 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
-This snapshot covers all 1036 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 1049 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -91,6 +91,49 @@ This snapshot covers all 1036 workbooks on 29 December 2026. Only the cases unde
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 
 ## Further experiments
+
+### A copied range or re-entered reference changes FORMULATEXT and LEN
+
+[Microsoft on FORMULATEXT](https://support.microsoft.com/en-us/excel/functions/formulatext-function) connects its result to the formula bar. These tests read the formula both as reported by the host and through other cells, so that a spelling difference with a calculation consequence can be distinguished from a display difference alone.
+
+**Two sheet names on a range**
+
+* [Copy](ms-reftext-copy/scenario.json) — F1 contains `=SUM(Data!B1:Data!B2)`. On open the DNA Calc formula report quotes the second Data, but the worksheet readers agree. Copy F1 to F2. Both sums at F2 are 24. At step 1 Excel's G2 returns `=SUM(Data!B2:Data!B3)` and DNA Calc's returns `=SUM(Data!B2:B3)`. H2 reads 21 (`4035000000000000`) versus 16 (`4030000000000000`). Changing Data!B3 and calculating in full keep the difference. Retyping the Excel spelling restores agreement. The [single-qualifier control](ms-reftext-short/scenario.json) matches throughout.
+* [Absolute references](ms-reftext-absolute/scenario.json) give lengths 25 and 20 even when the source and target ranges denote the same cells. [Quoted names](ms-reftext-quoted/scenario.json) give 33 and 22 for Tax Rate. [Manual copy](ms-reftext-mode/scenario.json) changes the reported formula at step 3 and the readers when G2:H2 is calculated at step 4. [Other endpoints](ms-reftext-operators/scenario.json) distinguish a repeated sheet on two cell addresses from INDEX or XLOOKUP on either side and from a union.
+
+[Fill down and fill right](ms-reftext-fill/scenario.json) both reproduce 21 versus 16. In the [sheet comparison](ms-reftext-other/scenario.json) two explicit copies of the current sheet name also reproduce it. Two different sheet names or no sheet names leave the readers in agreement.
+
+**Entering references through different formula properties**
+
+[Microsoft on Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) describes how implicit intersection can appear as `@`. The driver uses Range.Formula for `type` and Formula2 for `formula`. That distinction is intentional here.
+
+* [Local union](ms-reftext-union/scenario.json) — both engines return `$B$1,$B$2` for CELL. Re-enter the saved formula through Range.Formula at step 1. Excel's FORMULATEXT gives `=@CELL("address",(B1,B2))` and DNA Calc's gives `=CELL("address",(B1,B2))`. LEN gives 25 versus 24. Full calculation preserves the difference. Entering the very same expression through Formula2 restores agreement.
+* [Reference shape](ms-reftext-reference/scenario.json) — a direct cell and a plain rectangle agree. The intersection, repeated cell union, XLOOKUP, lookup union and INDEX over multiple areas show the extra character in Excel. The [property comparison](ms-reftext-properties/scenario.json) covers address, row, column, contents, type and format. [Other union readers](ms-reftext-consumers/scenario.json) agree, including AREAS and SUM. These are local references. The [separate refusal for an address on another sheet](ms-lookuprefs-remote/scenario.json) does not account for the results here.
+* [Manual lookup](ms-reftext-lookup/scenario.json) — calculate the readers alone at step 6. Excel reports `=@CELL` for XLOOKUP, INDEX with MATCH, INDIRECT and OFFSET. DNA Calc reports the same prefix for OFFSET only. The XLOOKUP formula lengths are 41 and 40. Changing the selected row preserves the differences. Returning to automatic calculation after re-entry through Formula2 clears them.
+
+The 206 value mismatches are in worksheet readers, counted across successive steps. The replay also records 211 formula spelling differences separately. The counts overlap in time and do not represent distinct bugs.
+
+```powershell
+cargo xtask scenario --case ms-reftext-absolute --case ms-reftext-consumers --case ms-reftext-copy --case ms-reftext-fill --case ms-reftext-lookup --case ms-reftext-mode --case ms-reftext-operators --case ms-reftext-other --case ms-reftext-properties --case ms-reftext-quoted --case ms-reftext-reference --case ms-reftext-short --case ms-reftext-union --out target/reference-text
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 13 workbooks and 142 states. Of 1,592 formula readings, 1,386 matched and 206 differed. A fresh Excel session reproduced all 142 states in 13 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / FORMULATEXT function](https://support.microsoft.com/en-us/excel/functions/formulatext-function) | [ms-reftext-absolute](ms-reftext-absolute/scenario.json) | Copy a fully absolute formula over an equivalent, shorter reference. | 6 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-reftext-consumers](ms-reftext-consumers/scenario.json) | Compare CELL to other union readers. | 0 | 0 |
+| [Microsoft / FORMULATEXT function](https://support.microsoft.com/en-us/excel/functions/formulatext-function) | [ms-reftext-copy](ms-reftext-copy/scenario.json) | Copy a saved SUM over =0, change a precedent, calculate fully and retype the expected formula. | 8 | 0 |
+| [Microsoft / FORMULATEXT function](https://support.microsoft.com/en-us/excel/functions/formulatext-function) | [ms-reftext-fill](ms-reftext-fill/scenario.json) | Fill down and right from the same source. Read both results and retype the expected formulas. | 8 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-reftext-lookup](ms-reftext-lookup/scenario.json) | In manual mode compare XLOOKUP, INDEX, OFFSET and INDIRECT. Change the selected row and switch to Formula2. | 48 | 0 |
+| [Microsoft / FORMULATEXT function](https://support.microsoft.com/en-us/excel/functions/formulatext-function) | [ms-reftext-mode](ms-reftext-mode/scenario.json) | Copy in manual mode. Calculate just the FORMULATEXT reader and its dependent, then include the source in the calculation. | 10 | 0 |
+| [Microsoft / FORMULATEXT function](https://support.microsoft.com/en-us/excel/functions/formulatext-function) | [ms-reftext-operators](ms-reftext-operators/scenario.json) | Copy ranges with fixed cells, INDEX and XLOOKUP on either side of the colon. Compare with a union. | 16 | 0 |
+| [Microsoft / FORMULATEXT function](https://support.microsoft.com/en-us/excel/functions/formulatext-function) | [ms-reftext-other](ms-reftext-other/scenario.json) | Copy ranges bearing the current sheet name, two different sheet names or no name. | 12 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-reftext-properties](ms-reftext-properties/scenario.json) | Compare address and other CELL properties with a union. | 42 | 0 |
+| [Microsoft / FORMULATEXT function](https://support.microsoft.com/en-us/excel/functions/formulatext-function) | [ms-reftext-quoted](ms-reftext-quoted/scenario.json) | Change a sheet name before copying and after copying. | 10 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-reftext-reference](ms-reftext-reference/scenario.json) | Compare single, area, range operator, intersection, lookup, duplicate and ordered reference forms. | 40 | 0 |
+| [Microsoft / FORMULATEXT function](https://support.microsoft.com/en-us/excel/functions/formulatext-function) | [ms-reftext-short](ms-reftext-short/scenario.json) | Copy a range whose sheet appears only once. | 0 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-reftext-union](ms-reftext-union/scenario.json) | Switch the same address formula from a saved union to Formula and then Formula2. | 6 | 0 |
 
 ### Which addresses does CELL return for a lookup and a union?
 
@@ -2049,7 +2092,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 853 cases against saved Excel readings.
+# Replay all 866 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.

@@ -5,7 +5,8 @@ without DNA Calc, such as one of GitHub's: it removes the installed one.
   .\Try-OpenUpdate.ps1 -Msi new.msi -Before old.msi -Book book.xlsx -Pictures folder -Way silent|windows
 
 Two DNA Calcs are open, each with a change of its own. The update is silent, or has the installer's own windows, where the script
-presses what a person would. It says each window that came, and keeps a picture of the screen.
+presses what a person would. Windows Installer waits half a minute for an answer to DNA Calc's question whether to save, and goes on
+without one. The DNA Calc stays open then: with the installer's own windows the script presses Save there after the update. It says each window that came, and keeps a picture of the screen.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Msi,
@@ -141,12 +142,25 @@ function Test-Update([string]$name, [string[]]$more, [string[]]$press) {
     Invoke-Installer '/i' $Before
     Write-Host 'INSTALLER note    the older version is installed'
     $env:DNACALC_WEBVIEW2_DATA = Join-Path $work "data-$name"
-    $first = Start-Calc '--open', "`"$Book`""
+    $books = foreach ($title in 'first', 'second') { Copy-Item $Book (Join-Path $work "$title.xlsx") -PassThru }
+    $first = Start-Calc '--open', "`"$($books[0])`""
     Set-Change '4711'
-    $second = Start-Calc '--open', "`"$Book`""
+    $second = Start-Calc '--open', "`"$($books[1])`""
     Set-Change '8322'
     Write-Host 'INSTALLER note    two DNA Calcs are open with changes'
     Check "$name`: the update goes through" { Install-Watched $name $more $press }
+    $offers = '4711', '8322'
+    if ($press) {
+        Check "$name`: the first still saves after the update" {
+            $question = [Seen.Native]::Top() | Where-Object { $_.Process -eq $first.Id -and $_.Class -eq '#32770' }
+            if (-not $question) { throw "it asks nothing, and is $(if ($first.HasExited) { 'closed' } else { 'open' })" }
+            [Seen.Native]::Press(([Seen.Native]::Inside($question.Handle) | Where-Object Text -eq '&Save').Handle)
+            if (-not $first.WaitForExit(30000)) { throw 'it did not close' }
+            $sheet = Expand-Archive $books[0] (Join-Path $work 'saved') -PassThru -Force | Where-Object Name -eq 'sheet1.xml'
+            if ((Get-Content $sheet -Raw) -notmatch '<v>4711</v>') { throw 'the file has no 4711' }
+        }
+        $offers = @('8322')
+    }
     foreach ($run in $first, $second) {
         Write-Host "INSTALLER note    a DNA Calc is $(if ($run.HasExited) { "closed, $($run.ExitCode)" } else { 'still open' })"
         if (-not $run.HasExited) { Stop-Process -Id $run.Id -Force; [void]$run.WaitForExit(20000) }
@@ -155,13 +169,15 @@ function Test-Update([string]$name, [string[]]$more, [string[]]$press) {
     Start-Sleep 2
     $again = Start-Calc @()
     try {
-        foreach ($number in '4711', '8322') {
+        foreach ($number in $offers) {
             Check "$name`: the new version gives $number back" {
                 $offered = "!!document.querySelector(`"[data-command='recovery.restore']`")"
                 $page = Wait-Page $offered 'an offer to restore'
                 $summary = Get-FromPage $page "document.querySelector(`"[data-dnacalc='recovery-summary']`").textContent"
                 Set-Click $page "document.querySelector(`"[data-command='recovery.restore']`")"
                 Wait-Page "!!$cell && $cell.textContent.includes('$number')" "$number in H3" 20 | Out-Null
+                # The change is in its workbook, not in an empty one.
+                Wait-Page "$cell.textContent.includes('$number') && document.querySelector('[data-cell=C3]').textContent.includes('GAP')" "$number in its file" 10 | Out-Null
                 "'$summary'"
             }
         }

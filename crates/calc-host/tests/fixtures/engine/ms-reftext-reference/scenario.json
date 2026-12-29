@@ -1,0 +1,63 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-reftext-reference",
+  "shape": [
+    "reftext"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.Formula and Formula2",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2",
+    "statement": "Excel can translate between Formula and Formula2 by inserting the implicit intersection operator. Compare the spelling visible through FORMULATEXT."
+  },
+  "description": "Compare single, area, range operator, intersection, lookup, duplicate and ordered reference forms.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": 4,
+          "B1": 4,
+          "B2": 8,
+          "B3": 16,
+          "C1": 2,
+          "G1": "=FORMULATEXT(F1)",
+          "G2": "=FORMULATEXT(F2)",
+          "G3": "=FORMULATEXT(F3)",
+          "G4": "=FORMULATEXT(F4)",
+          "G5": "=FORMULATEXT(F5)",
+          "G6": "=FORMULATEXT(F6)",
+          "G7": "=FORMULATEXT(F7)",
+          "F1": "=CELL(\"address\",B1)",
+          "F2": "=CELL(\"address\",B1:B2)",
+          "F3": "=CELL(\"address\",(B1:B3 B2:B3))",
+          "F4": "=CELL(\"address\",(B1,B1))",
+          "F5": "=CELL(\"address\",XLOOKUP(C1,A1:A3,B1:B3))",
+          "F6": "=CELL(\"address\",(XLOOKUP(C1,A1:A3,B1:B3),B2))",
+          "F7": "=CELL(\"address\",INDEX((B1,B2),1,1,1))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!F1","=CELL(\"address\",B1)"],
+    ["type","Grid!F2","=CELL(\"address\",B1:B2)"],
+    ["type","Grid!F3","=CELL(\"address\",(B1:B3 B2:B3))"],
+    ["type","Grid!F4","=CELL(\"address\",(B1,B1))"],
+    ["type","Grid!F5","=CELL(\"address\",XLOOKUP(C1,A1:A3,B1:B3))"],
+    ["type","Grid!F6","=CELL(\"address\",(XLOOKUP(C1,A1:A3,B1:B3),B2))"],
+    ["type","Grid!F7","=CELL(\"address\",INDEX((B1,B2),1,1,1))"],
+    ["calculate"],
+    ["formula","Grid!F1","=CELL(\"address\",B1)"],
+    ["formula","Grid!F2","=CELL(\"address\",B1:B2)"],
+    ["formula","Grid!F3","=CELL(\"address\",(B1:B3 B2:B3))"],
+    ["formula","Grid!F4","=CELL(\"address\",(B1,B1))"],
+    ["formula","Grid!F5","=CELL(\"address\",XLOOKUP(C1,A1:A3,B1:B3))"],
+    ["formula","Grid!F6","=CELL(\"address\",(XLOOKUP(C1,A1:A3,B1:B3),B2))"],
+    ["formula","Grid!F7","=CELL(\"address\",INDEX((B1,B2),1,1,1))"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

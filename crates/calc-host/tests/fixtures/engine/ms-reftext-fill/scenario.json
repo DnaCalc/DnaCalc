@@ -1,0 +1,54 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-reftext-fill",
+  "shape": [
+    "reftext"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "FORMULATEXT function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/formulatext-function",
+    "statement": "FORMULATEXT returns the formula bar text of the referenced cell. Check the result when both ends of a range carry the sheet name."
+  },
+  "description": "Fill down and right from the same source. Read both results and retype the expected formulas.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "G1": "=0",
+          "H1": "=FORMULATEXT(G1)",
+          "G2": "=FORMULATEXT(F2)",
+          "H2": "=LEN(G2)",
+          "F1": "=SUM(Data!B1:Data!B2)",
+          "F2": "=0",
+          "I1": "=LEN(H1)"
+        }
+      },
+      {
+        "name": "Data",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "B1": 4,
+          "B2": 8,
+          "B3": 16,
+          "B4": 32,
+          "C1": 4,
+          "C2": 8
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["fill-down","Grid!F1:F2"],
+    ["calculate"],
+    ["type","Grid!F2","=SUM(Data!B2:Data!B3)"],
+    ["fill-right","Grid!F1:G1"],
+    ["calculate"],
+    ["type","Grid!G1","=SUM(Data!C1:Data!C2)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-reftext-lookup",
+  "shape": [
+    "reftext"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.Formula and Formula2",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2",
+    "statement": "Excel can translate between Formula and Formula2 by inserting the implicit intersection operator. Compare the spelling visible through FORMULATEXT."
+  },
+  "description": "In manual mode compare XLOOKUP, INDEX, OFFSET and INDIRECT. Change the selected row and switch to Formula2.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": 4,
+          "B1": 4,
+          "B2": 8,
+          "B3": 16,
+          "C1": 2,
+          "G1": "=FORMULATEXT(F1)",
+          "H1": "=LEN(G1)",
+          "G2": "=FORMULATEXT(F2)",
+          "H2": "=LEN(G2)",
+          "G3": "=FORMULATEXT(F3)",
+          "H3": "=LEN(G3)",
+          "G4": "=FORMULATEXT(F4)",
+          "H4": "=LEN(G4)",
+          "F1": "=CELL(\"address\",XLOOKUP(C1,A1:A3,B1:B3))",
+          "F2": "=CELL(\"address\",INDEX(B1:B3,MATCH(C1,A1:A3,0)))",
+          "F3": "=CELL(\"address\",OFFSET(B1,C1-2,0))",
+          "F4": "=CELL(\"address\",INDIRECT(\"B\"&(C1-1)))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["type","Grid!F1","=CELL(\"address\",XLOOKUP(C1,A1:A3,B1:B3))"],
+    ["type","Grid!F2","=CELL(\"address\",INDEX(B1:B3,MATCH(C1,A1:A3,0)))"],
+    ["type","Grid!F3","=CELL(\"address\",OFFSET(B1,C1-2,0))"],
+    ["type","Grid!F4","=CELL(\"address\",INDIRECT(\"B\"&(C1-1)))"],
+    ["calculate-range","Grid!G1:H4"],
+    ["calculate"],
+    ["type","Grid!C1","3"],
+    ["calculate"],
+    ["formula","Grid!F1","=CELL(\"address\",XLOOKUP(C1,A1:A3,B1:B3))"],
+    ["formula","Grid!F2","=CELL(\"address\",INDEX(B1:B3,MATCH(C1,A1:A3,0)))"],
+    ["formula","Grid!F3","=CELL(\"address\",OFFSET(B1,C1-2,0))"],
+    ["formula","Grid!F4","=CELL(\"address\",INDIRECT(\"B\"&(C1-1)))"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
