@@ -77,5 +77,7 @@ fn a_name_that_holds_a_lambda_is_a_function() {
     let base = host.revision();
     dispatch(&mut host, HostCommand { base, edits }).unwrap();
     let found = host.callable_functions(&[]);
-    assert_eq!(found.iter().map(CallableDescriptor::signature).collect::<Vec<_>>(), ["Tax(amount, [rate])"]);
+    assert_eq!(found.iter().map(CallableDescriptor::signature).collect::<Vec<_>>(), [
+        "DNACALC.UNCERTAIN(name, low, middle, high, run)", "Tax(amount, [rate])",
+    ], "the function that every workbook has, and the name");
 }

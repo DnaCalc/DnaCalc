@@ -1,8 +1,10 @@
 //! The one row above the picture: which results and inputs it has, and what comes later.
 
+use crate::edits;
 use crate::picture::keys;
+use crate::ranges;
 use crate::reading::{RESULTS, Reading, address};
-use crate::state::State;
+use crate::state::{Part, State};
 use calc_skin::grid::Key;
 use calc_skin::{SourceRef, query};
 use dna_kit::Session;
@@ -12,7 +14,10 @@ use leptos::prelude::*;
 #[derive(Clone, Copy, PartialEq)]
 enum Kind { Results, Inputs }
 
-pub(crate) fn bar(session: Session, state: State, reading: Reading) -> impl IntoView {
+/// Which parts stand there, and whether both have room.
+type Parts = (Memo<(bool, bool)>, Memo<bool>);
+
+pub(crate) fn bar(session: Session, state: State, reading: Reading, parts: Option<Parts>) -> impl IntoView {
     let count = Memo::new(move |_| reading.plan.with(|plan| plan.as_ref().map(|plan| (plan.inputs.len(), plan.left))).unwrap_or_default());
     let chosen = Memo::new(move |_| state.setting.with(|setting| setting.inputs.is_some()));
     let more = Memo::new(move |_| reading.offer.with(|offer| offer.as_ref().map_or(0, |offer| offer.more_inputs)));
@@ -35,9 +40,36 @@ pub(crate) fn bar(session: Session, state: State, reading: Reading) -> impl Into
                     {move || if state.every.get() { "Only those that matter" } else { "Show all" }}
                 </button>
             })}
+            {move || (reading.ranges.with(|ranges| ranges.as_ref().is_some_and(|ranges| ranges.table.is_none())) && edits::writable(session)).then(|| view! {
+                <button type="button" data-what-if="unsure-all" title="Give each input shown a low, a most likely and a high value, in a table on a worksheet of its own. Then the workbook is calculated some hundred times."
+                    on:click=move |_| told(session, ranges::make(session, reading.plan.with_untracked(|plan| plan.as_ref().map(|plan| plan.inputs.clone())).unwrap_or_default()))>"How sure?"</button>
+            })}
             <span class="dna-whatif-gap"></span>
+            {parts.map(|(shown, room)| switch(state, shown, room))}
             <button type="button" disabled=true data-what-if="solver" title="Finding the best values by itself is not in DNA Calc yet">"Solver…"</button>
         </div>
+    }
+}
+
+/// Table and picture: both can stand there where they have room, otherwise one takes the place of the other.
+fn switch(state: State, shown: Memo<(bool, bool)>, room: Memo<bool>) -> impl IntoView {
+    let press = move |part: Part| {
+        let (table, picture) = shown.get_untracked();
+        let own = match part { Part::Table => table, Part::Picture => picture };
+        let other = match part { Part::Table => Part::Picture, Part::Picture => Part::Table };
+        state.only.set(match (room.get_untracked(), own, table && picture) {
+            // The only one there stays.
+            (_, true, false) => Some(part),
+            (true, true, true) => Some(other),
+            (true, false, _) => None,
+            (false, _, _) => Some(part),
+        });
+    };
+    view! {
+        <span class="dna-whatif-switch" role="group" aria-label="Table and picture">
+            <button type="button" data-what-if="table" aria-pressed=move || shown.get().0.to_string() on:click=move |_| press(Part::Table)>"Table"</button>
+            <button type="button" data-what-if="picture" aria-pressed=move || shown.get().1.to_string() on:click=move |_| press(Part::Picture)>"Picture"</button>
+        </span>
     }
 }
 

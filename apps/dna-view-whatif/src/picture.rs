@@ -2,11 +2,15 @@
 //! them each input has a row, and in it a curve for each result that runs from the input's low value at the bottom to
 //! its high value at the top. How wide a curve is, is how much the input matters.
 
+use crate::acts;
+use crate::answers::{self, Question};
 use crate::edits;
 use crate::field;
 use crate::model::{self, Curve, ENDS, Input, Scale, Shown};
+use crate::ranges::{self, Side};
 use crate::reading::{Drawn, Line, Reading, address};
 use crate::state::State;
+use crate::sure::{self, Which};
 use calc_skin::grid::Key;
 use dna_kit::Session;
 use dna_kit::changes::told;
@@ -50,18 +54,29 @@ pub(crate) fn page(session: Session, state: State, reading: Reading) -> impl Int
     let results = Memo::new(move |_| drawn.with(|drawn| drawn.as_ref().map(|drawn| drawn.about.results.clone())).unwrap_or_default());
     let inputs = Memo::new(move |_| drawn.with(|drawn| drawn.as_ref().map(|drawn| drawn.about.inputs.iter().map(|input| input.at).collect::<Vec<_>>())).unwrap_or_default());
     let cases = Memo::new(move |_| drawn.with(|drawn| drawn.as_ref().map(|drawn| drawn.cases.len())).unwrap_or_default());
+    // Answers a question of the table by bringing the part that shows it into sight.
+    let root = NodeRef::<leptos::html::Div>::new();
+    Effect::new(move |_| {
+        let Some(question) = state.question.get() else { return };
+        let part = match question { Question::Act => "cases", Question::Sure => "sure", _ => "inputs" };
+        if let Some(part) = root.get_untracked().and_then(|root| root.query_selector(&format!("[data-what-if-part={part}]")).ok().flatten()) {
+            part.scroll_into_view();
+        }
+    });
+    let ranged = Memo::new(move |_| reading.ranges.with(|ranges| ranges.as_ref().is_some_and(|ranges| ranges.sound().next().is_some())));
     view! {
-        <div class="dna-whatif-picture" data-results=move || results.with(Vec::len).to_string() aria-busy=move || state.dragging.get().then_some("true")>
+        <div class="dna-whatif-picture" node_ref=root data-question=move || state.question.get().map(Question::id) data-results=move || results.with(Vec::len).to_string() aria-busy=move || state.dragging.get().then_some("true")>
             {move || results.get().into_iter().enumerate().map(|(at, result)| view! {
                 {(at == 0).then(|| view! { <div class="dna-whatif-corner"></div> })}
                 {head(session, state, drawn, at, result.at, result.label)}
             }).collect_view()}
-            <h3 class="dna-whatif-part">"Cases"</h3>
+            <h3 class="dna-whatif-part" data-what-if-part="cases">"Cases"</h3>
             {move || line(session, state, reading, results.with(Vec::len), None)}
             {move || (0..cases.get()).map(|case| line(session, state, reading, results.with(Vec::len), Some(case))).collect_view()}
             {trial(session, state, reading, results)}
+            {move || ranged.get().then(|| dots(state, reading, results))}
             {field::page(state, drawn, results)}
-            <h3 class="dna-whatif-part">
+            <h3 class="dna-whatif-part" data-what-if-part="inputs">
                 "Inputs"
                 <small>
                     "Each curve goes from the input's low value at the bottom to its high value at the top. The wider it is, the more the input matters. "
@@ -69,7 +84,7 @@ pub(crate) fn page(session: Session, state: State, reading: Reading) -> impl Int
                     <span class="dna-whatif-key"><i class="below"></i>"it goes down"</span>
                 </small>
             </h3>
-            <For each=move || inputs.get() key=|at| *at children=move |at| row(session, state, drawn, results, at) />
+            <For each=move || inputs.get() key=|at| *at children=move |at| row(session, state, reading, results, at) />
         </div>
     }
 }
@@ -85,7 +100,7 @@ fn head(session: Session, state: State, drawn: Memo<Option<Drawn>>, at: usize, c
     let target = Memo::new(move |_| state.setting.with(|setting| setting.targets.get(&cell).copied()));
     let set = move |event: web_sys::Event| {
         let text = event_target_value(&event);
-        match (text.trim().is_empty(), model::typed(&text)) {
+        match (text.trim().is_empty(), model::typed_for(&shown.get_untracked().0, &text)) {
             (true, _) => state.set(session, |setting| { setting.targets.remove(&cell); }),
             (_, Some(value)) => state.set(session, |setting| { setting.targets.insert(cell, value); }),
             _ => told(session, Err(format!("{text} is not a number."))),
@@ -98,7 +113,7 @@ fn head(session: Session, state: State, drawn: Memo<Option<Drawn>>, at: usize, c
             <small>{move || shown.with(|(here, now, _)| (here != now).then(|| format!("now {now}")))}</small>
             <label>"Target "
                 <input type="text" inputmode="decimal" placeholder="none" data-what-if="target" aria-label=format!("Target for {label}")
-                    prop:value=move || target.get().map(|target| target.to_string()).unwrap_or_default()
+                    prop:value=move || target.get().map(|target| answers::said(target, &shown.get().0)).unwrap_or_default()
                     on:keydown=keys on:change=set />
             </label>
             // The axis: from the lowest value of the picture to the highest, and no other marks.
@@ -121,25 +136,34 @@ pub(crate) fn keys(event: web_sys::KeyboardEvent) {
 }
 
 /// The marks of a case on each scale.
-fn marks(drawn: Memo<Option<Drawn>>, results: usize, own: impl Fn(&Drawn) -> Option<Line> + Copy + Send + Sync + 'static) -> impl IntoView {
+fn marks(drawn: Memo<Option<Drawn>>, results: usize, own: impl Fn(&Drawn) -> Option<(Line, Which)> + Copy + Send + Sync + 'static) -> impl IntoView {
     (0..results).map(|at| {
         let mark = Memo::new(move |_| drawn.with(|drawn| {
             let drawn = drawn.as_ref()?;
             let scale = (*drawn.scales.get(at)?)?;
-            let shown = own(drawn)?.results.get(at)?.clone();
+            let (line, which) = own(drawn)?;
+            let shown = line.results.get(at)?.clone();
+            let band = answers::spreads(drawn, &which).and_then(|spreads| spreads.get(at)).filter(|spread| spread.moves()).and_then(|spread| spread.most())
+                .map(|[low, high]| (scale.place(low.0), scale.place(high.0), format!("8 times in 10 between {} and {}", low.1, high.1)));
             let now = drawn.now.results.get(at)?.number.map(|now| scale.place(now));
-            Some((shown.number.map(|value| scale.place(value)), now, shown.text))
+            Some((shown.number.map(|value| scale.place(value)), now, shown.text, band))
         }));
         view! {
             <div class="dna-whatif-scale">
                 {rules(drawn, at)}
-                {move || mark.get().map(|(place, now, text)| match place {
+                {move || mark.get().and_then(|mark| mark.3).map(|(low, high, said)| view! {
+                    <i class="dna-whatif-band" data-what-if="band" role="img" aria-label=said.clone() title=said style:left=percent(low) style:width=percent(high - low)></i>
+                })}
+                {move || mark.get().map(|(place, now, text, band)| match place {
                     Some(place) => {
                         let from = now.unwrap_or(place);
+                        // The text stands outside the band, on the side away from now.
+                        let left = place < from;
+                        let beside = band.map_or(place, |(low, high, _)| if left { low.min(place) } else { high.max(place) });
                         view! {
                             <i class="dna-whatif-way" aria-hidden="true" style:left=percent(place.min(from)) style:width=percent((place - from).abs())></i>
                             <b class="dna-whatif-mark" aria-hidden="true" style:left=percent(place)></b>
-                            <span class=format!("dna-whatif-text {}", side(place < from)) style:left=percent(place)>{text}</span>
+                            <span class=format!("dna-whatif-text {}", side(left)) style:left=percent(beside)>{text}</span>
                         }.into_any()
                     }
                     None => view! { <span class="dna-whatif-text after" style:left="4%">{text}</span> }.into_any(),
@@ -155,16 +179,13 @@ fn told_changes(changes: Vec<(String, String)>) -> impl IntoView {
 
 /// The worksheet as it is, or a saved case.
 fn line(session: Session, state: State, reading: Reading, results: usize, case: Option<usize>) -> impl IntoView {
-    let own = move |drawn: &Drawn| match case { Some(case) => drawn.cases.get(case).cloned(), None => Some(drawn.now.clone()) };
-    let line = Memo::new(move |_| reading.drawn.with(|drawn| drawn.as_ref().and_then(own)));
+    let own = move |drawn: &Drawn| match case {
+        Some(case) => drawn.cases.get(case).map(|line| (line.clone(), Which::Case(line.name.clone().unwrap_or_default()))),
+        None => Some((drawn.now.clone(), Which::Now)),
+    };
+    let line = Memo::new(move |_| reading.drawn.with(|drawn| drawn.as_ref().and_then(own)).map(|(line, _)| line));
     let name = Memo::new(move |_| line.with(|line| line.as_ref().and_then(|line| line.name.clone())));
     let chosen = Memo::new(move |_| state.case.get() == name.get() && state.trial.with(|trial| trial.is_empty()));
-    let act = move |act: fn(Session, State, &crate::reading::Case) -> Result<(), String>| {
-        let found = reading.cases.with_untracked(|cases| cases.iter().find(|case| Some(&case.name) == name.get_untracked().as_ref()).cloned());
-        if let Some(found) = found {
-            told(session, act(session, state, &found));
-        }
-    };
     view! {
         <div class="dna-whatif-line" class:chosen=move || chosen.get() data-what-if-case=move || name.get().unwrap_or_default()>
             <button type="button" class="dna-whatif-name" aria-pressed=move || chosen.get().to_string() on:click=move |_| state.go(name.get_untracked())>
@@ -177,12 +198,7 @@ fn line(session: Session, state: State, reading: Reading, results: usize, case: 
                     _ => view! { "same as the worksheet" }.into_any(),
                 }}
             </small>
-            {move || (case.is_some() && chosen.get() && edits::writable(session)).then(|| view! {
-                <span class="dna-whatif-acts">
-                    <button type="button" data-what-if="enter" title="Put these values in the cells of the worksheet. Undo takes them back." on:click=move |_| act(|session, state, case| edits::enter_case(session, state, &case.name, &case.values))>"Enter in cells"</button>
-                    <button type="button" data-what-if="delete" on:click=move |_| act(edits::remove)>"Delete"</button>
-                </span>
-            })}
+            {move || (case.is_some() && chosen.get() && edits::writable(session)).then(|| acts::of_case(session, state, reading, name.into()))}
         </div>
         {marks(reading.drawn, results, own)}
     }
@@ -190,29 +206,9 @@ fn line(session: Session, state: State, reading: Reading, results: usize, case: 
 
 /// What the person tries, until they keep it, enter it or let it go.
 fn trial(session: Session, state: State, reading: Reading, results: Memo<Vec<crate::reading::Called>>) -> impl IntoView {
-    let own = move |drawn: &Drawn| drawn.trial.clone();
+    let own = move |drawn: &Drawn| drawn.trial.clone().map(|line| (line, Which::Trial));
     let trying = Memo::new(move |_| state.trial.with(|trial| !trial.is_empty()));
-    let line = Memo::new(move |_| reading.drawn.with(|drawn| drawn.as_ref().and_then(own)));
-    let name = RwSignal::new(String::new());
-    let field = NodeRef::<leptos::html::Input>::new();
-    let values = move || {
-        let mut values = reading.cases.with_untracked(|cases| cases.iter().find(|case| Some(&case.name) == state.case.get_untracked().as_ref()).map(|case| case.values.clone())).unwrap_or_default();
-        for (at, value) in state.trial.get_untracked() {
-            values.retain(|(own, _)| *own != at);
-            values.push((at, crate::asking::number(value)));
-        }
-        values
-    };
-    let keep = move || told(session, edits::keep(session, state, &name.get_untracked(), &values(), &reading.cases.get_untracked()));
-    Effect::new(move |_| if state.naming.get() {
-        let cases = reading.cases.get_untracked();
-        let free = (1..).map(|number| format!("Case {number}")).find(|name| !cases.iter().any(|case| case.name.eq_ignore_ascii_case(name)));
-        name.set(state.case.get_untracked().or(free).unwrap_or_default());
-        if let Some(field) = field.get() {
-            let _ = field.focus();
-            field.select();
-        }
-    });
+    let line = Memo::new(move |_| reading.drawn.with(|drawn| drawn.as_ref().and_then(own)).map(|(line, _)| line));
     view! {
         // The row stands there before anything is tried, so that nothing moves under the hand that drags.
         <div class="dna-whatif-line trial" class:chosen=move || trying.get() data-what-if-case=move || if trying.get() { "trial" } else { "none" }>
@@ -223,24 +219,7 @@ fn trial(session: Session, state: State, reading: Reading, results: Memo<Vec<cra
                 "drag a curve or a slider. No cell changes.".into_any()
             }}</small>
             <Show when=move || trying.get() && edits::writable(session)>
-                {view! {
-                    <span class="dna-whatif-acts">
-                        {move || if state.naming.get() { view! {
-                            <input type="text" data-what-if="name" aria-label="Name of the case" node_ref=field prop:value=move || name.get()
-                                on:input=move |event| name.set(event_target_value(&event))
-                                on:keydown=move |event| match event.key().as_str() {
-                                    "Escape" => {}
-                                    "Enter" => { event.stop_propagation(); event.prevent_default(); keep(); }
-                                    _ => event.stop_propagation(),
-                                } />
-                            <button type="button" data-what-if="save" on:click=move |_| keep()>"Save"</button>
-                        }.into_any() } else { view! {
-                            <button type="button" data-what-if="keep" title="Save these values as an Excel scenario (K)" on:click=move |_| state.naming.set(true)>"Keep"</button>
-                            <button type="button" data-what-if="enter" title="Put these values in the cells of the worksheet. Undo takes them back." on:click=move |_| told(session, edits::enter_case(session, state, "the values tried", &values()))>"Enter in cells"</button>
-                            <button type="button" data-what-if="drop" title="Let these values go (Esc)" on:click=move |_| state.go(state.case.get_untracked())>"Drop"</button>
-                        }.into_any() }}
-                    </span>
-                }}
+                {acts::of_trial(session, state, reading)}
             </Show>
         </div>
         {move || marks(reading.drawn, results.with(Vec::len), own)}
@@ -256,9 +235,12 @@ struct Drawing {
     target: Option<f64>,
     at: Shown,
     here: Shown,
+    /// Where the input alone meets the target.
+    turns: Vec<(f64, String)>,
 }
 
-fn row(session: Session, state: State, drawn: Memo<Option<Drawn>>, results: Memo<Vec<crate::reading::Called>>, at: Key) -> impl IntoView {
+fn row(session: Session, state: State, reading: Reading, results: Memo<Vec<crate::reading::Called>>, at: Key) -> impl IntoView {
+    let drawn = reading.drawn;
     let place = Memo::new(move |_| drawn.with(|drawn| drawn.as_ref()?.about.inputs.iter().position(|input| input.at == at)));
     let input = Memo::new(move |before: Option<&Option<Input>>| {
         drawn.with(|drawn| drawn.as_ref()?.about.inputs.get(place.get()?).cloned()).or_else(|| before.cloned().flatten())
@@ -279,16 +261,23 @@ fn row(session: Session, state: State, drawn: Memo<Option<Drawn>>, results: Memo
             Some((case.name.clone(), f64::from_bits(bits)))
         }).collect::<Vec<_>>())
     }).unwrap_or_default());
+    let unsure = Memo::new(move |_| reading.ranges.with(|ranges| ranges.as_ref().is_some_and(|ranges| ranges.of(at).is_some())));
+    let ranged = Memo::new(move |_| reading.ranges.with(|ranges| ranges.as_ref().is_some_and(|ranges| ranges.table.is_some())));
     let paired = Memo::new(move |_| state.pair.with(|pair| pair.contains(&at)));
     let tried = move |value: f64| if let Some(input) = input.get_untracked() {
         state.try_value(at, model::pointed(&input, value));
     };
     let range = move |low: bool, text: String| {
         let Some(input) = input.get_untracked() else { return };
+        if let Some((table, own)) = reading.ranges.get_untracked().and_then(|table| table.of(at).cloned().map(|own| (table, own))) {
+            return told(session, limit(&input, low, &text, &own).and_then(|value| {
+                ranges::set(session, &table, at, &[(if low { Side::Low } else { Side::High }, Some(value))])
+            }));
+        }
         if text.trim().is_empty() {
             return state.set(session, |setting| { setting.ranges.remove(&at); });
         }
-        let Some(value) = model::typed(&text) else { return told(session, Err(format!("{text} is not a number."))) };
+        let Some(value) = model::typed_for(&input.text, &text) else { return told(session, Err(format!("{text} is not a number."))) };
         let (from, to) = if low { (value, input.high) } else { (input.low, value) };
         if from >= to {
             return told(session, Err("The low value must be below the high value.".into()));
@@ -331,8 +320,14 @@ fn row(session: Session, state: State, drawn: Memo<Option<Drawn>>, results: Memo
                 <input type="text" inputmode="decimal" class="dna-whatif-low" data-what-if="low" aria-label=move || format!("Lowest {}", label())
                     title="The lowest value to try. Leave it empty for a tenth less than now." prop:value=move || ends.get().0 on:keydown=keys
                     on:change=move |event| range(true, event_target_value(&event)) />
+                <span class="dna-whatif-ways">
+                {move || (ranged.get() && edits::writable(session)).then(|| view! {
+                    <button type="button" class="dna-whatif-pair" aria-pressed=move || unsure.get().to_string() data-what-if="unsure"
+                        title="Not sure of this input: it moves between its low and its high value in the runs" on:click=move |_| unsure_or_not(session, reading, at)>"Unsure"</button>
+                })}
                 <button type="button" class="dna-whatif-pair" aria-pressed=move || paired.get().to_string() data-what-if="pair"
                     title="Choose two inputs to see how they work together" on:click=move |_| state.pair_with(at)>"Pair"</button>
+                </span>
                 <input type="text" inputmode="decimal" class="dna-whatif-high" data-what-if="high" aria-label=move || format!("Highest {}", label())
                     title="The highest value to try. Leave it empty for a tenth more than now." prop:value=move || ends.get().1 on:keydown=keys
                     on:change=move |event| range(false, event_target_value(&event)) />
@@ -345,6 +340,7 @@ fn row(session: Session, state: State, drawn: Memo<Option<Drawn>>, results: Memo
                     input: drawn.about.inputs.get(place)?.clone(), curve: drawn.curves.get(place)?.get(result)?.clone(),
                     scale: *drawn.scales.get(result)?, target: *drawn.about.targets.get(result)?,
                     at: drawn.at.get(place)?.clone(), here: drawn.here.get(result)?.clone(),
+                    turns: answers::turn(drawn, place, result),
                 })
             }));
             let point = move |event: &web_sys::PointerEvent| {
@@ -377,7 +373,7 @@ fn row(session: Session, state: State, drawn: Memo<Option<Drawn>>, results: Memo
 }
 
 fn curve(state: State, at: Key, drawing: Drawing) -> impl IntoView {
-    let Drawing { input, curve, scale, target, at: held, here } = drawing;
+    let Drawing { input, curve, scale, target, at: held, here, turns } = drawing;
     let Some(scale) = scale else {
         let text = curve.0.first().map(|(_, _, shown)| shown.text.clone()).unwrap_or_default();
         return view! { <span class="dna-whatif-text after" style:left="4%" style:top="50%">{text}</span> }.into_any();
@@ -414,24 +410,19 @@ fn curve(state: State, at: Key, drawing: Drawing) -> impl IntoView {
             let place = before.2.number.map_or(50.0, |number| scale.place(number));
             view! { <span class=format!("dna-whatif-fault {}", side(false)) style:left=percent(place) style:top=percent(height(&input, first.0))>{first.2.text.clone()}</span> }
         }).collect_view();
-    let turns = target.map(|target| curve.turns(target).into_iter().take(4).map(|[(value, text, result), (next, beyond, _)]| {
-        let (value, place) = (*value, scale.place(target));
-        // Whole steps can pass the target without meeting it.
-        let met = !model::steps_whole(&input) || (next - value).abs() > 1.0
-            || result.number.is_some_and(|result| (result - target).abs() <= (scale.high - scale.low) * 1e-6);
-        let text = if met { text.text.clone() } else {
-            let (low, high) = if *next > value { (text, beyond) } else { (beyond, text) };
-            format!("{} to {}", low.text, high.text)
-        };
-        let said = if met { format!("Try {} at {text}, where the target is met", input.label) } else {
+    let turns = turns.into_iter().map(|(value, text)| {
+        let place = target.map_or(50.0, |target| scale.place(target));
+        let said = if text.contains(" to ") {
             format!("The target lies between two steps of {}: {text}. Try the nearer one", input.label)
+        } else {
+            format!("Try {} at {text}, where the target is met", input.label)
         };
         view! {
             <button type="button" class=format!("dna-whatif-turn {}", side(false)) style:left=percent(place) style:top=percent(height(&input, value))
                 title=said.clone() aria-label=said data-what-if="turn"
                 on:pointerdown=|event| event.stop_propagation() on:click=move |_| state.try_value(at, value)>{text}</button>
         }
-    }).collect_view());
+    }).collect_view();
     let reach = format!(
         "{} from {} to {}: from {} to {}", input.label,
         curve.0.first().map(|end| end.1.text.as_str()).unwrap_or_default(), curve.0.last().map(|end| end.1.text.as_str()).unwrap_or_default(),
@@ -444,11 +435,115 @@ fn curve(state: State, at: Key, drawing: Drawing) -> impl IntoView {
             <path class="way" d=path></path>
         </svg>
         {(!still && !hardly).then(|| view! { {end(curve.0.first(), 1)} {end(curve.0.last(), 0)} })}
-        {(still || hardly).then(|| view! { <span class="dna-whatif-end after" style:left=percent(curve.reach().map_or(50.0, |reach| scale.place(reach.0))) style:top="50%">{if still { "no effect" } else { "almost no effect" }}</span> })}
+        {((still || hardly) && curve.tips().is_some()).then(|| view! { <span class="dna-whatif-end after" style:left=percent(curve.reach().map_or(50.0, |reach| scale.place(reach.0))) style:top="50%">{if still { "no effect" } else { "almost no effect" }}</span> })}
         {faults}
         {turns}
         {held.number.zip(here.number).map(|(value, result)| view! {
             <b class="dna-whatif-mark" aria-hidden="true" style:left=percent(scale.place(result)) style:top=percent(height(&input, value))></b>
         })}
     }.into_any()
+}
+
+/// A lowest or highest value typed for an input of the table of ranges.
+pub(crate) fn limit(input: &Input, low: bool, text: &str, own: &ranges::Unsure) -> Result<f64, String> {
+    let value = model::typed_for(&input.text, text).ok_or_else(|| format!("{text} is not a number."))?;
+    match low {
+        true if value > own.likely || value >= own.high => Err("The low value must be below the most likely value.".into()),
+        false if value < own.likely || value <= own.low => Err("The high value must be above the most likely value.".into()),
+        _ => Ok(value),
+    }
+}
+
+/// Puts an input in the table of ranges, or takes it out.
+pub(crate) fn unsure_or_not(session: Session, reading: Reading, at: Key) {
+    let Some(ranges) = reading.ranges.get_untracked() else { return };
+    let input = reading.offer.with_untracked(|offer| offer.as_ref().and_then(|offer| offer.inputs.iter().find(|input| input.at == at).cloned()));
+    told(session, match input {
+        _ if ranges.of(at).is_some() => ranges::remove(session, &ranges, at),
+        Some(input) => ranges::add(session, &ranges, &input),
+        None => Err("This cell holds no number.".into()),
+    });
+}
+
+/// How wide a dot is, in points.
+const PILE: f64 = 7.6;
+
+/// All runs of the state that the picture has: for each result fifty dots, each as likely as another.
+fn dots(state: State, reading: Reading, results: Memo<Vec<crate::reading::Called>>) -> impl IntoView {
+    let drawn = reading.drawn;
+    let name = move || drawn.with(|drawn| drawn.as_ref().map(answers::unsure)).map_or_else(String::new, |which| match which {
+        Which::Now => "with the values of the worksheet".into(), Which::Case(name) => format!("in the case {name}"), Which::Trial => "with the values you try".into(),
+    });
+    view! {
+        <h3 class="dna-whatif-part" data-what-if-part="sure">
+            "How sure?"
+            <small>{format!("Each dot is one of {} futures that are equally likely, ", sure::DOTS)}{name}". Choose one to see how it comes about."</small>
+        </h3>
+        <div class="dna-whatif-line">
+            <small>{move || reading.runs.refused.get()}</small>
+        </div>
+        {move || (0..results.with(Vec::len)).map(|at| {
+            let column = NodeRef::<leptos::html::Div>::new();
+            let size = dna_kit::pane_form::watched(column);
+            // In parts of the scale. A dot covers no other, so each can be pressed.
+            let wide = Memo::new(move |_| (PILE * 100.0 / size.get().0.max(PILE)).clamp(1.0, 10.0));
+            let piled = Memo::new(move |_| drawn.with(|drawn| {
+                let drawn = drawn.as_ref()?;
+                let scale = (*drawn.scales.get(at)?)?;
+                let spread = answers::spreads(drawn, &answers::unsure(drawn))?.get(at)?;
+                let dots = spread.dots();
+                let places: Vec<f64> = dots.iter().map(|dot| scale.place(dot.0)).collect();
+                let target = drawn.about.targets.get(at).copied().flatten();
+                let all = dots.iter().zip(sure::piles(&places, wide.get())).map(|(dot, (place, up))| (place, up, dot.1.clone(), dot.2, target.is_some_and(|target| dot.0 < target))).collect::<Vec<_>>();
+                let share = target.and_then(|target| spread.reaching(target)).map(|share| (scale.place(target.unwrap_or_default()), share));
+                Some((all, share, spread.moves()))
+            }));
+            view! {
+                <div class="dna-whatif-scale dna-whatif-dots" data-what-if="dots" node_ref=column>
+                    {rules(drawn, at)}
+                    {move || piled.get().map(|(all, share, moves)| {
+                        if !moves {
+                            return view! { <span class="dna-whatif-text after" style:left="4%">"does not follow the unsure inputs"</span> }.into_any();
+                        }
+                        // A high pile gets lower steps, so that it stays in its row.
+                        let step = 90.0 / all.iter().map(|dot| dot.1 + 1).max().unwrap_or(1).max(9) as f64;
+                        view! {
+                            {all.into_iter().map(|(place, up, text, run, short)| view! {
+                                <button type="button" tabindex="-1" class="dna-whatif-dot" class:short=short style:left=percent(place) style:bottom=percent(up as f64 * step)
+                                    title=format!("{text}: try the values of this future") aria-label=text.clone() on:click=move |_| visit(state, drawn, run)></button>
+                            }).collect_view()}
+                            {share.map(|(place, share)| view! {
+                                <span class="dna-whatif-share after" style:left=percent(place)>{format!("{share} of 100")}</span>
+                                <span class="dna-whatif-share before" style:left=percent(place)>{format!("{} of 100", 100 - share)}</span>
+                            })}
+                        }.into_any()
+                    })}
+                </div>
+            }
+        }).collect_view()}
+    }
+}
+
+/// Tries the values that the inputs have in one run, on top of what the picture has.
+fn visit(state: State, drawn: Memo<Option<Drawn>>, run: usize) {
+    let values = drawn.with_untracked(|drawn| {
+        let drawn = drawn.as_ref()?;
+        let set: Vec<Key> = drawn.about.cases.iter().filter(|case| Some(&case.name) == drawn.about.case.as_ref()).flat_map(|case| case.values.iter().map(|(at, _)| *at)).collect();
+        Some(drawn.sure.as_ref()?.run(run).into_iter().filter(|(at, _)| !set.contains(at)).collect::<Vec<_>>())
+    });
+    if let Some(values) = values {
+        // Values that the person set stay. Those of the future chosen before go.
+        let before = state.future.get_untracked();
+        state.trial.update(|trial| {
+            for (at, value) in before {
+                if trial.get(&at) == Some(&value) {
+                    trial.remove(&at);
+                }
+            }
+            for (at, value) in &values {
+                trial.entry(*at).or_insert(*value);
+            }
+        });
+        state.future.set(values);
+    }
 }

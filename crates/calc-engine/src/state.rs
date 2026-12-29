@@ -969,6 +969,8 @@ impl EngineState {
         if self.callables == next {
             return;
         }
+        // The functions that every workbook has come first. They say nothing of the others, whose saved values stay.
+        let first = self.callables.is_empty();
         let affected: BTreeSet<_> = self
             .bindings
             .iter()
@@ -981,10 +983,10 @@ impl EngineState {
                         .any(|proof| !next.validates(proof)),
                     Binding::Refused(NotModeled::Compile(
                         calc_fml::CompileError::NotModelled {
-                            gap: calc_fml::Gap::UnknownFunction { .. },
+                            gap: calc_fml::Gap::UnknownFunction { spelling },
                             ..
                         },
-                    )) => true,
+                    )) => !first || next.contains(spelling),
                     _ => false,
                 };
                 (changed

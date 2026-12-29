@@ -9871,6 +9871,7 @@ fn evaluate_unstamped(
                 formula,
                 shared.table_sets,
                 &|at, value| shared.round_cell_result(at, value),
+                functions,
                 (shared.random_seed, calculation.tick().get()),
                 Some((&calculation, &mut *observer)),
             );

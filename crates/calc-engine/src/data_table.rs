@@ -317,6 +317,7 @@ pub(crate) fn evaluate_cell(
     at: CellKey,
     sets: &AffectedSets,
     round: &dyn Fn(CellKey, CalcValue) -> Result<CalcValue, NotModeled>,
+    functions: Option<&calc_fml::CallableTable>,
     (seed, tick): (u64, u64),
     observe: Option<(&Calculation, &mut dyn ReadObserver)>,
 ) -> TableOutcome {
@@ -367,6 +368,7 @@ pub(crate) fn evaluate_cell(
         uncomputed: &uncomputed,
         external: &external,
         observe: RefCell::new(observe),
+        functions,
     };
     // Excel sets the input cells for one table cell after the other, and works the next row or column value
     // out while those of the cell before still stand: with 10 in A1 and `=A1+1` beside each of three rows,
@@ -471,6 +473,7 @@ pub(crate) fn value_with(
         uncomputed: &uncomputed,
         external: &external,
         observe: RefCell::default(),
+        functions: None,
         draws: Draws::None,
         kept: None,
         placing: RefCell::default(),
@@ -520,6 +523,7 @@ pub struct Trials<'a> {
     view: RecalcView<'a>,
     mode: &'a NumericMode,
     precision_as_displayed: bool,
+    functions: Option<calc_fml::CallableTable>,
     circular: BTreeSet<CellKey>,
     sets: AffectedSets,
     /// For the changed cells of a state, the formulas a substitution can't tell the value of.
@@ -540,10 +544,17 @@ impl<'a> Trials<'a> {
             view,
             mode,
             precision_as_displayed,
+            functions: None,
             circular: state.circular_cells().into_iter().collect(),
             sets: AffectedSets::default(),
             behind: RefCell::default(),
         }
+    }
+
+    /// With the workbook's user functions, so that those which allow trials are called.
+    pub fn with_functions(mut self, functions: &calc_fml::CallableTable) -> Self {
+        self.functions = Some(functions.clone());
+        self
     }
 
     /// The values of `results` with the cells of `changed` set to these values. An input that stays as it is is left
@@ -580,6 +591,7 @@ impl<'a> Trials<'a> {
             uncomputed: &uncomputed,
             external: &external,
             observe: RefCell::default(),
+            functions: self.functions.as_ref(),
             draws: Draws::Kept,
         };
         results.iter().map(|&at| {
@@ -695,6 +707,8 @@ struct WhatIf<'a> {
     external: &'a Cell<bool>,
     /// The observer shown the evaluation of the table's formula, as the table cell's.
     observe: RefCell<Option<TableObserver<'a>>>,
+    /// The user functions of the workbook. Those that allow trials are called.
+    functions: Option<&'a calc_fml::CallableTable>,
     draws: Draws,
     /// The arrays whose place is being looked for, each with the cells it wants and whether another gave way to it.
     placing: RefCell<BTreeMap<CellKey, (GridArea, bool)>>,
@@ -909,6 +923,15 @@ impl WhatIf<'_> {
         if let Some(value) = direct {
             return self.placed(live_anchor(self.state, node), role, value);
         }
+        let functions = self.functions.filter(|functions| instance.plan().calls_for_trials(functions));
+        // Without its function a call gives #NAME?, which IFERROR and the like would turn into an ordinary value.
+        // What a data table shows for one waits for Excel's answer.
+        if self.kept.is_some() && functions.is_none() && instance.plan().has_user_calls() {
+            return Err(NotModeled::Evaluation(EvalFault::NotModelled {
+                construct: "a trial that calls a macro or an add-in",
+                owner: "dc-hsa5.4",
+            }));
+        }
         let mut reader = WhatIfReader { what_if: self, denial: Cell::new(None) };
         let mut scratch = EvalScratch::new();
         let catalog = SnapshotCatalog::new(self.inputs);
@@ -950,6 +973,9 @@ impl WhatIf<'_> {
                 ArrayRole::LegacyCell => services = services.filling(1, 1),
                 ArrayRole::LegacyFill(area) => services = services.filling(area.row_count(), area.column_count()),
                 ArrayRole::Cell | ArrayRole::Spill => {}
+            }
+            if let Some(functions) = functions {
+                services = services.with_functions(functions);
             }
             let at = live_anchor(self.state, node);
             let mut random = match self.draws {

@@ -48,7 +48,7 @@ impl Drop for Snapshot {
 impl Snapshot {
     /// The snapshot of `host` as it is now: `last` when that still is it.
     pub(crate) fn of(host: &HostState, last: Option<&Arc<Snapshot>>) -> Option<Arc<Snapshot>> {
-        if host.functions.is_empty() {
+        if !host.functions.asks_workbook() {
             return None;
         }
         let program = ProgramView::of(host);

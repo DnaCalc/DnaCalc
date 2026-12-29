@@ -14,7 +14,8 @@
 //!    a faster program from a build that takes twice as long;
 //!    With `--dna-kode <folder>`, DNA Calc's folder also gets DNA Kode, as its project delivers it, and CalcVBA's
 //!    `calcvba-service.exe` and `calcvba-cli.exe`, built from the CalcVBA that DNA Calc itself is built with;
-//!    `DnaCalc.Clock.xll`, the clock of models for Excel, goes into DNA Calc's folder too;
+//!    `DnaCalc.Clock.xll`, the clock of models for Excel, and `DnaCalc.Uncertain.xll`, the function
+//!    DNACALC.UNCERTAIN for Excel, go into DNA Calc's folder too;
 //! 3. checks the executables' import tables: they must name no C++ runtime DLL;
 //! 4. assembles `<out>/DNA-OneCalc/` (the executables, `XLCALL32.DLL`, `README.txt`, `LICENSE`), writes
 //!    `<out>/DNA-OneCalc-<version>-win-x64.zip` of it, and records every file's size and SHA-256, the
@@ -48,6 +49,8 @@ pub const CALC_EXE: &str = "dna-calc-desktop.exe";
 pub const CALC_FOLDER: &str = "DNA-Calc";
 /// The clock of models for Excel (calc-clock-addin), in DNA Calc's folder. The installer tells Excel where it is.
 const CLOCK: &str = "DnaCalc.Clock.xll";
+/// The function DNACALC.UNCERTAIN for Excel (calc-uncertain-addin), in DNA Calc's folder. A person opens it in Excel.
+const UNCERTAIN: &str = "DnaCalc.Uncertain.xll";
 /// DNA Kode in DNA Calc's folder, where the program looks for it (`code_editor.rs`).
 const DNA_KODE_FOLDER: &str = "DnaKode";
 const DNA_KODE_EXE: &str = "DnaKode.IDE.exe";
@@ -63,7 +66,7 @@ pub(crate) fn windows_package_name(folder: &str, version: &str, extension: &str)
     format!("{folder}-{version}-win-x64.{extension}")
 }
 
-const CALC_README: &str = "DNA Calc\r\n\r\nThe Excel workbook application on your desktop. Run dna-calc-desktop.exe.\r\n\r\nWhat you can do:\r\n  - open an Excel workbook: start dna-calc-desktop.exe FILE (or --open FILE) and its sheets,\r\n    cells, formulas, formats and charts show in the window;\r\n  - edit cells and formulas, which recalculate through the same function library as DNA Calc - Formula Explorer;\r\n  - open, save and save as with the program's own dialogs (Ctrl+O, Ctrl+S, F12); closing a changed\r\n    workbook asks Save, Don't Save or Cancel;\r\n  - load Excel add-ins from the command line: dna-calc-desktop.exe --xll PATH.\r\n\r\nThis folder is the whole program:\r\n  dna-calc-desktop.exe  the application; its page is inside it\r\n  XLCALL32.DLL          lets Excel add-ins (.xll) find the application, as they find Excel\r\n  DnaCalc.Clock.xll     runs models with a clock in Excel; DNA Calc itself does not need it\r\n  LICENSE               MIT licence\r\n\r\nIt needs the Microsoft Edge WebView2 Runtime (the Evergreen runtime, already part of Windows 11 and\r\nof current Microsoft Edge installations). If it is missing the application says so and gives the\r\ndownload page: https://developer.microsoft.com/microsoft-edge/webview2/\r\n\r\ndna-calc-desktop.exe --version prints the version. The browser profile is kept under\r\n%LOCALAPPDATA%\\DNA Calc\\webview2. Delete that folder to forget it.\r\n";
+const CALC_README: &str = "DNA Calc\r\n\r\nThe Excel workbook application on your desktop. Run dna-calc-desktop.exe.\r\n\r\nWhat you can do:\r\n  - open an Excel workbook: start dna-calc-desktop.exe FILE (or --open FILE) and its sheets,\r\n    cells, formulas, formats and charts show in the window;\r\n  - edit cells and formulas, which recalculate through the same function library as DNA Calc - Formula Explorer;\r\n  - open, save and save as with the program's own dialogs (Ctrl+O, Ctrl+S, F12); closing a changed\r\n    workbook asks Save, Don't Save or Cancel;\r\n  - load Excel add-ins from the command line: dna-calc-desktop.exe --xll PATH.\r\n\r\nThis folder is the whole program:\r\n  dna-calc-desktop.exe  the application; its page is inside it\r\n  XLCALL32.DLL          lets Excel add-ins (.xll) find the application, as they find Excel\r\n  DnaCalc.Clock.xll     runs models with a clock in Excel; DNA Calc itself does not need it\r\n  DnaCalc.Uncertain.xll the function DNACALC.UNCERTAIN for Excel; DNA Calc itself does not need it\r\n  LICENSE               MIT licence\r\n\r\nIt needs the Microsoft Edge WebView2 Runtime (the Evergreen runtime, already part of Windows 11 and\r\nof current Microsoft Edge installations). If it is missing the application says so and gives the\r\ndownload page: https://developer.microsoft.com/microsoft-edge/webview2/\r\n\r\ndna-calc-desktop.exe --version prints the version. The browser profile is kept under\r\n%LOCALAPPDATA%\\DNA Calc\\webview2. Delete that folder to forget it.\r\n";
 
 const README: &str = "DNA Calc - Formula Explorer\r\n\r\nOne Excel formula at a time, with the inputs it needs, on your desktop. Run dna-onecalc-desktop.exe.\r\n\r\nWhat you can do:\r\n  - type an Excel formula, see its result, its parts and a step-by-step trace; format the result;\r\n  - open and save a session file (Ctrl+O, Ctrl+S, Ctrl+Shift+S; recent files are remembered);\r\n  - load Excel add-ins (.xll, .xlam) and use their functions; open an .xlsm session with its macros;\r\n  - the window title shows the session name, with * for unsaved changes, and asks before closing it;\r\n  - dna-onecalc-desktop.exe --version prints the version.\r\n\r\nThis folder is the whole program:\r\n  dna-onecalc-desktop.exe  the application; its page is inside it\r\n  dna-calc-desktop.exe     DNA Calc, the workbook application; its page is inside it\r\n  XLCALL32.DLL             lets Excel add-ins (.xll) find the application, as they find Excel\r\n  LICENSE                  MIT licence\r\n\r\nIt needs the Microsoft Edge WebView2 Runtime (the Evergreen runtime, already part of Windows 11 and\r\nof current Microsoft Edge installations). If it is missing the application says so and gives the\r\ndownload page: https://developer.microsoft.com/microsoft-edge/webview2/\r\n\r\nExcel add-ins (.xll, .xlam) load from the Add-ins panel. A file Formula Explorer cannot open as a session can\r\nbe opened in DNA Calc when dna-calc-desktop.exe is in this folder.\r\n\r\nThe application keeps its settings (window place, recent files) and its browser profile under\r\n%LOCALAPPDATA%\\DNA OneCalc. Delete that folder to forget them.\r\n";
 
@@ -243,7 +246,7 @@ fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool, tuned: bool, dna_k
             .env("DNACALC_ONECALC_PAGE", &block);
         if let Some(number) = &number {
             build
-                .args(["-p", "dna-calc-desktop", "-p", "calc-clock-addin"])
+                .args(["-p", "dna-calc-desktop", "-p", "calc-clock-addin", "-p", "calc-uncertain-addin"])
                 .env("DNACALC_CALC_PAGE", &calc_block)
                 .env("DNACALC_BUILD", number);
         }
@@ -277,12 +280,13 @@ fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool, tuned: bool, dna_k
         None
     };
 
-    let clock = if calc {
-        let path = release.join("calc_clock_addin.dll");
-        Some(fs::read(&path).map_err(|e| io("cannot read", &path, e))?)
-    } else {
-        None
-    };
+    let mut addins = Vec::new();
+    if calc {
+        for (name, library) in [(CLOCK, "calc_clock_addin.dll"), (UNCERTAIN, "calc_uncertain_addin.dll")] {
+            let path = release.join(library);
+            addins.push((name, fs::read(&path).map_err(|e| io("cannot read", &path, e))?));
+        }
+    }
 
     // 3. What the executable and the companion link to.
     let mut imports = json!({});
@@ -290,9 +294,7 @@ fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool, tuned: bool, dna_k
     if let Some(bytes) = &calc_exe {
         checked.push((CALC_EXE, bytes));
     }
-    if let Some(bytes) = &clock {
-        checked.push((CLOCK, bytes));
-    }
+    checked.extend(addins.iter().map(|(name, bytes)| (*name, bytes)));
     for (name, bytes) in checked {
         let list = pe_imports(bytes)?;
         if let Some(runtime) = list.iter().find(|dll| needs_redistributable(dll)) {
@@ -361,7 +363,7 @@ fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool, tuned: bool, dna_k
                 .ok_or(format!("{name} missing"))?;
             entries.push((name.to_owned(), bytes));
         }
-        entries.push((CLOCK.to_owned(), clock.ok_or(format!("{CLOCK} missing"))?));
+        entries.extend(addins.into_iter().map(|(name, bytes)| (name.to_owned(), bytes)));
         entries.push(("README.txt".to_owned(), CALC_README.as_bytes().to_vec()));
         entries.append(&mut beside);
         let mut bytes_total = 0;

@@ -895,6 +895,7 @@ dependencies = [
  "calc-func",
  "calc-object-model",
  "calc-session-types",
+ "calc-uncertain",
  "calc-value",
  "calc-vba",
  "calc-verdict",
@@ -1134,6 +1135,23 @@ name = "calc-syntax"
 version = "0.3.0"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "calc-uncertain"
+version = "0.3.0"
+dependencies = [
+ "libm",
+ "wasm-bindgen",
+ "wasm-bindgen-test",
+]
+
+[[package]]
+name = "calc-uncertain-addin"
+version = "0.3.0"
+dependencies = [
+ "calc-uncertain",
+ "calc-xll-abi",
 ]
 
 [[package]]

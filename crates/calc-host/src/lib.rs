@@ -271,6 +271,7 @@ mod shown;
 mod session_command;
 mod state;
 mod trial;
+mod uncertain;
 pub mod trendline;
 pub use trial::{CalculationTrial, TrialError, TrialGraph, TrialUnavailable};
 pub mod validation;

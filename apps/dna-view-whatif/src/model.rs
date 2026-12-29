@@ -57,9 +57,15 @@ fn decimals(text: &str) -> bool {
 }
 
 /// How far an input goes when the person has not said: a tenth each way. A whole number goes in whole steps, at least
-/// one, because three people do not become 3.3.
+/// one, because three people do not become 3.3. A year goes three years each way and a date thirty days.
 pub(crate) fn usual_range(now: f64, text: &str) -> (f64, f64) {
-    let step = if whole(now) && (now == 0.0 || !decimals(text)) { (now.abs() / 10.0).round().max(1.0) } else { now.abs() / 10.0 };
+    // A tenth of a year or of a date would be another age.
+    let digits: String = text.chars().filter(char::is_ascii_digit).collect();
+    let step = if text.len() == 4 && (1900.0..=2200.0).contains(&now) && typed(text) == Some(now) {
+        3.0
+    } else if (20_000.0..=80_000.0).contains(&now) && !digits.is_empty() && !digits.starts_with(&now.trunc().to_string()) && !text.contains(['%', 'E']) {
+        30.0
+    } else if whole(now) && (now == 0.0 || !decimals(text)) { (now.abs() / 10.0).round().max(1.0) } else { now.abs() / 10.0 };
     // A share or a count that is not below nothing now stays so.
     let low = now - step;
     (if now >= 0.0 { low.max(0.0) } else { low }, tidy(now + step))
@@ -258,14 +264,20 @@ pub(crate) fn typed(text: &str) -> Option<f64> {
     plain.parse::<f64>().ok().filter(|number| number.is_finite()).map(|number| tidy(number / part))
 }
 
-/// The results worth showing when the person has not chosen: those that most inputs move, the last on the sheet first
-/// among equals, because a model ends with what it is for. `moved[result]` counts the inputs that move it.
+/// A number typed for a cell that shows `text`. As in Excel, 9.5 typed for a percentage is 9.5%.
+pub(crate) fn typed_for(text: &str, entry: &str) -> Option<f64> {
+    let number = typed(entry)?;
+    Some(if text.ends_with('%') && !entry.contains('%') && number.abs() >= 1.0 { tidy(number / 100.0) } else { number })
+}
+
+/// The results worth showing when the person has not chosen: those that most inputs move, where a name counts double,
+/// and among equals the ones that the engine told first. `moved[result]` counts the inputs that move it.
 pub(crate) fn chosen_results(moved: &[(usize, bool)], most: usize) -> Vec<usize> {
-    let top = moved.iter().map(|(count, _)| *count).max().unwrap_or(0);
-    let mut order: Vec<usize> = (0..moved.len()).filter(|at| moved[*at].0 > 0 && (moved[*at].1 || moved[*at].0 * 2 >= top)).collect();
-    order.sort_by_key(|at| (!moved[*at].1, std::cmp::Reverse(moved[*at].0), std::cmp::Reverse(*at)));
+    let weight = |at: &usize| moved[*at].0 * if moved[*at].1 { 2 } else { 1 };
+    let top = (0..moved.len()).map(|at| weight(&at)).max().unwrap_or(0);
+    let mut order: Vec<usize> = (0..moved.len()).filter(|at| weight(at) > 0 && weight(at) * 2 >= top).collect();
+    order.sort_by_key(|at| (std::cmp::Reverse(weight(at)), *at));
     order.truncate(most);
-    order.sort_unstable();
     order
 }
 
@@ -311,6 +323,8 @@ mod tests {
         assert_eq!(usual_range(0.05, "5%"), (0.045000000000000005, 0.055));
         assert_eq!((usual_range(360.0, "360"), usual_range(3.0, "3"), usual_range(0.0, "0.00")), ((324.0, 396.0), (2.0, 4.0), (0.0, 1.0)));
         assert_eq!(usual_range(-20.0, "-20"), (-22.0, -18.0));
+        assert_eq!((usual_range(2018.0, "2018"), usual_range(2018.0, "2,018")), ((2015.0, 2021.0), (1816.0, 2220.0)));
+        assert_eq!((usual_range(46023.0, "1 Jan 2026"), usual_range(46023.0, "R 46,023")), ((45993.0, 46053.0), (41421.0, 50625.0)));
         assert_eq!((usual_range(22.0, "22.00"), usual_range(12000.0, "12,000")), ((19.8, 24.2), (10800.0, 13200.0)));
         assert_eq!(["R 22.00", "1,5 %", "1.200", "3 yr", "."].map(decimals), [true, true, false, false, false]);
         assert_eq!(points(&input(3.0, 2.0, 4.0), 3.0, &[]), [2.0, 3.0, 4.0]);
@@ -375,8 +389,8 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn the_results_are_those_that_most_inputs_move() {
         // A row's own product, a total, a named margin and a result that nothing moves.
-        assert_eq!(chosen_results(&[(1, false), (6, false), (2, true), (0, true), (5, false)], 3), [1, 2, 4]);
-        assert_eq!(chosen_results(&[(2, false); 6], 3), [3, 4, 5]);
+        assert_eq!(chosen_results(&[(1, false), (6, false), (2, true), (0, true), (5, false)], 3), [1, 4, 2]);
+        assert_eq!(chosen_results(&[(2, false); 6], 3), [0, 1, 2]);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

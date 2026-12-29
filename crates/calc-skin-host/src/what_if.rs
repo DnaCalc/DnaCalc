@@ -9,10 +9,13 @@ use calc_host::{HostState, Prerequisite};
 use calc_skin::grid::{Key, Sheet};
 use calc_skin::{Driver, Drivers, MOST_DRIVERS, MOST_TRIALS, RawValue, Refusal, ScenarioCase, ScenarioInfo, SourceRef, TrialAnswer};
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The cells of a longer range are a list of data, not numbers that a person would try others for.
 const LONGEST_RANGE: u64 = 100;
+
+/// From how many of the first results the inputs are followed, so that those come first which reach one.
+const FOLLOWED: usize = 20;
 
 /// How far from a cell its text can stand.
 const REACH: u32 = 30;
@@ -71,21 +74,85 @@ pub(crate) fn drivers(state: &State, scope: &SourceRef, meter: &mut QueryWork) -
             }
         }
     }
-    let list = |mut found: Vec<(CellKey, u64)>| {
-        found.sort_by_key(|(at, links)| (!named.contains_key(at), Reverse(*links), *at));
-        found.dedup_by_key(|(at, _)| *at);
-        let more = found.len().saturating_sub(MOST_DRIVERS) as u64;
-        found.truncate(MOST_DRIVERS);
-        let list = found.into_iter().map(|(at, links)| {
-            Driver { at: Key::of(at), name: named.get(&at).cloned(), label: label(host, at), links }
-        }).collect();
-        (list, more)
+    // What a model is for comes at the end of a long calculation, so the longest one makes the first result, and of
+    // equals the lowest on the worksheet.
+    // Of one formula filled along a row of years, or down a list, only the last cell comes early.
+    let ends: BTreeSet<CellKey> = results.iter().map(|(at, _)| *at).collect();
+    let repeats = |at: CellKey| {
+        [(0, 1), (1, 0)].into_iter()
+            .filter_map(|(down, right)| CellKey::new(at.sheet(), at.row() + down, at.column() + right).ok())
+            .any(|next| ends.contains(&next) && host.formula_r1c1(next) == host.formula_r1c1(at))
     };
-    let (inputs, more_inputs) = list(inputs.into_iter().collect());
-    let (results, more_results) = list(results);
+    let mut steps = BTreeMap::new();
+    let mut ranked = Vec::with_capacity(results.len());
+    for (at, reads) in results {
+        let length = length(host, at, &mut steps, meter)?;
+        // A name says that somebody looks at the cell, but names also stand on switches and on places in lists.
+        ranked.push((repeats(at), Reverse(if named.contains_key(&at) { 2 * length } else { length }), Reverse(reads), Reverse(at)));
+    }
+    ranked.sort();
+    let mut reached = BTreeSet::new();
+    let mut seen = BTreeSet::new();
+    let mut open: Vec<CellKey> = ranked.iter().take(FOLLOWED).map(|found| found.3.0).collect();
+    while let Some(at) = open.pop() {
+        if !seen.insert(at) {
+            continue;
+        }
+        meter.work(1, 0, 0)?;
+        for area in read(host, at) {
+            if area.cell_count() <= LONGEST_RANGE {
+                reached.extend(inputs.range(area.first()..=area.last()).map(|(at, _)| *at).filter(|at| area.contains(*at)));
+            }
+            open.extend(host.dependency_anchors(area).take(LONGEST_RANGE as usize));
+        }
+    }
+    let mut found: Vec<_> = inputs.into_iter()
+        .map(|(at, links)| (!reached.contains(&at), !named.contains_key(&at), Reverse(links), at)).collect();
+    found.sort();
+    let driver = |at: CellKey, links| Driver { at: Key::of(at), name: named.get(&at).cloned(), label: label(host, at), links };
+    let more = |all: usize| all.saturating_sub(MOST_DRIVERS) as u64;
+    let (more_inputs, more_results) = (more(found.len()), more(ranked.len()));
+    let inputs = found.into_iter().take(MOST_DRIVERS).map(|(_, _, links, at)| driver(at, links.0)).collect();
+    let results = ranked.into_iter().take(MOST_DRIVERS).map(|(_, _, reads, at)| driver(at.0, reads.0)).collect();
     let drivers = Drivers { inputs, results, more_inputs, more_results };
     meter.charge_bytes(&drivers)?;
     Ok(drivers)
+}
+
+/// The cells that a formula reads.
+fn read(host: &HostState, at: CellKey) -> impl Iterator<Item = GridArea> + '_ {
+    let (placed, dynamic) = host.dependency_inputs(at).unwrap_or_default();
+    placed.iter().chain(dynamic).filter_map(|input| match *input {
+        Prerequisite::Cell(at) => Some(GridArea::cell(at)),
+        Prerequisite::Area(area) => Some(area),
+        Prerequisite::Name(name) => host.stable_name_source(name).map(|(area, _)| area),
+        Prerequisite::AxisValue(_) | Prerequisite::SheetSpan(_) => None,
+    })
+}
+
+/// How many formulas stand one after the other up to this one. Of a long list only the first cells count, and a
+/// formula that comes back to itself ends there.
+fn length(host: &HostState, at: CellKey, steps: &mut BTreeMap<CellKey, u32>, meter: &mut QueryWork) -> Result<u32, Refusal> {
+    let from = |at| read(host, at).flat_map(|area| host.dependency_anchors(area).take(LONGEST_RANGE as usize)).collect::<Vec<_>>();
+    let mut open = vec![(at, None)];
+    while let Some((at, before)) = open.pop() {
+        match before {
+            None if steps.contains_key(&at) => {}
+            None => {
+                meter.work(1, 0, 0)?;
+                steps.insert(at, 0);
+                let before = from(at);
+                let next: Vec<_> = before.iter().filter(|at| !steps.contains_key(at)).map(|at| (*at, None)).collect();
+                open.push((at, Some(before)));
+                open.extend(next);
+            }
+            Some(before) => {
+                let longest = before.iter().filter_map(|at| steps.get(at)).max().copied().unwrap_or(0);
+                steps.insert(at, longest + 1);
+            }
+        }
+    }
+    Ok(steps.get(&at).copied().unwrap_or(0))
 }
 
 /// What a person calls the cell: the text to its left, with the heading of its column when other values stand

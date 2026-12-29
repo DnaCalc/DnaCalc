@@ -29433,6 +29433,37 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Attr("[data-what-if-case='Dearer money']", "data-what-if-case", "Dearer money"),
         ],
     },
+    Case {
+        name: "What-if stands as a table beside its picture, and calculates how sure a result is from ranges in the workbook",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-command='view.what-if']"),
+            Action::Click("[data-what-if-ready=loan]"),
+            Action::Wait(Check::Count("[data-what-if-input]", 4)),
+            // The table is there or one press away, as the window has room.
+            Action::Wait(Check::Js("the table is shown", "!!document.querySelector('[data-what-if-table]') || (document.querySelector('[data-what-if=table]').click(), false)")),
+            Action::Wait(Check::TextContains("[data-what-if-question=matters] p", "matters most")),
+            // A value typed in the table is tried in the picture too, and the sentence says what it does. 12 is 12%.
+            Action::Into("[data-what-if-try=B4]", "12"),
+            Action::Keys("[data-what-if-try=B4]", "\u{e007}"),
+            Action::Wait(Check::TextContains("[data-what-if-question=act] p", "With Yearly rate 12.00%, Monthly payment goes from")),
+            Action::Into("[data-what-if-target=B8]", "17000"),
+            Action::Keys("[data-what-if-target=B8]", "\u{e007}"),
+            Action::Wait(Check::TextContains("[data-what-if-question=takes] p", "For Monthly payment to be 17,000: ")),
+            // The ranges are an ordinary table on a worksheet of its own.
+            Action::Click("[data-what-if-question=sure] [data-what-if=unsure-all]"),
+            Action::Wait(Check::Count("[data-what-if-range]", 4)),
+            Action::Wait(Check::TextContains("[data-what-if-question=sure] p", "8 times in 10, Monthly payment lies between")),
+            Action::Wait(Check::TextContains("[data-what-if-question=sure] p", "It is 17,000 or more in")),
+            Action::Click("[data-what-if-range=B5] [data-what-if=sure]"),
+            Action::Wait(Check::Count("[data-what-if-range]", 3)),
+            Action::Wait(Check::Js("the picture is shown", "!!document.querySelector('[data-what-if=dots]') || (document.querySelector('[data-what-if=picture]').click(), false)")),
+            Action::Wait(Check::Count("[data-what-if=dots] button", 100)),
+            // The luck is the same every time, so the band is too.
+            Action::Wait(Check::Rendered("[data-what-if=band]", true)),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -29445,7 +29476,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 749;
+const DIALOG_CASES: usize = 750;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -34225,4 +34256,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("notebook-cancel-text", 746),
     dialog_single_case("classic-alt-first-drag", 747),
     dialog_single_case("what-if", 748),
+    dialog_single_case("what-if-table", 749),
 ];

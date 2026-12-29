@@ -77,7 +77,7 @@ pub(crate) fn page(session: Session) -> impl IntoView {
         <div class="dna-whatif-start" data-what-if="start">
             <h2>"What if?"</h2>
             <p>
-                "This view shows how the results of a workbook follow its inputs, and cases beside each other. It looks for formulas that read a number in a cell, and found none here. Numbers in a list of more than 100 rows are data to it, and no inputs."
+                "This view shows how the results of a workbook follow its inputs, and cases beside each other. It looks for formulas that read a number in a cell, and found none here. An empty cell is no input: type a number in it on the worksheet first. Numbers in a list of more than 100 rows are data to it, and no inputs."
             </p>
             {edits::writable(session).then(|| view! {
                 <p>"Begin with a small model, and change it on the worksheet as you like:"</p>

@@ -70,6 +70,8 @@ What-if is the worked example: the newest, the smallest of the rich ones, and in
 | `reading.rs` | what is asked, from which signals, in which order | |
 | `state.rs` | the person's choices, kept in the workbook's view document and tied to cells by anchors | so that they survive an inserted row |
 | `picture.rs`, `field.rs` | drawing with SVG | |
+| `table.rs`, `answers.rs` | the same model as a table, with answers in sentences | two blocks over one state |
+| `ranges.rs`, `sure.rs` | a table of the workbook that the view reads and writes; many runs of the model, and what is counted in them | for a view that keeps its data in cells |
 | `edits.rs` | every change of the workbook, in one place | yes |
 | `start.rs` | what an empty workbook offers | yes |
 
@@ -91,6 +93,10 @@ pub fn install(registry: &mut Registry) {
     registry.compose(COMPOSITION);
 }
 ```
+
+If you begin with a copy of another view, give new names to all of it: the ID, every block, every panel and every command, for example with
+`acme.` before each. Two views with one name compile, and then the window stops at the start with a text such as "Block model-map is
+registered twice".
 
 `own_entry: true` means that the view has no formula bar row or sheet tabs around it. With `false`, the window draws them.
 
