@@ -133,6 +133,14 @@ fn own(state: &State) -> FunctionList {
 /// was asked for always opens the list.
 pub(crate) fn open(session: Session) -> Result<(), String> {
     let listed = session.local::<At>().0.with_untracked(Option::is_some);
+    // Which of the two it is depends on the cell's formula: right after a press on the cell it has yet to arrive.
+    if !listed && session.draft_insertion().is_none() && untrack(|| session.entry_is_coming()) {
+        let at = session.active();
+        crate::changes::after(session, move || !session.entry_is_coming(), move || {
+            if session.active() == at { open(session) } else { Ok(()) }
+        });
+        return Ok(());
+    }
     if let Some((at, call, typed)) = (!listed).then(|| function_arguments::here(session)).flatten() {
         return function_arguments::open(session, at, call, typed);
     }
