@@ -1,0 +1,12 @@
+# For one day: whether GitHub starts anything by the clock here, since every-system got no nightly run on 29 December 2026.
+name: clock-try
+on:
+  schedule:
+    - cron: "3,13,23,33,43,53 * * * *"
+permissions: {}
+jobs:
+  say:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: date -u
