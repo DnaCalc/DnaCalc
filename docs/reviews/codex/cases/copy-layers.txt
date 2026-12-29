@@ -1,0 +1,29 @@
+# control: copy before saving | Rectangle 1/Chart 2/Rectangle 1/Chart 2
+Dim b As Workbook, w As Worksheet, c As ChartObject
+Set b = Workbooks.Add(xlWBATWorksheet): Set w = b.Worksheets(1)
+w.Range("A1").Value = 5: w.Range("A2").Value = 12
+w.Shapes.AddShape msoShapeRectangle, 5, 15, 240, 120
+Set c = w.ChartObjects.Add(5, 15, 240, 120)
+c.Chart.SetSourceData w.Range("A1:A2")
+r = w.Shapes(1).Name & "/" & w.Shapes(2).Name
+w.Copy After:=w
+Set w = b.Worksheets(2)
+r = r & "/" & w.Shapes(1).Name & "/" & w.Shapes(2).Name
+# copy after reopening, then reopen both | Rectangle 1/Chart 2/Rectangle 1/Chart 2/Rectangle 1/Chart 2/Rectangle 1/Chart 2
+Dim b As Workbook, w As Worksheet, c As ChartObject, p As String
+Set b = Workbooks.Add(xlWBATWorksheet): Set w = b.Worksheets(1)
+w.Range("A1").Value = 5: w.Range("A2").Value = 12
+w.Shapes.AddShape msoShapeRectangle, 5, 15, 240, 120
+Set c = w.ChartObjects.Add(5, 15, 240, 120)
+c.Chart.SetSourceData w.Range("A1:A2")
+p = ThisWorkbook.Path & "\first.xlsx": b.SaveAs p, xlOpenXMLWorkbook: b.Close False
+Set b = Workbooks.Open(p): Set w = b.Worksheets(1)
+r = w.Shapes(1).Name & "/" & w.Shapes(2).Name
+w.Copy After:=w
+Set w = b.Worksheets(2)
+r = r & "/" & w.Shapes(1).Name & "/" & w.Shapes(2).Name
+p = ThisWorkbook.Path & "\second.xlsx": b.SaveAs p, xlOpenXMLWorkbook: b.Close False
+Set b = Workbooks.Open(p)
+For Each w In b.Worksheets
+r = r & "/" & w.Shapes(1).Name & "/" & w.Shapes(2).Name
+Next w
