@@ -8,6 +8,8 @@ Code references are to DnaCalc master at `84cf366a3`. Appendix A has the measure
 
 Goal Seek, the Solver and the What-if view all ask one question: what would these results be if these inputs held these values? The engine already answers it. `Trials::values` in `calc-engine/src/data_table.rs` evaluates again only the formulas behind the changed cells, through the ordinary evaluator, and writes nothing.
 
+**Two words.** A *trial* is that fast route: it works out results on the side, writes nothing, raises no events and calls no VBA or add-in function. An *entry* writes the values in the cells and calculates as usual. Where this text counts Excel's trials in a search, it means the values Excel tried. Excel really enters those.
+
 In the real Solver set-ups we have, it never gave a value that differs from a real entry. It is also fast enough: 22 µs for a state in the median. So:
 
 - **We build no second model.** Today's trial code stays the only one. Every gain in the engine's speed is then a gain for searches too.
