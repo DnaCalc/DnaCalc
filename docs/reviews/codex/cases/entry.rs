@@ -375,3 +375,75 @@ fn undefined_response() {
     assert_eq!(check(number(-1.0), number(-2.0)), [Falls, Rises]);
     assert_eq!(zero, [Unknown, Rises]);
 }
+
+#[test]
+fn undo_linked_total() {
+    use calc_host::portability::{HostKind, HostProfile};
+    use calc_host::{Axis, AxisChange, AxisEdit, ProjectedValue, ProjectionRequest, SkinIntent, automation::HostRuntime};
+    use calc_skin_host::WireSession;
+    use std::{cell::RefCell, rc::Rc, time::Duration};
+
+    let mut results = Vec::new();
+    for (row, refresh) in [(3, true), (4, false), (4, true), (2, true)] {
+        let runtime = HostRuntime::new();
+        let [source, summary] = ["sales.xlsx", "summary.xlsx"].map(|name| {
+            let bytes = Arc::new(MemorySource::new(blank_package()));
+            let session = HostSession::open_named(bytes, &Default::default(), Default::default(), name).unwrap();
+            let id = runtime.adopt(Rc::new(RefCell::new(session)));
+            let host = SkinHost::attach(runtime.clone(), id, false, HostProfile::new(HostKind::local())).unwrap();
+            let window = WireSession::from_host(host);
+            window.welcome().unwrap();
+            window
+        });
+        let settle = |window: &WireSession| {
+            for _ in 0..100 {
+                if window.tick(Duration::ZERO, 64).is_empty() && !window.host().has_pending_calculation() && !window.has_pending_frame() {
+                    return;
+                }
+            }
+            panic!("window did not settle");
+        };
+        let run = |window: &WireSession, intent| {
+            assert!(window.host().with_session(SelectionCause::Open, |s| s.dispatch(intent).accepted()));
+            settle(window);
+        };
+        let cell = |window: &WireSession, row| {
+            window.host().with_session(SelectionCause::Open, |s| CellKey::new(s.host().sheets()[0].id(), row, 1).unwrap())
+        };
+        for (r, text) in [(2, "7"), (3, "13"), (4, "31")] {
+            run(&source, SkinIntent::EnterCell { at: cell(&source, r), text: text.into() });
+        }
+        let at = cell(&summary, 1);
+        let original = "=SUM([sales.xlsx]Sheet1!A2:A4)";
+        run(&summary, SkinIntent::EnterCell { at, text: original.into() });
+        let read = || {
+            settle(&summary);
+            summary.host().with_session(SelectionCause::Open, |s| {
+                let p = calc_host::project(s.host(), &ProjectionRequest { cells: vec![at] }).unwrap();
+                let value = p.cells()[0].value();
+                assert!(matches!(value, ProjectedValue::Calculated { .. }));
+                let number = value.shown().unwrap().as_number().unwrap();
+                (calc_host::shown_formula(s.host().model(), at).unwrap(), number.to_bits())
+            })
+        };
+        let before = read();
+        assert_eq!(before, (original.into(), 51f64.to_bits()));
+        let delete = AxisEdit::new(cell(&source, 1).sheet(), Axis::Rows, AxisChange::Delete, row, 1).unwrap();
+        run(&source, SkinIntent::EditAxis(delete));
+        if refresh {
+            assert_eq!(read().1, [44f64, 38., 20.][(row - 2) as usize].to_bits());
+        }
+        run(&source, SkinIntent::Undo);
+        let after = read();
+        run(&summary, SkinIntent::Recalculate);
+        assert_eq!(read(), after);
+        let mut file = Vec::new();
+        summary.host().with_session(SelectionCause::Open, |s| s.save(&Default::default(), &mut file).unwrap());
+        let saved = HostSession::open(Arc::new(MemorySource::new(file)), &Default::default(), Default::default()).unwrap();
+        let first = CellKey::new(saved.host().sheets()[0].id(), 1, 1).unwrap();
+        let formula = calc_host::shown_formula(saved.host().model(), first).unwrap();
+        println!("row {row}, refreshed {refresh}: {} gives {}, saved as {formula}", after.0, f64::from_bits(after.1));
+        results.push((after == before, formula == original));
+    }
+    assert_eq!(results, [(true, true); 4]);
+}
