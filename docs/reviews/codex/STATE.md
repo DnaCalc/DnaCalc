@@ -1,13 +1,14 @@
 # Independent review checkpoint
 
-Updated 2026-12-29 14:51 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
+Updated 2026-12-29 14:57 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
 
 Use only codex/findings in both repositories. No production edits. Only cases, scripts, generators and reports, all under docs/reviews/codex. Merge origin/master regularly. Fetch both roughly every 30 minutes, giving new commits priority. Push each finding with `git push origin HEAD:refs/heads/codex/findings`. Never push master. Use this file as the combined checkpoint after each round.
 
 ## Resume here
 
-Both repositories fetched 2026-12-29 14:49 UTC. Fetch again by 15:19. Last report 13:33, next due 17:33 if there is news. Last [look back](METHOD.md) 13:31, next tomorrow or after six active testing hours without a finding since 14:45, whichever comes first. **23 proven: 21 open, two repaired, none rejected.** Two waiting for Excel: [cutting nested names](excel-questions/cut-nested.md) and [grouping a sheet span](excel-questions/span-wrappers.md). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
+Both repositories fetched 2026-12-29 14:49 UTC. Fetch again by 15:19. Last report 13:33, next due 17:33 if there is news. Last [look back](METHOD.md) 13:31, next tomorrow or after six active testing hours without a finding since 14:56, whichever comes first. **24 proven: 22 open, two repaired, none rejected.** Two waiting for Excel: [cutting nested names](excel-questions/cut-nested.md) and [grouping a sheet span](excel-questions/span-wrappers.md). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
 
+- DNA Calc 8016095dc. [Sorting moves a box that spans two rows](shape-sort.md) in one of two equivalent XLSX representations. Same reported placement, dimensions and corner cells before sorting. The smaller pair agreed. Confirmed in both sort directions and on an isolated rebuild (14:46–14:47, 14:51–14:56).
 - CalcVBA 7b168006e (14:47–14:51). Both published cases now meet the independent expectation on a clean master build. Both engines return `Collection/Nothing` after the index changes and error 13 without reading the second argument. Marked the respective repairs d6eaf8dfa and 7b168006e in the CalcVBA index. The full check still stops at the pre-existing parser lint.
 
 - DNA Calc 8016095dc. Three What-if findings. An [error in the first label](whatif-label.md) hides later valid ranges. Reversed the rows and corrected the label (14:29–14:37). [Clearing a value on a second sheet](scenario-clear.md) leaves 50 in the case, and Enter overwrites 7. [Keeping a trial with five input sheets](scenario-fifth.md) changes 75 to 36. Checked the view against each worksheet's scenarios and actual cells after Enter (14:37–14:45, including the isolated rebuild). The first case stored the wrong values, the second read the right ones incompletely.
@@ -25,7 +26,7 @@ Both repositories fetched 2026-12-29 14:49 UTC. Fetch again by 15:19. Last repor
 
 ### Next work
 
-1. Give new commits priority. For 5e20a4711 compare row and column sorts with contrasting borders, conditional formatting, attached shapes and unaffected formulas; check Undo, Redo and same-format reopen. For print extents check crossing row and column formats after saving. Moving only a spill anchor was refused on loading earlier, overlapping dc-v3ikr.53. Check What-if inputs that are not on the first four offered sheets when other inputs change their rank.
+1. Give new commits priority. For 7f2f616e5 compare the fast and general paths with lazy branches, errors and text or dates. For 28cf08b30 vary UNIQUE over rows and columns with different kinds of values and repeated text. Check the Board as the row and column assignments of a card change. Check What-if inputs that are not on the first four offered sheets when other inputs change their rank.
 2. The first 171 scenarios included 60 rejected data table edits. Reran those with the correct D1:E4 rectangle, plus patterns for sorting, displayed precision and names. All 114 corrected inputs ran. Another 36 name changes isolated differences on saving and reentering the @ prefix, overlapping open dc-v3ikr.68 and dc-hkebk. Do not count them as new faults. Trials with 480 results agreed with entry and forced calculation. Sixteen shared range scenarios gave 51,172 comparisons without a discrepancy.
 3. Verified 83 compressed and raw answer files from CalcFunc-Evidence against manifest.tsv. Applied 521,741 distinct numeric argument and answer tuples from 13 functions to the library, excluding errors, unsupported rows and non-normal inputs other than zero. At least one of the Intel or AMD models matched each numeric result. Every direct answer obtained matched the general route for its own mode. This does not select a CPU for a recording of unknown provenance. Check recorded errors next and separate processor-specific cases. Check surviving reader formulas after sorting and filtering tables too.
 
@@ -39,7 +40,7 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in eac
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | 8016095dca9fe453cd4879b6bb561fa5f591d0e1 | dcd91ea08 | 630 | 290 |
+| DnaCalc | 8016095dca9fe453cd4879b6bb561fa5f591d0e1 | 5e20a4711 | 632 | 288 |
 | CalcVBA | 7b168006edfd7f666313d02928dfe567da9fc30f | 7b168006e | 40 | 0 |
 
 ## Work and proof
@@ -158,6 +159,7 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 - 8bb9d8f7d, dfc8f1826 — Checked the tuning command's model and library package names, release output paths, counter and reuse flags. Linux packaging script parses. No tuned build. The merge resolves only two status rows in the Mac plan, keeping the completed work from both sides.
 - c64c5e911, 804321ec4, 152c6f090 — Traced the title bar's read-only and edited states, pending versus running Calculate action, and the feedback text when another worksheet is closed. Read the changed smoke cases. Nine new-view tests passed, including copying and restoring the map's toolbar. No browser run.
 - dcd91ea08 — 23 host print tests and two synthetic VBA checks passed. The latter include 24 recorded page and break counts in fixtures/print-extent/excel.tsv. That test strips the used-range field, so does not prove it.
+- f3db96fe4, 5e20a4711 — Ran the five groups of project-written macro comparisons (real-macros-15 to 19, with their existing known differences) and eight adjacent sort tests. On eight independent tests sorting rows or columns, manual or automatic, new or reopened shapes, the notes, physical borders, rules, values and formulas met expectations in all 56 states including history and reopen. Large shapes differed as above. For printing, crossed four formats on row 500 with four on column AZ. With B3 occupied, 16 cases each kept the same print extent and page count through XLSX saves with and without an edit: six pages with a column fill or border, one otherwise. No physical printout.
 
 ### CalcVBA
 
