@@ -105,7 +105,7 @@ It doesn't matter for Goal Seek whether anybody listens to events, since Excel r
 **Entering**, for each trial: write the number, calculate what waits, read the goal.
 
 - "What waits" is what an ordinary calculation works out: all that follows from the written cell, and all that was waiting before. This replaces today's full calculation. Excel does the same: a user function that doesn't read the changing cell isn't called.
-- The number is written even if the cell already holds it. Excel then calculates what follows from it again; today's code leaves the write out.
+- The number is written even if the cell already holds it, as at the first trial. This never changes what is found. But today's code leaves that write out and gets by because it calculates everything; an ordinary calculation would then find nothing to do, and a VBA or add-in function behind the goal would run once less than in Excel.
 - A macro does this in the live workbook, the dialog in its copy, as both do now. If the dialog's copy can't work out the goal because of a VBA or add-in function, it says so and names the function. Today it says "Reference isn't valid."
 
 **The end.**
