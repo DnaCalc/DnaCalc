@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **920 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **945 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 920 or select a group](#run-from-the-repository-root).
+[Run all 945 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -85,6 +85,50 @@ This snapshot covers all 957 workbooks on 29 December 2026. Only the cases under
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 
 ## Further experiments
+
+### When a formula stops using its own value
+
+[Charles Williams](https://fastexcel.wordpress.com/2015/09/14/excel-circular-references-calculation-detection-control-and-removal/) describes using IF to disable a circular reference. Microsoft describes [iteration limits](https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel) and [AGGREGATE](https://support.microsoft.com/en-us/excel/functions/aggregate-function), where function 15 selects SMALL and option 6 ignores errors. We varied which cells read the result, their position and the scope of calculation. The [DNA Calc sweep order](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-engine/src/recalc.rs#L6158-L6173) suggested comparing earlier and later readers. The observations below are from the tests.
+
+- **A text rank and a numeric rank.** In `ms-distedit-rank`, A3 is 7, A4 contains `=AGGREGATE(15,6,A3:A4,B1)` and D1 reads A4. Changing B1 from 2 to `bad` makes A4 return #VALUE! in both engines. Excel immediately shows #VALUE! in D1. DNA Calc still shows 7 until the next calculation. With rank 0 both engines show #NUM! in A4 and keep 7 in D1 for that step. Moving the reader to D4 or building the range with INDIRECT removes the discrepancy. The text edit still differs with 100 iterations, including with SMALL directly.
+- **Switching off an increment.** With one iteration, `cw-loopoff-switch` starts A4 at 4, switches on the increment and calculates once more to reach 6. Switching it off returns A4 to 4. Excel shows 4 in D1 and 14 in D2. DNA Calc shows 6 and 16. Both agree in D4 and A5. Another calculation restores agreement. Allowing two iterations removes this difference. In the IFS control both engines keep the previous value in D1 on that edit. In `cw-loopoff-sheets` both readers on Before differ on reset and both on Later agree.
+- **Which cell is stale.** In manual mode after the text edit, calculating the sheet or requesting full calculation gives the new error in A4 in both engines. The earlier reader still differs. Calculating A4 alone with Range.Calculate leaves A4 itself at 7 in DNA Calc while Excel shows #VALUE!. Calculating the readers then exposes the difference even below A4. The row-major calculation of A4 agrees. In `ms-distedit-range`, the next application calculation updates A4 and the following one updates D1. The IF loop shows the same pattern with 4 versus 5 in A4.
+
+The same edit can affect several downstream cells. Repeated readings count separately in the table.
+
+```powershell
+cargo xtask scenario --case cw-loopoff-choose --case cw-loopoff-ifs --case cw-loopoff-index --case cw-loopoff-manual --case cw-loopoff-multi --case cw-loopoff-range --case cw-loopoff-sheets --case cw-loopoff-switch --case cw-loopoff-two --case ms-distedit-block --case ms-distedit-chain --case ms-distedit-direct --case ms-distedit-full --case ms-distedit-hundred --case ms-distedit-indirect --case ms-distedit-percentile --case ms-distedit-range --case ms-distedit-rank --case ms-distedit-rowmajor --case ms-distedit-same --case ms-distedit-selector --case ms-distedit-sheet --case ms-distedit-small --case ms-distedit-small100 --case ms-distedit-zero --out target/loop-reset
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 25 workbooks and 215 states. Of 883 formula readings, 818 matched and 65 differed. A fresh Excel session reproduced all 215 states in 25 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / Controlling Circular References](https://fastexcel.wordpress.com/2015/09/14/excel-circular-references-calculation-detection-control-and-removal/) | [cw-loopoff-choose](cw-loopoff-choose/scenario.json) | Switch between the reset value and the increment with CHOOSE. | 4 | 0 |
+| [Charles Williams / Controlling Circular References](https://fastexcel.wordpress.com/2015/09/14/excel-circular-references-calculation-detection-control-and-removal/) | [cw-loopoff-ifs](cw-loopoff-ifs/scenario.json) | Use IFS to choose the reset value or the increment. | 0 | 0 |
+| [Charles Williams / Controlling Circular References](https://fastexcel.wordpress.com/2015/09/14/excel-circular-references-calculation-detection-control-and-removal/) | [cw-loopoff-index](cw-loopoff-index/scenario.json) | Select either a constant or the formula itself through INDEX. | 4 | 0 |
+| [Charles Williams / Controlling Circular References](https://fastexcel.wordpress.com/2015/09/14/excel-circular-references-calculation-detection-control-and-removal/) | [cw-loopoff-manual](cw-loopoff-manual/scenario.json) | Turn off the loop and calculate twice in manual mode. | 2 | 0 |
+| [Charles Williams / Controlling Circular References](https://fastexcel.wordpress.com/2015/09/14/excel-circular-references-calculation-detection-control-and-removal/) | [cw-loopoff-multi](cw-loopoff-multi/scenario.json) | Break a loop that passes through a second cell. | 2 | 0 |
+| [Charles Williams / Controlling Circular References](https://fastexcel.wordpress.com/2015/09/14/excel-circular-references-calculation-detection-control-and-removal/) | [cw-loopoff-range](cw-loopoff-range/scenario.json) | Turn off the loop and calculate just its formula before the readers. | 7 | 0 |
+| [Charles Williams / Controlling Circular References](https://fastexcel.wordpress.com/2015/09/14/excel-circular-references-calculation-detection-control-and-removal/) | [cw-loopoff-sheets](cw-loopoff-sheets/scenario.json) | Read the loop from sheets before and after its own sheet. | 6 | 0 |
+| [Charles Williams / Controlling Circular References](https://fastexcel.wordpress.com/2015/09/14/excel-circular-references-calculation-detection-control-and-removal/) | [cw-loopoff-switch](cw-loopoff-switch/scenario.json) | Turn a one-cell loop off. Compare readers above, beside and below it. | 4 | 0 |
+| [Charles Williams / Controlling Circular References](https://fastexcel.wordpress.com/2015/09/14/excel-circular-references-calculation-detection-control-and-removal/) | [cw-loopoff-two](cw-loopoff-two/scenario.json) | Allow two iterations with the same switch and readers. | 0 | 0 |
+| [Microsoft / AGGREGATE function](https://support.microsoft.com/en-us/excel/functions/aggregate-function) | [ms-distedit-block](ms-distedit-block/scenario.json) | Calculate the rectangle containing the formula and all dependents. | 9 | 0 |
+| [Microsoft / AGGREGATE function](https://support.microsoft.com/en-us/excel/functions/aggregate-function) | [ms-distedit-chain](ms-distedit-chain/scenario.json) | Change a valid rank to an error, then follow IFERROR, ISNUMBER and a second dependent. | 8 | 0 |
+| [Microsoft / AGGREGATE function](https://support.microsoft.com/en-us/excel/functions/aggregate-function) | [ms-distedit-direct](ms-distedit-direct/scenario.json) | End the input range one row before the formula. | 0 | 0 |
+| [Microsoft / AGGREGATE function](https://support.microsoft.com/en-us/excel/functions/aggregate-function) | [ms-distedit-full](ms-distedit-full/scenario.json) | Start with a full recalculation after the edit in manual mode. | 1 | 0 |
+| [Microsoft / AGGREGATE function](https://support.microsoft.com/en-us/excel/functions/aggregate-function) | [ms-distedit-hundred](ms-distedit-hundred/scenario.json) | Allow 100 iterations before changing the rank to text. | 1 | 0 |
+| [Microsoft / AGGREGATE function](https://support.microsoft.com/en-us/excel/functions/aggregate-function) | [ms-distedit-indirect](ms-distedit-indirect/scenario.json) | Build the same self-reference with INDIRECT. | 0 | 0 |
+| [Microsoft / AGGREGATE function](https://support.microsoft.com/en-us/excel/functions/aggregate-function) | [ms-distedit-percentile](ms-distedit-percentile/scenario.json) | Change an inclusive percentile to an error, then restore the fraction. | 1 | 0 |
+| [Microsoft / AGGREGATE function](https://support.microsoft.com/en-us/excel/functions/aggregate-function) | [ms-distedit-range](ms-distedit-range/scenario.json) | Calculate the formula alone and then the dependents. | 6 | 0 |
+| [Microsoft / AGGREGATE function](https://support.microsoft.com/en-us/excel/functions/aggregate-function) | [ms-distedit-rank](ms-distedit-rank/scenario.json) | Replace rank 2 with text and read the result from an earlier row. | 1 | 0 |
+| [Microsoft / AGGREGATE function](https://support.microsoft.com/en-us/excel/functions/aggregate-function) | [ms-distedit-rowmajor](ms-distedit-rowmajor/scenario.json) | Calculate the formula alone in row-major order and then the dependents. | 0 | 0 |
+| [Microsoft / AGGREGATE function](https://support.microsoft.com/en-us/excel/functions/aggregate-function) | [ms-distedit-same](ms-distedit-same/scenario.json) | Read the same result from a later column in the same row. | 0 | 0 |
+| [Microsoft / AGGREGATE function](https://support.microsoft.com/en-us/excel/functions/aggregate-function) | [ms-distedit-selector](ms-distedit-selector/scenario.json) | Edit the function number while holding the rank fixed. | 1 | 0 |
+| [Microsoft / AGGREGATE function](https://support.microsoft.com/en-us/excel/functions/aggregate-function) | [ms-distedit-sheet](ms-distedit-sheet/scenario.json) | In manual mode calculate the worksheet, then the dependents. | 1 | 0 |
+| [Microsoft / AGGREGATE function](https://support.microsoft.com/en-us/excel/functions/aggregate-function) | [ms-distedit-small](ms-distedit-small/scenario.json) | Use SMALL directly with the same range calculation. | 6 | 0 |
+| [Microsoft / AGGREGATE function](https://support.microsoft.com/en-us/excel/functions/aggregate-function) | [ms-distedit-small100](ms-distedit-small100/scenario.json) | Repeat the text edit with SMALL and up to 100 iterations, including a return from an error. | 1 | 0 |
+| [Microsoft / AGGREGATE function](https://support.microsoft.com/en-us/excel/functions/aggregate-function) | [ms-distedit-zero](ms-distedit-zero/scenario.json) | Replace rank 2 with the number zero instead. | 0 | 0 |
 
 ### GROUPBY and PIVOTBY after a key changes
 
@@ -2210,7 +2254,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 920 cases against saved Excel readings.
+# Replay all 945 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.
