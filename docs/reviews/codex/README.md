@@ -22,6 +22,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [A macro changes 25 kg to 227kg instead of 27 kg](shape-position.md) using a text box's own character positions after a pictogram | DNA Calc 278a68fb4 |
 | Open | [A SUBTOTAL entered under a table can switch columns](subtotal-space.md) and silently sum the wrong amounts | DNA Calc 846a73c0e |
 | Open | [Copying a SUMIF total into an excluded row gives zero](sumif-copy.md) until Calculate, even in automatic mode | DNA Calc 8016095dc |
+| Open | [A page add-in disappears when passed through LET or LAMBDA](page-value.md) and IFERROR gives 0 instead of 47 | DNA Calc 588c3093f |
 | Open | [A space changes which code a filter finds](filter-tilde.md), giving a subtotal of 12 instead of 24 with the right row count | DNA Calc 851ef0fbf |
 | Open | [COUNT gives zero for a named range across sheets](named-span.md) even when the direct reference counts four numbers | DNA Calc ef08af54e |
 | Open | [Changing a caption changes the text of VBA code on reopen](form-caption.md) in a standalone Windows-1252 form | CalcForms 3c6bba2 |
