@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **972 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1003 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 972 or select a group](#run-from-the-repository-root).
+[Run all 1003 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,73 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### Forecasts with uneven timestamps and missing observations
+
+[Microsoft’s Excel 2016 article](https://www.microsoft.com/en-us/copilot/blog/2015/10/06/one-click-forecasting-in-excel-2016/) explains automatic seasonality and confidence intervals. [Excel Off The Grid](https://exceloffthegrid.com/how-to-forecast-seasonality-in-excel/) illustrates the choice between interpolating missing observations and filling them with zero. The worksheets below use [FORECAST.ETS](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function), [STAT option 8](https://support.microsoft.com/en-us/excel/functions/forecast-ets-stat-function) for the detected step and [CONFINT](https://support.microsoft.com/en-us/excel/functions/forecast-ets-confint-function) for the radius. We chose the edits and boundaries after reading DNA Calc’s [interval test](https://github.com/DnaCalc/DnaCalc/blob/588c3093ff7ac2e9d9e432896da5049fc68d2192/crates/calc-func/src/catalogue/statistics/ets.rs#L307-L312) and [gap filling](https://github.com/DnaCalc/DnaCalc/blob/588c3093ff7ac2e9d9e432896da5049fc68d2192/crates/calc-func/src/catalogue/statistics/ets.rs#L849-L897).
+
+- **Exact step boundaries.** In `ms-fitedit-upper` the dates are 4, 15, 25 and 47. Excel reports a step of 10 and forecasts 9.5 at 92. DNA Calc gives #NUM! for both. The first gap is exactly 110% of the step. Moving the first date by `2^-49` in either direction restores agreement, on a number to one side and #NUM! to the other. The lower case crosses 90%. Reversing the timeline retains the difference. Extending the run of regular observations removes it.
+- **An extra day in a gap.** In `ms-fitedit-yearly` the values 1, 2, 4 and 5 have gaps of 365, 731 and 365 days. Both engines report a step of 365. Excel forecasts 5.123287671232877 and reports a zero radius. DNA Calc forecasts 5.1232748120191145 and reports a radius near 0.00045. Filling with zero restores agreement. Moving the gap to the end or doubling the spacing still produces a difference. The half-year control agrees.
+- **Same step, different forecast.** In `ms-fitedit-yearstep`, a 360-day step with one observation missing yields 5.123287671232877 in Excel and 5.125 in DNA Calc, even though both report a step of 360 and a zero radius. The answers also differ at 350, 351 and 362 days. They agree at 349 and 363. The same sequence of step changes agrees throughout with no gap.
+- **Last weekday of the month.** Clear 30 June 2023 in `ms-fitedit-workday`. Both engines change the reported step from 30 to 31. Excel still forecasts 11.451612903225806 with a zero radius. DNA Calc gives 11.452489178909067 with a positive radius. Omitting the first observation restores agreement. Extending through February 2024 exposes a difference even with zero filling.
+
+```powershell
+cargo xtask scenario --case ms-fitedit-continuous --case ms-fitedit-endgap --case ms-fitedit-halfyear --case ms-fitedit-longer --case ms-fitedit-lower --case ms-fitedit-twoyears --case ms-fitedit-unsorted --case ms-fitedit-upper --case ms-fitedit-workday --case ms-fitedit-worklong --case ms-fitedit-workshort --case ms-fitedit-yearly --case ms-fitedit-yearstep --out target/forecast-intervals
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `588c3093ff7a` were compared across 13 workbooks and 114 states. Of 565 formula readings, 434 matched and 131 differed. A fresh Excel session reproduced all 114 states in 13 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-continuous](ms-fitedit-continuous/scenario.json) | Use the same spacings with no missing observation. | 0 | 0 |
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-endgap](ms-fitedit-endgap/scenario.json) | Move the extra day and missing observation to the final interval. | 20 | 0 |
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-halfyear](ms-fitedit-halfyear/scenario.json) | Repeat the extra-day gap at half-year spacing. | 0 | 0 |
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-longer](ms-fitedit-longer/scenario.json) | Extend the history with a second run of regular intervals. | 0 | 0 |
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-lower](ms-fitedit-lower/scenario.json) | Cross the corresponding 90 percent boundary. | 18 | 0 |
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-twoyears](ms-fitedit-twoyears/scenario.json) | Test the same extra day with a two-year step. | 20 | 0 |
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-unsorted](ms-fitedit-unsorted/scenario.json) | Supply the upper boundary inputs in reverse time order. | 18 | 0 |
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-upper](ms-fitedit-upper/scenario.json) | Move the first gap just inside and outside 110 percent of the inferred step. | 18 | 0 |
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-workday](ms-fitedit-workday/scenario.json) | Clear the June date in ten monthly observations taken on the last weekday, then restore it. | 4 | 0 |
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-worklong](ms-fitedit-worklong/scenario.json) | Extend the monthly history through February and compare both completion modes. | 6 | 0 |
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-workshort](ms-fitedit-workshort/scenario.json) | Remove the first observation before making the same gap. | 0 | 0 |
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-yearly](ms-fitedit-yearly/scenario.json) | Leave a 731-day gap, change completion, then shorten the gap by one day. | 20 | 0 |
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-yearstep](ms-fitedit-yearstep/scenario.json) | Change the spacing around one missing year and compare the forecast with the reported step. | 7 | 0 |
+
+### When XIRR stops and when a date edit reaches a reader
+
+Microsoft describes [XIRR](https://support.microsoft.com/en-us/excel/functions/xirr-function) as a search from a guess with a limit of 100 tries. Both XIRR and [XNPV](https://support.microsoft.com/en-us/excel/functions/xnpv-function) report #NUM! for dates before the first date. The [DNA Calc search](https://github.com/DnaCalc/DnaCalc/blob/588c3093ff7ac2e9d9e432896da5049fc68d2192/crates/calc-func/src/ported/cashflow_rate_family.rs#L709-L788) compares the interval width with `1E-8*(1+2*ABS(midpoint))`. The equality cases below are our experiments.
+
+- **One more halving.** Open `ms-flowedit-width` with amounts −1 and 1 a year apart. Both engines read the guess `1E-8/(1-1E-8)` as `3e45798ee5cae28e`. Excel returns a quarter of it (`3e25798ee5cae28e`) and DNA Calc half (`3e35798ee5cae28e`). Moving the guess one binary64 step either way restores agreement. Returning to the original guess brings the difference back. IRR agrees. The sign, upper and later cases test a negative guess, a root above the first midpoint and a later interval away from zero.
+- **A number or an error.** In `ms-flowedit-tries`, multiply that guess by `2^98`. Excel returns #NUM! and DNA Calc returns `3e35798ee5cae28e`. With exponent 97 both return numbers with different bits. With 99 both give #NUM!. In the spill case, passing the whole row reference `C2#` as the guess gives #VALUE! in both engines. MAP exposes the difference at just the threshold. It moves from D4 to C4 and then E4 as the guesses change. The eight differing spill cells are reported separately from their formula anchors.
+- **Which date changes.** With [one workbook iteration](https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel), A3 uses `=IFERROR(XIRR(A1:A3,B1:B3),7)`. D1 and D5 read A3. In `ms-flowedit-serials`, set B2 to −1. Both engines show 7 in A3 and D5. Excel shows 7 in D1 while DNA Calc shows the previous A3 (`3fb9d5acb3333334`). Calculate again and D1 agrees. Compare the same edits in `ms-flowedit-serialspv`. At −0.5 and 2958466 both functions show this discrepancy. At zero or one day before the start, both engines lag in D1 with XIRR. With XNPV only DNA Calc lags. Moving the edit to B3 or allowing a second iteration removes the difference.
+- **Scope and order.** With manual calculation in `ms-flowedit-partial`, calculating A3 alone leaves the old number in DNA Calc while Excel shows 7. Calculating D1 next exposes that difference there. Calculating the sheet updates A3 in both engines and leaves D1 behind in DNA Calc. Row-major calculation agrees. The error cases change the amount or date in the preceding pair and then put the feedback in B3 to compare an error in A2 with an error in A3. See also [the earlier circular reader tests](#when-a-formula-stops-using-its-own-value).
+
+```powershell
+cargo xtask scenario --case ms-flowedit-amounterror --case ms-flowedit-datecell --case ms-flowedit-double --case ms-flowedit-firsterror --case ms-flowedit-last --case ms-flowedit-lastamount --case ms-flowedit-lastpv --case ms-flowedit-later --case ms-flowedit-partial --case ms-flowedit-rowmajor --case ms-flowedit-serials --case ms-flowedit-serialspv --case ms-flowedit-sheet --case ms-flowedit-sign --case ms-flowedit-spill --case ms-flowedit-tries --case ms-flowedit-upper --case ms-flowedit-width --out target/cashflow-edits
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `588c3093ff7a` were compared across 18 workbooks and 179 states. Of 603 formula readings, 504 matched and 99 differed. A fresh Excel session reproduced all 179 states in 18 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-amounterror](ms-flowedit-amounterror/scenario.json) | Put the error in the amount of the preceding pair. | 1 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-datecell](ms-flowedit-datecell/scenario.json) | Put the feedback in the last date and change the preceding amount. | 1 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-double](ms-flowedit-double/scenario.json) | Allow a second iteration for the same negative date. | 0 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-firsterror](ms-flowedit-firsterror/scenario.json) | Replace the preceding date with an error and restore it. | 1 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-last](ms-flowedit-last/scenario.json) | Change the date paired with the circular amount itself. | 0 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-lastamount](ms-flowedit-lastamount/scenario.json) | Keep the feedback in the last date and change its paired amount. | 0 | 0 |
+| [Microsoft / XNPV function](https://support.microsoft.com/en-us/excel/functions/xnpv-function) | [ms-flowedit-lastpv](ms-flowedit-lastpv/scenario.json) | Move the last date before the start in XNPV. | 0 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-later](ms-flowedit-later/scenario.json) | Shift the search away from zero and change which side of a later midpoint contains the rate. | 6 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-partial](ms-flowedit-partial/scenario.json) | Calculate the circular amount alone and then the earlier reader. | 4 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-rowmajor](ms-flowedit-rowmajor/scenario.json) | Calculate the circular amount in row-major order. | 0 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-serials](ms-flowedit-serials/scenario.json) | Compare serial -1, a negative fraction, zero, the day before the start and a date past the calendar. | 3 | 0 |
+| [Microsoft / XNPV function](https://support.microsoft.com/en-us/excel/functions/xnpv-function) | [ms-flowedit-serialspv](ms-flowedit-serialspv/scenario.json) | Use the same serials with XNPV and a fixed rate. | 5 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-sheet](ms-flowedit-sheet/scenario.json) | Calculate the sheet after a manual date edit. | 1 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-sign](ms-flowedit-sign/scenario.json) | Reverse the guess, then compare a same-day pair and a one-day gap. | 14 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-spill](ms-flowedit-spill/scenario.json) | Compare a spilled row of adjacent guesses with MAP and a scalar reader in manual mode. | 17 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-tries](ms-flowedit-tries/scenario.json) | Double the guess across the point where XIRR changes from a number to an error. | 13 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-upper](ms-flowedit-upper/scenario.json) | Move the second amount so the rate is in the upper part of the first interval. | 18 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-flowedit-width](ms-flowedit-width/scenario.json) | Move the guess one binary64 step to either side and return to the middle. | 15 | 0 |
 
 ### When a what-if data table reads another result
 
@@ -2318,7 +2385,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 972 cases against saved Excel readings.
+# Replay all 1003 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.
