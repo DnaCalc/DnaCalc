@@ -86,6 +86,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [A failed model run passes comparison](failed-rerun.md) when the output folder still holds answers from a previous run | DNA Calc 2c1d3a83c |
 | Open | [Two files named scenario.json hide a changed answer](scenario-pair.md) or an entire missing workbook in system comparisons | DNA Calc 0354694cb |
 | Open | [The fuzzer compares a calculated number with a blank](display-twin.md) and reports a data bar fault in four recorded cases | DNA Calc 0534775be |
+| Open | [The formula checker rejects a calculated IFERROR result](overflow-reader.md) that agrees bit for bit with Excel after full calculation | DNA Calc 0534775be |
 | Repaired [7b845bb04][batch] | [The workbook fuzzer flags a correct table expansion](growth-check.md) as a broken reference | DNA Calc 0737b2069 |
 | Repaired [7b845bb04][batch] | [The fuzzer rejects a fixed whole column](whole-reentry.md) because its displayed formula uses the recorded shorthand | DNA Calc d62ca0311 |
 | Repaired [7b845bb04][batch] | [The fuzzer rejects a valid 33rd recalculation wave](wave-limit.md) even though the spill chain finishes correctly | DNA Calc 96f49e65d |
