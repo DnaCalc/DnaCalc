@@ -200,6 +200,8 @@ and a site on the computer itself. On the Windows computer `Try-Update.ps1` in t
 3. Done on 26 December 2026: one round on a Windows computer.
 4. The first public release for Windows has to have the updater inside. A DNA Calc without it (Linux 0.1.0 and 0.2.0) is
    installed anew once.
+5. The folder for DNA Calc, its IDE, CalcVBA and CalcDb is final. No update is published before that, because the updater never deletes a
+   file: [ONE_FOLDER.md](../plan/ONE_FOLDER.md).
 
 Not covered: DNA Calc - Formula Explorer. Its folder has a second copy of DNA Calc, which would stay old. One installer for both
 (INSTALLATION.md, question 1) settles this; the updater then takes that folder as it is.

@@ -20434,6 +20434,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='studio.open']"),
             Action::Into("skin-source", r#"{
                 "schema":"dna.page/1","title":"Bars","root":{"kind":"stack","children":[
+                    {"kind":"part","id":"name","component":"name-box","props":{}},
+                    {"kind":"part","id":"formula","component":"formula-bar","props":{}},
                     {"kind":"part","id":"main","component":"menu-bar","props":{"label":"Main menu","nodes":[
                         {"id":"menu.view","kind":"menu","label":"View","mnemonic":"V","children":[
                             {"id":"menu.view.bar","kind":"button","label":"Formula Bar","mnemonic":"F","command":"shell.toggle-formula-bar"},
@@ -20465,6 +20467,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             }"#),
             Action::Click("[data-command='studio.try-on']"),
             Action::Wait(Check::Rendered("[data-bar=main] [data-node='menu.view']", true)),
+            // The App around a page has no Name Box and no formula bar, so the page brings those that this case reads.
             Action::Wait(Check::Attr("formula-bar", "data-expanded", "false")),
             // The default action, by click on each toolbar and by keys through the menu.
             Action::Click("[data-node='standard.bar']"),

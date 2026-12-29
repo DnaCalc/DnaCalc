@@ -7,8 +7,8 @@
 #   deploy/windows/build-msi.sh PACKAGE_DIR [OUT_DIR]     default OUT_DIR: target/windows-msi
 #
 # Compatibility entry point only: all packaging and provenance checks live in xtask.
-# PACKAGE_DIR must contain both folders and their package-manifest.json. Needs wixl
-# (msitools 0.106 tested): WIXL=/path/to/wixl or wixl on PATH.
+# PACKAGE_DIR must contain both folders and their package-manifest.json. Needs wixl,
+# msibuild and msiinfo (msitools 0.103 and 0.106 tested): WIXL=/path/to/wixl with the others beside it, or all on PATH.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
