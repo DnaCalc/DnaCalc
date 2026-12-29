@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **799 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **809 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,11 +26,11 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 799 or select a group](#run-from-the-repository-root).
+[Run all 809 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
-This snapshot covers all 982 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 992 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -90,6 +90,43 @@ This snapshot covers all 982 workbooks on 29 December 2026. Only the cases under
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 
 ## Further experiments
+
+### An unrelated zero changes how far AutoFilter reaches
+
+[Charles Williams on AutoFilter](https://www.decisionmodels.com/calcsecretsi.htm) describes recalculation of formulas inside the filtered range, including when applying the same criterion again. We asked how far this effect extends outside the list. The tests use the [hidden row from the earlier filter experiments](ms-filterscope-repeat/scenario.json) to make the timing visible.
+
+F1 contains `=SUBTOTAL(9,D4)+0*H2`. D4 holds 8 and H2 is empty. Hide row 4, then filter A1:A3 for amounts below 4. A2 contains 2 and stays visible. A3 contains 4 and drops out. The only difference between the following workbooks is the location of a zero that no formula references.
+
+| Location of zero | Excel F1 after filtering at step 2 | DNA Calc F1 |
+|---|---:|---:|
+| [G8](cw-filterband-short/scenario.json) | 8 | 8 |
+| [H8](cw-filterband-edge/scenario.json) | 0 | 8 |
+| [J8](cw-filterband-beyond/scenario.json) | 0 | 8 |
+
+In the [H8 recording](cw-filterband-edge/excel.json), Excel gives zero (`n:0000000000000000`) and DNA Calc gives 8 (`n:4020000000000000`). Removing the filter and calculating leaves Excel at zero until full calculation. In [manual mode](cw-filterband-manual/scenario.json) the difference first appears on calculation at step 4 and disappears on ordinary calculation after filter removal.
+
+- [Extend the sheet during the test](cw-filterband-live/scenario.json). Start with the zero in G8. Both engines give 8 after filtering and after entering another zero in H8. Reapplying the unchanged filter at step 4 changes Excel to zero. DNA Calc stays at 8.
+- [Keep the readers on row 1](cw-filterband-rows/scenario.json). References to H2 and H3 give zero in Excel, while H1 and H5 give 8. [A criterion accepting both rows](cw-filterband-all/scenario.json) still produces the difference.
+- [Put readers on two sheets](cw-filterband-remote/scenario.json). Both sheets show zero in Excel when the extra reference points to Grid!H2 and 8 when it points to Out!H2. The effect also reaches [through two unchanged formulas](cw-filterband-chain/scenario.json) and [a reference in an unused IF branch](cw-filterband-branch/scenario.json).
+
+```powershell
+cargo xtask scenario --case cw-filterband-all --case cw-filterband-beyond --case cw-filterband-branch --case cw-filterband-chain --case cw-filterband-edge --case cw-filterband-live --case cw-filterband-manual --case cw-filterband-remote --case cw-filterband-rows --case cw-filterband-short --out target/filter-band
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 10 workbooks and 84 states. Of 164 formula readings, 122 matched and 42 differed. A fresh Excel session reproduced all 84 states in 10 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / Autofilter](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filterband-all](cw-filterband-all/scenario.json) | Apply a criterion that retains every row while H2 stays empty. | 4 | 0 |
+| [Charles Williams / Autofilter](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filterband-beyond](cw-filterband-beyond/scenario.json) | Move the unrelated zero to J8. Leave column H empty. | 4 | 0 |
+| [Charles Williams / Autofilter](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filterband-branch](cw-filterband-branch/scenario.json) | Reference H2 only in an unused IF branch. Compare with a literal in the same branch. | 4 | 0 |
+| [Charles Williams / Autofilter](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filterband-chain](cw-filterband-chain/scenario.json) | Read the empty H2 through two formulas that both stay at zero. Compare the direct subtotal. | 4 | 0 |
+| [Charles Williams / Autofilter](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filterband-edge](cw-filterband-edge/scenario.json) | Leave H2 empty and move the unrelated zero to H8. | 4 | 0 |
+| [Charles Williams / Autofilter](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filterband-live](cw-filterband-live/scenario.json) | Start with the zero in G8. Filter once, enter a zero in H8, apply the filter again, and then clear the filter. | 4 | 0 |
+| [Charles Williams / Autofilter](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filterband-manual](cw-filterband-manual/scenario.json) | Switch to manual calculation after hiding. Calculate after applying and removing the filter. | 2 | 0 |
+| [Charles Williams / Autofilter](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filterband-remote](cw-filterband-remote/scenario.json) | Both sheets read the hidden cell on Grid. Compare references to H2 on the two sheets. | 8 | 0 |
+| [Charles Williams / Autofilter](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filterband-rows](cw-filterband-rows/scenario.json) | Place four readers on row 1. Reference a blank in the header row, each data row and a row below the list. | 8 | 0 |
+| [Charles Williams / Autofilter](https://www.decisionmodels.com/calcsecretsi.htm) | [cw-filterband-short](cw-filterband-short/scenario.json) | Leave H2 empty and put an unrelated zero in G8, one column before H. | 0 | 0 |
 
 ### Two subtotals of the same hidden cell can differ by 8 in either direction
 
@@ -1878,7 +1915,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 799 cases against saved Excel readings.
+# Replay all 809 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.

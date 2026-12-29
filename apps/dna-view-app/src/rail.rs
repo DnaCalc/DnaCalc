@@ -124,13 +124,17 @@ pub(super) fn rail(session: Session, inventory: Watch<query::Inventory>, page: &
                         <ul>{answer.body.into_iter().filter_map(|item| match item {
                             InventoryItem::Table(table) if Some(Sheet(table.area.0.0, table.area.0.1)) == sheet() => {
                                 let args = serde_json::to_value(&table).expect("table facts serialize");
-                                Some(add_object(session, "forms.add-table", table.name, args).into_any())
+                                let form = format!("Form that adds rows to {}", table.name);
+                                Some(view! {
+                                    {add_object(session, "forms.add-table", format!("Add {}", table.name), args.clone())}
+                                    {add_object(session, "forms.add-entry-form", form, args)}
+                                }.into_any())
                             }
                             InventoryItem::Chart { object: SourceRef::Object { sheet: owner, name } }
                                 if Some(owner) == sheet() => {
                                     let args = serde_json::to_value(SourceRef::Object { sheet: owner, name: name.clone() })
                                         .expect("chart identities serialize");
-                                    Some(add_object(session, "forms.add-chart", name, args).into_any())
+                                    Some(add_object(session, "forms.add-chart", format!("Add {name}"), args).into_any())
                                 },
                             _ => None,
                         }).collect_view()}</ul>
@@ -143,14 +147,14 @@ pub(super) fn rail(session: Session, inventory: Watch<query::Inventory>, page: &
     }
 }
 
-fn add_object(session: Session, command: &'static str, name: String, args: serde_json::Value) -> impl IntoView {
+fn add_object(session: Session, command: &'static str, label: String, args: serde_json::Value) -> impl IntoView {
     view! {
         <li><button type="button" data-command=command on:click=move |_| {
             let _ = session.run(&Invocation {
                 command: CommandId::new(command),
                 args: args.clone(),
             });
-        }>{format!("Add {name}")}</button></li>
+        }>{label}</button></li>
     }
 }
 

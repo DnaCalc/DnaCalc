@@ -526,6 +526,13 @@ pub struct BeforePaste {
     way: Way,
 }
 
+fn carried_view_part(
+    part: &calc_doc_model::ViewPart,
+    change: &calc_fml::reference::StructuralEdit,
+) -> Option<calc_doc_model::ViewPart> {
+    part.mapped(|area, spill| if spill { change.cell(area.first()).map(GridArea::cell) } else { change.area(area) })
+}
+
 enum SkinHistory {
     Single(calc_session_types::HistoryEntry),
     /// One entry whose edits show `sheet`, a sheet they insert or unhide, with these cells selected or those
@@ -2416,34 +2423,7 @@ impl HostSession {
                 revision,
             }) => self.insert_template(bytes, name, revision, &mut receipt),
             SkinIntent::Command(command) => {
-                let coordinates = match &command {
-                    crate::WorkbookCommand::ShiftCells {
-                        area, down, insert, ..
-                    } => Some(calc_fml::reference::StructuralEdit::ShiftCells {
-                        area: *area,
-                        down: *down,
-                        insert: *insert,
-                    }),
-                    crate::WorkbookCommand::Table {
-                        change: change @ (crate::TableChange::InsertColumn { cells, .. }
-                            | crate::TableChange::DeleteColumn { cells, .. }), ..
-                    } => Some(calc_fml::reference::StructuralEdit::ShiftCells {
-                        area: *cells,
-                        down: false,
-                        insert: matches!(change, crate::TableChange::InsertColumn { .. }),
-                    }),
-                    crate::WorkbookCommand::Table {
-                        change: crate::TableChange::ShiftRow { part, cells, insert }, ..
-                    } => self.host.model().definitions().tables().iter().find(|table| table.part == *part)
-                        .filter(|table| !(*insert && self.host.model().table_is_empty(table)))
-                        .and_then(|table| crate::tables::shifted_rows(table, *cells, *insert))
-                        .map(|area| calc_fml::reference::StructuralEdit::ShiftCells { area, down: true, insert: *insert }),
-                    crate::WorkbookCommand::Paste(plan) => plan.coordinates(),
-                    crate::WorkbookCommand::PivotMove { sheet, part, destination, .. } => {
-                        crate::pivot::location_coordinates(&self.host, *sheet, part, destination)
-                    }
-                    _ => None,
-                };
+                let coordinates = self.command_coordinates(&command);
                 let after_selection = match &command {
                     crate::WorkbookCommand::Paste(plan) => plan.selection().map(Shown::from),
                     crate::WorkbookCommand::Sheet {
@@ -3222,6 +3202,44 @@ impl HostSession {
     ) -> Result<Vec<CellEdit>, IntentError> {
         crate::pivot::prepare_refresh(&self.host, sheet, self.host.revision().get(), part)
             .map_err(IntentError::Workbook)
+    }
+
+    /// How `command` moves the cells after it, when it moves any: references, scope and what a view stands on go along.
+    fn command_coordinates(&self, command: &crate::WorkbookCommand) -> Option<calc_fml::reference::StructuralEdit> {
+        match command {
+            crate::WorkbookCommand::ShiftCells {
+                area, down, insert, ..
+            } => Some(calc_fml::reference::StructuralEdit::ShiftCells {
+                area: *area,
+                down: *down,
+                insert: *insert,
+            }),
+            crate::WorkbookCommand::Table {
+                change: change @ (crate::TableChange::InsertColumn { cells, .. }
+                    | crate::TableChange::DeleteColumn { cells, .. }), ..
+            } => Some(calc_fml::reference::StructuralEdit::ShiftCells {
+                area: *cells,
+                down: false,
+                insert: matches!(change, crate::TableChange::InsertColumn { .. }),
+            }),
+            crate::WorkbookCommand::Table {
+                change: crate::TableChange::ShiftRow { part, cells, insert }, ..
+            } => self.host.model().definitions().tables().iter().find(|table| table.part == *part)
+                .filter(|table| !(*insert && self.host.model().table_is_empty(table)))
+                .and_then(|table| crate::tables::shifted_rows(table, *cells, *insert))
+                .map(|area| calc_fml::reference::StructuralEdit::ShiftCells { area, down: true, insert: *insert }),
+            crate::WorkbookCommand::Paste(plan) => plan.coordinates(),
+            crate::WorkbookCommand::PivotMove { sheet, part, destination, .. } => {
+                crate::pivot::location_coordinates(&self.host, *sheet, part, destination)
+            }
+            _ => None,
+        }
+    }
+
+    /// `part` after `command`, whose edits [`Self::prepare_workbook_command`] gives: what stands on cells that the
+    /// command moves goes along. `None` when nothing moves.
+    pub fn carried_view_part(&self, part: &calc_doc_model::ViewPart, command: &crate::WorkbookCommand) -> Option<calc_doc_model::ViewPart> {
+        carried_view_part(part, &self.command_coordinates(command)?)
     }
 
     /// Plan a workbook command as the edits of one transaction, without changing the workbook.
@@ -4654,13 +4672,7 @@ impl HostSession {
         coordinates: Option<&calc_fml::reference::StructuralEdit>,
     ) {
         if let Some(change) = coordinates
-            && let Some(view_part) = self.host.model().view_part().mapped(|area, spill| {
-                if spill {
-                    change.cell(area.first()).map(GridArea::cell)
-                } else {
-                    change.area(area)
-                }
-            })
+            && let Some(view_part) = carried_view_part(self.host.model().view_part(), change)
         {
             edits.push(CellEdit::View(Arc::new(view_part)));
         }
