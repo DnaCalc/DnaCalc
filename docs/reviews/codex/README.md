@@ -44,6 +44,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 ## Waiting for Excel
 
+- [Removing subtotals when an original sale has a formula beginning with SUBTOTAL](excel-questions/remove-subtotal.md)
 - [Cutting a formula that uses a name defined through a second local name](excel-questions/cut-nested.md)
 - [Counting a cross-sheet reference through parentheses or another name](excel-questions/span-wrappers.md)
 - [Pasting into another workbook after changing the copied cells](excel-questions/paste-workbooks.md)
