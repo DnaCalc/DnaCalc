@@ -40,11 +40,11 @@ The type universe is the **core** of `CalcValue` (`CoreValue` in calc-value), as
 | Error | Yes, each one that a cell can hold as a constant, such as `#N/A` | Yes, each of the 14 | None |
 | Empty | Yes. The cell is empty, so `ISBLANK` is TRUE | Only for a cell without a formula. A formula that reads an empty cell gives 0 | None |
 
-The other three core types are not values of one cell:
+The other three core types belong to the type universe too, but stay inside the calculation. They pass between functions and are not the value of one cell:
 
 | Type | What happens |
 |---|---|
-| Array | An input is one cell, so an array is refused. To change a range, name its cells. A result is one cell too: of a spill, each cell has its own value. Where one cell holds an array, as `GROUPBY` can give, the result is the first value, which is the one the cell shows |
+| Array | Free inside the calculation. At the interface it is refused as an input and never given as a result: there, an array is its cells (2.2) |
 | Reference | Refused as an input. No cell shows one |
 | Missing | Refused as an input. It is an argument left out, and exists only inside a call |
 
@@ -65,6 +65,32 @@ The other three core types are not values of one cell:
 | The view | `RawValue`: `Number` by its bits, `Text`, `Logical`, `Error`, `Blank` | `Other` |
 
 A refused input is refused before the first trial, with the cell and the type. An answer is always one of the five types or an obstacle.
+
+### 2.2 Arrays
+
+An array is a full member of the type universe. Formulas take arrays, hand them on and spill them, and fast-calc evaluates all of that as an ordinary calculation does. The interface for trials, slopes and solvers speaks of cells only.
+
+**Where arrays occur.** Of the 518 functions in the catalogue, 33 are listed as giving an array. About 200 take a whole range or array. Most of the others take single values and are worked out for each element when given an array.
+
+| Kind | Examples | Slope of each result cell |
+|---|---|---|
+| Element by element | `A1:A9*B1:B9`, `SQRT(A1:A9)`, `IF` over a range, `MAP` | For the elements it was made from |
+| Moves values | `TRANSPOSE`, `VSTACK`, `TAKE`, `INDEX` of a row, `WRAPROWS`, `XLOOKUP` of a row | 1 for the cell the value came from |
+| Moves values by their size | `SORT`, `SORTBY`, `FILTER`, `UNIQUE` | The same as long as order and choice stay. Doubtful at a tie or at the border of the condition |
+| Mixes values | `MMULT`, `MINVERSE`, `LINEST`, `TREND`, `GROWTH`, `SCAN`, `BYROW`, `GROUPBY` | For every cell it read |
+| Many to one | `SUM`, `SUMPRODUCT`, `MDETERM`, `REDUCE`, `FORECAST.ETS` | An ordinary slope |
+| Counts or makes text | `FREQUENCY`, `MODE.MULT`, `TEXTSPLIT` | 0 or none |
+| Size from a value | `SEQUENCE(A1)`, `DROP(A1:B9,A2)`, `FILTER` | None for the size, which is a whole number. The values have slopes while the size stays |
+
+**At the interface an array is its cells:**
+
+- **Inputs.** To change a range, name its cells. Each has its own value, type and `Domain`. A cell filled by a spill isn't an input, because its value belongs to the formula.
+- **Results.** Each cell of a spill is a result of its own, with its own value and slopes. The slopes of an array are therefore the ordinary table of result cells by input cells, and no slope is itself an array.
+- **Size.** The list of cells is fixed when the search begins, and a spill can grow or shrink from trial to trial. A cell that the spill no longer reaches is empty. A cell that wasn't named isn't reported, so a caller names the largest range it expects, or a cell that sums the spill (`=SUM(H1#)`) or counts it (`=ROWS(H1#)`).
+- **A blocked spill** gives `#SPILL!` in its first cell and leaves the others empty, as in the sheet.
+- **An array held in one cell**, as `GROUPBY` can give, shows its first value, and that is the result.
+
+**Why cells and not arrays.** Solvers work with a list of numbers, whatever shape it has in the sheet, and so does Excel's Solver: a range of changing cells or constraints means its cells. With arrays at the interface, every caller would have to deal with shapes that change between trials. A helper in the library turns a range into its cells, row by row.
 
 ## 3. Uses and sizes
 
@@ -121,7 +147,7 @@ impl HostState {
 | Lookups (`INDEX`, `MATCH`, `XLOOKUP`, `VLOOKUP`), `COUNTIF` | Yes | For the value that is returned. For the key, 0 or doubtful, with a warning |
 | Text, logical or date in between | Yes | 0 through a text or logical, with a warning. A date is a number |
 | An error such as `#N/A` | The error. It's a value | None |
-| Arrays and spills | Yes, also when they change size | For each cell. None if the size changes with the step |
+| Arrays and spills (2.2) | Yes, also when they change size | For each cell. None if the size changes with the step |
 | `LET`, `LAMBDA`, `MAP`, `REDUCE` | Yes | By steps |
 | `OFFSET`, `INDIRECT` | Yes, with the cells they reach in this trial | For the cells reached. Doubtful for the address |
 | `NOW`, `TODAY` | Yes. The clock stands still during a search | Yes |
@@ -185,7 +211,7 @@ The values always come from the ordinary evaluator. The tape adds only the slope
 Three sources, tried in this order:
 
 1. **A rule.** For formulas over single numbers with arithmetic, `IF` and functions whose derivative is known. The first set: the operators, `EXP`, `LN`, `LOG10`, `SQRT`, `SIN`, `COS`, `ABS`, `MIN`, `MAX`, `NORM.S.DIST` and `NORM.S.INV`. The formula is walked once, and the value found on the way must have the bits of the evaluator's. If not, the rule isn't used.
-2. **A sum.** `SUM`, `SUMPRODUCT` and `AVERAGE` over ranges, where the slope is 1, the other factor, or one part of the count.
+2. **A sum.** `SUM`, `SUMPRODUCT` and `AVERAGE` over ranges, where the slope is 1, the other factor, or one part of the count. The range can be cells of a spill. An array elsewhere in the calculation doesn't switch off rules or sums.
 3. **Small steps in one formula.** For everything else, that one formula is evaluated again by the ordinary evaluator with one number it reads moved a little up and then down. Nothing else is calculated. So every function works, and a rule only makes it faster and more exact.
 
 The steps are 6.055E-6 of the number's size, the cube root of 2⁻⁵². If the slopes to both sides differ by more than a thousandth, steps 100 and 10,000 times as large are tried. A gap that grows with the step only means that the formula is strongly curved, and the slope of the smaller step stands. This matters: near the minimum of a square every step looks uneven, and that is where a search ends. A gap that stays is a kink or a jump. Functions that solve an equation themselves (`IRR`, `RATE`, `XIRR`, `YIELD`) stop when they are near enough, so they begin with the larger step.
@@ -289,6 +315,7 @@ Trying the 3,002 inputs one at a time takes at least 3,002 trials, about 12 s. T
 
 - **Precision as displayed.** Every cell is then rounded and every slope is 0 or a jump. The answer is "none", with that reason.
 - **Rules for more functions** come when a real workbook spends its time in steps. A formula that is stepped over a range of 10,000 moving cells is evaluated 20,000 times, and that is where a rule pays first. Until there is one, the survey says so.
+- **Large array formulas.** One that is stepped is worked out twice, as a whole, for each moving cell it reads. If it is most of the model, the tape costs about as much as trying the inputs one at a time. With 200 moving cells it took the time of about 140 to 450 trials. The slopes are right, but nothing is gained. Rules for arithmetic element by element, `MMULT` and the functions that only move values would change that, and come first when a real model needs them.
 - **User functions.** One that declares itself free of side effects is stepped like any other. It can't give its own slopes.
 
 ## 7. Goal Seek
@@ -374,6 +401,7 @@ Data tables share this code, so every change passes the repository's gate for pe
 
 - **Real workbooks.** `trials_in_workbooks_give_the_bits_of_a_calculation` in `calc-host/tests/trials.rs` compares fast-calc with the judge. It reads the Solver's own names from each workbook in a folder and makes seven trials for each set-up: a small move of all inputs, double, the other sign, zero, a half, one more, and one input alone. It counts the values that moved, because a set-up in which nothing moves proves nothing.
 - **Every type in 2.1**, as an input and as a result, fast-calc against the judge, with a list of those refused. Through Rust, the C library and the view.
+- **Arrays**: every kind in 2.2, fast-calc against the judge in every cell of the spill, with trials that make it grow, shrink, run into a filled cell and come out empty; slopes against whole trials.
 - **Every row of the table in section 5**, fast-calc against the judge.
 - **Every function in the catalogue** has an entry in `allows`. Each one that says "steps" is stepped once with ordinary arguments.
 - **Gradients**: forward and backward agree; known derivatives come out right; `changes` gives what whole trials give, for numbers, texts and logicals; every slope in the real set-ups agrees with whole trials or is marked doubtful. A small gradient search, in the tests only, solves problems with a known answer.
@@ -433,6 +461,8 @@ All changing cells of the 139 set-ups were moved. In 94 of them some slope isn't
 - **Where the local slopes came from**: of 17,046 formulas, 7,923 by rules, 1,638 by sums, 7,462 by steps, and 23 had no value. 62 of the 94 set-ups needed no steps. No rule gave another value than the evaluator.
 - **Time of the tape against one trial**: a quarter of the set-ups below 0.4, half below 0.9, three quarters below 2.2, the worst 18.
 - **Chain of 1,000 formulas**: trial 2.6 ms, tape 1.2 ms, backward 0.07 ms.
+- **Arrays**: 50 formulas of all the kinds in 2.2, each in three trials. All 4,800 values compared are the same as in the sheet, bit by bit, including spills that change size. All slopes agree with whole trials within 1E-6. Spills that are blocked, too large or empty, ties, and texts, errors and logicals among the numbers also give what the sheet gives.
+- **Time of the tape for one large array formula**, in trials, with 50 and 200 moving cells: arithmetic element by element 44 and 163, `SORT` 39 and 137, `MMULT` 61 and 249, `LINEST` 73 and 311, `SCAN` 82 and 448. `SUMPRODUCT`, which has a rule: 5 and 15.
 - **Noise of functions**: 22 functions were stepped alone. With the two-sided step of 6.2 most slopes were right to 1E-10, `RATE` and `YIELD` to 1E-9, and `XIRR` only to 6E-5, because its search stops early.
 
 ## Appendix B. What Excel does
