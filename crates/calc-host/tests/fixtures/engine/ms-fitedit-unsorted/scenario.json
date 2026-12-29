@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fitedit-unsorted",
+  "shape": [
+    "fitedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "FORECAST.ETS function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/forecast-ets-function",
+    "statement": "FORECAST.ETS supports automatic or explicit seasonality and can fill missing observations in a time series."
+  },
+  "description": "Supply the upper boundary inputs in reverse time order.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 47,
+          "A2": 25,
+          "A3": 15,
+          "A4": "=4+D1*2^-49",
+          "B1": 5,
+          "B2": 3,
+          "B3": 2,
+          "B4": 1,
+          "C1": 92,
+          "C2": 1,
+          "D1": 0,
+          "E1": "=FORECAST.ETS(C1,B1:B4,A1:A4,0,C2)",
+          "E2": "=FORECAST.ETS.STAT(B1:B4,A1:A4,8,0,C2)",
+          "E3": "=FORECAST.ETS.CONFINT(C1,B1:B4,A1:A4,0.95,0,C2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!D1",1],
+    ["set","Grid!D1",-1],
+    ["set","Grid!D1",0],
+    ["set","Grid!C2",0],
+    ["set","Grid!C2",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

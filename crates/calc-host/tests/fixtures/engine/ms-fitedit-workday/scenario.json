@@ -1,0 +1,56 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fitedit-workday",
+  "shape": [
+    "fitedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "FORECAST.ETS function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/forecast-ets-function",
+    "statement": "FORECAST.ETS supports automatic or explicit seasonality and can fill missing observations in a time series."
+  },
+  "description": "Clear the June date in ten monthly observations taken on the last weekday, then restore it.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 45016,
+          "A2": 45044,
+          "A3": 45077,
+          "A4": 45107,
+          "A5": 45138,
+          "A6": 45169,
+          "A7": 45198,
+          "A8": 45230,
+          "A9": 45260,
+          "A10": 45289,
+          "B1": 1,
+          "B2": 2,
+          "B3": 3,
+          "B4": 4,
+          "B5": 5,
+          "B6": 6,
+          "B7": 7,
+          "B8": 8,
+          "B9": 9,
+          "B10": 10,
+          "C1": 45334,
+          "C2": 1,
+          "E1": "=FORECAST.ETS(C1,B1:B10,A1:A10,0,C2)",
+          "E2": "=FORECAST.ETS.STAT(B1:B10,A1:A10,8,0,C2)",
+          "E3": "=FORECAST.ETS.CONFINT(C1,B1:B10,A1:A10,0.95,0,C2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A4",null],
+    ["set","Grid!C2",0],
+    ["set","Grid!C2",1],
+    ["set","Grid!A4",45107],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
