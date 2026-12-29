@@ -32,4 +32,6 @@ With the [0.3.1 module](https://github.com/DnaCalc/DnaCalc/releases/tag/librarie
 
 [`Export-DnaTable`](../../../crates/calc-hosting-ffi/powershell/DnaCalc/DnaCalc.psm1#L290-L302) turns enums into strings. [`DnaCalcError` is an enum](../../../crates/calc-hosting-ffi/dotnet/DnaCalc/Native.cs#L105-L119) with [its own error conversion](../../../crates/calc-hosting-ffi/dotnet/DnaCalc/Native.cs#L160-L169) if passed as a value. Check other table columns containing a mix of errors and ordinary text. The [two-sheet problem](split-table.md) is independent: no sheet switch or date here.
 
+The same conversion also changes a typed empty cell into text. In a new workbook, `$one = Get-DnaCell $book B2` gives `DnaCalcEmpty`. Run `[pscustomobject]@{Item='Bread';Price=$one} | Export-DnaTable $book D1` and `Set-DnaCell $book G2 $one`. `COUNTA` on B2, E2 and G2 gives 0, **1**, 0 both immediately and on reopening, on both builds. This differs from [passing a null](table-blank.md), which stops the export.
+
 Tested release 0.3.1 and isolated master `588c3093ff7ac2e9d9e432896da5049fc68d2192` on Linux x86-64, Rust 1.94.1, .NET SDK 10.0.405 and PowerShell 7.6.9, default module settings (en-US, automatic calculation). No random inputs, macros or external data. Reviewed `acc14436c`, `0e736e204` and `af2dd978a`, the tracker and earlier reports. No Windows run.
