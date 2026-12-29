@@ -406,6 +406,48 @@ impl UserFunction for CallerProbe {
     }
 }
 
+/// What an add-in's function reads about the formula it is in: GET.FORMULA, and `Range.FormulaR1C1` of the caller. It counts its calls.
+#[derive(Debug)]
+struct OwnFormula(Rc<Cell<u32>>);
+impl UserFunction for OwnFormula {
+    fn call(&self, _: &[CalcValue]) -> Result<CalcValue, String> {
+        panic!("invocation required")
+    }
+    fn call_with_context(&self, _: &[CalcValue], context: &mut dyn UserFunctionContext) -> Result<CalcValue, String> {
+        self.0.set(self.0.get() + 1);
+        let at = context.caller().unwrap();
+        let own = CalcValue::reference(calc_value::ReferenceLike::cell(at));
+        context.information(calc_xll_values::XLF_GET_FORMULA, &[own], Some(at.sheet())).map_err(|(_, why)| why)
+    }
+}
+
+/// The example workbook of Jinx, saved by Excel: `=@jinx.multiplyAndAdd(R[-3]C,R[-2]C,R[-1]C)` in an ordinary formula, and
+/// `=jinx.transpose(R[-4]C:R[-2]C[1])` in an array formula. In manual calculation `Range.Dirty` waits for the next one.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_add_ins_function_reads_its_own_formula_and_dirty_calls_it_again() {
+    let (host, model, _) = blank_report();
+    let calls = Rc::new(Cell::new(0));
+    let mut functions = CallableTable::new();
+    for name in ["Own.Formula", "_xll.Own.Formula"] {
+        functions.register_provider(calc_fml::CallableProvider::Xll, None, name, Rc::new(OwnFormula(Rc::clone(&calls))), None).unwrap();
+    }
+    host.session.borrow_mut().set_user_functions(functions);
+    model.context_changed(&host.session.borrow());
+    invoke_kind(&model, &range(&model, "B4"), "Formula", InvokeKind::Put, vec![AutoValue::text("=Own.Formula(B1,C2)")]).unwrap();
+    invoke_kind(&model, &range(&model, "D4:E4"), "FormulaArray", InvokeKind::Put, vec![AutoValue::text("=Own.Formula(D1:D2)")]).unwrap();
+    assert_eq!(text(&model, &range(&model, "B4"), "Value2"), "=@Own.Formula(R[-3]C,R[-2]C[1])");
+    assert_eq!(text(&model, &range(&model, "E4"), "Value2"), "=Own.Formula(R[-3]C:R[-2]C)");
+
+    let app = model.application();
+    invoke_kind(&model, &app, "Calculation", InvokeKind::Put, vec![AutoValue::I4(-4135)]).unwrap();
+    let before = calls.get();
+    invoke_kind(&model, &range(&model, "B2:B9"), "Dirty", InvokeKind::Method, vec![]).unwrap();
+    assert_eq!(calls.get(), before);
+    invoke_kind(&model, &app, "Calculate", InvokeKind::Method, vec![]).unwrap();
+    assert_eq!(calls.get(), before + 1);
+}
+
 /// A function in an array formula is called from all cells of the array (Microsoft's reference on Application.Caller).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

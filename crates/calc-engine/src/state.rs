@@ -2372,6 +2372,20 @@ impl EngineState {
         self.pending.extend(nodes);
     }
 
+    /// Makes the formulas in `areas` pending with all that read them, as Excel's `Range.Dirty` does: the next
+    /// recalculation calculates them.
+    pub fn mark_areas_pending(&mut self, inputs: &ModelRoot, areas: &[GridArea]) {
+        let roots: BTreeSet<NodeId> = areas.iter()
+            .flat_map(|area| self.by_anchor.range(area.first()..=area.last()).filter(|(at, _)| area.contains(**at)))
+            .map(|(_, node)| *node)
+            .collect();
+        let dirty = crate::recalc::dirty_closure(self, inputs, roots.clone(), &|node| crate::recalc::invalidation_areas(self, inputs, node))
+            .members()
+            .to_vec();
+        self.pending.extend(roots);
+        self.contract.invalidate(dirty);
+    }
+
     /// Makes every formula node pending, so that the next recalculation calculates every formula,
     /// as Excel's full calculation (`CalculateFull`, Ctrl+Alt+F9) does. Each node keeps its bound
     /// plan and its edges: nothing is compiled again and the graph is not rebuilt.

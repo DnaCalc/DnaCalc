@@ -831,8 +831,7 @@ fn own_formula(
         }
         ask(calc_xll_values::XLF_GET_CELL, &[CalcValue::number(6.), reference])?
     } else {
-        // GET.FORMULA has no `@` either, and is always in the R1C1 form.
-        let own = ask(calc_xll_values::XLF_GET_FORMULA, &[reference.clone()])?;
+        let own = ask(super::information::ORDINARY_FORMULA, &[reference.clone()])?;
         if r1c1 {
             own
         } else {
