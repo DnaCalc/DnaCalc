@@ -21,6 +21,10 @@ on:
         description: "One group of cases alone, for a try in the browsers (not in the window)"
         type: string
         default: ""
+      safari-on:
+        description: "Safari alone: on which Mac. When no macos-15 is to be had, macos-26-intel often is"
+        type: string
+        default: "macos-15"
 permissions:
   contents: read
   # To take the page of an earlier run.
@@ -70,7 +74,7 @@ jobs:
           ${{ fromJSON(contains(inputs.parts, 'browsers') && '[
           {"machine": "ubuntu-24.04", "browser": "chromium"}, {"machine": "ubuntu-24.04", "browser": "firefox"},
           {"machine": "windows-2025", "browser": "chromium"}, {"machine": "windows-2025", "browser": "firefox"},
-          {"machine": "macos-15", "browser": "safari"}]' || '[{"machine": "macos-15", "browser": "safari"}]') }}
+          {"machine": "macos-15", "browser": "safari"}]' || format('[{{"machine": "{0}", "browser": "safari"}}]', inputs.safari-on)) }}
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 300
     steps:
