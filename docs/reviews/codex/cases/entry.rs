@@ -448,35 +448,47 @@ fn undo_linked_total() {
     assert_eq!(results, [(true, true); 4]);
 }
 
+fn enter(book: &mut HostSession, at: CellKey, text: &str) {
+    use calc_host::{SkinIntent, Unobserved, WorkBudget};
+    assert!(book.dispatch(SkinIntent::EnterCell { at, text: text.into() }).accepted());
+    while book.has_pending_calculation() {
+        book.advance(WorkBudget::UNLIMITED, &mut Unobserved);
+    }
+}
+
+fn calculated(book: &HostSession, cell: CellKey) -> f64 {
+    use calc_host::{ProjectedValue, ProjectionRequest};
+    let page = calc_host::project(book.host(), &ProjectionRequest { cells: vec![cell] }).unwrap();
+    let held = page.cells()[0].value();
+    assert!(matches!(held, ProjectedValue::Calculated { .. }));
+    held.shown().unwrap().as_number().unwrap()
+}
+
+fn slopes_at(book: &HostSession, x: CellKey, value: f64, y: CellKey, expected: f64) -> [calc_host::Slope; 2] {
+    use calc_host::{Domain, Input, value::CalcValue};
+    book.host().with_fast_calc(|fast| {
+        let point = fast.point(&[Input { cell: x, may_be: Domain::Number }], &[CalcValue::number(value)], &[y]);
+        assert_eq!(point.value(0), &Ok(CalcValue::number(expected)));
+        [point.forward(&[1.]).remove(0), point.backward(&[1.]).remove(0)]
+    }).unwrap()
+}
+
 #[test]
 fn rate_at_zero() {
-    use calc_host::{Domain, Input, ProjectedValue, ProjectionRequest, SkinIntent, Slope, Unobserved, WorkBudget, value::CalcValue};
+    use calc_host::Slope;
 
     let mut wrong = Vec::new();
     for rate in ["20", "=IF(A1<>0,20,-3)", "=IF(A1,20,-3)"] {
         let mut book = HostSession::open(Arc::new(MemorySource::new(blank_package())), &Default::default(), Default::default()).unwrap();
         let [x, price, total] = [1, 2, 3].map(|c| CellKey::new(book.host().sheets()[0].id(), 1, c).unwrap());
-        let enter = |book: &mut HostSession, at, text: &str| {
-            assert!(book.dispatch(SkinIntent::EnterCell { at, text: text.into() }).accepted());
-            while book.has_pending_calculation() {
-                book.advance(WorkBudget::UNLIMITED, &mut Unobserved);
-            }
-        };
         enter(&mut book, x, "0");
         enter(&mut book, price, rate);
         enter(&mut book, total, "=A1*B1");
-        let slopes = book.host().with_fast_calc(|fast| {
-            let point = fast.point(&[Input { cell: x, may_be: Domain::Number }], &[CalcValue::number(0.)], &[total]);
-            assert_eq!(point.value(0), &Ok(CalcValue::number(0.)));
-            [point.forward(&[1.]).remove(0), point.backward(&[1.]).remove(0)]
-        }).unwrap();
+        let slopes = slopes_at(&book, x, 0., total, 0.);
         println!("B1 {rate}, C1 at zero: {slopes:?}");
         for value in [-0.125_f64, 0., 0.125, -0.0009765625, 0.0009765625] {
             enter(&mut book, x, &value.to_string());
-            let page = calc_host::project(book.host(), &ProjectionRequest { cells: vec![total] }).unwrap();
-            let held = page.cells()[0].value();
-            assert!(matches!(held, ProjectedValue::Calculated { .. }));
-            let actual = held.shown().unwrap().as_number().unwrap();
+            let actual = calculated(&book, total);
             println!("A1={value}, C1={actual}");
             assert_eq!(actual.to_bits(), (20. * value).to_bits());
         }
@@ -489,4 +501,37 @@ fn rate_at_zero() {
         }
     }
     assert!(wrong.is_empty(), "expected slope 20 or a doubtful rate: {wrong:?}");
+}
+
+// Compare a two-cell model with ordinary worksheet edits on both sides of a jump.
+fn jump_at_zero(formulas: &[&str], expected: impl Fn(f64) -> f64) {
+    use calc_host::Slope;
+
+    let mut wrong = Vec::new();
+    for &formula in formulas {
+        let mut book = HostSession::open(Arc::new(MemorySource::new(blank_package())), &Default::default(), Default::default()).unwrap();
+        let [x, y] = [1, 2].map(|c| CellKey::new(book.host().sheets()[0].id(), 1, c).unwrap());
+        enter(&mut book, x, "0");
+        enter(&mut book, y, formula);
+        for value in [-0.125_f64, -0.0009765625, 0., 0.0009765625, 0.125] {
+            enter(&mut book, x, &value.to_string());
+            let actual = calculated(&book, y);
+            assert_eq!(actual.to_bits(), expected(value).to_bits());
+            let slopes = slopes_at(&book, x, value, y, actual);
+            println!("{formula}, A1={value}, B1={actual}: {slopes:?}");
+            for slope in slopes {
+                match slope {
+                    Slope::By { slope: 0., .. } if value != 0. => (),
+                    Slope::Doubtful { at, .. } if value == 0. && at == y => (),
+                    other => wrong.push((formula, value, other)),
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "expected doubt at the jump and zero on either side: {wrong:?}");
+}
+
+#[test]
+fn numeric_condition() {
+    jump_at_zero(&["=IF(A1<>0,12,A1*7+4)", "=IF(A1,12,A1*7+4)"], |x| if x == 0. { 4. } else { 12. });
 }

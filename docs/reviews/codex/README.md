@@ -34,6 +34,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [A monthly Board total splits by time of day](board-month.md) into two January lanes with partial totals | DNA Calc 851ef0fbf |
 | Open | [The Model map reverses a reinforcing loop](feedback-direction.md) by following an error fallback the worksheet never used | DNA Calc 851ef0fbf |
 | Open | [A rising total gets a negative slope](rate-at-zero.md) at zero, with no warning in either direction | DNA Calc c10a5086e |
+| Open | [An IF result jumps from 4 to 12](numeric-condition.md) but its slope reads 7 unless the condition spells out the comparison with zero | DNA Calc 2c1d3a83c |
 | Open | [An error in the first label hides a good What-if range](whatif-label.md) with no warning, even though the worksheet still holds both rows | DNA Calc 8016095dc |
 | Open | [Undo stops at a combined name removal and sheet visibility change](visibility.md) in a skin client | DNA Calc 30e6bf97d |
 | Open | [A macro finds no sort fields in a reopened table](table-sort-key.md) and gets error 1004 when it reapplies the saved sort | DNA Calc 851ef0fbf |
