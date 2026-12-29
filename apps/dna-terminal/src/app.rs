@@ -6,7 +6,7 @@ use crate::window::Window;
 use calc_skin::editor::replace_text;
 use calc_skin::query::{self, InputEditor, ViewPartFacts};
 use calc_skin::{
-    AnchorId, BindingKind, BindingRead, BindingSnapshot, BindingValue, Bound, InputPolicy, ModelChange, Page, PageNode, Provenance, RawValue,
+    AnchorId, BindingKind, BindingRead, BindingSnapshot, BindingValue, Bound, InputPolicy, ModelChange, Page, PageNode, PageTab, Provenance, RawValue,
     RowPage, WorkbookCell,
 };
 use dna_skin_runtime::commands::KeyInput;
@@ -173,6 +173,8 @@ fn wrapped(text: &str, width: u16) -> Vec<String> {
 /// Lays a page out: every part gets its lines, one below the other or side by side where there is room.
 struct Layouter<'a> {
     app: &'a App,
+    /// The pages of the App, where it has more than one.
+    pages: &'a [PageTab],
     snapshot: Option<&'a BindingSnapshot>,
     /// Where each part of the tree is: the numbers of the children on the way to it.
     path: Vec<usize>,
@@ -239,6 +241,12 @@ impl Layouter<'_> {
                     "action-button" => {
                         let item = self.item(Item::Button { label: label.into() });
                         self.put(x, y, width, format!("[ {label} ]"), PLAIN, Some(item));
+                        y + 1
+                    }
+                    "page-link" => {
+                        let to = text("page").and_then(|name| self.pages.iter().position(|page| page.label.eq_ignore_ascii_case(name)));
+                        let item = to.map(|to| self.item(Item::Tab(Vec::new(), to)));
+                        self.put(x, y, width, format!("[ {label} ]"), if item.is_some() { PLAIN } else { QUIET }, item);
                         y + 1
                     }
                     "chart" => {
@@ -416,7 +424,7 @@ impl Window {
                 app.held = Some(Rc::new(read));
             }
             let held = app.held.clone();
-            let mut layouter = Layouter { app, snapshot: held.as_deref(), path: Vec::new(), laid: Laid::default() };
+            let mut layouter = Layouter { app, pages: if let PageNode::Tabs { tabs } = &page.root { tabs } else { &[] }, snapshot: held.as_deref(), path: Vec::new(), laid: Laid::default() };
             let mut height = layouter.node(&page.root, 0, 0, width);
             if page.input == InputPolicy::Batched {
                 let apply = layouter.item(Item::Apply);

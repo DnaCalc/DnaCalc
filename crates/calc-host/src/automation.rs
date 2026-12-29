@@ -1033,6 +1033,11 @@ impl WorkbookAutomation {
             && (calc_value::workbook_names_equal(&self.book_full_name(&meta), name)
                 || calc_value::workbook_names_equal(book_name(&self.book_full_name(&meta)), name)))
     }
+    /// The macro a file assigns to a button or shape, with this workbook's name in place of `[0]`, as Excel shows it.
+    pub fn shown_assignment(&self, stored: &str) -> String {
+        let book = self.metadata().map(|meta| book_name(&self.book_full_name(&meta)).to_owned());
+        book.map_or_else(|_| stored.to_owned(), |book| drawing_facts::shown_macro(Some(stored), &book))
+    }
     /// The worksheet object identity for `sheet` in the current snapshot.
     pub fn worksheet_object(&self, sheet: SheetId) -> Result<ObjectRef, AutoError> {
         let meta = self.metadata()?;

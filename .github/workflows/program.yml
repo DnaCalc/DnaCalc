@@ -103,16 +103,8 @@ jobs:
         run: |
           sudo safaridriver --enable
           mkdir -p target/result
-          # The test's window is larger than this machine's screen at first, and the screen must not go to sleep.
+          # The screen must not go to sleep. Leave its size alone: a change of it cost us the connection to the machine.
           caffeinate -dimsu > /dev/null 2>&1 &
-          cat > "$RUNNER_TEMP/screen.swift" <<'SWIFT'
-          import CoreGraphics
-          let screen = CGMainDisplayID()
-          let modes = (CGDisplayCopyAllDisplayModes(screen, nil) as? [CGDisplayMode] ?? []).filter { $0.width >= 1280 && $0.height >= 1080 }
-          if let mode = modes.min(by: { $0.width * $0.height < $1.width * $1.height }) { CGDisplaySetDisplayMode(screen, mode, nil) }
-          print("screen", CGDisplayPixelsWide(screen), CGDisplayPixelsHigh(screen))
-          SWIFT
-          swift "$RUNNER_TEMP/screen.swift" || true
           # The machine draws without a graphics chip, and its Safari gets slower in a long run.
           echo DNACALC_SETTLE_SECONDS=24 >> "$GITHUB_ENV"
           (for at in 1 2 3 4 5 6; do sleep 40; screencapture -x "target/result/screen-$at.png"; done) > /dev/null 2>&1 &
@@ -234,6 +226,8 @@ jobs:
           persist-credentials: false
       - name: The newest version over the one before it
         shell: pwsh
+        # Before the job's own limit, so that its log is kept.
+        timeout-minutes: 15
         run: |
           New-Item -ItemType Directory -Force target/result, target/msi | Out-Null
           $all = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" | ConvertFrom-Json |

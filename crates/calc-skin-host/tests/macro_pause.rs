@@ -2512,6 +2512,30 @@ fn a_press_while_the_macros_are_off_works_once_they_run() {
     assert_eq!(bench.failures(), Vec::<String>::new());
 }
 
+/// Excel 16.0, a person's clicks on three Forms buttons on 29 December 2026 (dc-zu9zr): the bare name of a Sub in the
+/// sheet's own module isn't found, the name with its module and a standard module's Sub run, and `Application.Caller` is
+/// the button's name.
+#[test]
+fn dc_zu9zr_a_click_on_a_forms_button_finds_its_macro_as_excel_does() {
+    let module = "Sub Make()\n Dim Number, Action\n For Each Action In Array(\"SheetAction\", \"Sheet1.SheetAction\", \"StandardAction\")\n\
+         Number = Number + 1\n With ActiveSheet.Buttons.Add(200, 40 * Number, 90, 24)\n .Name = \"Button \" & Number\n .OnAction = ThisWorkbook.Name & \"!\" & Action\n End With\n Next\nEnd Sub\n\
+         Sub StandardAction()\n Range(\"B1\").Value = Val(Range(\"B1\").Value) + 1\n Range(\"B2\").Value = TypeName(Application.Caller)\n\
+         Range(\"B3\").Value = Application.Caller\nEnd Sub\n";
+    let sheet = "Public Sub SheetAction()\n Range(\"A1\").Value = Val(Range(\"A1\").Value) + 1\n Range(\"A2\").Value = TypeName(Application.Caller)\n\
+         Range(\"A3\").Value = Application.Caller\nEnd Sub\n";
+    let bench = Bench::trusted(module, sheet, "");
+    bench.start("Make");
+    bench.settle();
+    let column = |column| [1, 2, 3].map(|row| bench.cell(row, column));
+    let refused = format!("{:?}", bench.use_object("Button 1", ObjectUse::Press).expect_err("the bare name"));
+    let why = "!SheetAction'. The macro may not be available in this workbook or all macros may be disabled.";
+    assert!(refused.contains("Cannot run the macro '") && refused.contains(why) && !refused.contains("[0]"), "{refused}");
+    assert_eq!(column(1), ["", "", ""]);
+    bench.use_object("Button 2", ObjectUse::Press).unwrap();
+    bench.use_object("Button 3", ObjectUse::Press).unwrap();
+    assert_eq!((column(1), column(2)), (["1", "String", "Button 2"].map(String::from), ["1", "String", "Button 3"].map(String::from)));
+}
+
 /// An object inside a group runs its own macro, and what a click on the group's other objects runs is the group's.
 #[test]
 fn a_click_runs_the_macro_of_an_object_in_a_group() {

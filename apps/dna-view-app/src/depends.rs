@@ -33,6 +33,10 @@ fn ports(page: &Page) -> (Vec<Port>, Vec<Port>) {
             PageNode::Part { id, component, bind, props } => (id, component, bind, props),
         };
         let label = props.get("label").and_then(serde_json::Value::as_str).unwrap_or(id);
+        // A form that adds rows shows no result.
+        if component == "entry-form" {
+            return;
+        }
         for (slot, bound) in bind {
             let ports = if component == "input" && slot == "value" { &mut *inputs } else { &mut *outputs };
             if ports.iter().all(|(_, held)| held != bound) {

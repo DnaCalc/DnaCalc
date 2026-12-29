@@ -101,6 +101,48 @@ fn new_row_filled(request: &Batch) -> bool {
         && entries.iter().all(|change| matches!(change, Change::Model(ModelChange::Enter { .. } | ModelChange::EnterLiteral { .. })))
 }
 
+/// The last row of data of a table that gets a row under it: the new row takes its formats and its data validation,
+/// which an entry that comes in the same batch must meet as well.
+struct RowAbove(GridArea);
+
+impl RowAbove {
+    fn of(request: &Batch, host: &calc_host::HostState) -> Option<Self> {
+        let at = match &request.changes[0] {
+            Change::Model(ModelChange::ChangeTable { at, .. }) => cell(*at).ok()?,
+            Change::Model(ModelChange::ShiftTable { selected, .. }) => cell(selected.0).ok()?,
+            _ => return None,
+        };
+        let table = host.model().definitions().tables().iter().find(|table| table.area.contains(at))?;
+        let (first, last) = (table.area.first(), table.area.last());
+        let end = |column| CellKey::new(first.sheet(), last.row() - table.totals_rows, column).ok();
+        GridArea::new(end(first.column())?, end(last.column())?).ok().map(Self)
+    }
+
+    /// The cell above `at`, a cell of the new row.
+    fn like(&self, at: CellKey) -> Option<CellKey> {
+        let like = CellKey::new(at.sheet(), self.0.first().row(), at.column()).ok()?;
+        (at.row() > like.row() && self.0.contains(like)).then_some(like)
+    }
+
+    /// Whether the table's rules let the entries in. They are judged together, as the row they make.
+    fn check(&self, host: &calc_host::HostState, after: &calc_doc_model::ModelRoot, edits: &[CellEdit]) -> Result<(), Refusal> {
+        let governed = |at: CellKey| after.definitions().validations(at.sheet()).iter().flat_map(|rule| &rule.areas)
+            .any(|&(top, left, bottom, right)| (top..=bottom).contains(&at.row()) && (left..=right).contains(&at.column()));
+        let entries: BTreeMap<_, _> = edits.iter().filter_map(|edit| match edit {
+            CellEdit::Set { at, input } if !matches!(input, CellInput::Formula(_)) => Some((self.like(*at)?, (*at, input))),
+            _ => None,
+        }).collect();
+        let asked: Vec<_> = entries.iter().map(|(like, (_, input))| (*like, Some(*input))).collect();
+        let refused = host.check_entries(&asked, &[]).into_iter()
+            .map(|(like, failure)| (entries[&like].0, failure))
+            .find(|(at, failure)| failure.style == calc_host::ErrorStyle::Stop && governed(*at));
+        match refused {
+            Some((at, failure)) => Err(Refusal::Validation { target: source_area(GridArea::cell(at)), reason: failure.to_string() }),
+            None => Ok(()),
+        }
+    }
+}
+
 /// One worksheet changes, with nothing beside it but what belonged to it: names that go, and documents of views. A
 /// Notebook goes with its worksheet in one step of Undo this way.
 fn one_sheet(request: &Batch) -> bool {
@@ -865,6 +907,45 @@ fn around(area: GridArea, at: CellKey) -> Option<GridArea> {
     GridArea::new(first, last).ok()
 }
 
+/// `part` after `command` moved cells: what a view stands on goes along, and so does the address that a page keeps
+/// beside it, so a field under a table still shows its cell when the table gets a row.
+fn carry_view_part(state: &State, part: &mut calc_doc_model::ViewPart, command: &calc_host::WorkbookCommand) {
+    let Some(mut next) = state.session().carried_view_part(part, command) else { return };
+    let book = crate::query::address_book(state);
+    let source = |anchor: &ViewAnchor| anchor.area().filter(|_| !anchor.spill).map(source_area);
+    let moved: BTreeMap<String, (SourceRef, String)> = part.anchors().filter_map(|old| {
+        let (from, to) = (source(old)?, source(next.anchor(old.id)?)?);
+        let id = serde_json::to_value(AnchorId(old.id.0)).ok()?.as_str()?.to_owned();
+        (from != to).then(|| to.display(&book)).flatten().map(|to| (id, (from, to)))
+    }).collect();
+    fn follow(value: &mut serde_json::Value, moved: &BTreeMap<String, (SourceRef, String)>, book: &AddressBook) -> bool {
+        match value {
+            serde_json::Value::Array(items) => items.iter_mut().fold(false, |any, item| follow(item, moved, book) | any),
+            serde_json::Value::Object(fields) => {
+                let to = fields.get("anchor").and_then(|id| moved.get(id.as_str()?))
+                    .filter(|(from, _)| fields.get("address").and_then(|address| address.as_str())
+                        .is_some_and(|address| SourceRef::parse(address, Notation::A1, book).ok().as_ref() == Some(from)))
+                    .map(|(_, to)| to.clone());
+                if let Some(to) = to {
+                    fields.insert("address".into(), to.into());
+                    return true;
+                }
+                fields.values_mut().fold(false, |any, item| follow(item, moved, book) | any)
+            }
+            _ => false,
+        }
+    }
+    let documents: Vec<_> = next.documents().filter_map(|document| {
+        let mut body = serde_json::from_str(&document.body).ok()?;
+        let body = follow(&mut body, &moved, &book).then(|| encode_document(&body).ok()).flatten()?;
+        Some(calc_doc_model::ViewDocument { body, ..document.clone() })
+    }).collect();
+    for document in documents {
+        next = next.with_document(document);
+    }
+    *part = next;
+}
+
 /// `member`: one sheet's part of a group's change, whose shape [`prepare_grouped`] has checked.
 fn prepare_one(
     state: &mut State,
@@ -908,6 +989,11 @@ fn prepare_one(
     let mut page_setup = None;
     // What a person typed (Enter, Enter Selection, a page's input), for the formats Excel gives the cells.
     let mut typed = Vec::new();
+    let row_above = if request.changes.len() > 1 && new_row_filled(request) {
+        RowAbove::of(request, state.session().host())
+    } else {
+        None
+    };
     let mut styled = BTreeMap::new();
     let removes_anchor = request.changes.iter().any(|change| {
         matches!(change, Change::Presentation(PresentationChange::RemoveAnchor { .. }))
@@ -1264,7 +1350,13 @@ fn prepare_one(
                         )?;
                     }
                     // A clipboard cell with the Text format keeps its characters: 00123 and =A1 are text.
+                    let like = row_above.as_ref().and_then(|row| row.like(at));
                     let entry = match change {
+                        ModelChange::Enter { .. } if like.is_some_and(|like| state.session().host().number_format(like) == Some("@"))
+                            && !text.is_empty() && !text.starts_with('\'') =>
+                        {
+                            prepare_typed(&state.session(), at, &format!("'{text}"))?
+                        }
                         ModelChange::EnterStyled { style, .. }
                             if style.number_format.as_deref() == Some("@") && !text.is_empty() =>
                         {
@@ -1275,7 +1367,7 @@ fn prepare_one(
                         }
                         ModelChange::Enter { over: true, .. } => {
                             let session = state.session();
-                            prepare_typed(&session, at, &session.typed_over(at, text))?
+                            prepare_typed(&session, at, &session.typed_over(like.unwrap_or(at), text))?
                         }
                         _ => prepare_typed(&state.session(), at, text)?,
                     };
@@ -1925,6 +2017,7 @@ fn prepare_one(
                         )
                         .expect("a row of the range");
                         let shift = calc_host::WorkbookCommand::ShiftCells { area: top, down: true, insert: true, from_after: false };
+                        carry_view_part(state, &mut part, &shift);
                         let bare = state.session().without_filter_under(area).map_err(|reason| Refusal::Excel { reason })?;
                         let shift = match bare {
                             Some((without, bare)) => {
@@ -2004,13 +2097,14 @@ fn prepare_one(
                     let table = host.model().definitions().tables().iter().find(|table| table.area.contains(first));
                     let cells = table.and_then(|table| shift.cells(*selected, &crate::query::table_bounds(table)))
                         .ok_or_else(|| Refusal::Excel { reason: "Select data rows or columns of one table.".into() })?;
-                    let (cells, part) = (grid_area(cells)?, table.expect("a table").part.clone());
+                    let (cells, of) = (grid_area(cells)?, table.expect("a table").part.clone());
                     let change = match (shift.rows(), shift.inserts()) {
-                        (true, insert) => calc_host::TableChange::ShiftRow { part, cells, insert },
-                        (false, true) => calc_host::TableChange::InsertColumn { part, cells },
-                        (false, false) => calc_host::TableChange::DeleteColumn { part, cells },
+                        (true, insert) => calc_host::TableChange::ShiftRow { part: of, cells, insert },
+                        (false, true) => calc_host::TableChange::InsertColumn { part: of, cells },
+                        (false, false) => calc_host::TableChange::DeleteColumn { part: of, cells },
                     };
                     let command = calc_host::WorkbookCommand::Table { revision: base.model.0, change };
+                    carry_view_part(state, &mut part, &command);
                     edits.extend(held.prepare_workbook_command(command).map_err(refusal)?);
                     let end = if shift.rows() {
                         CellKey::new(cells.sheet(), calc_host::value::MAX_ROWS, cells.last().column())
@@ -2576,6 +2670,7 @@ fn prepare_one(
                         }
                         None => {
                             let command = calc_host::WorkbookCommand::ShiftCells { area, down, insert, from_after: false };
+                            carry_view_part(state, &mut part, &command);
                             edits.extend(state.session().prepare_workbook_command(command).map_err(refusal)?);
                             // Everything from the rectangle to the end of its rows or columns moves.
                             let end = if down {
@@ -3420,6 +3515,9 @@ fn prepare_one(
             Some((paste, ..)) => state.session_mut().preview_skin_paste(paste),
             None => state.session_mut().preview_edits(&edits),
         }.map_err(refusal)?;
+        if let Some(row) = &row_above {
+            row.check(state.session().host(), &after, &edits)?;
+        }
         if !ranges_with_metadata.is_empty() {
             properties.extend(range_properties(&before, &after, &ranges_with_metadata, &edits));
             if before.definitions().styles() != after.definitions().styles() {
