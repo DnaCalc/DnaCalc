@@ -779,6 +779,8 @@ Everything DNA Calc authors outside Excel's own parts lives in **one** custom XM
 
 The codec reads and writes cell ranges, spill anchors and plain-text notes keyed by stable note and anchor IDs. It retains other declarations in the original XML. It writes a SHA-256 digest of authored sheet names, cell inputs and defined names, plus a signature for each anchored range's inputs and shape. A digest mismatch retains a local binding only when the address still matches its signature. Notes follow their anchors through structural edits and retain their text if the anchor becomes orphaned. Name, table and object anchors, the relocated mark and the ambiguous-match refusal are specified in 12.2 and implemented in `calc-doc/src/save/view_part.rs`.
 
+An address that a document keeps beside an anchor (`{"anchor": …, "address": …}`, or `"id"` for an item whose ID is its anchor's) goes with the anchor: when rows, columns or cells are inserted, deleted or moved, and when the worksheet or the table gets another name, the same step changes it, and Undo changes it back (`ViewPart::mapped`, `with_sheet_renamed`, `with_table_renamed` in `calc-doc-model/src/view_part.rs`). An address that isn't what its anchor stands on is left as it is, so `Bound` still refuses it. A view that knows something by a name of its own, such as a Board its list, keeps an anchor beside the name and reads the name from the anchor.
+
 ### 12.2 Anchors and reconciliation after external edits (`D13`)
 
 No hidden defined names are ever written to a workbook. When `model="sha256:..."` matches the workbook on open, all anchors stand as saved. When the digest differs (the file was edited and saved in Excel or another tool), each anchor resolves deterministically and **never guesses**:

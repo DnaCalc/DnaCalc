@@ -29731,6 +29731,59 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    // What a view keeps about cells, a list or a block goes along when a row is put in above and the worksheet is renamed.
+    Case {
+        name: "An App's field, a board and a moved block of the Model map stay with their cells and their list",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Task\u{e004}Stage\u{e004}Hours\u{e004}Cost\u{e007}Paint\u{e004}Now\u{e004}5\u{e004}=C2*10\u{e007}Sand\u{e004}Later\u{e004}7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C3]", "7")),
+            Action::Click("[data-command='view.board']"),
+            Action::Wait(Check::Count("[data-board-lane]", 2)),
+            Action::Choose("[data-board=total]", "Hours"),
+            Action::Wait(Check::Text("[data-board-lane=Later] [data-board-total]", "7")),
+            Action::Click("[data-command='view.classic']"),
+            Action::Click("[data-cell=C3]"),
+            Action::Click("[data-dnacalc=view-menu] [data-node='views']"),
+            Action::Click("[data-node='views.forms']"),
+            Action::Click("[data-command='forms.create']"),
+            Action::Into("[data-dnacalc=forms] form:has([data-command='forms.add-cell']) input", "Sanding"),
+            Action::Click("[data-dnacalc=forms] form [data-command='forms.add-cell']"),
+            Action::Wait(Check::TextContains("[data-page-part=cell-0]", "Sanding")),
+            Action::Click("[data-command='view.map']"),
+            Action::Wait(Check::Rendered("[data-map-name=D2]", true)),
+            Action::Drag("[data-map-name=D2]", "[data-map-node-count]"),
+            Action::Wait(Check::Js("where the block was put", r#"(() => {
+                const box = document.querySelector('[data-map-name=D2]').closest('.dna-block').style;
+                window.__place = [box.left, box.top].join();
+                return true;
+            })()"#)),
+            Action::Click("[data-command='view.classic']"),
+            Action::ContextClick("[role=grid] tr:has([data-cell=A1]) th[scope='row']", false),
+            Action::Wait(Check::Rendered("worksheet-cell-menu", true)),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='classic.insert-rows']"),
+            Action::Wait(Check::Text("[data-cell=C4]", "7")),
+            Action::DoubleClick("[aria-label='Worksheets'] button:nth-child(1)"),
+            Action::Wait(Check::Focused("sheet-rename-name")),
+            Action::Into("sheet-rename-name", "Work plan"),
+            Action::Keys("sheet-rename-name", "\u{e007}"),
+            Action::Wait(Check::Absent("sheet-rename-name")),
+            Action::Click("[data-command='view.map']"),
+            Action::Wait(Check::Js("the block of the same cell is where it was put", r#"(() => {
+                const box = document.querySelector('[data-map-name=D3]')?.closest('.dna-block').style;
+                return !!box && [box.left, box.top].join() === window.__place;
+            })()"#)),
+            Action::Click("[data-command='view.board']"),
+            Action::Wait(Check::Text("[data-board-lane=Later] [data-board-total]", "7")),
+            Action::Click("[data-dnacalc=view-menu] [data-node='views']"),
+            Action::Click("[data-node='views.forms']"),
+            Action::Wait(Check::Js("the field shows its cell", r#"(() => {
+                const part = document.querySelector('[data-page-part=cell-0]');
+                return !!part && !part.textContent.includes('missing') && (part.querySelector('input')?.value ?? part.textContent).includes('7');
+            })()"#)),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -29743,7 +29796,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 754;
+const DIALOG_CASES: usize = 755;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -34528,4 +34581,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("several-views", 751),
     dialog_single_case("mini-app", 752),
     dialog_single_case("app-pages", 753),
+    dialog_single_case("views-follow", 754),
 ];

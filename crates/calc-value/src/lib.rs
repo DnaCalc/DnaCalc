@@ -61,12 +61,15 @@ pub fn is_connector_punctuation(ch: char) -> bool {
     combining_marks::is_connector_punctuation(ch)
 }
 
+mod address;
 mod grid;
 mod id;
 mod name_case;
 mod numeric;
 mod same_bits;
 mod value;
+
+pub use address::{column_letters, parse_address, quoted_sheet};
 
 /// Whether `left` and `right` are the same table, column or other workbook identifier:
 /// equal under the full Unicode case fold (`ß` =

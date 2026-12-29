@@ -1081,6 +1081,13 @@ impl ModelRoot {
                     for t in value {
                         self.position_of(operation, t.sheet)?;
                     }
+                    // What stands on a table by its name follows a new name.
+                    for new in value {
+                        let old = self.definitions.tables().iter().find(|old| old.part == new.part && old.display_name != new.display_name);
+                        if let Some(next) = old.and_then(|old| view_part.with_table_renamed(&old.display_name, &new.display_name)) {
+                            view_part = Arc::new(next);
+                        }
+                    }
                     tables = Some(value.clone());
                 }
                 WorkbookOp::SetValidations { sheet, rules } => {
