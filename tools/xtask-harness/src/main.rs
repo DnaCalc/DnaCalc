@@ -282,6 +282,7 @@ fn main() -> ExitCode {
         Some((command, rest)) if command == "site" => site::run(rest),
         Some((command, rest)) if command == "package" => package::run(rest),
         Some((command, rest)) if command == "tuned" => tuned::run(rest),
+        Some((command, rest)) if tuned::is_rustc(command) => tuned::rustc(command, rest),
         Some((command, rest)) if command == "release" => site::downloads::run(rest),
         #[cfg(not(target_arch = "wasm32"))]
         Some((command, rest)) if command == "witness" => witness::run(rest),
