@@ -1,0 +1,23 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "sumif-copy",
+  "description": "Copy the total into the row excluded by both criteria. The two formulas have identical absolute references.",
+  "workbook": {
+    "sheets": [
+      {"name": "Grid", "cells": {
+        "A1": 1, "B1": 4,
+        "A2": 2, "B2": 7,
+        "A3": 3,
+        "B4": "=SUM(SUMIF($A$1:$A$3,{1,2},$B$1:$B$3))",
+        "G1": "=B3+1"
+      }}
+    ]
+  },
+  "steps": [
+    ["copy", "Grid!B4", "Grid!B3"],
+    ["calculate"],
+    ["undo"],
+    ["redo"],
+    ["calculate-full"]
+  ]
+}
