@@ -1355,7 +1355,7 @@ fn fuzz_section(root: &Path) -> Result<String, String> {
     if asked > 0 {
         let evidence = format!(
             "{} functions · {} in the last bits · {} open differences · last visit {} · fuzz-status.tsv",
-            number(rows.len() as u64),
+            number(rows.iter().filter(|r| r.asked > 0).count() as u64),
             number(last_bits),
             number(open),
             escape(rows.iter().map(|r| r.last.as_str()).max().unwrap_or("-")),
@@ -1382,7 +1382,7 @@ fn fuzz_section(root: &Path) -> Result<String, String> {
         html.push_str("</tbody></table></div>");
     }
     html.push_str(
-        r#"<p class="site-note">From <code>crates/calc-func/fuzz-status.tsv</code>, which <code>cargo xtask fuzz smart keep</code> writes from the fuzzer's visits since 23 December 2026. A behaviour is settled when Excel has agreed on a case that shows it. Open differences are those today's code still has. The fuzzers before it made 1.8 billion comparisons with Excel. Browse full function cards in the <a href="/fun/function-bank.html">Function Bank</a>.</p>"#,
+        r#"<p class="site-note">From <code>crates/calc-func/fuzz-status.tsv</code>, which <code>cargo xtask fuzz smart keep</code> writes from the fuzzer's visits since 23 December 2026. A behaviour is settled when Excel has agreed on a case that shows it. Agreed counts what matched when it was asked; differences repaired since stay in that count. Open differences are those that were still there when the table was last made. The fuzzers before it made 1.8 billion comparisons with Excel. Browse full function cards in the <a href="/fun/function-bank.html">Function Bank</a>.</p>"#,
     );
     Ok(html)
 }
@@ -1912,7 +1912,7 @@ mod tests {
             engine: "abcdef1234".to_owned(),
             ..Line::default()
         };
-        let lines = [line("IRR", 1200, 1150, 3, "2026-12-24"), line("NORM.S.INV", 500, 500, 0, "2026-12-23")];
+        let lines = [line("IRR", 1200, 1150, 3, "2026-12-24"), line("NORM.S.INV", 500, 500, 0, "2026-12-23"), line("ACOT", 0, 0, 0, "2026-12-23")];
         fs::write(&path, text(&lines)).unwrap();
         let html = fuzz_section(&base).unwrap();
         assert!(html.contains("1,650 of 1,700 matched"), "{html}");
