@@ -2523,7 +2523,7 @@ fn dc_zjsg_4__kept_objects_are_not_edited() {
     let mut book =
         open(include_bytes!("../../calc-doc/tests/fixtures/drawing/kept-objects.xlsx").to_vec());
     let sheet = book.host().sheets()[0].id();
-    for id in [2, 3, 4] {
+    for id in [3, 4] {
         let revision = book.host().revision().get();
         let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::Shape {
             sheet,

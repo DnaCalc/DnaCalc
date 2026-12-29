@@ -11,7 +11,7 @@ use crate::opc::Package;
 use crate::xml::XmlEvent;
 use calc_doc_model::{
     ChartAnchor, ChartShape, ChartShapeEnd, ControlFont, ControlList, ControlLook, CustomGeometry, DrawingNode, DrawingPoint, FormControl, GeometryCommand, GeometryPath, GeometryPoint, LineEnd, ShapePattern, ShapeStyle,
-    ShapeStyleRef, Shape, ShapeBody, ShapeColour, ShapeConnection, ShapeEffects, ShapeFill, ShapeGlow, ShapeReflection, ShapeShadow, ThemeFormats,
+    ShapeStyleRef, Shape, ShapeBody, ShapeColour, ShapeConnection, ShapeEffects, ShapeEquation, ShapeFill, ShapeGlow, ShapeReflection, ShapeShadow, ThemeFormats,
     PictureMedia, ShapeGradient, ShapeKind, ShapeLine, ShapeLink, ShapePicture, ShapeTextRun, SheetShapes,
 };
 
@@ -925,24 +925,21 @@ fn read_drawing(package: &Package, part: &str) -> Result<SheetShapes, LoadError>
                 // branch Excel reads gives the anchors, read as any other.
                 if let Some(branch) = alternate_content_branch(&block) {
                     if branch.children.iter().any(is_anchor) {
-                        // An equation or ink is drawn from the Fallback Excel writes beside it, its picture; an
-                        // equation keeps its OMML too (dc-zjsg.9).
+                        // Ink is drawn from the Fallback Excel writes beside it, its picture (dc-zjsg.9).
                         let fallback = block.child("Fallback").filter(|f| f.children.iter().any(is_anchor));
-                        let (taken, kept) = match (kept_kind(branch), fallback) {
-                            (Some(kind), Some(fallback)) => (fallback, Some(kind)),
+                        let (taken, kept) = match fallback {
+                            Some(fallback) if descendant(branch, "contentPart").is_some() => (fallback, Some("ink")),
                             _ => (branch, None),
                         };
-                        let maths: Vec<Option<DrawingNode>> =
-                            branch.children.iter().filter(|c| is_anchor(c)).map(|a| find_math(a).map(drawing_node)).collect();
-                        for (index, anchor) in taken.children.iter().filter(|c| is_anchor(c)).enumerate() {
+                        for anchor in taken.children.iter().filter(|c| is_anchor(c)) {
                             read.layers.extend(identity(anchor));
                             match anchor_shape(anchor) {
                                 Anchored::Shape(mut shape) => {
-                                    if let Some(kind) = kept {
-                                        shape.kept = Some(kind.to_owned());
-                                        if kind == "equation" {
-                                            shape.math = maths.get(index).cloned().flatten();
-                                        }
+                                    if kept.is_some() {
+                                        shape.kept = kept.map(str::to_owned);
+                                    }
+                                    if let Some(fallback) = fallback {
+                                        linear_equations(&mut shape, fallback);
                                     }
                                     read.shapes.push(shape)
                                 }
@@ -1048,27 +1045,96 @@ fn resolve_media(
     });
 }
 
-/// What a block of alternatives holds that DNA Calc draws from its Fallback: `ink` for a content part, `equation`
-/// for a shape whose text holds OMML.
-fn kept_kind(branch: &Node) -> Option<&'static str> {
-    if descendant(branch, "contentPart").is_some() {
-        Some("ink")
-    } else if find_math(branch).is_some() {
-        Some("equation")
-    } else {
-        None
+/// The equations in a text (`a14:m`). Each one's line of text is its letters until [`linear_equations`] finds a better one.
+fn equations(body: &Node) -> Vec<ShapeEquation> {
+    fn letters(node: &Node) -> String {
+        if node.local == "t" { node.text.clone() } else { node.children.iter().map(letters).collect() }
+    }
+    let mut out = Vec::new();
+    for (paragraph, p) in body.children.iter().filter(|p| p.local == "p").enumerate() {
+        let mut at = 0;
+        for child in &p.children {
+            let markup = child.children.iter().find(|m| child.local == "m" && matches!(m.local.as_str(), "oMathPara" | "oMath"));
+            if let Some(markup) = markup {
+                // The first run's letters: its `a:rPr`, not the `m:rPr` beside it.
+                let look = |own: &dyn Fn(&Node) -> bool| find_node(markup, &|node| node.local == "rPr" && own(node));
+                out.push(ShapeEquation {
+                    paragraph,
+                    at,
+                    markup: drawing_node(markup),
+                    linear: letters(markup),
+                    size: look(&|node| node.number("sz").is_some()).and_then(|node| node.number("sz")).filter(|size| (100..=400_000).contains(size)),
+                    colour: look(&|node| node.child("solidFill").is_some()).and_then(|node| colour(node.child("solidFill")?)),
+                });
+            }
+            at += child_text(child).len();
+        }
+    }
+    out
+}
+
+fn find_node<'a>(node: &'a Node, wanted: &dyn Fn(&Node) -> bool) -> Option<&'a Node> {
+    if wanted(node) { Some(node) } else { node.children.iter().find_map(|child| find_node(child, wanted)) }
+}
+
+/// The text that `child` gives its paragraph.
+fn child_text(child: &Node) -> String {
+    match child.local.as_str() {
+        "r" | "fld" => child.child("t").map(|t| t.text.clone()).unwrap_or_default(),
+        "br" => "\u{b}".to_owned(),
+        _ => String::new(),
     }
 }
 
-/// The OMML of an equation (`a14:m`'s first child) under `node`.
-fn find_math(node: &Node) -> Option<&Node> {
-    node.children.iter().find_map(|c| {
-        if c.local == "m" && c.children.iter().any(|m| matches!(m.local.as_str(), "oMathPara" | "oMath")) {
-            c.children.iter().find(|m| matches!(m.local.as_str(), "oMathPara" | "oMath"))
-        } else {
-            find_math(c)
+/// The text of each paragraph.
+fn paragraph_texts(body: &Node) -> Vec<String> {
+    body.children.iter().filter(|p| p.local == "p").map(|p| p.children.iter().map(child_text).collect()).collect()
+}
+
+/// Give the equations of `shape`, and of the shapes in it, the line of text that `fallback` has in their places: the same
+/// objects, with the equations written among the words.
+fn linear_equations(shape: &mut Shape, fallback: &Node) {
+    for child in &mut shape.children {
+        linear_equations(child, fallback);
+    }
+    if shape.equations.is_empty() {
+        return;
+    }
+    let id = i64::from(shape.id);
+    let own = find_node(fallback, &|node| {
+        node.local == "sp" && node.child("nvSpPr").and_then(|n| n.child("cNvPr")).and_then(|n| n.number("id")) == Some(id)
+    });
+    let Some(body) = own.and_then(|own| own.child("txBody")) else { return };
+    let texts = shape.text.as_deref().unwrap_or_default();
+    let written = paragraph_texts(body);
+    if written.len() != texts.len() {
+        return;
+    }
+    for (index, (text, written)) in texts.iter().zip(&written).enumerate() {
+        let mut held: Vec<&mut ShapeEquation> = shape.equations.iter_mut().filter(|own| own.paragraph == index).collect();
+        let places: Vec<usize> = held.iter().map(|own| own.at).collect();
+        if let Some(lines) = between_words(text, &places, written) {
+            for (own, line) in held.iter_mut().zip(lines) {
+                own.linear = line.to_owned();
+            }
         }
-    })
+    }
+}
+
+/// What `written` has at `places` of `text`, where all else in it is `text`. `None` when it isn't, or when two places have
+/// nothing between them.
+fn between_words<'a>(text: &str, places: &[usize], written: &'a str) -> Option<Vec<&'a str>> {
+    let (&first, &last) = (places.first()?, places.last()?);
+    let mut rest = written.strip_prefix(text.get(..first)?)?.strip_suffix(text.get(last..)?)?;
+    let mut out = Vec::new();
+    for pair in places.windows(2) {
+        let words = text.get(pair[0]..pair[1]).filter(|words| !words.is_empty())?;
+        let (line, after) = rest.split_once(words)?;
+        out.push(line);
+        rest = after;
+    }
+    out.push(rest);
+    out.iter().all(|line| !line.is_empty()).then_some(out)
 }
 
 fn drawing_node(node: &Node) -> DrawingNode {
@@ -1142,6 +1208,7 @@ fn anchor_shape(anchor: &Node) -> Anchored {
     // later, a slicer, a timeline, a chartex frame this way): read the branch Excel reads. The
     // saved part is never rewritten from what is read here, so an untouched save keeps the block.
     let mut kept = None;
+    let fallback = object.child("Fallback").filter(|_| object.local == "AlternateContent");
     let object = match alternate_branch(object) {
         // Ink inside an anchor: its Fallback picture (dc-zjsg.9).
         Some(chosen) if chosen.local == "contentPart" => match object.child("Fallback").and_then(|f| f.children.first()) {
@@ -1226,6 +1293,9 @@ fn anchor_shape(anchor: &Node) -> Anchored {
     };
     shape.edit_as = anchor.attribute("editAs").map(str::to_owned);
     shape.kept = kept.map(str::to_owned);
+    if let Some(fallback) = fallback {
+        linear_equations(&mut shape, fallback);
+    }
     (shape.prints, shape.locked) = (client_flag(anchor, "fPrintsWithSheet"), client_flag(anchor, "fLocksWithSheet"));
     Anchored::Shape(shape)
 }
@@ -1364,7 +1434,14 @@ fn object_shape(node: &Node, anchor: ChartAnchor) -> Option<Shape> {
             shape.children = node
                 .children
                 .iter()
-                .filter_map(|child| object_shape(child, anchor))
+                .filter_map(|child| {
+                    // Excel writes a shape with an equation this way inside a group too.
+                    let mut shape = object_shape(alternate_branch(child).unwrap_or(child), anchor)?;
+                    if let Some(fallback) = child.child("Fallback").filter(|_| child.local == "AlternateContent") {
+                        linear_equations(&mut shape, fallback);
+                    }
+                    Some(shape)
+                })
                 .collect();
         }
         _ => {}
@@ -1373,24 +1450,8 @@ fn object_shape(node: &Node, anchor: ChartAnchor) -> Option<Shape> {
         shape.body = text_body(body);
         let runs = rich_text_runs(body);
         (shape.body.other_parts, shape.body.runs) = (runs.is_none(), runs.unwrap_or_default());
-        shape.text = Some(
-            body.children
-                .iter()
-                .filter(|p| p.local == "p")
-                .map(|p| {
-                    p.children
-                        .iter()
-                        .map(|run| match run.local.as_str() {
-                            "r" | "fld" => {
-                                run.child("t").map(|t| t.text.clone()).unwrap_or_default()
-                            }
-                            "br" => "\u{b}".to_owned(),
-                            _ => String::new(),
-                        })
-                        .collect::<String>()
-                })
-                .collect(),
-        );
+        shape.text = Some(paragraph_texts(body));
+        shape.equations = equations(body);
     }
     Some(shape)
 }

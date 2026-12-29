@@ -6,8 +6,9 @@ use crate::ID;
 use crate::answers::Question;
 use crate::edits;
 use calc_skin::grid::{Area, Key, Sheet};
-use calc_skin::{AnchorId, DocId, SourceRef, WorkbookId};
-use dna_kit::kept::Kept as Documents;
+use calc_skin::query::ViewPartFacts;
+use calc_skin::{AnchorId, Change, DocId, SourceRef, WorkbookId};
+use dna_kit::kept::{Free, Kept as Documents};
 use dna_kit::{Live, Session, changes};
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -202,26 +203,34 @@ fn keep(session: Session, state: State) -> Result<(), String> {
     if untrack(|| kept(session)).map_or(setting == Setting::default(), |(_, held)| held == setting) {
         return Ok(());
     }
-    MODELS.keep(session, "Change the What-if view", |part, free| {
-        let mut batch = Vec::new();
-        let mut known: BTreeMap<Key, AnchorId> = BTreeMap::new();
-        let mut anchor = |at: Key| -> Result<AnchorId, String> {
-            if let Some(id) = known.get(&at) {
-                return Ok(*id);
-            }
-            let id = MODELS.anchor(part, free, cell(at), &mut batch)?;
-            known.insert(at, id);
-            Ok(id)
-        };
-        let mut all = |list: &Option<Vec<Key>>| list.as_ref().map(|list| list.iter().map(|at| anchor(*at)).collect::<Result<Vec<_>, _>>()).transpose();
-        let (inputs, results) = (all(&setting.inputs)?, all(&setting.results)?);
-        let kept = Kept {
-            begun: setting.begun,
-            inputs,
-            results,
-            ranges: setting.ranges.iter().map(|(at, (low, high))| Ok((anchor(*at)?, *low, *high))).collect::<Result<_, String>>()?,
-            targets: setting.targets.iter().map(|(at, target)| Ok((anchor(*at)?, *target))).collect::<Result<_, String>>()?,
-        };
-        Ok((batch, serde_json::to_value(kept).map_err(|error| error.to_string())?))
-    })
+    MODELS.keep(session, "Change the What-if view", |part, free| body(&setting, part, free))
+}
+
+/// The changes that keep the choices of a model as part of the step that makes its worksheet.
+pub(crate) fn written(session: Session, state: State) -> Result<Vec<Change>, String> {
+    let setting = state.setting.get_untracked();
+    MODELS.written(session, |part, free| body(&setting, part, free)).map(|(_, changes)| changes)
+}
+
+fn body(setting: &Setting, part: &ViewPartFacts, free: &mut Free) -> Result<(Vec<Change>, serde_json::Value), String> {
+    let mut batch = Vec::new();
+    let mut known: BTreeMap<Key, AnchorId> = BTreeMap::new();
+    let mut anchor = |at: Key| -> Result<AnchorId, String> {
+        if let Some(id) = known.get(&at) {
+            return Ok(*id);
+        }
+        let id = MODELS.anchor(part, free, cell(at), &mut batch)?;
+        known.insert(at, id);
+        Ok(id)
+    };
+    let mut all = |list: &Option<Vec<Key>>| list.as_ref().map(|list| list.iter().map(|at| anchor(*at)).collect::<Result<Vec<_>, _>>()).transpose();
+    let (inputs, results) = (all(&setting.inputs)?, all(&setting.results)?);
+    let kept = Kept {
+        begun: setting.begun,
+        inputs,
+        results,
+        ranges: setting.ranges.iter().map(|(at, (low, high))| Ok((anchor(*at)?, *low, *high))).collect::<Result<_, String>>()?,
+        targets: setting.targets.iter().map(|(at, target)| Ok((anchor(*at)?, *target))).collect::<Result<_, String>>()?,
+    };
+    Ok((batch, serde_json::to_value(kept).map_err(|error| error.to_string())?))
 }

@@ -8,7 +8,7 @@
 use crate::{CellEdit, HostState};
 use calc_doc_model::{
     DrawnObject,
-    ChartAnchor, DrawingPoint, Shape, ShapeConnection, ShapeFill, ShapeFit, ShapeKind, ShapeLine, TextSpace,
+    ChartAnchor, DrawingPoint, Shape, ShapeBody, ShapeConnection, ShapeFill, ShapeFit, ShapeKind, ShapeLine, TextSpace,
 };
 use calc_value::SheetId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -493,7 +493,7 @@ impl CopiedShape {
         let shapes = Frame::new(host, sheet).current(host, host.shapes(sheet));
         let shape = shapes.iter().find(|shape| shape.id == id).ok_or_else(|| refusal("The shape no longer exists"))?;
         if shape.kept.is_some() || contains_kept(shape) {
-            return Err(refusal("An equation, ink, SmartArt, OLE or ActiveX object cannot be copied yet"));
+            return Err(refusal("Ink, SmartArt, an OLE or an ActiveX object cannot be copied yet"));
         }
         Ok(Self::of(host, sheet, shape, &Stored::of(host, sheet)))
     }
@@ -597,7 +597,7 @@ pub(crate) fn for_sheet_copy(host: &HostState, sheet: SheetId) -> Result<Vec<Sha
         // What the file has of an ActiveX control goes apart ([`crate::SheetCopy`]).
         let control = shape.kept.as_deref() == Some("ActiveX control");
         if shape.kept.is_some() && !control || contains_kept(shape) || shape.kind == ShapeKind::Slicer {
-            return Err(refusal("An equation, ink, SmartArt, OLE object or a slicer cannot be copied yet"));
+            return Err(refusal("Ink, SmartArt, an OLE object or a slicer cannot be copied yet"));
         }
         if !control {
             stored_elsewhere(host, sheet, shape, true)?;
@@ -1807,9 +1807,23 @@ fn anywhere(shapes: &mut [Shape], id: u32) -> Result<&mut Shape, String> {
     }
     let shape = within(shapes, id).ok_or_else(|| refusal("The shape no longer exists"))?;
     if shape.kept.is_some() || contains_kept(shape) {
-        return Err(refusal("An equation, ink, SmartArt, OLE or ActiveX object is kept as the file stores it"));
+        return Err(refusal("Ink, SmartArt, an OLE or an ActiveX object is kept as the file stores it"));
     }
     Ok(shape)
+}
+
+/// Another text would leave out the equations in this one.
+fn without_equations(shape: &Shape) -> Result<(), String> {
+    match shape.equations.is_empty() {
+        true => Ok(()),
+        false => Err(refusal("The text of a shape with an equation in it cannot be changed yet")),
+    }
+}
+
+/// Whether two texts have the same fonts.
+fn same_fonts(a: &ShapeBody, b: &ShapeBody) -> bool {
+    (&a.face, a.size, a.bold, a.italic, a.underline, &a.colour, &a.look, &a.runs)
+        == (&b.face, b.size, b.bold, b.italic, b.underline, &b.colour, &b.look, &b.runs)
 }
 
 /// Put the object `id` of a group at the left, top, width and height `wanted` (points on the sheet, `None` as it is): the
@@ -1949,7 +1963,7 @@ pub(crate) fn changed(
         let shape = &shapes[index];
         if shape.kept.is_some() || contains_kept(shape) {
             return Err(refusal(
-                "An equation, ink, SmartArt, OLE or ActiveX object is kept as the file stores it",
+                "Ink, SmartArt, an OLE or an ActiveX object is kept as the file stores it",
             ));
         }
         Ok(index)
@@ -2219,6 +2233,7 @@ pub(crate) fn changed(
             if !matches!(shape.kind, ShapeKind::Shape | ShapeKind::TextBox) {
                 return Err(refusal("Only a shape or text box holds text"));
             }
+            without_equations(shape)?;
             // A text of its own takes the place of a cell's.
             shape.text_link = None;
             // Excel (Q8): a carriage return or CR LF starts a paragraph; a bare line feed stays in
@@ -2235,6 +2250,7 @@ pub(crate) fn changed(
             if !matches!(shape.kind, ShapeKind::Shape | ShapeKind::TextBox) {
                 return Err(refusal("Only a shape or text box holds text"));
             }
+            without_equations(shape)?;
             shape.text_link = None;
             shape.text = paragraphs.iter().any(|text| !text.is_empty()).then_some(paragraphs);
             shape.body = *body;
@@ -2244,6 +2260,7 @@ pub(crate) fn changed(
             if !matches!(shape.kind, ShapeKind::Shape | ShapeKind::TextBox) {
                 return Err(refusal("Only a shape or text box shows a cell"));
             }
+            without_equations(shape)?;
             // What the cell shows now is kept in the file, as a reader without the cells has it.
             shape.text_link = link;
             let shown = host.shown_shape(sheet, shape).text.clone();
@@ -2254,7 +2271,12 @@ pub(crate) fn changed(
             anywhere(&mut shapes, id)?.macro_name = name;
         }
         ShapeChange::Body { id, body } => {
-            anywhere(&mut shapes, id)?.body = *body;
+            let shape = anywhere(&mut shapes, id)?;
+            // Excel gives the equation the font too, which is not written yet.
+            if !shape.equations.is_empty() && !same_fonts(&shape.body, &body) {
+                return Err(refusal("The font of a text with an equation in it cannot be changed yet"));
+            }
+            shape.body = *body;
         }
         ShapeChange::Link { id, link } => anywhere(&mut shapes, id)?.link = link,
         ShapeChange::Follows { id, locked, prints, text } => {

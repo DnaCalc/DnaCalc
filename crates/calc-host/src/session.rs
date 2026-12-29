@@ -600,6 +600,8 @@ pub struct HostSession {
     pivot_fit: Option<PivotFit>,
     /// The arrays among them that took the place of another formula, whose value their cell may still show.
     replacing: BTreeSet<CellKey>,
+    /// The anchors that [`Self::spills_entered_into`] found last whose formula waited for a calculation already.
+    waiting_spills: BTreeSet<CellKey>,
     /// The running command moved cells, perhaps into a spill ([`Self::spills_over_content`]).
     moved: bool,
     pub(crate) history: History,
@@ -1009,6 +1011,7 @@ impl HostSession {
             owed: BTreeMap::new(),
             pivot_fit: None,
             replacing: BTreeSet::new(),
+            waiting_spills: BTreeSet::new(),
             moved: false,
             host,
             history: History::new(UNDO_LIMIT),
@@ -2601,7 +2604,6 @@ impl HostSession {
                     Some(error) => Err(error),
                     None => {
                         let entered = crate::tables::entered_area(entries.iter().map(|(area, _)| *area));
-                        let was_blank = entered.is_some_and(|area| !self.any_filled(&[area]));
                         let done = self.prepare_entry_formats(&typed).and_then(|formats| {
                             let mut edits = typed.into_iter().flat_map(|entry| entry.edits).chain(formats).collect();
                             if self.table_typing().fill {
@@ -2610,9 +2612,10 @@ impl HostSession {
                             self.enter(edits, &mut receipt)
                         });
                         // What a program enters makes a table grow and fills a column as typing does (Excel
-                        // 16.0.20625, 25 December 2026, table-rows.tsv).
+                        // 16.0.20625, 25 December 2026, table-rows.tsv), over a cell that held something too (Excel
+                        // 16.0.20729, engine case ms-tableentry-same).
                         if let (Ok(()), Some(area)) = (&done, entered) {
-                            if was_blank && self.any_filled(&[area]) {
+                            if self.any_filled(&[area]) {
                                 let _ = self.grow_table(area, None, &mut receipt);
                             }
                             if area.first() == area.last() {
@@ -3993,7 +3996,9 @@ impl HostSession {
     /// calculation Excel collapses such a spill at once, without a calculation: the anchor shows #SPILL!
     /// and the other spilled cells are emptied, also when the file's values are still shown (Excel
     /// 16.0.20625.20108, engine case manual-spills, dc-sivbk; dc-p9ila, dc-v3ikr.39). An unmerge waits for Calculate.
-    fn spills_entered_into(&self, edits: &[CellEdit]) -> Vec<CellKey> {
+    /// A spill collapses so too when its formula waits for a calculation that would make it smaller (Excel 16.0.20729, engine cases
+    /// ms-stockresize-*).
+    fn spills_entered_into(&mut self, edits: &[CellEdit]) -> Vec<CellKey> {
         if self.host.calc_mode() != CalcMode::Manual {
             return Vec::new();
         }
@@ -4021,6 +4026,7 @@ impl HostSession {
                 _ => false,
             };
         }
+        self.waiting_spills = anchors.iter().copied().filter(|at| self.host.engine.calculation_required_at(*at)).collect();
         anchors.into_iter().collect()
     }
 
@@ -4108,6 +4114,14 @@ impl HostSession {
                 self.recalculate(receipt);
             }
             self.recalc_budget = budget;
+            let spill = calc_doc_model::value::CalcValue::error(calc_doc_model::value::WorksheetErrorCode::Spill);
+            if self.waiting_spills.remove(&anchor)
+                && self.host.work.is_none()
+                && !self.host.engine.result(anchor).and_then(|result| result.calculated()).is_some_and(|(value, _)| *value == spill)
+            {
+                self.host.engine.hold_value(anchor, spill);
+                receipt.deltas += self.deliver_changes(DeltaCause::Committed { revision: self.host.revision() }, false);
+            }
         }
     }
 

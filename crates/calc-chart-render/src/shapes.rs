@@ -53,7 +53,7 @@ fn put(out: &mut String, shape: &calc_host::Shape, drawn: &DrawnShape, (x, y, w,
             );
         }
     }
-    let bare = DrawnShape { text: None, math: None, picture: None, children: Vec::new(), ..drawn.clone() };
+    let bare = DrawnShape { text: None, picture: None, children: Vec::new(), ..drawn.clone() };
     if let Some(outline) = calc_skin::shape_markup(&bare, w, h, 1., id, &|_| None) {
         out.push_str(&outline);
     }

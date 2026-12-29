@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Writes kept-objects.xlsx (own work, dc-zjsg.9): one sheet holding the four kinds of object DNA Calc keeps but does not
-edit, each stored the way Excel stores it, so their fallbacks can be drawn and an untouched save checked byte for byte:
-- an equation: an mc:AlternateContent whose a14 Choice is a text box with OMML (a14:m / m:oMathPara: a fraction, a
-  superscript, a radical, an n-ary sum, a delimiter and a 2x2 matrix) and whose Fallback is the same box filled with a
-  picture of the equation (blipFill) and its text unfilled;
+"""Writes kept-objects.xlsx (own work, dc-zjsg.9): one sheet holding an equation and the three kinds of object DNA Calc
+keeps but does not edit, each stored the way Excel stores it, so their fallbacks can be drawn and an untouched save checked byte for byte:
+- an equation: an anchor holding an mc:AlternateContent whose a14 Choice is a text box with OMML (a14:m / m:oMathPara: a
+  fraction, a superscript, a radical, an n-ary sum, a delimiter and a 2x2 matrix) and whose Fallback is the same box with
+  the equation as a line of text (more of them in equations.xlsx);
 - ink: an mc:AlternateContent whose xdr14 Choice is a content part (xl/ink/ink1.xml) and whose Fallback is a picture;
 - SmartArt: a graphic frame naming its data, layout, style and colour parts, with the drawing Excel caches beside them
   (xl/diagrams/drawing1.xml, dsp shapes: three boxes and two arrows);
@@ -41,7 +41,6 @@ def png(w, h, colour, label_box=None):
     d.line([8, h // 2, w - 8, h // 2], fill=colour, width=3)
     b = io.BytesIO(); im.save(b, "PNG", optimize=True); return b.getvalue()
 
-EQUATION_PNG = png(240, 80, (0, 0, 0))
 INK_PNG = png(160, 100, (200, 0, 0))
 OLE_PNG = png(128, 96, (0, 0, 160))
 
@@ -78,17 +77,16 @@ TEXTBOX_STYLE = ('<xdr:style><a:lnRef idx="0"><a:scrgbClr r="0" g="0" b="0"/></a
                  '<a:effectRef idx="0"><a:scrgbClr r="0" g="0" b="0"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="dk1"/></a:fontRef></xdr:style>')
 
 def equation_sp(fallback):
-    fill = ('<a:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></a:blipFill>' if fallback
-            else '<a:solidFill><a:schemeClr val="lt1"/></a:solidFill>')
-    body = (f'<a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="en-US" sz="1100"><a:noFill/></a:rPr><a:t> </a:t></a:r></a:p>' if fallback
+    fill = '<a:solidFill><a:schemeClr val="lt1"/></a:solidFill>'
+    body = (f'<a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="en-US" sz="1100" i="0"><a:latin typeface="Cambria Math"/></a:rPr><a:t>𝑎/𝑏+𝑥^2+√𝑦+∑_(𝑖=1)^𝑛▒𝑖 (■8(1&amp;0@0&amp;1))</a:t></a:r></a:p>' if fallback
             else f'<a:p><a:pPr algn="ctr"/><a14:m>{OMML}</a14:m><a:endParaRPr lang="en-US" sz="1100"/></a:p>')
     return (f'<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="2" name="TextBox 1"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr>'
             f'<xdr:spPr><a:xfrm><a:off x="{64 * EMU}" y="{20 * EMU}"/><a:ext cx="{256 * EMU}" cy="{80 * EMU}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>{fill}'
             f'<a:ln w="9525" cmpd="sng"><a:solidFill><a:schemeClr val="lt1"><a:shade val="50000"/></a:schemeClr></a:solidFill></a:ln></xdr:spPr>{TEXTBOX_STYLE}'
             f'<xdr:txBody><a:bodyPr vertOverflow="clip" horzOverflow="clip" wrap="none" rtlCol="0" anchor="t"><a:spAutoFit/></a:bodyPr><a:lstStyle/>{body}</xdr:txBody></xdr:sp>')
 
-equation = (f'<mc:AlternateContent xmlns:mc="{MC}"><mc:Choice xmlns:a14="{A14}" Requires="a14">{two(1, 1, 5, 5, equation_sp(False))}</mc:Choice>'
-            f'<mc:Fallback>{two(1, 1, 5, 5, equation_sp(True))}</mc:Fallback></mc:AlternateContent>')
+equation = two(1, 1, 5, 5, f'<mc:AlternateContent xmlns:mc="{MC}"><mc:Choice xmlns:a14="{A14}" Requires="a14">{equation_sp(False)}</mc:Choice>'
+               f'<mc:Fallback xmlns="">{equation_sp(True)}</mc:Fallback></mc:AlternateContent>')
 
 ink = (f'<mc:AlternateContent xmlns:mc="{MC}"><mc:Choice xmlns:xdr14="{XDR14}" Requires="xdr14">'
        + two(7, 1, 10, 6, f'<xdr:contentPart xmlns:r="{R}" r:id="rId2"><xdr14:nvContentPartPr><xdr14:cNvPr id="3" name="Ink 2"/><xdr14:cNvContentPartPr><a14:cpLocks xmlns:a14="{A14}" noRot="1" noChangeAspect="1"/></xdr14:cNvContentPartPr></xdr14:nvContentPartPr>'
@@ -111,7 +109,6 @@ ole = f'<mc:AlternateContent xmlns:mc="{MC}"><mc:Choice xmlns:a14="{A14}" Requir
 drawing = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<xdr:wsDr xmlns:xdr="{XDR}" xmlns:a="{A}" xmlns:r="{R}">'
            + equation + ink + smartart + ole + '</xdr:wsDr>')
 drawing_rels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-    f'<Relationship Id="rId1" Type="{R}/image" Target="../media/image1.png"/>'
     '<Relationship Id="rId2" Type="http://schemas.microsoft.com/office/2007/relationships/ink" Target="../ink/ink1.xml"/>'
     f'<Relationship Id="rId3" Type="{R}/image" Target="../media/image2.png"/>'
     f'<Relationship Id="rId4" Type="{R}/diagramData" Target="../diagrams/data1.xml"/>'
@@ -223,7 +220,6 @@ files = {
  "xl/diagrams/colors1.xml": colors,
  "xl/diagrams/drawing1.xml": diagram_drawing,
  "xl/embeddings/Package1.bin": minimal_ole_cfb(),
- "xl/media/image1.png": EQUATION_PNG,
  "xl/media/image2.png": INK_PNG,
  "xl/media/image3.png": OLE_PNG,
 }

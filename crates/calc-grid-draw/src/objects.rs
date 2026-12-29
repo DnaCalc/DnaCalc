@@ -133,7 +133,7 @@ impl Region<'_> {
 
     /// A shape and the shapes in it, in a box `w` by `h` that `place` puts on the page. `None` for one not drawn.
     fn shape(&self, shape: &DrawnShape, (w, h): (f64, f64), place: Matrix, clip: Rect, faces: &mut Vec<Arc<Face>>, out: &mut Vec<Item>) -> Option<()> {
-        if shape.math.is_some() || shape.picture.is_some() {
+        if shape.picture.is_some() {
             return None;
         }
         let bare = DrawnShape { text: None, children: Vec::new(), ..shape.clone() };

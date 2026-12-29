@@ -569,7 +569,7 @@ they keep and their `Parent`; whether Excel reads our parts; the errors of `Brea
   `automation/object_clipboard.rs`. What was copied is `ObjectCopy`, as for the page. A pasted object is selected.
 - `ShapeRange.Align` and `Distribute` move the shapes among themselves; Excel has no other way.
 
-Refused: sheets with PivotTables, scenarios, slicers, SmartArt, equations, ink, OLE and ActiveX objects, tables that a query
+Refused: sheets with PivotTables, scenarios, slicers, SmartArt, ink, OLE and ActiveX objects, tables that a query
 fills, objects pasted into another workbook, copied form controls outside a sheet copy, and `CopyPicture`. The letters of a
 copied button are Excel's default ones: the model does not hold their font.
 

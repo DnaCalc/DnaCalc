@@ -29618,7 +29618,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views.forms']"),
             Action::Click("[data-command='forms.create']"),
             Action::Into("[data-dnacalc=forms] form:has([data-command='forms.add-cell']) input", "Size"),
-            Action::Click("[data-command='forms.add-cell']"),
+            Action::Click("[data-dnacalc=forms] form [data-command='forms.add-cell']"),
             Action::Wait(Check::TextContains("[data-page-part=cell-0]", "Size")),
             Action::Wait(Check::Absent("[aria-label='Worksheets']")),
             Action::Click("[data-command='forms.open-as-app']"),

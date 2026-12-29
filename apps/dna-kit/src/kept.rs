@@ -177,6 +177,13 @@ impl Kept {
     /// Writes the document that is open, or the first one of a workbook that has none. `body` gives what it holds, and
     /// the changes that must come before it. The name stays.
     pub fn keep(self, session: Session, label: &str, body: impl FnOnce(&ViewPartFacts, &mut Free) -> Result<(Vec<Change>, Value), String>) -> Result<(), String> {
+        let (part, changes) = self.written(session, body)?;
+        self.submit(session, &part, label.into(), changes);
+        Ok(())
+    }
+
+    /// The changes that [`Self::keep`] sends, for a view that makes them part of another step.
+    pub fn written(self, session: Session, body: impl FnOnce(&ViewPartFacts, &mut Free) -> Result<(Vec<Change>, Value), String>) -> Result<(Answer<ViewPartFacts>, Vec<Change>), String> {
         let part = self.writable_part(session)?;
         let mut free = Free::of(&part.body);
         let (mut changes, body) = body(&part.body, &mut free)?;
@@ -186,8 +193,7 @@ impl Kept {
             }),
             None => self.create(&part, DocId(free.next()?), body),
         });
-        self.submit(session, &part, label.into(), changes);
-        Ok(())
+        Ok((part, changes))
     }
 
     /// Makes another one and shows it: a copy of `from`, or an empty one. The view shows something in a workbook without

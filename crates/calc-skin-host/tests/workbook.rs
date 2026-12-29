@@ -3594,6 +3594,34 @@ fn worksheet_shapes_carry_their_appearance_and_print() {
     assert_eq!(preview.pictures.len(), objects.drawings.len());
 }
 
+/// dc-zjsg.11: an equation is drawn in its place in the text. One that DNA Calc cannot draw, and all of them on paper,
+/// are the line of text that Excel wrote for them.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_11__equations_are_drawn_among_the_words_and_print() {
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/equations.xlsx"));
+    let connection = port(&host);
+    let objects = read_objects(&connection, sheet);
+    let text = |name: &str| objects.drawings.iter().find(|drawing| drawing.name == name).unwrap().appearance.as_ref().unwrap().text.clone().unwrap();
+    let runs = |name: &str, paragraph: usize| -> Vec<(String, bool)> {
+        text(name).paragraphs[paragraph].runs.iter().map(|run| (run.text.clone(), run.math.is_some())).collect()
+    };
+    let run = |text: &str, math| (text.to_owned(), math);
+    assert_eq!((text("TextBox 1").paragraphs[0].align.as_str(), runs("TextBox 1", 0)), ("l", vec![run("(𝑎+𝑏)/2", true)]));
+    assert!(text("TextBox 1").paragraphs[0].runs[0].math.as_deref().unwrap().starts_with("<math class=\"dna-math-line\"><mrow><mfrac>"));
+    assert_eq!(runs("TextBox 2", 0), [run("Above", false)]);
+    assert_eq!(runs("TextBox 2", 1), [
+        run("The mean ", false), run("(𝑎+𝑏)/2", true), run(" and the square ", false), run("𝑥^2", true), run(".", false),
+    ]);
+    let square = &text("TextBox 2").paragraphs[1].runs[3];
+    assert_eq!((square.colour.as_str(), square.size), ("#C00000", 14.0 * 96.0 / 72.0));
+    assert_eq!(runs("TextBox 3", 0), [run("𝐱=▭𝑦", false)]);
+    let group = objects.drawings.iter().find(|drawing| drawing.name == "Group 4").unwrap().appearance.as_ref().unwrap();
+    assert!(group.children[1].shape.text.as_ref().unwrap().paragraphs[0].runs[0].math.is_some());
+    let preview = ask(&connection, query::PrintPreviewOf { sheet });
+    assert_eq!(preview.pictures.len(), objects.drawings.len());
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn charts_and_shapes_share_the_order_the_file_stacks_them_in() {
