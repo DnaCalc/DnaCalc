@@ -35,10 +35,14 @@ fn picture(book: &HostSession) -> String {
 }
 
 const LINE: &str = "CA13DA";
+const FILL: &str = "1254EA";
 
 fn painted(book: &mut HostSession, piece: ChartPiece) -> String {
     let original = picture(book);
-    let looks = vec![PartLook::Line(Some(LINE.into()))];
+    let mut looks = vec![PartLook::Line(Some(LINE.into()))];
+    if piece == ChartPiece::PlotArea {
+        looks.push(PartLook::Fill(Some(FILL.into())));
+    }
     change(book, ChartDesign::PartFormat { piece: Some(piece), looks, legend: None });
     let edited = picture(book);
     assert!(book.dispatch(SkinIntent::Undo).accepted());
@@ -51,9 +55,26 @@ fn painted(book: &mut HostSession, piece: ChartPiece) -> String {
         let looks = chart_looks(&session.host().model().definitions().charts(sheet)[0], &session.host().charts(sheet).0[0]);
         let (_, look) = looks.into_iter().find(|(part, _)| *part == Some(piece)).unwrap();
         assert_eq!(look.line, ShownColor::Solid(LINE.into()));
+        if piece == ChartPiece::PlotArea {
+            assert_eq!(look.fill, Some(ShownColor::Solid(FILL.into())));
+        }
         assert_eq!(picture(session), edited);
     }
     edited
+}
+
+#[test]
+fn plot_area() {
+    let mut missing = 0;
+    for kind in ["column", "pie", "doughnut"] {
+        let mut book = make(kind);
+        let before = picture(&book);
+        let svg = painted(&mut book, ChartPiece::PlotArea);
+        let (line, fill) = (svg.contains(LINE), svg.contains(FILL));
+        println!("{kind}: outline={line} fill={fill} unchanged={}", before == svg);
+        missing += usize::from(!line || !fill);
+    }
+    assert_eq!(missing, 0, "the plot must show its fill and outline");
 }
 
 #[test]

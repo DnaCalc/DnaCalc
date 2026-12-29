@@ -59,6 +59,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [A chart labels a one-cent minimum as zero](axis-cent.md) when the major unit is large | DNA Calc c10a5086e |
 | Open | [A new chart loses dashed lines on its first save](line-dashes.md) while formatting after reopening keeps them | DNA Calc b15114349 |
 | Open | [Minor gridlines on the category axis never appear](category-grid.md) even though the chart saves their color | DNA Calc b15114349 |
+| Open | [A pie or doughnut ignores the plot's fill and outline](plot-color.md) while both colors remain selected | DNA Calc b15114349 |
 | Open | [Inserting a column disconnects a view from its whole column](whole-binding.md) through Redo and XLSX reopen | DNA Calc 8016095dc |
 | Open | [A Forms button stops working when its text argument contains !](button.md) because the host changes the assigned macro | DNA Calc 30e6bf97d |
 | Open | [Sorting moves a box that spans two rows](shape-sort.md) in only one of two equivalent XLSX representations | DNA Calc 8016095dc |
