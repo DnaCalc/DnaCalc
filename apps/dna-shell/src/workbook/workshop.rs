@@ -5,7 +5,7 @@
 
 use dna_forms::{Control, Face, Form, Kind as Look, Place, Value};
 use dna_kit::pane_form::{Column, mark};
-use dna_kit::workshop::{self, Kind, Known, System, Told};
+use dna_kit::workshop::{self, Kind, Known, RunButton, System, Told};
 use dna_kit::{Session, icons};
 use leptos::prelude::*;
 
@@ -200,21 +200,23 @@ fn editor(told: &Told, kind: Kind, changing: bool) -> Vec<Piece> {
         all.push(Piece::Heading("Your projects"));
         let own: Vec<_> = told.projects.iter().filter(|project| project.kind == kind).collect();
         if own.is_empty() {
-            all.push(text("None yet. Choose a project's folder, and it opens from here from then on. DNA Calc changes nothing in it."));
+            all.push(text("None yet. Choose a project's folder, and it opens from here from then on. DNA Calc changes nothing in it by itself."));
         }
         for project in own {
             if project.there {
                 all.push(Piece::Placed(format!("workshop.open:{}", project.folder), project.name.clone(), project.folder.clone()));
-                all.push(Piece::Buttons(vec![
+                let run = (project.run == Some(RunButton::Lacks)).then(|| button(format!("workshop.run:{}", project.folder), "Add DNA Calc to its Run button"));
+                all.push(Piece::Buttons(run.into_iter().chain([
                     button(format!("workshop.show:{}", project.folder), "Show the folder"),
                     button(format!("workshop.drop:{}", project.folder), "Take off this list"),
-                ]));
+                ]).collect()));
             } else {
                 all.push(Piece::Warning(format!("{} is no longer there.", project.folder)));
                 all.push(Piece::Buttons(vec![button(format!("workshop.drop:{}", project.folder), "Take off this list")]));
             }
         }
         all.push(Piece::Buttons(vec![button(format!("workshop.add:{id}"), "Add a project's folder…")]));
+        all.extend(visual_studio(told, kind));
     }
     all
 }
@@ -253,6 +255,32 @@ fn vba(told: &Told) -> Vec<Piece> {
     all.push(Piece::Heading("Stop in a running macro"));
     all.push(text("This is off until you turn it on, because macros run slower with it. The workbook's macros must be allowed to run."));
     all.push(Piece::Buttons(vec![button("command:macros.debug", "Debugging on or off"), button(format!("command:{SECURITY}"), "Macro security…")]));
+    all
+}
+
+/// Visual Studio is what most people who make Excel-DNA add-ins have.
+fn visual_studio(told: &Told, kind: Kind) -> Vec<Piece> {
+    if kind != Kind::Dotnet || told.system != System::Windows {
+        return Vec::new();
+    }
+    let mut all = vec![Piece::Heading("Visual Studio")];
+    if !told.kinds.get(&kind).is_some_and(|known| known.found.iter().any(|editor| editor.id == "visual-studio")) {
+        all.push(text("Microsoft's own editor for .NET, for Windows. It builds and debugs Excel-DNA add-ins, those for .NET Framework too. DNA Calc didn't find it on this computer. Its Community edition is free for many people."));
+        all.push(Piece::Buttons(vec![page("visual-studio", "Get Visual Studio…"), page("debug", "How it works with DNA Calc…")]));
+        return all;
+    }
+    let runs = |state| told.projects.iter().any(|project| project.run == Some(state));
+    all.push(text("F5 there builds your add-in, starts DNA Calc with it and stops at your breakpoints, as it does with Excel."));
+    if runs(RunButton::Lacks) {
+        all.push(text("Add DNA Calc to its Run button puts one more entry in the project's Properties\\launchSettings.json. Everything else in that file stays, the entry for Excel too."));
+    }
+    if runs(RunButton::Has) {
+        all.push(text("In Visual Studio, choose DNA Calc from the arrow beside the Run button. It keeps your choice."));
+    }
+    if runs(RunButton::Older) {
+        all.push(text("A project of the older kind has no such list. The guide says where Visual Studio keeps its program to start."));
+    }
+    all.push(Piece::Buttons(vec![page("debug", "How it works with DNA Calc…")]));
     all
 }
 

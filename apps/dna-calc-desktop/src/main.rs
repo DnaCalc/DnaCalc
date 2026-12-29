@@ -60,6 +60,7 @@ mod support;
 #[allow(dead_code)]
 mod vba_project;
 mod workbooks;
+mod visual_studio;
 mod workshop;
 
 #[cfg(windows)]
@@ -325,6 +326,7 @@ usage: dna-calc [workbook] [options]
                       What it can do changes from version to version
   --size <w>x<h>      the size of the window
   --debug-vba         let an IDE debug the workbook's macros
+  --debugging         started by a debugger that may end it: no recovery and no updates in this run
   --edit-macros       write the workbook's macros to a folder for a code editor, and take its edits into the workbook
   --editor <program>  open macros in this editor in this run, whatever is chosen in the Workshop
   --version, --help";

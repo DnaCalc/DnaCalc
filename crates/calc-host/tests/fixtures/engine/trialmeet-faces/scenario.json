@@ -1,0 +1,58 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "trialmeet-faces",
+  "shape": [
+    "trialarray"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions from the review of the Solver plan",
+    "statement": "A formula whose answer depends on cells it does not name, and arrays that meet or grow while a what-if table tries a value."
+  },
+  "description": "A what-if table whose formula is a LAMBDA value, or an array in one cell, for one of the tried values.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "D1": 1,
+          "A1": 1,
+          "A2": 2,
+          "B1": 3,
+          "B2": 7,
+          "G3": "=IF(D1=1,2,LAMBDA(x,x))",
+          "H3": "=IFERROR(G3+1,-1)",
+          "I3": "=IF(D1=1,4,INDEX(GROUPBY(A1:A2,B1:B2,LAMBDA(x,x),0,0),1,2))",
+          "F4": 1,
+          "F5": 2
+        },
+        "data_tables": [
+          [
+            "F3:I5",
+            null,
+            "D1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "set",
+      "Grid!D1",
+      2
+    ],
+    [
+      "set",
+      "Grid!D1",
+      1
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

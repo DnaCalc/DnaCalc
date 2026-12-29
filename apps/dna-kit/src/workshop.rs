@@ -71,6 +71,18 @@ pub struct Project {
     pub kind: Kind,
     /// Whether the folder is still there.
     pub there: bool,
+    /// Whether Visual Studio's Run button starts DNA Calc with this Excel-DNA project's add-in. `None` where that doesn't apply.
+    #[serde(default)]
+    pub run: Option<RunButton>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RunButton {
+    Has,
+    Lacks,
+    /// The older kind of project file, for which Visual Studio keeps one program to start, in its own settings.
+    Older,
 }
 
 /// What the program tells.

@@ -1,0 +1,31 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-copyedge-width",
+  "shape": [
+    "copyedge"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/35fcccdf919f0e8f5367811c674ebdfafa8f3922/crates/calc-fml/src/reference/transform.rs#L1374-L1388",
+    "section": "Relative references in copies and sorts",
+    "statement": "DNA Calc preserves relative offsets on copy and returns #REF! for an offset outside the grid. Its sort logic can shorten a range at the sheet edge."
+  },
+  "description": "Enter both endpoints of a full row and fill right. Read the formula and its length.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "F1": "=FORMULATEXT(C3)",
+          "F2": "=LEN(F1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!C3","=COLUMNS(A1:XFD1)"],
+    ["fill-right","Grid!C3:D3"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

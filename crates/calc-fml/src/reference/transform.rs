@@ -424,6 +424,10 @@ fn transform_index(index: u32, change: Change, max: u32) -> Option<u32> {
 /// Ported from OxCalc's `transform_structural_axis_range`: where a run of positions goes; `None`
 /// when every one of them is deleted or pushed past the edge.
 fn transform_range(start: u32, end: u32, change: Change, max: u32) -> Option<(u32, u32)> {
+    // A run over the whole sheet stays whole, however it was written (engine case wholelines-copied).
+    if (start, end) == (1, max) && !matches!(change, Change::Delete(1, count) if count >= max) {
+        return Some((start, end));
+    }
     match change {
         Change::Insert(before, count) => {
             if before > end {
