@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-tablespill-expand",
+  "shape": [
+    "tablespill"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error",
+    "section": "Table formula and #SPILL!",
+    "statement": "Microsoft says that Excel tables do not support spilled array formulas and suggests moving the formula outside the table. These tests start with a formula outside it."
+  },
+  "description": "Extend the table over the last cell of a working spill. Keep the overlap through rebuild.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "C1": "Cost",
+          "C2": 10,
+          "A3": "=SEQUENCE(1,3)",
+          "E1": "=ISBLANK(C3)",
+          "E2": "=SUM(Stock[Cost])",
+          "E3": "=SUM(A3#)"
+        },
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "C1:C2"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["table-resize","Stock","Grid!C1:C3"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

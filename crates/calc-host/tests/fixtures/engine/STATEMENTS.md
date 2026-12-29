@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **737 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **744 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 737 or select a group](#run-from-the-repository-root).
+[Run all 744 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -81,6 +81,31 @@ This snapshot covers all 907 workbooks on 29 December 2026. Only the cases under
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 
 ## Further experiments
+
+### A blank table cell blocks a spill from outside the table
+
+[Microsoft's guidance on #SPILL!](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) covers a formula inside an Excel table. In these tests the formula is always outside. The [DNA Calc check for tables](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-engine/src/spill.rs#L270-L275) checks whether the table contains the anchor.
+
+- [Expand](ms-tablespill-expand/scenario.json) opens with `=SEQUENCE(1,3)` in A3 spilling through C3, one row below Stock. At step 1 extend the table from C1:C2 to C1:C3. Excel returns `#SPILL!` (`e:2045`) in A3. C3 is blank and the table sum stays 10 (`n:4024000000000000`). DNA Calc keeps the spill, so C3 holds 3 and the table sum becomes 13 (`n:402a000000000000`). Full calculation and rebuild preserve the difference.
+- [Release](ms-tablespill-release/scenario.json) starts with the overlap. Shrinking the table restores the spill immediately in automatic mode. In [manual mode](ms-tablespill-manual/scenario.json), Excel waits for ordinary calculation.
+- Widening the spill into a blank table cell also shows the difference. Narrowing it restores agreement. The same width changes [below the table](ms-tablespill-below/scenario.json) agree throughout.
+- Clearing 99 from C3 while it belongs to Stock releases the spill only in DNA Calc. Shrinking Stock first leaves 99 blocking both engines until it is cleared.
+
+```powershell
+cargo xtask scenario --case ms-tablespill-below --case ms-tablespill-clear --case ms-tablespill-expand --case ms-tablespill-literal --case ms-tablespill-manual --case ms-tablespill-release --case ms-tablespill-width --out target/table-spill
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `dfef5e0be682` were compared across 7 workbooks and 38 states. Of 152 formula readings, 108 matched and 44 differed. A fresh Excel session reproduced all 38 states in 7 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Table formula and #SPILL!](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-tablespill-below](ms-tablespill-below/scenario.json) | Repeat the width changes on the first row below the table. | 0 | 0 |
+| [Table formula and #SPILL!](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-tablespill-clear](ms-tablespill-clear/scenario.json) | Clear the last table value before shrinking the table. | 4 | 0 |
+| [Table formula and #SPILL!](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-tablespill-expand](ms-tablespill-expand/scenario.json) | Extend the table over the last cell of a working spill. Keep the overlap through rebuild. | 16 | 0 |
+| [Table formula and #SPILL!](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-tablespill-literal](ms-tablespill-literal/scenario.json) | Shrink the table before clearing the same value. | 0 | 0 |
+| [Table formula and #SPILL!](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-tablespill-manual](ms-tablespill-manual/scenario.json) | Shrink the table in manual mode, then request ordinary calculation. | 12 | 0 |
+| [Table formula and #SPILL!](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-tablespill-release](ms-tablespill-release/scenario.json) | Start with a blank table cell at the end of the intended spill. Remove the last table row. | 4 | 0 |
+| [Table formula and #SPILL!](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-tablespill-width](ms-tablespill-width/scenario.json) | Widen the spill by one column into a blank table cell, then narrow it. | 8 | 0 |
 
 ### Changing a name can change the text of a formula that uses it
 
@@ -1658,7 +1683,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 737 cases against saved Excel readings.
+# Replay all 744 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 162 cases from other implementations and conformance reports.
