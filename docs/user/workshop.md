@@ -64,15 +64,17 @@ entry yourself, with your project's name for `MyFunctions`:
     "DNA Calc": {
       "commandName": "Executable",
       "executablePath": "%LOCALAPPDATA%\\Programs\\DNA Calc\\dna-calc-desktop.exe",
-      "commandLineArgs": "--app --debugging --xll \"$(TargetDir)MyFunctions-AddIn64.xll\""
+      "commandLineArgs": "--app --xll \"$(TargetDir)MyFunctions-AddIn64.xll\"",
+      "environmentVariables": { "DNACALC_DEBUGGING": "1" }
     }
   }
 }
 ```
 
 - To start with a workbook, add `--open` and the workbook's path in quotes to `commandLineArgs`.
-- `--debugging` tells DNA Calc that a debugger started it. **Stop Debugging** ends a program at once, as if it had crashed. With this option
-  DNA Calc doesn't offer to recover the workbook of that run. So save a workbook you want to keep. It also doesn't update itself in such a run.
+- `DNACALC_DEBUGGING` tells DNA Calc that a debugger started it, as the option `--debugging` does on a command line. **Stop Debugging** ends
+  a program at once, as if it had crashed. With this setting DNA Calc doesn't offer to recover the workbook of that run. So save a workbook
+  you want to keep. It also doesn't update itself in such a run.
 - An add-in named on the command line loads without a question, whatever your [macro security](macros.md) says, because you named it.
 - The add-ins in your own list load too, as in Excel.
 

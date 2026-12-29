@@ -99,7 +99,8 @@ struct Options {
     /// `--debug-vba`: once the person enables a workbook's macros, its project runs under the VBA
     /// debugger and an IDE attaches to this process by its id (dc-21icn).
     debug_vba: bool,
-    /// `--debugging`: a debugger started the program and may end it at any moment, which is no crash. Nothing is offered for
+    /// `--debugging`, or `DNACALC_DEBUGGING=1` as Excel-DNA's entry for Visual Studio has it, because a DNA Calc from
+    /// before the option ignores that and refuses the other: a debugger started the program and may end it at any moment, which is no crash. Nothing is offered for
     /// recovery, now or at the next start, and the program doesn't update itself.
     debugging: bool,
     /// `--edit-macros`: the shown workbook's macros are in a folder that a code editor opens, and
@@ -132,7 +133,7 @@ fn options(args: &[String]) -> Result<Options, String> {
         trust_macros: false,
         macros: None,
         debug_vba: false,
-        debugging: false,
+        debugging: std::env::var_os("DNACALC_DEBUGGING").is_some_and(|value| value == "1"),
         edit_macros: false,
         editor: None,
     };
