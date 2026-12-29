@@ -2279,7 +2279,7 @@ impl HostSession {
         if !self.table_typing().grow {
             return None;
         }
-        // A new column takes its name from what its header cell shows, so a formula typed there is calculated first
+        // The table takes in a header cell that shows something, so a formula typed there is calculated first
         // (dc-v3ikr.13).
         let top = entered.first();
         if crate::tables::beside(&self.host, entered, false).is_some_and(|(table, _)| table.area.first().row() == top.row()) {
@@ -2349,12 +2349,12 @@ impl HostSession {
         if let SkinIntent::EnterValues { edits, entered } = intent {
             // No table grows around an array formula.
             let array = edits.iter().any(|edit| matches!(edit, CellEdit::SetArray { .. }));
-            let was_blank = !array && !self.any_filled(&[entered]);
             let formulas = self.formulas_entered(&edits);
             let mut receipt = self.dispatch_with_history(ingress, SkinIntent::Edit { edits }, history);
             if receipt.error.is_none() {
                 self.collapse_spills(formulas, &mut receipt);
-                if was_blank && self.any_filled(&[entered]) {
+                // Over a cell that held something too (Excel 16.0.20729, engine case entrytable-over).
+                if !array && self.any_filled(&[entered]) {
                     let _ = self.grow_table(entered, None, &mut receipt);
                 }
                 if !array && entered == GridArea::cell(entered.first()) {

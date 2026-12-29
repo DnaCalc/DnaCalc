@@ -1,0 +1,187 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "entrytable-over-wide",
+  "shape": [
+    "entrytable"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "entries beside a table",
+    "statement": "A table takes in what is entered right under or beside it, or makes a total row of it."
+  },
+  "description": "The same under a table of two columns, where the other cell of the row is blank or holds something, and in the cells to the right of the table.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Blank",
+        "cells": {
+          "A1": "Item",
+          "B1": "Cost",
+          "A2": "a",
+          "B2": 10,
+          "H1": 10,
+          "A3": "b",
+          "J1": "=ROWS(TBlank)",
+          "J2": "=ROWS(TBlank[#All])",
+          "J3": "=COLUMNS(TBlank)",
+          "J4": "=SUM(TBlank)",
+          "J5": "=IFERROR(SUM(TBlank[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TBlank",
+            "ref": "A1:B2"
+          }
+        ]
+      },
+      {
+        "name": "Both",
+        "cells": {
+          "A1": "Item",
+          "B1": "Cost",
+          "A2": "a",
+          "B2": 10,
+          "H1": 10,
+          "A3": "b",
+          "B3": 20,
+          "J1": "=ROWS(TBoth)",
+          "J2": "=ROWS(TBoth[#All])",
+          "J3": "=COLUMNS(TBoth)",
+          "J4": "=SUM(TBoth)",
+          "J5": "=IFERROR(SUM(TBoth[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TBoth",
+            "ref": "A1:B2"
+          }
+        ]
+      },
+      {
+        "name": "Second",
+        "cells": {
+          "A1": "Item",
+          "B1": "Cost",
+          "A2": "a",
+          "B2": 10,
+          "H1": 10,
+          "B3": 20,
+          "J1": "=ROWS(TSecond)",
+          "J2": "=ROWS(TSecond[#All])",
+          "J3": "=COLUMNS(TSecond)",
+          "J4": "=SUM(TSecond)",
+          "J5": "=IFERROR(SUM(TSecond[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TSecond",
+            "ref": "A1:B2"
+          }
+        ]
+      },
+      {
+        "name": "Right",
+        "cells": {
+          "A1": "Item",
+          "B1": "Cost",
+          "A2": "a",
+          "B2": 10,
+          "H1": 10,
+          "C2": 20,
+          "J1": "=ROWS(TRight)",
+          "J2": "=ROWS(TRight[#All])",
+          "J3": "=COLUMNS(TRight)",
+          "J4": "=SUM(TRight)",
+          "J5": "=IFERROR(SUM(TRight[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TRight",
+            "ref": "A1:B2"
+          }
+        ]
+      },
+      {
+        "name": "Header",
+        "cells": {
+          "A1": "Item",
+          "B1": "Cost",
+          "A2": "a",
+          "B2": 10,
+          "H1": 10,
+          "C1": "New",
+          "J1": "=ROWS(THeader)",
+          "J2": "=ROWS(THeader[#All])",
+          "J3": "=COLUMNS(THeader)",
+          "J4": "=SUM(THeader)",
+          "J5": "=IFERROR(SUM(THeader[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "THeader",
+            "ref": "A1:B2"
+          }
+        ]
+      },
+      {
+        "name": "Column",
+        "cells": {
+          "A1": "Item",
+          "B1": "Cost",
+          "A2": "a",
+          "B2": 10,
+          "H1": 10,
+          "C1": "New",
+          "C2": 20,
+          "J1": "=ROWS(TColumn)",
+          "J2": "=ROWS(TColumn[#All])",
+          "J3": "=COLUMNS(TColumn)",
+          "J4": "=SUM(TColumn)",
+          "J5": "=IFERROR(SUM(TColumn[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TColumn",
+            "ref": "A1:B2"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "type",
+      "Blank!A3",
+      "c"
+    ],
+    [
+      "type",
+      "Both!A3",
+      "c"
+    ],
+    [
+      "type",
+      "Second!B3",
+      "21"
+    ],
+    [
+      "type",
+      "Right!C2",
+      "21"
+    ],
+    [
+      "type",
+      "Header!C1",
+      "Newer"
+    ],
+    [
+      "type",
+      "Column!C2",
+      "21"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

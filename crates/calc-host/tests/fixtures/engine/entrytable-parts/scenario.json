@@ -1,0 +1,146 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "entrytable-parts",
+  "shape": [
+    "entrytable"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "entries beside a table",
+    "statement": "A table takes in what is entered right under or beside it, or makes a total row of it."
+  },
+  "description": "A total row made by an entry, then its cell cleared, given a number, given a formula, and data entered under it.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Clear",
+        "cells": {
+          "A1": "Item",
+          "B1": "Cost",
+          "A2": "a",
+          "B2": 10,
+          "H1": 10,
+          "J1": "=ROWS(TClear)",
+          "J2": "=ROWS(TClear[#All])",
+          "J3": "=COLUMNS(TClear)",
+          "J4": "=SUM(TClear)",
+          "J5": "=IFERROR(SUM(TClear[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TClear",
+            "ref": "A1:B2"
+          }
+        ]
+      },
+      {
+        "name": "Number",
+        "cells": {
+          "A1": "Item",
+          "B1": "Cost",
+          "A2": "a",
+          "B2": 10,
+          "H1": 10,
+          "J1": "=ROWS(TNumber)",
+          "J2": "=ROWS(TNumber[#All])",
+          "J3": "=COLUMNS(TNumber)",
+          "J4": "=SUM(TNumber)",
+          "J5": "=IFERROR(SUM(TNumber[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TNumber",
+            "ref": "A1:B2"
+          }
+        ]
+      },
+      {
+        "name": "Again",
+        "cells": {
+          "A1": "Item",
+          "B1": "Cost",
+          "A2": "a",
+          "B2": 10,
+          "H1": 10,
+          "J1": "=ROWS(TAgain)",
+          "J2": "=ROWS(TAgain[#All])",
+          "J3": "=COLUMNS(TAgain)",
+          "J4": "=SUM(TAgain)",
+          "J5": "=IFERROR(SUM(TAgain[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TAgain",
+            "ref": "A1:B2"
+          }
+        ]
+      },
+      {
+        "name": "Under",
+        "cells": {
+          "A1": "Item",
+          "B1": "Cost",
+          "A2": "a",
+          "B2": 10,
+          "H1": 10,
+          "J1": "=ROWS(TUnder)",
+          "J2": "=ROWS(TUnder[#All])",
+          "J3": "=COLUMNS(TUnder)",
+          "J4": "=SUM(TUnder)",
+          "J5": "=IFERROR(SUM(TUnder[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TUnder",
+            "ref": "A1:B2"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "type",
+      "Clear!B3",
+      "=H1+1"
+    ],
+    [
+      "type",
+      "Number!B3",
+      "=H1+1"
+    ],
+    [
+      "type",
+      "Again!B3",
+      "=H1+1"
+    ],
+    [
+      "type",
+      "Under!B3",
+      "=H1+1"
+    ],
+    [
+      "clear",
+      "Clear!B3"
+    ],
+    [
+      "type",
+      "Number!B3",
+      "5"
+    ],
+    [
+      "type",
+      "Again!B3",
+      "=H1+2"
+    ],
+    [
+      "type",
+      "Under!A4",
+      "z"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}
