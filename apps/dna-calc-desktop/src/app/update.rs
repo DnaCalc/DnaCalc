@@ -61,7 +61,7 @@ impl Updates {
     /// The program starts. `None`: its files are being exchanged, and the new program opens what this one was given.
     pub(super) fn enter(options: &Options, settings: &Path) -> Option<Self> {
         let client = options.automation || options.headless;
-        let driven = options.probe.is_some() || options.hidden || options.debug_port.is_some() || options.save_dir.is_some();
+        let driven = options.probe.is_some() || options.hidden || options.debug_port.is_some() || options.save_dir.is_some() || options.debugging;
         let kind = if client || driven { Kind::Client } else { Kind::Window };
         let place = crate::updates::program().filter(|_| crate::embedded::has_page()).and_then(|program| {
             let exe = std::env::current_exe().ok()?;

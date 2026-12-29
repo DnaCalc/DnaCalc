@@ -99,6 +99,9 @@ struct Options {
     /// `--debug-vba`: once the person enables a workbook's macros, its project runs under the VBA
     /// debugger and an IDE attaches to this process by its id (dc-21icn).
     debug_vba: bool,
+    /// `--debugging`: a debugger started the program and may end it at any moment, which is no crash. Nothing is offered for
+    /// recovery, now or at the next start, and the program doesn't update itself.
+    debugging: bool,
     /// `--edit-macros`: the shown workbook's macros are in a folder that a code editor opens, and
     /// its edits come into the workbook.
     edit_macros: bool,
@@ -129,6 +132,7 @@ fn options(args: &[String]) -> Result<Options, String> {
         trust_macros: false,
         macros: None,
         debug_vba: false,
+        debugging: false,
         edit_macros: false,
         editor: None,
     };
@@ -167,6 +171,7 @@ fn options(args: &[String]) -> Result<Options, String> {
             "--open" => o.open = Some(PathBuf::from(value()?)),
             "--trust-macros" => o.trust_macros = true,
             "--debug-vba" => o.debug_vba = true,
+            "--debugging" => o.debugging = true,
             "--edit-macros" => o.edit_macros = true,
             "--editor" => {
                 let program = PathBuf::from(value()?);
@@ -1208,7 +1213,7 @@ Open the download page now?"
         (set, rtd)
     };
     note("add-ins and COM");
-    let window = Rc::new(Window::new(shell.clone(), browser, &o, crate::journal::Number::first(&calc_platform_desktop::folders::page_data()))?);
+    let window = Rc::new(Window::new(shell.clone(), browser, &o, crate::journal::Number::first(&calc_platform_desktop::folders::page_data(), o.debugging))?);
     note("page prepared");
     drop(session);
     let provisional = calc_skin_host::SkinHost::attach(
@@ -1223,6 +1228,7 @@ Open the download page now?"
     // As in Excel, a start for a COM client brings no add-ins: the client loads what it needs.
     let addin_list =
         crate::addins::Addins::new(runtime.clone(), &addins, vba_addins, &settings, !o.embedding, macro_policy);
+    addin_list.debugging.set(o.debugging);
     for path in &o.addins {
         addin_list.load_for_this_run(path, o.windows_compatibility, macro_policy)?;
     }
@@ -1235,7 +1241,7 @@ Open the download page now?"
         active: RefCell::new(window.clone()),
         serving: RefCell::default(),
         // A COM client's program shows its workbooks in the window that `Application.Hwnd` names.
-        own_windows: (!o.automation && !o.headless && !o.one_window && o.probe.is_none()).then(windows::Windows::new),
+        own_windows: (!o.automation && !o.headless && !o.one_window && o.probe.is_none()).then(|| windows::Windows::new(o.debugging)),
         options: o.clone(),
         addins: RefCell::new(addins),
         addin_list,

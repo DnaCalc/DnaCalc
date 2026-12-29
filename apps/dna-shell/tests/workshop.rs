@@ -135,3 +135,33 @@ fn a_browser_page_explains_what_works_there() {
     }
     assert!(asked.take().is_empty());
 }
+
+/// Native-only: mounts the shell on the real workbook service.
+#[test]
+fn visual_studio_has_a_part_of_its_own_and_its_run_button_changes_only_when_asked() {
+    let (page, asked) = start(true);
+    assert!(page.press("Alt+Shift+F11", Focus::Stage));
+    asked.take();
+    let project = |run: Value| json!([{ "folder": r"C:\Rates", "name": "Rates", "kind": "dotnet", "there": true, "run": run }]);
+    let tell = |system: &str, run: Value, studio: bool| {
+        let mut told: Value = serde_json::from_str(&told(system, Value::Null, json!({ "at": "dotnet", "projects": project(run) }))).unwrap();
+        if studio {
+            told["kinds"]["dotnet"]["found"].as_array_mut().unwrap().push(json!({ "id": "visual-studio", "name": "Visual Studio", "place": "devenv.exe" }));
+        }
+        workshop::hear(page.session, &told.to_string()).unwrap();
+    };
+    let button = r"workshop.run:C:\Rates";
+    tell("windows", Value::Null, false);
+    assert!(has(&page, "workshop.page:visual-studio") && !has(&page, button));
+    tell("windows", json!("lacks"), true);
+    assert!(says(&page, "launchSettings.json") && !has(&page, "workshop.page:visual-studio"));
+    assert!(asked.take().is_empty());
+    press(page.session, button);
+    assert_eq!(asked.take(), [button]);
+    tell("windows", json!("has"), true);
+    assert!(says(&page, "choose DNA Calc from the arrow") && !has(&page, button));
+    tell("windows", json!("older"), true);
+    assert!(says(&page, "of the older kind") && !has(&page, button));
+    tell("linux", Value::Null, false);
+    assert!(!says(&page, "Visual Studio"));
+}
