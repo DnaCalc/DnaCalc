@@ -30,7 +30,7 @@ The [15 follow-up cases](#questions-that-followed) run with the full engine corp
 
 ## Where the differences stand
 
-This snapshot covers all 882 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 889 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -69,6 +69,7 @@ This snapshot covers all 882 workbooks on 29 December 2026. Only the cases under
 | Names that follow a formula cut to another sheet | The other sheet gets the name only when the formula uses it as a name without its sheet, and neither that sheet nor the workbook has one. A text, INDIRECT, `Grid!UnitPrice` and a variable of LET take nothing along. | `other-cutname-*` |
 | Long chains of spills that read each other's second cell | They all settle, however long the chain is. DNA Calc stopped after 32 rounds and refused the rest. | `gc-wave-*` |
 | A minus directly before a zero | It is part of the number each time a formula is read: a file's `=--0` is `=-0` once opened. `=- 0` stays. | `signed-zeros` |
+| A range written over every row or column | `=ROWS(A1:A1048576)` shows and saves as `=ROWS(A:A)`, and `A1:XFD1` as `1:1`, unless only one end is fixed. In memory it keeps both ends, so a fill down gives `#REF!` until the file is opened again. Inserted and deleted rows leave it whole. | `other-copyedge-*`, `wholelines-*` |
 
 | Open | What Excel does | Workbooks |
 |---|---|---|
@@ -2158,3 +2159,5 @@ An independent review of the engine asked these. Excel's COUNTBLANK over blank r
 | [trialmeet-precision](trialmeet-precision/scenario.json) | Under precision as displayed 2.34 entered in a cell with the format `0.0` is 2.3. The table's own value 1.27 for that cell stays 1.27. |
 | [trialmeet-waiting](trialmeet-waiting/scenario.json) | Under manual calculation Range.Calculate on the table leaves it as it is. The next calculation gives each trial the new values, also of a formula that only one trial reads. |
 | [sortrefs-mixed](sortrefs-mixed/scenario.json) | Ranges with a fixed end, whole rows, several columns and ends in the other order are shortened by a sort past the edge. The same formulas copied there are `#REF!`. |
+| [wholelines-entered](wholelines-entered/scenario.json), [wholelines-opened](wholelines-opened/scenario.json) | The same formulas over every row or column, entered and read from a file, are filled down. Where a relative end moves, the entered ones give `#REF!` and those from the file do not. A range over the whole sheet gives `#REF!` in both. |
+| [wholelines-copied](wholelines-copied/scenario.json) | A copy to another column works and one to another row gives `#REF!`. Inserted or deleted rows leave `=ROWS(A1:A1048576)` at 1,048,576. |

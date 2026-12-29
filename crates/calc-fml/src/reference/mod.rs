@@ -59,7 +59,7 @@ pub(crate) use structured::structured_axes;
 pub use template::{FormulaTemplate, formula_template, template_key, template_key_of_chars};
 pub use text::{bind_text, bind_text_without_context};
 pub(crate) use text::bind_text_with_spill;
-pub use written::written_references;
+pub use written::{whole_lines, written_references};
 pub use transform::{
     EditAxis, Qualify, ReferenceType, StructuralEdit, WrittenQualifier, sheet_qualifier, column_letters, transform_for_workbook, transform_name_for_workbook, convert_defined_name_r1c1, convert_notation,
     convert_notation_with_type, format_sheet_qualifier, read_entry_in_r1c1, relocated, relocated_sorted, relocated_transposed,
