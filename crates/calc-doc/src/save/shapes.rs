@@ -389,6 +389,9 @@ fn check(shape: &Shape) -> Result<(), SaveRefusal> {
     {
         return Err(fail("This kind of object is not written"));
     }
+    if !shape.equations.is_empty() {
+        return Err(fail("An equation is written only from the file that holds it"));
+    }
     if shape.kind == ShapeKind::Picture {
         let image = shape.media.as_ref().and_then(|m| m.image.as_ref());
         if image.is_none_or(|i| i.bytes.is_empty() || !media_extension(&i.content_type).is_some()) {
