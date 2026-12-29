@@ -29453,6 +29453,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("[data-what-if-target=B8]", "\u{e007}"),
             Action::Wait(Check::TextContains("[data-what-if-question=takes] p", "For Monthly payment to be 17,000: ")),
             // The row of questions leads to each of them, by mouse and by its number, and says where the page is.
+            // In a low window, so that the table is longer than it.
+            Action::Window(1280, 700),
             Action::Click("[data-what-if-go=takes]"),
             Action::Wait(Check::Attr("[data-what-if-go=takes]", "aria-current", "true")),
             Action::Wait(Check::Js("the question that was asked is in sight", r#"(() => {
@@ -29468,6 +29470,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 table.scrollTop += document.querySelector('[data-what-if-question=matters]').getBoundingClientRect().top - table.getBoundingClientRect().top;
                 return document.querySelector('[data-what-if-go=matters]').getAttribute('aria-current') === 'true';
             })()"#)),
+            Action::Window(1280, 1000),
             // The ranges are an ordinary table on a worksheet of its own.
             Action::Click("[data-what-if-question=sure] [data-what-if=unsure-all]"),
             Action::Wait(Check::Count("[data-what-if-range]", 4)),
