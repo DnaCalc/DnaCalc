@@ -1,13 +1,14 @@
 # Independent review checkpoint
 
-Updated 2026-12-29 19:26 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
+Updated 2026-12-29 19:33 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
 
 Use only codex/findings in both repositories. No production edits. Only cases, scripts, generators and reports, all under docs/reviews/codex. Merge origin/master regularly. Fetch both roughly every 30 minutes, giving new commits priority. Push each finding with `git push origin HEAD:refs/heads/codex/findings`. Never push master. Use this file as the combined checkpoint after each round.
 
 ## Resume here
 
-Fetched both repositories 2026-12-29 19:25 UTC. Next scheduled fetch 19:49. Last report 17:33, next due 21:33. Last [look back](METHOD.md) 13:31, next tomorrow or after six active testing hours without a finding since 19:25, whichever comes first. **68 proven: 66 open, two repaired, none rejected.** [Five waiting for Excel](README.md#waiting-for-excel). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
+Fetched both repositories 2026-12-29 19:31 UTC. Next scheduled fetch 19:49. Last report 17:33, next due 21:33. Last [look back](METHOD.md) 13:31, next tomorrow or after six active testing hours without a finding since 19:25, whichever comes first. **68 proven: 66 open, two repaired, none rejected.** [Five waiting for Excel](README.md#waiting-for-excel). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
 
+- DNA Calc b15114349 (19:26–19:33). Merged the new trial recordings. All 27 case summaries reproduced. CalcVBA unchanged. Two chart differences await confirmation on the fresh build. On Classic 2c1d3a83c the second pick into a SERIES formula replaces the first even after selecting another argument. After pointing at D2:D3 for values then C2:C3 for categories, the chart plots C against A. Typing or pressing Enter between picks plots D against C. On native 588c3093f, Dash for drop and high-low lines disappears on the first save. Saving and reopening before formatting keeps both. The two builds differ only in engine fixtures.
 - DNA Calc 588c3093f (19:17–19:26). [One null stops a table export](table-blank.md). So does [a qualified address after renaming the sheet](table-address.md). [Naming the first argument](mixed-arguments.md) silently drops another and gives 3 instead of 178. A typed empty becomes text, counted as 1 instead of 0 even after reopening. Added that control to [the type conversion report](table-error.md) rather than counting it again. All four observations on release 0.3.1 and isolated master. Neither master moved.
 - DNA Calc 588c3093f (18:59–19:17). Can a PowerShell script import and export a table without changing what it means? [It mixes two sheets](split-table.md), overwriting an unrelated total, [moves a 1904 workbook's date forward 1,462 days](table-date.md) and [changes three price errors to text](table-error.md). All three reproduced in the published module and on a clean master build. Checked the saved XML and both sides after reopening. Both masters unchanged. The Classic bundle succeeded. One [trend-menu difference](excel-questions/trend-menu.md) needs an Excel answer. No reproducible PivotTable discrepancy.
 - DNA Calc 588c3093f (18:54–18:59). Does a formula inspecting a cell see the same thing as the sheet, even when the spill is out of date? All 6,300 displayed values agreed with both reads. Reviewed five engine merges. No new finding. The two grid tests and seven layout tests passed. Next check the PowerShell library on dates, text and table addresses while the Classic worker builds.
@@ -65,7 +66,7 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in eac
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | 588c3093ff7ac2e9d9e432896da5049fc68d2192 | 67fa6ca51 | 811 | 120 |
+| DnaCalc | b151143490d14831d2e46472727921456e0eb82c | b15114349 | 812 | 120 |
 | CalcVBA | 3a3215f11b3341808c6887b8a702f450a1c70393 | 6d364c952 | 47 | 0 |
 
 ## Work and proof
@@ -261,6 +262,7 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 - 1ad7b692a, e5a75c22a — Applied the packer's function to the three built WebAssembly modules. Each lost only one name section. All three compiled in Node, kept the same imports, exports and producer and target sections, and did not shrink on a second pass. The 28 selected site tests passed, including the Formula Explorer fragment and ordinary anchors. Excluded the malformed-input test.
 - 13ca3626a, 0c3cdfaea, acc14436c, 0e736e204, af2dd978a — All ten library download names match the 0.3.1 release. Checked the module checksum and loaded it on Linux. The site's payment gave 2289.67. All ten selected library and systems tests passed. Compared with the source-built module and native library on isolated 588c3093f. See the three reports above. The Windows package and GitHub workflows were not run.
 - 67fa6ca51 — In Chromium on Classic 2c1d3a83c, does naming a table during creation also bind earlier formulas? A prior `=SUM(Sales)` changed from #NAME? to 42 and agreed with a new reader. Undo and Redo worked. Changing 13 to 56 gave 85 in both readers.
+- b15114349 — Replayed 11 linked and 16 self-reading What-if tables. Checked the paired workbook and scenario hashes, commands, counts and per-case summaries. Of 1,308 formula readings over 236 states, 1,054 matched (80.58%, including 50 held as the comparison specifies), 254 failed (254 mismatches, no refusals). All differences are [already reported](../../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md#when-a-what-if-data-table-reads-another-result). A direct reference in place of the trial result gave all 56 matches. No changes outside the fixture folder since the 2c1d3a83c replay build.
 
 ### CalcVBA
 
