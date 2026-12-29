@@ -923,6 +923,15 @@ impl WhatIf<'_> {
         if let Some(value) = direct {
             return self.placed(live_anchor(self.state, node), role, value);
         }
+        let functions = self.functions.filter(|functions| instance.plan().calls_for_trials(functions));
+        // Without its function a call gives #NAME?, which IFERROR and the like would turn into an ordinary value.
+        // What a data table shows for one waits for Excel's answer.
+        if self.kept.is_some() && functions.is_none() && instance.plan().has_user_calls() {
+            return Err(NotModeled::Evaluation(EvalFault::NotModelled {
+                construct: "a trial that calls a macro or an add-in",
+                owner: "dc-hsa5.4",
+            }));
+        }
         let mut reader = WhatIfReader { what_if: self, denial: Cell::new(None) };
         let mut scratch = EvalScratch::new();
         let catalog = SnapshotCatalog::new(self.inputs);
@@ -965,7 +974,7 @@ impl WhatIf<'_> {
                 ArrayRole::LegacyFill(area) => services = services.filling(area.row_count(), area.column_count()),
                 ArrayRole::Cell | ArrayRole::Spill => {}
             }
-            if let Some(functions) = self.functions.filter(|functions| instance.plan().calls_for_trials(functions)) {
+            if let Some(functions) = functions {
                 services = services.with_functions(functions);
             }
             let at = live_anchor(self.state, node);

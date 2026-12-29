@@ -60,9 +60,10 @@ fn decimals(text: &str) -> bool {
 /// one, because three people do not become 3.3. A year goes three years each way and a date thirty days.
 pub(crate) fn usual_range(now: f64, text: &str) -> (f64, f64) {
     // A tenth of a year or of a date would be another age.
+    let digits: String = text.chars().filter(char::is_ascii_digit).collect();
     let step = if text.len() == 4 && (1900.0..=2200.0).contains(&now) && typed(text) == Some(now) {
         3.0
-    } else if (20_000.0..=80_000.0).contains(&now) && typed(text) != Some(now) && text.contains(|sign: char| sign.is_ascii_digit()) && !text.contains(['%', 'E']) {
+    } else if (20_000.0..=80_000.0).contains(&now) && !digits.is_empty() && !digits.starts_with(&now.trunc().to_string()) && !text.contains(['%', 'E']) {
         30.0
     } else if whole(now) && (now == 0.0 || !decimals(text)) { (now.abs() / 10.0).round().max(1.0) } else { now.abs() / 10.0 };
     // A share or a count that is not below nothing now stays so.

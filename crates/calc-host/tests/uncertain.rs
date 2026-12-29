@@ -122,3 +122,19 @@ fn a_formula_in_no_cell_draws_a_table_of_values() {
     let values: Vec<f64> = drawn.as_array().unwrap().iter_row_major().filter_map(CalcValue::as_number).collect();
     assert_eq!(values, (1..=3).flat_map(|run| [range.value("Price", run), f64::from(run)]).collect::<Vec<_>>());
 }
+
+/// A macro or an add-in is not called in a trial, and what would come of its absence is not told as a value.
+#[test]
+fn a_trial_of_another_function_is_refused() {
+    let mut book = blank();
+    let mut functions = calc_fml::CallableTable::new();
+    functions.register("OWN", Rc::new(Own)).unwrap();
+    book.set_user_functions(functions);
+    enter(&mut book, "A1", "1");
+    enter(&mut book, "A2", "=IFERROR(OWN(A1),-7)");
+    enter(&mut book, "A3", "=A2+DNACALC.UNCERTAIN(\"Price\",36,40,44,A1)");
+    enter(&mut book, "A4", "=A1+1");
+    let [input, own, over, plain] = ["A1", "A2", "A3", "A4"].map(|name| at(&book, name));
+    let told = book.host().trials([vec![(input, CalcValue::number(2.0))]], &[own, over, plain], || true).unwrap();
+    assert!(matches!(told[0][..], [Err(_), Err(_), Ok(_)]), "{told:?}");
+}
