@@ -1,0 +1,7 @@
+# Independent DNA Calc findings
+
+Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md) covers the VBA engines. See [status](STATUS.md) and the [combined checkpoint](STATE.md).
+
+| State | What goes wrong | Reproduced on |
+|---|---|---|
+| Open | [Changing a caption changes the text of VBA code on reopen](form-caption.md) in a standalone Windows-1252 form | CalcForms 3c6bba2 |
