@@ -173,8 +173,15 @@ impl Restore {
             }
             Base::File { name, key, .. } => {
                 let (session, store) = (self.session, self.store.clone());
+                let shown = session.stamp().unwrap_or(self.blank).workbook;
                 store.base(&key, Box::new(move |bytes| match bytes {
-                    Some(bytes) => session.reopen(name, bytes, move |opened| match opened {
+                    Some(bytes) => session.reopen(name.clone(), bytes, move |opened| match opened {
+                        // The answer names the workbook on show. Where that is still the one from before, the file went to
+                        // another window, and its steps don't belong here.
+                        Ok(stamp) if stamp.workbook == shown => {
+                            let why = format!("another workbook with the name {name} is open. Close it, then choose Restore again");
+                            self.end(book, None, 0, Some(why));
+                        }
                         Ok(stamp) => self.play(book, stamp),
                         Err(reason) => self.end(book, None, 0, Some(refusal_text(reason))),
                     }),

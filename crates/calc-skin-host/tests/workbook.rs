@@ -14557,6 +14557,91 @@ fn what_if_finds_inputs_and_results_tries_values_and_keeps_cases() {
     assert!(commit(6, ModelChange::SaveScenarioValues { scenario: formula, values: vec![(at(5, 2), number(1.))] }).is_err());
 }
 
+/// Native-only: a page's field shows the same cell whatever happens to the rows, columns and names around it.
+#[test]
+fn the_address_that_a_document_keeps_beside_an_anchor_goes_where_the_anchor_goes() {
+    use calc_skin::{DeleteShift, InsertShift, TableEdit};
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let area = |first: (u32, u32), last: (u32, u32)| Area(at(first.0, first.1), at(last.0, last.1));
+    let sequence = std::cell::Cell::new(0);
+    let commit = |changes: Vec<Change>| {
+        sequence.set(sequence.get() + 1);
+        let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        operator.commit(Batch { workbook: Some(stamp.workbook), base: Some(stamp.model), ..batch(sequence.get(), changes) }).unwrap();
+        while host.advance() {}
+    };
+    let anchor = |id| calc_skin::AnchorId(NonZeroU128::new(id).unwrap());
+    commit(vec![enter(at(1, 4), "Item"), enter(at(2, 4), "Pen")]);
+    commit(vec![Change::Model(ModelChange::CreateTable { selected: area((1, 4), (2, 4)), headers: true, style: None, name: Some("Items".into()) })]);
+    let kept = |[cell, range, table]: [&str; 3]| serde_json::json!({
+        "root": { "children": [
+            { "bind": { "value": { "anchor": anchor(1), "address": cell } } },
+            { "bind": { "rows": { "anchor": anchor(2), "address": range }, "all": { "anchor": anchor(3), "address": table } } },
+        ] },
+        // The Notebook keeps an anchor as the item's own ID.
+        "items": [{ "id": anchor(1), "kind": "control", "address": cell }],
+        // An address of nothing that is anchored, and one that isn't what the anchor stands on, stay as they are.
+        "other": [{ "address": cell_of_nothing() }, { "anchor": anchor(1), "address": "Sheet1!Z99" }],
+    });
+    fn cell_of_nothing() -> &'static str { "Nowhere!B5" }
+    let bind = |id, source| Change::Presentation(PresentationChange::Bind { anchor: anchor(id), source });
+    let first = ["Sheet1!B5", "Sheet1!B5:C6", "Items[#All]"];
+    commit(vec![
+        enter(at(5, 2), "Total"),
+        bind(1, target(at(5, 2))),
+        bind(2, SourceRef::Cells { sheet, areas: vec![area((5, 2), (6, 3))] }),
+        bind(3, SourceRef::Table { name: "Items".into(), part: calc_skin::TablePart::All }),
+        Change::Presentation(PresentationChange::CreateDoc {
+            doc: DocId(NonZeroU128::new(9).unwrap()), expect_view_rev: None, view: ViewId("forms".into()), sheet: None, schema: 1, body: kept(first),
+        }),
+    ]);
+    let follows = |what: &str, now: [&str; 3], other: serde_json::Value| {
+        let mut body = kept(now);
+        body["other"] = other;
+        assert_eq!(ask(&operator, query::ViewPartOf).documents[0].body, body, "{what}");
+        for (id, address) in (1..).zip(now) {
+            let bound = Bound { anchor: anchor(id), address: address.into() };
+            assert!(operator.ask(query::ResolveBound { bound }.request(), BUDGET).is_ok(), "{what}: {address}");
+        }
+    };
+    let same = kept(first)["other"].clone();
+    follows("at first", first, same.clone());
+    let insert = |shift| ModelChange::InsertCells { selected: area((2, 1), (3, 1)), shift };
+    let delete = |shift| ModelChange::DeleteCells { selected: area((2, 1), (3, 1)), shift };
+    let of_the_new_name = serde_json::json!([{ "address": "Nowhere!B5" }, { "anchor": anchor(1), "address": "'Year 2'!Z99" }]);
+    for (what, change, now, other) in [
+        ("rows inserted", insert(InsertShift::EntireRow), ["Sheet1!B7", "Sheet1!B7:C8", first[2]], &same),
+        ("a column inserted", insert(InsertShift::EntireColumn), ["Sheet1!C5", "Sheet1!C5:D6", first[2]], &same),
+        ("a column deleted", delete(DeleteShift::EntireColumn), ["Sheet1!A5", "Sheet1!A5:B6", first[2]], &same),
+        ("a row inserted within", ModelChange::InsertCells { selected: area((6, 1), (6, 1)), shift: InsertShift::EntireRow }, ["Sheet1!B5", "Sheet1!B5:C7", first[2]], &same),
+        ("rows deleted", ModelChange::DeleteCells { selected: area((3, 1), (4, 1)), shift: DeleteShift::EntireRow }, ["Sheet1!B3", "Sheet1!B3:C4", first[2]], &same),
+        ("cells pushed down", ModelChange::InsertCells { selected: area((3, 2), (4, 3)), shift: InsertShift::Down }, ["Sheet1!B7", "Sheet1!B7:C8", first[2]], &same),
+        ("cells moved", ModelChange::MoveRange { from: area((5, 2), (6, 3)), to: area((9, 5), (10, 6)), alert_before_overwriting: false }, ["Sheet1!E9", "Sheet1!E9:F10", first[2]], &same),
+        ("a worksheet renamed", ModelChange::RenameSheet { sheet, name: "Year 2".into() }, ["'Year 2'!B5", "'Year 2'!B5:C6", first[2]], &of_the_new_name),
+        ("a table renamed", ModelChange::ChangeTable { at: at(1, 4), change: TableEdit::Rename("Stock".into()) }, [first[0], first[1], "Stock[#All]"], &same),
+    ] {
+        commit(vec![Change::Model(change)]);
+        follows(what, now, other.clone());
+        operator.run(Operation::Undo).unwrap();
+        while host.advance() {}
+        follows(&format!("{what}, undone"), first, same.clone());
+        operator.run(Operation::Redo).unwrap();
+        while host.advance() {}
+        follows(&format!("{what}, done again"), now, other.clone());
+        operator.run(Operation::Undo).unwrap();
+        while host.advance() {}
+    }
+    // The cell itself deleted: nothing takes its place in the field, and Undo brings it back.
+    commit(vec![Change::Model(ModelChange::DeleteCells { selected: area((5, 1), (5, 1)), shift: DeleteShift::EntireRow })]);
+    let gone = Bound { anchor: anchor(1), address: "Sheet1!B5".into() };
+    assert!(operator.ask(query::ResolveBound { bound: gone }.request(), BUDGET).is_err());
+    operator.run(Operation::Undo).unwrap();
+    while host.advance() {}
+    follows("the cell deleted, undone", first, same);
+}
+
 /// The entry form of an App: a row under the table with what it holds is one change. The column's formula fills
 /// itself in, its data validation judges the entry, and a view of the whole table takes the row in.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

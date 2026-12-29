@@ -74,7 +74,11 @@ of `Programs\DNA Calc` once that folder has no program; a prepared update in it 
 0.103 puts `RemoveExistingProducts` at 1401, before
 `InstallInitialize` at 1500: the old installation was gone before the new one started, and did not come back when that failed. wixl does
 not know the attribute `Schedule`, so `msibuild` moves the action to 1501. This holds for ordinary updates by MSI too;
-`Try-Installer.ps1` tries it. wixl does accept a second `Upgrade` element with another product's code, which was read back from an MSI
+`Try-Installer.ps1` tries it. On Windows Server 2025, 29 December, 0.3.0.20544 to a changed copy of 0.3.0.20825: an update that failed near
+its end left the old files, registry entries and Start menu line as they were, also with DNA Calc open, and the update itself went
+through with DNA Calc open. A silent installation (`/qn`) closes an open DNA Calc without asking. With unsaved changes DNA Calc
+asks whether to save, Windows Installer waits half a minute and then updates around it, and the open DNA Calc stays. The next start
+offers the changes back (`Try-OpenUpdate.ps1`). wixl does accept a second `Upgrade` element with another product's code, which was read back from an MSI
 and not tried on Windows.
 
 **The version has to go up**, to 0.3.1 at least. Windows Installer compares three numbers, so every 0.3.0 is the same version to it: a
@@ -125,3 +129,19 @@ does not name `DnaCalc`.
    the same list of files, and a repair of DNA Calc does not wait for a release of CalcVBA.
 2. **What is in the IDE's key.** Proposal: one value, `InstallDir`, the full path of the folder `IDE`.
 3. **The first version** of the new layout, as above, because the IDE's installer has to know it.
+
+## Where this stands, 29 December 2026
+
+Paused until after Friday, 1 January 2027. No installer and no update is published before the layout is confirmed.
+
+Done: an installer that fails leaves the old version in place. Restore no longer puts changes into an empty workbook when a workbook
+of the same name is open in another window. This is on master, and in no published version yet.
+
+Next, in this order:
+1. The owner confirms the layout, and the IDE's name with its file names, registry key, WinGet names and repository.
+2. The change of the installer, the updater and the program to one folder, as above, with the tests on Windows.
+3. A first installer with all of it, tried with `program.yml`, part `installer`, before it is published.
+4. Better behaviour when an installer finds DNA Calc open: close without the question, keep the changes in the journal, and start
+   again after the update with the changes offered. Today a person sees the question behind the installer and waits half a minute.
+5. The first update from within DNA Calc: the steps are in APP_UPDATES.md, "Before the first use". The owner signs it.
+6. Code signing with the owner's certificate, when the release process is settled.

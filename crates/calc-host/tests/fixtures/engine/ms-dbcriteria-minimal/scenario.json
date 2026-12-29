@@ -1,0 +1,51 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dbcriteria-minimal",
+  "shape": [
+    "dbcriteria"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "DCOUNTA function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/dcounta-function",
+    "statement": "A calculated database criterion can use a relative reference to the first record under a different heading. Test edits to cells read for later records."
+  },
+  "description": "Change a reference to a fixed row, then restore the relative row. Compare the ordinary criterion cell with the selected sum.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Data",
+        "cells": {
+          "A1": "Key",
+          "A2": 0,
+          "A3": 1,
+          "A4": 0,
+          "B1": "Sales",
+          "B2": 1,
+          "B3": 4,
+          "B4": 16,
+          "H1": "Select",
+          "H2": "=Flags!A2=1",
+          "F1": "=DSUM(A1:B4,2,H1:H2)"
+        }
+      },
+      {
+        "name": "Flags",
+        "cells": {
+          "A2": 0,
+          "A3": 1,
+          "A4": 0
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Flags!A2","1"],
+    ["type","Flags!A3","0"],
+    ["type","Data!H2","=Flags!A$2=1"],
+    ["type","Flags!A2","0"],
+    ["type","Data!H2","=Flags!A2=1"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

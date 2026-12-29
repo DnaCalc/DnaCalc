@@ -39,6 +39,12 @@ list on a phone. All pages show the same workbook, so what is entered on one pag
 
 In the file this is the App page as before, with `tabs` as its root (`dna.page/1`), so an older DNA Calc also shows the pages.
 
+## When the worksheet changes
+
+A field, a result or a list on a page stays with its cells: rows, columns and cells can be inserted, deleted or moved around them, and the
+worksheet or the table can get another name. Only when the cells themselves are deleted does the field say *Source missing*, until Undo or
+another choice.
+
 ## A form that adds a row to a list
 
 An App can hold an **entry form** for a table of the workbook, as a questionnaire fills a sheet. It has a field for each column, and *Submit*

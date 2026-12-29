@@ -3,9 +3,10 @@
 
 use crate::ID;
 use crate::model::{Axis, Only, Source};
-use calc_skin::{DocId, WorkbookId};
+use crate::sources::WORKSHEET;
+use calc_skin::{AnchorId, DocId, SourceRef, WorkbookId};
 use dna_kit::kept::Kept;
-use dna_kit::{Session, changes};
+use dna_kit::{Live, Session, changes};
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -55,6 +56,34 @@ struct Board {
     list: Option<String>,
     #[serde(default)]
     boards: BTreeMap<String, Setting>,
+    /// Where the lists above stand, so that the board stays with a list whose table or worksheet gets another name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    stands: BTreeMap<String, AnchorId>,
+}
+
+impl Board {
+    /// With each list under the name that it has `now`.
+    fn renamed(mut self, now: impl Fn(AnchorId) -> Option<String>) -> Self {
+        let names: Vec<_> = self.stands.iter()
+            .filter_map(|(old, id)| {
+                // The worksheet of a list can have the name of a table; then the list says so.
+                let new = now(*id)? + if old.ends_with(WORKSHEET) { WORKSHEET } else { "" };
+                (new != *old).then(|| (old.clone(), new))
+            })
+            .collect();
+        if let Some((_, new)) = names.iter().find(|(old, _)| self.list.as_ref() == Some(old)) {
+            self.list = Some(new.clone());
+        }
+        // All are taken out before one is put back, since two lists can have changed names with each other.
+        let taken: Vec<_> = names.into_iter()
+            .map(|(old, new)| (new, self.boards.remove(&old), self.stands.remove(&old)))
+            .collect();
+        for (new, setting, stand) in taken {
+            if let Some(setting) = setting { self.boards.insert(new.clone(), setting); }
+            if let Some(stand) = stand { self.stands.insert(new, stand); }
+        }
+        self
+    }
 }
 
 /// A lane and a band by what they are called.
@@ -71,6 +100,8 @@ pub(crate) struct State {
     /// A board that was added and has no list yet.
     pub unset: RwSignal<bool>,
     pub boards: RwSignal<BTreeMap<String, Setting>>,
+    /// The table or the first cell of each list of the workbook.
+    pub places: RwSignal<BTreeMap<String, SourceRef>>,
     pub only: RwSignal<Only>,
     /// The overview of the columns is shown in place of the lanes.
     pub overview: RwSignal<bool>,
@@ -99,6 +130,7 @@ impl Default for State {
             list: RwSignal::new(None),
             unset: RwSignal::new(false),
             boards: RwSignal::new(BTreeMap::new()),
+            places: RwSignal::new(BTreeMap::new()),
             only: RwSignal::new(Only::default()),
             overview: RwSignal::new(false),
             every: RwSignal::new(false),
@@ -161,7 +193,18 @@ impl State {
 /// The board that is open. `None` when the workbook has none, or only some of a later version.
 fn kept(session: Session) -> Option<(DocId, Board)> {
     let doc = BOARDS.open(session)?;
-    Some((doc.id, serde_json::from_value(doc.body).ok()?))
+    let board: Board = serde_json::from_value(doc.body).ok()?;
+    if board.stands.is_empty() {
+        return Some((doc.id, board));
+    }
+    let Live::Ready(part) = session.view_part() else { return None };
+    let sheets = session.summary()?.sheets;
+    let now = |id: AnchorId| match part.body.anchors.iter().find(|anchor| anchor.id == id)?.source.as_ref()? {
+        SourceRef::Table { name, .. } => Some(name.clone()),
+        SourceRef::Cells { sheet, .. } => sheets.iter().find(|held| held.sheet == *sheet).map(|held| held.name.clone()),
+        _ => None,
+    };
+    Some((doc.id, board.renamed(now)))
 }
 
 /// Shows the board that is open, also after Undo.
@@ -194,9 +237,44 @@ pub(crate) fn follow(session: Session, state: State) {
 }
 
 fn keep(session: Session, state: State) -> Result<(), String> {
-    let board = Board { list: state.list.get_untracked(), boards: state.boards.get_untracked() };
-    if untrack(|| kept(session)).is_some_and(|(_, held)| held == board) {
-        return Ok(());
+    let mut board = Board { list: state.list.get_untracked(), boards: state.boards.get_untracked(), stands: BTreeMap::new() };
+    if let Some((_, held)) = untrack(|| kept(session)) {
+        if (&held.list, &held.boards) == (&board.list, &board.boards) {
+            return Ok(());
+        }
+        board.stands = held.stands;
     }
-    BOARDS.keep(session, "Change the board", |_, _| Ok((vec![], serde_json::to_value(board).map_err(|error| error.to_string())?)))
+    let places = state.places.get_untracked();
+    BOARDS.keep(session, "Change the board", |part, free| {
+        let mut changes = Vec::new();
+        for name in board.boards.keys().chain(&board.list) {
+            if let Some(place) = places.get(name) {
+                board.stands.insert(name.clone(), BOARDS.anchor(part, free, place.clone(), &mut changes)?);
+            }
+        }
+        board.stands.retain(|name, _| board.boards.contains_key(name) || board.list.as_ref() == Some(name));
+        Ok((changes, serde_json::to_value(&board).map_err(|error| error.to_string())?))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_board_stays_with_lists_whose_names_change() {
+        let id = |number| AnchorId(std::num::NonZeroU128::new(number).unwrap());
+        let setting = |title: &str| Setting { title: Some(title.into()), ..Setting::default() };
+        let board = |list: &str, first: &str, second: &str| Board {
+            list: Some(list.into()),
+            boards: [(first.into(), setting("one")), (second.into(), setting("two")), ("Named".into(), setting("three"))].into(),
+            stands: [(first.into(), id(1)), (second.into(), id(2))].into(),
+        };
+        let now = |names: [&'static str; 2]| move |at: AnchorId| Some(names[at.0.get() as usize - 1].to_owned());
+        assert_eq!(board("Jobs", "Jobs", "Trips").renamed(now(["Work", "Trips"])), board("Work", "Work", "Trips"));
+        assert_eq!(board("Jobs", "Jobs", "Trips").renamed(now(["Trips", "Jobs"])), board("Trips", "Trips", "Jobs"));
+        assert_eq!(board("Jobs (worksheet)", "Jobs (worksheet)", "Jobs").renamed(now(["Work", "Jobs"])), board("Work (worksheet)", "Work (worksheet)", "Jobs"));
+        // A list that is gone keeps its settings, which Undo needs.
+        assert_eq!(board("Jobs", "Jobs", "Trips").renamed(|_| None), board("Jobs", "Jobs", "Trips"));
+    }
 }
