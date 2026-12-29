@@ -1,0 +1,57 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lookuprefs-rename",
+  "shape": [
+    "lookuprefs"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "CELL function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/cell-function",
+    "statement": "The address option of CELL returns the first cell reference as text. Compare a rectangle with a union on the same or a different sheet."
+  },
+  "description": "Rename the lookup sheet and select a different cell. Compare the single address with the union and range.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "E1": 2,
+          "F1": "=CELL(\"address\",XLOOKUP(E1,A1:A3,Data!B1:B3,Data!B4))",
+          "F2": "=CELL(\"address\",(XLOOKUP(E1,A1:A3,Data!B1:B3,Data!B4),Data!B4))",
+          "F3": "=CELL(\"address\",Data!B1:XLOOKUP(E1,A1:A3,Data!B1:B3,Data!B4))",
+          "F4": "=CELL(\"address\",Data!B1)",
+          "F5": "=CELL(\"address\",(Data!B2,Data!B4))"
+        }
+      },
+      {
+        "name": "Data",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "B1": 4,
+          "B2": "=D1*2",
+          "B3": "=D1+D1",
+          "B4": "=D1+4",
+          "C1": 1,
+          "C2": 2,
+          "C3": 3,
+          "D1": 4
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["rename-sheet","Data","Tax O'Brien"],
+    ["type","Grid!E1","1"],
+    ["calculate"],
+    ["rename-sheet","Tax O'Brien","Data"],
+    ["type","Grid!E1","3"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

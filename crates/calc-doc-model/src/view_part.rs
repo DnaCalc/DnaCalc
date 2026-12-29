@@ -1,8 +1,8 @@
 //! Authored view metadata. Sheet identities are mapped to stable keys by the package codec.
 
-use crate::SheetKey;
+use crate::{SheetEntry, SheetKey};
 use calc_syntax::{AnchorId, DocId, NoteId};
-use calc_value::GridArea;
+use calc_value::{CellKey, GridArea, SheetId, column_letters, fold_workbook_name, parse_address, quoted_sheet};
 use std::{collections::BTreeMap, sync::Arc};
 
 pub const VIEW_PART_NAMESPACE: &str = "urn:dnacalc:views:v1";
@@ -403,12 +403,18 @@ impl ViewPart {
         self
     }
 
-    pub fn mapped(&self, mut map: impl FnMut(GridArea, bool) -> Option<GridArea>) -> Option<Self> {
-        let mut next = None;
+    /// This part after the cells moved as `map` says, `None` when nothing in it stands on them. The address that a
+    /// document keeps beside an anchor moves with the anchor. `sheets` are those before the move.
+    pub fn mapped(&self, sheets: &[SheetEntry], mut map: impl FnMut(GridArea, bool) -> Option<GridArea>) -> Option<Self> {
+        let mut next: Option<Self> = None;
+        let mut moved = BTreeMap::new();
         for anchor in self.anchors() {
             if let Some(area) = anchor.location {
                 let location = map(area, anchor.spill);
                 if location != Some(area) {
+                    if let Some(to) = location {
+                        moved.insert(anchor.id, (area, to, anchor.spill));
+                    }
                     let mapped = ViewAnchor {
                         location,
                         ..anchor.clone()
@@ -419,6 +425,121 @@ impl ViewPart {
                 }
             }
         }
-        next
+        let mut next = next?;
+        if !moved.is_empty() {
+            let name = |id: SheetId| sheets.iter().find(|sheet| sheet.id() == id).map(|sheet| sheet.name().text().to_string_lossy());
+            next.readdress(|id, address| {
+                let (from, to, spill) = *moved.get(&id)?;
+                let (sheet, reference) = qualified(address)?;
+                if !same_name(&unquoted(sheet), &name(from.sheet())?) || cells_of(reference, from.sheet(), spill)? != from {
+                    return None;
+                }
+                let sheet = if to.sheet() == from.sheet() { sheet.to_owned() } else { quoted_sheet(&name(to.sheet())?) };
+                let cell = |at: CellKey| format!("{}{}", column_letters(at.column()), at.row());
+                let first = cell(to.first());
+                Some(match (spill, to.first() == to.last()) {
+                    (true, _) => format!("{sheet}!{first}#"),
+                    (false, true) => format!("{sheet}!{first}"),
+                    (false, false) => format!("{sheet}!{first}:{}", cell(to.last())),
+                })
+            });
+        }
+        Some(next)
     }
+
+    /// This part after a worksheet got another name, `None` when no address in it names the worksheet.
+    pub fn with_sheet_renamed(&self, from: &str, to: &str) -> Option<Self> {
+        let mut next = self.clone();
+        next.readdress(|_, address| {
+            let (sheet, reference) = qualified(address)?;
+            same_name(&unquoted(sheet), from).then(|| format!("{}!{reference}", quoted_sheet(to)))
+        }).then_some(next)
+    }
+
+    /// This part after a table got another name, `None` when nothing in it stands on the table.
+    pub fn with_table_renamed(&self, from: &str, to: &str) -> Option<Self> {
+        let mut next = self.clone();
+        let mut changed = false;
+        for anchor in next.anchors.values_mut() {
+            if let Some(NamedTarget::Table { name }) = &mut anchor.named
+                && same_name(name, from)
+            {
+                *name = to.to_owned();
+                changed = true;
+            }
+        }
+        let read = next.readdress(|_, address| {
+            let (table, part) = address.split_at(address.find('[').unwrap_or(address.len()));
+            (qualified(address).is_none() && same_name(table, from)).then(|| format!("{to}{part}"))
+        });
+        (changed || read).then_some(next)
+    }
+
+    /// Give the addresses that the documents keep beside one of this part's anchors (`{"anchor": …, "address": …}`, or
+    /// `"id"` where the item has the anchor's own ID) as `change` says. Whether any changed.
+    fn readdress(&mut self, change: impl Fn(AnchorId, &str) -> Option<String>) -> bool {
+        fn visit(value: &mut serde_json::Value, change: &dyn Fn(&str, &str) -> Option<String>) -> bool {
+            match value {
+                serde_json::Value::Array(items) => items.iter_mut().fold(false, |any, item| visit(item, change) | any),
+                serde_json::Value::Object(fields) => {
+                    let text = |name: &str| fields.get(name).and_then(|field| field.as_str());
+                    let to = text("address").and_then(|address| change(text("anchor").or_else(|| text("id"))?, address))
+                        .filter(|to| Some(to.as_str()) != text("address"));
+                    let changed = to.is_some();
+                    if let Some(to) = to {
+                        fields.insert("address".into(), to.into());
+                    }
+                    fields.values_mut().fold(changed, |any, item| visit(item, change) | any)
+                }
+                _ => false,
+            }
+        }
+        let anchors = &self.anchors;
+        let change = |id: &str, address: &str| {
+            let id = id.parse().ok().filter(|id| anchors.contains_key(id))?;
+            change(id, address)
+        };
+        let mut any = false;
+        for document in self.documents.values_mut().filter(|document| document.body.contains("\"address\"")) {
+            if let Ok(mut body) = serde_json::from_str(&document.body)
+                && visit(&mut body, &change)
+            {
+                document.body = body.to_string();
+                any = true;
+            }
+        }
+        any
+    }
+}
+
+/// The worksheet, as it is written, and the reference after it. `None` for a table's address, whose column may hold any mark.
+fn qualified(address: &str) -> Option<(&str, &str)> {
+    let mut quoted = false;
+    for (at, mark) in address.char_indices() {
+        match mark {
+            '\'' => quoted = !quoted,
+            '!' if !quoted => return Some((address[..at].trim_start(), &address[at + 1..])),
+            '[' | '"' if !quoted => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+fn unquoted(sheet: &str) -> String {
+    sheet.strip_prefix('\'').and_then(|name| name.strip_suffix('\'')).map_or_else(|| sheet.to_owned(), |name| name.replace("''", "'"))
+}
+
+fn same_name(left: &str, right: &str) -> bool {
+    fold_workbook_name(left) == fold_workbook_name(right)
+}
+
+fn cells_of(reference: &str, sheet: SheetId, spill: bool) -> Option<GridArea> {
+    let cell = |text: &str| {
+        let (row, column) = parse_address(text)?;
+        CellKey::new(sheet, row, column).ok()
+    };
+    let reference = if spill { reference.trim().strip_suffix('#')? } else { reference };
+    let (first, last) = reference.split_once(':').unwrap_or((reference, reference));
+    GridArea::new(cell(first)?, cell(last)?).ok()
 }

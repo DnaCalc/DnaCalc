@@ -1,0 +1,54 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lookuprefs-shape",
+  "shape": [
+    "lookuprefs"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "CELL function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/cell-function",
+    "statement": "The address option of CELL returns the first cell reference as text. Compare a rectangle with a union on the same or a different sheet."
+  },
+  "description": "Check touching, overlapping, repeated and ordered areas. Use INDEX to select just one of the remote areas.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "E2": 1,
+          "F1": "=CELL(\"address\",(Data!B2,Data!B3))",
+          "F2": "=CELL(\"address\",(Data!B2,Data!B2))",
+          "F3": "=CELL(\"address\",(Data!B2,Data!B4))",
+          "F4": "=CELL(\"address\",(Data!B2:B3,Data!B3:B4))",
+          "F5": "=CELL(\"address\",(Data!B3:B4,Data!B2))",
+          "F6": "=CELL(\"address\",(Data!B1,Data!B3:B4,Data!C1:C2))",
+          "F7": "=CELL(\"address\",Data!B2:B4)",
+          "F8": "=CELL(\"address\",INDEX((Data!B2,Data!B4),1,1,E2))"
+        }
+      },
+      {
+        "name": "Data",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "B1": 4,
+          "B2": "=D1*2",
+          "B3": "=D1+D1",
+          "B4": "=D1+4",
+          "C1": 1,
+          "C2": 2,
+          "C3": 3,
+          "D1": 4
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!E2","2"],
+    ["type","Grid!E2","1"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

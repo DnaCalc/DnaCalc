@@ -156,10 +156,10 @@ pub(super) fn read(session: Session, state: MapState, source: Memo<Option<Drawn>
 /// How a block is known from one session to the next: its name, else its place. On the picture of a worksheet it
 /// has a place of its own.
 fn word(level: Level, block: &Block) -> String {
-    let word = block.name.clone().unwrap_or_else(|| format!("{}:{}", block.at().0, extent(block.area)));
+    let word = block.name.clone().unwrap_or_else(|| places::spot(block.area));
     match level {
         Level::Whole | Level::Sheets => word,
-        Level::Part(area) => format!("{}:{}/{word}", area.0.0, extent(area)),
+        Level::Part(area) => format!("{}/{word}", places::spot(area)),
     }
 }
 
@@ -319,7 +319,11 @@ fn board(session: Session, state: MapState, reading: Reading, formulas: Signal<u
         drag.set(None);
         let to = point(event.client_x(), event.client_y());
         match done {
-            Drag::Block { far: true, .. } => { let _ = session.command("map.keep-places"); }
+            // The click that ends the drag chooses the block. A change that is on its way then would be refused, so it comes after.
+            Drag::Block { far: true, .. } => request_animation_frame(move || dna_kit::changes::soon(session, move || {
+                let _ = session.command("map.keep-places");
+                Ok(())
+            })),
             Drag::Block { .. } => {}
             Drag::Wire { from, .. } => {
                 let Some(picture) = reading.picture.get_untracked() else { return };
