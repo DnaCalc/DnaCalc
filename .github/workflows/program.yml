@@ -219,8 +219,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The second: an update while DNA Calc is open with unsaved changes.
-        try: "${{ fromJSON(contains(inputs.parts, 'installer') && '[\"install\", \"open-update\"]' || '[\"open-update\"]') }}"
+        # The others: an update while DNA Calc is open with unsaved changes.
+        try: "${{ fromJSON(contains(inputs.parts, 'installer') && '[\"install\", \"silent\", \"windows\"]' || '[\"silent\", \"windows\"]') }}"
     runs-on: windows-2025
     timeout-minutes: 30
     env:
@@ -246,13 +246,12 @@ jobs:
             if ((Get-FileHash $path).Hash -ne $wanted) { throw "$($asset.name) is not the published file" }
             $path
           }
-          if ('${{ matrix.try }}' -eq 'open-update') {
-            tools/release/Try-OpenUpdate.ps1 -Msi $files[0] -Before $files[1] -Book apps/dna-calc-preview/tests/fixtures/bands.xlsx `
-              -Pictures target/result *>&1 | Tee-Object target/result/installer.log
-            exit $LASTEXITCODE
+          $with = '-Msi', $files[0], '-Before', $files[1], '-Book', 'apps/dna-calc-preview/tests/fixtures/bands.xlsx'
+          if ('${{ matrix.try }}' -eq 'install') {
+            tools/release/Limit-Trial.ps1 -Minutes 12 -Folder target/result -Trial Try-Installer.ps1 -With ($with + '-Script', 'crates/calc-hosting-ffi/examples/loan.vbs')
+          } else {
+            tools/release/Limit-Trial.ps1 -Minutes 12 -Folder target/result -Trial Try-OpenUpdate.ps1 -With ($with + '-Pictures', 'target/result', '-Way', '${{ matrix.try }}')
           }
-          tools/release/Try-Installer.ps1 -Msi $files[0] -Before $files[1] -Script crates/calc-hosting-ffi/examples/loan.vbs `
-            -Book apps/dna-calc-preview/tests/fixtures/bands.xlsx *>&1 | Tee-Object target/result/installer.log
           exit $LASTEXITCODE
       - *say
       - if: always()
