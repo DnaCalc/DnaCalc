@@ -8,6 +8,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Editing a Notebook result deletes a formula in an inserted column](notebook-column.md) and saves 3 instead of 28 | DNA Calc 588c3093f |
 | Open | [A PowerShell export writes the values on one sheet and their formats on another](split-table.md), changing an unrelated total from 29 to 46,060 | DNA Calc 588c3093f |
 | Open | [A quick filter search sorts the rows and overwrites the heading](filter-keys.md), leaving the subtotal at 29 instead of 12 | DNA Calc 0f184a1ae |
+| Open | [Reusing a tab name redirects a new drop-down](reused-tab.md), deleting a formula on a different sheet and saving 10 instead of 50 | DNA Calc 487f6c21b |
 | Open | [Choosing Paid after inserting a row overwrites a formula](drop-link.md) and saves 4 instead of 70, even though the saved link is correct | DNA Calc 487f6c21b |
 | Open | [Choosing a drop-down item overwrites a formula on the wrong sheet](drop-name.md) when a linked name contains a digit and a row was inserted | DNA Calc 278a68fb4 |
 | Open | [A Notebook edit takes over a reused workbook name](notebook-name.md), changing a sum on another sheet from 99 to 3 | DNA Calc 588c3093f |

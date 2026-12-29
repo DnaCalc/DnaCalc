@@ -1,0 +1,33 @@
+# linked before renaming | 2/=6*7/50;2/=6*7/50
+Dim s, y, z, d, f, n
+Set s = Worksheets("Data"): Set y = Worksheets("Results"): Set z = Worksheets("Spare")
+y.Range("C5").Value2 = 1: z.Range("C5").Formula = "=6*7"
+s.Range("B1").Formula = "=Spare!C5+8"
+Set d = s.DropDowns.Add(10,10,70,20)
+d.AddItem "New": d.AddItem "Paid": d.LinkedCell = "Results!$C$5"
+On Error Resume Next
+y.Name = "Archive"
+n = Err.Number
+On Error GoTo 0
+If n = 0 Then z.Name = "Results"
+If n <> 0 And n <> 1004 Then Err.Raise n
+d.Value = 2
+r = y.Range("C5").Value2 & "/" & z.Range("C5").Formula & "/" & s.Range("B1").Text
+f = ThisWorkbook.Path & "\payments.xlsm": ThisWorkbook.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets(1)
+Application.CalculateFullRebuild
+r = r & ";" & s.Parent.Worksheets(2).Range("C5").Value2 & "/" & s.Parent.Worksheets(3).Range("C5").Formula & "/" & s.Range("B1").Text
+# same link established after renaming | 2/=6*7/50;2/=6*7/50
+Dim s, y, z, d, f
+Set s = Worksheets("Data"): Set y = Worksheets("Results"): Set z = Worksheets("Spare")
+y.Range("C5").Value2 = 1: z.Range("C5").Formula = "=6*7"
+s.Range("B1").Formula = "=Spare!C5+8"
+y.Name = "Archive": z.Name = "Results"
+Set d = s.DropDowns.Add(10,10,70,20)
+d.AddItem "New": d.AddItem "Paid": d.LinkedCell = "Archive!$C$5"
+d.Value = 2
+r = y.Range("C5").Value2 & "/" & z.Range("C5").Formula & "/" & s.Range("B1").Text
+f = ThisWorkbook.Path & "\control.xlsm": ThisWorkbook.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets(1)
+Application.CalculateFullRebuild
+r = r & ";" & s.Parent.Worksheets(2).Range("C5").Value2 & "/" & s.Parent.Worksheets(3).Range("C5").Formula & "/" & s.Range("B1").Text
