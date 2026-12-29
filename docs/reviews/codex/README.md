@@ -50,6 +50,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Finding the next blank after B4 goes back to A1](find-after.md) instead of C1 when a macro searches by column | DNA Calc 851ef0fbf |
 | Open | [Moving a paused clock breaks its next step](moved-clock.md) and formulas that read the tick give #N/A | DNA Calc 851ef0fbf |
 | Open | [Selecting code 007 on the Board shows the task for 7](board-filter.md) and hides both tasks the overview counted | DNA Calc 851ef0fbf |
+| Open | [Deleting a blank row turns a falling sparkline into a rise](sparkline-sales.md) when the data is on a newly added sheet | DNA Calc 487f6c21b |
 | Open | [A monthly Board total splits by time of day](board-month.md) into two January lanes with partial totals | DNA Calc 851ef0fbf |
 | Open | [A pie groups exactly 25% with the amounts below 25%](pie-quarter.md) and shows 291 instead of 97 under Other | DNA Calc 2c1d3a83c |
 | Open | [The Model map reverses a reinforcing loop](feedback-direction.md) by following an error fallback the worksheet never used | DNA Calc 851ef0fbf |

@@ -741,3 +741,73 @@ fn repeat_reference() {
     }
     assert!(wrong.is_empty(), "accepting the returned table changed the sum: {wrong:?}");
 }
+
+#[test]
+fn sparkline_sales() {
+    use calc_host::{
+        Axis, AxisChange, AxisEdit, SheetChange, SkinIntent as I, SparklineChange,
+        WorkbookCommand as W, value::GridArea,
+    };
+    let open = |bytes| HostSession::open(
+        Arc::new(MemorySource::new(bytes)), &Default::default(), Default::default(),
+    ).unwrap();
+    let send = |book: &mut HostSession, intent| {
+        let result = book.dispatch(intent);
+        assert!(result.accepted(), "{result:?}");
+        while book.has_pending_calculation() { book.advance_calculation(); }
+    };
+    let reopen = |book: &mut HostSession| {
+        let mut bytes = Vec::new();
+        book.save_copy(&Default::default(), &mut bytes).unwrap();
+        let mut book = open(bytes);
+        send(&mut book, I::Rebuild);
+        book
+    };
+    let expected = [30.0_f64, 20.0, 11.0].map(|n| Some(n.to_bits()));
+    let mut wrong = Vec::new();
+    for save_first in [true, false] {
+        let mut book = open(blank_package());
+        send(&mut book, I::Command(W::Sheet {
+            sheet: None, change: SheetChange::Add { name: "Sales".into() },
+        }));
+        let sheet = book.host().sheets()[0].id();
+        let sales = book.host().sheets()[1].id();
+        let at = |r, c| CellKey::new(sales, r, c).unwrap();
+        for (row, values) in [(2, [30, 20, 11]), (3, [10, 40, 80])] {
+            for (i, value) in values.into_iter().enumerate() {
+                enter(&mut book, at(row, 1 + i as u32), &value.to_string());
+            }
+        }
+        enter(&mut book, CellKey::new(sheet, 1, 1).unwrap(), "=SUM(Sales!A2:C2)");
+        let revision = book.host().revision().get();
+        send(&mut book, I::Command(W::Sparkline {
+            sheet, revision, change: SparklineChange::Add {
+                data: GridArea::new(at(2, 1), at(2, 3)).unwrap(),
+                cell: CellKey::new(sheet, 1, 2).unwrap(), kind: None,
+            },
+        }));
+        if save_first { book = reopen(&mut book); }
+        let mut check = |book: &HostSession, step| {
+            let sheet = book.host().sheets()[0].id();
+            let total = calculated(book, CellKey::new(sheet, 1, 1).unwrap());
+            assert_eq!(total.to_bits(), 61.0_f64.to_bits());
+            let groups = book.host().sparklines(sheet);
+            let line = &groups[0].1[0];
+            assert_eq!(line.cell, CellKey::new(sheet, 1, 2).unwrap());
+            println!("reopened first: {save_first}, {step}: {total}, {:?}", line.values);
+            if line.values.iter().map(|x| x.map(f64::to_bits)).ne(expected) {
+                wrong.push((save_first, step));
+            }
+        };
+        check(&book, "before");
+        let sales = book.host().sheets()[1].id();
+        send(&mut book, I::EditAxis(AxisEdit::new(sales, Axis::Rows, AxisChange::Delete, 1, 1).unwrap()));
+        check(&book, "delete");
+        send(&mut book, I::Undo);
+        check(&book, "undo");
+        send(&mut book, I::Redo);
+        check(&book, "redo");
+        check(&reopen(&mut book), "reopen");
+    }
+    assert!(wrong.is_empty(), "the sparkline changed series: {wrong:?}");
+}
