@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **751 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **761 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 751 or select a group](#run-from-the-repository-root).
+[Run all 761 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -82,6 +82,35 @@ This snapshot covers all 914 workbooks on 29 December 2026. Only the cases under
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 
 ## Further experiments
+
+### When an entry below a table becomes data or a total
+
+Microsoft describes [automatic expansion into empty rows](https://learn.microsoft.com/en-us/office/vba/api/excel.autocorrect.autoexpandlistrange) and explains why [a column sum excludes the total row](https://support.microsoft.com/en-us/excel/using-structured-references-with-excel-tables). We tested two questions beyond those descriptions. Can writing an unchanged value add a row? Can a formula with no reference to the table become a total?
+
+These cases use the scenario [`type` step](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/tools/workbook-cases/src/scenario.rs#L1640-L1653). It assigns [Range.Formula](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/tools/excel-session/scenario-job.ps1#L216) in Excel and sends a program entry to DNA Calc. The observations concern that operation. We did not simulate keyboard input or change Excel's automatic expansion settings. DNA Calc checks [whether the destination was blank](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-host/src/session.rs#L2603-L2617) and [whether a formula refers to the table](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-host/src/tables.rs#L2208-L2226). Those checks suggested the controls.
+
+- **Same value, new membership.** Stock has one data cell, A2 with 10. [Write 20 over 20 in A3](ms-tableentry-same/scenario.json). At step 1 Excel counts two data rows and sums 30 (`n:403e000000000000`). DNA Calc counts one and sums 10 (`n:4024000000000000`). Explicitly resizing Stock to A1:A3 restores agreement. Both grow when [A3 starts blank](ms-tableentry-empty/scenario.json) and neither grows [across a gap](ms-tableentry-gap/scenario.json). In [manual mode](ms-tableentry-manual/scenario.json) the row counts diverge when D1 alone is calculated. The sums still agree until ordinary calculation.
+- **Same number, different row.** With A3 blank, [enter 11](ms-tableentry-number/scenario.json) and both engines sum 21. [Enter `=10+1`](ms-tableentry-constant/scenario.json) instead. Both report three rows for `Stock[#All]`. Excel reads 11 from the totals row and sums 10 over the data. DNA Calc counts two data rows and sums 21 (`n:4035000000000000`). The [single-reader case](ms-tableentry-bare/scenario.json) retains the difference through rebuild.
+- [Referencing A2](ms-tableentry-inside/scenario.json) gives a total in both engines. [Referencing H1](ms-tableentry-outside/scenario.json) gives a total only in Excel. Changing H1 to 40 gives data sums of 10 and 51. [Entering another number underneath](ms-tableentry-newrow/scenario.json) leaves one data row in Excel and gives three in DNA Calc.
+
+```powershell
+cargo xtask scenario --case ms-tableentry-bare --case ms-tableentry-constant --case ms-tableentry-empty --case ms-tableentry-gap --case ms-tableentry-inside --case ms-tableentry-manual --case ms-tableentry-newrow --case ms-tableentry-number --case ms-tableentry-outside --case ms-tableentry-same --out target/table-entry
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 10 workbooks and 55 states. Of 178 formula readings, 119 matched and 59 differed. A fresh Excel session reproduced all 55 states in 10 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Using structured references with Excel tables](https://support.microsoft.com/en-us/excel/using-structured-references-with-excel-tables) | [ms-tableentry-bare](ms-tableentry-bare/scenario.json) | Enter a constant expression under Stock and observe only the data sum. | 3 | 0 |
+| [Microsoft / Using structured references with Excel tables](https://support.microsoft.com/en-us/excel/using-structured-references-with-excel-tables) | [ms-tableentry-constant](ms-tableentry-constant/scenario.json) | Enter a constant expression below Stock. | 12 | 0 |
+| [Microsoft / AutoCorrect.AutoExpandListRange property](https://learn.microsoft.com/en-us/office/vba/api/excel.autocorrect.autoexpandlistrange) | [ms-tableentry-empty](ms-tableentry-empty/scenario.json) | Enter the same number in a blank cell directly below Stock, then explicitly include that row. | 0 | 0 |
+| [Microsoft / AutoCorrect.AutoExpandListRange property](https://learn.microsoft.com/en-us/office/vba/api/excel.autocorrect.autoexpandlistrange) | [ms-tableentry-gap](ms-tableentry-gap/scenario.json) | Write the existing number back one row farther down. | 0 | 0 |
+| [Microsoft / Using structured references with Excel tables](https://support.microsoft.com/en-us/excel/using-structured-references-with-excel-tables) | [ms-tableentry-inside](ms-tableentry-inside/scenario.json) | Enter a formula below Stock referring to a cell inside the table. Change that cell. | 0 | 0 |
+| [Microsoft / AutoCorrect.AutoExpandListRange property](https://learn.microsoft.com/en-us/office/vba/api/excel.autocorrect.autoexpandlistrange) | [ms-tableentry-manual](ms-tableentry-manual/scenario.json) | Repeat the existing number in manual mode. Calculate the data row count before the sum. | 9 | 0 |
+| [Microsoft / Using structured references with Excel tables](https://support.microsoft.com/en-us/excel/using-structured-references-with-excel-tables) | [ms-tableentry-newrow](ms-tableentry-newrow/scenario.json) | Enter the same formula below Stock and then another number below the result. | 19 | 0 |
+| [Microsoft / Using structured references with Excel tables](https://support.microsoft.com/en-us/excel/using-structured-references-with-excel-tables) | [ms-tableentry-number](ms-tableentry-number/scenario.json) | Enter the number 11 in place of the expression that evaluates to 11. | 0 | 0 |
+| [Microsoft / Using structured references with Excel tables](https://support.microsoft.com/en-us/excel/using-structured-references-with-excel-tables) | [ms-tableentry-outside](ms-tableentry-outside/scenario.json) | Enter a formula below Stock referring to a cell outside the table. Change that cell. | 12 | 0 |
+| [Microsoft / AutoCorrect.AutoExpandListRange property](https://learn.microsoft.com/en-us/office/vba/api/excel.autocorrect.autoexpandlistrange) | [ms-tableentry-same](ms-tableentry-same/scenario.json) | Write the existing number back directly below Stock, then explicitly include that row. | 4 | 0 |
 
 ### Writing into the last row of a spill before a pending shrink
 
@@ -1709,7 +1738,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 751 cases against saved Excel readings.
+# Replay all 761 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 162 cases from other implementations and conformance reports.

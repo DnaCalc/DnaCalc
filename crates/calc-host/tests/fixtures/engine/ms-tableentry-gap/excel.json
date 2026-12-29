@@ -1,0 +1,20 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"ms-tableentry-gap",
+ "scenario_sha256":"f185deccd4db084b1c130177cd63e76f3cc18dbed8785711df8de01e9d0a0ac6","book_sha256":"9fea65c9f5afa91f3d0d13b525648bbafd3878afc12aa07981986f981c0aaf59",
+ "environment":{"excel_version":"16.0","excel_build":"20729","excel_file_version":"16.0.20729.20116","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"statements","time":"2026-12-29T07:42:24Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"A1":"s:Cost","D1":"n:3ff0000000000000","A2":"n:4024000000000000","D2":"n:4024000000000000","A4":"n:4034000000000000"},"formulas":{"D1":"=ROWS(Stock[Cost])","D2":"=SUM(Stock[Cost])"},"spills":{}}],
+   "counts":{"cells":5,"formulas":2,"spills":0},"digest":"85f2314b6c46b5d7f5c981a17d444e0071ca2a2648874a504dfaa25b15903cdb"},
+  {"step":1,"op":["type","Grid!A4","20"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":5,"formulas":2,"spills":0},"digest":"85f2314b6c46b5d7f5c981a17d444e0071ca2a2648874a504dfaa25b15903cdb"},
+  {"step":2,"op":"calculate","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":5,"formulas":2,"spills":0},"digest":"85f2314b6c46b5d7f5c981a17d444e0071ca2a2648874a504dfaa25b15903cdb"},
+  {"step":3,"op":"calculate-full","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":5,"formulas":2,"spills":0},"digest":"85f2314b6c46b5d7f5c981a17d444e0071ca2a2648874a504dfaa25b15903cdb"},
+  {"step":4,"op":"calculate-rebuild","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":5,"formulas":2,"spills":0},"digest":"85f2314b6c46b5d7f5c981a17d444e0071ca2a2648874a504dfaa25b15903cdb"}
+ ]}
