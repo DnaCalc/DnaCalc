@@ -1,19 +1,27 @@
 # Independent review checkpoint
 
-2026-12-29 09:22 UTC. Stopped before the first review round. GitHub denied push checks for govert in both repositories (403). No reports reached GitHub. Wait for the owner to confirm access and request a retry.
+2026-12-29 09:33 UTC. Push access restored. Both codex/findings branches exist on GitHub. The independent review has begun. The next fetch is due around 10:02 UTC, the next report around 13:33 UTC if there is news, and a look back by 15:33 UTC if nothing is proven.
+
+## Read-only sources
+
+Leave CalcForms and CalcFunc-Evidence untouched. Keep tests, build outputs and reports outside both checkouts. Report proven CalcForms faults alongside DnaCalc findings in this folder on DnaCalc's codex/findings branch. Cite the exact CalcForms revision.
+
+Use recorded Excel answers in CalcFunc-Evidence as proof. Cite the revision, path, row identifier, inputs, result cell, Excel build and relevant settings from the recording. Match the invocation, including omitted arguments, and preserve the recorded result bits or error. Exclude predictions, superseded observations and rows whose inputs Excel changed. Check for version or platform differences. Keep unanswered cases in excel-questions/.
 
 ## Where to resume
 
-Both local branches are codex/findings. Neither existed remotely when checked. Never push master. Only tests, scripts, generators and reports belong on the findings branches. Leave production code alone. Keep this combined checkpoint in DnaCalc.
+Both local branches are codex/findings. Never push master. Only tests, scripts, generators and reports belong on the findings branches. Leave production code alone. Keep this combined checkpoint in DnaCalc.
 
 | Repository | Last fetched master | Last reviewed | Waiting |
 |---|---|---|---:|
-| DnaCalc | 0b2128980c0c2a8dd56810a5d72e6abab39d9f40 | none | 846 |
+| DnaCalc | 110ab1915a64099423cdf6786a70dc7bfea50a75 | none | 847 |
 | CalcVBA | c95f5e977e47ec21530ec2fbcb1a7b094c2be265 | none | 29 |
 
-Run `. /workspace/.rust/activate` in each shell. After access is confirmed, check for remote findings branches before pushing. Reconcile any intervening work. Fetch both masters and merge them into their respective findings branches regularly. Rebuild the initial queue in each checkout with
+Run `. /workspace/.rust/activate` in each shell. Fetch both masters and merge them into their respective findings branches regularly. Rebuild the initial queue in each checkout with
 `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master`.
 Counts include merges. Keep the original cutoff. Fetch about every 30 minutes and give new commits priority.
+
+The archive is at /workspace/CalcFunc-Evidence, revision dcc5527b10c4c90ce82ebd054b216094301f32ba. Verified the compressed and uncompressed sizes and SHA-256 against manifest.tsv for runs/w111-broad-20260929/answers/answers-abs.json. All 120 pinned ABS cases in DnaCalc match those input words and recorded answers. This establishes the source of those pins only.
 
 ## Evidence so far
 

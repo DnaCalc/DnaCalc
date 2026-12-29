@@ -1,11 +1,11 @@
-# Independent review · 2026-12-29 09:22 UTC
+# Independent review · 2026-12-29 09:33 UTC
 
-The builds passed. The review stopped before the first round because GitHub denied pushes to both findings branches.
+Both findings branches now accept pushes. The review has started.
 
-Next up are the latest DNA Calc packaging and table changes and CalcVBA's handling of ByRef arguments.
+Now checking the latest table changes in DNA Calc and preparing to compare how CalcVBA passes arguments back to callers. Next are edits to workbooks under manual calculation.
 
-No new findings. Proven 0, repaired 0, rejected 0, waiting for Excel 0.
+No findings yet. Proven 0, repaired 0, rejected 0, waiting for Excel 0.
 
-Reviewed 0 commits. Waiting 875, including merges (846 DNA Calc and 29 CalcVBA).
+Reviews completed 0. Waiting 876 commits including merges (847 DNA Calc and 29 CalcVBA).
 
-Blocked on GitHub write access for govert to both repositories. This checkpoint is local.
+Blocked or needs a decision — nothing.
