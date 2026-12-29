@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-filterscope-distant",
+  "shape": [
+    "filterscope"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/subtotal-function",
+    "section": "SUBTOTAL function",
+    "statement": "Both groups of SUBTOTAL codes exclude rows removed by filters. Code 9 includes manually hidden rows and code 109 skips them."
+  },
+  "description": "Hide one row above the filtered list and another far below it. Clear the filter while both stay hidden.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A10": "Amount",
+          "A11": 2,
+          "A12": 4,
+          "D4": 8,
+          "D200": 16,
+          "F1": "=SUBTOTAL(9,D4)",
+          "F2": "=SUBTOTAL(9,D200)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A10:A12",1,"<4"],
+    ["hide-rows","Grid",4,1],
+    ["hide-rows","Grid",200,1],
+    ["calculate-full"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -7,6 +7,9 @@
 //!
 //! The clock only counts: it never reads the workbook and has no functions or commands. The counting is calc-clock's,
 //! which DNA Calc uses too.
+#[cfg(target_arch = "wasm32")]
+compile_error!("calc-clock-addin is native-only");
+
 #[cfg(windows)]
 mod register;
 #[cfg(windows)]

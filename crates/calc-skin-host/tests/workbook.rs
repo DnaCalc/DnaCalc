@@ -3617,7 +3617,10 @@ fn dc_zjsg_11__equations_are_drawn_among_the_words_and_print() {
     assert_eq!((square.colour.as_str(), square.size), ("#C00000", 14.0 * 96.0 / 72.0));
     assert_eq!(runs("TextBox 3", 0), [run("𝐱=▭𝑦", false)]);
     let group = objects.drawings.iter().find(|drawing| drawing.name == "Group 4").unwrap().appearance.as_ref().unwrap();
-    assert!(group.children[1].shape.text.as_ref().unwrap().paragraphs[0].runs[0].math.is_some());
+    // Alone in its box it has the line to itself, in the middle, also when the file doesn't say so.
+    let alone = &group.children[1].shape.text.as_ref().unwrap().paragraphs[0];
+    assert_eq!(alone.align, "ctr");
+    assert!(alone.runs[0].math.as_deref().unwrap().starts_with("<math class=\"dna-math-line\">"));
     let preview = ask(&connection, query::PrintPreviewOf { sheet });
     assert_eq!(preview.pictures.len(), objects.drawings.len());
 }
