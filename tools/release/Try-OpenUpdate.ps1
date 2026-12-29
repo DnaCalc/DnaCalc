@@ -2,16 +2,17 @@
 Updates a DNA Calc that is open with unsaved changes, and looks whether the new version offers them back. For a Windows machine
 without DNA Calc, such as one of GitHub's: it removes the installed one.
 
-  .\Try-OpenUpdate.ps1 -Msi new.msi -Before old.msi -Book book.xlsx -Pictures folder
+  .\Try-OpenUpdate.ps1 -Msi new.msi -Before old.msi -Book book.xlsx -Pictures folder -Way silent|windows
 
-Two DNA Calcs are open, each with a change of its own. The update is tried silently, and with the installer's own windows, where
-the script presses what a person would. It says each window that came, and keeps a picture of the screen.
+Two DNA Calcs are open, each with a change of its own. The update is silent, or has the installer's own windows, where the script
+presses what a person would. It says each window that came, and keeps a picture of the screen.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Msi,
     [Parameter(Mandatory = $true)][string]$Before,
     [Parameter(Mandatory = $true)][string]$Book,
-    [Parameter(Mandatory = $true)][string]$Pictures
+    [Parameter(Mandatory = $true)][string]$Pictures,
+    [Parameter(Mandatory = $true)][ValidateSet('silent', 'windows')][string]$Way
 )
 . (Join-Path $PSScriptRoot 'Installer-Tools.ps1')
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -66,7 +67,7 @@ function Get-Pages {
 }
 
 # Waits until the script is true in one of the programs' pages, and gives that page.
-function Wait-Page([string]$script, [string]$what, [int]$seconds = 60) {
+function Wait-Page([string]$script, [string]$what, [int]$seconds = 40) {
     for ($until = (Get-Date).AddSeconds($seconds); (Get-Date) -lt $until; Start-Sleep -Milliseconds 300) {
         foreach ($page in Get-Pages) { try { if ((Get-FromPage $page $script) -eq $true) { return $page } } catch { } }
     }
@@ -108,7 +109,7 @@ function Install-Watched([string]$name, [string[]]$more, [string[]]$press) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $seen = @{}
     $pressed = @{}
-    while (-not $run.HasExited -and $clock.Elapsed.TotalSeconds -lt 150) {
+    while (-not $run.HasExited -and $clock.Elapsed.TotalSeconds -lt 120) {
         $ours = @{}
         Get-Process msiexec, dna-calc-desktop -ErrorAction SilentlyContinue | ForEach-Object { $ours[[uint32]$_.Id] = $_.ProcessName }
         foreach ($top in [Seen.Native]::Top() | Where-Object { $ours.ContainsKey($_.Process) }) {
@@ -138,11 +139,13 @@ function Install-Watched([string]$name, [string[]]$more, [string[]]$press) {
 function Test-Update([string]$name, [string[]]$more, [string[]]$press) {
     if (@(Get-Installed).Count) { Invoke-Installer '/x' $Msi }
     Invoke-Installer '/i' $Before
+    Write-Host 'INSTALLER note    the older version is installed'
     $env:DNACALC_WEBVIEW2_DATA = Join-Path $work "data-$name"
     $first = Start-Calc '--open', "`"$Book`""
     Set-Change '4711'
     $second = Start-Calc '--open', "`"$Book`""
     Set-Change '8322'
+    Write-Host 'INSTALLER note    two DNA Calcs are open with changes'
     Check "$name`: the update goes through" { Install-Watched $name $more $press }
     foreach ($run in $first, $second) {
         Write-Host "INSTALLER note    a DNA Calc is $(if ($run.HasExited) { "closed, $($run.ExitCode)" } else { 'still open' })"
@@ -174,11 +177,9 @@ $Book = (Resolve-Path $Book).Path
 if (@(Get-Installed).Count) { throw 'DNA Calc is installed here already.' }
 Invoke-Installer '/i' $Msi
 $new = "$(Get-Installed)"
-foreach ($way in @(
-        @{ name = 'silent'; more = @('/qn'); press = @() },
-        @{ name = 'windows'; more = @(); press = @('OK', 'Continue', 'Next', 'Yes', 'Ignore') })) {
-    try { Test-Update $way.name $way.more $way.press } catch { $script:failed++; Write-Host "INSTALLER FAILED  $($way.name)`n$_" }
-    Get-Process dna-calc-desktop -ErrorAction SilentlyContinue | Where-Object Path -eq $exe | Stop-Process -Force
-}
+try {
+    if ($Way -eq 'silent') { Test-Update $Way @('/qn') @() } else { Test-Update $Way @() @('OK', 'Continue', 'Next', 'Yes', 'Ignore') }
+} catch { $script:failed++; Write-Host "INSTALLER FAILED  $Way`n$_" }
+Get-Process dna-calc-desktop -ErrorAction SilentlyContinue | Where-Object Path -eq $exe | Stop-Process -Force
 Write-Host "INSTALLER RESULT $(if ($script:failed) { "failed: $script:failed" } else { 'passed' })"
 exit $script:failed
