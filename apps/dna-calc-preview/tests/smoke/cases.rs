@@ -29409,7 +29409,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Count("[data-what-if-input]", 4)),
             Action::Wait(Check::Count("[data-what-if-result]", 2)),
             Action::Wait(Check::Count("[data-what-if=curve] path.way", 8)),
-            Action::Wait(Check::Js("Solver is there, and not to be pressed", "document.querySelector('[data-what-if=solver]').disabled")),
+            Action::Wait(Check::Js("what is best is there, and not to be pressed", "document.querySelector('[data-what-if-go=best]').disabled")),
             // An arrow key on a slider tries a value. The rate goes up a little, and the payment with it.
             Action::Wait(Check::Js("the workbook as it is before", "(window.whatIfModel = __dnaProbe().stamp.model) > 0")),
             Action::Keys("[data-what-if-input=B4] [data-what-if=value]", "\u{e014}\u{e014}\u{e014}"),
@@ -29452,6 +29452,22 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Into("[data-what-if-target=B8]", "17000"),
             Action::Keys("[data-what-if-target=B8]", "\u{e007}"),
             Action::Wait(Check::TextContains("[data-what-if-question=takes] p", "For Monthly payment to be 17,000: ")),
+            // The row of questions leads to each of them, by mouse and by its number, and says where the page is.
+            Action::Click("[data-what-if-go=takes]"),
+            Action::Wait(Check::Attr("[data-what-if-go=takes]", "aria-current", "true")),
+            Action::Wait(Check::Js("the question that was asked is in sight", r#"(() => {
+                const table = document.querySelector('[data-what-if-table]').getBoundingClientRect();
+                const top = document.querySelector('[data-what-if-question=takes]').getBoundingClientRect().top;
+                return top >= table.top - 2 && top < table.bottom - 40;
+            })()"#)),
+            Action::Keys("[data-what-if-go=takes]", "1"),
+            Action::Wait(Check::Attr("[data-what-if-go=act]", "aria-current", "true")),
+            Action::Wait(Check::Js("the page is back at its top", "document.querySelector('[data-what-if-table]').scrollTop === 0")),
+            Action::Wait(Check::Js("scrolling moves the mark", r#"(() => {
+                const table = document.querySelector('[data-what-if-table]');
+                table.scrollTop += document.querySelector('[data-what-if-question=matters]').getBoundingClientRect().top - table.getBoundingClientRect().top;
+                return document.querySelector('[data-what-if-go=matters]').getAttribute('aria-current') === 'true';
+            })()"#)),
             // The ranges are an ordinary table on a worksheet of its own.
             Action::Click("[data-what-if-question=sure] [data-what-if=unsure-all]"),
             Action::Wait(Check::Count("[data-what-if-range]", 4)),
@@ -29463,6 +29479,103 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Count("[data-what-if=dots] button", 100)),
             // The luck is the same every time, so the band is too.
             Action::Wait(Check::Rendered("[data-what-if=band]", true)),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
+    // A view belongs to the workbook, and a workbook can have several of one kind, each with what it is about.
+    Case {
+        name: "A workbook holds several What-if models, and a new one begins with the choice of its results and inputs",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-command='view.what-if']"),
+            Action::Click("[data-what-if-ready=loan]"),
+            Action::Wait(Check::Count("[data-what-if-result]", 2)),
+            Action::Click("[data-kept=what-if] [data-kept-act=list]"),
+            Action::Click("[data-kept=what-if] [data-kept-act=new]"),
+            // DNA Calc proposes what follows from the formulas. The person leaves one result out.
+            Action::Wait(Check::Rendered("[data-what-if=plan]", true)),
+            Action::Wait(Check::Count("[data-what-if=results] input:checked", 2)),
+            Action::Wait(Check::Count("[data-what-if=inputs] input:checked", 4)),
+            Action::Click("[data-what-if=results] [data-what-if-tick=B8] input"),
+            Action::Wait(Check::Count("[data-what-if=results] input:checked", 1)),
+            Action::Click("[data-what-if=explore]"),
+            Action::Wait(Check::Count("[data-what-if-result]", 1)),
+            Action::Wait(Check::Js("the choice is kept", "__dnaProbe().seam === 'idle'")),
+            Action::Click("[data-kept=what-if] [data-kept-act=list]"),
+            Action::Into("[data-kept-act=name]", "Interest only"),
+            Action::Keys("[data-kept-act=name]", "\u{e007}"),
+            Action::Wait(Check::TextContains("[data-kept=what-if] [data-kept-act=list]", "Interest only")),
+            Action::Click("[data-kept=what-if] [data-kept-act=list]"),
+            Action::Click("[data-kept-go='What-if']"),
+            Action::Wait(Check::Count("[data-what-if-result]", 2)),
+            Action::Click("[data-kept=what-if] [data-kept-act=list]"),
+            Action::Click("[data-kept-go='Interest only']"),
+            Action::Wait(Check::Count("[data-what-if-result]", 1)),
+            // Deleting one is a step of Undo, and leaves the cells alone.
+            Action::Click("[data-kept=what-if] [data-kept-act=list]"),
+            Action::Click("[data-kept=what-if] [data-kept-act=delete]"),
+            Action::Wait(Check::Count("[data-what-if-result]", 2)),
+            Action::Click("[data-kept=what-if] [data-kept-act=list]"),
+            Action::Wait(Check::Absent("[data-kept-go]")),
+            Action::Click("[data-kept=what-if] [data-kept-act=list]"),
+            Action::Click("[data-command='edit.undo']"),
+            Action::Wait(Check::Count("[data-what-if-result]", 1)),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
+    Case {
+        name: "A workbook holds several boards, maps and Notebooks, each with a list, a place or formulas of its own",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-command='view.board']"),
+            Action::Click("[data-board-ready=sales]"),
+            Action::Wait(Check::Focused("[data-board=new-card]")),
+            Action::Keys("[data-board=new-card]", "\u{e00c}"),
+            Action::Click("[data-kept=board] [data-kept-act=list]"),
+            Action::Click("[data-kept=board] [data-kept-act=new]"),
+            // A new board asks for its list: one that the workbook has, or a new one.
+            Action::Wait(Check::Count("[data-board-list]", 1)),
+            Action::Click("[data-board-ready=tasks]"),
+            Action::Wait(Check::Count("[data-board-lane]", 3)),
+            Action::Wait(Check::Focused("[data-board=new-card]")),
+            Action::Keys("[data-board=new-card]", "\u{e00c}"),
+            Action::Click("[data-kept=board] [data-kept-act=list]"),
+            Action::Click("[data-kept-go=Board]"),
+            Action::Wait(Check::Count("[data-board-lane]", 5)),
+            Action::Click("[data-kept=board] [data-kept-act=list]"),
+            Action::Click("[data-kept-go='Board 2']"),
+            Action::Wait(Check::Count("[data-board-lane]", 3)),
+            // The maps: one of the whole workbook, and one that opens at a worksheet.
+            Action::Click("[data-command='view.map']"),
+            Action::Click("[data-kept=map] [data-kept-act=list]"),
+            Action::Click("[data-kept=map] [data-kept-act=new]"),
+            Action::Wait(Check::TextContains("[data-kept=map] [data-kept-act=list]", "Model map 2")),
+            Action::Wait(Check::Absent("[data-map-keep=open-here]")),
+            Action::Click("[data-map-open=sheet]"),
+            Action::Wait(Check::Attr("[data-map-scope]", "data-map-scope", "sheet")),
+            Action::Click("[data-map-keep=open-here]"),
+            Action::Wait(Check::Absent("[data-map-keep=open-here]")),
+            Action::Click("[data-kept=map] [data-kept-act=list]"),
+            Action::Click("[data-kept-go='Model map']"),
+            Action::Wait(Check::Attr("[data-map-scope]", "data-map-scope", "workbook")),
+            Action::Click("[data-kept=map] [data-kept-act=list]"),
+            Action::Click("[data-kept-go='Model map 2']"),
+            Action::Wait(Check::Attr("[data-map-scope]", "data-map-scope", "sheet")),
+            // Each Notebook has its own cells.
+            Action::Click("[data-command='view.notebook']"),
+            Action::Wait(Check::Focused("[data-notebook-new] textarea")),
+            Action::Keys("[data-notebook-new] textarea", "Flights = 4 * 850\u{e008}\u{e007}\u{e000}"),
+            Action::Wait(Check::Count("[data-notebook-cell]", 1)),
+            Action::Click("[data-kept=notebook] [data-kept-act=list]"),
+            Action::Wait(Check::Absent("[data-kept=notebook] [data-kept-act=copy]")),
+            Action::Click("[data-kept=notebook] [data-kept-act=new]"),
+            Action::Wait(Check::Count("[data-notebook-cell]", 0)),
+            Action::Wait(Check::Focused("[data-notebook-new] textarea")),
+            Action::Keys("[data-notebook-new] textarea", "Twice = Flights * 2\u{e008}\u{e007}\u{e000}"),
+            Action::Wait(Check::TextContains("[data-notebook-cell]", "6800")),
+            Action::Click("[data-kept=notebook] [data-kept-act=list]"),
+            Action::Click("[data-kept-go=Notebook]"),
+            Action::Wait(Check::TextContains("[data-notebook-cell]", "3400")),
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
@@ -29478,7 +29591,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 750;
+const DIALOG_CASES: usize = 752;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -34259,4 +34372,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-alt-first-drag", 747),
     dialog_single_case("what-if", 748),
     dialog_single_case("what-if-table", 749),
+    dialog_single_case("several-what-if", 750),
+    dialog_single_case("several-views", 751),
 ];

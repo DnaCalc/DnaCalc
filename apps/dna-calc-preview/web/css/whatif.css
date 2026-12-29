@@ -19,38 +19,53 @@
     border-bottom: 1px solid var(--dna-line);
     background: var(--dna-paper-2);
 }
-.dna-workbook .dna-whatif-tools button:disabled { opacity: 0.5; cursor: default; }
+.dna-whatif-questions { display: flex; flex-wrap: wrap; gap: 0 1.6rem; padding: 0 1rem; border-bottom: 1px solid var(--dna-line); background: var(--dna-paper); }
+.dna-workbook .dna-whatif .dna-whatif-questions button {
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    min-height: 2.2rem;
+    padding: 0.4rem 0 0.3rem;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    border-radius: 0;
+    background: none;
+    color: var(--dna-ink-2);
+    white-space: nowrap;
+    cursor: pointer;
+}
+.dna-workbook .dna-whatif .dna-whatif-questions button:hover:not(:disabled, [aria-current]) { color: var(--dna-ink); border-color: var(--dna-line); }
+.dna-workbook .dna-whatif .dna-whatif-questions button[aria-current] { border-color: var(--dna-accent-ink); color: var(--dna-ink); font-weight: 600; }
+.dna-workbook .dna-whatif .dna-whatif-questions button:disabled { color: var(--dna-ink-3); cursor: default; }
+.dna-whatif-questions i { color: var(--dna-ink-3); font-style: normal; font-weight: 400; }
 .dna-whatif-count { color: var(--dna-ink-2); }
 .dna-whatif-gap { flex: 1; }
 .dna-whatif-note { margin: 0; padding: 0.8rem; color: var(--dna-ink-2); }
-.dna-whatif-picker { position: relative; }
-.dna-whatif-picker > summary {
-    padding: 0.25rem 0.6rem;
-    border: 1px solid var(--dna-line);
-    border-radius: 4px;
-    background: var(--dna-paper);
-    cursor: pointer;
-}
-.dna-whatif-picker > div {
-    position: absolute;
-    z-index: 6;
-    inset-inline-start: 0;
-    display: grid;
-    gap: 0.6rem;
-    width: 20rem;
-    max-height: 60vh;
-    margin-top: 0.3rem;
-    padding: 0.7rem;
-    overflow: auto;
-    border: 1px solid var(--dna-line);
-    border-radius: 6px;
-    background: var(--dna-paper);
-    box-shadow: 0 6px 20px rgb(0 0 0 / 18%);
-}
-.dna-whatif-picker fieldset { display: grid; gap: 0.25rem; margin: 0; padding: 0; border: 0; }
-.dna-whatif-picker legend { padding: 0 0 0.35rem; color: var(--dna-ink-2); }
-.dna-whatif-check { display: flex; align-items: baseline; gap: 0.4rem; }
-.dna-whatif-check small { margin-inline-start: auto; color: var(--dna-ink-2); }
+
+/* Where a model begins: what a person looks at, and what could be different. */
+.dna-whatif-plan { flex: 1; min-height: 0; overflow: auto; padding: 1.6rem 1.6rem 0; }
+.dna-whatif-plan h2 { margin: 0 0 0.4rem; font-size: 1.35rem; }
+.dna-whatif-plan > p { max-width: 46rem; margin: 0 0 1.2rem; line-height: 1.45; }
+.dna-whatif-lists { display: grid; grid-template-columns: minmax(0, 20rem) minmax(0, 34rem); align-items: start; gap: 1rem 3rem; }
+.dna-whatif-lists h3 { display: grid; gap: 0.15rem; margin: 0 0 0.5rem; font-size: 1.05rem; }
+.dna-whatif-lists small, .dna-whatif-plan footer small { color: var(--dna-ink-2); font-weight: 400; }
+.dna-whatif-lists h3 small { min-height: 2.6em; font-size: 0.86rem; line-height: 1.3; }
+.dna-whatif-lists input[type="search"] { width: 100%; margin-bottom: 0.4rem; }
+.dna-whatif-ticks-list { max-height: 24rem; overflow: auto; border-block: 1px solid var(--dna-line); font-variant-numeric: tabular-nums; }
+.dna-whatif-ticks-list label { display: flex; align-items: center; gap: 0.6rem; padding: 0.35rem 0.3rem; border-bottom: 1px solid var(--dna-line); cursor: pointer; }
+.dna-whatif-ticks-list label:last-child { border-bottom: 0; }
+.dna-whatif-ticks-list label:hover { background: var(--dna-accent-soft); }
+.dna-whatif-ticks-list span { flex: 1; min-width: 0; }
+.dna-whatif-ticks-list span small { margin-inline-start: 0.5rem; font-size: 0.82rem; }
+.dna-whatif-ticks-list b { font-weight: 500; }
+.dna-whatif-weight { flex: 0 0 7rem; font-style: normal; }
+.dna-whatif-weight > i { display: block; height: 0.55rem; background: var(--dna-accent-ink); opacity: 0.6; }
+.dna-whatif-lists p { margin: 0.5rem 0 0; color: var(--dna-ink-2); }
+.dna-whatif-another { display: block; margin-top: 0.7rem; }
+.dna-whatif-another input { width: 9rem; }
+.dna-whatif-plan footer { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem; margin-top: 1rem; padding: 0.8rem 0 1rem; background: var(--dna-paper); }
+.dna-workbook .dna-whatif .dna-whatif-go { padding: 0.4rem 1.4rem; border-color: var(--dna-accent-ink); background: var(--dna-accent-ink); color: var(--dna-paper); font-weight: 600; }
+.dna-workbook .dna-whatif .dna-whatif-go:disabled { opacity: 0.45; }
 
 /* The picture. Rows have no gap, so that a line of the scale runs through all of them. */
 .dna-whatif-picture {
@@ -82,6 +97,8 @@
     gap: 0 0.6rem;
     min-width: 0;
     padding: 0.7rem 0 0;
+    /* What scrolls away doesn't show between two results. */
+    box-shadow: -1.6rem 0 0 var(--dna-paper), 2rem 0 0 var(--dna-paper);
 }
 .dna-whatif-result > strong { font-size: 1.7rem; font-weight: 500; line-height: 1.2; }
 .dna-workbook .dna-whatif .dna-whatif-result > .dna-whatif-name { flex: 1 0 100%; }
@@ -184,6 +201,7 @@
 .dna-whatif-curve svg, .dna-whatif-field svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .dna-whatif-curve path.above, .dna-whatif-key i.above { fill: var(--dna-accent-ink); background: var(--dna-accent-ink); opacity: 0.2; }
 .dna-whatif-curve path.below, .dna-whatif-key i.below { fill: var(--dna-amber); background: var(--dna-amber); opacity: 0.38; }
+.dna-workbook .dna-whatif .dna-whatif-part button { margin-inline-start: 0.7rem; font-weight: 400; }
 .dna-whatif-key { margin-inline-start: 0.7rem; white-space: nowrap; }
 .dna-whatif-key i { display: inline-block; width: 0.9rem; height: 0.7rem; margin-inline-end: 0.3rem; vertical-align: -0.05rem; }
 .dna-whatif-curve path.way { fill: none; stroke: var(--dna-accent-ink); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
@@ -276,7 +294,7 @@
     text-align: end;
 }
 .dna-workbook .dna-whatif .dna-whatif-table td input:is(:hover, :focus), .dna-workbook .dna-whatif .dna-whatif-table :is(td.trial, td.target) input { border-color: var(--dna-line); background: var(--dna-paper); }
-.dna-workbook .dna-whatif .dna-whatif-table td.target input { color: var(--whatif-target); }
+.dna-workbook .dna-whatif .dna-whatif-table td.target input { width: 8.5rem; color: var(--whatif-target); }
 .dna-whatif-table input::placeholder { color: var(--dna-ink-3); }
 .dna-workbook .dna-whatif .dna-whatif-way-to { min-height: 0; margin-inline-start: 0.4rem; padding: 0 0.2rem; border: 0; background: none; color: var(--whatif-target); cursor: pointer; }
 .dna-workbook .dna-whatif .dna-whatif-way-to:hover { text-decoration: underline; }
@@ -321,5 +339,8 @@
     .dna-whatif-picture, .dna-whatif-picture[data-results] { grid-template-columns: minmax(0, 1fr); }
     .dna-whatif-corner { display: none; }
     .dna-whatif-result { position: relative; }
+    .dna-whatif-picture > .dna-whatif-part { scroll-margin-top: 0; }
     .dna-whatif-result, .dna-whatif-scale, .dna-whatif-curve, .dna-whatif-field { margin-inline-start: 0; }
+    .dna-whatif-lists { grid-template-columns: minmax(0, 1fr); }
+    .dna-whatif-lists h3 small { min-height: 0; }
 }

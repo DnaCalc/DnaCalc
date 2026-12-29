@@ -253,6 +253,11 @@ impl Authoring {
         Ok(())
     }
 
+    /// Text that has not run stays in this Notebook when the person goes to the list of Notebooks.
+    pub(super) fn put_away(self, state: State) -> Result<(), String> {
+        if self.unsaved(state) { self.park(state, || {}) } else { Ok(()) }
+    }
+
     /// Keeps the open cell's text in the Notebook without running it.
     fn park(self, state: State, then: impl FnOnce() + 'static) -> Result<(), String> {
         let snapshot = state.snapshot()?;

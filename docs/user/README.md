@@ -46,6 +46,15 @@ is the exception: there **File** is the first tab of the ribbon, as in Excel. In
 shows. There is no Calculate button, because DNA Calc calculates after each entry. If a workbook is set to calculate manually, the status bar at the bottom says
 **Calculate** when formulas are waiting: press the word, or F9. To find any other command, press Alt+Q and type its name.
 
+**Several of one kind.** A workbook can have more than one Board, Notebook, Model map or What-if model, each for another part of the work. The
+name at the top left of the view opens the list: go to another one, give this one a name, start a new one or delete it. They are saved in the
+workbook. Excel keeps them in the file and doesn't show them. Deleting one leaves the cells as they are, and Undo brings it back.
+
+- Each *What-if* model has its own results, inputs, ranges and targets. The cases are the workbook's scenarios, so every model can use them.
+- Each *Board* shows a list that you choose, with its own lanes and card fields.
+- Each *Model map* has its own places for the blocks. Go to a worksheet or a part of one and press **Open this map here**, and that map begins there from then on.
+- Each *Notebook* has its own cells, and keeps its formulas on a worksheet of its own. One Notebook can use the names of another.
+
 **The grid without a ribbon.** If you prefer the menus and toolbars that Excel had before the ribbon, open the same menu in the grid and tick
 **Retro**. It is off at first. DNA Calc remembers your choice for the next time; click it again to have the
 ribbon back.
@@ -81,13 +90,16 @@ The Model map also shows a workbook you were given. A large one starts with a bl
 Double-click a worksheet to see its formulas; a formula that was filled down a column is one block, however long the column is. The path at
 the top leads back.
 
-**What-if.** Here you see what would happen if a number were different, without changing it. The view finds the numbers that your formulas read (the
-inputs) and the formulas that nothing else reads (the results). It shows them as a table and as a picture, beside each other in a wide window and
+**What-if.** Here you see what would happen if a number were different, without changing it. The first page asks what you want to explore: which
+results to look at, up to three, and which inputs could be different. DNA Calc finds them in the workbook: the results are formulas that nothing else
+reads, the inputs are numbers that formulas read. It ticks a proposal, and a bar beside each input says how much it moves the results you ticked.
+Change the ticks or add a cell, and press **Explore**. **Results and inputs…** leads back to this page. The view then shows your model as a table and as a picture, beside each other in a wide window and
 otherwise one at a time. A value that you type in the table moves in the picture too, and the other way round.
 
-The table has five questions. *What if we do this?* has your cases as columns, and one more column for values to try. *What matters?* has the
+A row above both lists five questions. Press one, or its number on the keyboard, and the view goes to its answer; the line under the row says
+where you are. *What if we do this?* has your cases as columns, and one more column for values to try. *What matters?* has the
 inputs in the order of their effect. *What does it take?* asks you for a target and says which value of each input would reach it. *How sure?* says how
-far each result may be off. *What is best?* is grey, because Solver isn't built yet. Under each question is the answer in a sentence.
+far each result may be off. *What is best?* is grey, because Solver isn't built yet. In the table each question has its answer in a sentence.
 
 In the picture each result has a column with one scale from top to bottom. Each input is a row
 with a curve on that scale: the bottom of the curve is the result with a low input, the top with a high one. A wide curve means that the

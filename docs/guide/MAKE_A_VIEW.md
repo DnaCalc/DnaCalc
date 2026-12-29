@@ -75,6 +75,12 @@ What-if is the worked example: the newest, the smallest of the rich ones, and in
 | `edits.rs` | every change of the workbook, in one place | yes |
 | `start.rs` | what an empty workbook offers | yes |
 
+A view belongs to the workbook, and a workbook can have several of it: two boards, each with its own list. `dna_kit::kept` does this for you. Say
+once what your documents are, `const MINE: Kept = Kept { view: ID, schema: 1, noun: "My view", copies: true }`, then read `MINE.open(session)`, write
+with `MINE.keep(..)` and put `kept::switcher(session, MINE)` first in the view's row. It has the list, New, copy, rename and delete, each a step of
+Undo. Your part is to forget what the window held when another document opens: see `follow` in `state.rs`. Think about what a new, empty one shows. If it needs a
+choice first, ask for it on a page with your proposal filled in.
+
 The least that shows something:
 
 ```rust
@@ -153,6 +159,8 @@ label, a narrow window, the dark theme, the keyboard alone?
 
 - After a commit the receipt comes before the new picture. Use `dna_kit::changes` (`submit`, `after`, `in_turn`), not a timer.
 - Some changes must be a batch of their own: a new worksheet, a table, a chart. `in_turn` does them one after another, each a step of Undo.
+- What waits in an `Effect` that a press created goes when that part of the page goes. A page that closes itself and then saves has lost the save.
+  `changes::soon` runs at once when it can.
 - `session.mounted` belongs to one place where the view stands and `session.local` to the window. The same view may stand twice.
 - Ask at the newest state only. A question for each movement of the mouse fills the queue, and the picture runs behind.
 - A signal that is set to an equal value still wakes its readers. Put a `Memo` between.
