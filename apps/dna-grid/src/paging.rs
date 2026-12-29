@@ -43,6 +43,7 @@ impl Page {
 struct Place {
     workbook: WorkbookId,
     sheet: Sheet,
+    /// The zoom that the sheet is drawn at.
     percent: u16,
     column: (u32, f64),
     row: (u32, f64),
@@ -77,8 +78,8 @@ struct Paging {
     held: RwSignal<bool>,
     /// The cells Zoom to Selection shows once the sheet is drawn at the zoom it chose.
     fitting: RwSignal<Option<(Area, u32)>>,
-    /// The place that stays at the start of the view when the sheet is drawn at another zoom.
-    zooming: RwSignal<Option<Place>>,
+    /// The place at the start of the view, which stays there when the sheet is drawn at another zoom.
+    place: RwSignal<Option<Place>>,
     /// The first cell that code scrolled the window to, until the sheet is drawn, and whether to go on to the active cell.
     placing: RwSignal<Option<(Key, bool)>>,
     /// When the window that follows a scroll was asked for (ms).
@@ -361,51 +362,84 @@ pub(super) fn fill(area: Area, geometry: &WorksheetGeometry, (width, height): (i
     Area(first, Key(last.0, last.1, last_row, last_column))
 }
 
-/// Keeps what is at the start of the view there when the sheet is drawn at `percent`.
-pub(super) fn keep_place(session: Session, percent: u16) {
-    let Some(position) = Position::read(session) else { return };
-    let part = |at: u32, offset: f64, start: &dyn Fn(u32) -> f64| {
-        let size = start(at + 1) - start(at);
-        (at, if size > 0.0 { ((offset - start(at)) / size).clamp(0.0, 1.0) } else { 0.0 })
-    };
-    let (x, y) = (position.columns.offset, position.rows.offset);
-    session.mounted::<Paging>().zooming.set(Some(Place {
-        workbook: position.workbook, sheet: Sheet(position.at.0, position.at.1), percent,
-        column: part(position.column_at(x), x, &|column| position.column_start(column)),
-        row: part(position.row_at(y), y, &|row| position.row_start(row)),
-    }));
+/// The zoom of the sheet as the runtime last told, in percent.
+fn zoom(session: Session) -> Option<u16> {
+    match untrack(|| session.worksheet_geometry()) {
+        Live::Ready(answer) => Some(if answer.body.zoom == 0 { 100 } else { answer.body.zoom }),
+        _ => None,
+    }
 }
 
-/// Scrolls to the place that [`keep_place`] keeps, once the sheet is drawn at its zoom.
-fn show_kept(session: Session) -> bool {
+impl Place {
+    /// Where it is on the sheet, in painted pixels (columns, rows).
+    fn offset(&self, position: &Position) -> (f64, f64) {
+        let to = |(at, part): (u32, f64), start: &dyn Fn(u32) -> f64| start(at) + part * (start(at + 1) - start(at));
+        (to(self.column, &|column| position.column_start(column)), to(self.row, &|row| position.row_start(row)))
+    }
+
+    fn of(position: &Position, percent: u16) -> Self {
+        let part = |at: u32, offset: f64, start: &dyn Fn(u32) -> f64| {
+            let size = start(at + 1) - start(at);
+            (at, if size > 0.0 { ((offset - start(at)) / size).clamp(0.0, 1.0) } else { 0.0 })
+        };
+        let (x, y) = (position.columns.offset, position.rows.offset);
+        Self {
+            workbook: position.workbook, sheet: Sheet(position.at.0, position.at.1), percent,
+            column: part(position.column_at(x), x, &|column| position.column_start(column)),
+            row: part(position.row_at(y), y, &|row| position.row_start(row)),
+        }
+    }
+
+    fn on_sheet_of(&self, position: &Position) -> bool {
+        (self.workbook, self.sheet) == (position.workbook, Sheet(position.at.0, position.at.1))
+    }
+}
+
+/// Remembers what is at the start of the view. Nothing while a drawing at another zoom is still to come: the scroll
+/// belongs to the one before.
+fn note_place(session: Session, position: &Position) {
     let model = session.mounted::<Paging>();
-    let Some(place) = model.zooming.get_untracked() else { return false };
-    let zoom = match untrack(|| session.worksheet_geometry()) {
-        Live::Ready(answer) => if answer.body.zoom == 0 { 100 } else { answer.body.zoom },
-        _ => return false,
-    };
-    if zoom != place.percent {
+    let Some(percent) = zoom(session) else { return };
+    let before = model.place.get_untracked().filter(|place| place.on_sheet_of(position));
+    if let Some(before) = before {
+        let (x, y) = before.offset(position);
+        // A scroll stops at whole pixels: a place less than one away is the same, so that zooming there and back moves nothing.
+        if before.percent != percent
+            || (x - position.columns.offset).abs() < 1.0 && (y - position.rows.offset).abs() < 1.0
+        {
+            return;
+        }
+    }
+    model.place.set(Some(Place::of(position, percent)));
+}
+
+/// Scrolls to the place that was at the start of the view when the sheet is drawn at another zoom than before.
+fn keep_place(session: Session) -> bool {
+    let model = session.mounted::<Paging>();
+    let (Some(place), Some(percent), Some(position)) = (model.place.get_untracked(), zoom(session), Position::read(session)) else { return false };
+    if !place.on_sheet_of(&position) || place.percent == percent {
         return false;
     }
-    model.zooming.set(None);
-    let Some(position) = Position::read(session)
-        .filter(|position| (position.workbook, Sheet(position.at.0, position.at.1)) == (place.workbook, place.sheet)) else { return false };
+    if model.pending.get_untracked().is_some_and(|page| !page.follow) {
+        // The view is on its way to another place.
+        model.place.set(None);
+        return false;
+    }
+    let place = Place { percent, ..place };
+    model.place.set(Some(place));
     model.pending.set(None);
+    // What it moves to was meant for the zoom before.
+    wheel::stop(session);
     queue_microtask(move || {
         let Some(grid) = session.mounted::<super::autofit::GridElement>().0.try_get_untracked().flatten() else { return };
-        let to = |(at, part): (u32, f64), start: &dyn Fn(u32) -> f64| start(at) + part * (start(at + 1) - start(at));
-        let offset = (
-            to(place.column, &|column| position.column_start(column)),
-            to(place.row, &|row| position.row_start(row)),
-        );
-        lay(session, &grid, Some(position.scroll_in(position.shown, offset)));
+        lay(session, &grid, Some(position.scroll_in(position.shown, place.offset(&position))));
         follow(session);
     });
     true
 }
 
 pub(super) fn restore(session: Session, area: Area) {
-    if show_kept(session) {
+    if keep_place(session) {
         return;
     }
     let viewport = session.mounted::<Paging>();
@@ -1068,6 +1102,7 @@ pub(super) fn follow(session: Session) {
     let offset = (position.columns.offset, position.rows.offset);
     position.measure(session);
     model.offset.set(offset);
+    note_place(session, &position);
     if let Some(page) = model.pending.get_untracked() {
         // The next window is loading; the position reached meanwhile is kept for it. One that
         // has not come in a second will not (the grid was resized meanwhile): it is dropped.
@@ -1431,6 +1466,23 @@ mod tests {
             large: true,
             measures,
         }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_place_at_the_start_of_the_view_is_the_same_cell_at_another_zoom() {
+        let shown = Area(Key(1, 1, 1, 1), Key(1, 1, 40, 20));
+        // Ten and a half columns of 80 px and a hundred and a quarter rows of 22 px.
+        let place = Place::of(&position(shown, (840.0, 2205.5)), 100);
+        assert_eq!((place.column, place.row), ((11, 0.5), (101, 0.25)));
+        let mut twice = position(shown, (840.0, 2205.5));
+        twice.measures.col_width *= 2.0;
+        twice.measures.row_height *= 2.0;
+        assert_eq!(place.offset(&twice), (1680.0, 4411.0));
+        assert_eq!(place.offset(&position(shown, (0.0, 0.0))), (840.0, 2205.5));
+        assert!(place.on_sheet_of(&twice));
+        twice.at.1 = 2;
+        assert!(!place.on_sheet_of(&twice));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

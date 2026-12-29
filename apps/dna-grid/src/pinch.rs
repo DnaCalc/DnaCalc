@@ -244,7 +244,6 @@ fn advance(session: Session, pinch: Pinch) {
     if let Some(percent) = next {
         going.sent = percent;
         going.waited = 0;
-        paging::keep_place(session, percent);
         session.operate(Operation::SetWorksheetZoom { workbook: going.workbook, sheet: going.sheet, percent }, None);
     }
     go_on(session, pinch, going);
