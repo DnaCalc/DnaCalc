@@ -156,10 +156,10 @@ pub(super) fn read(session: Session, state: MapState, source: Memo<Option<Drawn>
 /// How a block is known from one session to the next: its name, else its place. On the picture of a worksheet it
 /// has a place of its own.
 fn word(level: Level, block: &Block) -> String {
-    let word = block.name.clone().unwrap_or_else(|| format!("{}:{}", block.at().0, extent(block.area)));
+    let word = block.name.clone().unwrap_or_else(|| places::spot(block.area));
     match level {
         Level::Whole | Level::Sheets => word,
-        Level::Part(area) => format!("{}:{}/{word}", area.0.0, extent(area)),
+        Level::Part(area) => format!("{}/{word}", places::spot(area)),
     }
 }
 

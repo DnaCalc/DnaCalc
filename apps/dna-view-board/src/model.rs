@@ -2,8 +2,8 @@
 //! formulas that ask the engine for counts, totals and rows. The view works out no number itself.
 
 pub(crate) use dna_kit::array_text::{typed, values};
-use calc_skin::grid::{Area, Key};
-use calc_skin::{RawValue, TableInfo, WorkbookCell, address::column_letters};
+use calc_skin::grid::{Area, Key, Sheet};
+use calc_skin::{RawValue, SourceRef, TableInfo, TablePart, WorkbookCell, address::column_letters};
 use std::collections::BTreeMap;
 
 /// The most lanes drawn without being asked for. The rest stand together in one more.
@@ -46,6 +46,16 @@ pub struct Source {
 }
 
 impl Source {
+    /// What the workbook knows this list by when its name changes. A defined name is all there is of a named list.
+    pub fn place(&self) -> Option<SourceRef> {
+        let at = self.area.0;
+        match self.kind {
+            Kind::Table => Some(SourceRef::Table { name: self.name.clone(), part: TablePart::All }),
+            Kind::Plain => Some(SourceRef::Cells { sheet: Sheet(at.0, at.1), areas: vec![Area(at, at)] }),
+            Kind::Named => None,
+        }
+    }
+
     pub fn table(table: TableInfo) -> Self {
         Self { name: table.name, kind: Kind::Table, sheet: String::new(), area: table.area, headers: table.headers, totals: table.totals, columns: table.columns }
     }
