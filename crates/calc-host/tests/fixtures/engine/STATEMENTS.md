@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **725 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **730 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 725 or select a group](#run-from-the-repository-root).
+[Run all 730 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -77,6 +77,31 @@ This snapshot covers all 882 workbooks on 29 December 2026. Only the cases under
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 
 ## Further experiments
+
+### Setting displayed precision again can recalculate a spill
+
+[Microsoft](https://support.microsoft.com/en-us/excel/set-rounding-precision) describes how displayed precision affects numbers. These experiments ask when a new format takes effect. With A1 set to 3, B1 spills `=SEQUENCE(2)/A1`. We enable precision as displayed and give B2 the format `0.00`. D1 reads B2 and D2 sums `B1#`.
+
+- In the [control](ms-showspill-child/scenario.json), both engines keep B2 at `n:3fe5555555555558` (about 0.666667) through ordinary calculation. Full calculation gives 0.67 (`n:3fe570a3d70a3d71`).
+- [Set the same option again](ms-showspill-again/scenario.json) at step 3 and Excel immediately gives 0.67. DNA Calc keeps the earlier value. The Excel driver assigns `PrecisionAsDisplayed = $true` each time. [DNA Calc returns early](https://github.com/DnaCalc/DnaCalc/blob/35fcccdf919f0e8f5367811c674ebdfafa8f3922/crates/calc-host/src/session.rs#L2866-L2869) when already enabled.
+- [Assign General to B1](ms-showspill-general/scenario.json), its existing format, and the result reverses. Excel keeps the earlier value and DNA Calc gives 0.67. Both differences survive ordinary calculation and disappear on full calculation. Changing B1 to `0.0` instead updates B2 immediately in both engines.
+- With [INDIRECT](ms-showspill-volatile/scenario.json) reading A1, Excel gives 0.67 at step 2 as soon as B2 is formatted. DNA Calc reports pending recalculation and keeps the earlier value until ordinary calculation.
+
+All five differing states also affect D1 and D2. The runner counts B1 as a mismatch in each because its spill differs or calculation is pending. B1's own numeric bits agree.
+
+```powershell
+cargo xtask scenario --case ms-showspill-again --case ms-showspill-change --case ms-showspill-child --case ms-showspill-general --case ms-showspill-volatile --out target/show-spill
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `35fcccdf919f` were compared across 5 workbooks and 33 states. Of 99 formula readings, 84 matched and 15 differed. A fresh Excel session reproduced all 33 states in 5 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Set rounding precision](https://support.microsoft.com/en-us/excel/set-rounding-precision) | [ms-showspill-again](ms-showspill-again/scenario.json) | Enable precision as displayed again after formatting only the second spill cell. | 6 | 0 |
+| [Microsoft / Set rounding precision](https://support.microsoft.com/en-us/excel/set-rounding-precision) | [ms-showspill-change](ms-showspill-change/scenario.json) | Change the anchor from General to one decimal place after formatting the spill child. | 0 | 0 |
+| [Microsoft / Set rounding precision](https://support.microsoft.com/en-us/excel/set-rounding-precision) | [ms-showspill-child](ms-showspill-child/scenario.json) | Format only the second cell of a spill after enabling precision as displayed. Compare ordinary and full calculation. | 0 | 0 |
+| [Microsoft / Set rounding precision](https://support.microsoft.com/en-us/excel/set-rounding-precision) | [ms-showspill-general](ms-showspill-general/scenario.json) | Assign General to the anchor, which already uses General, after formatting only the spill child. | 6 | 0 |
+| [Microsoft / Set rounding precision](https://support.microsoft.com/en-us/excel/set-rounding-precision) | [ms-showspill-volatile](ms-showspill-volatile/scenario.json) | Use INDIRECT to read the same divisor. Change the format of only the spill child. | 3 | 0 |
 
 ### Two formulas that Excel reports as identical can fill differently
 
@@ -1603,7 +1628,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 725 cases against saved Excel readings.
+# Replay all 730 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 155 cases from other implementations and conformance reports.
