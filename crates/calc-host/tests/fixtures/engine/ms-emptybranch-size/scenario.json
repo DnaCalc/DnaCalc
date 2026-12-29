@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-emptybranch-size",
+  "shape": [
+    "emptybranch"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "IFNA function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/ifna-function",
+    "statement": "Microsoft describes an empty input or fallback cell as empty text. Compare the selected value inside a formula and after it reaches a worksheet cell."
+  },
+  "description": "Compare ROWS and COLUMNS over nonempty fallback ranges. Re-enter ROWS through Formula2 and Formula and read the formula text.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B1": 1,
+          "B2": 2,
+          "C1": 3,
+          "H1": "=IFNA(A1,B1:B2)",
+          "F1": "=ROWS(IFNA(A1,B1:B2))",
+          "F2": "=COLUMNS(IFNA(A1,B1:C1))",
+          "F3": "=FORMULATEXT(F1)",
+          "F4": "=FORMULATEXT(F2)",
+          "F5": "=ROWS(H1#)",
+          "F6": "=F1*F2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A1","=NA()"],
+    ["formula","Grid!F1","=ROWS(IFNA(A1,B1:B2))"],
+    ["type","Grid!F1","=ROWS(IFNA(A1,B1:B2))"],
+    ["formula","Grid!F1","=ROWS(IFNA(A1,B1:B2))"],
+    ["calculate-full"],
+    ["type","Grid!A1","2"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
