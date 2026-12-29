@@ -191,6 +191,7 @@ pub(crate) fn prepare(host: &HostState, sheet: SheetId, part: &str, mut change: 
         match before.iter().zip(&chart.shapes).find(|(was, _)| was.id == shape.id) {
             Some((was, held)) if *was == shape => Ok(held.clone()),
             Some((_, held)) if !held.made => Err("A shape that the file has in a chart can be deleted, but not changed yet (dc-3zb90)".to_owned()),
+            _ if shape.holds_equation() => Err("A shape with an equation cannot be copied or grouped in a chart yet".to_owned()),
             _ => Ok(held(shape, size)),
         }
     }).collect::<Result<_, String>>()?;

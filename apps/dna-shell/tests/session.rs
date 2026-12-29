@@ -4298,7 +4298,7 @@ fn a_preferred_app_is_offered_and_never_opens_by_itself() {
     }
 }
 
-/// Native-only: saves and reopens a Forms maker preference through the real workbook service.
+/// Native-only: saves and reopens the App builder's choice through the real workbook service.
 #[test]
 fn forms_saves_and_undoes_the_opening_preference_as_presentation() {
     let page = Page::open();
@@ -4342,7 +4342,71 @@ fn forms_saves_and_undoes_the_opening_preference_as_presentation() {
     assert!(suggest::offer(session).is_none());
 }
 
-/// Native-only: exercises the App and Forms commands through the real workbook service.
+/// Native-only: a workbook that opens as its App shows nothing else until the person asks for the workbook.
+#[test]
+fn a_mini_app_opens_alone_and_shows_the_workbook_on_request() {
+    use dna_kit::arrange::mini_app;
+    let page = Page::open();
+    let session = page.session;
+    let menu = || dna_shell::workbook::probe(session)["view_menu"].clone();
+    let save = || {
+        page.host.with_session(calc_skin::SelectionCause::Open, |workbook| {
+            let mut bytes = Vec::new();
+            workbook.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+            bytes
+        })
+    };
+    session.command("view.forms").unwrap();
+    assert!(session.command("forms.open-as-app").is_err(), "there is no App yet");
+    session.command("forms.create").unwrap();
+    page.settle();
+    let plain = save();
+    session.command("forms.open-as-app").unwrap();
+    page.settle();
+    assert_eq!(session.view().0, "forms", "the maker stays where they are");
+    assert!(mini_app::is_one(session) && !mini_app::shows_only_app(session));
+    assert!(suggest::offer(session).is_none(), "it opens by itself, so nothing is offered");
+    let mini = save();
+
+    session.open("Loan.xlsx".into(), mini.clone());
+    page.settle();
+    assert_eq!(session.view().0, "app");
+    assert!(mini_app::shows_only_app(session));
+    assert!(session.command("view.classic").is_err());
+    assert!(session.command("shell.search").is_err());
+    let entries = menu()["entries"].clone();
+    assert_eq!((entries.as_array().unwrap().len(), entries[0]["label"].as_str()), (1, Some("Show the workbook…")));
+
+    session.command("app.show-workbook").unwrap();
+    page.settle();
+    assert_eq!(session.view().0, "classic");
+    assert!(session.offers_command("view.notebook"), "everything is offered again");
+    session.command("app.only").unwrap();
+    page.settle();
+    assert_eq!(session.view().0, "app");
+
+    // The App's one view is not the next workbook's.
+    session.open("Planner.xlsx".into(), plain);
+    page.settle();
+    assert_eq!(session.view().0, "classic");
+    assert!(!mini_app::shows_only_app(session) && session.command("app.only").is_err());
+
+    // The choice goes as it came, and the file offers its App once more.
+    session.open("Loan.xlsx".into(), mini);
+    page.settle();
+    session.command("app.show-workbook").unwrap();
+    page.settle();
+    session.command("view.forms").unwrap();
+    session.command("forms.prefer-app").unwrap();
+    page.settle();
+    assert!(!mini_app::is_one(session));
+    session.open("Loan.xlsx".into(), save());
+    page.settle();
+    assert_eq!(session.view().0, "classic");
+    assert!(suggest::offer(session).unwrap().unwrap().can_try);
+}
+
+/// Native-only: exercises the App and the App builder commands through the real workbook service.
 #[test]
 fn app_drafts_only_from_certain_workbook_signals_and_keeps_on_request() {
     use calc_skin::{AnchorId, Batch, Change, Page as PageDocument, PresentationChange, SourceRef, WorkbookPort};

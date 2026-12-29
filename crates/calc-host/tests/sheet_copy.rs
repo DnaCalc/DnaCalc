@@ -662,3 +662,79 @@ fn dc_sei2d__the_copy_of_a_chart_of_the_file_follows_the_cells_and_changes_on_it
         assert!(two.iter().all(|formula| formula.contains(twin.as_str())), "{two:?}");
     }
 }
+
+/// dc-zjsg.9: a shape with an equation is moved, copied, grouped and taken out of a group with it, and the file keeps the
+/// equation each time. What would leave it out, another text, is refused before it reaches the workbook.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_9__an_equation_stays_through_edits_and_copies() {
+    use calc_host::{Points, Shape, ShapeChange};
+    let bytes = include_bytes!("../../calc-doc/tests/fixtures/drawing/equations.xlsx").to_vec();
+    let book = || open(bytes.clone());
+    let edit = |book: &mut HostSession, change: ShapeChange| {
+        let (sheet, revision) = (sheet(book, "Equations"), book.host().revision().get());
+        book.dispatch(SkinIntent::Command(WorkbookCommand::Shape { sheet, revision, change })).accepted()
+    };
+    fn lines(shapes: &[Shape]) -> Vec<String> {
+        let mut all: Vec<String> = shapes.iter().flat_map(|shape| {
+            shape.equations.iter().map(|equation| equation.linear.clone()).chain(lines(&shape.children)).collect::<Vec<_>>()
+        }).collect();
+        all.sort();
+        all
+    }
+    let on = |book: &HostSession, name: &str| lines(book.host().shapes(sheet(book, name)));
+    let after = |book: &mut HostSession, name: &str| {
+        let shown = on(book, name);
+        let saved = reopened(book);
+        assert_eq!(on(&saved, name), shown, "the file has what the sheet had");
+        shown
+    };
+    let with = |more: &[&str]| {
+        let mut all: Vec<String> = ["(𝑎+𝑏)/2", "(𝑎+𝑏)/2", "(𝑎+𝑏)/2", "𝑥^2", "𝐱=▭𝑦"].iter().chain(more).map(|line| (*line).to_owned()).collect();
+        all.sort();
+        all
+    };
+    let points = Points::new;
+    assert_eq!(on(&book(), "Equations"), with(&[]));
+
+    for (what, change, more) in [
+        ("move", ShapeChange::Nudge { id: 3, dx: points(12.0), dy: points(6.0) }, &[][..]),
+        ("name", ShapeChange::Name { id: 3, name: "The mean".into() }, &[]),
+        ("name in a group", ShapeChange::Name { id: 7, name: "In the group".into() }, &[]),
+        ("duplicate", ShapeChange::Duplicate { id: 3, dx: points(12.0), dy: points(6.0) }, &["(𝑎+𝑏)/2", "𝑥^2"]),
+        ("duplicate a group", ShapeChange::Duplicate { id: 5, dx: points(12.0), dy: points(6.0) }, &["(𝑎+𝑏)/2"]),
+        ("group", ShapeChange::Group { ids: vec![2, 3] }, &[]),
+        ("ungroup", ShapeChange::Ungroup { id: 5 }, &[]),
+    ] {
+        let mut book = book();
+        assert!(edit(&mut book, change), "{what}");
+        assert_eq!(after(&mut book, "Equations"), with(more), "{what}");
+    }
+
+    // The texts and fonts are refused, and the equations are still there.
+    let mut changed = book();
+    let body = Box::new(calc_host::ShapeBody { bold: true, ..changed.host().shapes(sheet(&changed, "Equations"))[1].body.clone() });
+    for change in [
+        ShapeChange::Text { id: 3, text: "Another".into() },
+        ShapeChange::Text { id: 7, text: "Another".into() },
+        ShapeChange::TextParts { id: 3, paragraphs: vec!["Another".into()], body: body.clone() },
+        ShapeChange::TextLink { id: 3, link: Some("Equations!$A$1".into()) },
+        ShapeChange::Body { id: 3, body: body.clone() },
+    ] {
+        assert!(!edit(&mut changed, change.clone()), "{change:?}");
+    }
+    let inset = Box::new(calc_host::ShapeBody { left_inset: Some(0), ..changed.host().shapes(sheet(&changed, "Equations"))[1].body.clone() });
+    assert!(edit(&mut changed, ShapeChange::Body { id: 3, body: inset }));
+    assert_eq!(after(&mut changed, "Equations"), with(&[]));
+
+    // To another sheet, by itself and with its sheet.
+    let mut pasted = book();
+    let copied = pasted.copy_objects(sheet(&pasted, "Equations"), &["TextBox 2".into(), "Group 4".into()]).unwrap();
+    let edits = pasted.prepare_paste_objects(&copied, sheet(&pasted, "Empty"), None).unwrap();
+    assert!(pasted.dispatch(SkinIntent::Edit { edits }).accepted());
+    assert_eq!(after(&mut pasted, "Empty").len(), 3);
+    let mut whole = book();
+    let added = copy(&mut whole, "Equations", None);
+    let name = whole.host().model().sheet_by_id(added).unwrap().name().text().to_string_lossy();
+    assert_eq!(after(&mut whole, &name), with(&[]));
+}

@@ -1,6 +1,7 @@
 //! Visual Studio's Run button for an Excel-DNA project. Excel-DNA writes an entry for Excel into the project's
 //! `Properties/launchSettings.json` when Visual Studio builds, and leaves other entries alone. DNA Calc's own entry goes
-//! beside it, when the person asks for it in the Workshop. .github/workflows/visual-studio.yml tries it in Visual Studio.
+//! beside it, when the person asks for it in the Workshop. An Excel-DNA from after 1.10.0-preview6 writes that entry too,
+//! the same one, where DNA Calc is installed (migration/exceldna-visual-studio). .github/workflows/visual-studio.yml tries it in Visual Studio.
 #![cfg_attr(not(any(windows, feature = "window")), allow(dead_code))]
 
 use serde_json::{Value, json};
@@ -93,7 +94,8 @@ impl Project {
         let entry = json!({
             "commandName": "Executable",
             "executablePath": program,
-            "commandLineArgs": format!("--app --debugging --xll \"$(TargetDir){}\"", self.addin(&text)),
+            "commandLineArgs": format!("--app --xll \"$(TargetDir){}\"", self.addin(&text)),
+            "environmentVariables": { "DNACALC_DEBUGGING": "1" },
         });
         let text = with_entry(&text, &entry).ok_or_else(|| format!("DNA Calc can't read {}, so it changed nothing there.", file.display()))?;
         std::fs::create_dir_all(file.parent().expect("it is in a folder"))
@@ -188,7 +190,7 @@ mod tests {
         assert!(text.starts_with(EXCEL.split("\r\n  }\r\n}").next().unwrap()), "{text}");
         assert!(!text.replace("\r\n", "").contains('\n'), "the ends of the lines are as they were");
         let entry = &parsed(&text).unwrap()["profiles"][ENTRY];
-        assert_eq!(entry["commandLineArgs"], r#"--app --debugging --xll "$(TargetDir)Rates-AddIn64.xll""#, "the name that Excel-DNA gave it");
+        assert_eq!(entry["commandLineArgs"], r#"--app --xll "$(TargetDir)Rates-AddIn64.xll""#, "the name that Excel-DNA gave it");
         add_to_run_button(&folder.0).unwrap();
         assert_eq!(std::fs::read_to_string(&settings).unwrap(), text);
         assert!(!folder.0.join("src/Tests/Properties").exists());

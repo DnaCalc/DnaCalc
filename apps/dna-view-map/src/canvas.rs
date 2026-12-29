@@ -199,8 +199,14 @@ fn tools(session: Session, state: MapState, level: Memo<Option<Level>>) -> impl 
     };
     let writes = Memo::new(move |_| session.offers_command("map.add"));
     let whole = move || writes.get() && level.get() == Some(Level::Whole);
+    let moved = Memo::new(move |_| state.opens(session) != places::opens(session));
     view! {
         <div class="dna-canvas-tools">
+            {dna_kit::kept::switcher(session, places::MAPS)}
+            <Show when=move || writes.get() && moved.get()>
+                <button type="button" data-map-keep="open-here" title="This map opens from now on at this part of the workbook, with these values on the scope"
+                    on:click=move |_| dna_kit::changes::told(session, places::open_here(session, state))>"Open this map here"</button>
+            </Show>
             <Show when=move || writes.get() && level.get() != Some(Level::Sheets)>{add::form(session, state)}</Show>
             <Show when=whole>
                 {pick(Form::Stock, "Stock…", "Something that fills and drains over time: a tank, a balance, a population")}

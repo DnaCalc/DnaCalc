@@ -28,10 +28,12 @@ kept in this repository. It says whether DNA Calc is the same everywhere.
 | `visual-studio` | Visual Studio 2026 or 2022 opens an Excel-DNA project, starts the published DNA Calc with F5 and stops in the add-in |
 | `ci` | The old check of every push. It stays switched off |
 
-`every-system` runs every night at 02:40 in Johannesburg with the parts `tests` and `values`. The newest result is its latest run:
+`every-system` runs every night at about 02:40 in Johannesburg with the parts `tests` and `values` (owner, 2026-12-29). A scheduled task of the
+project thread "Test DNA Calc on Windows, Linux, Mac" starts it, because GitHub's own clock starts nothing in this repository. The newest
+result is its latest run:
 
 ```sh
-gh api 'repos/DnaCalc/DnaCalc/actions/workflows/every-system.yml/runs?event=schedule&per_page=1' --jq '.workflow_runs[0] | [.conclusion, .head_sha, .html_url] | @tsv'
+gh api 'repos/DnaCalc/DnaCalc/actions/workflows/every-system.yml/runs?per_page=1' --jq '.workflow_runs[0] | [.conclusion, .head_sha, .html_url] | @tsv'
 ```
 
 Start one by hand and read its page under Actions:
@@ -59,6 +61,11 @@ The window's cases run with `--one-window`, since a second workbook otherwise ge
 program also opens no dialog of the system: nobody would answer it, and nothing calculates behind an open dialog.
 Take the page of an earlier run only while the page and its cases haven't changed since. The window's cases go in twelve shares
 (`--share K/12`) on four machines, because the page starts slower there with every group.
+
+Safari's engine runs on Linux too: the quick way to look into a group that fails on the Mac. It is no substitute for the Mac, because
+its driver loses a held Shift with the arrows, double clicks and downloads, so some cases fail only there. Install `webkit2gtk-driver`,
+`libwebkit2gtk-4.1-0`, `xvfb` and `openbox`, start `Xvfb :77 -screen 0 1600x1300x24` with openbox on it, and then:
+`DISPLAY=:77 PATH=$PWD/tools/webkit-on-linux:$PATH cargo xtask app smoke classic-preview --bundle <page> --browser safari --group <name>`.
 
 The part `libraries` tries the packages of a release, `inputs[source]`. To try packages before they are released, give a commit and
 let it make them first:

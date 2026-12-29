@@ -1,0 +1,198 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "entrytable-over",
+  "shape": [
+    "entrytable"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "entries beside a table",
+    "statement": "A table takes in what is entered right under or beside it, or makes a total row of it."
+  },
+  "description": "A cell right under a table that holds something gets another number, a text, the same number as Value2, a formula; or it holds a formula and gets a number.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Other",
+        "cells": {
+          "A1": "Cost",
+          "A2": 10,
+          "H1": 10,
+          "A3": 20,
+          "J1": "=ROWS(TOther)",
+          "J2": "=ROWS(TOther[#All])",
+          "J3": "=COLUMNS(TOther)",
+          "J4": "=SUM(TOther)",
+          "J5": "=IFERROR(SUM(TOther[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TOther",
+            "ref": "A1:A2"
+          }
+        ]
+      },
+      {
+        "name": "Word",
+        "cells": {
+          "A1": "Cost",
+          "A2": 10,
+          "H1": 10,
+          "A3": 20,
+          "J1": "=ROWS(TWord)",
+          "J2": "=ROWS(TWord[#All])",
+          "J3": "=COLUMNS(TWord)",
+          "J4": "=SUM(TWord)",
+          "J5": "=IFERROR(SUM(TWord[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TWord",
+            "ref": "A1:A2"
+          }
+        ]
+      },
+      {
+        "name": "Valued",
+        "cells": {
+          "A1": "Cost",
+          "A2": 10,
+          "H1": 10,
+          "A3": 20,
+          "J1": "=ROWS(TValued)",
+          "J2": "=ROWS(TValued[#All])",
+          "J3": "=COLUMNS(TValued)",
+          "J4": "=SUM(TValued)",
+          "J5": "=IFERROR(SUM(TValued[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TValued",
+            "ref": "A1:A2"
+          }
+        ]
+      },
+      {
+        "name": "Differ",
+        "cells": {
+          "A1": "Cost",
+          "A2": 10,
+          "H1": 10,
+          "A3": 20,
+          "J1": "=ROWS(TDiffer)",
+          "J2": "=ROWS(TDiffer[#All])",
+          "J3": "=COLUMNS(TDiffer)",
+          "J4": "=SUM(TDiffer)",
+          "J5": "=IFERROR(SUM(TDiffer[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TDiffer",
+            "ref": "A1:A2"
+          }
+        ]
+      },
+      {
+        "name": "Formed",
+        "cells": {
+          "A1": "Cost",
+          "A2": 10,
+          "H1": 10,
+          "A3": 20,
+          "J1": "=ROWS(TFormed)",
+          "J2": "=ROWS(TFormed[#All])",
+          "J3": "=COLUMNS(TFormed)",
+          "J4": "=SUM(TFormed)",
+          "J5": "=IFERROR(SUM(TFormed[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TFormed",
+            "ref": "A1:A2"
+          }
+        ]
+      },
+      {
+        "name": "Formula",
+        "cells": {
+          "A1": "Cost",
+          "A2": 10,
+          "H1": 10,
+          "A3": "=5",
+          "J1": "=ROWS(TFormula)",
+          "J2": "=ROWS(TFormula[#All])",
+          "J3": "=COLUMNS(TFormula)",
+          "J4": "=SUM(TFormula)",
+          "J5": "=IFERROR(SUM(TFormula[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TFormula",
+            "ref": "A1:A2"
+          }
+        ]
+      },
+      {
+        "name": "Same",
+        "cells": {
+          "A1": "Cost",
+          "A2": 10,
+          "H1": 10,
+          "A3": "=H1+1",
+          "J1": "=ROWS(TSame)",
+          "J2": "=ROWS(TSame[#All])",
+          "J3": "=COLUMNS(TSame)",
+          "J4": "=SUM(TSame)",
+          "J5": "=IFERROR(SUM(TSame[#Totals]),-1)"
+        },
+        "tables": [
+          {
+            "name": "TSame",
+            "ref": "A1:A2"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "type",
+      "Other!A3",
+      "21"
+    ],
+    [
+      "type",
+      "Word!A3",
+      "x"
+    ],
+    [
+      "set",
+      "Valued!A3",
+      20
+    ],
+    [
+      "set",
+      "Differ!A3",
+      21
+    ],
+    [
+      "type",
+      "Formed!A3",
+      "=H1+1"
+    ],
+    [
+      "type",
+      "Formula!A3",
+      "7"
+    ],
+    [
+      "type",
+      "Same!A3",
+      "=H1+1"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

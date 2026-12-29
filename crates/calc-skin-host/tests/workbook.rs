@@ -230,12 +230,24 @@ fn a_named_value_that_formulas_read_is_an_input_candidate() {
     while host.advance() {}
     let query = query::InputCandidates { scope: SourceRef::Sheet(sheet) };
     let answer = query::InputCandidates::decode(connection.ask(query.request(), BUDGET).unwrap()).unwrap();
-    let named: Vec<_> = answer.body.into_iter()
+    let named: Vec<_> = answer.body.iter()
         .filter(|candidate| candidate.signal == calc_skin::InputSignal::NamedValue)
-        .map(|candidate| (candidate.at, candidate.label))
+        .map(|candidate| (candidate.at, candidate.label.clone()))
         .collect();
     // Not the value that nothing reads, and not the formula.
     assert_eq!(named, [(cell(20), Some("Unit price".to_owned()))]);
+    // A list of choices is the stronger sign, and the cell keeps its name.
+    let mut list = batch(2, vec![Change::Model(ModelChange::SetValidation {
+        selected: Area(cell(20), cell(20)),
+        settings: ValidationSettings::List { source: "120,240".into() },
+    })]);
+    list.workbook = Some(answer.stamp.workbook);
+    list.base = Some(answer.stamp.model);
+    connection.commit(list).unwrap();
+    while host.advance() {}
+    let answer = query::InputCandidates::decode(connection.ask(query.request(), BUDGET).unwrap()).unwrap();
+    let listed: Vec<_> = answer.body.into_iter().map(|candidate| (candidate.at, candidate.signal, candidate.label)).collect();
+    assert_eq!(listed, [(cell(20), calc_skin::InputSignal::ValidationList, Some("Unit price".to_owned()))]);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -3578,6 +3590,37 @@ fn worksheet_shapes_carry_their_appearance_and_print() {
     // The size of an appearance counts toward the answer.
     assert!(matches!(connection.ask(query::Objects { sheet }.request(), Budget { bytes: 64, ..BUDGET }),
         Err(Refusal::OverBudget { .. })));
+    let preview = ask(&connection, query::PrintPreviewOf { sheet });
+    assert_eq!(preview.pictures.len(), objects.drawings.len());
+}
+
+/// dc-zjsg.11: an equation is drawn in its place in the text. One that DNA Calc cannot draw, and all of them on paper,
+/// are the line of text that Excel wrote for them.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_11__equations_are_drawn_among_the_words_and_print() {
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/equations.xlsx"));
+    let connection = port(&host);
+    let objects = read_objects(&connection, sheet);
+    let text = |name: &str| objects.drawings.iter().find(|drawing| drawing.name == name).unwrap().appearance.as_ref().unwrap().text.clone().unwrap();
+    let runs = |name: &str, paragraph: usize| -> Vec<(String, bool)> {
+        text(name).paragraphs[paragraph].runs.iter().map(|run| (run.text.clone(), run.math.is_some())).collect()
+    };
+    let run = |text: &str, math| (text.to_owned(), math);
+    assert_eq!((text("TextBox 1").paragraphs[0].align.as_str(), runs("TextBox 1", 0)), ("l", vec![run("(𝑎+𝑏)/2", true)]));
+    assert!(text("TextBox 1").paragraphs[0].runs[0].math.as_deref().unwrap().starts_with("<math class=\"dna-math-line\"><mrow><mfrac>"));
+    assert_eq!(runs("TextBox 2", 0), [run("Above", false)]);
+    assert_eq!(runs("TextBox 2", 1), [
+        run("The mean ", false), run("(𝑎+𝑏)/2", true), run(" and the square ", false), run("𝑥^2", true), run(".", false),
+    ]);
+    let square = &text("TextBox 2").paragraphs[1].runs[3];
+    assert_eq!((square.colour.as_str(), square.size), ("#C00000", 14.0 * 96.0 / 72.0));
+    assert_eq!(runs("TextBox 3", 0), [run("𝐱=▭𝑦", false)]);
+    let group = objects.drawings.iter().find(|drawing| drawing.name == "Group 4").unwrap().appearance.as_ref().unwrap();
+    // Alone in its box it has the line to itself, in the middle, also when the file doesn't say so.
+    let alone = &group.children[1].shape.text.as_ref().unwrap().paragraphs[0];
+    assert_eq!(alone.align, "ctr");
+    assert!(alone.runs[0].math.as_deref().unwrap().starts_with("<math class=\"dna-math-line\">"));
     let preview = ask(&connection, query::PrintPreviewOf { sheet });
     assert_eq!(preview.pictures.len(), objects.drawings.len());
 }

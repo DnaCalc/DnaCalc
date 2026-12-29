@@ -7,6 +7,7 @@ use crate::answers::{self, Question};
 use crate::edits;
 use crate::field;
 use crate::model::{self, Curve, ENDS, Input, Scale, Shown};
+use crate::questions;
 use crate::ranges::{self, Side};
 use crate::reading::{Drawn, Line, Reading, address};
 use crate::state::State;
@@ -49,23 +50,32 @@ fn rules(drawn: Memo<Option<Drawn>>, at: usize) -> impl IntoView {
     }
 }
 
-pub(crate) fn page(session: Session, state: State, reading: Reading) -> impl IntoView {
+/// The parts that a question leads to.
+const CASES: &str = "[data-what-if-part=cases]";
+const SURE: &str = "[data-what-if-part=sure]";
+const INPUTS: &str = "[data-what-if-part=inputs]";
+
+/// `alone`: the table is not beside it.
+pub(crate) fn page(session: Session, state: State, reading: Reading, alone: bool) -> impl IntoView {
     let drawn = reading.drawn;
     let results = Memo::new(move |_| drawn.with(|drawn| drawn.as_ref().map(|drawn| drawn.about.results.clone())).unwrap_or_default());
     let inputs = Memo::new(move |_| drawn.with(|drawn| drawn.as_ref().map(|drawn| drawn.about.inputs.iter().map(|input| input.at).collect::<Vec<_>>())).unwrap_or_default());
     let cases = Memo::new(move |_| drawn.with(|drawn| drawn.as_ref().map(|drawn| drawn.cases.len())).unwrap_or_default());
-    // Answers a question of the table by bringing the part that shows it into sight.
     let root = NodeRef::<leptos::html::Div>::new();
-    Effect::new(move |_| {
-        let Some(question) = state.question.get() else { return };
-        let part = match question { Question::Act => "cases", Question::Sure => "sure", _ => "inputs" };
-        if let Some(part) = root.get_untracked().and_then(|root| root.query_selector(&format!("[data-what-if-part={part}]")).ok().flatten()) {
-            part.scroll_into_view();
-        }
+    Effect::new(move |_| if let Some(question) = state.question.get() {
+        questions::show(root.get_untracked().map(Into::into), match question {
+            Question::Act => CASES, Question::Sure => SURE, Question::Matters | Question::Takes | Question::Best => INPUTS,
+        });
     });
-    let ranged = Memo::new(move |_| reading.ranges.with(|ranges| ranges.as_ref().is_some_and(|ranges| ranges.sound().next().is_some())));
+    // Beside the table, the table says where a person is.
+    let look = move |_| if alone && let Some(root) = root.get_untracked() {
+        // The inputs answer two questions.
+        let inputs = if state.question.get_untracked() == Some(Question::Takes) { Question::Takes } else { Question::Matters };
+        questions::look(state, &root, 130.0, &[(Question::Act, CASES), (Question::Sure, SURE), (inputs, INPUTS)]);
+    };
+    let aimed = Memo::new(move |_| state.setting.with(|setting| !setting.targets.is_empty()));
     view! {
-        <div class="dna-whatif-picture" node_ref=root data-question=move || state.question.get().map(Question::id) data-results=move || results.with(Vec::len).to_string() aria-busy=move || state.dragging.get().then_some("true")>
+        <div class="dna-whatif-picture" node_ref=root on:scroll=look data-question=move || state.question.get().map(Question::id) data-results=move || results.with(Vec::len).to_string() aria-busy=move || state.dragging.get().then_some("true")>
             {move || results.get().into_iter().enumerate().map(|(at, result)| view! {
                 {(at == 0).then(|| view! { <div class="dna-whatif-corner"></div> })}
                 {head(session, state, drawn, at, result.at, result.label)}
@@ -74,12 +84,16 @@ pub(crate) fn page(session: Session, state: State, reading: Reading) -> impl Int
             {move || line(session, state, reading, results.with(Vec::len), None)}
             {move || (0..cases.get()).map(|case| line(session, state, reading, results.with(Vec::len), Some(case))).collect_view()}
             {trial(session, state, reading, results)}
-            {move || ranged.get().then(|| dots(state, reading, results))}
+            {move || if reading.ranged.get() { dots(state, reading, results).into_any() } else { unranged(session, reading).into_any() }}
             {field::page(state, drawn, results)}
             <h3 class="dna-whatif-part" data-what-if-part="inputs">
                 "Inputs"
                 <small>
-                    "Each curve goes from the input's low value at the bottom to its high value at the top. The wider it is, the more the input matters. "
+                    {move || match (state.question.get(), aimed.get()) {
+                        (Some(Question::Takes), false) => "Type a target under a result, at the top. Each curve then shows the value of its input that reaches it. ",
+                        (Some(Question::Takes), true) => "The value beside the line of the target is where that input alone reaches it. Press it to try it. ",
+                        _ => "Each curve goes from the input's low value at the bottom to its high value at the top. The wider it is, the more the input matters. ",
+                    }}
                     <span class="dna-whatif-key"><i class="above"></i>"the result goes up"</span>
                     <span class="dna-whatif-key"><i class="below"></i>"it goes down"</span>
                 </small>
@@ -469,6 +483,22 @@ pub(crate) fn unsure_or_not(session: Session, reading: Reading, at: Key) {
 const PILE: f64 = 7.6;
 
 /// All runs of the state that the picture has: for each result fifty dots, each as likely as another.
+/// How sure, before any input has a range.
+fn unranged(session: Session, reading: Reading) -> impl IntoView {
+    let writable = edits::writable(session);
+    let table = move || reading.ranges.with(|ranges| ranges.as_ref().is_some_and(|ranges| ranges.table.is_some()));
+    view! {
+        <h3 class="dna-whatif-part" data-what-if-part="sure">
+            "How sure?"
+            <small>{move || if table() || !writable { "No input has a range." } else { "Say how far each input may be off, and see how far that takes the results. " }}</small>
+            {move || (writable && !table()).then(|| view! {
+                <button type="button" data-what-if="unsure-all" title="It makes an ordinary table on a new worksheet, Uncertainty. Then the workbook is calculated some hundred times."
+                    on:click=move |_| told(session, ranges::make(session, reading.plan.with_untracked(|plan| plan.as_ref().map(|plan| plan.inputs.clone())).unwrap_or_default()))>"Give each input a range"</button>
+            })}
+        </h3>
+    }
+}
+
 fn dots(state: State, reading: Reading, results: Memo<Vec<crate::reading::Called>>) -> impl IntoView {
     let drawn = reading.drawn;
     let name = move || drawn.with(|drawn| drawn.as_ref().map(answers::unsure)).map_or_else(String::new, |which| match which {

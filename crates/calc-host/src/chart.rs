@@ -1365,6 +1365,7 @@ impl HostState {
             && let Some(text) = self.linked_title(sheet, Some(&link))
         {
             shown.text = Some(text.split('\n').map(str::to_owned).collect());
+            shown.equations.clear();
         }
         self.theme_formats().dress(&mut shown);
         std::borrow::Cow::Owned(shown)

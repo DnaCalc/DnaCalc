@@ -10,7 +10,7 @@
 use calc_host::shape_colour::{self, Resolved, resolve, scheme, style_line_weight};
 use calc_host::{LineEnd, ParagraphLook, Shape, ShapeColour, ShapeFill, ShapeKind, TextSpace, ShapeShadow as FileShadow};
 use calc_skin::{
-    DrawnChild, DrawnEffects, DrawnMath, DrawnPicture, DrawnReflection, DrawnShape, ShapeArrow, ShapeGradient, ShapeParagraph, ShapeParagraphRun,
+    DrawnChild, DrawnEffects, DrawnPicture, DrawnReflection, DrawnShape, ShapeArrow, ShapeGradient, ShapeParagraph, ShapeParagraphRun,
     ShapePattern, ShapeShadow, ShapeStroke, ShapeText, drawn_geometry,
 };
 
@@ -160,6 +160,7 @@ fn lettered(run: &calc_host::ShapeTextRun, colour: &str) -> Vec<ShapeParagraphRu
         strike: run.look.strike.as_deref().is_some_and(|strike| strike != "noStrike"),
         raise: run.look.baseline.filter(|share| *share != 0).map(|share| share as f64 / 100_000.0),
         spacing: run.look.spacing.filter(|spacing| *spacing != 0).map(pixels_of),
+        math: None,
     };
     match run.look.caps.as_deref() {
         Some("all") => vec![part(run.text.to_uppercase(), size)],
@@ -176,6 +177,53 @@ fn lettered(run: &calc_host::ShapeTextRun, colour: &str) -> Vec<ShapeParagraphRu
         }
         _ => vec![part(run.text.clone(), size)],
     }
+}
+
+/// If `equation` is all that its paragraph holds.
+fn alone(shape: &Shape, equation: &calc_host::ShapeEquation) -> bool {
+    shape.equations.iter().filter(|own| own.paragraph == equation.paragraph).count() == 1
+        && shape.text.as_ref().and_then(|text| text.get(equation.paragraph)).is_none_or(String::is_empty)
+}
+
+/// The runs of the paragraph `index` with its equations between them.
+fn with_equations(shape: &Shape, index: usize, runs: Vec<calc_host::ShapeTextRun>, color: &dyn Fn(Option<&calc_host::ShapeColour>) -> String) -> Vec<ShapeParagraphRun> {
+    let letters = |run: &calc_host::ShapeTextRun| lettered(run, &color(run.colour.as_ref()));
+    let mut out = Vec::new();
+    let mut at = 0;
+    let mut runs = runs.into_iter();
+    let mut open = runs.next();
+    for equation in shape.equations.iter().filter(|own| own.paragraph == index) {
+        while let Some(run) = open.take() {
+            let left = equation.at.saturating_sub(at);
+            if left < run.text.len() && run.text.is_char_boundary(left) {
+                let (before, after) = run.text.split_at(left);
+                if !before.is_empty() {
+                    out.extend(letters(&calc_host::ShapeTextRun { text: before.to_owned(), ..run.clone() }));
+                }
+                at += left;
+                open = Some(calc_host::ShapeTextRun { text: after.to_owned(), ..run });
+                break;
+            }
+            at += run.text.len();
+            out.extend(letters(&run));
+            open = runs.next();
+        }
+        out.push(ShapeParagraphRun {
+            text: equation.linear.clone(),
+            face: Some("Cambria Math".into()),
+            size: pixels_of(equation.size.or(shape.body.size).unwrap_or(calc_host::DEFAULT_TEXT_SIZE)),
+            bold: false,
+            italic: false,
+            underline: false,
+            colour: color(equation.colour.as_ref()),
+            strike: false,
+            raise: None,
+            spacing: None,
+            math: crate::omml::convert(&equation.markup, alone(shape, equation)),
+        });
+    }
+    out.extend(open.iter().chain(runs.as_slice()).flat_map(letters));
+    out
 }
 
 /// The object as drawn, with the workbook theme's colours and line style widths (`lines`, EMU). `None` for one
@@ -214,7 +262,7 @@ pub fn drawn(shape: &Shape, theme: &[String], lines: &[i64]) -> Option<DrawnShap
     if kind != "group" && !drawn_geometry(geometry) {
         return None;
     }
-    // A picture's image, or the image a shape is filled with (an equation's fallback picture, dc-zjsg.9). A kept
+    // A picture's image, or the image a shape is filled with (dc-zjsg.9). A kept
     // object the page cannot show names its kind in the placeholder.
     let picture = shape
         .media
@@ -318,13 +366,10 @@ pub fn drawn(shape: &Shape, theme: &[String], lines: &[i64]) -> Option<DrawnShap
         })
     };
     let body = &shape.body;
-    // An equation in the subset is drawn from its OMML; its fallback picture and text are not (dc-zjsg.11).
-    let equation = shape.math.as_ref().and_then(crate::omml::convert);
-    let picture = if equation.is_some() { None } else { picture };
-    // Text whose runs are unfilled is not drawn (an equation's fallback carries it in its picture).
-    let text = shape.text.as_ref().filter(|p| !body.text_hidden && p.iter().any(|t| !t.is_empty())).map(|paragraphs| {
+    // Text whose runs are unfilled is not drawn.
+    let text = shape.text.as_ref().filter(|p| !body.text_hidden && (p.iter().any(|t| !t.is_empty()) || !shape.equations.is_empty())).map(|paragraphs| {
         let inset = |value: Option<i64>, default: i64| value.unwrap_or(default) as f64 / EMU_PER_PIXEL;
-        let looks = body.rich_runs_for(paragraphs).is_some() || body.look != Default::default();
+        let looks = body.rich_runs_for(paragraphs).is_some() || body.look != Default::default() || !shape.equations.is_empty();
         let rich_runs = looks.then(|| body.all_runs(paragraphs));
         let default_colour = || {
             if let Some(colour) = style.and_then(|s| s.font.as_ref()).and_then(|c| css(c, theme)) {
@@ -340,9 +385,13 @@ pub fn drawn(shape: &Shape, theme: &[String], lines: &[i64]) -> Option<DrawnShap
                 .enumerate()
                 .map(|(i, text)| {
                     let runs = rich_runs.as_ref().and_then(|runs| runs.get(i)).map_or_else(Vec::new, |runs| {
-                        runs.iter().flat_map(|run| lettered(run, &run.colour.as_ref().and_then(|c| css(c, theme)).unwrap_or_else(default_colour))).collect()
+                        with_equations(shape, i, runs.clone(), &|colour| colour.and_then(|c| css(c, theme)).unwrap_or_else(default_colour))
                     });
-                    let align = body.alignment.get(i).cloned().flatten().unwrap_or_else(|| "l".into());
+                    // An equation with a line to itself says how it stands in it.
+                    let own = shape.equations.iter()
+                        .find(|own| own.paragraph == i && (own.markup.local == "oMathPara" && text.is_empty() || alone(shape, own)))
+                        .map(|own| crate::omml::alignment(&own.markup));
+                    let align = own.map(str::to_owned).or_else(|| body.alignment.get(i).cloned().flatten()).unwrap_or_else(|| "l".into());
                     paragraph(text, align, runs, body.paragraphs.get(i), pixels_of(body.size.unwrap_or(calc_host::DEFAULT_TEXT_SIZE)))
                 })
                 .collect(),
@@ -392,23 +441,6 @@ pub fn drawn(shape: &Shape, theme: &[String], lines: &[i64]) -> Option<DrawnShap
         },
         custom,
         custom_text,
-        math: equation.map(|e| DrawnMath {
-            markup: e.markup,
-            align: e.align.to_owned(),
-            // 11 pt, Excel's default, at 96 dots per inch.
-            size: e.size.or_else(|| body.size.map(|s| s as f64 / 100.0)).unwrap_or(11.0) * 96.0 / 72.0,
-            colour: style
-                .and_then(|s| s.font.as_ref())
-                .and_then(|c| css(c, theme))
-                .unwrap_or_else(|| shape_colour::css(Resolved { rgb: scheme("dk1", theme).unwrap_or(0), alpha: 1.0 })),
-            inset: [
-                body.left_inset.unwrap_or(91_440) as f64 / EMU_PER_PIXEL,
-                body.top_inset.unwrap_or(45_720) as f64 / EMU_PER_PIXEL,
-                body.right_inset.unwrap_or(91_440) as f64 / EMU_PER_PIXEL,
-                body.bottom_inset.unwrap_or(45_720) as f64 / EMU_PER_PIXEL,
-            ],
-            anchor: body.anchor.clone().unwrap_or_else(|| "t".into()),
-        }),
         adjust: shape.adjust.clone(),
         children,
         id: shape.id,

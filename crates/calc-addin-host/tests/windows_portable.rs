@@ -14,13 +14,18 @@ use std::process::Command;
 fn msvc_environment_script() -> String {
     let installer = std::env::var("ProgramFiles(x86)").expect("ProgramFiles(x86)");
     let vswhere = Path::new(&installer).join("Microsoft Visual Studio/Installer/vswhere.exe");
+    let (tools, script) = if cfg!(target_arch = "aarch64") {
+        ("Microsoft.VisualStudio.Component.VC.Tools.ARM64", "vcvarsarm64.bat")
+    } else {
+        ("Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "vcvars64.bat")
+    };
     let found = Command::new(vswhere)
-        .args(["-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"])
+        .args(["-latest", "-products", "*", "-requires", tools, "-property", "installationPath"])
         .output()
         .expect("vswhere");
     let root = String::from_utf8_lossy(&found.stdout).trim().to_owned();
-    assert!(!root.is_empty(), "Visual C++ x64 tools are required to build the portable add-in");
-    format!("{root}\\VC\\Auxiliary\\Build\\vcvars64.bat")
+    assert!(!root.is_empty(), "{tools} is required to build the portable add-in");
+    format!("{root}\\VC\\Auxiliary\\Build\\{script}")
 }
 
 /// Builds the fixture with cl into a fresh directory, beside a copy of the shim it links to.

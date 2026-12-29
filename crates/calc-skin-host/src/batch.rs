@@ -101,6 +101,13 @@ fn new_row_filled(request: &Batch) -> bool {
         && entries.iter().all(|change| matches!(change, Change::Model(ModelChange::Enter { .. } | ModelChange::EnterLiteral { .. })))
 }
 
+/// One worksheet changes, with nothing beside it but what belonged to it: names that go, and documents of views. A
+/// Notebook goes with its worksheet in one step of Undo this way.
+fn one_sheet(request: &Batch) -> bool {
+    let beside = |change: &&Change| matches!(change, Change::Presentation(_) | Change::Model(ModelChange::Name { change: NameChange::Remove { .. }, .. }));
+    request.changes.iter().filter(|change| !beside(change)).count() == 1
+}
+
 /// What a person's paste of `mode` writes: on a sheet that is protected without "Format cells" the content alone,
 /// and nothing for `Formats` (docs/research/protection-2026-12-22/commands.tsv). A program's paste brings the format.
 fn person_paste_mode(host: &calc_host::HostState, to: GridArea, mode: PasteMode) -> Option<PasteMode> {
@@ -885,6 +892,9 @@ fn prepare_one(
     let mut selection = None;
     let mut sheet_copy = None;
     let mut unconfirmed = false;
+    // The person already said yes to losing the worksheet, and with it to the names that go in the same step.
+    let agreed = request.changes.iter()
+        .any(|change| matches!(change, Change::Model(ModelChange::DeleteSheet { confirmed: true, .. })));
     let mut presentation = Vec::new();
     let mut warnings = Vec::new();
     let mut paste_plan = None;
@@ -986,7 +996,7 @@ fn prepare_one(
                 ModelChange::Name { scope, change } => {
                     require_current_model(request, base.model)?;
                     let (plan, prepared, used) = crate::names::prepare(state, scope.clone(), change, &request.changes)?;
-                    if used {
+                    if used && !agreed {
                         warnings.push("Other formulas read the name being removed.".into());
                     }
                     areas.extend(prepared.iter().filter_map(|edit| match edit {
@@ -1122,7 +1132,7 @@ fn prepare_one(
                 }
                 ModelChange::DeleteSheet { sheet, .. } | ModelChange::SetSheetHidden { sheet, hidden: true } => {
                     require_current_model(request, base.model)?;
-                    if request.changes.len() != 1 {
+                    if !one_sheet(request) {
                         return Err(invalid("Delete or hide one worksheet at a time."));
                     }
                     let session = state.session();
@@ -1143,10 +1153,10 @@ fn prepare_one(
                     let dialog = session.host().loaded().sheet(sheet).is_some_and(|tab| tab.preserved_kind() == Some("dialog sheet"));
                     // A view may show blank cells of it, which are lost to the view all the same.
                     let read = model.view_part().anchors().any(|anchor| anchor.area().is_some_and(|area| area.sheet() == sheet));
-                    if deleting && (chart || dialog || read || session.host().used_area(sheet).is_some()) {
+                    if deleting && !agreed && (chart || dialog || read || session.host().used_area(sheet).is_some()) {
                         // Excel asks before it deletes a worksheet that holds a value and any chart sheet. A dialog
                         // sheet's contents are not shown here, so it asks too.
-                        unconfirmed = !matches!(change, ModelChange::DeleteSheet { confirmed: true, .. });
+                        unconfirmed = true;
                         warnings.push("This sheet will be permanently deleted. Do you want to continue?".into());
                     }
                     let change = if deleting {
@@ -1161,7 +1171,7 @@ fn prepare_one(
                 }
                 ModelChange::SetSheetHidden { sheet, hidden: false } => {
                     require_current_model(request, base.model)?;
-                    if request.changes.len() != 1 {
+                    if !one_sheet(request) {
                         return Err(invalid("Unhide one worksheet at a time."));
                     }
                     let session = state.session();
@@ -3394,6 +3404,12 @@ fn prepare_one(
         presentation.clear();
     } else {
         edits.push(CellEdit::View(Arc::new(part)));
+    }
+    if request.changes.len() > 1 && one_sheet(request)
+        && request.changes.iter().any(|change| matches!(change, Change::Model(ModelChange::DeleteSheet { .. } | ModelChange::SetSheetHidden { .. })))
+    {
+        // The worksheet goes last, after what belonged to it.
+        edits.sort_by_key(|edit| matches!(edit, CellEdit::Sheet(calc_doc_model::SheetEdit::Remove { .. } | calc_doc_model::SheetEdit::SetVisibility { .. })));
     }
     let mut writes = Vec::new();
     let mut properties = scenario_changes;

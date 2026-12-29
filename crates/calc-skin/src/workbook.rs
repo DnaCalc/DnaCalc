@@ -1908,7 +1908,8 @@ pub enum ModelChange {
     /// Set the color of the sheet's tab; `None` is No Color. New in 1.8.
     SetTabColor { sheet: Sheet, color: Option<PaletteColor> },
     /// Delete the sheet (the tab menu's Delete); formulas that read it then read `#REF!`. A preview warns when
-    /// the sheet holds anything, and a commit then needs `confirmed`: the person accepted that warning.
+    /// the sheet holds anything, and a commit then needs `confirmed`: the person accepted that warning, and a
+    /// preview with it warns no more.
     DeleteSheet {
         sheet: Sheet,
         #[serde(default)]
@@ -3699,6 +3700,13 @@ pub enum Operation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         credential: Option<crate::SecretHandle>,
     },
+    /// Whether `credential` is the password of the workbook's protected structure. The protection stays. Refused with
+    /// [`Refusal::WrongPassword`] for another one. New in 1.119.
+    CheckStructurePassword {
+        workbook: WorkbookId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        credential: Option<crate::SecretHandle>,
+    },
     /// Load, unload or list an add-in of the program. New in 1.45.
     Addin(crate::AddinCommand),
 }
@@ -3751,6 +3759,7 @@ impl Operation {
             | Operation::CutCells { .. }
             | Operation::ClearCopyMark { .. }
             | Operation::Addin(_)
+            | Operation::CheckStructurePassword { .. }
             | Operation::PinBaseline { .. } => return None,
         })
     }

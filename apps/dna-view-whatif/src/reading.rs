@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 /// How many inputs are tried for the first picture, and how many of them it shows before the person asks for all.
 const TRIED: usize = 40;
-const SHOWN: usize = 8;
+pub(crate) const SHOWN: usize = 8;
 /// How many results are looked at for the first picture, and the most that stand beside each other.
 const LOOKED: usize = 60;
 pub(crate) const RESULTS: usize = 3;
@@ -53,6 +53,8 @@ pub(crate) struct Offer {
 pub(crate) struct Plan {
     pub inputs: Vec<Input>,
     pub results: Vec<Called>,
+    /// How far each input takes the results, on their scales.
+    pub weights: Vec<f64>,
     /// How many inputs were tried and are not shown.
     pub left: usize,
     /// The values tried for each input.
@@ -124,10 +126,14 @@ pub(crate) struct Reading {
     pub drawn: Memo<Option<Drawn>>,
     /// The table of inputs that are not sure.
     pub ranges: Memo<Option<Ranges>>,
+    /// An input has a range that can be used.
+    pub ranged: Memo<bool>,
     pub runs: Runs,
     pub refused: Memo<Option<String>>,
     /// How many inputs were tried and move no result.
     pub idle: Memo<Option<usize>>,
+    /// Every input that was tried with the results of the draft, while a model is set up.
+    pub proposed: Memo<Option<Plan>>,
 }
 
 fn told(driver: &Driver) -> String {
@@ -202,6 +208,10 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
         add(&mut found.inputs, &setting.inputs);
         add(&mut found.inputs, &ranges.with(|ranges| ranges.as_ref().map(|ranges| ranges.sound().map(|row| row.at).collect())));
         add(&mut found.results, &setting.results);
+        // A cell that the person types on the page where a model is set up.
+        let draft = state.draft.get();
+        add(&mut found.inputs, &draft.inputs);
+        add(&mut found.results, &draft.results);
         Some(found)
     });
     let now = asking::follow(session, Memo::new(move |_| {
@@ -238,6 +248,15 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
         let told = screened.told.get()?;
         let setting = state.setting.get();
         plan(&told, &setting, state.every.get())
+    });
+    // The page where a model is set up shows what each input does to the results that are ticked there.
+    let proposed = Memo::new(move |_| {
+        if state.setting.with(|setting| setting.begun) && !state.planning.get() {
+            return None;
+        }
+        let told = screened.told.get()?;
+        let results = state.draft.with(|draft| draft.results.clone()).or_else(|| state.setting.with(|setting| setting.results.clone()));
+        self::plan(&told, &crate::state::Setting { results, ..Default::default() }, true)
     });
     // Values tried besides the even ones: where a curve turns or bends. They belong to one picture.
     let finer = RwSignal::new((None::<Plan>, BTreeMap::<Key, Vec<f64>>::new(), 0_u8));
@@ -328,7 +347,8 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
     });
     let refused = Memo::new(move |_| now.refused.get().or_else(|| screened.refused.get()).or_else(|| pictured.refused.get()));
     let idle = Memo::new(move |_| screened.told.with(|told| told.as_ref().map(|told| told.about.inputs.len())).filter(|_| plan.with(|plan| plan.as_ref().is_none_or(|plan| plan.inputs.is_empty()))));
-    Reading { offer, plan, cases, drawn, ranges, runs, refused, idle }
+    let ranged = Memo::new(move |_| ranges.with(|ranges| ranges.as_ref().is_some_and(|ranges| ranges.sound().next().is_some())));
+    Reading { offer, plan, cases, drawn, ranges, ranged, runs, refused, idle, proposed }
 }
 
 /// What the finer values were found for.
@@ -378,6 +398,7 @@ fn plan(told: &Told<Offer>, setting: &crate::state::Setting, every: bool) -> Opt
     }
     Some(Plan {
         left: tried - order.len(),
+        weights: order.iter().map(|(_, weight)| *weight).collect(),
         inputs: order.into_iter().map(|(input, _)| offer.inputs[input].clone()).collect(),
         results: results.into_iter().map(|result| offer.results[result].clone()).collect(),
         case: Vec::new(),

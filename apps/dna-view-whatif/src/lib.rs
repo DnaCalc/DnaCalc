@@ -11,6 +11,8 @@ mod edits;
 mod field;
 mod model;
 mod picture;
+mod plan;
+mod questions;
 mod ranges;
 mod reading;
 mod start;
@@ -19,10 +21,11 @@ mod sure;
 mod table;
 mod tools;
 
+use answers::Question;
 use calc_skin::Selection;
 use dna_kit::page::blocks::{BlockFocus, BlockSpec, Region, props};
 use dna_kit::view::{Located, PartContext};
-use dna_kit::{Composition, Registry, Session, StripContents, ViewCommand, ViewLayout};
+use dna_kit::{Composition, Registry, StripContents, ViewCommand, ViewLayout};
 use leptos::prelude::*;
 use serde_json::json;
 use state::{Part, State};
@@ -66,7 +69,7 @@ fn locate(selection: &Selection) -> Located {
 }
 
 fn commands(id: &dna_kit::view::Scope, state: State) -> Vec<ViewCommand> {
-    vec![
+    let mut commands = vec![
         ViewCommand::new(id, "what-if.keep", "Keep the values you try as a case", &["K"], move |_| {
             if state.trial.with_untracked(|trial| trial.is_empty()) {
                 return Err("Drag a mark first: a case is what you try.".into());
@@ -82,12 +85,27 @@ fn commands(id: &dna_kit::view::Scope, state: State) -> Vec<ViewCommand> {
             state.every.update(|every| *every = !*every);
             Ok(())
         }),
-    ]
+    ];
+    commands.extend(GO.map(|(command, label, key, question)| ViewCommand::new(id, command, label, key, move |_| {
+        state.ask(question);
+        Ok(())
+    })));
+    commands
 }
+
+/// The keys are the numbers in front of the questions. What is best has none until there is a Solver.
+const GO: [(&str, &str, &[&str], Question); 4] = [
+    ("what-if.act", "What if we do this?", &["1"], Question::Act),
+    ("what-if.matters", "What matters?", &["2"], Question::Matters),
+    ("what-if.takes", "What does it take?", &["3"], Question::Takes),
+    ("what-if.sure", "How sure?", &["4"], Question::Sure),
+];
 
 /// Escape takes back the last thing first: the name being typed, the values tried, the case, the pair.
 fn cancel(state: State) -> bool {
-    if state.naming.get_untracked() {
+    if state.planning.get_untracked() {
+        state.planning.set(false);
+    } else if state.naming.get_untracked() {
         state.naming.set(false);
     } else if state.trial.with_untracked(|trial| !trial.is_empty()) {
         state.go(state.case.get_untracked());
@@ -95,6 +113,8 @@ fn cancel(state: State) -> bool {
         state.go(None);
     } else if state.pair.with_untracked(|pair| !pair.is_empty()) {
         state.pair.update(Vec::clear);
+    } else if state.question.with_untracked(Option::is_some) {
+        state.question.set(None);
     } else {
         return false;
     }
@@ -112,6 +132,7 @@ fn view(part: PartContext, own: Option<Part>) -> impl IntoView {
     let reading = reading::follow(session, state);
     let nothing = Memo::new(move |_| reading.offer.with(|offer| offer.as_ref().map(|offer| offer.inputs.is_empty() || offer.results.is_empty())));
     let ready = Memo::new(move |_| reading.drawn.with(Option::is_some));
+    let planning = Memo::new(move |_| state.planning.get() || !state.setting.with(|setting| setting.begun));
     let planned = Memo::new(move |before: Option<&bool>| {
         // The first picture takes a moment after the workbook was read.
         reading.plan.with(Option::is_some) || before.copied().unwrap_or(false)
@@ -126,15 +147,20 @@ fn view(part: PartContext, own: Option<Part>) -> impl IntoView {
     view! {
         <section class="dna-whatif" data-dnacalc="what-if" aria-label=part.label tabindex="-1" node_ref=root>
             {move || match (nothing.get(), ready.get()) {
-                (Some(true), _) => start::page(session).into_any(),
+                (Some(true), _) => start::page(session, state).into_any(),
+                (Some(false), _) if planning.get() => view! {
+                    <div class="dna-whatif-tools">{dna_kit::kept::switcher(session, state::MODELS)}</div>
+                    {plan::page(session, state, reading)}
+                }.into_any(),
                 (_, true) => view! {
                     {tools::bar(session, state, reading, own.is_none().then_some((shown, room)))}
+                    {questions::row(state, reading)}
                     <div class="dna-whatif-parts">
                         {move || {
                             let (table, picture) = shown.get();
                             view! {
                                 {table.then(|| table::page(session, state, reading, picture))}
-                                {picture.then(|| picture::page(session, state, reading))}
+                                {picture.then(|| picture::page(session, state, reading, !table))}
                             }
                         }}
                     </div>
@@ -147,7 +173,7 @@ fn view(part: PartContext, own: Option<Part>) -> impl IntoView {
                         None if planned.get() => note("Trying values"),
                         None => match reading.idle.get() {
                             Some(tried) => view! {
-                                <p class="dna-whatif-note">{format!("DNA Calc tried other values in {tried} cells that hold a number, and no result followed. Choose the results that you look at under Results, and what moves them under Inputs.")}</p>
+                                <p class="dna-whatif-note">{format!("DNA Calc tried other values in {tried} cells that hold a number, and no result followed. Choose others under Results and inputs.")}</p>
                             }.into_any(),
                             None => note("Trying values"),
                         },

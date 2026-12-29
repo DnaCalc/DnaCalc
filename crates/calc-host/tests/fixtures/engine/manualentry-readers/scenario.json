@@ -1,0 +1,95 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "manualentry-readers",
+  "shape": [
+    "manualentry"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "dynamic arrays and spilled array behaviour",
+    "statement": "Under manual calculation an entry into a spill shows #SPILL! at once."
+  },
+  "description": "The same with formulas that read the array: which of them wait after the entry, and what they read when only they are calculated.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Pending",
+        "cells": {
+          "A1": 3,
+          "D1": "=SEQUENCE(A1)",
+          "F1": "=SUM(D1#)",
+          "F2": "=D2",
+          "H1": "=D1",
+          "H2": "=ROWS(D1#)",
+          "H3": "=COUNT(D1:D3)",
+          "H4": "=A1+0"
+        }
+      },
+      {
+        "name": "Settled",
+        "cells": {
+          "A1": 3,
+          "D1": "=SEQUENCE(A1)",
+          "F1": "=SUM(D1#)",
+          "F2": "=D2",
+          "H1": "=D1",
+          "H2": "=ROWS(D1#)",
+          "H3": "=COUNT(D1:D3)",
+          "H4": "=A1+0"
+        }
+      }
+    ]
+  },
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "set",
+      "Pending!A1",
+      2
+    ],
+    [
+      "set",
+      "Pending!D3",
+      99
+    ],
+    [
+      "set",
+      "Settled!D3",
+      99
+    ],
+    [
+      "calculate-range",
+      "Pending!H1:H4"
+    ],
+    [
+      "calculate-range",
+      "Settled!H1:H4"
+    ],
+    [
+      "calculate-range",
+      "Pending!F1:F2"
+    ],
+    [
+      "calculate-range",
+      "Settled!F1:F2"
+    ],
+    [
+      "calculate-sheet",
+      "Pending"
+    ],
+    [
+      "calculate-sheet",
+      "Settled"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

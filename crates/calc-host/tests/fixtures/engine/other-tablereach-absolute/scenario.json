@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-tablereach-absolute",
+  "shape": [
+    "tablereach"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-engine/src/structural.rs#L530-L560",
+    "section": "Rewriting a reference as a table changes size",
+    "statement": "DNA Calc looks for references spanning the data rows, optionally including the header, and rewrites the trailing row number. This is the hypothesis under test."
+  },
+  "description": "Fix both coordinates of the single cell. Grow Stock by entering a number below it.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Cost",
+          "A2": 10,
+          "H1": 2,
+          "H2": 3,
+          "D1": "=$A$2+SUM(H1:H2)",
+          "E1": "=FORMULATEXT(D1)",
+          "G1": "=SUM(Stock[Cost])"
+        },
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "A1:A2"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!A3","20"],
+    ["set","Grid!A2",15],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

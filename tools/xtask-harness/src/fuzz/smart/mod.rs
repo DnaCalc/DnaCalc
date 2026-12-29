@@ -379,6 +379,12 @@ fn still_open(store: &Store) -> Vec<(Record, serde_json::Value)> {
     judged.filter(|(record, ours)| excel::judge(&record.excel, ours) != excel::Verdict::Same).collect()
 }
 
+/// Whether Excel gave an answer that ours can differ from. A question on which Excel hung or ended has none, so it
+/// is a case for `excel-hangs.json` and no difference (dc-lj4cv).
+fn excel_answered(record: &Record) -> bool {
+    !["Excel answers in time", "Excel stays alive"].contains(&record.finding.property.as_str())
+}
+
 fn recheck(options: &Options) -> Result<(), String> {
     let store = Store::open(options.folder.clone())?;
     let open = still_open(&store);
@@ -422,7 +428,7 @@ fn keep(root: &Path, options: &Options) -> Result<(), String> {
     }
     crate::excel_hangs::keep(root, &store.folder, &store.findings())?;
     let mut open: BTreeMap<String, u64> = BTreeMap::new();
-    for (record, _) in still_open(&store) {
+    for (record, _) in still_open(&store).into_iter().filter(|(record, _)| excel_answered(record)) {
         *open.entry(record.function).or_default() += 1;
     }
     let lines = table::lines(&store.visits(), &open);

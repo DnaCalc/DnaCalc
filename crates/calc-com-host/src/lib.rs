@@ -2,8 +2,8 @@
 //! Vtables and IDispatch lower to the same Call; only COM-owned Office members live here.
 #[cfg(target_arch = "wasm32")]
 compile_error!("calc-com-host is native-only");
-#[cfg(all(windows, not(any(target_arch = "x86_64", target_arch = "x86"))))]
-compile_error!("calc-com-host supports Windows x64 and x86");
+#[cfg(all(windows, not(any(target_pointer_width = "64", target_arch = "x86"))))]
+compile_error!("calc-com-host supports 64-bit Windows and x86");
 
 mod addins;
 pub mod registration;

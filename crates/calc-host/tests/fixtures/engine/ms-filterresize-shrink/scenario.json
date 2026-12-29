@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-filterresize-shrink",
+  "shape": [
+    "filterresize"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/reapply-a-filter-and-sort-or-clear-a-filter",
+    "section": "Reapply a filter and sort, or clear a filter",
+    "statement": "Applying a filter again can change the results after data is added, edited or removed, or after formulas recalculate."
+  },
+  "description": "Drop a filtered row from Stock. Recalculate the two subtotals outside the table before applying the criterion again.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Amount",
+          "A2": 2,
+          "A3": 4,
+          "A4": 8,
+          "F1": "=SUBTOTAL(9,Stock[Amount])",
+          "D2": 2,
+          "D3": 4,
+          "D4": 8,
+          "F3": "=SUBTOTAL(9,D2:D4)",
+          "F4": "=SUBTOTAL(109,D2:D4)"
+        },
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "A1:A4"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:A4",1,"<4"],
+    ["table-resize","Stock","Grid!A1:A3"],
+    ["calculate"],
+    ["calculate-range","Grid!F3:F4"],
+    ["calculate-full"],
+    ["filter","Grid!A1:A3",1,"<4"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
