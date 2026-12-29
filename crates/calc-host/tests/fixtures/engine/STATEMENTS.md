@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **990 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1003 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 990 or select a group](#run-from-the-repository-root).
+[Run all 1003 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,37 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### Forecasts with uneven timestamps and missing observations
+
+[Microsoft’s Excel 2016 article](https://www.microsoft.com/en-us/copilot/blog/2015/10/06/one-click-forecasting-in-excel-2016/) explains automatic seasonality and confidence intervals. [Excel Off The Grid](https://exceloffthegrid.com/how-to-forecast-seasonality-in-excel/) illustrates the choice between interpolating missing observations and filling them with zero. The worksheets below use [FORECAST.ETS](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function), [STAT option 8](https://support.microsoft.com/en-us/excel/functions/forecast-ets-stat-function) for the detected step and [CONFINT](https://support.microsoft.com/en-us/excel/functions/forecast-ets-confint-function) for the radius. We chose the edits and boundaries after reading DNA Calc’s [interval test](https://github.com/DnaCalc/DnaCalc/blob/588c3093ff7ac2e9d9e432896da5049fc68d2192/crates/calc-func/src/catalogue/statistics/ets.rs#L307-L312) and [gap filling](https://github.com/DnaCalc/DnaCalc/blob/588c3093ff7ac2e9d9e432896da5049fc68d2192/crates/calc-func/src/catalogue/statistics/ets.rs#L849-L897).
+
+- **Exact step boundaries.** In `ms-fitedit-upper` the dates are 4, 15, 25 and 47. Excel reports a step of 10 and forecasts 9.5 at 92. DNA Calc gives #NUM! for both. The first gap is exactly 110% of the step. Moving the first date by `2^-49` in either direction restores agreement, on a number to one side and #NUM! to the other. The lower case crosses 90%. Reversing the timeline retains the difference. Extending the run of regular observations removes it.
+- **An extra day in a gap.** In `ms-fitedit-yearly` the values 1, 2, 4 and 5 have gaps of 365, 731 and 365 days. Both engines report a step of 365. Excel forecasts 5.123287671232877 and reports a zero radius. DNA Calc forecasts 5.1232748120191145 and reports a radius near 0.00045. Filling with zero restores agreement. Moving the gap to the end or doubling the spacing still produces a difference. The half-year control agrees.
+- **Same step, different forecast.** In `ms-fitedit-yearstep`, a 360-day step with one observation missing yields 5.123287671232877 in Excel and 5.125 in DNA Calc, even though both report a step of 360 and a zero radius. The answers also differ at 350, 351 and 362 days. They agree at 349 and 363. The same sequence of step changes agrees throughout with no gap.
+- **Last weekday of the month.** Clear 30 June 2023 in `ms-fitedit-workday`. Both engines change the reported step from 30 to 31. Excel still forecasts 11.451612903225806 with a zero radius. DNA Calc gives 11.452489178909067 with a positive radius. Omitting the first observation restores agreement. Extending through February 2024 exposes a difference even with zero filling.
+
+```powershell
+cargo xtask scenario --case ms-fitedit-continuous --case ms-fitedit-endgap --case ms-fitedit-halfyear --case ms-fitedit-longer --case ms-fitedit-lower --case ms-fitedit-twoyears --case ms-fitedit-unsorted --case ms-fitedit-upper --case ms-fitedit-workday --case ms-fitedit-worklong --case ms-fitedit-workshort --case ms-fitedit-yearly --case ms-fitedit-yearstep --out target/forecast-intervals
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `588c3093ff7a` were compared across 13 workbooks and 114 states. Of 565 formula readings, 434 matched and 131 differed. A fresh Excel session reproduced all 114 states in 13 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-continuous](ms-fitedit-continuous/scenario.json) | Use the same spacings with no missing observation. | 0 | 0 |
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-endgap](ms-fitedit-endgap/scenario.json) | Move the extra day and missing observation to the final interval. | 20 | 0 |
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-halfyear](ms-fitedit-halfyear/scenario.json) | Repeat the extra-day gap at half-year spacing. | 0 | 0 |
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-longer](ms-fitedit-longer/scenario.json) | Extend the history with a second run of regular intervals. | 0 | 0 |
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-lower](ms-fitedit-lower/scenario.json) | Cross the corresponding 90 percent boundary. | 18 | 0 |
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-twoyears](ms-fitedit-twoyears/scenario.json) | Test the same extra day with a two-year step. | 20 | 0 |
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-unsorted](ms-fitedit-unsorted/scenario.json) | Supply the upper boundary inputs in reverse time order. | 18 | 0 |
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-upper](ms-fitedit-upper/scenario.json) | Move the first gap just inside and outside 110 percent of the inferred step. | 18 | 0 |
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-workday](ms-fitedit-workday/scenario.json) | Clear the June date in ten monthly observations taken on the last weekday, then restore it. | 4 | 0 |
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-worklong](ms-fitedit-worklong/scenario.json) | Extend the monthly history through February and compare both completion modes. | 6 | 0 |
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-workshort](ms-fitedit-workshort/scenario.json) | Remove the first observation before making the same gap. | 0 | 0 |
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-yearly](ms-fitedit-yearly/scenario.json) | Leave a 731-day gap, change completion, then shorten the gap by one day. | 20 | 0 |
+| [Microsoft / FORECAST.ETS function](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) | [ms-fitedit-yearstep](ms-fitedit-yearstep/scenario.json) | Change the spacing around one missing year and compare the forecast with the reported step. | 7 | 0 |
 
 ### When XIRR stops and when a date edit reaches a reader
 
@@ -2354,7 +2385,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 990 cases against saved Excel readings.
+# Replay all 1003 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.

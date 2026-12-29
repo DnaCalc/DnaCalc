@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fitedit-halfyear",
+  "shape": [
+    "fitedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "FORECAST.ETS function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/forecast-ets-function",
+    "statement": "FORECAST.ETS supports automatic or explicit seasonality and can fill missing observations in a time series."
+  },
+  "description": "Repeat the extra-day gap at half-year spacing.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 44000,
+          "A2": 44183,
+          "A3": 44550,
+          "A4": 44733,
+          "B1": 1,
+          "B2": 2,
+          "B3": 4,
+          "B4": 5,
+          "C1": 44778,
+          "C2": 1,
+          "E1": "=FORECAST.ETS(C1,B1:B4,A1:A4,0,C2)",
+          "E2": "=FORECAST.ETS.STAT(B1:B4,A1:A4,8,0,C2)",
+          "E3": "=FORECAST.ETS.CONFINT(C1,B1:B4,A1:A4,0.95,0,C2)",
+          "E5": "=FORECAST.ETS.STAT(B1:B4,A1:A4,7,0,C2)",
+          "E7": "=FORECAST.ETS(C1,B1:B4,A1:A4,2,C2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C2",0],
+    ["set","Grid!C2",1],
+    ["set","Grid!C1",44733],
+    ["set","Grid!A3",44549],
+    ["set","Grid!A4",44732],
+    ["set","Grid!A4",44733],
+    ["set","Grid!A3",44550],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

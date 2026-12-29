@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fitedit-longer",
+  "shape": [
+    "fitedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "FORECAST.ETS function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/forecast-ets-function",
+    "statement": "FORECAST.ETS supports automatic or explicit seasonality and can fill missing observations in a time series."
+  },
+  "description": "Extend the history with a second run of regular intervals.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=4+D1*2^-49",
+          "A2": 15,
+          "A3": 25,
+          "A4": 47,
+          "A5": 57,
+          "A6": 67,
+          "B1": 1,
+          "B2": 2,
+          "B3": 3,
+          "B4": 5,
+          "B5": 6,
+          "B6": 7,
+          "C1": 112,
+          "C2": 1,
+          "D1": 0,
+          "E1": "=FORECAST.ETS(C1,B1:B6,A1:A6,0,C2)",
+          "E2": "=FORECAST.ETS.STAT(B1:B6,A1:A6,8,0,C2)",
+          "E3": "=FORECAST.ETS.CONFINT(C1,B1:B6,A1:A6,0.95,0,C2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!D1",1],
+    ["set","Grid!D1",-1],
+    ["set","Grid!D1",0],
+    ["set","Grid!C2",0],
+    ["set","Grid!C2",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
