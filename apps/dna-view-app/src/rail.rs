@@ -1,4 +1,4 @@
-//! Evidence-backed worksheet sources for Forms maker's candidate rail.
+//! Evidence-backed worksheet sources for the App builder's candidate rail.
 
 use super::qualified;
 use calc_skin::grid::{Key, Sheet};
@@ -52,7 +52,7 @@ pub(super) fn commands(session: Session, view: &ViewId) -> [ViewCommand; 2] {
         ViewCommand::new(
             view,
             "forms.toggle-picker",
-            "Classic Companion",
+            "Worksheet",
             &[],
             move |_| {
                 open.update(|open| *open = !*open);
@@ -66,8 +66,8 @@ pub(super) fn companion(session: Session) -> impl IntoView {
     let open = session.local::<Picker>().0;
     view! {
         <Show when=move || open.get()>
-            <aside class="dna-page-card" aria-label="Classic Companion">
-                <h2>"Classic Companion"</h2>
+            <aside class="dna-page-card" aria-label="Worksheet">
+                <h2>"Worksheet"</h2>
                 {dna_grid::picker(session)}
             </aside>
         </Show>
@@ -83,7 +83,7 @@ pub(super) fn rail(session: Session, inventory: Watch<query::Inventory>, page: &
     let sheet = move || session.active().map(|at| Sheet(at.0, at.1));
     view! {
         <aside class="dna-page-card" aria-label="Worksheet sources">
-            <h2>"Worksheet sources"</h2>
+            <h2>"Add from this worksheet"</h2>
             <details open>
                 <summary>"Inputs"</summary>
                 {move || match inputs.at(sheet().map(|sheet| query::InputCandidates { scope: SourceRef::Sheet(sheet) })) {
@@ -99,22 +99,22 @@ pub(super) fn rail(session: Session, inventory: Watch<query::Inventory>, page: &
                             pick_cell(session, source, Some(reason), on_page)
                         }).collect_view()}</ul>
                     }.into_any(),
-                    Live::Ready(_) => view! { <p>"No input candidates on this sheet."</p> }.into_any(),
-                    Live::Refused(_) => view! { <p>"Input candidates are unavailable for this sheet."</p> }.into_any(),
+                    Live::Ready(_) => view! { <p>"No inputs found on this sheet."</p> }.into_any(),
+                    Live::Refused(_) => view! { <p>"Inputs are unavailable for this sheet."</p> }.into_any(),
                     _ => view! { <p aria-busy="true">"Reading inputs…"</p> }.into_any(),
                 }}
             </details>
             <details>
-                <summary>"Outputs"</summary>
+                <summary>"Results"</summary>
                 {move || match outputs.at(sheet().map(|sheet| query::OutputCandidates { scope: SourceRef::Sheet(sheet) })) {
                     Live::Ready(answer) if !answer.body.is_empty() => view! {
                         <ul>{answer.body.into_iter().map(|at| {
                             pick_cell(session, Source { at, label: None, output: true }, None, on_page)
                         }).collect_view()}</ul>
                     }.into_any(),
-                    Live::Ready(_) => view! { <p>"No terminal outputs on this sheet."</p> }.into_any(),
-                    Live::Refused(_) => view! { <p>"Output candidates are unavailable for this sheet."</p> }.into_any(),
-                    _ => view! { <p aria-busy="true">"Reading outputs…"</p> }.into_any(),
+                    Live::Ready(_) => view! { <p>"No results on this sheet."</p> }.into_any(),
+                    Live::Refused(_) => view! { <p>"Results are unavailable for this sheet."</p> }.into_any(),
+                    _ => view! { <p aria-busy="true">"Reading results…"</p> }.into_any(),
                 }}
             </details>
             <details>

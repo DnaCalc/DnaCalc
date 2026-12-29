@@ -282,6 +282,11 @@ impl HostState {
         }
     }
 
+    /// Refuses a password that would not unprotect the workbook. The protection stays.
+    pub fn check_workbook_password(&self, password: Option<&str>) -> Result<(), ProtectionRefusal> {
+        self.book_protection().map_or(Ok(()), |held| check_password(&held.password, password))
+    }
+
     /// Whether sheets cannot be added, removed, moved, renamed, hidden or shown.
     pub fn structure_protected(&self) -> bool {
         self.book_protection().is_some_and(|held| held.structure)

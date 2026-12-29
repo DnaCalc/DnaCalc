@@ -129,6 +129,8 @@ struct State {
     /// Commands given while a change was on its way, such as keys typed fast. They run in order after it.
     queue: StoredValue<std::collections::VecDeque<Box<dyn FnOnce() -> Result<(), String>>>, LocalStorage>,
     links: Memo<links::Links>,
+    /// The Notebook that is to be deleted, while the person is asked about its worksheet.
+    leaving: RwSignal<Option<home::Leaving>>,
     /// Text is being typed somewhere in the Notebook.
     typing: RwSignal<bool>,
 }
@@ -290,6 +292,7 @@ impl State {
             accepted: RwSignal::new(None),
             queue: StoredValue::new_local(Default::default()),
             links: links::follow(session, part),
+            leaving: RwSignal::new(None),
             typing: session.local::<dna_kit::view::FieldEntry>().0,
         }
     }

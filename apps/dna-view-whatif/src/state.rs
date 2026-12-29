@@ -6,7 +6,7 @@ use crate::ID;
 use crate::answers::Question;
 use crate::edits;
 use calc_skin::grid::{Area, Key, Sheet};
-use calc_skin::{AnchorId, Change, DocId, PresentationChange, SourceRef, WorkbookId};
+use calc_skin::{AnchorId, DocId, SourceRef, WorkbookId};
 use dna_kit::kept::Kept as Documents;
 use dna_kit::{Live, Session, changes};
 use leptos::prelude::*;
@@ -209,15 +209,7 @@ fn keep(session: Session, state: State) -> Result<(), String> {
             if let Some(id) = known.get(&at) {
                 return Ok(*id);
             }
-            let source = cell(at);
-            let id = match part.anchors.iter().find(|anchor| anchor.source.as_ref() == Some(&source)) {
-                Some(anchor) => anchor.id,
-                None => {
-                    let id = AnchorId(free.next()?);
-                    batch.push(Change::Presentation(PresentationChange::Bind { anchor: id, source }));
-                    id
-                }
-            };
+            let id = MODELS.anchor(part, free, cell(at), &mut batch)?;
             known.insert(at, id);
             Ok(id)
         };

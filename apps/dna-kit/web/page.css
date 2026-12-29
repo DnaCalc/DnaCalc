@@ -6,10 +6,23 @@
     background: var(--dna-bg);
 }
 .dna-page {
-    max-inline-size: 75rem;
+    max-inline-size: 64rem;
     margin-inline: auto;
 }
-.dna-page h1 { font-size: 1.75rem; }
+.dna-page h1 { margin-block: var(--dna-gap-3); font-size: 1.6rem; }
+/* What a person sets on the left, what follows from it on the right; one below the other on a narrow page. */
+.dna-page-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); align-items: start; gap: var(--dna-gap-4); }
+.dna-page-side { display: grid; min-inline-size: 0; border: 1px solid var(--dna-line); border-radius: var(--dna-radius-card); background: var(--dna-paper); }
+.dna-page-side .dna-page-card { padding: var(--dna-gap-3) var(--dna-gap-4); border: 0; background: none; }
+.dna-page-side > * + * { border-block-start: 1px solid var(--dna-line); }
+.dna-page-side[data-page-side="inputs"] label:has(> strong) { grid-template-columns: minmax(0, 1fr) minmax(0, 11rem); align-items: center; gap: 0 var(--dna-gap-3); }
+.dna-page-side[data-page-side="inputs"] label > strong { font-weight: 500; }
+.dna-page-side form > small { min-block-size: 1rem; color: var(--dna-ink-2); font-size: 0.75rem; line-height: 1rem; }
+.dna-page-side .dna-page-card form { gap: 0; }
+.dna-page-side[data-page-side="inputs"] .dna-page-card { padding-block: var(--dna-gap-2) 0; }
+.dna-page-surface[data-dnacalc="app"] > .dna-page-tools { max-inline-size: 64rem; margin-inline: auto; }
+.dna-page-side .dna-page-value > strong { color: var(--dna-ink-2); font-weight: 500; }
+
 .dna-page-stack, .dna-page-section, .dna-page-grid, .dna-page-row {
     display: grid;
     gap: var(--dna-gap-3);
@@ -27,25 +40,42 @@
     border: 1px solid var(--dna-line);
     border-radius: var(--dna-radius-card);
 }
+.dna-page-card > h2 { margin: 0 0 var(--dna-gap-2); font-size: 1rem; }
+.dna-page-gap { flex: 1; }
+.dna-page-card .dna-page-choice { display: flex; align-items: baseline; gap: var(--dna-gap-2); margin-block-end: var(--dna-gap-2); }
+.dna-page-surface .dna-page-choice input { flex: none; min-block-size: 0; }
+.dna-page-choice small { display: block; color: var(--dna-ink-2); }
 .dna-page-tools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--dna-gap-2); }
-.dna-page-author-layout {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
-    gap: var(--dna-gap-3);
-    align-items: start;
-}
+/* The App builder: the page as it will be, and beside it what can be added and set. */
+.dna-builder { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--dna-gap-4); margin-block-start: var(--dna-gap-3); }
+.dna-builder-page { flex: 3 1 28rem; min-inline-size: 0; }
+.dna-builder-side { display: grid; flex: 1 1 20rem; gap: var(--dna-gap-3); min-inline-size: 0; }
+.dna-builder-side :is(ul, ol) { margin: 0; padding: 0; list-style: none; }
+.dna-builder-side details > ul { max-block-size: 16rem; overflow: auto; }
+.dna-builder-side li button[data-command^="forms.add"] { margin-inline-start: auto; }
+.dna-builder-side li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-2); padding-block: var(--dna-gap-1); }
 .dna-page-scope { margin-block: var(--dna-gap-3); }
-.dna-page-scope > summary > h2 { display: inline; }
-.dna-page-scope h3 { margin-block: var(--dna-gap-3) var(--dna-gap-1); font-size: 1rem; }
+.dna-page-scope > summary > h2 { display: inline; font-size: 1rem; }
+.dna-page-scope h3 { margin-block: var(--dna-gap-3) var(--dna-gap-1); font-size: 0.9rem; }
+/* An address in a list reads as a link and not as a button of its own. */
+.dna-page-surface :is(.dna-page-scope, .dna-builder-side) button[data-command="forms.pick-cell"] { min-block-size: 24px; padding: 0; border: 0; background: none; color: var(--dna-accent-ink); text-decoration: underline; }
 .dna-page-scope ul { display: grid; gap: var(--dna-gap-1); margin: 0; padding-inline-start: var(--dna-gap-4); }
 .dna-page-scope :is(section > p, section li) { margin: 0; overflow-wrap: anywhere; }
-.dna-page-control { display: grid; gap: var(--dna-gap-1); }
+.dna-page-control { position: relative; display: grid; }
+/* In the builder the part itself is the button that chooses it. */
+.dna-page-surface .dna-page-control > button { position: absolute; z-index: 1; inset: 0; inline-size: 100%; border: 1px solid transparent; background: none; color: transparent; }
+.dna-page-surface .dna-page-control > button:is(:hover, :focus-visible) { border-color: var(--dna-accent-ink); }
 .dna-page-control-selected {
-    outline: 2px solid var(--dna-amber-ink);
+    outline: 2px solid var(--dna-accent-ink);
     outline-offset: 2px;
     border-radius: var(--dna-radius-card);
 }
 .dna-page-surface :is(button, input, select) { min-block-size: 36px; max-inline-size: 100%; }
+.dna-page-surface :is(button, input:not([type="checkbox"], [type="radio"], [type="range"]), select) { padding-inline: 0.65rem; }
+.dna-page-surface .dna-page-tools label > input { margin-inline-start: var(--dna-gap-1); }
+.dna-page-card form { display: grid; justify-items: start; gap: var(--dna-gap-2); }
+.dna-page-card form > label { inline-size: 100%; }
+.dna-page-error-detail p { margin: 0; color: var(--dna-ink-2); }
 .dna-workbook-dialog {
     inline-size: min(42rem, calc(100vw - 2rem));
     max-block-size: calc(100dvh - 2rem);

@@ -1,4 +1,4 @@
-//! The App operator and Forms maker author workbooks through the same session and page schema.
+//! The App and the App builder run and author workbooks through the same session and page schema.
 
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, ViewDocumentFacts, ViewPartFacts};
@@ -7,6 +7,7 @@ use calc_skin::{
     InventoryItem, InventoryKind, ModelChange, Page, PageNode, PageSchema, PresentationChange,
     Refusal, ScenarioRef, SourceRef, Stamp, TableInfo, ViewId,
 };
+use dna_kit::arrange::mini_app;
 use dna_kit::commands::CommandId;
 use dna_kit::page::input::{self, permits};
 use dna_kit::page::{PageAuthor, PageInput, PageRenderer, PageScenario, TRY_APP_PAGE};
@@ -21,6 +22,8 @@ use std::num::NonZeroU128;
 
 const APP: &str = "app";
 const FORMS: &str = "forms";
+const OPEN_AS_APP: &str = "forms.open-as-app";
+const LOOK_INSIDE: &str = "forms.look-inside-password";
 const NO_APP: &str = "No App is defined yet";
 const APP_DOC: DocId = DocId(NonZeroU128::new(0x4150_5001).unwrap());
 const KEEP_PREVIEW: &str = "app.keep-preview";
@@ -36,7 +39,7 @@ mod trial;
 
 pub fn install(registry: &mut Registry) {
     registry.view(Surface::new(APP, "App"));
-    registry.view(Surface::new(FORMS, "Forms maker"));
+    registry.view(Surface::new(FORMS, "App builder"));
 }
 
 struct Surface {
@@ -62,6 +65,11 @@ impl View for Surface {
             title: self.title.into(),
             profile: "excel-365-win-en-us".into(),
         }
+    }
+
+    /// Neither shows a worksheet, so no formula bar and no sheet tabs stand around it.
+    fn layout(&self) -> dna_kit::ViewLayout {
+        dna_kit::ViewLayout { own_entry: true, ..Default::default() }
     }
 
     fn cell_editor(&self) -> bool {
@@ -213,6 +221,14 @@ impl View for Surface {
                     draft(session).set(None);
                     Ok(())
                 }),
+                ViewCommand::new(&id, OPEN_AS_APP, "Open this workbook as its App", &[], move |_| {
+                    let (_, doc) = state.snapshot()?;
+                    decode(&doc.ok_or_else(|| "Create an App page first".to_owned())?)?;
+                    mini_app::state(session)
+                })
+                .when("writable"),
+                ViewCommand::new(&id, LOOK_INSIDE, "Protect the workbook behind the App", &[], move |_| mini_app::protect(session))
+                    .when("mode:ready && writable"),
                 ViewCommand::new(&id, "forms.prefer-app", "Suggest App with this workbook", &[], move |_| {
                     state.prefer_app(true)
                 })
@@ -386,13 +402,20 @@ impl State {
         if preferred {
             decode(&doc.ok_or_else(|| "Create an App page first".to_owned())?)?;
         }
+        let Live::Ready(part) = self.session.view_part() else { return Err("Reading workbook pages…".into()) };
+        let mut changes: Vec<PresentationChange> = match mini_app::stated(&part.body) {
+            true => part.body.documents.iter().filter(|document| document.view.0 == Arrangement::DOCUMENT)
+                .map(|document| PresentationChange::RemoveDoc { doc: document.id }).collect(),
+            false => Vec::new(),
+        };
+        changes.push(PresentationChange::PreferView {
+            view: preferred.then(|| ViewId(APP.into())),
+            expect_view_rev: stamp.view,
+        });
         self.submit(
             stamp,
             if preferred { "Suggested App" } else { "Suggested no view" },
-            vec![PresentationChange::PreferView {
-                view: preferred.then(|| ViewId(APP.into())),
-                expect_view_rev: stamp.view,
-            }],
+            changes,
         )
     }
 
@@ -492,7 +515,7 @@ impl State {
             Live::Ready(answer) if answer.stamp.workbook == stamp.workbook
                 && answer.coverage == Coverage::Complete => answer,
             Live::Refused(Refusal::OverBudget { .. }) => {
-                return Err("This workbook is too large to draft automatically. Choose cells in Forms maker.".into());
+                return Err("This workbook is too large to draft automatically. Choose cells in the App builder.".into());
             }
             Live::Refused(_) => return Err("Worksheet input signals are unavailable.".into()),
             _ => return Err("Reading worksheet input signals…".into()),
@@ -507,7 +530,7 @@ impl State {
         }));
         self.session
             .command("view.forms")
-            .map_err(|_| "Forms maker is unavailable.".into())
+            .map_err(|_| "The App builder is unavailable.".into())
     }
 
     /// The results that nothing else reads and that have a workbook name.
@@ -954,14 +977,14 @@ fn current_draft(session: Session) -> Option<Draft> {
 }
 
 fn button(session: Session, command: &'static str, label: &'static str) -> impl IntoView {
-    // A draft is worked on in the Forms maker, so it is offered only with it.
+    // A draft is worked on in the App builder, so it is offered only with it.
     let opens = if command == "app.draft-from-file" { "view.forms" } else { command };
     view! { <button type="button" data-command=command hidden=move || !session.offers_command(opens) on:click=move |_| {
         let _ = session.command(command);
     }>{label}</button> }
 }
 
-/// Starts the page in Forms maker, in a window that offers it.
+/// Starts the page in the App builder, in a window that offers it.
 fn create_button(session: Session) -> impl IntoView {
     view! { <button type="button" data-dnacalc="create-app" hidden=move || !session.offers_command("view.forms")
         on:click=move |_| {
@@ -1040,12 +1063,14 @@ fn operator(session: Session, state: State) -> AnyView {
                         let has_comparison = !comparison_bindings(&document).is_empty();
                         view! {
                             <header class="dna-page-tools">
-                                {button(session, "view.forms", "Edit page…")}
-                                {button(session, "view.classic", "See the cells")}
-                                {way_back(session)}
-                                {has_inputs.then(|| button(session, "app.reset-inputs", "Reset to opening inputs"))}
-                                {has_comparison.then(|| button(session, "app.pin-baseline", "Pin current as baseline"))}
+                                {has_inputs.then(|| button(session, "app.reset-inputs", "Reset"))}
+                                {has_comparison.then(|| button(session, "app.pin-baseline", "Compare from here"))}
                                 {printing::open_button(session)}
+                                // What only the maker needs. A window that shows the App alone offers neither.
+                                <span class="dna-page-gap"></span>
+                                {way_back(session)}
+                                {button(session, "view.classic", "Show the grid")}
+                                {button(session, "view.forms", "Edit this App")}
                             </header>
                             <PageRenderer session document compare=true
                                 input=Some(PageInput::for_view(session, APP, "app.draft-input", "app.commit-input"))
@@ -1074,8 +1099,8 @@ fn operator(session: Session, state: State) -> AnyView {
                                 {button(session, "app.draft-from-file", "Draft from this workbook")}
                                 {create_button(session)}
                             })}
-                            {(message != NO_APP).then(|| button(session, "view.forms", "Open Forms maker"))}
-                            {button(session, "view.classic", "Open Classic")}
+                            {(message != NO_APP).then(|| button(session, "view.forms", "Open the App builder"))}
+                            {button(session, "view.classic", "Open the Grid")}
                             {way_back(session)}
                         </section>
                     }.into_any(),
@@ -1092,79 +1117,121 @@ fn forms(session: Session, state: State) -> AnyView {
     let label = NodeRef::<leptos::html::Input>::new();
     view! {
         <div class="dna-page-surface" data-dnacalc="forms">
-            <header class="dna-page-tools">
-                <h1>"Forms maker"</h1>
-                {button(session, "view.app", "Run App")}
-                {button(session, "forms.toggle-picker", "Classic Companion")}
-            </header>
             {move || match page.get() {
                 Ok((document, id)) => {
-                    let input_mode = match document.input { 
-                        InputPolicy::Live => "Live: each input changes the workbook as it is entered.",
-                        InputPolicy::Batched => "Batched: inputs wait for Apply inputs and change the workbook together.",
-                    };
+                    let batched = document.input == InputPolicy::Batched;
                     view! {
-                        <div class="dna-page-tools">
-                            <form on:submit=move |event: leptos::ev::SubmitEvent| {
+                        <header class="dna-page-tools">
+                            <form class="dna-page-tools" on:submit=move |event: leptos::ev::SubmitEvent| {
                                 event.prevent_default();
                                 if let Some(input) = title.get() { argument(session, "forms.title", input.value()); }
                             }>
-                                <label>"Page title " <input node_ref=title required prop:value=document.title.clone()/></label>
-                                <button type="submit" data-command="forms.title">"Save title"</button>
+                                <label>"Name of the App " <input node_ref=title required prop:value=document.title.clone()/></label>
+                                <button type="submit" data-command="forms.title">"Save name"</button>
                             </form>
-                            <p>{input_mode}</p>
-                            {button(session, "forms.toggle-input", "Switch input mode")}
-                            {move || {
-                                let prefer_app = matches!(session.view_part(), Live::Ready(answer)
-                                    if answer.body.preferred.as_ref().is_some_and(|view| view.0 == APP));
-                                if prefer_app {
-                                    view! {
-                                        <span>"Whoever opens this workbook is offered App. It opens in the view they chose."</span>
-                                        {button(session, "forms.prefer-classic", "Stop suggesting App")}
-                                    }.into_any()
-                                } else {
-                                    button(session, "forms.prefer-app", "Suggest App to whoever opens this workbook").into_any()
-                                }
-                            }}
-                        </div>
-                        <aside class="dna-page-card">
-                            <h2>"Add a worksheet cell"</h2>
-                            <p>{move || session.active().and_then(|at| qualified(session, at))}</p>
-                            {button(session, "view.classic", "Choose in Classic")}
-                            <form on:submit=move |event: leptos::ev::SubmitEvent| {
-                                event.prevent_default();
-                                if let Some(input) = label.get() { argument(session, "forms.add-cell", input.value()); }
-                            }>
-                                <label>"Control label " <input node_ref=label required/></label>
-                                <button type="submit" data-command="forms.add-cell">"Add selected cell"</button>
-                            </form>
-                        </aside>
-                        {reader_tools(session)}
-                        {button(session, "forms.add-scenario-picker", "Add scenario picker")}
-                        {depends::panel(session, &document)}
-                        <div class="dna-page-author-layout">
-                            {rail::rail(session, state.inventory.expect("Forms has an inventory watch"), &document)}
-                            {controls::inspector(session, id, document.clone())}
-                            <PageRenderer session document author=untrack(|| {
-                                PageAuthor::of(session, id, controls::SELECT, controls::is_selected)
-                            }) />
+                            <span class="dna-page-gap"></span>
+                            {button(session, "view.app", "Use the App")}
+                        </header>
+                        <div class="dna-builder">
+                            <div class="dna-builder-page">
+                                <PageRenderer session document=document.clone() author=untrack(|| {
+                                    PageAuthor::of(session, id, controls::SELECT, controls::is_selected)
+                                }) />
+                                {rail::companion(session)}
+                                {depends::panel(session, &document)}
+                            </div>
+                            <div class="dna-builder-side">
+                                {controls::inspector(session, id, document.clone())}
+                                {rail::rail(session, state.inventory.expect("the builder has an inventory watch"), &document)}
+                                <section class="dna-page-card">
+                                    <h2>"Add the selected cell"</h2>
+                                    <p>{move || session.active().and_then(|at| qualified(session, at))}</p>
+                                    <div class="dna-page-tools">
+                                        {button(session, "forms.toggle-picker", "Show the worksheet here")}
+                                        {button(session, "view.classic", "Choose in the Grid")}
+                                    </div>
+                                    <form on:submit=move |event: leptos::ev::SubmitEvent| {
+                                        event.prevent_default();
+                                        if let Some(input) = label.get() { argument(session, "forms.add-cell", input.value()); }
+                                    }>
+                                        <label>"Name on the page " <input node_ref=label required/></label>
+                                        <button type="submit" data-command="forms.add-cell">"Add selected cell"</button>
+                                    </form>
+                                </section>
+                                {reader_tools(session)}
+                                <section class="dna-page-card">
+                                    <h2>"How entries work"</h2>
+                                    <label class="dna-page-choice">
+                                        <input type="checkbox" data-command="forms.toggle-input" prop:checked=batched
+                                            on:change=move |event| {
+                                                // A refusal says why in the status bar, and the tick goes back.
+                                                if session.command("forms.toggle-input").is_err() {
+                                                    event_target::<leptos::web_sys::HtmlInputElement>(&event).set_checked(batched);
+                                                }
+                                            }/>
+                                        <span>"Wait for the Apply button"<small>"Several entries then change the workbook together. Without it, each entry counts at once."</small></span>
+                                    </label>
+                                </section>
+                                {opening(session)}
+                            </div>
                         </div>
                     }.into_any()
                 }
                 Err(message) => match draft() {
                     Some(draft) => draft_review(session, draft),
                     None => view! {
-                        <p>{message}</p>
-                        {button(session, "forms.create", "Create App page")}
-                        // The view menu lists the App only once the workbook has one. Its empty page, with the
-                        // draft from the workbook, is reached from here.
-                        {button(session, "view.app", "Open the empty App")}
+                        <section class="dna-page-card">
+                            <h1>{message}</h1>
+                            <div class="dna-page-tools">
+                                {button(session, "forms.create", "Create App page")}
+                                // The view menu lists the App only once the workbook has one. Its empty page, with the
+                                // draft from the workbook, is reached from here.
+                                {button(session, "view.app", "Open the empty App")}
+                            </div>
+                        </section>
                     }.into_any(),
                 },
             }}
-            {rail::companion(session)}
         </div>
     }.into_any()
+}
+
+/// What a person sees who opens the workbook.
+fn opening(session: Session) -> impl IntoView {
+    let now = Memo::new(move |_| match session.view_part() {
+        Live::Ready(answer) if mini_app::stated(&answer.body) => OPEN_AS_APP,
+        Live::Ready(answer) if answer.body.preferred.as_ref().is_some_and(|view| view.0 == APP) => "forms.prefer-app",
+        _ => "forms.prefer-classic",
+    });
+    let choice = move |command: &'static str, label: &'static str, about: &'static str| view! {
+        <label class="dna-page-choice">
+            <input type="radio" name="dna-app-opening" data-command=command prop:checked=move || now.get() == command
+                on:change=move |event| {
+                    if session.command(command).is_err() {
+                        event_target::<leptos::web_sys::HtmlInputElement>(&event).set_checked(false);
+                    }
+                }/>
+            <span>{label}<small>{about}</small></span>
+        </label>
+    };
+    let protected = move || session.summary().and_then(|book| book.structure).map(|held| held.password);
+    view! {
+        <section class="dna-page-card" data-dnacalc="app-opening">
+            <h2>"When someone opens this workbook"</h2>
+            {choice("forms.prefer-classic", "It opens as usual", "In the view the person last used.")}
+            {choice("forms.prefer-app", "It opens as usual and offers the App", "The person chooses.")}
+            {choice(OPEN_AS_APP, "It opens as this App", "DNA Calc shows the App alone. Excel shows the worksheets.")}
+            <Show when=move || now.get() == OPEN_AS_APP>
+                <p>{move || match protected() {
+                    Some(true) => "“Show the workbook” asks for the password you set.",
+                    Some(false) => "The workbook is protected without a password, so “Show the workbook” opens it at once.",
+                    None => "Anyone can choose “Show the workbook” in the menu at the top.",
+                }}</p>
+                {move || button(session, LOOK_INSIDE, if protected().is_some() { "Remove the protection…" } else { "Ask for a password…" })}
+                <p><small>"This is Excel’s Protect Workbook. It keeps people on the App. It hides nothing from someone who wants to read the file."</small></p>
+            </Show>
+        </section>
+    }
 }
 
 fn reader_tools(session: Session) -> impl IntoView {
@@ -1172,7 +1239,7 @@ fn reader_tools(session: Session) -> impl IntoView {
     let link = NodeRef::<leptos::html::Input>::new();
     view! {
         <details class="dna-page-card">
-            <summary>"Reader content"</summary>
+            <summary>"Add text and more"</summary>
             <form on:submit=move |event: leptos::ev::SubmitEvent| {
                 event.prevent_default();
                 if let Some(text) = prose.get() {
@@ -1185,14 +1252,17 @@ fn reader_tools(session: Session) -> impl IntoView {
                     });
                 }
             }>
-                <label>"Report prose" <textarea node_ref=prose required/></label>
-                <label>
+                <label>"Text " <textarea node_ref=prose required/></label>
+                <label class="dna-page-choice">
                     <input type="checkbox" node_ref=link/>
-                    "Show the selected cell’s value at {=value}"
+                    <span>"Show the selected cell’s value at {=value}"</span>
                 </label>
-                <button type="submit" data-command="forms.add-prose">"Add report prose"</button>
+                <button type="submit" data-command="forms.add-prose">"Add text"</button>
             </form>
-            {button(session, "forms.add-excerpt", "Add selected notebook outputs")}
+            <div class="dna-page-tools">
+                {button(session, "forms.add-excerpt", "Add selected Notebook results")}
+                {button(session, "forms.add-scenario-picker", "Add scenario picker")}
+            </div>
         </details>
     }
 }
@@ -1223,8 +1293,10 @@ fn draft_review(session: Session, draft: Draft) -> AnyView {
                     }).collect_view()}
                 </ul>
             })}
-            {button(session, "forms.keep-draft", "Make this page")}
-            {button(session, "forms.discard-draft", "Cancel")}
+            <div class="dna-page-tools">
+                {button(session, "forms.keep-draft", "Make this page")}
+                {button(session, "forms.discard-draft", "Cancel")}
+            </div>
         </section>
     }.into_any()
 }
