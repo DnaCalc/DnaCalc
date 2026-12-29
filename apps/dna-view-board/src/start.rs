@@ -2,7 +2,7 @@
 //! ordinary Excel table with a list of allowed values, so the workbook is the same in Excel.
 
 use crate::reading::Reading;
-use crate::state::{Setting, Spot, State};
+use crate::state::{BOARDS, Setting, Spot, State};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{Change, ModelChange, ValidationAllow, ValidationRule};
 use dna_kit::Session;
@@ -77,11 +77,11 @@ fn make(session: Session, state: State, reading: Reading, name: &str, columns: V
     let (table_name, setting) = (own.clone(), Setting { total: total.map(str::to_owned), ..Setting::default() });
     // The first card can be typed as soon as the board is there.
     let then = move || {
-        state.go(Some(table_name.clone()));
+        state.choose(table_name.clone());
         if setting != Setting::default() {
             state.boards.update(|boards| { boards.insert(table_name, setting); });
-            state.keep(session);
         }
+        state.keep(session);
         state.draft.set(String::new());
         state.adding.set(Some(first));
     };
@@ -106,6 +106,7 @@ fn make(session: Session, state: State, reading: Reading, name: &str, columns: V
 
 pub(crate) fn page(session: Session, state: State, reading: Reading) -> impl IntoView {
     let none = Memo::new(move |_| reading.lists.with(|lists| lists.as_ref().is_none_or(|lists| lists.all.is_empty())));
+    let lists = Memo::new(move |_| reading.lists.with(|lists| lists.as_ref().map(|lists| lists.all.iter().map(|list| list.name.clone()).collect::<Vec<_>>())).unwrap_or_default());
     let writable = crate::edits::writable(session);
     let (name, lanes) = (RwSignal::new(String::new()), RwSignal::new(String::new()));
     let own = move || {
@@ -122,12 +123,21 @@ pub(crate) fn page(session: Session, state: State, reading: Reading) -> impl Int
     };
     view! {
         <div class="dna-board-start" data-board="start">
-            <h2>"Start a board"</h2>
+            <div class="dna-board-heading"><h2>"Start a board"</h2>{(!state.own).then(|| dna_kit::kept::switcher(session, BOARDS))}</div>
             <p>{move || if none.get() {
                 "A board shows the rows of a list as cards, in lanes by status or by any other column. This workbook has no list yet."
             } else {
-                "The new list is an Excel table on a worksheet of its own, or on one that is empty."
+                "A board shows the rows of a list as cards, in lanes by status or by any other column. A new list is an Excel table on a worksheet of its own, or on one that is empty."
             }}</p>
+            {move || lists.with(|lists| !lists.is_empty()).then(|| view! {
+                <div class="dna-board-lists" role="group" aria-label="Lists in this workbook">
+                    <span>"Show a list that is in the workbook:"</span>
+                    {lists.get().into_iter().map(|name| view! {
+                        <button type="button" data-board-list=name.clone() on:click=move |_| { state.choose(name.clone()); state.keep(session); }>{name.clone()}</button>
+                    }).collect_view()}
+                </div>
+                <h3>"Or make a new one"</h3>
+            })}
             {writable.then(|| view! {
                 <div class="dna-board-ready">
                     {READY.iter().map(|ready| view! {
@@ -156,8 +166,8 @@ pub(crate) fn page(session: Session, state: State, reading: Reading) -> impl Int
             <p class="dna-board-aside">
                 "A list that is on a worksheet comes up here by itself: headers in one row, and the rows under it. It needs no table."
             </p>
-            {move || (!none.get()).then(|| view! {
-                <button type="button" class="dna-board-quiet" data-board="back" on:click=move |_| state.go(None)>"Back to the board"</button>
+            {move || (!none.get() && !state.unset.get()).then(|| view! {
+                <button type="button" class="dna-board-quiet" data-board="back" on:click=move |_| state.back()>"Back to the board"</button>
             })}
         </div>
     }

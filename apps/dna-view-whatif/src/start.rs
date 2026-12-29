@@ -2,6 +2,7 @@
 //! cells on a worksheet of its own.
 
 use crate::edits;
+use crate::state::State;
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{CellFormatting, Change, ModelChange};
 use dna_kit::Session;
@@ -72,7 +73,7 @@ fn make(session: Session, ready: &'static Ready) -> Result<(), String> {
     }, formats)
 }
 
-pub(crate) fn page(session: Session) -> impl IntoView {
+pub(crate) fn page(session: Session, state: State) -> impl IntoView {
     view! {
         <div class="dna-whatif-start" data-what-if="start">
             <h2>"What if?"</h2>
@@ -83,7 +84,11 @@ pub(crate) fn page(session: Session) -> impl IntoView {
                 <p>"Begin with a small model, and change it on the worksheet as you like:"</p>
                 <div class="dna-whatif-ready">
                     {READY.iter().map(|ready| view! {
-                        <button type="button" data-what-if-ready=ready.id on:click=move |_| told(session, make(session, ready))>
+                        <button type="button" data-what-if-ready=ready.id on:click=move |_| {
+                            // Who chooses a model to try has said what to look at.
+                            state.setting.update(|setting| setting.begun = true);
+                            told(session, make(session, ready));
+                        }>
                             <strong>{ready.name}</strong>
                             <span>{ready.what}</span>
                         </button>

@@ -1178,18 +1178,18 @@ fn on_a_mac(text: &str) -> String {
 }
 
 /// Safari's driver sends a named key beside Shift or Option as the control character macOS has for it (Shift+Right as U+001D),
-/// which no keyboard does; only the key's place on the keyboard is right. This gives the page the key itself. It also moves the
-/// caret of a text box for Home and End, for which a Mac has Command with an arrow.
+/// and Shift+Space as a dead key, which no keyboard does; only the key's place on the keyboard is right. This gives the page
+/// the key itself. It also moves the caret of a text box for Home and End, for which a Mac has Command with an arrow.
 const SAFARI_KEYS: &str = r#"
 if (window.__dcKeys) return;
 window.__dcKeys = true;
 const named = /^(Arrow(Left|Right|Up|Down)|Page(Up|Down)|Home|End|Delete|F\d+)$/;
 for (const kind of ["keydown", "keyup"]) window.addEventListener(kind, event => {
-  const key = event.keyCode === 45 ? "Insert" : event.code, line = /^(Home|End)$/.test(key) && event.target.matches("textarea, input:not([type]), input[type=text], input[type=search]");
-  if (!event.isTrusted || key !== "Insert" && !named.test(key) || event.key === key && !line) return;
+  const key = event.keyCode === 45 ? "Insert" : event.key === "Dead" && event.code === "Space" ? " " : event.code, line = /^(Home|End)$/.test(key) && event.target.matches("textarea, input:not([type]), input[type=text], input[type=search]");
+  if (!event.isTrusted || key !== "Insert" && key !== " " && !named.test(key) || event.key === key && !line) return;
   event.stopImmediatePropagation();
   event.preventDefault();
-  const taken = !event.target.dispatchEvent(new KeyboardEvent(kind, { key, code: key, bubbles: true, cancelable: true, composed: true,
+  const taken = !event.target.dispatchEvent(new KeyboardEvent(kind, { key, code: key === " " ? "Space" : key, bubbles: true, cancelable: true, composed: true,
     repeat: event.repeat, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey, altKey: event.altKey, metaKey: event.metaKey }));
   // A key that the page leaves alone moves the caret of a text box.
   if (kind === "keydown" && !taken && /^(Arrow|Home|End)/.test(key)) getSelection().modify(event.shiftKey ? "extend" : "move",
@@ -1433,12 +1433,6 @@ impl Session {
             }
             return flush(&mut buffer);
         }
-        if self.safari {
-            // Safari's driver loses text that comes in one piece.
-            let css = serde_json::to_string(css).expect("a serializable selector");
-            self.script(&format!("document.querySelector({css}).focus();"))?;
-            return self.press(key_presses(text));
-        }
         if self.bidi.is_some() && text.chars().count() > 1 && text.contains(|key| ('\u{E000}'..='\u{F8FF}').contains(&key)) {
             // Firefox's driver gives all keys of one Element Send Keys in a single turn of the page, which no keyboard
             // does: a key would not see what the one before it did. It also lets go of a modifier before it presses the
@@ -1447,10 +1441,11 @@ impl Session {
             return self.press(key_presses(text));
         }
         if self.safari && !text.lines().all(|line| Path::new(line).is_file()) {
-            // Safari's driver keeps a modifier of Element Send Keys down after the command, and does not let go of it at
-            // `\u{E000}`: the text typed next would come as Ctrl+2, Ctrl+1. After any Element Send Keys it also loses the next
+            // Safari's driver loses text that comes in one piece, and keeps a modifier of Element Send Keys down after the
+            // command: the text typed next would come as Ctrl+2, Ctrl+1. After any Element Send Keys it also loses the next
             // Command+A. So all keys come one by one here; only a file for a file field goes the other way.
-            self.post(&format!("/element/{element}/value"), json!({"text":""}))?;
+            let css = serde_json::to_string(css).expect("a serializable selector");
+            self.script(&format!("document.querySelector({css}).focus();"))?;
             return self.press(key_presses(&on_a_mac(text).replace('\n', "\u{E007}")));
         }
         self.post(
@@ -3360,7 +3355,7 @@ fn choose_files(session: &Session, css: &str, paths: &[PathBuf]) -> Result<(), S
         }
         let css = serde_json::to_string(css).map_err(|e| e.to_string())?;
         return session.script(&format!(
-            "const given = new DataTransfer(), at = document.querySelector({css}); for (const [name, bytes] of {}) given.items.add(new File([new Uint8Array(bytes)], name)); at.files = given.files; for (const type of ['input', 'change']) at.dispatchEvent(new Event(type, {{ bubbles: true }}));",
+            "const given = new DataTransfer(), at = document.querySelector({css}); for (const [name, bytes] of {}) given.items.add(new File([new Uint8Array(bytes)], name, {{ type: name.endsWith('.png') ? 'image/png' : '' }})); at.files = given.files; for (const type of ['input', 'change']) at.dispatchEvent(new Event(type, {{ bubbles: true }}));",
             Value::from(files)
         )).map(|_| ());
     }
@@ -3696,11 +3691,16 @@ fn act_click(app: &App, session: &Session, name: &str) -> Result<(), String> {
         Err(error) if session.safari && error.contains("element not interactable") => {
             // Safari's driver clicks neither a row of a list box nor a part of an SVG drawing.
             let origin = json!({"element-6066-11e4-a52e-4f735466cecf":element});
-            let chosen = session.post("/execute/sync", json!({
+            let choose = |element: &str| session.post("/execute/sync", json!({
                 "script": "const row=arguments[0],list=row.localName==='option'&&row.closest('select');if(!list||row.disabled)return false;\
                     list.focus();list.value=row.value;for(const kind of ['input','change'])list.dispatchEvent(new Event(kind,{bubbles:true}));return true;",
-                "args": [origin]
-            }))?;
+                "args": [{"element-6066-11e4-a52e-4f735466cecf":element}]
+            }));
+            // The list can be drawn anew after the lookup, as above.
+            let chosen = match choose(&element) {
+                Err(error) if error.contains("stale element reference") => choose(&session.element(&selector)?)?,
+                other => other?,
+            };
             if chosen != json!(true) {
                 session.post("/actions", json!({"actions":[{"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[
                     {"type":"pointerMove","duration":0,"origin":origin,"x":0,"y":0}, {"type":"pointerDown","button":0}, {"type":"pointerUp","button":0}
@@ -3877,6 +3877,19 @@ const ONLY_IN_A_BROWSER: &[(&str, &str)] = &[
     ("Classic runs a reviewed workbook macro at Guarded", "the program knows where a file came from and says so"),
     ("Classic gives a macro the files a person chooses", "the program asks with the system's own dialog"),
 ];
+
+/// Cases that the test machine's Safari can't play, and why.
+const NOT_IN_SAFARI: &[(&str, &str)] = &[
+    ("Classic keeps its keys under a skin", OPTION),
+    ("Classic Visible Cells Only", OPTION),
+    ("Classic Alt+Semicolon", OPTION),
+    ("Classic Alt+=", OPTION),
+    ("Classic Format Cells follows Excel's dialog keys", OPTION),
+    ("Retro starts from the window", OPTION),
+    ("An add-in's functions are proposed", OPTION),
+    ("Classic Ctrl+wheel scales", "Safari's driver leaves Ctrl out when it turns the wheel"),
+];
+const OPTION: &str = "it presses Option for Alt, which a Mac uses for characters";
 
 /// Drive a manifest through the operator's Studio and confirm the workbook identity and
 /// model revision stay fixed. The images show the declared preview and the three base themes.
@@ -4090,7 +4103,9 @@ fn run_browser(
             for index in group.start..=last {
                 let case = &app.cases[index];
                 let requested = selected.contains(&index);
-                let only = ONLY_IN_A_BROWSER.iter().find(|(name, _)| selection.attach.is_some() && case.name.starts_with(name));
+                let only = ONLY_IN_A_BROWSER.iter().filter(|_| selection.attach.is_some())
+                    .chain(NOT_IN_SAFARI.iter().filter(|_| session.safari))
+                    .find(|(name, _)| case.name.starts_with(name));
                 if let Some((_, reason)) = only {
                     skipped += usize::from(requested);
                     println!("{} SMOKE {} skipped: {} ({reason})", app.label, browser.name, case.name);

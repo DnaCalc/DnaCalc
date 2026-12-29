@@ -1019,6 +1019,12 @@ pub(super) fn follow(session: Session) {
         }
         model.pending.set(None);
     }
+    // The active cell is on its way into view: a window for the place that is left would take its place.
+    if !wheel::has_the_view(session) && !session.mounted::<super::SelectingHeld>().0.get_untracked()
+        && session.mounted::<super::ViewportScroll>().reveal_active.get_untracked().is_some()
+    {
+        return;
+    }
     if now() - model.jumped.get_untracked() < JUMP_MS && position.holds(offset) {
         // [`scrolled`] comes back here when the jumping has stopped.
         return;

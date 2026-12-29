@@ -30,7 +30,7 @@ enum Shown {
 
 pub(super) fn mount(session: Session, state: MapState) -> impl IntoView {
     let shown = follow(session, state);
-    places::follow(session, state.studio);
+    places::follow(session, state);
     let drawn = Memo::new(move |before: Option<&Option<Drawn>>| shown.with(|shown| match shown {
         Shown::Ready(drawn) => Some(drawn.clone()),
         // The picture stays until the next one is there.

@@ -99,6 +99,8 @@ jobs:
         run: |
           sudo safaridriver --enable
           mkdir -p target/result
+          # The machine draws without a graphics chip, and its Safari gets slower in a long run.
+          echo DNACALC_SETTLE_SECONDS=24 >> "$GITHUB_ENV"
           (for at in 1 2 3 4 5 6; do sleep 40; screencapture -x "target/result/screen-$at.png"; done) > /dev/null 2>&1 &
       - name: The page in the browser
         shell: bash

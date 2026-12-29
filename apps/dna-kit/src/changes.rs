@@ -91,6 +91,16 @@ pub fn after(session: Session, ready: impl Fn() -> bool + Send + Sync + 'static,
     });
 }
 
+/// Runs a step now when no change is on its way, otherwise after that one. What waits goes when the part of the page that
+/// asked is gone, so a step that can run now does.
+pub fn soon(session: Session, step: impl FnOnce() -> Result<(), String> + 'static) {
+    if untrack(|| matches!(session.seam(), Seam::Idle)) {
+        told(session, step());
+    } else {
+        after(session, || true, step);
+    }
+}
+
 /// Runs a step when the page shows the workbook as it is after the next change. A receipt comes before the picture,
 /// and a change made for the older one is refused.
 pub fn once_shown(session: Session, step: impl FnOnce() -> Result<(), String> + 'static) -> impl FnOnce() + 'static {

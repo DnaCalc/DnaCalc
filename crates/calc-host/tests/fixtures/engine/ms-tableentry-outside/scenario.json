@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-tableentry-outside",
+  "shape": [
+    "tableentry"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Using structured references with Excel tables",
+    "url": "https://support.microsoft.com/en-us/excel/using-structured-references-with-excel-tables",
+    "statement": "A table column reference excludes the header and totals. The #Totals specifier selects the totals row."
+  },
+  "description": "Enter a formula below Stock referring to a cell outside the table. Change that cell.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Cost",
+          "A2": 10,
+          "D1": "=ROWS(Stock[Cost])",
+          "D2": "=SUM(Stock[Cost])",
+          "D3": "=ROWS(Stock[#All])",
+          "D4": "=IFERROR(SUM(Stock[#Totals]),-1)",
+          "H1": 10
+        },
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "A1:A2"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!A3","=H1+1"],
+    ["set","Grid!H1",40],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

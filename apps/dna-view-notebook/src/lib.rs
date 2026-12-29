@@ -61,6 +61,9 @@ impl Default for Held {
     }
 }
 
+/// The Notebooks of a workbook. Each keeps its own formulas on a worksheet of its own.
+const NOTEBOOKS: dna_kit::kept::Kept = dna_kit::kept::Kept { view: ID, schema: SCHEMA, noun: "Notebook", copies: false };
+
 fn state(session: Session) -> State {
     let held = session.local::<Held>();
     held.0.get_value().unwrap_or_else(|| {
@@ -164,8 +167,12 @@ struct CopiedCell {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Chain {
+    /// Which Notebook it is, in a workbook with several. `dna_kit::kept` gives it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
     #[serde(default)]
     layout: Layout,
+    #[serde(default)]
     cells: Vec<Item>,
     /// An anchor on the worksheet that holds the Notebook's own formulas. The sheet is known by this,
     /// not by its name: a person may rename it, and may have a sheet with the same name.
@@ -427,6 +434,18 @@ impl State {
         }
     }
 
+    /// Another Notebook is open: what was chosen and begun in the one before it is done.
+    fn turn(self) {
+        self.item.set(None);
+        self.draft.set(None);
+        self.linked.set(None);
+        self.prose_editor.set(None);
+        self.inserter.set(None);
+        self.function_form.set(None);
+        self.tree.set(None);
+        self.author.close();
+    }
+
     /// Moving to another cell closes an open Markdown cell, unless its words are still to be saved.
     fn leave_prose(self, to: AnchorId) {
         let Some((_, open)) = self.prose_editor.get_untracked().filter(|(_, open)| *open != to) else {
@@ -472,11 +491,8 @@ fn snapshot(session: Session, watch: Watch<query::ViewPartOf>) -> Result<Snapsho
     if part.body.opaque {
         return Err("This version of DNA Calc cannot read the workbook’s views.".into());
     }
-    let document = part
-        .body
-        .documents
-        .iter()
-        .find(|doc| doc.view.0 == ID && doc.sheet.is_none());
+    let document = NOTEBOOKS.open_in(session, &part)
+        .or_else(|| part.body.documents.iter().find(|doc| doc.view.0 == ID && doc.sheet.is_none()));
     let (doc, chain) = match document {
         Some(ViewDocumentFacts {
             id,

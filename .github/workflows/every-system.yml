@@ -83,7 +83,7 @@ jobs:
       - shell: bash
         env:
           ONLY: ${{ inputs.only }}
-        run: cargo xtask systems tests --shard ${{ matrix.shard }}/3 --only "$ONLY" --out target/systems
+        run: cargo xtask systems tests --shard ${{ matrix.shard }}/${{ inputs.only && 1 || 3 }} --only "$ONLY" --out target/systems
       - name: Disk left
         if: always()
         shell: bash
