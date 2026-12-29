@@ -142,6 +142,79 @@ fn formula_limit() {
 }
 
 #[test]
+fn manual_list() {
+    use calc_skin::query::Query;
+    let connect = |host: &SkinHost| host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let reopen = |host: &SkinHost| {
+        let saved = host.with_session(SelectionCause::Open, |session| {
+            let mut bytes = Vec::new();
+            session.save(&Default::default(), &mut bytes).unwrap();
+            bytes
+        });
+        let book = HostSession::open(Arc::new(MemorySource::new(saved)), &Default::default(), Default::default()).unwrap();
+        assert_eq!(book.calc_mode(), calc_host::CalcMode::Manual);
+        SkinHost::new(book)
+    };
+    let enter = |at, text: &str| Change::Model(ModelChange::Enter { at, text: text.into(), over: false });
+    let number = |n: f64| RawValue::Number { bits: n.to_bits() };
+    for (first, reload, calculate) in [("2", true, false), ("=1+1", false, false), ("=1+1", true, true), ("=1+1", true, false)] {
+        let (original, sheet) = blank();
+        let (a1, a2, b1) = (Key(sheet.0, sheet.1, 1, 1), Key(sheet.0, sheet.1, 2, 1), Key(sheet.0, sheet.1, 1, 2));
+        let selected = Area(b1, b1);
+        let rule = ValidationRule { allow: ValidationAllow::List, first: "=$A$1:$A$2".into(), ..Default::default() };
+        {
+            let port = connect(&original);
+            let mut commit = edits(&original, &port);
+            commit(vec![enter(a1, first), enter(a2, "4")]).unwrap();
+            commit(vec![Change::Model(ModelChange::SetValidationRule { selected, rule: Box::new(rule.clone()) })]).unwrap();
+            port.run(Operation::SetCalculation(CalculationMode::Manual)).unwrap();
+            while original.advance() {}
+        }
+        let host = if reload { reopen(&original) } else { original };
+        let port = connect(&host);
+        if calculate {
+            port.run(Operation::Calculate { scope: SourceRef::Workbook }).unwrap();
+            while host.advance() {}
+        }
+        let q = query::ValidationRuleFor { selected };
+        assert_eq!(query::ValidationRuleFor::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap().body, rule);
+        let q = query::Cells { interest: Interest::Area(Area(a1, a2)) };
+        let source = query::Cells::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap().body.cells;
+        assert_eq!(source[0].input, first);
+        assert_eq!(source[0].shown.value, number(2.0));
+        assert_eq!(source[1].shown.value, number(4.0));
+        let q = query::ColumnEntries { at: b1, use_validation: true };
+        let list = query::ColumnEntries::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap().body;
+        assert!(list.validation);
+        let accepted = match edits(&host, &port)(vec![enter(b1, "77")]) {
+            Ok(()) => true,
+            Err(Refusal::Validation { target: SourceRef::Cells { areas, .. }, .. }) if areas == [selected] => false,
+            other => panic!("{other:?}"),
+        };
+        println!("{first} reload={reload} calculate={calculate} A1={:?} list={:?} accepted={accepted}",
+            source[0].shown.provenance, list.entries.iter().map(RawValue::display).collect::<Vec<_>>());
+        if accepted {
+            let saved = reopen(&host);
+            let port = connect(&saved);
+            port.run(Operation::Calculate { scope: SourceRef::Workbook }).unwrap();
+            while saved.advance() {}
+            let q = query::Cells { interest: Interest::Area(selected) };
+            let cell = &query::Cells::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap().body.cells[0];
+            assert_eq!(cell.shown.value, number(77.0));
+            saved.read_session(|book| {
+                let h = book.host();
+                let key = CellKey::new(h.sheets()[0].id(), 1, 2).unwrap();
+                let status = h.validation_status(key);
+                println!("saved B1={} audit={status:?}", cell.input);
+                assert!(matches!(status, Some(ValidationStatus::Invalid(_))));
+            }).unwrap();
+        }
+        assert!(!accepted, "Stop must refuse 77");
+        assert_eq!(list.entries, [number(2.0), number(4.0)]);
+    }
+}
+
+#[test]
 fn paste_header() {
     use calc_skin::query::Query;
     for (manual, together, original, header, old) in [
