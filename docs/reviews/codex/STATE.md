@@ -1,6 +1,6 @@
 # Independent review checkpoint
 
-Updated 2026-12-29 13:54 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
+Updated 2026-12-29 13:58 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
 
 Use only codex/findings in both repositories. No production edits. Only cases, scripts, generators and reports, all under docs/reviews/codex. Merge origin/master regularly. Fetch both roughly every 30 minutes, giving new commits priority. Push each finding with `git push origin HEAD:refs/heads/codex/findings`. Never push master. Use this file as the combined checkpoint after each round.
 
@@ -19,7 +19,7 @@ Both repositories fetched 2026-12-29 13:50 UTC. Fetch again by 14:20. Last repor
 
 ### Next work
 
-1. Give new commits priority. Next check 098fb00b7: nested subtotals in inline and named formulas, with an alias or LET, then errors in a row ruled out by an earlier criterion. Check existing creator-subtotal, creator-aggregate-name and other-ep-* cases first. Then 19cbecd1f and 3ecd2c263: long spill chains, blockers and deletion. Moving only a spill anchor was refused on loading earlier, overlapping dc-v3ikr.53.
+1. Give new commits priority. Next check 19cbecd1f and 6e7a7bcdb: long spill chains with an intermediate reader and a switchable indirect reference. Then 3ecd2c263: lookups beside a blocked circular spill, and deletion of either input to a two-variable table. Start the table with a data-table command. The fuzzer rejects data_tables in the opening description. Moving only a spill anchor was refused on loading earlier, overlapping dc-v3ikr.53.
 2. The first 171 scenarios included 60 rejected data table edits. Reran those with the correct D1:E4 rectangle, plus patterns for sorting, displayed precision and names. All 114 corrected inputs ran. Another 36 name changes isolated differences on saving and reentering the @ prefix, overlapping open dc-v3ikr.68 and dc-hkebk. Do not count them as new faults. Trials with 480 results agreed with entry and forced calculation. Sixteen shared range scenarios gave 51,172 comparisons without a discrepancy.
 3. Verified 83 compressed and raw answer files from CalcFunc-Evidence against manifest.tsv. Applied 521,741 distinct numeric argument and answer tuples from 13 functions to the library, excluding errors, unsupported rows and non-normal inputs other than zero. At least one of the Intel or AMD models matched each numeric result. Every direct answer obtained matched the general route for its own mode. This does not select a CPU for a recording of unknown provenance. Check recorded errors next and separate processor-specific cases. Check surviving reader formulas after sorting and filtering tables too.
 
@@ -33,7 +33,7 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in eac
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | ef08af54e472b324117977868247f61128ba1b00 | 31a3d7e4d | 577 | 330 |
+| DnaCalc | ef08af54e472b324117977868247f61128ba1b00 | 873fba29d | 580 | 327 |
 | CalcVBA | 9d679613e2e51de17180f1c883f80b47376a5f25 | 9d679613e | 37 | 0 |
 
 ## Work and proof
@@ -128,6 +128,8 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 - 4e786f5a9 — After the table history checks, toggled iteration around blocked horizontal and vertical spills. Used literals, empty strings and formulas reading the anchor or its spill as blockers. 32 cases, 8,170 comparisons, 160 left out, no alert. All 840 independent checks of numbers, errors and freed cells agreed through calculation and history.
 - ddc3052ba — Does filling an empty cell invalidate a named range even after an unrelated edit? 80 cases with 15, 16, 17, 33 and 65 cells, direct references, names and aliases, a change outside, fill, clear, Undo and Redo. 40,800 comparisons, 80 left out, no alert. All 3,800 independent numeric and Boolean checks agreed.
 - 31a3d7e4d — 32 sheet span variations with edits and sheet moves in automatic and manual modes: 10,296 comparisons, 32 left out, no alert. Direct comparison with the equivalent formula found the two-endpoint failure above. Confirmed in a clean build, both as scenarios and in separate XLSX files. The extra grouping and alias controls are one Excel question, not additional findings.
+- 098fb00b7, 93ec3bcc6 — If a name replaces a direct subtotal without changing its value, do readers count it? Expected inclusion changed as in creator-subtotal-* and creator-nest-spill. 48 cases including LET and spill children: all 2,736 independent checks agreed. Also put the formula in a later criterion and a division error in the excluded result row. 90 cases with five functions, 1 to 4 columns, 6 to 20 cells: all 1,530 checks agreed with selecting the rows first. Together 48,282 property comparisons, 1,218 left out, no alerts.
+- 873fba29d — Verified recording hashes and step order for 23 visibility workbooks. Checked inclusive row endpoints and the filter operations against the recording script. 204 states, 1,279 matched and 22 known differences out of 1,301 formula readings.
 
 ### CalcVBA
 
