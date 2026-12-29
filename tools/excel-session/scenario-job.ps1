@@ -214,6 +214,8 @@ function Invoke-Step($Book, $Step) {
     switch ($op) {
         'set' { $range = Get-StepRange $Book ([string]$Step[1]); Assert-NotPartOfArray $range; Set-Constant $range $Step[2] }
         'type' { $range = Get-StepRange $Book ([string]$Step[1]); Assert-NotPartOfArray $range; $range.Formula = [string]$Step[2] }
+        'merge' { (Get-StepRange $Book ([string]$Step[1])).Merge() }
+        'unmerge' { (Get-StepRange $Book ([string]$Step[1])).UnMerge() }
         'number-format' { (Get-StepRange $Book ([string]$Step[1])).NumberFormat = [string]$Step[2] }
         'displayed-precision' { $Book.PrecisionAsDisplayed = $true }
         'formula' { $range = Get-StepRange $Book ([string]$Step[1]); Assert-NotPartOfArray $range; $range.Formula2 = [string]$Step[2] }

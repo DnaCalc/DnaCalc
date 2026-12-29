@@ -290,6 +290,17 @@ pub fn prepare_edit<'s, 'r>(
     inputs: &'r ModelRoot,
     change: &OpBatch,
 ) -> Result<PreparedEngineChange<'s, 'r>, PrepareError> {
+    prepare_edit_showing(state, inputs, change, &|_| true)
+}
+
+/// [`prepare_edit`] for a workbook that may calculate with precision as displayed: `shows_another` tells whether the
+/// batch gives a cell another number format than it shows now, which may come from the file.
+pub fn prepare_edit_showing<'s, 'r>(
+    state: &'s mut EngineState,
+    inputs: &'r ModelRoot,
+    change: &OpBatch,
+    shows_another: &dyn Fn(CellKey) -> bool,
+) -> Result<PreparedEngineChange<'s, 'r>, PrepareError> {
     let engine = state.revision();
     if change.base != engine || inputs.revision() != engine {
         return Err(PrepareError::StaleBase {
@@ -869,7 +880,7 @@ pub fn prepare_edit<'s, 'r>(
         NodeChange::Replaced { node, .. } | NodeChange::Removed { node, .. } => Some(*node),
         _ => None,
     }));
-    let rounded_again = rounded_again(state, inputs, change, &leaving);
+    let rounded_again = rounded_again(state, change, &leaving, shows_another);
     roots.extend(rounded_again.iter().copied());
     let areas = name_after.is_empty().then(|| {
         let changed = change.operations.iter().filter_map(|op| match op {
@@ -1065,52 +1076,28 @@ fn rows_shown_otherwise(inputs: &ModelRoot, change: &OpBatch) -> Vec<GridArea> {
 /// keeps its value until the array is calculated for another reason (Excel 16.0.20729, dc-v3ikr.45).
 fn rounded_again(
     state: &EngineState,
-    inputs: &ModelRoot,
     change: &OpBatch,
     leaving: &BTreeSet<NodeId>,
+    shows_another: &dyn Fn(CellKey) -> bool,
 ) -> Vec<NodeId> {
-    let mut styles_after = None;
-    let mut formats_after = BTreeMap::new();
+    let mut styles = false;
+    let mut given = BTreeSet::new();
     for op in &change.operations {
         match op {
-            WorkbookOp::SetFormat { at, format } => {
-                formats_after.insert(*at, *format);
+            WorkbookOp::SetFormat { at, .. } => {
+                given.insert(*at);
             }
-            WorkbookOp::SetStyles(styles) => styles_after = Some(styles.as_ref()),
+            WorkbookOp::SetStyles(_) => styles = true,
             _ => {}
         }
     }
-    if !state.displayed_precision || (styles_after.is_none() && formats_after.is_empty()) {
+    if !state.displayed_precision || !(styles || !given.is_empty()) {
         return Vec::new();
     }
-    let definitions = inputs.definitions();
-    let old = definitions.styles().as_ref();
-    let new = styles_after.unwrap_or(old);
-    // A cell without a style of its own here has the file's, an index into the same table.
-    let redefined = styles_after.is_some()
-        && (0..old.cell_formats.len() as u32)
-            .any(|style| old.number_format_code(style) != new.number_format_code(style));
-    let shows_another = |at: CellKey| {
-            let given = definitions.cell_format(at);
-            let before = given.or_else(|| old.runs.get(at));
-            let after = formats_after
-                .get(&at)
-                .copied()
-                .unwrap_or(given)
-                .or_else(|| new.runs.get(at));
-            match (before, after) {
-                (None, None) => redefined,
-                (Some(before), Some(after)) => {
-                    old.number_format_code(before) != new.number_format_code(after)
-                        || (before != after && old.number_format_code(before).is_none())
-                }
-                _ => true,
-            }
-        };
     state
         .nodes()
         .filter(|node| !leaving.contains(&node.id()))
-        .filter(|node| (styles_after.is_some() || formats_after.contains_key(&node.anchor())) && shows_another(node.anchor()))
+        .filter(|node| (styles || given.contains(&node.anchor())) && shows_another(node.anchor()))
         .map(|node| node.id())
         .collect()
 }

@@ -2109,6 +2109,41 @@ impl EngineState {
         self.hold_result(at, FormulaResult::Calculated { value, calculation })
     }
 
+    /// The formulas whose own number, or one they spill, `round` gives another value for its cell, each with what it
+    /// then shows, for [`EngineState::hold_value`] and [`EngineState::hold_spill`].
+    pub fn shown_rounded(&self, round: &dyn Fn(CellKey, f64) -> Option<f64>) -> Vec<(CellKey, calc_value::CalcValue, Option<Spill>)> {
+        let shown = |at: CellKey, value: calc_value::CalcValue| match value.core_ref() {
+            calc_value::CoreRef::Number(number) => match round(at, number) {
+                Some(rounded) if rounded.to_bits() != number.to_bits() => (calc_value::CalcValue::number(rounded), true),
+                _ => (value, false),
+            },
+            _ => (value, false),
+        };
+        let mut changed = Vec::new();
+        for (at, result) in self.results() {
+            let value = match result {
+                FormulaResult::Calculated { value, .. } => value.clone(),
+                FormulaResult::FileCached(cached) => cached.value().to_value(),
+                FormulaResult::NotModeled { .. } => continue,
+            };
+            let (value, mut differs) = shown(at, value);
+            let spill = self.spills.get(at).or_else(|| self.cached_arrays.get(at)).cloned().map(|spill| {
+                let other = std::cell::Cell::new(false);
+                let spill = spill.rounded(|at, value| {
+                    let (value, differs) = shown(at, value);
+                    other.set(other.get() | differs);
+                    Ok::<_, std::convert::Infallible>(value)
+                });
+                differs |= other.get();
+                spill.expect("no cell is refused")
+            });
+            if differs {
+                changed.push((at, value, spill));
+            }
+        }
+        changed
+    }
+
     /// Shows `spill` around its anchor, as [`EngineState::hold_result`] shows the anchor's own value, unless it meets
     /// another.
     pub fn hold_spill(&mut self, spill: Spill) {

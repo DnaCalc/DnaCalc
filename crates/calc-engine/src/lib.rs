@@ -139,7 +139,7 @@ pub use detached::{
 pub use detached::{NameCalculationProgress, NameCalculationResult, NameCalculationWork};
 pub use edit::{
     CommitReceipt, InputSeed, NodeChange, PrepareError, PreparedEngineChange, commit_edit,
-    prepare_edit,
+    prepare_edit, prepare_edit_showing,
 };
 pub use data_table::{TrialRefusal, Trials, shown_call};
 pub use external::AsyncReturns;
