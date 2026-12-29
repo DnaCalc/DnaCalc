@@ -430,6 +430,11 @@ pub trait UserFunction: fmt::Debug {
     fn allows_concurrent_async(&self) -> bool {
         false
     }
+    /// The function gives the same value for the same arguments and does nothing else, so a data table or a trial
+    /// can call it for values that no cell has.
+    fn allows_trials(&self) -> bool {
+        false
+    }
     /// Return the registration's explicit permission to reevaluate a completed attempt.
     fn reevaluation_policy(&self) -> Option<UserReevaluationReason> {
         None

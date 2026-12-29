@@ -212,9 +212,9 @@ pub(super) fn parse_interior_patch(call: &Call<'_>) -> Result<InteriorPatch, Aut
     let mut patch = InteriorPatch::default();
     match call.member.name.as_str() {
         // `Interior.Color = xlNone`
-        "Color" if integral_format_arg(call)? == NO_COLOR => patch.pattern = Some("none".into()),
-        "Color" => patch.color = Some(FillColor::Rgb(rgb_arg(call)?)),
-        "PatternColor" => patch.pattern_color = Some(FillColor::Rgb(rgb_arg(call)?)),
+        "Color" if color_or_true(call)? == NO_COLOR => patch.pattern = Some("none".into()),
+        "Color" => patch.color = Some(FillColor::Rgb(rgb_text(color_or_true(call)?))),
+        "PatternColor" => patch.pattern_color = Some(FillColor::Rgb(rgb_text(integral_format_arg(call)?))),
         "PatternThemeColor" => patch.pattern_color = Some(FillColor::Theme(theme_color_arg(call)?)),
         "ThemeColor" => patch.color = Some(FillColor::Theme(theme_color_arg(call)?)),
         "TintAndShade" => patch.tint = Some(tint_arg(call)?),
@@ -255,13 +255,15 @@ pub(super) fn parse_interior_patch(call: &Call<'_>) -> Result<InteriorPatch, Aut
     Ok(patch)
 }
 
-fn rgb_arg(call: &Call<'_>) -> Result<String, AutoError> {
+/// The color of a fill, which takes True as 1. Those of fonts, borders and tabs refuse it (Excel 16.0.20729).
+fn color_or_true(call: &Call<'_>) -> Result<i32, AutoError> {
+    if matches!(call.arg(0), AutoValue::Bool(true)) { Ok(1) } else { integral_format_arg(call) }
+}
+
+fn rgb_text(number: i32) -> String {
     // A number below 0 is white (Excel 16.0.20729).
-    let rgb = match integral_format_arg(call)? {
-        ..0 => WHITE,
-        rgb => rgb & WHITE,
-    };
-    Ok(format!("{:06X}", reverse_rgb(rgb as u32)))
+    let rgb = if number < 0 { WHITE } else { number & WHITE };
+    format!("{:06X}", reverse_rgb(rgb as u32))
 }
 
 pub(in crate::automation) fn cell_fill(host: &HostState, style: u32) -> Result<Option<&Fill>, AutoError> {

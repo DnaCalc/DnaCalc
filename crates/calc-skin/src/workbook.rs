@@ -460,6 +460,15 @@ pub enum WorkbookQuery {
     /// For each formula cell and one cell that it reads: whether the formula gives more or less when that cell's
     /// number goes up a little and the others stay. At most [`MOST_RESPONSES`]. New in 1.117.
     Responses { of: Vec<(Key, Key)> },
+    /// What the workbook calculates from and to: the cells a person would change, and the results nothing else is
+    /// calculated from. New in 1.118.
+    Drivers { scope: SourceRef },
+    /// What `results` would show if other cells held other values, once for each of `states`. A cell that a state
+    /// leaves out stays as it is. Nothing is written and nothing on the worksheet changes. At most [`MOST_TRIALS`]
+    /// results over all states; the answer can hold fewer states than were asked when their time is over. New in 1.118.
+    Trials { states: Vec<Vec<(Key, RawValue)>>, results: Vec<Key> },
+    /// The scenarios of a worksheet with the values they hold. New in 1.118.
+    ScenarioCases { sheet: Sheet },
     ViewPart,
     Notes {
         anchor: Option<AnchorId>,
@@ -1964,7 +1973,10 @@ pub enum ModelChange {
         scenario: crate::ScenarioRef,
         areas: Vec<Area>,
     },
-    /// Rename or remove a native Scenario Manager record.
+    /// Keep these values as a scenario of the worksheet, as Scenario Manager's Add does with the values typed there.
+    /// The cells stay as they are. New in 1.118.
+    SaveScenarioValues { scenario: crate::ScenarioRef, values: Vec<(Key, RawValue)> },
+    /// Rename or remove a native Scenario Manager record, or give it other values.
     EditScenario { scenario: crate::ScenarioRef, change: ScenarioChange },
     /// Restore the exact authored literals from the open workbook to the chosen bound inputs.
     ResetInputs { inputs: Vec<Bound> },
@@ -3289,6 +3301,54 @@ pub struct DefinedNameText {
 pub enum ScenarioChange {
     Rename { to: String },
     Remove,
+    /// Other changing cells and values in place of those it has. New in 1.118.
+    Values { values: Vec<(Key, RawValue)> },
+}
+
+/// The most [`Driver`]s of each kind that [`WorkbookQuery::Drivers`] tells about.
+pub const MOST_DRIVERS: usize = 200;
+
+/// The most results, over all states, that one [`WorkbookQuery::Trials`] asks for.
+pub const MOST_TRIALS: usize = 20_000;
+
+/// Where a calculation begins and ends. New in 1.118.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Drivers {
+    /// Numbers someone typed that formulas read: the named ones first, then those that most formulas read.
+    pub inputs: Vec<Driver>,
+    /// Formulas with a number that no other number is calculated from: the named ones first, then those that read most.
+    pub results: Vec<Driver>,
+    /// How many more there are of each.
+    pub more_inputs: u64,
+    pub more_results: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Driver {
+    pub at: Key,
+    /// Its defined name.
+    pub name: Option<String>,
+    /// The text beside or above it.
+    pub label: Option<String>,
+    /// How many formulas read an input, or how many cells a result reads.
+    pub links: u64,
+}
+
+/// What a cell would show in one state of a [`WorkbookQuery::Trials`]. New in 1.118.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TrialAnswer {
+    /// Its value, and the text of that value in the cell's number format.
+    Shows { value: RawValue, text: String },
+    /// It can't be told without a calculation of the workbook, for this reason.
+    Withheld { reason: String },
+}
+
+/// A scenario and what it puts in its changing cells. New in 1.118.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScenarioCase {
+    pub scenario: crate::ScenarioInfo,
+    pub comment: Option<String>,
+    pub values: Vec<(Key, RawValue)>,
 }
 
 /// The most pairs of cells that one [`WorkbookQuery::Responses`] asks about.

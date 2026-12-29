@@ -69,20 +69,10 @@ pub(crate) fn sum_error(a: f64, b: f64, sum: f64) -> f64 {
     (a - (sum - taken)) + (b - taken)
 }
 
-/// A polynomial, its coefficients in ascending degree, with each product and each sum stored.
+/// A polynomial, its coefficients in ascending degree, with each product and each sum stored. Whether it uses fused
+/// operations is chosen when the crate is built (PF.3); the answer is the same.
 pub(super) fn polynomial(x: f64, coefficients: impl DoubleEndedIterator<Item = f64>) -> Option<f64> {
-    #[cfg(target_arch = "x86_64")]
-    if std::arch::is_x86_feature_detected!("fma") {
-        // SAFETY: the processor has what the function is compiled for.
-        return unsafe { polynomial_fused(x, coefficients) };
-    }
-    polynomial_by::<{ cfg!(target_arch = "aarch64") }>(x, coefficients)
-}
-
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "fma")]
-unsafe fn polynomial_fused(x: f64, coefficients: impl DoubleEndedIterator<Item = f64>) -> Option<f64> {
-    polynomial_by::<true>(x, coefficients)
+    polynomial_by::<{ cfg!(any(target_arch = "aarch64", target_feature = "fma")) }>(x, coefficients)
 }
 
 #[inline(always)]
@@ -222,11 +212,15 @@ mod tests {
             let (x, coefficients) = numbers.split_first().expect("nine numbers");
             let coefficients = coefficients.iter().copied();
             let chain = stored_steps::<Soft>(*x, coefficients.clone());
-            for found in [super::polynomial(*x, coefficients.clone()), super::polynomial_by::<false>(*x, coefficients)] {
+            for found in [
+                super::polynomial(*x, coefficients.clone()),
+                super::polynomial_by::<true>(*x, coefficients.clone()),
+                super::polynomial_by::<false>(*x, coefficients),
+            ] {
                 sure += usize::from(found.is_some());
                 assert!(found.is_none_or(|found| found.to_bits() == chain.to_bits()), "{numbers:?}: {found:?}, {chain:e}");
             }
         }
-        assert!(sure > 30_000, "most polynomials take the short way: {sure}");
+        assert!(sure > 45_000, "most polynomials take the short way: {sure}");
     }
 }

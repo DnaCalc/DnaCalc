@@ -1,6 +1,7 @@
 //! The rules of a board: which lists a workbook has, what their columns hold, which values make the lanes, and the
 //! formulas that ask the engine for counts, totals and rows. The view works out no number itself.
 
+pub(crate) use dna_kit::array_text::{typed, values};
 use calc_skin::grid::{Area, Key};
 use calc_skin::{RawValue, TableInfo, WorkbookCell, address::column_letters};
 use std::collections::BTreeMap;
@@ -164,40 +165,6 @@ pub fn lengths(lists: &[Source]) -> String {
         format!("IFERROR(MATCH(0,BYROW({all},LAMBDA(r,COUNTA(r))),0)-1,ROWS({all}))")
     };
     format!("=HSTACK({})", lists.iter().map(one).collect::<Vec<_>>().join(","))
-}
-
-/// The values of an answer, an array written as in a formula or one value, row by row. An error gives nothing.
-pub fn values(literal: &str) -> Vec<String> {
-    typed(literal).into_iter().map(|(value, _)| value).collect()
-}
-
-/// The same, each with whether it is text.
-fn typed(literal: &str) -> Vec<(String, bool)> {
-    let mut rest = literal.strip_prefix('{').and_then(|rest| rest.strip_suffix('}')).unwrap_or(literal);
-    let mut values = Vec::new();
-    if rest.starts_with('#') {
-        return values;
-    }
-    while !rest.is_empty() {
-        if let Some(text) = rest.strip_prefix('"') {
-            let mut end = 0;
-            while let Some(at) = text[end..].find('"') {
-                end += at;
-                if !text[end + 1..].starts_with('"') {
-                    break;
-                }
-                end += 2;
-            }
-            values.push((text[..end].replace("\"\"", "\""), true));
-            rest = text.get(end + 1..).unwrap_or_default();
-        } else {
-            let end = rest.find([',', ';']).unwrap_or(rest.len());
-            values.push((rest[..end].to_owned(), false));
-            rest = &rest[end..];
-        }
-        rest = rest.strip_prefix([',', ';']).unwrap_or(rest);
-    }
-    values
 }
 
 /// What a column holds.

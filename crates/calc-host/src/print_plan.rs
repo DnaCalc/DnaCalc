@@ -8,6 +8,7 @@ use crate::printing::{Geometry, PageBreak as ModelBreak, PageSettings, PrintLimi
 use crate::value::{CellKey, GridArea};
 use calc_session_types::grid::Area;
 use calc_value::SheetId;
+use std::collections::BTreeMap;
 
 /// The geometry pagination reads: sizes, the default font's rates and the merges.
 pub fn print_geometry(host: &HostState, sheet: SheetId) -> Geometry {
@@ -65,18 +66,31 @@ pub fn page_settings(host: &HostState, sheet: SheetId) -> PageSettings {
     }
 }
 
-/// The rows or columns `spans` in order, those that touch as one.
-fn joined(spans: impl Iterator<Item = (u32, u32)>) -> Vec<(u32, u32)> {
-    let mut spans: Vec<_> = spans.collect();
-    spans.sort_unstable();
-    let mut out: Vec<(u32, u32)> = Vec::new();
-    for (first, last) in spans {
-        match out.last_mut() {
-            Some(before) if first <= before.1.saturating_add(1) => before.1 = before.1.max(last),
-            _ => out.push((first, last)),
-        }
+/// Whether cells with the format `format` show something without a value: a fill or a border.
+fn shows(styles: &calc_doc_model::StyleTable, format: u32) -> bool {
+    let Some(own) = styles.cell_formats.get(format as usize) else { return false };
+    let parent = own.xf_id.and_then(|id| styles.cell_style_formats.get(id as usize));
+    let fill = own.fill_id.or_else(|| parent.and_then(|parent| parent.fill_id)).and_then(|id| styles.fills.get(id as usize));
+    let border = own.border_id.or_else(|| parent.and_then(|parent| parent.border_id)).and_then(|id| styles.borders.get(id as usize));
+    let named = |name: &Option<String>| name.as_deref().is_some_and(|name| name != "none");
+    fill.is_some_and(|fill| fill.gradient.is_some() || named(&fill.pattern_type))
+        || border.is_some_and(|border| {
+            [&border.left, &border.right, &border.top, &border.bottom, &border.diagonal].into_iter().flatten().any(|edge| named(&edge.style))
+        })
+}
+
+/// Rows or columns, by the format that they have to the edge of the sheet.
+#[derive(Default)]
+struct Spans(BTreeMap<u32, Vec<(u32, u32)>>);
+
+impl Spans {
+    fn add(&mut self, format: u32, first: u32, last: u32) {
+        self.0.entry(format).or_default().push((first, last));
     }
-    out
+
+    fn hold(&self, format: u32, first: u32, last: u32) -> bool {
+        self.0.get(&format).is_some_and(|spans| spans.iter().any(|span| span.0 <= first && last <= span.1))
+    }
 }
 
 /// The print ranges: the print area, else the used area, formatted cells and merges, extended to
@@ -150,17 +164,29 @@ pub fn print_areas(
             right = right.max(cell.column());
         }
     }
-    // The format of whole columns or rows prints where something else reaches, and adds no pages of its own. Where columns
-    // and rows cross, their format comes in pieces, of which only the last reaches the edge.
+    // Only a fill (white too) or a border adds pages: of a cell of its own, or of whole columns, which count to the right
+    // alone. Whole rows and the whole sheet add none (Excel 16.0.20729, 28 December 2026: printing/print-extent.tsv).
     let mut regions = crate::format_regions(host, GridArea::full_sheet(sheet))?;
-    regions.retain(|region| region.format != 0);
-    let rows = joined(regions.iter().filter(|r| r.area.last().column() == calc_value::MAX_COLUMNS).map(|r| (r.area.first().row(), r.area.last().row())));
-    let columns = joined(regions.iter().filter(|r| r.area.last().row() == calc_value::MAX_ROWS).map(|r| (r.area.first().column(), r.area.last().column())));
-    let within = |spans: &[(u32, u32)], first: u32, last: u32| {
-        spans[..spans.partition_point(|span| span.0 <= first)].last().is_some_and(|span| last <= span.1)
-    };
-    for area in regions.iter().map(|region| &region.area) {
-        if within(&rows, area.first().row(), area.last().row()) || within(&columns, area.first().column(), area.last().column()) {
+    let mut shown = BTreeMap::new();
+    regions.retain(|region| *shown.entry(region.format).or_insert_with(|| shows(host.styles(), region.format)));
+    // Where columns and rows cross, their format comes in pieces, of which only the last reaches the edge.
+    let corner = regions.iter().find(|region| (region.area.last().row(), region.area.last().column()) == (calc_value::MAX_ROWS, calc_value::MAX_COLUMNS));
+    let background = corner.map(|region| region.format);
+    let mut rows = Spans::default();
+    let mut columns = Spans::default();
+    for (area, format) in regions.iter().map(|region| (region.area, region.format)) {
+        if area.last().column() == calc_value::MAX_COLUMNS {
+            rows.add(format, area.first().row(), area.last().row());
+        } else if area.last().row() == calc_value::MAX_ROWS {
+            columns.add(format, area.first().column(), area.last().column());
+            // Columns that look as the sheet does to its last cell are its background.
+            if background != Some(format) {
+                right = right.max(area.last().column());
+            }
+        }
+    }
+    for (area, format) in regions.iter().map(|region| (region.area, region.format)) {
+        if rows.hold(format, area.first().row(), area.last().row()) || columns.hold(format, area.first().column(), area.last().column()) {
             continue;
         }
         bottom = bottom.max(area.last().row());

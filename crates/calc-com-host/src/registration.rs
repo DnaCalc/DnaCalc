@@ -17,13 +17,13 @@
 use std::path::{Path, PathBuf};
 
 /// The ProgID a client passes to `CreateObject`.
-pub const PROG_ID: &str = "DnaCalc.Application";
+pub const PROG_ID: &str = calc_identity::THIS.com.prog_id;
 /// The versioned ProgID.
-pub const VERSION_PROG_ID: &str = "DnaCalc.Application.1";
+pub const VERSION_PROG_ID: &str = calc_identity::THIS.com.version_prog_id;
 /// DnaCalc.Application's class id (`calc_com_host::APPLICATION_CLSID`), independent of Excel's.
-pub const CLSID: &str = "{B363DB86-B412-4C60-91F2-9D538F75BB65}";
+pub const CLSID: &str = calc_identity::THIS.com.clsid;
 /// The library id of DNA Calc's own type library.
-pub const LIBID: &str = "{7C1E5A42-3D9B-4F60-A6B1-5E2D8C4F9A17}";
+pub const LIBID: &str = calc_identity::THIS.com.libid;
 /// The type library's version.
 pub const TYPELIB_VERSION: &str = "1.0";
 /// The name of the manifest file written beside the type library.
@@ -514,7 +514,7 @@ mod tests {
         }
         let server = entries.iter().find(|e| e.key.ends_with("LocalServer32")).unwrap();
         assert_eq!(server.value, "\"C:\\App\\dna-calc-desktop.exe\"");
-        assert!(owns("dnacalc.application\\clsid") && !owns("Excel.Application") && !owns("DnaCalc.ApplicationX"));
+        assert!(owns(&format!("{}\\clsid", PROG_ID.to_lowercase())) && !owns("Excel.Application") && !owns(&format!("{PROG_ID}X")));
         assert!(!owns("CLSID\\{00024500-0000-0000-C000-000000000046}"));
     }
 
@@ -536,7 +536,7 @@ mod tests {
         assert_eq!(Manifest::load(&manifest), Some(written));
         let (mode, lines) = status(&registry, &manifest);
         assert_eq!(mode, 1, "{lines:?}");
-        assert_eq!(registry.get("DnaCalc.Application\\CLSID", ""), Some(CLSID.to_owned()));
+        assert_eq!(registry.get(&format!("{PROG_ID}\\CLSID"), ""), Some(CLSID.to_owned()));
         assert_eq!(registry.outside, before.0, "Excel's keys are unchanged");
         // Registering again with a manifest present rewrites in place.
         register(&mut registry, &Memory::default(), exe, &tlb, &manifest).unwrap();
@@ -610,7 +610,7 @@ mod tests {
         assert!(registry.keys.is_empty(), "{:?}", registry.keys.keys());
         assert_eq!(registry.outside, excel(), "Excel's keys are unchanged");
 
-        registry.set("DnaCalc.Application\\CLSID", "", "{0}").unwrap();
+        registry.set(&format!("{PROG_ID}\\CLSID"), "", "{0}").unwrap();
         assert!(register_library(&mut registry, &none, dll, &tlb).is_err());
         let _ = std::fs::remove_dir_all(folder);
     }

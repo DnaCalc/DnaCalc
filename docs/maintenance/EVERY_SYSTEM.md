@@ -11,7 +11,7 @@ kept in this repository. It says whether DNA Calc is the same everywhere.
 | Name | Machine at GitHub | Processor |
 |---|---|---|
 | `windows-x64` | `windows-2025` | Intel or AMD |
-| `windows-arm64-as-x64` | `windows-11-arm` | ARM, running the program for Intel: CalcVBA's machine code can't be built for Windows on ARM yet |
+| `windows-arm64-as-x64` | `windows-11-arm` | ARM, running the program for Intel: CalcVBA's machine code could not be built for Windows on ARM before 29 December 2026; `-F 'inputs[arm]=true'` builds DNA Calc for ARM itself |
 | `linux-x64` | `ubuntu-24.04` | Intel or AMD. The others are compared with it |
 | `linux-arm64` | `ubuntu-24.04-arm` | ARM |
 | `mac-arm64` | `macos-26` for the tests, `macos-15` for the values and libraries | Apple M |
@@ -25,6 +25,7 @@ kept in this repository. It says whether DNA Calc is the same everywhere.
 | `program` | The page in Chrome, Firefox and Safari, the window on Windows, the package for the Mac, the published Windows installer |
 | `mac-numerics` | The last bits of the functions on the Mac, a program of its own |
 | `dotnet-for-add-ins` | Which .NET add-ins get on a Windows machine without .NET |
+| `visual-studio` | Visual Studio 2026 or 2022 opens an Excel-DNA project, starts the published DNA Calc with F5 and stops in the add-in |
 | `ci` | The old check of every push. It stays switched off |
 
 `every-system` runs every night at 02:40 in Johannesburg with the parts `tests` and `values`. The newest result is its latest run:
@@ -54,7 +55,10 @@ The parts of `every-system`, several with commas:
 The parts of `program` are `browsers`, `window`, `mac` and `installer`. Its input `suite` chooses the `core` cases or the `full` ones.
 Building the page takes nearly an hour, so a try can take the page of an earlier run, and one group of cases:
 `-f 'inputs[parts]=safari' -f 'inputs[page]=<number of that run>' -f 'inputs[group]=classic'`. The files of a run are kept for 90 days.
-The window's cases run with `--one-window`, since a second workbook otherwise gets a window that the driver doesn't see.
+The window's cases run with `--one-window`, since a second workbook otherwise gets a window that the driver doesn't see. With `--save-dir` the
+program also opens no dialog of the system: nobody would answer it, and nothing calculates behind an open dialog.
+Take the page of an earlier run only while the page and its cases haven't changed since. The window's cases go in twelve shares
+(`--share K/12`) on four machines, because the page starts slower there with every group.
 
 The part `libraries` tries the packages of a release, `inputs[source]`. To try packages before they are released, give a commit and
 let it make them first:

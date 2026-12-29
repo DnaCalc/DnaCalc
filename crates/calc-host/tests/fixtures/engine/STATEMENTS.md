@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **710 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **737 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,11 +26,11 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 710 or select a group](#run-from-the-repository-root).
+[Run all 737 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
-This snapshot covers all 829 workbooks on 28 December 2026. Only the cases under "Open", two `fuzz-*` cases, two cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 895 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -60,16 +60,143 @@ This snapshot covers all 829 workbooks on 28 December 2026. Only the cases under
 | A what-if table whose input cell is deleted | The table stays and shows `#REF!`, with `=TABLE(,#REF!)`. CalculateRowMajorOrder and Range.Calculate leave its cells. | `table-input-deleted*`, `table-range-calculate` |
 | Sums near zero in a name | The last addition of a name's formula is adjusted near zero, also in an array of one element. | `near-zero-lambda` |
 | The input cell of a what-if table during a trial | It holds the trial value and no formula: ISFORMULA is FALSE, FORMULATEXT #N/A, and SUBTOTAL counts it although a subtotal stands there. Hidden and filtered rows still count as such. | `ms-trialinput-*`, `cw-trialinput-*` |
+| A what-if table whose input cell belongs to an array | All its cells show `#REF!` for as long as the input cell holds an array formula (dynamic or Ctrl+Shift+Enter, also of one cell or blocked) or lies in what one fills. | `gc-trialspill-*`, `trialarray-*` |
+| When a what-if table calculates again | The input cell is no precedent of the table, and a change does not travel through cells that a volatile input cell makes calculate every time. The table keeps its values until its formulas or its row or column values are entered, a change reaches them another way, or everything is calculated. Then the whole table is calculated. | `other-trialform-*`, `trialstale-*`, `trialdue-*` |
+| A what-if table over RAND | It was refused. Each cell draws its own numbers now, also through cells that do not read the input cell. | tests/acceptance.rs of calc-engine |
+| Arrays in the trials of what-if tables and of the What-if view | A trial gives what an entry gives where arrays grow into one cell, where the changed cell stood in an array's way or in what it fills, for an array in one cell, and for SUBTOTAL over an array of subtotals. | `trialmeet-*`, tests/trials.rs of calc-host |
+| A formula sorted past the edge of the sheet | A range with one end past the edge keeps its part on the sheet, as `=SUM(F1:F2)` for `=SUM(F1:F3)` one row up. With both ends past it is `#REF!`, as in a copy. | `creator-sortrefs-*` |
 | Part of a spill copied under manual calculation | Until it is calculated the copy shows the values of all copied cells, as a spill of that size. | `other-spillpaste-*` |
 | Names that follow a formula cut to another sheet | The other sheet gets the name only when the formula uses it as a name without its sheet, and neither that sheet nor the workbook has one. A text, INDIRECT, `Grid!UnitPrice` and a variable of LET take nothing along. | `other-cutname-*` |
 | Long chains of spills that read each other's second cell | They all settle, however long the chain is. DNA Calc stopped after 32 rounds and refused the rest. | `gc-wave-*` |
 | A minus directly before a zero | It is part of the number each time a formula is read: a file's `=--0` is `=-0` once opened. `=- 0` stays. | `signed-zeros` |
+| A range written over every row or column | `=ROWS(A1:A1048576)` shows and saves as `=ROWS(A:A)`, and `A1:XFD1` as `1:1`, unless only one end is fixed. In memory it keeps both ends, so a fill down gives `#REF!` until the file is opened again. Inserted and deleted rows leave it whole. | `other-copyedge-*`, `wholelines-*` |
+| Number formats under precision as displayed | Every format given calculates what is volatile, also of an empty cell or one that has the format already, but a formula whose format stays is not calculated. Setting the option again calculates everything. Under manual calculation it only rounds what the cells show, and what reads them waits. | `ms-showspill-*`, `showspill-general`, tests/manual_calculation.rs of calc-host |
 
 | Open | What Excel does | Workbooks |
 |---|---|---|
 | All data rows of a table deleted with their sheet rows | Excel deletes all rows but one, calculates, and empties the last without calculating. So a reader shows the last row's value until the next calculation. DNA Calc shows 0 at once. Automatic calculation only. | `list-rows-all-deleted` |
+| Two arrays that grow into the same free cell at once | The array that has the cell keeps it. Otherwise neither the place nor the direction decides: the same change can end one way the first time and the other way the second. DNA Calc takes the first cell in row order. | `twospills-*`, `trialmeet-two-spills` |
+| A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 
 ## Further experiments
+
+### Changing a name can change the text of a formula that uses it
+
+[Mynda Treacy's INDEX examples](https://www.myonlinetraininghub.com/5-excel-index-function-secrets) use numbered areas in the order supplied. That prompted a comparison of two adjacent areas with one range covering the same cells. We tested how [implicit intersection](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/eval/refops.rs#L168-L186) and [INDIRECT](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/reference/text.rs#L1063-L1084) respond to changing the definition of `Pieces`, initially `Grid!$A$1:$A$2`.
+
+- In [union](other-areaorder-union/scenario.json), step 1 changes the name to two areas, A1:A2 and A3:A4. D1 gives `#VALUE!` in both engines. Excel's `FORMULATEXT(D1)` keeps `=@Pieces` while DNA Calc returns `=Pieces`. The worksheet's length calculation gives 8 (`n:4020000000000000`) versus 7 (`n:401c000000000000`). Full calculation leaves this difference intact. Entering the formula after creating the union reproduces it.
+- [Narrowing the name to A1](other-areaorder-one/scenario.json) produces the same text difference even though D1 stays 1. Extending the name to A1:A4 as one area keeps both engines in agreement.
+- [Parenthesizing the original two-cell reference](other-areaorder-paren/scenario.json) leaves `AREAS(Pieces)` at 1 and `SUM(Pieces)` at 3. Excel's `SUM(INDIRECT("Pieces"))` changes from 3 to `#REF!` (`e:2023`). DNA Calc refuses that evaluation. Defining two adjacent areas gives the same refusal, while the single four-cell range works. Editing A2 still updates the direct sum.
+
+Restoring the original name restores agreement in every case. The four refusals below count two observations in each of two workbooks.
+
+```powershell
+cargo xtask scenario --case other-areaorder-fresh --case other-areaorder-long --case other-areaorder-one --case other-areaorder-paren --case other-areaorder-two --case other-areaorder-union --case other-areaorder-whole --out target/area-order
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `dfef5e0be682` were compared across 7 workbooks and 43 states. Of 152 formula readings, 136 matched and 12 differed. DNA Calc refused 4 readings. A fresh Excel session reproduced all 43 states in 7 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [DNA Calc / Implicit intersection of a name](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/eval/refops.rs#L168-L186) | [other-areaorder-fresh](other-areaorder-fresh/scenario.json) | Enter the intersection after defining the union. | 4 | 0 |
+| [DNA Calc / Implicit intersection of a name](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/eval/refops.rs#L168-L186) | [other-areaorder-long](other-areaorder-long/scenario.json) | Extend the name to the same four cells in a single area. | 0 | 0 |
+| [DNA Calc / Implicit intersection of a name](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/eval/refops.rs#L168-L186) | [other-areaorder-one](other-areaorder-one/scenario.json) | Narrow the name to one cell and restore it. | 4 | 0 |
+| [DNA Calc / INDIRECT and defined names](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/reference/text.rs#L1063-L1084) | [other-areaorder-paren](other-areaorder-paren/scenario.json) | Wrap the original reference in parentheses. Read the name directly and through INDIRECT. | 0 | 2 |
+| [DNA Calc / INDIRECT and defined names](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/reference/text.rs#L1063-L1084) | [other-areaorder-two](other-areaorder-two/scenario.json) | Define the name as two adjacent areas. Read it directly and through INDIRECT. | 0 | 2 |
+| [DNA Calc / Implicit intersection of a name](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/eval/refops.rs#L168-L186) | [other-areaorder-union](other-areaorder-union/scenario.json) | Expand a name from a single area to two adjacent areas. Check the explicit intersection and its formula text. | 4 | 0 |
+| [DNA Calc / INDIRECT and defined names](https://github.com/DnaCalc/DnaCalc/blob/dfef5e0be682790ef339c3eba13520f7c68550e8/crates/calc-fml/src/reference/text.rs#L1063-L1084) | [other-areaorder-whole](other-areaorder-whole/scenario.json) | Extend the name as a single area. Read it directly and through INDIRECT. | 0 | 0 |
+
+### Setting displayed precision again can recalculate a spill
+
+[Microsoft](https://support.microsoft.com/en-us/excel/set-rounding-precision) describes how displayed precision affects numbers. These experiments ask when a new format takes effect. With A1 set to 3, B1 spills `=SEQUENCE(2)/A1`. We enable precision as displayed and give B2 the format `0.00`. D1 reads B2 and D2 sums `B1#`.
+
+- In the [control](ms-showspill-child/scenario.json), both engines keep B2 at `n:3fe5555555555558` (about 0.666667) through ordinary calculation. Full calculation gives 0.67 (`n:3fe570a3d70a3d71`).
+- [Set the same option again](ms-showspill-again/scenario.json) at step 3 and Excel immediately gives 0.67. DNA Calc keeps the earlier value. The Excel driver assigns `PrecisionAsDisplayed = $true` each time. [DNA Calc returns early](https://github.com/DnaCalc/DnaCalc/blob/35fcccdf919f0e8f5367811c674ebdfafa8f3922/crates/calc-host/src/session.rs#L2866-L2869) when already enabled.
+- [Assign General to B1](ms-showspill-general/scenario.json), its existing format, and the result reverses. Excel keeps the earlier value and DNA Calc gives 0.67. Both differences survive ordinary calculation and disappear on full calculation. Changing B1 to `0.0` instead updates B2 immediately in both engines.
+- With [INDIRECT](ms-showspill-volatile/scenario.json) reading A1, Excel gives 0.67 at step 2 as soon as B2 is formatted. DNA Calc reports pending recalculation and keeps the earlier value until ordinary calculation.
+
+All five differing states also affect D1 and D2. The runner counts B1 as a mismatch in each because its spill differs or calculation is pending. B1's own numeric bits agree.
+
+```powershell
+cargo xtask scenario --case ms-showspill-again --case ms-showspill-change --case ms-showspill-child --case ms-showspill-general --case ms-showspill-volatile --out target/show-spill
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `35fcccdf919f` were compared across 5 workbooks and 33 states. Of 99 formula readings, 84 matched and 15 differed. A fresh Excel session reproduced all 33 states in 5 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Set rounding precision](https://support.microsoft.com/en-us/excel/set-rounding-precision) | [ms-showspill-again](ms-showspill-again/scenario.json) | Enable precision as displayed again after formatting only the second spill cell. | 6 | 0 |
+| [Microsoft / Set rounding precision](https://support.microsoft.com/en-us/excel/set-rounding-precision) | [ms-showspill-change](ms-showspill-change/scenario.json) | Change the anchor from General to one decimal place after formatting the spill child. | 0 | 0 |
+| [Microsoft / Set rounding precision](https://support.microsoft.com/en-us/excel/set-rounding-precision) | [ms-showspill-child](ms-showspill-child/scenario.json) | Format only the second cell of a spill after enabling precision as displayed. Compare ordinary and full calculation. | 0 | 0 |
+| [Microsoft / Set rounding precision](https://support.microsoft.com/en-us/excel/set-rounding-precision) | [ms-showspill-general](ms-showspill-general/scenario.json) | Assign General to the anchor, which already uses General, after formatting only the spill child. | 6 | 0 |
+| [Microsoft / Set rounding precision](https://support.microsoft.com/en-us/excel/set-rounding-precision) | [ms-showspill-volatile](ms-showspill-volatile/scenario.json) | Use INDIRECT to read the same divisor. Change the format of only the spill child. | 3 | 0 |
+
+### Two formulas that Excel reports as identical can fill differently
+
+The [DNA Calc reference rules](https://github.com/DnaCalc/DnaCalc/blob/35fcccdf919f0e8f5367811c674ebdfafa8f3922/crates/calc-fml/src/reference/transform.rs#L1374-L1388) distinguish a copy from a sort at the sheet edge. We tried filling from an explicit range that spans every row or column. Both engines agree on the filled values. The difference appears in worksheet formulas that read the source text.
+
+- In [reenter](other-copyedge-reenter/scenario.json), step 1 assigns `=ROWS(A1:A1048576)` to C3. Both engines return 1,048,576. Excel's `FORMULATEXT(C3)` gives `=ROWS(A:A)` and its length is 10 (`n:4024000000000000`). DNA Calc keeps the explicit endpoints and returns length 18 (`n:4032000000000000`). Filling down gives `#REF!` in both engines.
+- At step 3, enter exactly the shorthand Excel just reported. Both text readers now agree. Filling down gives 1,048,576. Restoring the original input reproduces the difference and the next fill gives `#REF!` again. The text difference survives full calculation and rebuild.
+- In [opened](other-copyedge-opened/scenario.json), Excel saves the original explicit input as `ROWS(A:A)` in the worksheet XML. After reopening, both engines fill down successfully. Fixing only the last row also gives agreement, with 1,048,575 rows in the filled range.
+- The same distinction applies across a row. Excel reports `=COLUMNS(1:1)` with length 13, while DNA Calc reports `=COLUMNS(A1:XFD1)` with length 17.
+
+```powershell
+cargo xtask scenario --case other-copyedge-fixed --case other-copyedge-opened --case other-copyedge-reenter --case other-copyedge-width --out target/copy-edge
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `35fcccdf919f` were compared across 4 workbooks and 23 states. Of 82 formula readings, 62 matched and 20 differed. A fresh Excel session reproduced all 23 states in 4 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [DNA Calc / Relative references in copies and sorts](https://github.com/DnaCalc/DnaCalc/blob/35fcccdf919f0e8f5367811c674ebdfafa8f3922/crates/calc-fml/src/reference/transform.rs#L1374-L1388) | [other-copyedge-fixed](other-copyedge-fixed/scenario.json) | Anchor only the last row. Check the text and row count after filling down. | 0 | 0 |
+| [DNA Calc / Relative references in copies and sorts](https://github.com/DnaCalc/DnaCalc/blob/35fcccdf919f0e8f5367811c674ebdfafa8f3922/crates/calc-fml/src/reference/transform.rs#L1374-L1388) | [other-copyedge-opened](other-copyedge-opened/scenario.json) | Enter the same formula before saving the workbook. Reopen it and fill down. | 0 | 0 |
+| [DNA Calc / Relative references in copies and sorts](https://github.com/DnaCalc/DnaCalc/blob/35fcccdf919f0e8f5367811c674ebdfafa8f3922/crates/calc-fml/src/reference/transform.rs#L1374-L1388) | [other-copyedge-reenter](other-copyedge-reenter/scenario.json) | Fill down, re-enter the displayed shorthand and fill again. Restore the explicit endpoints and repeat. | 12 | 0 |
+| [DNA Calc / Relative references in copies and sorts](https://github.com/DnaCalc/DnaCalc/blob/35fcccdf919f0e8f5367811c674ebdfafa8f3922/crates/calc-fml/src/reference/transform.rs#L1374-L1388) | [other-copyedge-width](other-copyedge-width/scenario.json) | Enter both endpoints of a full row and fill right. Read the formula and its length. | 8 | 0 |
+
+### Sorting a formula can shorten its range at the edge of a sheet
+
+[Peter Lo, section 2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) warns about relative references to cells outside the sorted area. We tested what happens when sorting moves only part of a referenced range past the first or last row.
+
+- In [clip](creator-sortrefs-clip/scenario.json), the first sort moves B3 up to B2. Excel changes `=SUM(F1:F3)` to `=SUM(F1:F2)` and returns 33 (`n:4040800000000000`). DNA Calc writes `=SUM(#REF!)` and returns `e:2023`. In Excel, editing F3 has no effect and editing F2 changes the sum to 36. Sorting back gives `=SUM(F2:F3)` and 61. The difference survives full calculation and rebuild.
+- Excel keeps even a single surviving cell as `F1:F1`. If both cells leave the sheet, both engines return `#REF!`. Fixing the first row with `F$1` also gives agreement. At the bottom edge Excel shortens the range to `F1048575:F1048576` and counts two rows. DNA Calc returns `#REF!`.
+- In [manual mode](creator-sortrefs-manual/scenario.json), both engines move the saved 66 with the formula at step 2. The formula texts already differ. Calculating B2 alone reveals 33 versus `#REF!` at step 3. The dependent C1 still shows 1 until ordinary calculation gives 34 versus `#REF!`. Across the six books, 20 formula texts differ in addition to the value comparisons below.
+
+```powershell
+cargo xtask scenario --case creator-sortrefs-bottom --case creator-sortrefs-clip --case creator-sortrefs-fixed --case creator-sortrefs-gone --case creator-sortrefs-manual --case creator-sortrefs-one --out target/sort-refs
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `3231776f0e1b` were compared across 6 workbooks and 37 states. Of 45 formula readings, 22 matched and 23 differed. A fresh Excel session reproduced all 37 states in 6 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Peter Lo / Sorting cells that contain formulas, §2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) | [creator-sortrefs-bottom](creator-sortrefs-bottom/scenario.json) | Move a formula down one row across the lower sheet boundary. Count the surviving rows and sort back. | 4 | 0 |
+| [Peter Lo / Sorting cells that contain formulas, §2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) | [creator-sortrefs-clip](creator-sortrefs-clip/scenario.json) | Move a sum up one row. Edit a cell that left the range and a cell still in it, then reverse the sort. | 6 | 0 |
+| [Peter Lo / Sorting cells that contain formulas, §2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) | [creator-sortrefs-fixed](creator-sortrefs-fixed/scenario.json) | Fix only the first row of the same range and repeat the edits and reverse sort. | 0 | 0 |
+| [Peter Lo / Sorting cells that contain formulas, §2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) | [creator-sortrefs-gone](creator-sortrefs-gone/scenario.json) | Move the same sum up two rows so neither cell of the reference remains on the sheet. | 0 | 0 |
+| [Peter Lo / Sorting cells that contain formulas, §2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) | [creator-sortrefs-manual](creator-sortrefs-manual/scenario.json) | Sort in manual mode, calculate just the moved formula, then calculate its dependent. | 9 | 0 |
+| [Peter Lo / Sorting cells that contain formulas, §2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) | [creator-sortrefs-one](creator-sortrefs-one/scenario.json) | Leave just one cell of the range on the sheet and sort back. | 4 | 0 |
+
+### What-if tables can keep the previous results after an input formula changes
+
+The [array check in DNA Calc](https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296) can return `#REF!` for every output when the table runs. These tests ask when Excel updates those outputs. Each table substitutes D4 (7) for B1 and evaluates both `=B1` and the independent `=40+2`.
+
+- In [direct](other-trialform-direct/scenario.json), both engines open with `#REF!` in E4 and F4. At step 1 replace `=INDIRECT("A1")` with `=A1`. Both read the new formula and B1 stays 1. Excel keeps both errors (`e:2023`) through ordinary calculation. DNA Calc immediately returns 7 (`n:401c000000000000`) and 42 (`n:4045000000000000`). Full calculation restores agreement.
+- The previous formula matters. Replace `=OFFSET(A1,0,0)` with `=INDIRECT("A1")` and Excel keeps 7 and 42 through ordinary calculation while DNA Calc returns two errors. Editing D4 to 11 brings both to `#REF!`. Start with `=A1` and the same replacement gives two errors immediately in both engines.
+- Switching from `=A1` to INDIRECT and back leaves Excel showing the errors until an edit to A1. Even changing B1 from INDIRECT to `=2` leaves the errors in place through ordinary calculation, despite B1 changing value. Editing D4 then gives 11 and 42 in both engines.
+
+```powershell
+cargo xtask scenario --case other-trialform-control --case other-trialform-direct --case other-trialform-offset --case other-trialform-roundtrip --case other-trialform-value --out target/trial-forms
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `4c3f82c16004` were compared across 5 workbooks and 30 states. Of 150 formula readings, 134 matched and 16 differed. A fresh Excel session reproduced all 30 states in 5 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [DNA Calc / What-if inputs and array formulas](https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296) | [other-trialform-control](other-trialform-control/scenario.json) | Start with a direct reference instead of OFFSET, then make exactly the same switch to INDIRECT and trial edit. | 0 | 0 |
+| [DNA Calc / What-if inputs and array formulas](https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296) | [other-trialform-direct](other-trialform-direct/scenario.json) | Replace a saved INDIRECT input with a direct reference to the same cell. Compare ordinary and full calculation. | 4 | 0 |
+| [DNA Calc / What-if inputs and array formulas](https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296) | [other-trialform-offset](other-trialform-offset/scenario.json) | Replace a saved OFFSET input with INDIRECT and change the trial value after ordinary calculation. | 4 | 0 |
+| [DNA Calc / What-if inputs and array formulas](https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296) | [other-trialform-roundtrip](other-trialform-roundtrip/scenario.json) | Switch a direct input to INDIRECT and back. Change its precedent after ordinary calculation. | 4 | 0 |
+| [DNA Calc / What-if inputs and array formulas](https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296) | [other-trialform-value](other-trialform-value/scenario.json) | Replace INDIRECT with a constant formula that changes the input value. | 4 | 0 |
 
 ### A spill at a what-if input changes even an independent result
 
@@ -1529,13 +1656,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 710 cases against saved Excel readings.
+# Replay all 737 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
-# Replay the 146 cases from other implementations and conformance reports.
+# Replay the 162 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 522 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 544 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.
@@ -1699,6 +1826,28 @@ Twenty-five more followed on the same day, on what the repairs left open:
 | [circle-part](circle-part/scenario.json), [circle-part-five](circle-part-five/scenario.json), [circle-part-off](circle-part-off/scenario.json), [table-range-calculate](table-range-calculate/scenario.json) | Range.Calculate on part of a circle, and on a what-if table. |
 | [show-rows-filter](show-rows-filter/scenario.json), [subtotal-nested](subtotal-nested/scenario.json), [near-zero-lambda](near-zero-lambda/scenario.json), [toolpak-shown](toolpak-shown/scenario.json), [signed-zeros](signed-zeros/scenario.json) | Rows shown under a filter, nested totals, sums near zero, and formula texts. |
 | [table-input-deleted](table-input-deleted/scenario.json), [table-input-deleted-manual](table-input-deleted-manual/scenario.json), [reference-deleted-manual](reference-deleted-manual/scenario.json), [list-rows-all-deleted](list-rows-all-deleted/scenario.json), [list-rows-all-deleted-manual](list-rows-all-deleted-manual/scenario.json), [transposed-whole-lines](transposed-whole-lines/scenario.json) | What stays when the cells a formula names are deleted, and whole rows and columns pasted transposed. |
+
+Six more followed on what-if tables, after the cases gc-trialspill-*:
+
+| Cases | What Excel answered |
+|---|---|
+| [trialarray-legacy-anchor](trialarray-legacy-anchor/scenario.json), [trialarray-legacy-child](trialarray-legacy-child/scenario.json), [trialarray-legacy-single](trialarray-legacy-single/scenario.json) | An input cell of a Ctrl+Shift+Enter array gives `#REF!` too, the only cell of one included. |
+| [trialarray-blocked](trialarray-blocked/scenario.json) | A blocked anchor as input gives `#REF!`; the blocking cell as input gives values until the way is free. |
+| [trialarray-two-inputs](trialarray-two-inputs/scenario.json), [trialarray-manual](trialarray-manual/scenario.json) | One of two input cells in a spill is enough. Under manual calculation the change shows at the next calculation. |
+
+Eight more asked when such a table calculates again, after the cases other-trialform-*. One rule fits all answers:
+a change stops at cells that are calculated every time anyway, and a table is no such cell when its input cell alone
+is volatile.
+
+| Cases | What Excel answered |
+|---|---|
+| [trialstale-from](trialstale-from/scenario.json), [trialstale-to](trialstale-to/scenario.json) | A volatile formula in the input cell (OFFSET, RAND, NOW, an IF with RAND in the branch not taken), or in a cell it reads, keeps its replacement from the table. An ordinary one does not. |
+| [trialstale-refresh](trialstale-refresh/scenario.json), [trialdue-rows](trialdue-rows/scenario.json) | Entering a formula or a row or column value of the table calculates the whole table. The input cell, its precedents, Range.Calculate, Worksheet.Calculate and F9 do not. |
+| [trialstale-header](trialstale-header/scenario.json), [trialdue-changes](trialdue-changes/scenario.json) | A volatile cell that reaches the table past its input cell makes it calculate every time. |
+| [trialdue-unread](trialdue-unread/scenario.json) | A table whose formulas do not read the input cell does not notice its change, not even to an array. |
+| [trialstale-manual](trialstale-manual/scenario.json) | Under manual calculation the same holds at the next calculation. |
+
+`trialstale-draws` of the same set is not here, because its RAND cells never compare.
 
 What no workbook here can show: how often a function is called, which needs a
 function that counts, and what conditional formats do during a range calculation.
@@ -2044,3 +2193,24 @@ formula values that differed across all states, including downstream cells.
 | [PhpSpreadsheet #707](https://github.com/PHPOffice/PhpSpreadsheet/issues/707) | [other-php-average-anchor](other-php-average-anchor/scenario.json) | Use a single-cell average range beside a full-size control. Change a selected cell outside the explicit address, then an excluded cell. | 0 |
 | [PhpSpreadsheet #707](https://github.com/PHPOffice/PhpSpreadsheet/issues/707) | [other-php-average-manual](other-php-average-manual/scenario.json) | After an out-of-range edit compare ordinary calculation with a targeted recalculation of the two averages. | 0 |
 | [PhpSpreadsheet #707](https://github.com/PHPOffice/PhpSpreadsheet/issues/707) | [other-php-average-shift](other-php-average-shift/scenario.json) | Insert a row inside the criteria and data ranges, populate it, then delete a different entry. | 0 |
+
+### Counts that follow cells they do not name, and arrays that meet
+
+An independent review of the engine asked these. Excel's COUNTBLANK over blank rows, and DCOUNT over rows below the data, follow what other cells of the sheet hold, and keep their result until everything is calculated.
+
+| Workbook | What Excel does |
+|---|---|
+| [outside-countblank](outside-countblank/scenario.json) | A number beside or below the counted cells changes the count at the next full calculation only. After a counted cell is cleared the count differs from the one of a full calculation, and DNA Calc gives the latter at once. |
+| [outside-dcount](outside-dcount/scenario.json) | The same for DCOUNT. A formula that names the cell too gets the new count at once. |
+| [trialmeet-grows](trialmeet-grows/scenario.json) | In a trial with a blank the array fills the input cell, and with a number there it is `#SPILL!`. |
+| [trialmeet-blocker](trialmeet-blocker/scenario.json), [trialmeet-boxed](trialmeet-boxed/scenario.json), [trialmeet-subtotals](trialmeet-subtotals/scenario.json), [trialmeet-two-spills](trialmeet-two-spills/scenario.json) | Each asks for a trial and then enters the same value. |
+| [twospills-open](twospills-open/scenario.json), [twospills-open-turned](twospills-open-turned/scenario.json), [twospills-down-last](twospills-down-last/scenario.json), [twospills-right-last](twospills-right-last/scenario.json), [twospills-readers](twospills-readers/scenario.json), [twospills-far](twospills-far/scenario.json) | Which of two arrays gets a cell that both want, with other histories and places. |
+| [trialmeet-clear](trialmeet-clear/scenario.json) | Cells in an array's way are cleared and filled again, and a value takes the place of the array's formula. |
+| [trialmeet-computed-automatic](trialmeet-computed-automatic/scenario.json), [trialmeet-computed-manual](trialmeet-computed-manual/scenario.json) | A formula that finds a table's cell through INDIRECT, only after another input changed, has the table's new value. |
+| [trialmeet-faces](trialmeet-faces/scenario.json) | A LAMBDA value shows as `#CALC!` in a table's cell too, and an array in one cell shows its first value. |
+| [trialmeet-precision](trialmeet-precision/scenario.json) | Under precision as displayed 2.34 entered in a cell with the format `0.0` is 2.3. The table's own value 1.27 for that cell stays 1.27. |
+| [trialmeet-waiting](trialmeet-waiting/scenario.json) | Under manual calculation Range.Calculate on the table leaves it as it is. The next calculation gives each trial the new values, also of a formula that only one trial reads. |
+| [sortrefs-mixed](sortrefs-mixed/scenario.json) | Ranges with a fixed end, whole rows, several columns and ends in the other order are shortened by a sort past the edge. The same formulas copied there are `#REF!`. |
+| [wholelines-entered](wholelines-entered/scenario.json), [wholelines-opened](wholelines-opened/scenario.json) | The same formulas over every row or column, entered and read from a file, are filled down. Where a relative end moves, the entered ones give `#REF!` and those from the file do not. A range over the whole sheet gives `#REF!` in both. |
+| [wholelines-copied](wholelines-copied/scenario.json) | A copy to another column works and one to another row gives `#REF!`. Inserted or deleted rows leave `=ROWS(A1:A1048576)` at 1,048,576. |
+| [showspill-general](showspill-general/scenario.json) | Under precision as displayed a new format of a spill's first cell calculates the spill, the one it has already does not, and one of its other cells waits. Four more workbooks of that round hold RAND and are tests of calc-host instead. |

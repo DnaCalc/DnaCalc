@@ -424,6 +424,10 @@ fn transform_index(index: u32, change: Change, max: u32) -> Option<u32> {
 /// Ported from OxCalc's `transform_structural_axis_range`: where a run of positions goes; `None`
 /// when every one of them is deleted or pushed past the edge.
 fn transform_range(start: u32, end: u32, change: Change, max: u32) -> Option<(u32, u32)> {
+    // A run over the whole sheet stays whole, however it was written (engine case wholelines-copied).
+    if (start, end) == (1, max) && !matches!(change, Change::Delete(1, count) if count >= max) {
+        return Some((start, end));
+    }
     match change {
         Change::Insert(before, count) => {
             if before > end {
@@ -1380,7 +1384,8 @@ pub fn relocated(text: &str, from: CellKey, to: CellKey, catalog: &dyn Reference
 }
 
 /// [`relocated`] for a formula that a sort moves: a reference that names a sheet, its own too, stays as it is
-/// (Excel 16.0.20729: `=Other!A1` sorted from row 1 to row 3 is still `=Other!A1`).
+/// (Excel 16.0.20729: `=Other!A1` sorted from row 1 to row 3 is still `=Other!A1`), and a range that goes past the
+/// edge of the sheet with one end keeps its part on the sheet ([`shortened`]).
 pub fn relocated_sorted(text: &str, from: CellKey, to: CellKey, catalog: &dyn ReferenceCatalog) -> Option<String> {
     let a1 = ReferenceNotation::A1;
     convert_notation_impl(text, (from, to), a1, a1, None, catalog, Placing::Sorted)
@@ -1454,6 +1459,33 @@ fn transposed(shape: ReferenceShape, from: CellKey, to: CellKey, reads_copied: b
         }
     };
     turned.unwrap_or(ReferenceShape::Deleted)
+}
+
+/// The range `shape` of a formula that a sort moves to `to`, without its rows and columns past the edge of the sheet:
+/// `=SUM(F1:F3)` moved up a row is `=SUM(F1:F2)`, and `=SUM(F1:F2)` is `=SUM(F1:F1)` (Excel 16.0.20729, engine cases
+/// creator-sortrefs-*). A range with both ends past it stays, and is `#REF!` as in a copy.
+fn shortened(shape: ReferenceShape, to: CellKey) -> ReferenceShape {
+    let within = |one: AxisRef, other: AxisRef, anchor: u32, limit: u32| {
+        let (at, across) = (one.at(anchor), other.at(anchor));
+        let inside = |at: i64| (1..=i64::from(limit)).contains(&at);
+        if inside(at) || !inside(across) {
+            return one;
+        }
+        AxisRef::Relative((at.clamp(1, i64::from(limit)) - i64::from(anchor)) as i32)
+    };
+    let rows = |one, other| within(one, other, to.row(), MAX_ROWS);
+    let columns = |one, other| within(one, other, to.column(), MAX_COLUMNS);
+    match shape {
+        ReferenceShape::Area { first, last } => ReferenceShape::Area {
+            first: super::CellRef { row: rows(first.row, last.row), column: columns(first.column, last.column) },
+            last: super::CellRef { row: rows(last.row, first.row), column: columns(last.column, first.column) },
+        },
+        ReferenceShape::Rows { first, last } => ReferenceShape::Rows { first: rows(first, last), last: rows(last, first) },
+        ReferenceShape::Columns { first, last } => {
+            ReferenceShape::Columns { first: columns(first, last), last: columns(last, first) }
+        }
+        other => other,
+    }
 }
 
 /// Spell an invariant R1C1 name definition as the document stores it in A1 notation.
@@ -1576,6 +1608,7 @@ fn convert_notation_impl(
                 let copied = copied.is_some_and(|area| area.intersection(source).is_some());
                 transposed(shape, at, placed, copied)
             }
+            Placing::Sorted => shortened(shape, placed),
             _ => shape,
         };
         let shape = reference_type.map_or(shape, |reference_type| {

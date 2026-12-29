@@ -565,6 +565,8 @@ pub struct EngineState {
     /// Whether recalculations leave the cells of data tables, and the formulas that read only
     /// through them, uncalculated (L3, dc-m3u): Excel's "Automatic except for data tables".
     pub(crate) tables_deferred: bool,
+    /// The tables that keep their values although something they follow from changed ([`crate::table_waits`]).
+    pub(crate) table_waits: crate::table_waits::TableWaits,
     /// Counts the changes to the published spills' areas and to the nodes' anchors, which the
     /// readers of a node depend on beside the graph's edges (dc-10d9).
     pub(crate) spill_epoch: u64,
@@ -951,6 +953,7 @@ impl EngineState {
             circular_reported: self.circular_reported,
             entered: self.entered.clone(),
             tables_deferred: self.tables_deferred,
+            table_waits: self.table_waits.clone(),
             spill_epoch: self.spill_epoch,
             readers_cache: ReadersCache::default(),
             anchor_epoch: self.anchor_epoch,
@@ -966,6 +969,8 @@ impl EngineState {
         if self.callables == next {
             return;
         }
+        // The functions that every workbook has come first. They say nothing of the others, whose saved values stay.
+        let first = self.callables.is_empty();
         let affected: BTreeSet<_> = self
             .bindings
             .iter()
@@ -978,10 +983,10 @@ impl EngineState {
                         .any(|proof| !next.validates(proof)),
                     Binding::Refused(NotModeled::Compile(
                         calc_fml::CompileError::NotModelled {
-                            gap: calc_fml::Gap::UnknownFunction { .. },
+                            gap: calc_fml::Gap::UnknownFunction { spelling },
                             ..
                         },
-                    )) => true,
+                    )) => !first || next.contains(spelling),
                     _ => false,
                 };
                 (changed
@@ -1163,6 +1168,7 @@ impl EngineState {
             entry_log: Vec::new(),
             circular_reported: None,
             tables_deferred: false,
+            table_waits: Default::default(),
             spill_epoch: 0,
             readers_cache: ReadersCache::default(),
             anchor_epoch: 0,
@@ -1223,18 +1229,21 @@ impl EngineState {
     pub fn needs_recalc(&self, inputs: &ModelRoot) -> bool {
         let required = self.contract.demanded.iter();
         self.pending.iter().chain(required).chain(&self.range_redemand).any(|node| {
-            !(self.tables_deferred
-                && self.node(*node).is_some_and(|record| {
-                    crate::data_table::is_table_cell(inputs, record.anchor())
-                }))
+            !self.node(*node).is_some_and(|record| self.table_cell_waits(inputs, *node, record.anchor()))
         })
+    }
+
+    /// Whether the node `node` at `at` is a cell of a what-if table that the next recalculation leaves as it is:
+    /// tables are deferred, or what changed does not reach this one ([`crate::table_waits`]).
+    pub(crate) fn table_cell_waits(&self, inputs: &ModelRoot, node: NodeId, at: CellKey) -> bool {
+        self.table_waits.keeps(node) || self.tables_deferred && crate::data_table::is_table_cell(inputs, at)
     }
 
     /// [`EngineState::needs_recalc`] for more than the formulas that call a volatile function, which a new clock alone
     /// makes pending.
     pub fn needs_recalc_beyond_volatile(&self) -> bool {
         let required = self.pending.iter().chain(self.contract.demanded.iter()).chain(&self.range_redemand);
-        required.into_iter().any(|node| !self.volatile.contains(node))
+        required.into_iter().any(|node| !self.volatile.contains(node) && !self.table_waits.keeps(*node))
     }
 
     /// Whether a formula's shown value waits for a calculation, one that has been asked for or not: also a data
@@ -1242,7 +1251,9 @@ impl EngineState {
     /// circular reference and their readers do not count, which every calculation calculates again.
     pub fn formulas_wait(&self) -> bool {
         let waiting = self.pending.iter().chain(self.contract.demanded.iter()).chain(&self.range_redemand);
-        waiting.into_iter().any(|node| !self.cycle_members.contains(node) && self.node(*node).is_some())
+        waiting.into_iter().any(|node| {
+            !self.cycle_members.contains(node) && !self.table_waits.keeps(*node) && self.node(*node).is_some()
+        })
     }
 
     /// Whether every calculation has something to calculate, whatever was edited: a formula that reads a volatile
@@ -1259,10 +1270,7 @@ impl EngineState {
         let ignored = !self.last_calculation_iterated;
         self.pending.iter().chain(&self.range_redemand).any(|node| {
             !(ignored && self.cycle_members.contains(node))
-                && !(self.tables_deferred
-                    && self.node(*node).is_some_and(|record| {
-                        crate::data_table::is_table_cell(inputs, record.anchor())
-                    }))
+                && !self.node(*node).is_some_and(|record| self.table_cell_waits(inputs, *node, record.anchor()))
         })
     }
 
@@ -1512,6 +1520,7 @@ impl EngineState {
         let outdated = self.outdated_results(inputs);
         debug_assert_eq!(outdated, self.outdated_results_of_all(inputs), "the candidates cover every outdated result");
         pending.extend(outdated);
+        pending.retain(|node| !self.table_waits.keeps(*node));
         let mut cells: Vec<CellKey> = dirty_closure(self, inputs, pending, &areas)
             .members()
             .iter()
@@ -2102,6 +2111,41 @@ impl EngineState {
         self.hold_result(at, FormulaResult::Calculated { value, calculation })
     }
 
+    /// The formulas whose own number, or one they spill, `round` gives another value for its cell, each with what it
+    /// then shows, for [`EngineState::hold_value`] and [`EngineState::hold_spill`].
+    pub fn shown_rounded(&self, round: &dyn Fn(CellKey, f64) -> Option<f64>) -> Vec<(CellKey, calc_value::CalcValue, Option<Spill>)> {
+        let shown = |at: CellKey, value: calc_value::CalcValue| match value.core_ref() {
+            calc_value::CoreRef::Number(number) => match round(at, number) {
+                Some(rounded) if rounded.to_bits() != number.to_bits() => (calc_value::CalcValue::number(rounded), true),
+                _ => (value, false),
+            },
+            _ => (value, false),
+        };
+        let mut changed = Vec::new();
+        for (at, result) in self.results() {
+            let value = match result {
+                FormulaResult::Calculated { value, .. } => value.clone(),
+                FormulaResult::FileCached(cached) => cached.value().to_value(),
+                FormulaResult::NotModeled { .. } => continue,
+            };
+            let (value, mut differs) = shown(at, value);
+            let spill = self.spills.get(at).or_else(|| self.cached_arrays.get(at)).cloned().map(|spill| {
+                let other = std::cell::Cell::new(false);
+                let spill = spill.rounded(|at, value| {
+                    let (value, differs) = shown(at, value);
+                    other.set(other.get() | differs);
+                    Ok::<_, std::convert::Infallible>(value)
+                });
+                differs |= other.get();
+                spill.expect("no cell is refused")
+            });
+            if differs {
+                changed.push((at, value, spill));
+            }
+        }
+        changed
+    }
+
     /// Shows `spill` around its anchor, as [`EngineState::hold_result`] shows the anchor's own value, unless it meets
     /// another.
     pub fn hold_spill(&mut self, spill: Spill) {
@@ -2603,6 +2647,7 @@ impl EngineState {
             self.entered.remove(&node);
             self.refused_file_caches.remove(&node);
             self.changed_inputs.remove(&node);
+            self.table_waits.remove(node);
             self.subtotal_cells.remove(&record.anchor);
             self.pending.remove(&node);
             self.range_redemand.remove(&node);

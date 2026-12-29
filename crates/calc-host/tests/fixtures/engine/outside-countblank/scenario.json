@@ -1,0 +1,83 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "outside-countblank",
+  "shape": [
+    "trialarray"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions from the review of the Solver plan",
+    "statement": "A formula whose answer depends on cells it does not name, and arrays that meet or grow while a what-if table tries a value."
+  },
+  "description": "COUNTBLANK over two blank rows counts a whole empty block of rows. A cell elsewhere on those rows, or below them, is entered and cleared: when does the count change?",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Beside",
+        "cells": {
+          "A33": 9,
+          "B1": "=COUNTBLANK(A17:A18)"
+        }
+      },
+      {
+        "name": "Below",
+        "cells": {
+          "A33": 9,
+          "B1": "=COUNTBLANK(A17:A18)"
+        }
+      },
+      {
+        "name": "Both",
+        "cells": {
+          "A33": 9,
+          "B1": "=COUNTBLANK(A17:A18)"
+        }
+      },
+      {
+        "name": "Reader",
+        "cells": {
+          "A17": 2,
+          "A33": 9,
+          "B1": "=COUNTBLANK(A17:A18)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    [
+      "set",
+      "Beside!C20",
+      1
+    ],
+    [
+      "set",
+      "Reader!A17",
+      1
+    ],
+    [
+      "clear",
+      "Reader!A17"
+    ],
+    [
+      "clear",
+      "Below!A33"
+    ],
+    [
+      "set",
+      "Both!C20",
+      1
+    ],
+    [
+      "formula",
+      "Both!D1",
+      "=B1"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

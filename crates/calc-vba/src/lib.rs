@@ -47,25 +47,10 @@ pub use office::{
 };
 pub use context::{JitReport, LoadContext};
 use runtime::{CodeCache, Module, OwnedSession, Range, SpreadsheetContext, Value};
-use std::{cell::RefCell, collections::BTreeSet, fmt, mem::ManuallyDrop, rc::Rc};
+use std::{cell::RefCell, collections::BTreeSet, fmt, rc::Rc};
 
 thread_local! {
-    static CODE_CACHE: RefCell<ThreadCode> = RefCell::new(ThreadCode(ManuallyDrop::new(CodeCache::new(16,8*1024*1024))));
-}
-
-/// The compiled code of a thread. When it goes, it waits for the thread that still optimizes a large procedure of it.
-/// Windows ends a thread under a lock that every other thread needs to begin or to end, so waiting there would stop the
-/// whole program for ever: there the code of a thread that ends stays in memory, at most the cache's size.
-/// [`clear_code_cache`] frees it before.
-struct ThreadCode(ManuallyDrop<CodeCache>);
-
-impl Drop for ThreadCode {
-    fn drop(&mut self) {
-        if !cfg!(windows) {
-            // SAFETY: dropped once, here, and not used after.
-            unsafe { ManuallyDrop::drop(&mut self.0) }
-        }
-    }
+    static CODE_CACHE: RefCell<CodeCache> = RefCell::new(CodeCache::new(16,8*1024*1024));
 }
 
 /// Whether the program itself adds the procedure `name` of `module` to a project. A person gets no list with it, and nothing
@@ -88,11 +73,11 @@ fn default_backend() -> Backend {
 
 /// Process-local diagnostics for the current thread's bounded immutable-code cache.
 pub fn code_cache_stats() -> calcvba_host::CacheStats {
-    CODE_CACHE.with(|cache| cache.borrow().0.stats())
+    CODE_CACHE.with(|cache| cache.borrow().stats())
 }
 /// Release cached code owners. Live registrations retain code and project state safely.
 pub fn clear_code_cache() {
-    CODE_CACHE.with(|cache| cache.borrow_mut().0.clear());
+    CODE_CACHE.with(|cache| cache.borrow_mut().clear());
 }
 /// Borrow the active worksheet-function invocation context, if any. Workbook hosts use this
 /// inside [`calc_object_model::ObjectModel`] to route UDF `Caller`, `Range.Value2`,
@@ -121,7 +106,6 @@ fn prepare_module(
             .map_err(|_| {
                 runtime::Error::Backend("code cache is already preparing a module".into())
             })?
-            .0
             .prepare(module, backend, model, values_only)
     })
 }

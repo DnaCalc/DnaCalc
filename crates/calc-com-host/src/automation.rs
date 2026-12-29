@@ -21,7 +21,7 @@ use windows::{
 };
 
 /// The CLSID of DnaCalc.Application, independent of the Excel coclass in the descriptor.
-pub const APPLICATION_CLSID: GUID = GUID::from_u128(0xb363db86_b412_4c60_91f2_9d538f75bb65);
+pub const APPLICATION_CLSID: GUID = GUID::from_u128(calc_identity::guid(calc_identity::THIS.com.clsid));
 
 #[implement(IClassFactory, Agile = false)]
 pub(crate) struct Factory(pub(crate) IDispatch);

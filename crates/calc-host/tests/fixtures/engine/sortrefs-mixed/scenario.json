@@ -1,0 +1,82 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "sortrefs-mixed",
+  "shape": [
+    "trialarray"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions from the review of the Solver plan",
+    "statement": "A formula whose answer depends on cells it does not name, and arrays that meet or grow while a what-if table tries a value."
+  },
+  "description": "A sort moves formulas up one row, or left one column, past the edge of the sheet: ranges with one fixed end, whole rows, two columns, and two ranges in one formula. Then a copy of the same formulas.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Rows",
+        "cells": {
+          "A2": 2,
+          "A3": 1,
+          "B3": "=SUM(K1:K$3)",
+          "C3": "=SUM(K$3:K1)",
+          "D3": "=ROWS(1:3)",
+          "E3": "=SUM(K1:L3)",
+          "F3": "=SUM(K1:K2,L1:L3)",
+          "G3": "=SUM(K3:K1)",
+          "H3": "=K1+K2",
+          "K1": 11,
+          "K2": 22,
+          "K3": 33,
+          "L1": 1,
+          "L2": 2,
+          "L3": 3
+        }
+      },
+      {
+        "name": "Copy",
+        "cells": {
+          "A2": 2,
+          "A3": 1,
+          "B3": "=SUM(K1:K$3)",
+          "C3": "=SUM(K$3:K1)",
+          "D3": "=ROWS(1:3)",
+          "E3": "=SUM(K1:L3)",
+          "F3": "=SUM(K1:K2,L1:L3)",
+          "G3": "=SUM(K3:K1)",
+          "H3": "=K1+K2",
+          "K1": 11,
+          "K2": 22,
+          "K3": 33,
+          "L1": 1,
+          "L2": 2,
+          "L3": 3
+        }
+      }
+    ]
+  },
+  "steps": [
+    [
+      "sort",
+      "Rows!A2:H3",
+      1,
+      "asc",
+      false
+    ],
+    [
+      "sort",
+      "Rows!A2:H3",
+      1,
+      "desc",
+      false
+    ],
+    [
+      "copy",
+      "Copy!B3:H3",
+      "Copy!B2"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

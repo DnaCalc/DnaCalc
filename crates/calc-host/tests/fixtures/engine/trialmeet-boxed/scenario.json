@@ -1,0 +1,59 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "trialmeet-boxed",
+  "shape": [
+    "trialarray"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions from the review of the Solver plan",
+    "statement": "A formula whose answer depends on cells it does not name, and arrays that meet or grow while a what-if table tries a value."
+  },
+  "description": "A cell whose value is an array in one cell (INDEX of GROUPBY with a LAMBDA that keeps the group) while the group grows in a trial, then for good.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "B1": 3,
+          "B2": 7,
+          "C1": "=INDEX(GROUPBY(A1:A2,B1:B2,LAMBDA(x,x),0,0),1,2)",
+          "D1": "=C2+0",
+          "G3": "=C1",
+          "H3": "=C2",
+          "I3": "=D1",
+          "F4": 1,
+          "F5": 2
+        },
+        "data_tables": [
+          [
+            "F3:I5",
+            null,
+            "A2"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "set",
+      "Grid!A2",
+      1
+    ],
+    [
+      "set",
+      "Grid!A2",
+      2
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

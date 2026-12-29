@@ -89,6 +89,61 @@ pub fn written_references(text: &str, sheet: &dyn Fn(&str) -> Option<String>) ->
     String::from_utf16(&units).ok()
 }
 
+/// The formula `text`, with its `=`, with each range over every row as its columns and each over every column as its
+/// rows, `None` when it has none. Excel shows and saves `=ROWS(A1:A1048576)` as `=ROWS(A:A)` and `=COLUMNS(A1:XFD1)`
+/// as `=COLUMNS(1:1)`, but fills the former down as `#REF!`, so the stored text keeps its ends. With only one end
+/// fixed, `A1:A$1048576`, it stays as it is (Excel 16.0.20729, engine cases other-copyedge-*).
+pub fn whole_lines(text: &str) -> Option<String> {
+    let edge = |edge: &str| text.as_bytes().windows(edge.len()).any(|part| part.eq_ignore_ascii_case(edge.as_bytes()));
+    if !text.contains(':') || !(edge("1048576") || edge("XFD")) {
+        return None;
+    }
+    let tree = crate::parse_formula(text);
+    if !tree.diagnostics().is_empty() {
+        return None;
+    }
+    // The column and the row of an end, each with its `$`.
+    let parts = |token: &Token| {
+        let text = token.text().to_ascii_uppercase();
+        let digits = text.find(|sign: char| sign.is_ascii_digit())?;
+        let row = digits - usize::from(text[..digits].ends_with('$') && digits > 1);
+        notation::a1_cell(&text).then(|| (text[..row].to_owned(), text[row..].to_owned()))
+    };
+    let whole = |first: &str, last: &str, edge: &str, start: &str| {
+        let fixed = first.starts_with('$');
+        fixed == last.starts_with('$') && first.trim_start_matches('$') == start && last.trim_start_matches('$') == edge
+    };
+    let mut edits: BTreeMap<usize, (usize, String)> = BTreeMap::new();
+    let mut pending = vec![tree.root()];
+    while let Some(node) = pending.pop() {
+        pending.extend(node.child_nodes());
+        let ends: Vec<_> = node.child_nodes().collect();
+        if node.kind() == SyntaxKind::RangeExpr
+            && let [first, last] = ends[..]
+            && let (Some(first), Some(last)) = (end_token(first), end_token(last))
+            && let (Some(low), Some(high)) = (parts(first), parts(last))
+        {
+            let (low, high) = if whole(&low.0, &high.0, "XFD", "A") {
+                (low.1, high.1)
+            } else if whole(&low.1, &high.1, "1048576", "1") {
+                (low.0, high.0)
+            } else {
+                continue;
+            };
+            edits.insert(first.span().start, (first.span().end(), low));
+            edits.insert(last.span().start, (last.span().end(), high));
+        }
+    }
+    if edits.is_empty() {
+        return None;
+    }
+    let mut units: Vec<u16> = text.encode_utf16().collect();
+    for (start, (end, new)) in edits.into_iter().rev() {
+        units.splice(start..end, new.encode_utf16());
+    }
+    String::from_utf16(&units).ok()
+}
+
 /// The token that spells one end of a range, after its qualifier when it has one.
 fn end_token(end: &SyntaxNode) -> Option<&Token> {
     let end = match end.kind() {
@@ -121,7 +176,23 @@ fn span(first: &str, last: &str, sheet: &dyn Fn(&str) -> Option<String>) -> Opti
 
 #[cfg(test)]
 mod tests {
-    use super::written_references;
+    use super::{whole_lines, written_references};
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_range_over_every_row_or_column_shows_as_columns_or_rows() {
+        for (text, shown) in [
+            ("=ROWS(A1:A1048576)", "=ROWS(A:A)"),
+            ("=COLUMNS(A1:XFD1)", "=COLUMNS(1:1)"),
+            ("=ROWS($A$1:$B$1048576)", "=ROWS($A:$B)"),
+            ("=ROWS('My Data'!A1:A1048576)&\"A1:A1048576\"", "=ROWS('My Data'!A:A)&\"A1:A1048576\""),
+        ] {
+            assert_eq!(whole_lines(text).as_deref(), Some(shown), "{text}");
+        }
+        for text in ["=ROWS(A1:A$1048576)", "=ROWS(A2:A1048576)", "=ROWS(A1:A1048575)", "=COLUMNS(B1:XFD1)", "=A1048576", "=ROWS(A:A)"] {
+            assert_eq!(whole_lines(text), None, "{text}");
+        }
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

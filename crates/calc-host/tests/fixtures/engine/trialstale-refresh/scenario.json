@@ -1,0 +1,240 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "trialstale-refresh",
+  "shape": [
+    "trialstale"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions that followed other-trialform-*",
+    "statement": "A what-if table keeps its results when a volatile formula in its input cell is replaced. When does it calculate again?"
+  },
+  "description": "Each table is made stale by replacing OFFSET with INDIRECT in its input cell; then a different change on each sheet asks what calculates it again.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Precedent",
+        "cells": {
+          "A1": 1,
+          "B1": "=OFFSET(A1,0,0)",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Apart",
+        "cells": {
+          "A1": 1,
+          "B1": "=OFFSET(A1,0,0)",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Independent",
+        "cells": {
+          "A1": 1,
+          "B1": "=OFFSET(A1,0,0)",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Reader",
+        "cells": {
+          "A1": 1,
+          "B1": "=OFFSET(A1,0,0)",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Trial",
+        "cells": {
+          "A1": 1,
+          "B1": "=OFFSET(A1,0,0)",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Again",
+        "cells": {
+          "A1": 1,
+          "B1": "=OFFSET(A1,0,0)",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Range",
+        "cells": {
+          "A1": 1,
+          "B1": "=OFFSET(A1,0,0)",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Sheet",
+        "cells": {
+          "A1": 1,
+          "B1": "=OFFSET(A1,0,0)",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "formula",
+      "Precedent!B1",
+      "=INDIRECT(\"A1\")"
+    ],
+    [
+      "formula",
+      "Apart!B1",
+      "=INDIRECT(\"A1\")"
+    ],
+    [
+      "formula",
+      "Independent!B1",
+      "=INDIRECT(\"A1\")"
+    ],
+    [
+      "formula",
+      "Reader!B1",
+      "=INDIRECT(\"A1\")"
+    ],
+    [
+      "formula",
+      "Trial!B1",
+      "=INDIRECT(\"A1\")"
+    ],
+    [
+      "formula",
+      "Again!B1",
+      "=INDIRECT(\"A1\")"
+    ],
+    [
+      "formula",
+      "Range!B1",
+      "=INDIRECT(\"A1\")"
+    ],
+    [
+      "formula",
+      "Sheet!B1",
+      "=INDIRECT(\"A1\")"
+    ],
+    [
+      "set",
+      "Precedent!A1",
+      3
+    ],
+    [
+      "set",
+      "Apart!J9",
+      1
+    ],
+    [
+      "formula",
+      "Independent!F3",
+      "=40+3"
+    ],
+    [
+      "formula",
+      "Reader!E3",
+      "=B1+0"
+    ],
+    [
+      "set",
+      "Trial!D4",
+      7
+    ],
+    [
+      "formula",
+      "Again!B1",
+      "=INDIRECT(\"A1\")"
+    ],
+    [
+      "calculate-range",
+      "Range!E4:F4"
+    ],
+    [
+      "calculate-sheet",
+      "Sheet"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

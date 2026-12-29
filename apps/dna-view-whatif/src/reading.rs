@@ -1,0 +1,500 @@
+//! What the picture is drawn from. The engine tells where the calculation begins and ends, then what the results show
+//! with each input low and high, and then every curve. The view chooses the values to try and draws the answers.
+
+use crate::asking::{self, Ask, BUDGET, Told, Values, number};
+use crate::model::{self, Curve, Input, Scale, Shown};
+use crate::ranges::{self, Ranges};
+use crate::state::State;
+use crate::sure::{self, Runs, Sure};
+use calc_skin::grid::{Key, Sheet};
+use calc_skin::{Driver, RawValue, SourceRef, query};
+use dna_kit::{Live, Session};
+use leptos::prelude::*;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+/// How many inputs are tried for the first picture, and how many of them it shows before the person asks for all.
+const TRIED: usize = 40;
+const SHOWN: usize = 8;
+/// How many results are looked at for the first picture, and the most that stand beside each other.
+const LOOKED: usize = 60;
+pub(crate) const RESULTS: usize = 3;
+/// The most worksheets whose scenarios are read.
+const SHEETS: usize = 4;
+
+/// A cell with what a person calls it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Called {
+    pub at: Key,
+    pub label: String,
+}
+
+/// A saved case: the scenarios of one name, from every worksheet that has one.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Case {
+    pub name: String,
+    pub values: Values,
+    pub sheets: Vec<Sheet>,
+    /// Its worksheet is protected against changes of it.
+    pub fixed: bool,
+}
+
+/// Everything the workbook offers: its inputs and results in the order of the engine, and what they show now.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Offer {
+    pub inputs: Vec<Input>,
+    pub results: Vec<Called>,
+    pub named: Vec<bool>,
+    pub more_inputs: u64,
+}
+
+/// The inputs and results that the picture has, the widest first.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Plan {
+    pub inputs: Vec<Input>,
+    pub results: Vec<Called>,
+    /// How many inputs were tried and are not shown.
+    pub left: usize,
+    /// The values tried for each input.
+    pub case: Values,
+}
+
+/// What a picture was asked for: first the worksheet as it is, then the cases, then the state the curves go through,
+/// then each input over its values, then the map of two inputs.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct About {
+    pub inputs: Vec<Input>,
+    pub results: Vec<Called>,
+    pub cases: Vec<Case>,
+    pub case: Option<String>,
+    pub trial: BTreeMap<Key, f64>,
+    pub sweeps: Vec<Vec<f64>>,
+    pub pair: Option<(usize, usize)>,
+    pub targets: Vec<Option<f64>>,
+}
+
+/// A line of the cases: what it is called, and what its results show.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Line {
+    pub name: Option<String>,
+    /// The inputs it changes, as each shows its value.
+    pub changes: Vec<(String, String)>,
+    /// What each cell of `Drawn::cells` shows.
+    pub cells: Vec<Shown>,
+    pub results: Vec<Shown>,
+}
+
+/// The map of two inputs: rows from the lowest value of the second.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Field {
+    pub across: usize,
+    pub up: usize,
+    /// For each result.
+    pub heights: Vec<Vec<Vec<Shown>>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Drawn {
+    pub about: Arc<About>,
+    /// The inputs of the picture, and the other cells that a case or a trial changes.
+    pub cells: Vec<Called>,
+    pub now: Line,
+    pub cases: Vec<Line>,
+    /// The state that the curves go through, when it is not the worksheet or a case as saved.
+    pub trial: Option<Line>,
+    /// What the inputs show there.
+    pub at: Vec<Shown>,
+    pub here: Vec<Shown>,
+    pub scales: Vec<Option<Scale>>,
+    /// The lowest and the highest result of each scale, as the worksheet would show them.
+    pub ends: Vec<(String, String)>,
+    /// For each input, a curve for each result.
+    pub curves: Vec<Vec<Curve>>,
+    pub field: Option<Field>,
+    /// How sure the results are, for these results.
+    pub sure: Option<Arc<Sure>>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Reading {
+    /// None until the workbook was looked through.
+    pub offer: Memo<Option<Offer>>,
+    pub plan: Memo<Option<Plan>>,
+    pub cases: Memo<Vec<Case>>,
+    pub drawn: Memo<Option<Drawn>>,
+    /// The table of inputs that are not sure.
+    pub ranges: Memo<Option<Ranges>>,
+    pub runs: Runs,
+    pub refused: Memo<Option<String>>,
+    /// How many inputs were tried and move no result.
+    pub idle: Memo<Option<usize>>,
+}
+
+fn told(driver: &Driver) -> String {
+    match (&driver.name, &driver.label) {
+        // A name made for formulas says less than the text beside the cell.
+        (_, Some(label)) => label.clone(),
+        (Some(name), None) => name.replace('_', " "),
+        (None, None) => address(driver.at),
+    }
+}
+
+pub(crate) fn address(at: Key) -> String {
+    format!("{}{}", calc_skin::address::column_letters(at.3), at.2)
+}
+
+/// Cells with the same text beside them are told apart by their address, and by the worksheet where they are on several.
+fn tell_apart(mut called: Vec<(Key, &mut String)>, sheets: &[(String, calc_skin::grid::Sheet)]) {
+    let mut same = BTreeMap::<String, Vec<Key>>::new();
+    for (at, label) in &called {
+        same.entry((**label).clone()).or_default().push(*at);
+    }
+    for (at, label) in &mut called {
+        let cells = &same[&**label];
+        if cells.len() < 2 || **label == address(*at) && cells.iter().all(|cell| (cell.0, cell.1) == (at.0, at.1)) {
+            continue;
+        }
+        let sheet = sheets.iter().find(|(_, sheet)| (sheet.0, sheet.1) == (at.0, at.1)).filter(|_| cells.iter().any(|cell| (cell.0, cell.1) != (at.0, at.1)));
+        **label = match sheet {
+            Some((name, _)) if **label == address(*at) => format!("{label}, {name}"),
+            Some((name, _)) => format!("{label} ({name} {})", address(*at)),
+            None => format!("{label} ({})", address(*at)),
+        };
+    }
+}
+
+pub(crate) fn with_values(mut base: Values, over: impl IntoIterator<Item = (Key, RawValue)>) -> Values {
+    for (at, value) in over {
+        match base.iter_mut().find(|(own, _)| *own == at) {
+            Some((_, own)) => *own = value,
+            None => base.push((at, value)),
+        }
+    }
+    base
+}
+
+fn input(at: Key, label: String, shown: &Shown, own: Option<&(f64, f64)>) -> Option<Input> {
+    let now = shown.number?;
+    let (low, high) = own.copied().unwrap_or_else(|| model::usual_range(now, &shown.text));
+    Some(Input { at, label, now, text: shown.text.clone(), low, high, own: own.is_some() })
+}
+
+pub(crate) fn follow(session: Session, state: State) -> Reading {
+    let drivers = session.following_with_budget::<query::DriversOf>(BUDGET);
+    let found = Memo::new(move |before: Option<&Option<calc_skin::Drivers>>| {
+        match drivers.at(session.stamp().map(|_| query::DriversOf { scope: SourceRef::Workbook })) {
+            Live::Ready(answer) => Some(answer.body),
+            _ => before.cloned().flatten(),
+        }
+    });
+    let ranges = ranges::follow(session);
+    // What the person chose stands before what the engine found, also when it is neither a first nor a last cell.
+    let wanted = Memo::new(move |_| {
+        let mut found = found.get()?;
+        let setting = state.setting.get();
+        found.inputs.truncate(TRIED);
+        found.results.truncate(LOOKED);
+        let add = |list: &mut Vec<Driver>, chosen: &Option<Vec<Key>>| for at in chosen.iter().flatten() {
+            if !list.iter().any(|driver| driver.at == *at) {
+                list.push(Driver { at: *at, name: None, label: None, links: 0 });
+            }
+        };
+        add(&mut found.inputs, &setting.inputs);
+        add(&mut found.inputs, &ranges.with(|ranges| ranges.as_ref().map(|ranges| ranges.sound().map(|row| row.at).collect())));
+        add(&mut found.results, &setting.results);
+        Some(found)
+    });
+    let now = asking::follow(session, Memo::new(move |_| {
+        let found = wanted.get()?;
+        let results = found.inputs.iter().chain(&found.results).map(|driver| driver.at).collect();
+        Some(Ask { about: found, states: vec![vec![]], results })
+    }));
+    let offer = Memo::new(move |_| {
+        let told = now.told.get()?;
+        let shown = |at| told.shown(0, at).cloned().unwrap_or_default();
+        // The workbook's own table says more than this view's document.
+        let mut own = state.setting.with(|setting| setting.ranges.clone());
+        ranges.with(|ranges| own.extend(ranges.iter().flat_map(|ranges| ranges.sound().map(|row| (row.at, (row.low, row.high))))));
+        let mut inputs: Vec<Input> = told.about.inputs.iter().filter_map(|driver| input(driver.at, self::told(driver), &shown(driver.at), own.get(&driver.at))).collect();
+        let mut results: Vec<Called> = told.about.results.iter().map(|driver| Called { at: driver.at, label: self::told(driver) }).collect();
+        tell_apart(inputs.iter_mut().map(|input| (input.at, &mut input.label)).chain(results.iter_mut().map(|result| (result.at, &mut result.label))).collect(), &ranges::sheets(session));
+        Some(Offer {
+            inputs,
+            results,
+            named: told.about.results.iter().map(|driver| driver.name.is_some()).collect(),
+            more_inputs: told.about.more_inputs,
+        })
+    });
+    let cases = cases(session, offer);
+    // Each input low and high, to see which move what.
+    let screened = asking::follow(session, Memo::new(move |_| {
+        let offer = offer.get()?;
+        let states = offer.inputs.iter().flat_map(|input| [input.low, input.high].map(|value| vec![(input.at, number(value))]));
+        let states = std::iter::once(vec![]).chain(states).collect();
+        let results = offer.results.iter().map(|result| result.at).collect();
+        Some(Ask { about: offer, states, results })
+    }));
+    let plan = Memo::new(move |_| {
+        let told = screened.told.get()?;
+        let setting = state.setting.get();
+        plan(&told, &setting, state.every.get())
+    });
+    // Values tried besides the even ones: where a curve turns or bends. They belong to one picture.
+    let finer = RwSignal::new((None::<Plan>, BTreeMap::<Key, Vec<f64>>::new(), 0_u8));
+    let want = Memo::new(move |_| {
+        let plan = plan.get()?;
+        let (setting, trial, pair) = (state.setting.get(), state.trial.get(), state.pair.get());
+        let (cases, chosen) = (cases.get(), state.case.get());
+        let case = chosen.as_ref().and_then(|name| cases.iter().find(|case| case.name == *name));
+        let base = with_values(case.map(|case| case.values.clone()).unwrap_or_default(), trial.iter().map(|(at, value)| (*at, number(*value))));
+        let has = |input: &Input| match base.iter().find(|(at, _)| *at == input.at) {
+            Some((_, RawValue::Number { bits })) => f64::from_bits(*bits),
+            _ => input.now,
+        };
+        // While a mark is dragged the even values are enough.
+        let more = |at: &Key| if state.dragging.get() { vec![] } else {
+            finer.with(|(own, more, _)| if own.as_ref() == Some(&key(&plan, &base)) { more.get(at).cloned().unwrap_or_default() } else { vec![] })
+        };
+        // A case may put an input outside its range; then the curve goes that far.
+        let inputs: Vec<Input> = plan.inputs.iter().map(|input| {
+            let of_case = case.and_then(|case| case.values.iter().find(|(at, _)| *at == input.at)).and_then(|(_, value)| match value {
+                RawValue::Number { bits } => Some(f64::from_bits(*bits)),
+                _ => None,
+            }).unwrap_or(input.now);
+            Input { low: input.low.min(of_case), high: input.high.max(of_case), ..input.clone() }
+        }).collect();
+        let sweeps: Vec<Vec<f64>> = inputs.iter().map(|input| model::points(input, has(input), &more(&input.at))).collect();
+        let place = |at: Key| plan.inputs.iter().position(|input| input.at == at);
+        let pair = match pair.as_slice() { [across, up] => place(*across).zip(place(*up)), _ => None };
+        let mut states = vec![vec![]];
+        states.extend(cases.iter().map(|case| case.values.clone()));
+        states.push(base.clone());
+        for (input, values) in inputs.iter().zip(&sweeps) {
+            states.extend(values.iter().map(|value| with_values(base.clone(), [(input.at, number(*value))])));
+        }
+        if let Some((across, up)) = pair {
+            let (across, up) = (&inputs[across], &inputs[up]);
+            for down in field_values(up) {
+                states.extend(field_values(across).map(|value| with_values(base.clone(), [(across.at, number(value)), (up.at, number(down))])));
+            }
+        }
+        let mut results: Vec<Key> = plan.inputs.iter().map(|input| input.at).chain(plan.results.iter().map(|result| result.at)).collect();
+        // What a case changes is told with its value, also where the picture has no curve for it.
+        for (at, _) in cases.iter().flat_map(|case| &case.values).chain(&base) {
+            if !results.contains(at) {
+                results.push(*at);
+            }
+        }
+        let targets = plan.results.iter().map(|result| setting.targets.get(&result.at).copied()).collect();
+        let about = About { inputs, results: plan.results, cases, case: chosen, trial, sweeps, pair, targets };
+        Some(Ask { about, states, results })
+    });
+    let pictured = asking::follow(session, want);
+    let labels = Memo::new(move |_| offer.get().map(|offer| {
+        offer.inputs.into_iter().map(|input| (input.at, input.label)).collect::<BTreeMap<_, _>>()
+    }).unwrap_or_default());
+    let runs = sure::follow(session, state, ranges, plan, cases);
+    let drawn = Memo::new(move |_| Some(draw(&*pictured.told.get()?, &labels.get(), runs.sure.get())));
+    Effect::new(move |_| {
+        let Some(drawn) = drawn.get() else { return };
+        if state.dragging.get() {
+            return;
+        }
+        let Some(plan) = plan.get_untracked() else { return };
+        let about = &drawn.about;
+        let base = pictured.told.with_untracked(|_| want.with_untracked(|want| want.as_ref().map(|want| want.states[1 + about.cases.len()].clone())));
+        let Some(base) = base else { return };
+        // The picture is not the newest: its own answer comes yet.
+        if want.with_untracked(|want| want.as_ref().is_none_or(|want| want.about != **about)) {
+            return;
+        }
+        let own = key(&plan, &base);
+        let (mut more, turn) = finer.with_untracked(|(held, more, turn)| if held.as_ref() == Some(&own) { (more.clone(), *turn) } else { (BTreeMap::new(), 0) });
+        if turn >= 5 {
+            return;
+        }
+        let mut found = false;
+        for (input, curves) in about.inputs.iter().zip(&drawn.curves) {
+            for ((curve, scale), target) in curves.iter().zip(&drawn.scales).zip(&about.targets) {
+                let Some(scale) = scale else { continue };
+                let values = curve.unsure(*target, scale.high - scale.low, model::steps_whole(input));
+                found |= !values.is_empty();
+                more.entry(input.at).or_default().extend(values.into_iter().take(12));
+            }
+        }
+        if found {
+            finer.set((Some(own), more, turn + 1));
+        }
+    });
+    let refused = Memo::new(move |_| now.refused.get().or_else(|| screened.refused.get()).or_else(|| pictured.refused.get()));
+    let idle = Memo::new(move |_| screened.told.with(|told| told.as_ref().map(|told| told.about.inputs.len())).filter(|_| plan.with(|plan| plan.as_ref().is_none_or(|plan| plan.inputs.is_empty()))));
+    Reading { offer, plan, cases, drawn, ranges, runs, refused, idle }
+}
+
+/// What the finer values were found for.
+fn key(plan: &Plan, base: &Values) -> Plan {
+    Plan { case: base.clone(), ..plan.clone() }
+}
+
+pub(crate) fn field_values(input: &Input) -> impl Iterator<Item = f64> + use<> {
+    let (low, span) = (input.low, input.high - input.low);
+    (0..model::FIELD).map(move |at| model::tidy(low + span * at as f64 / (model::FIELD - 1) as f64))
+}
+
+fn plan(told: &Told<Offer>, setting: &crate::state::Setting, every: bool) -> Option<Plan> {
+    let offer = &told.about;
+    let curve = |input: usize, result: usize| {
+        let ends = [(offer.inputs[input].low, 1 + 2 * input), (offer.inputs[input].high, 2 + 2 * input)];
+        Curve(ends.map(|(value, state)| (value, Shown::default(), told.states[state][result].clone())).to_vec())
+    };
+    let results: Vec<usize> = match &setting.results {
+        Some(chosen) => chosen.iter().filter_map(|at| told.place(*at)).take(RESULTS).collect(),
+        None => {
+            let moved: Vec<_> = (0..offer.results.len())
+                .map(|result| ((0..offer.inputs.len()).filter(|input| curve(*input, result).moves()).count(), offer.named[result])).collect();
+            let mut chosen = model::chosen_results(&moved, RESULTS);
+            // As they stand in the workbook.
+            chosen.sort_by_key(|result| offer.results[*result].at);
+            chosen
+        }
+    };
+    if results.is_empty() {
+        return None;
+    }
+    let curves: Vec<Vec<Curve>> = (0..offer.inputs.len()).map(|input| results.iter().map(|result| curve(input, *result)).collect()).collect();
+    let scales: Vec<_> = (0..results.len()).map(|result| {
+        Scale::over(curves.iter().filter_map(|own| own[result].reach()).flat_map(|(low, high)| [low, high]))
+    }).collect();
+    let mut order: Vec<(usize, f64)> = curves.iter().enumerate().map(|(input, own)| (input, model::swing(own, &scales))).collect();
+    let tried = order.len();
+    match &setting.inputs {
+        Some(chosen) => order.retain(|(input, _)| chosen.contains(&offer.inputs[*input].at)),
+        None if !every => order.retain(|(input, _)| curves[*input].iter().any(Curve::moves)),
+        None => {}
+    }
+    order.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    if setting.inputs.is_none() && !every {
+        order.truncate(SHOWN);
+    }
+    Some(Plan {
+        left: tried - order.len(),
+        inputs: order.into_iter().map(|(input, _)| offer.inputs[input].clone()).collect(),
+        results: results.into_iter().map(|result| offer.results[result].clone()).collect(),
+        case: Vec::new(),
+    })
+}
+
+/// The scenarios of the worksheets that hold inputs. One name on several worksheets is one case.
+fn cases(session: Session, offer: Memo<Option<Offer>>) -> Memo<Vec<Case>> {
+    let reads: Vec<_> = (0..SHEETS).map(|_| session.following_with_budget::<query::ScenarioCasesOf>(BUDGET)).collect();
+    let sheets = Memo::new(move |_| {
+        let mut sheets: Vec<Sheet> = Vec::new();
+        for input in offer.get().map(|offer| offer.inputs).unwrap_or_default() {
+            let sheet = Sheet(input.at.0, input.at.1);
+            if !sheets.contains(&sheet) {
+                sheets.push(sheet);
+            }
+        }
+        sheets
+    });
+    Memo::new(move |before: Option<&Vec<Case>>| {
+        let sheets = sheets.get();
+        let mut cases: Vec<Case> = Vec::new();
+        for (at, read) in reads.iter().enumerate() {
+            match read.at(sheets.get(at).map(|sheet| query::ScenarioCasesOf { sheet: *sheet })) {
+                Live::Ready(answer) => for found in answer.body {
+                    let (name, sheet, fixed) = (found.scenario.name, found.scenario.sheet, found.scenario.fixed);
+                    match cases.iter_mut().find(|case| case.name.eq_ignore_ascii_case(&name)) {
+                        Some(case) => { case.values.extend(found.values); case.sheets.push(sheet); case.fixed |= fixed; }
+                        None => cases.push(Case { name, values: found.values, sheets: vec![sheet], fixed }),
+                    }
+                },
+                _ if at >= sheets.len() => {}
+                _ => return before.cloned().unwrap_or_default(),
+            }
+        }
+        cases
+    })
+}
+
+fn draw(told: &Told<About>, labels: &BTreeMap<Key, String>, sure: Option<Arc<Sure>>) -> Drawn {
+    let about = &told.about;
+    // Runs of other results or cases are on their way out.
+    let sure = sure.filter(|sure| {
+        sure.about.results.iter().eq(about.results.iter().map(|result| &result.at)) && sure.about.cases == about.cases
+    });
+    let mut every_cell: Vec<Called> = about.inputs.iter().map(|input| Called { at: input.at, label: input.label.clone() }).collect();
+    for at in about.cases.iter().flat_map(|case| case.values.iter().map(|(at, _)| at)).chain(about.trial.keys()) {
+        if !every_cell.iter().any(|cell| cell.at == *at) {
+            every_cell.push(Called { at: *at, label: labels.get(at).cloned().unwrap_or_else(|| address(*at)) });
+        }
+    }
+    let results = |state: usize| about.results.iter().map(|result| told.shown(state, result.at).cloned().unwrap_or_default()).collect::<Vec<_>>();
+    // Only what differs from the worksheet is told of a case.
+    let changes = |state: usize, cells: &[Key]| cells.iter().filter_map(|at| {
+        let own = told.shown(state, *at)?;
+        (told.shown(0, *at) != Some(own)).then(|| {
+            (labels.get(at).cloned().unwrap_or_else(|| address(*at)), if own.text.is_empty() { "nothing".into() } else { own.text.clone() })
+        })
+    }).collect::<Vec<_>>();
+    let cells = |case: &Case| case.values.iter().map(|(at, _)| *at).collect::<Vec<_>>();
+    let line = |name: Option<String>, state: usize, cells: &[Key]| Line {
+        name, changes: changes(state, cells), results: results(state),
+        cells: every_cell.iter().map(|cell| told.shown(state, cell.at).cloned().unwrap_or_default()).collect(),
+    };
+    let cases: Vec<_> = about.cases.iter().enumerate().map(|(at, case)| line(Some(case.name.clone()), at + 1, &cells(case))).collect();
+    let base = about.cases.len() + 1;
+    let trial = (!about.trial.is_empty()).then(|| {
+        let mut own: Vec<Key> = about.cases.iter().filter(|case| Some(&case.name) == about.case.as_ref()).flat_map(cells).collect();
+        own.extend(about.trial.keys().filter(|at| !own.contains(at)).copied().collect::<Vec<_>>());
+        line(about.case.clone(), base, &own)
+    });
+    let mut state = base + 1;
+    let curves: Vec<Vec<Curve>> = about.inputs.iter().zip(&about.sweeps).map(|(input, values)| {
+        let own = about.results.iter().map(|result| Curve(values.iter().enumerate().map(|(at, value)| {
+            let shown = |cell| told.shown(state + at, cell).cloned().unwrap_or_default();
+            (*value, shown(input.at), shown(result.at))
+        }).collect())).collect();
+        state += values.len();
+        own
+    }).collect();
+    let field = about.pair.map(|(across, up)| Field {
+        across, up,
+        heights: about.results.iter().map(|result| (0..model::FIELD).map(|row| (0..model::FIELD).map(|column| {
+            told.shown(state + row * model::FIELD + column, result.at).cloned().unwrap_or_default()
+        }).collect()).collect()).collect(),
+    });
+    let mut scales = Vec::new();
+    let mut ends = Vec::new();
+    for at in 0..about.results.len() {
+        let every = || (0..=base).map(|state| told.states[state].get(told.place(about.results[at].at).unwrap_or(usize::MAX)))
+            .chain(curves.iter().flat_map(|own| own[at].0.iter().map(|(_, _, shown)| Some(shown)))).flatten();
+        let dots: Vec<_> = sure.iter().flat_map(|sure| &sure.spreads).filter_map(|line| line.get(at)).filter(|spread| spread.moves()).flat_map(|spread| spread.dots()).collect();
+        let scale = Scale::over(every().filter_map(|shown| shown.number).chain(about.targets[at]).chain(dots.iter().map(|dot| dot.0)));
+        let text = |value: f64| every().find(|shown| shown.number == Some(value)).map(|shown| shown.text.clone())
+            .or_else(|| dots.iter().find(|dot| dot.0 == value).map(|dot| dot.1.clone())).unwrap_or_else(|| value.to_string());
+        ends.push(scale.map_or_else(Default::default, |scale| (text(scale.low), text(scale.high))));
+        scales.push(scale);
+    }
+    Drawn {
+        now: line(None, 0, &[]), trial, scales, ends, curves, field,
+        at: about.inputs.iter().map(|input| told.shown(base, input.at).cloned().unwrap_or_default()).collect(),
+        here: results(base),
+        about: Arc::new(about.clone()),
+        cells: every_cell.clone(),
+        cases, sure,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cells_with_the_same_text_are_told_apart() {
+        let sheets = [("June".to_owned(), calc_skin::grid::Sheet(0, 1)), ("July".to_owned(), calc_skin::grid::Sheet(0, 2))];
+        let mut called = [(Key(0, 1, 3, 2), "Hours"), (Key(0, 1, 4, 2), "Hours"), (Key(0, 1, 5, 2), "Rate"), (Key(0, 2, 5, 2), "Rate"), (Key(0, 1, 6, 2), "Price")].map(|(at, label)| (at, label.to_owned()));
+        tell_apart(called.iter_mut().map(|(at, label)| (*at, label)).collect(), &sheets);
+        assert_eq!(called.map(|(_, label)| label), ["Hours (B3)", "Hours (B4)", "Rate (June B5)", "Rate (July B5)", "Price"]);
+    }
+}

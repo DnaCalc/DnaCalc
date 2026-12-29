@@ -7,7 +7,6 @@
 //! an add-in is not called again, since a call can have effects.
 
 use super::{DetachedEvaluationContext, DetachedFormula, DetachedReadPolicy, Services};
-use crate::contract::ComputationOrigin;
 use crate::random::RandomStream;
 use crate::read::SnapshotCatalog;
 use crate::recalc::PassWeek;
@@ -30,16 +29,16 @@ pub enum InspectionRefusal {
 /// One cell's formula, open for inspection over one snapshot of the workbook.
 pub struct FormulaInspection<'a> {
     context: DetachedEvaluationContext<'a>,
-    functions: calc_fml::CallableBindings,
+    functions: &'a calc_fml::CallableTable,
     at: CellKey,
 }
 
 impl<'a> FormulaInspection<'a> {
-    /// `functions` are the callables the workbook's formulas are bound against.
+    /// `functions` are the callables the workbook's formulas are bound against. Those that allow trials are called.
     pub fn new(
         state: &'a EngineState,
         inputs: &'a ModelRoot,
-        functions: calc_fml::CallableBindings,
+        functions: &'a calc_fml::CallableTable,
         at: CellKey,
     ) -> Result<Self, NotModeled> {
         let context =
@@ -119,7 +118,7 @@ impl<'a> FormulaInspection<'a> {
             FormulaAnchor::new(self.at),
             &catalog,
             form,
-            &self.functions,
+            &self.functions.bindings(),
         )
         .map_err(|error| InspectionRefusal::NotModeled(NotModeled::Compile(error)))?;
         let formula = DetachedFormula {
@@ -146,6 +145,7 @@ impl<'a> FormulaInspection<'a> {
                 week: week.as_mut().map(|week| week as &mut dyn calc_fml::WeekState),
                 observer: whole.then_some(&mut recorder as &mut dyn calc_fml::EvaluationObserver),
                 placed: whole,
+                functions: Some(self.functions),
                 lotus: inputs
                     .sheets()
                     .iter()
@@ -168,16 +168,6 @@ impl<'a> FormulaInspection<'a> {
     /// The numbers the cell's last calculation drew, from the first; for a cell not calculated here,
     /// numbers that stay the same from one inspection to the next.
     fn random(&self) -> RandomStream {
-        let state = self.context.state;
-        let (mut seed, mut tick) = (state.random_seed, 0);
-        if let Some(FormulaResult::Calculated { calculation, .. }) = state.result(self.at) {
-            tick = calculation.tick().get();
-            if let Some(stamp) = calculation.stamp()
-                && let ComputationOrigin::Evaluated { root } = stamp.computed_by()
-            {
-                seed = crate::random::evaluation_seed(seed, root.pass.ordinal, root.evaluation);
-            }
-        }
-        RandomStream::new(seed, tick, self.at)
+        crate::random::drawn_for(self.context.state, self.at)
     }
 }

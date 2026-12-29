@@ -490,7 +490,7 @@ impl HostState {
         calc_engine::FormulaInspection::new(
             &self.engine,
             &self.model,
-            self.user_function_bindings(),
+            &self.functions,
             at,
         )
         .map_err(|_| "The workbook changed. Try again.".into())

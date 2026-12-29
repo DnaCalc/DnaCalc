@@ -1992,11 +1992,12 @@ fn the_report_names_the_engine_and_why_the_jit_declines_a_project() {
 }
 
 /// Native-only: compiles a C library and runs it against an authored workbook.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn native_declare_runs_only_unguarded_and_guarded_audits_the_call() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/native_policy.c");
-    let library = temp("dnacalc_native_policy.so");
+    let file = format!("dnacalc_native_policy.{}", std::env::consts::DLL_EXTENSION);
+    let library = temp(&file);
     let compile = std::process::Command::new(std::env::var_os("CC").unwrap_or_else(|| "cc".into()))
         .args([
             "-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC",
@@ -2061,6 +2062,7 @@ End Function
     let profiles = report["profiles"].as_array().unwrap();
     for (host, verdict, status) in [
         ("windows", "native", "runs"),
+        ("macos", "native", "runs"),
         ("linux", "native", "runs"),
         ("server", "native", "runs"),
         ("web-hosted", "reject", "cannot_run"),
@@ -2089,7 +2091,7 @@ End Function
 
     let configured = PathBuf::from(temp("configured-native-libraries"));
     std::fs::create_dir_all(&configured).unwrap();
-    std::fs::rename(&library, configured.join("dnacalc_native_policy.so")).unwrap();
+    std::fs::rename(&library, configured.join(&file)).unwrap();
     let mount = temp("native-policy-mounts.toml");
     let workbook_directory = Path::new(&book).parent().unwrap();
     std::fs::write(
@@ -2116,7 +2118,7 @@ End Function
 
     // A library of the same name put beside the workbook does not replace the configured one:
     // the configured folders come first (dc-psyfa).
-    let planted = Path::new(&book).with_file_name("dnacalc_native_policy.so");
+    let planted = Path::new(&book).with_file_name(&file);
     let compile = std::process::Command::new(std::env::var_os("CC").unwrap_or_else(|| "cc".into()))
         .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", "-DFACTOR=3"])
         .arg(&source)

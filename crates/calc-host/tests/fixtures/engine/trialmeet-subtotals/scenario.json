@@ -1,0 +1,58 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "trialmeet-subtotals",
+  "shape": [
+    "trialarray"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions from the review of the Solver plan",
+    "statement": "A formula whose answer depends on cells it does not name, and arrays that meet or grow while a what-if table tries a value."
+  },
+  "description": "An array of SUBTOTALs that grows in a trial: whether SUBTOTAL over its new cells leaves them out, then the same value entered.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "A2": 7,
+          "D1": 1,
+          "B1": "=BYROW(OFFSET(A1,0,0,D1,1),LAMBDA(r,SUBTOTAL(9,r)))",
+          "C1": "=SUBTOTAL(9,B2:B3)",
+          "G3": "=B1",
+          "H3": "=B2",
+          "I3": "=C1",
+          "F4": 1,
+          "F5": 2
+        },
+        "data_tables": [
+          [
+            "F3:I5",
+            null,
+            "D1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "set",
+      "Grid!D1",
+      2
+    ],
+    [
+      "set",
+      "Grid!D1",
+      1
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

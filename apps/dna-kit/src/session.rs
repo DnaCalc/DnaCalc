@@ -1372,6 +1372,13 @@ impl Session {
         }
     }
 
+    /// Whether the active cell's entry is still on its way, as just after a press on another cell.
+    pub fn entry_is_coming(self) -> bool {
+        self.selection.track();
+        let held = self.inner().entry.get();
+        held.is_some_and(|(_, watch)| matches!(self.read(watch), Live::Idle | Live::Loading | Live::Outdated))
+    }
+
     // Watches
 
     pub fn watch<Q: Query>(self, query: Q) -> Watch<Q> {

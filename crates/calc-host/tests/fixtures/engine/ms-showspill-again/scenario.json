@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-showspill-again",
+  "shape": [
+    "showspill"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/set-rounding-precision",
+    "section": "Set rounding precision",
+    "statement": "With Set precision as displayed enabled, Excel uses the precision shown by a cell's number format. Microsoft warns that rounding can accumulate in calculations."
+  },
+  "description": "Enable precision as displayed again after formatting only the second spill cell.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B1": "=SEQUENCE(2)/A1",
+          "D1": "=B2",
+          "D2": "=SUM(B1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["displayed-precision"],
+    ["number-format","Grid!B2","0.00"],
+    ["displayed-precision"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

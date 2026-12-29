@@ -200,7 +200,7 @@ pub fn no_objects(session: Session) {
         label: "No objects found.",
         spec: |_| Spec {
             id: "no-objects",
-            title: "DNA Calc",
+            title: calc_identity::THIS.name,
             accept: "OK",
             tabs: vec![Tab {
                 id: "objects",

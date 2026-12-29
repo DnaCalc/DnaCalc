@@ -93,7 +93,7 @@ impl Editor {
             .stdout(if loader.is_some() { Stdio::piped() } else { Stdio::null() })
             .stderr(Stdio::null());
         if let Some(own) = std::env::current_exe().ok().as_deref().and_then(Path::parent) {
-            start.envs(tools(own, |name| std::env::var_os(name).is_some()));
+            start.envs(tools(own, |name| std::env::var_os(name).map(PathBuf::from)));
         }
         #[cfg(windows)]
         {
@@ -168,7 +168,7 @@ pub fn enter_start_menu(settings: &Path) -> Result<(), String> {
 /// installed, or its person wants none.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn missing_entry(own: &Path, menu: &Path, settings: &Path) -> Option<PathBuf> {
-    if !own.join(DNA_KODE).join(LOADER).is_file() || settings.join(IN_START_MENU).exists() || !menu.join("DNA Calc.lnk").is_file() {
+    if !own.join(DNA_KODE).join(LOADER).is_file() || settings.join(IN_START_MENU).exists() || !menu.join(format!("{}.lnk", calc_identity::THIS.name)).is_file() {
         return None;
     }
     let entry = menu.join("DNA Kode.lnk");
@@ -187,10 +187,18 @@ fn keep_entry(settings: &Path) {
     }
 }
 
-/// What an editor is told of CalcVBA's programs in `folder`, where the person has not said it already.
-fn tools(folder: &Path, said: impl Fn(&str) -> bool) -> Vec<(&'static str, PathBuf)> {
-    let there = TOOLS.map(|(variable, program)| (variable, folder.join(program)));
-    there.into_iter().filter(|(variable, program)| !said(variable) && program.is_file()).collect()
+/// What an editor is told of CalcVBA's programs in `folder`: both, or neither where the person named one of them, so that
+/// the two are never of different versions by our doing. `CALCVBA_SERVICE=off` stands, and names no program.
+fn tools(folder: &Path, named: impl Fn(&str) -> Option<PathBuf>) -> Vec<(&'static str, PathBuf)> {
+    let named = TOOLS.map(|(variable, _)| named(variable).filter(|named| !named.as_os_str().is_empty()));
+    if named[1].is_some() || named[0].as_deref().is_some_and(Path::is_file) {
+        return Vec::new();
+    }
+    let ours = TOOLS.map(|(variable, program)| (variable, folder.join(program)));
+    if !ours.iter().all(|(_, program)| program.is_file()) {
+        return Vec::new();
+    }
+    ours.into_iter().zip(named).filter(|(_, named)| named.is_none()).map(|(ours, _)| ours).collect()
 }
 
 #[cfg(test)]
@@ -198,15 +206,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_editor_is_told_of_calcvbas_programs_unless_the_person_named_others() {
+    fn an_editor_is_told_of_both_calcvba_programs_or_of_neither() {
         let folder = std::env::temp_dir().join(format!("dnacalc-tools-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
-        assert_eq!(tools(&folder, |_| false), []);
-        for (_, program) in TOOLS {
-            std::fs::write(folder.join(program), "").unwrap();
+        let [service, cli] = TOOLS.map(|(_, program)| folder.join(program));
+        std::fs::write(&service, "").unwrap();
+        assert_eq!(tools(&folder, |_| None), [], "one of the two is missing");
+        std::fs::write(&cli, "").unwrap();
+        let both = [("CALCVBA_SERVICE", service.clone()), ("CALCVBA_CLI", cli.clone())];
+        assert_eq!(tools(&folder, |_| None), both);
+        assert_eq!(tools(&folder, |_| Some(PathBuf::new())), both, "an empty variable says nothing");
+        for (one, _) in TOOLS {
+            assert_eq!(tools(&folder, |name| (name == one).then(|| service.clone())), [], "{one} is the person's");
         }
-        assert_eq!(tools(&folder, |_| false).len(), 2);
-        assert_eq!(tools(&folder, |name| name == "CALCVBA_SERVICE"), [("CALCVBA_CLI", folder.join("calcvba-cli.exe"))]);
+        let off = |name: &str| (name == "CALCVBA_SERVICE").then(|| PathBuf::from("off"));
+        assert_eq!(tools(&folder, off), [("CALCVBA_CLI", cli)]);
+        assert_eq!(tools(&folder, |name| (name == "CALCVBA_CLI").then(|| PathBuf::from("gone"))), []);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
@@ -216,7 +231,7 @@ mod tests {
         let (own, menu, settings) = (folder.join("own"), folder.join("menu"), folder.join("settings"));
         std::fs::create_dir_all(own.join(DNA_KODE)).unwrap();
         std::fs::create_dir_all(&menu).unwrap();
-        std::fs::write(menu.join("DNA Calc.lnk"), "").unwrap();
+        std::fs::write(menu.join(format!("{}.lnk", calc_identity::THIS.name)), "").unwrap();
         assert_eq!(missing_entry(&own, &menu, &settings), None, "this DNA Kode has no loader");
         std::fs::write(own.join(DNA_KODE).join(LOADER), "").unwrap();
         let entry = menu.join("DNA Kode.lnk");
@@ -226,7 +241,7 @@ mod tests {
         std::fs::remove_file(&entry).unwrap();
         assert_eq!(missing_entry(&own, &menu, &settings), None, "the person removed it");
         std::fs::remove_file(settings.join(IN_START_MENU)).unwrap();
-        std::fs::remove_file(menu.join("DNA Calc.lnk")).unwrap();
+        std::fs::remove_file(menu.join(format!("{}.lnk", calc_identity::THIS.name))).unwrap();
         assert_eq!(missing_entry(&own, &menu, &settings), None, "DNA Calc was not installed");
         std::fs::remove_dir_all(&folder).unwrap();
     }

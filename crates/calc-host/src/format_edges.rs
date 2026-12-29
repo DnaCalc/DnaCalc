@@ -49,8 +49,6 @@ pub struct EdgeChange {
     pub color: Option<FillColor>,
     /// The tint of a theme colour, from -1 to 1.
     pub tint: Option<crate::FiniteNumber>,
-    /// Only an edge that has a line changes.
-    pub drawn_only: bool,
 }
 
 /// Changes to individual cell edges, leaving other edges alone.
@@ -173,9 +171,6 @@ pub(crate) fn apply_edge(edge: &mut Option<BorderEdge>, change: &EdgeChange) -> 
         .as_ref()
         .and_then(|e| decompose(e.style.as_deref()))
         .filter(|(line, _)| *line != EdgeLine::None);
-    if change.drawn_only && current.is_none() {
-        return Ok(());
-    }
     if change.line.is_some() || change.weight.is_some() {
         let line = change
             .line

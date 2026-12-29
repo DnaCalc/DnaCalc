@@ -329,6 +329,8 @@ fn dc_e65oi__the_worksheets_commands_are_registered_once_and_follow_the_block() 
         .map(|command| command.id.as_str()).collect();
     assert_eq!(classic, ["classic.key-tips"]);
 
+    // A sheet without content has no page to preview.
+    submit(&page, vec![Change::Model(ModelChange::Enter { at: page.at(1, 1), text: "1".into(), over: false })]);
     // The same key and the same command work in Classic and in a second view that places the worksheet.
     for view in ["classic", "custom.ledger"] {
         show(&page, view);

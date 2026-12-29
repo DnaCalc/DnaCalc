@@ -1,0 +1,65 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "trialmeet-precision",
+  "shape": [
+    "trialarray"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions from the review of the Solver plan",
+    "statement": "A formula whose answer depends on cells it does not name, and arrays that meet or grow while a what-if table tries a value."
+  },
+  "description": "Precision as displayed: which number a what-if table puts into an input cell with the format 0.0, and what its cells keep.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "D1": 1,
+          "E1": "=D1*10",
+          "G3": "=E1",
+          "H3": "=D1",
+          "F4": 1.24,
+          "F5": 1.26
+        },
+        "data_tables": [
+          [
+            "F3:H5",
+            null,
+            "D1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "number-format",
+      "Grid!D1",
+      "0.0"
+    ],
+    [
+      "displayed-precision"
+    ],
+    [
+      "calculate-full"
+    ],
+    [
+      "set",
+      "Grid!D1",
+      2.34
+    ],
+    [
+      "set",
+      "Grid!F4",
+      1.27
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}
