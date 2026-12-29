@@ -313,7 +313,7 @@ needs.",
             .open(self.log("publish.log"))
             .map_err(|e| e.to_string())?;
         println!("NIGHTLY site {}", args.join(" "));
-        let status = Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
+        let status = Command::new(own_program()?)
             .current_dir(&self.root)
             .arg("site")
             .args(args)
@@ -528,7 +528,7 @@ fn compare(root: &Path, dir: &Path, log: &Path) -> Result<String, String> {
     git(root, &["pull", "--no-rebase", "--no-edit", "-q"])?;
     let measured = dir.join("measured");
     let _ = fs::remove_dir_all(&measured);
-    let xtask = std::env::current_exe().map_err(|e| e.to_string())?;
+    let xtask = own_program()?;
     let mut command = Command::new("timeout");
     command.arg("3h").arg(&xtask).args(["differences", "measure"]).arg(&measured).env("CARGO_PROFILE_RELEASE_LTO", "false");
     let (code, text) = check::run_logged(root, &mut command, log)?;
@@ -636,6 +636,13 @@ fn addins(root: &Path, dir: &Path, log: &Path) -> Result<String, String> {
     Ok(addins_result(&built, Some(&run("test")?)))
 }
 
+/// This program's file. A step of the night can build it anew; Linux then gives the old file's name with " (deleted)"
+/// behind it, and the new one is under the name without that.
+fn own_program() -> Result<PathBuf, String> {
+    let own = std::env::current_exe().map_err(|e| e.to_string())?;
+    Ok(own.to_str().and_then(|name| name.strip_suffix(" (deleted)")).map(PathBuf::from).unwrap_or(own))
+}
+
 /// Checks the architecture rules, the licence ledger and the dependency ceiling. `before` is the last night's result.
 fn rules(root: &Path, log: &Path, before: &str) -> Result<String, String> {
     let free = free_gb()?;
@@ -643,7 +650,7 @@ fn rules(root: &Path, log: &Path, before: &str) -> Result<String, String> {
         return Ok(format!("did not run: only {free} GB free, {RULES_FREE_GB} needed"));
     }
     let mut command = Command::new("timeout");
-    command.arg("1h").arg(std::env::current_exe().map_err(|e| e.to_string())?).arg("sweep");
+    command.arg("1h").arg(own_program()?).arg("sweep");
     for slow in ["name-tables", "reader-fuzz", "wasm", "app-smoke", "acceptance", "release"] {
         command.args(["--skip", slow]);
     }
