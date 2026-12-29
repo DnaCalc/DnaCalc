@@ -482,7 +482,22 @@ fn text_prints_as_far_as_it_runs_over_empty_cells() {
     assert_eq!(differ, [
         // These end within a few pixels of the column's edge, and fit in it as its width is known at the printer.
         "bigfont J, Excel K", "edge9 I, Excel J",
-        // Excel leaves out what only hidden rows or columns hold; here they count as used.
-        "hidrow I, Excel A", "hidsrc I, Excel A",
     ]);
+}
+
+/// The last printed cell of 35 sheets with content, formats and merged cells in hidden rows and columns: Excel for Mac
+/// 16.118 in Page Break Preview, 29 December 2026.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn hidden_rows_and_columns_add_no_printed_pages() {
+    use calc_host::print_plan::{print_areas, print_geometry};
+    let (s, _) = open_package(include_bytes!("fixtures/print-hidden/cases.xlsx").to_vec());
+    let own: String = s.host().sheets().iter().map(|sheet| {
+        let areas = print_areas(s.host(), sheet.id(), "", &print_geometry(s.host(), sheet.id()), (0, 0)).unwrap();
+        let last = areas.first().map_or("none".to_owned(), |area| {
+            format!("{}{}", char::from(b'A' + area.last().column() as u8 - 1), area.last().row())
+        });
+        format!("{}\t{last}\n", sheet.name().text().to_string_lossy())
+    }).collect();
+    assert_eq!(own, include_str!("fixtures/print-hidden/excel.tsv"));
 }

@@ -83,18 +83,20 @@ fn width(host: &HostState, at: CellKey, text: &str, look: &Look) -> f64 {
 }
 
 /// The last column that the text of the sheet's cells runs into, where that lies beyond `right`. All cells with content
-/// and all merged cells end at `right` or before it. `metrics` are the rows and columns in the dots of a printer: columns
+/// (`used`) and all merged cells (`merges`) that show end at `right` or before it. `metrics` are the rows and columns in the dots of a printer: columns
 /// are wider beside their text there than on the screen.
-pub(crate) fn last_column(host: &HostState, sheet: SheetId, metrics: &GridMetrics, merges: &[GridArea], right: u32) -> u32 {
+pub(crate) fn last_column(host: &HostState, sheet: SheetId, metrics: &GridMetrics, used: &[GridArea], merges: &[GridArea], right: u32) -> u32 {
     if right >= MAX_COLUMNS {
         return right;
     }
-    // Text stops at the next cell with content, so that only the last one of each row can go on past all of them.
+    // Text stops at the next cell with content, so that only the last one of each row can go on past all of them. It goes on
+    // over cells with content in hidden columns, and nothing shows of their own text.
     let mut rows: BTreeMap<u32, u32> = BTreeMap::new();
-    for area in host.occupied_areas(sheet) {
-        for row in area.first().row()..=area.last().row() {
+    for &area in used {
+        let Some((_, column)) = crate::print_plan::last_shown(metrics, area) else { continue };
+        for row in (area.first().row()..=area.last().row()).filter(|&row| metrics.height(row) > 0.) {
             let last = rows.entry(row).or_default();
-            *last = (*last).max(area.last().column());
+            *last = (*last).max(column);
         }
     }
     let mut looks: HashMap<u32, Option<Look>> = HashMap::new();
@@ -109,10 +111,6 @@ pub(crate) fn last_column(host: &HostState, sheet: SheetId, metrics: &GridMetric
     };
     for (row, column) in rows {
         let Ok(at) = CellKey::new(sheet, row, column) else { continue };
-        // Nothing shows of a hidden cell, nor of the text that would run out of it.
-        if metrics.height(row) <= 0. || metrics.width(column) <= 0. {
-            continue;
-        }
         let input = host.model().cell(at);
         if matches!(input, Some(CellInput::Number(_) | CellInput::Logical(_) | CellInput::Error(_))) {
             continue;
