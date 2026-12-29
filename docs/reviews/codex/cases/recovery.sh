@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 # Run from the checkout under test with Bash, jq and the project toolchain.
-set -eu
-out=${1:-$(mktemp -d)}
-mkdir -p "$out"
-cargo test --locked --target-dir "$out" --config 'profile.dev.package."*".opt-level=0' \
-    -p dna-shell --test recovery --no-run --message-format=json >"$out/recovery-build.json"
-export CARGO_MANIFEST_DIR="$PWD/apps/dna-shell"
-tests="$CARGO_MANIFEST_DIR/tests"
+source "$(dirname "$0")/shell-case.sh"
 # Extend the native recovery harness in the build directory only.
 sed "s@^mod page;@#[path = \"$tests/page/mod.rs\"] mod page;@" "$tests/recovery.rs" >"$out/retry.rs"
 cat >>"$out/retry.rs" <<'RS'
@@ -78,11 +72,4 @@ fn retry_after_partial_restore() {
     }
 }
 RS
-args=()
-while IFS= read -r lib; do args+=(--extern "$lib"); done < <(
-    jq -r 'select(.reason == "compiler-artifact") | .target.name as $n |
-        select($n | test("^(calc_host|calc_skin|calc_skin_host|dna_kit|dna_shell|dna_grid|dna_skin_runtime|dna_view_.*|leptos)$")) |
-        .filenames[] | select(endswith(".rlib")) | "\($n)=\(.)"' "$out/recovery-build.json"
-)
-rustc --edition 2024 --test -L "dependency=$out/debug/deps" "${args[@]}" "$out/retry.rs" -o "$out/retry"
-"$out/retry" --exact retry_after_partial_restore --nocapture
+run_case retry retry_after_partial_restore
