@@ -8,6 +8,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Moving a Status card changes Previous](board-header.md) when a named list takes its headers from another sheet | DNA Calc 8016095dc |
 | Open | [Entering a What-if case writes back a cleared value](scenario-clear.md) when it was the last override on one sheet | DNA Calc 8016095dc |
 | Open | [Keeping a What-if trial changes its result from 75 to 36](scenario-fifth.md) because the view ignores the fifth input sheet | DNA Calc 8016095dc |
+| Open | [The Model map saves a number that an error replaced](paused-recording.md) when the change happens within one tick | DNA Calc 851ef0fbf |
 | Open | [Growing a table drops an amount from an imported sum](reverse-table.md) when the range endpoints are reversed | DNA Calc 0737b2069 |
 | Open | [A SUBTOTAL entered under a table can switch columns](subtotal-space.md) and silently sum the wrong amounts | DNA Calc 846a73c0e |
 | Open | [Copying a SUMIF total into an excluded row gives zero](sumif-copy.md) until Calculate, even in automatic mode | DNA Calc 8016095dc |
