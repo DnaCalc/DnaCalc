@@ -4,10 +4,10 @@
 use crate::query::{self, QueryWork, checked_sheet, source_areas};
 use crate::{State, cell};
 use calc_doc_model::{CellInput, SheetKind, SheetVisibility};
-use calc_host::value::{CalcValue, CellKey, GridArea};
+use calc_host::value::{CalcValue, CellKey, GridArea, WorksheetErrorCode};
 use calc_host::{HostState, Prerequisite};
 use calc_skin::grid::{Key, Sheet};
-use calc_skin::{Driver, Drivers, MOST_DRIVERS, MOST_TRIALS, RawValue, Refusal, ScenarioCase, ScenarioInfo, SourceRef, TrialAnswer};
+use calc_skin::{Driver, Drivers, FastCalcAnswer, FastCalcNote, MOST_DRIVERS, MOST_TRIALS, RawValue, Refusal, ScenarioCase, ScenarioInfo, SourceRef, TrialAnswer};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -185,6 +185,7 @@ pub(crate) fn trials(
     host: &HostState,
     states: &[Vec<(Key, RawValue)>],
     results: &[Key],
+    calls: bool,
     meter: &mut QueryWork,
 ) -> Result<Vec<Vec<TrialAnswer>>, Refusal> {
     let asked = states.len().saturating_mul(results.len());
@@ -200,14 +201,64 @@ pub(crate) fn trials(
     let states = states.iter().map(|state| {
         state.iter().map(|(at, value)| Ok((own(*at)?, given(value)?))).collect::<Result<Vec<_>, Refusal>>()
     }).collect::<Result<Vec<_>, _>>()?;
-    let answers = host.trials(states, &results, || meter.check().is_ok()).map_err(crate::invalid)?;
+    let answers = host.with_fast_calc_of(|fast| {
+        let fast = if calls { fast } else { fast.without_calls() };
+        let mut answers = Vec::new();
+        for state in states {
+            answers.push(fast.trial(state.into_iter().collect(), &results));
+            if meter.check().is_err() {
+                break;
+            }
+        }
+        answers
+    }).map_err(crate::invalid)?;
     let formats: Vec<_> = results.iter().map(|at| host.number_format(*at).unwrap_or("General")).collect();
     Ok(answers.into_iter().map(|answers| {
-        answers.into_iter().zip(&formats).map(|(answer, code)| match answer {
+        answers.into_iter().zip(&formats).zip(&results).map(|((answer, code), result)| match answer {
             Ok(value) => TrialAnswer::Shows { text: calc_host::sample_text(host, Some(&value), code), value: query::raw(&value) },
-            Err(refusal) => TrialAnswer::Withheld { reason: reason(&refusal) },
+            Err(refusal) => TrialAnswer::Withheld { reason: host.obstacle_sentence(&refusal, result.sheet()) },
         }).collect()
     }).collect())
+}
+
+/// Whether trials can answer, and what stands in the way.
+pub(crate) fn fast_calc(host: &HostState, inputs: &[Key], results: &[Key], meter: &mut QueryWork) -> Result<FastCalcAnswer, Refusal> {
+    if inputs.len() > MOST_DRIVERS || results.len() > MOST_DRIVERS {
+        return Err(query::over_budget((inputs.len() + results.len()) as u64, 0));
+    }
+    let own = |at: &Key| {
+        let at = cell(*at)?;
+        checked_sheet(host, Sheet::of(at.sheet()))?;
+        Ok(at)
+    };
+    let inputs = inputs.iter().map(own).collect::<Result<Vec<_>, Refusal>>()?;
+    let results = results.iter().map(own).collect::<Result<Vec<_>, Refusal>>()?;
+    let Some(on) = results.first().map(|at| at.sheet()) else { return Ok(FastCalcAnswer::default()) };
+    meter.check()?;
+    let note = |found: &calc_host::Obstacle| FastCalcNote {
+        code: found.why.code().into(),
+        at: Key::of(found.at),
+        function: found.function.clone(),
+        text: host.obstacle_sentence(found, on),
+        results: found.results.iter().map(|place| *place as u32).collect(),
+    };
+    let (told, slower) = host.with_fast_calc(|fast| {
+        let told = fast.survey(&inputs, &results);
+        let slower = match (&inputs[..], &results[..]) {
+            ([_], [result]) => calc_host::slower_goal_seek(fast, &told, *result),
+            _ => None,
+        };
+        (told, slower)
+    }).map_err(crate::invalid)?;
+    Ok(FastCalcAnswer {
+        obstacles: told.obstacles.iter().map(note).collect(),
+        more: told.more as u64,
+        remarks: told.remarks.iter().map(note).collect(),
+        slower_goal_seek: slower.as_ref().map(note),
+        formulas: told.work.formulas as u64,
+        cells_read: told.work.cells_read,
+        calls: told.work.calls as u64,
+    })
 }
 
 fn given(value: &RawValue) -> Result<CalcValue, Refusal> {
@@ -216,17 +267,10 @@ fn given(value: &RawValue) -> Result<CalcValue, Refusal> {
         RawValue::Text(units) => CalcValue::text(calc_host::value::ExcelText::from_utf16_code_units(units.clone())),
         RawValue::Logical(value) => CalcValue::logical(*value),
         RawValue::Blank => CalcValue::empty(),
-        _ => return Err(crate::invalid("Give an input a number, a text, TRUE, FALSE or nothing")),
+        RawValue::Error(code) => (WorksheetErrorCode::all().into_iter().find(|error| error.excel_spelling() == code.as_str()))
+            .map(CalcValue::error).ok_or_else(|| crate::invalid("No error has this name"))?,
+        _ => return Err(crate::invalid("Give an input a number, a text, TRUE, FALSE, an error or nothing")),
     })
-}
-
-fn reason(refusal: &calc_host::TrialRefusal) -> String {
-    use calc_host::TrialRefusal::{DataTable, NotModeled, Uncalculated};
-    match refusal {
-        Uncalculated(at) => format!("{}{} is not calculated yet", calc_skin::address::column_letters(at.column()), at.row()),
-        DataTable => "It is calculated from a data table, which keeps its values here".into(),
-        NotModeled(_) => "One of its formulas can't be tried with other values: it repeats a circular calculation, or calls a macro or an add-in".into(),
-    }
 }
 
 pub(crate) fn cases(state: &State, sheet: Sheet, meter: &mut QueryWork) -> Result<Vec<ScenarioCase>, Refusal> {

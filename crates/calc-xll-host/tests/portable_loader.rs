@@ -640,3 +640,44 @@ fn an_addin_for_excel_2003_registers_calls_back_and_answers_as_in_excel() {
     assert_eq!(host.live_callback_allocations(), before, "every result went back");
     host.close().unwrap();
 }
+
+/// Fast-calc calls the functions of a C add-in and ends with the reason when one does more than work on its arguments.
+#[test]
+fn fast_calc_watches_the_functions_of_an_addin() {
+    use calc_host::{Why, value::{CalcValue, GridArea}};
+    let host = XllHost::new(0);
+    host.load(&build_fixture("trial_addin")).unwrap();
+    let mut session = book();
+    session.set_user_functions(host.functions().unwrap());
+    enter(&mut session, 1, 1, "3");
+    enter(&mut session, 1, 10, "40");
+    let formulas = [
+        "=DnaTrialTwice(A1)+1", "=DnaTrialReads(A1)", "=DnaTrialRow(A1)", "=DnaTrialRestless(A1)", "=DnaTrialElsewhere(A1)",
+        "=DnaTrialLooks(A1)", "=DnaTrialMacro(A1)", "=DnaTrialLater(A1)", "=IFERROR(DnaTrialElsewhere(A1),7)",
+    ];
+    for (row, formula) in (2..).zip(formulas) {
+        enter(&mut session, row, 1, formula);
+    }
+    let cell = |row| at(&session, row, 1);
+    let (input, results) = (cell(1), (2..11).map(cell).collect::<Vec<_>>());
+    let elsewhere = Why::ReadsOtherCells(GridArea::cell(at(&session, 1, 10)));
+    let known = session.host().with_fast_calc(|fast| results.iter().map(|result| {
+        fast.survey(&[input], &[*result]).obstacles.into_iter().map(|obstacle| obstacle.why).next()
+    }).collect::<Vec<_>>()).unwrap();
+    // The last calculation has shown what each did with 3; an asynchronous one is known from its registration.
+    assert_eq!(known, [
+        None, None, None, None, Some(elsewhere.clone()), Some(Why::AsksTheWorkbook), Some(Why::Volatile), Some(Why::Asynchronous),
+        Some(elsewhere.clone()),
+    ]);
+    let tried = session.host().fast_calc([5., 500.].map(|x| vec![(input, CalcValue::number(x))]), &results, || true).unwrap();
+    let told = |trial: usize| tried[trial].iter().map(|answer| match answer {
+        Ok(value) => Ok(value.as_number().unwrap()),
+        Err(obstacle) => Err(obstacle.why.clone()),
+    }).collect::<Vec<_>>();
+    let refused = [Err(elsewhere.clone()), Err(Why::AsksTheWorkbook), Err(Why::Volatile), Err(Why::Asynchronous), Err(elsewhere)];
+    assert_eq!(told(0), [[Ok(11.), Ok(6.), Ok(9.), Ok(5.)].as_slice(), &refused].concat());
+    assert_eq!(told(1), [[Ok(1001.), Ok(501.), Ok(504.), Err(Why::Volatile)].as_slice(), &refused].concat());
+    // The sheet gives the same.
+    enter(&mut session, 1, 1, "500");
+    assert_eq!([2, 3, 4].map(|row| number(&session, row, 1)), [Some(1001.), Some(501.), Some(504.)]);
+}

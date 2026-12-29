@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **894 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **920 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,11 +26,11 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 894 or select a group](#run-from-the-repository-root).
+[Run all 920 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
-This snapshot covers all 1082 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 1108 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -98,8 +98,55 @@ This snapshot covers all 1082 workbooks on 29 December 2026. Only the cases unde
 | WEEKNUM with a return type it does not know | Excel counts the week as the WEEKNUM before it in the calculation did, or gives `#NUM!` after some other date functions. DNA Calc refuses the formula. | `ms-weekstate-*` |
 | Two arrays that grow into the same free cell at once | The array that has the cell keeps it. Otherwise neither the place nor the direction decides: the same change can end one way the first time and the other way the second. DNA Calc takes the first cell in row order. | `twospills-*`, `trialmeet-two-spills` |
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
+| Not looked at yet: subtotals of GROUPBY and PIVOTBY after a key changes | The order in which a subtotal adds its rows, how groups sort when no subtotals show, and which spelling a repeated label gets. See [the experiment](#groupby-and-pivotby-after-a-key-changes). | `ms-groupedit-*` |
 
 ## Further experiments
+
+### GROUPBY and PIVOTBY after a key changes
+
+Microsoft documents [GROUPBY sorting and subtotal depth](https://support.microsoft.com/en-us/excel/functions/groupby-function) and [PIVOTBY axes and relative totals](https://support.microsoft.com/en-us/excel/functions/pivotby-function). These are worksheet formulas. The label experiments also probe the [first spelling rule in DNA Calc](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-func/src/catalogue/grouping.rs#L511-L540). The following results come from the fixtures.
+
+- **One key edit changes a subtotal.** In `sum`, all three rows have the same parent. Change B3 from X to Z, leaving the values at 10^16, 1 and −10^16. The children now sort as X, Y, Z. Excel returns 0 for the parent subtotal in I5 and DNA Calc returns 1. Both grand totals and both direct sums are 0. Full calculation preserves the split. Restoring X removes it. The single-field control agrees.
+- **Order inside a subtotal.** In `trace`, TEXTJOIN exposes the values passed to the LAMBDA. Excel gives `8-1-4` for the parent and DNA Calc gives `8-4-1`. Both grand totals read `8-1-4`. The other probes cover positive values, statistics, two levels of subtotals, range calculation, masks and both PIVOTBY axes. In `positive`, the subtotal of 10^16, 1 and 2 is `4341c37937e08001` in Excel and `4341c37937e08002` in DNA Calc (binary64 hex). In `percent` the share in I6 is exactly 1 in Excel and `3ff0000000000001` in DNA Calc, even though `=I6=1` is TRUE in both.
+- **Sorting without displayed subtotals.** In `numericgroup0`, a second parent has a single value of 0.5. After the same key edit Excel places b first and DNA Calc places a first. PIVOTBY also differs for row sorting with subtotals off. For column sorting, the first labels agree with subtotals off and diverge with subtotals on.
+- **Spelling of parent and child labels.** In `parent`, change the second b to B. Its child X sorts ahead of Y. Excel displays B on both rows and DNA Calc displays b. Moving Y ahead of X by changing it to V restores agreement. In `child`, distinct parents have children x and X. Excel preserves both spellings and DNA Calc repeats x. Both ordinary sums are 3, but filtering the amounts with EXACT gives 1 in Excel and 3 in DNA Calc. Giving both rows the same parent restores agreement. The separate-axis control agrees.
+
+Counts below include spill anchors when a spill member differs. Repeated observations and dependent formulas can reflect the same discrepancy.
+
+```powershell
+cargo xtask scenario --case ms-groupedit-axes --case ms-groupedit-child --case ms-groupedit-columns --case ms-groupedit-first --case ms-groupedit-levels --case ms-groupedit-manual --case ms-groupedit-mask --case ms-groupedit-numericcol0 --case ms-groupedit-numericcol2 --case ms-groupedit-numericgroup0 --case ms-groupedit-numericrow0 --case ms-groupedit-parent --case ms-groupedit-percent --case ms-groupedit-pivotcolumn --case ms-groupedit-pivotrow --case ms-groupedit-pivotsort --case ms-groupedit-positive --case ms-groupedit-rank --case ms-groupedit-rows --case ms-groupedit-scope --case ms-groupedit-singleton --case ms-groupedit-sort --case ms-groupedit-statistics --case ms-groupedit-sum --case ms-groupedit-table --case ms-groupedit-trace --out target/grouped-subtotals
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 26 workbooks and 184 states. Of 660 formula readings, 515 matched and 145 differed. A fresh Excel session reproduced all 184 states in 26 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / PIVOTBY function](https://support.microsoft.com/en-us/excel/functions/pivotby-function) | [ms-groupedit-axes](ms-groupedit-axes/scenario.json) | Keep the two fields on separate axes and change their case. | 0 | 0 |
+| [Microsoft / GROUPBY function](https://support.microsoft.com/en-us/excel/functions/groupby-function) | [ms-groupedit-child](ms-groupedit-child/scenario.json) | Change the case of one child under distinct parents. Compare an ordinary sum with a case-sensitive sum. | 6 | 0 |
+| [Microsoft / PIVOTBY function](https://support.microsoft.com/en-us/excel/functions/pivotby-function) | [ms-groupedit-columns](ms-groupedit-columns/scenario.json) | Use the two fields as columns and include subtotals. | 4 | 0 |
+| [Microsoft / GROUPBY function](https://support.microsoft.com/en-us/excel/functions/groupby-function) | [ms-groupedit-first](ms-groupedit-first/scenario.json) | Keep the first input child first in the output. | 0 | 0 |
+| [Microsoft / GROUPBY function](https://support.microsoft.com/en-us/excel/functions/groupby-function) | [ms-groupedit-levels](ms-groupedit-levels/scenario.json) | Show subtotals above the data at two levels. Drop and restore the middle record. | 6 | 0 |
+| [Microsoft / GROUPBY function](https://support.microsoft.com/en-us/excel/functions/groupby-function) | [ms-groupedit-manual](ms-groupedit-manual/scenario.json) | Calculate the spill and its dependents separately before restoring automatic mode. | 13 | 0 |
+| [Microsoft / GROUPBY function](https://support.microsoft.com/en-us/excel/functions/groupby-function) | [ms-groupedit-mask](ms-groupedit-mask/scenario.json) | Remove the first row from the calculation, restore it, then exclude the second. | 10 | 0 |
+| [Microsoft / PIVOTBY function](https://support.microsoft.com/en-us/excel/functions/pivotby-function) | [ms-groupedit-numericcol0](ms-groupedit-numericcol0/scenario.json) | Sort the column groups with the column subtotals hidden. | 0 | 0 |
+| [Microsoft / PIVOTBY function](https://support.microsoft.com/en-us/excel/functions/pivotby-function) | [ms-groupedit-numericcol2](ms-groupedit-numericcol2/scenario.json) | Show column subtotals while sorting columns by the sum. | 7 | 0 |
+| [Microsoft / GROUPBY function](https://support.microsoft.com/en-us/excel/functions/groupby-function) | [ms-groupedit-numericgroup0](ms-groupedit-numericgroup0/scenario.json) | Sort by the sum without displaying any subtotals. Read the first parent. | 6 | 0 |
+| [Microsoft / PIVOTBY function](https://support.microsoft.com/en-us/excel/functions/pivotby-function) | [ms-groupedit-numericrow0](ms-groupedit-numericrow0/scenario.json) | Sort the row groups with the row subtotals hidden. | 6 | 0 |
+| [Microsoft / GROUPBY function](https://support.microsoft.com/en-us/excel/functions/groupby-function) | [ms-groupedit-parent](ms-groupedit-parent/scenario.json) | Change only the case of the second parent, then reorder and merge its children. | 4 | 0 |
+| [Microsoft / PIVOTBY function](https://support.microsoft.com/en-us/excel/functions/pivotby-function) | [ms-groupedit-percent](ms-groupedit-percent/scenario.json) | Compare the parent share with one as the order of positive values changes. | 6 | 0 |
+| [Microsoft / PIVOTBY function](https://support.microsoft.com/en-us/excel/functions/pivotby-function) | [ms-groupedit-pivotcolumn](ms-groupedit-pivotcolumn/scenario.json) | Move the two grouping fields to columns and sort by value. | 6 | 0 |
+| [Microsoft / PIVOTBY function](https://support.microsoft.com/en-us/excel/functions/pivotby-function) | [ms-groupedit-pivotrow](ms-groupedit-pivotrow/scenario.json) | Read a row subtotal under one column and under the total column. | 9 | 0 |
+| [Microsoft / PIVOTBY function](https://support.microsoft.com/en-us/excel/functions/pivotby-function) | [ms-groupedit-pivotsort](ms-groupedit-pivotsort/scenario.json) | Reorder the children of a column label with a change to the sort argument. | 8 | 0 |
+| [Microsoft / GROUPBY function](https://support.microsoft.com/en-us/excel/functions/groupby-function) | [ms-groupedit-positive](ms-groupedit-positive/scenario.json) | Keep every value positive and compare SUM and AVERAGE side by side. | 6 | 0 |
+| [Microsoft / GROUPBY function](https://support.microsoft.com/en-us/excel/functions/groupby-function) | [ms-groupedit-rank](ms-groupedit-rank/scenario.json) | Sort by the sum. Exchange the highest value without changing either key. | 4 | 0 |
+| [Microsoft / PIVOTBY function](https://support.microsoft.com/en-us/excel/functions/pivotby-function) | [ms-groupedit-rows](ms-groupedit-rows/scenario.json) | Use the two fields as rows and include subtotals. | 4 | 0 |
+| [Microsoft / GROUPBY function](https://support.microsoft.com/en-us/excel/functions/groupby-function) | [ms-groupedit-scope](ms-groupedit-scope/scenario.json) | Recalculate just the GROUPBY anchor, then its readers and finally the entire workbook. | 13 | 0 |
+| [Microsoft / GROUPBY function](https://support.microsoft.com/en-us/excel/functions/groupby-function) | [ms-groupedit-singleton](ms-groupedit-singleton/scenario.json) | Use a single field and change the unused child key before editing a value. | 0 | 0 |
+| [Microsoft / GROUPBY function](https://support.microsoft.com/en-us/excel/functions/groupby-function) | [ms-groupedit-sort](ms-groupedit-sort/scenario.json) | Reverse the child sort with a cell edit and read the subtotal label. | 4 | 0 |
+| [Microsoft / GROUPBY function](https://support.microsoft.com/en-us/excel/functions/groupby-function) | [ms-groupedit-statistics](ms-groupedit-statistics/scenario.json) | Compare population variance and standard deviation after a change to the child order. | 2 | 0 |
+| [Microsoft / GROUPBY function](https://support.microsoft.com/en-us/excel/functions/groupby-function) | [ms-groupedit-sum](ms-groupedit-sum/scenario.json) | Split one child by editing its key. Compare the parent subtotal, grand total and direct sum. | 9 | 0 |
+| [Microsoft / GROUPBY function](https://support.microsoft.com/en-us/excel/functions/groupby-function) | [ms-groupedit-table](ms-groupedit-table/scenario.json) | Switch to a table relationship and collapse both rows into one group. | 6 | 0 |
+| [Microsoft / GROUPBY function](https://support.microsoft.com/en-us/excel/functions/groupby-function) | [ms-groupedit-trace](ms-groupedit-trace/scenario.json) | Expose the order of values sent to a subtotal with TEXTJOIN. Reverse the child sort. | 6 | 0 |
 
 ### When a second COUNTIFS condition changes FORMULATEXT
 
@@ -2179,7 +2226,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 894 cases against saved Excel readings.
+# Replay all 920 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.

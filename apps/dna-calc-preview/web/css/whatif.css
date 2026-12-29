@@ -40,6 +40,8 @@
 .dna-whatif-questions i { color: var(--dna-ink-3); font-style: normal; font-weight: 400; }
 .dna-whatif-count { color: var(--dna-ink-2); }
 .dna-whatif-gap { flex: 1; }
+.dna-whatif-calls { display: flex; align-items: baseline; gap: 0.8rem; margin: 0; padding: 0.3rem 0.8rem; color: var(--dna-ink-2); }
+.dna-whatif-plan .dna-whatif-calls { padding: 0 0 1rem; }
 .dna-whatif-note { margin: 0; padding: 0.8rem; color: var(--dna-ink-2); }
 
 /* Where a model begins: what a person looks at, and what could be different. */
@@ -163,6 +165,7 @@
 .dna-whatif .after { transform: translate(0.55rem, -50%); }
 .dna-whatif .before { transform: translate(calc(-100% - 0.55rem), -50%); }
 .dna-whatif-text { padding: 0 0.15rem; background: var(--dna-paper); }
+.dna-whatif-text.free { max-width: 92%; overflow: hidden; text-overflow: ellipsis; }
 
 .dna-whatif-input {
     display: grid;

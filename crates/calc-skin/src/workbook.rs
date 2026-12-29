@@ -356,6 +356,10 @@ pub enum WorkbookQuery {
         formula: String,
         start: usize,
         len: usize,
+        /// Call macros and add-in functions for it, because the person asked for this value. Without it such a part is
+        /// refused. New in 1.120.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        calls: bool,
     },
     ExpressionTree {
         at: Key,
@@ -465,8 +469,19 @@ pub enum WorkbookQuery {
     Drivers { scope: SourceRef },
     /// What `results` would show if other cells held other values, once for each of `states`. A cell that a state
     /// leaves out stays as it is. Nothing is written and nothing on the worksheet changes. At most [`MOST_TRIALS`]
-    /// results over all states; the answer can hold fewer states than were asked when their time is over. New in 1.118.
-    Trials { states: Vec<Vec<(Key, RawValue)>>, results: Vec<Key> },
+    /// results over all states; the answer can hold fewer states than were asked when their time is over. New in 1.118. Macros and add-in functions
+    /// are called for it only with `calls`, which is new in 1.120: set it when the person has asked for values that need
+    /// them. Otherwise a result that needs one is withheld.
+    Trials {
+        states: Vec<Vec<(Key, RawValue)>>,
+        results: Vec<Key>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        calls: bool,
+    },
+    /// Whether [`Self::Trials`] can tell `results` when `inputs` change, and if not, which cells stand in the way.
+    /// Without inputs every formula that the results follow from counts. At most [`MOST_DRIVERS`] cells of each. New in
+    /// 1.120.
+    FastCalc { inputs: Vec<Key>, results: Vec<Key> },
     /// The scenarios of a worksheet with the values they hold. New in 1.118.
     ScenarioCases { sheet: Sheet },
     ViewPart,
@@ -3342,6 +3357,38 @@ pub enum TrialAnswer {
     Shows { value: RawValue, text: String },
     /// It can't be told without a calculation of the workbook, for this reason.
     Withheld { reason: String },
+}
+
+/// Whether values can be tried without a calculation of the workbook, and how much one trial works out. New in 1.120.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FastCalcAnswer {
+    /// What stands in the way, in the order of calculation. None: it is possible, as far as can be known before.
+    pub obstacles: Vec<FastCalcNote>,
+    /// How many obstacles are left out.
+    pub more: u64,
+    /// What doesn't stand in the way but matters to some searches.
+    pub remarks: Vec<FastCalcNote>,
+    /// For one input and one result: why Goal Seek calculates the workbook for each number it tries.
+    pub slower_goal_seek: Option<FastCalcNote>,
+    /// The formulas that one trial works out, the cells their references name, and the calls of macros and add-in
+    /// functions that they write.
+    pub formulas: u64,
+    pub cells_read: u64,
+    pub calls: u64,
+}
+
+/// A cell that stands in the way of trials, or a remark about one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FastCalcNote {
+    /// The reason in one word that stays the same, such as `Volatile`; docs/design/fast-calc/SPEC.md, 5.4, has them.
+    pub code: String,
+    /// The cell whose formula it is.
+    pub at: Key,
+    pub function: Option<String>,
+    /// What a person reads, with the cell's address.
+    pub text: String,
+    /// Which of the results follow from it, by their places in the question.
+    pub results: Vec<u32>,
 }
 
 /// A scenario and what it puts in its changing cells. New in 1.118.

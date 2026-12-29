@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-groupedit-pivotsort",
+  "shape": [
+    "groupedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "PIVOTBY function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/pivotby-function",
+    "statement": "PIVOTBY groups and aggregates records. Test whether changing a key changes the labels or the values of subtotals."
+  },
+  "description": "Reorder the children of a column label with a change to the sort argument.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": "b",
+          "A3": "b",
+          "B2": "Y",
+          "B3": "X",
+          "C2": 1,
+          "C3": 2,
+          "G2": "=PIVOTBY(B2:B3,A2:B3,C2:C3,SUM,0,1,,2,D2)",
+          "P2": "=EXACT(H2,A2)",
+          "P3": "=SUM(G2#)",
+          "D2": 2
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3","B"],
+    ["set","Grid!D2",-2],
+    ["set","Grid!D2",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

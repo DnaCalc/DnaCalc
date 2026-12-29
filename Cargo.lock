@@ -786,6 +786,7 @@ dependencies = [
  "calc-macro-security",
  "calc-syntax",
  "calc-verdict",
+ "libm",
  "serde",
  "serde_json",
  "wasm-bindgen",

@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-groupedit-singleton",
+  "shape": [
+    "groupedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "GROUPBY function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/groupby-function",
+    "statement": "GROUPBY groups and aggregates records. Test whether changing a key changes the labels or the values of subtotals."
+  },
+  "description": "Use a single field and change the unused child key before editing a value.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": "a",
+          "A3": "a",
+          "A4": "a",
+          "B2": "X",
+          "B3": "X",
+          "B4": "Y",
+          "C2": 10000000000000000,
+          "C3": 1,
+          "C4": -10000000000000000,
+          "G2": "=GROUPBY(A2:A4,C2:C4,SUM,0,1)",
+          "L2": "=SUM(C2:C4)",
+          "L3": "=H2",
+          "L4": "=H3"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B3","Z"],
+    ["set","Grid!C4",2],
+    ["set","Grid!C3",11],
+    ["set","Grid!B3","X"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -147,7 +147,7 @@ pub(crate) fn follow(session: Session, state: State, ranges: Memo<Option<Ranges>
             return None;
         }
         let formula = ranges::draws(&inputs, RUNS);
-        let asked = query::EvaluateDraftPart { at: first, len: formula.encode_utf16().count() - 1, formula, start: 1 };
+        let asked = query::EvaluateDraftPart { at: first, len: formula.encode_utf16().count() - 1, formula, start: 1, calls: false };
         let literal = match drawing.at(Some(asked)) {
             Live::Ready(answer) => answer.body.literal,
             Live::Refused(reason) => { failed.set(Some(dna_kit::refusal_text(reason))); return None }
@@ -193,7 +193,7 @@ mod tests {
     use super::*;
 
     fn spread(values: impl Iterator<Item = f64>) -> Spread {
-        Spread::of(values.map(|value| Shown { number: value.is_finite().then_some(value), text: value.to_string() }))
+        Spread::of(values.map(|value| Shown { number: value.is_finite().then_some(value), text: value.to_string(), why: None }))
     }
 
     #[test]

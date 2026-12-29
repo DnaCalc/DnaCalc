@@ -1,13 +1,55 @@
 //! Goal Seek: the number for one cell with which the formula in another gives the value asked for.
 
 use crate::Session;
-use crate::dialog::{Commit, Family, Field, FieldId, Kind, Picks, Spec, State, Tab, Target};
-use calc_skin::ModelChange;
+use crate::dialog::{self, Commit, Family, Field, FieldId, Kind, Own, Picks, Spec, State, Tab, Target, piece::Piece};
+use calc_skin::{ModelChange, query};
+use leptos::prelude::*;
 use calc_skin::grid::{Area, Key};
 
 const SET: FieldId = "goal-seek.set";
 const GOAL: FieldId = "goal-seek.goal";
 const CHANGING: FieldId = "goal-seek.changing";
+const SPEED: FieldId = "goal-seek.speed";
+
+/// Says for the chosen cells whether numbers can be tried without calculating the workbook, and if not, which formula
+/// is the reason. It never keeps the person from OK.
+static WAY: Own = Own {
+    start: |session| {
+        let said = session.local::<Said>().0;
+        said.set(String::new());
+        let cells = Memo::new(move |_| dialog::read(session, |state| {
+            let sheet = dialog::target(session)?.sheet;
+            let one = |field| super::parse_range(state.text(field), sheet).filter(|Area(first, last)| first == last).map(|area| area.0);
+            one(SET).zip(one(CHANGING))
+        }).flatten());
+        Effect::new(move |_| {
+            let asked = cells.get();
+            let Some((seen, changing)) = asked else { return said.set(String::new()) };
+            session.ask_once(query::FastCalcOf { inputs: vec![changing], results: vec![seen] }, move |answer| {
+                if cells.try_get_untracked() != Some(asked) {
+                    return;
+                }
+                said.set(match answer {
+                    Ok(answer) => match answer.body.slower_goal_seek {
+                        Some(slower) => format!("Slower: {}.", slower.text),
+                        None => "Fast calculation".to_owned(),
+                    },
+                    Err(_) => String::new(),
+                });
+            });
+        });
+    },
+    ..Own::drawn(|session| {
+        let mut piece = Piece { width: 210., height: 36., ..Piece::default() };
+        session.local::<Said>().0.with(|said| {
+            piece.text("way", said, 0., 0., false, 210.).marks = dialog::piece::known("goal-seek-way");
+        });
+        piece
+    })
+};
+
+#[derive(Clone, Copy, Default)]
+struct Said(RwSignal<String>);
 
 pub static FAMILY: Family = Family {
     id: "goal-seek",
@@ -27,6 +69,7 @@ pub static FAMILY: Family = Family {
                 Field::new(SET, "S&et cell:", Kind::Edit { max_length: 255 }).picks(Picks::Cells),
                 Field::new(GOAL, "To &value:", Kind::Edit { max_length: 255 }),
                 Field::new(CHANGING, "By &changing cell:", Kind::Edit { max_length: 255 }).picks(Picks::Cells),
+                Field::new(SPEED, "", Kind::Own(&WAY)),
             ],
         }],
     },

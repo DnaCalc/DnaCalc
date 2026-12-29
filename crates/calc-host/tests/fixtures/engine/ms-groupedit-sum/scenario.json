@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-groupedit-sum",
+  "shape": [
+    "groupedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "GROUPBY function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/groupby-function",
+    "statement": "GROUPBY groups and aggregates records. Test whether changing a key changes the labels or the values of subtotals."
+  },
+  "description": "Split one child by editing its key. Compare the parent subtotal, grand total and direct sum.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": "a",
+          "A3": "a",
+          "A4": "a",
+          "B2": "X",
+          "B3": "X",
+          "B4": "Y",
+          "C2": 10000000000000000,
+          "C3": 1,
+          "C4": -10000000000000000,
+          "G2": "=GROUPBY(A2:B4,C2:C4,SUM,0,2)",
+          "L2": "=SUM(C2:C4)",
+          "L3": "=INDEX(G2#,ROWS(G2#)-1,3)",
+          "L4": "=INDEX(G2#,ROWS(G2#),3)",
+          "L5": "=L3-L4"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B3","Z"],
+    ["calculate"],
+    ["calculate-full"],
+    ["set","Grid!B3","X"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

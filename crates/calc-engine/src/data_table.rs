@@ -19,6 +19,11 @@
 //! `Application.Calculation = xlCalculationSemiautomatic`) left `TABLE(,B1)` at 15 and
 //! `=SUM(B4:B6)` at 75 after an input changed, and gave 16 and 78 after `Calculate`.
 
+mod fast_calc;
+mod gradients;
+pub use fast_calc::{FastCalc, Obstacle, Survey, Work};
+pub use gradients::{Change, Domain, Input, Point, Slope, SlopeSources, Source};
+
 use crate::graph::Prerequisite;
 use crate::read::{ObservedEvaluation, ReadObserver, RecalcView, SnapshotCatalog, WorkbookReader};
 use crate::random::RandomStream;
@@ -30,7 +35,7 @@ use calc_doc_model::{CellInput, DataTable, DataTableInputs, ModelRoot};
 use calc_fml::reference::{CellRun, ReferenceReader, SpillExtent};
 use calc_fml::{
     EvalFault, EvalFrame, EvalScratch, EvaluationObserver, EvaluationReport,
-    FormulaEvaluationContext, FormulaInstance, RandomSource, evaluate,
+    FormulaEvaluationContext, FormulaInstance, RandomSource, Why, evaluate,
 };
 use calc_value::{CalcValue, CellKey, GridArea, NodeId, NumericMode};
 use std::cell::{Cell, RefCell};
@@ -71,7 +76,7 @@ struct Affected {
     /// Those that are array formulas, each with the cells its result may fill.
     arrays: Vec<(NodeId, GridArea)>,
     /// Data table cells that read an input cell, by their cells: they keep their values, so no substitution tells
-    /// what they, and the formulas after them, would show ([`Trials`]).
+    /// what they, and the formulas after them, would show ([`FastCalc`]).
     tables: Vec<(CellKey, NodeId)>,
     /// The place of each formula in the order of an ordinary calculation, worked out for the first two arrays that
     /// may meet.
@@ -261,7 +266,7 @@ impl AffectedSets {
         // The same sets are not asked for both ways.
         let draws = self.draws.get_or_init(|| {
             if !anew {
-                // A trial works out what waits for a calculation, as after an entry under manual calculation.
+                // Fast-calc works out what waits for a calculation, as after an entry under manual calculation.
                 let waits = !state.pending.is_empty();
                 let stale = waits.then(|| state.stale(inputs)).flatten().unwrap_or_default();
                 return stale.into_iter().filter_map(|at| state.node_at(at)).collect();
@@ -358,7 +363,7 @@ pub(crate) fn evaluate_cell(
         overrides,
         round,
         draws: Draws::Anew { seed, tick },
-        kept: None,
+        trial: None,
         placing: RefCell::default(),
         undecided: RefCell::default(),
         memo: RefCell::new(BTreeMap::new()),
@@ -475,195 +480,12 @@ pub(crate) fn value_with(
         observe: RefCell::default(),
         functions: None,
         draws: Draws::None,
-        kept: None,
+        trial: None,
         placing: RefCell::default(),
         undecided: RefCell::default(),
     };
     let value = what_if.value(node);
     if uncomputed.get().is_some() { Ok(None) } else { value.map(Some) }
-}
-
-/// Why a trial has no value for a cell.
-#[derive(Clone, Debug, PartialEq)]
-pub enum TrialRefusal {
-    /// A cell it reads has no value: it was not calculated yet.
-    Uncalculated(CellKey),
-    /// It is a cell of a data table that the changed cells reach, or reads one. Tables keep their values in a trial.
-    DataTable,
-    /// The formulas it goes through can't all be calculated once more: they reach a circular reference, call a macro
-    /// or an add-in, or use what the engine has no value for.
-    NotModeled(NotModeled),
-}
-
-/// What a trial read that keeps its value, though a calculation may give it another.
-#[derive(Clone, Copy)]
-enum KeptRead {
-    Table,
-    Circle,
-}
-
-/// The formulas after what a substitution does not calculate as a calculation does.
-#[derive(Debug, Default)]
-struct Behind {
-    /// Data tables that the changed cells reach.
-    tables: BTreeSet<NodeId>,
-    /// Circular references that the changed cells reach: their values depend on the ones before and on the order.
-    cycles: BTreeSet<NodeId>,
-}
-
-/// What cells would show if others held other values. Nothing is written, calculated or published.
-///
-/// Each state is worked out as a data table works out one of its cells: the formulas that read a changed cell,
-/// directly or through others, are evaluated again, and every other cell reads as the sheet shows it. A state that
-/// changes nothing gives what the cells show, and any other the bits an ordinary calculation gives after these values
-/// are entered, where every formula is calculated.
-pub struct Trials<'a> {
-    state: &'a EngineState,
-    inputs: &'a ModelRoot,
-    view: RecalcView<'a>,
-    mode: &'a NumericMode,
-    precision_as_displayed: bool,
-    functions: Option<calc_fml::CallableTable>,
-    circular: BTreeSet<CellKey>,
-    sets: AffectedSets,
-    /// For the changed cells of a state, the formulas a substitution can't tell the value of.
-    behind: RefCell<Vec<(Vec<CellKey>, Arc<Behind>)>>,
-}
-
-impl<'a> Trials<'a> {
-    pub(crate) fn new(
-        state: &'a EngineState,
-        inputs: &'a ModelRoot,
-        view: RecalcView<'a>,
-        mode: &'a NumericMode,
-        precision_as_displayed: bool,
-    ) -> Self {
-        Self {
-            state,
-            inputs,
-            view,
-            mode,
-            precision_as_displayed,
-            functions: None,
-            circular: state.circular_cells().into_iter().collect(),
-            sets: AffectedSets::default(),
-            behind: RefCell::default(),
-        }
-    }
-
-    /// With the workbook's user functions, so that those which allow trials are called.
-    pub fn with_functions(mut self, functions: &calc_fml::CallableTable) -> Self {
-        self.functions = Some(functions.clone());
-        self
-    }
-
-    /// The values of `results` with the cells of `changed` set to these values. An input that stays as it is is left
-    /// out, so only what the others reach is evaluated.
-    pub fn values(&self, changed: BTreeMap<CellKey, CalcValue>, results: &[CellKey]) -> Vec<Result<CalcValue, TrialRefusal>> {
-        // A cell keeps of a number what it shows, also of one that is entered.
-        let changed: Result<BTreeMap<_, _>, _> =
-            changed.into_iter().map(|(at, value)| self.rounded(at, value).map(|value| (at, value))).collect();
-        let changed = match changed {
-            Ok(changed) => changed,
-            Err(refused) => return vec![Err(TrialRefusal::NotModeled(refused)); results.len()],
-        };
-        let affected = if changed.is_empty() { Arc::default() } else { self.sets.get(self.state, self.inputs, &changed, false) };
-        let behind = self.behind(&changed, &affected);
-        let round = |at: CellKey, value: CalcValue| self.rounded(at, value);
-        let (uncomputed, external) = (Cell::new(None), Cell::new(false));
-        let kept = Cell::new(None);
-        let what_if = WhatIf {
-            kept: Some((&self.circular, &kept)),
-            placing: RefCell::default(),
-        undecided: RefCell::default(),
-            state: self.state,
-            inputs: self.inputs,
-            view: self.view,
-            mode: self.mode,
-            environment: self.state.environment(),
-            affected,
-            overrides: changed,
-            round: &round,
-            memo: RefCell::default(),
-            depth: Cell::new(0),
-            deeper: Cell::new(None),
-            refused: RefCell::default(),
-            uncomputed: &uncomputed,
-            external: &external,
-            observe: RefCell::default(),
-            functions: self.functions.as_ref(),
-            draws: Draws::Kept,
-        };
-        results.iter().map(|&at| {
-            if let Some(node) = self.state.node_at(at).filter(|_| !what_if.overrides.contains_key(&at)) {
-                if behind.cycles.contains(&node) || what_if.affected.at(at).is_some() && self.circular.contains(&at) {
-                    return Err(TrialRefusal::NotModeled(circular()));
-                }
-                if behind.tables.contains(&node) {
-                    return Err(TrialRefusal::DataTable);
-                }
-            }
-            // One result without a value is no reason for the next to have none.
-            uncomputed.set(None);
-            what_if.refused.borrow_mut().take();
-            let value = what_if.cell(at);
-            if let Some(kept) = kept.take() {
-                what_if.memo.borrow_mut().clear();
-                return Err(match kept {
-                    // An address that is computed under these values leads to a table.
-                    KeptRead::Table => TrialRefusal::DataTable,
-                    KeptRead::Circle => TrialRefusal::NotModeled(circular()),
-                });
-            }
-            match (uncomputed.get(), value) {
-                (Some((cell, _)), _) => {
-                    // What was read without its value is not kept for the others.
-                    what_if.memo.borrow_mut().clear();
-                    Err(TrialRefusal::Uncalculated(cell))
-                }
-                (None, Ok(Some(value))) => Ok(value),
-                (None, Ok(None)) => Err(TrialRefusal::Uncalculated(at)),
-                (None, Err(refused)) => Err(TrialRefusal::NotModeled(refused)),
-            }
-        }).collect()
-    }
-
-    fn behind(&self, changed: &BTreeMap<CellKey, CalcValue>, affected: &Affected) -> Arc<Behind> {
-        if affected.cells.is_empty() {
-            return Arc::default();
-        }
-        if let Some((_, behind)) = self.behind.borrow().iter().find(|(cells, _)| cells.iter().eq(changed.keys())) {
-            return Arc::clone(behind);
-        }
-        let areas = |node| crate::recalc::invalidation_areas(self.state, self.inputs, node);
-        let after = |nodes: BTreeSet<NodeId>| {
-            if nodes.is_empty() {
-                return nodes;
-            }
-            dirty_closure(self.state, self.inputs, nodes, &areas).members().iter().copied().collect()
-        };
-        let cells = affected.cells.iter().map(|(_, node)| *node).collect();
-        let behind = Arc::new(Behind {
-            tables: after(affected.tables.iter().map(|(_, node)| *node).collect()),
-            cycles: after(crate::recalc::cyclic(self.state, self.inputs, cells, &areas)),
-        });
-        self.behind.borrow_mut().push((changed.keys().copied().collect(), Arc::clone(&behind)));
-        behind
-    }
-
-    /// What a cell holds of a value under precision as displayed, as a calculation publishes it.
-    fn rounded(&self, at: CellKey, value: CalcValue) -> Result<CalcValue, NotModeled> {
-        if self.precision_as_displayed
-            && let calc_value::CoreRef::Number(number) = value.core_ref()
-            && number.is_finite()
-        {
-            return self.state.workbook_facts.as_ref()
-                .and_then(|facts| facts.displayed_precision_number(at, number))
-                .map(|rounded| if rounded.to_bits() == number.to_bits() { value } else { CalcValue::number(rounded) })
-                .ok_or_else(|| refusal("precision as displayed for this cell's number format"));
-        }
-        Ok(value)
-    }
 }
 
 /// The cell `at` of `table` and those that Excel works out before it with the same input cells, the last first: down
@@ -715,9 +537,45 @@ struct WhatIf<'a> {
     /// The arrays that are refused because their place follows from others that follow from them, with the cells they
     /// want: what these hold is not known.
     undecided: RefCell<BTreeMap<CellKey, GridArea>>,
-    /// For a trial: the cells on a circular reference and those after one, and where a read of one of them is noted, or
-    /// of a cell of a data table that the changed cells reach.
-    kept: Option<(&'a BTreeSet<CellKey>, &'a Cell<Option<KeptRead>>)>,
+    /// For fast-calc: what only it asks.
+    trial: Option<&'a Trial<'a>>,
+}
+
+/// What fast-calc notes in one trial.
+struct Trial<'a> {
+    /// The cells on a circular reference and those after one.
+    circular: &'a BTreeSet<CellKey>,
+    /// A read of one of them, or of a cell of a data table that the changed cells reach. It keeps its value, though a
+    /// calculation may give it another.
+    kept: RefCell<Option<Found>>,
+    /// The first thing that left a formula without a value.
+    first: RefCell<Option<Found>>,
+    /// The same for each formula that has none.
+    of: RefCell<BTreeMap<NodeId, Found>>,
+    /// For slopes: the formulas in the order in which they got their values.
+    order: RefCell<Option<Vec<NodeId>>>,
+    /// While the formula alone is evaluated again: a cell it reads at another number.
+    moved: Cell<Option<(CellKey, f64)>>,
+    /// And what it reads of the cells that can follow from an input.
+    reads: RefCell<Option<BTreeMap<CellKey, CalcValue>>>,
+    /// No user function is called but those that promise to use their arguments alone.
+    withheld: bool,
+    /// The arrays whose size it asks for.
+    sizes: RefCell<BTreeSet<CellKey>>,
+}
+
+impl Trial<'_> {
+    fn taping(&self) -> Option<std::cell::RefMut<'_, Vec<NodeId>>> {
+        std::cell::RefMut::filter_map(self.order.borrow_mut(), Option::as_mut).ok()
+    }
+}
+
+/// The cell whose formula leaves a result without a value, the function that does it, and why.
+#[derive(Clone, Debug, PartialEq)]
+struct Found {
+    at: CellKey,
+    function: Option<String>,
+    why: Why,
 }
 
 /// The numbers that random functions draw in a substitution.
@@ -788,15 +646,20 @@ impl WhatIf<'_> {
 
     /// Notes a read of `area` as the sheet shows it.
     fn note_kept(&self, area: GridArea) {
-        let Some((circular, kept)) = self.kept else {
+        let Some(trial) = self.trial else {
             return;
         };
-        if self.affected.tables.iter().any(|(at, _)| area.contains(*at)) {
-            kept.set(Some(KeptRead::Table));
-        } else if !circular.is_empty()
-            && circular.range(area.first()..=area.last()).any(|at| area.contains(*at) && !self.overrides.contains_key(at))
-        {
-            kept.set(Some(KeptRead::Circle));
+        let table = || self.affected.tables.iter().map(|(at, _)| *at).find(|at| area.contains(*at));
+        let circle = || {
+            if trial.circular.is_empty() {
+                return None;
+            }
+            let mut cells = trial.circular.range(area.first()..=area.last());
+            cells.find(|at| area.contains(**at) && !self.overrides.contains_key(at)).copied()
+        };
+        let found = table().map(|at| (at, Why::DataTable)).or_else(|| circle().map(|at| (at, Why::Circular)));
+        if let Some((at, why)) = found {
+            trial.kept.borrow_mut().get_or_insert(Found { at, function: None, why });
         }
     }
 
@@ -819,6 +682,25 @@ impl WhatIf<'_> {
             Some((_, Changed::Unknown)) => return Err(self.unknown()),
             _ => self.base_value(at),
         })
+    }
+
+    /// Notes what leaves a formula without a value, unless something before it already did.
+    fn note(&self, at: CellKey, function: Option<String>, why: Why) {
+        if let Some(trial) = self.trial {
+            trial.first.borrow_mut().get_or_insert(Found { at, function, why });
+        }
+    }
+
+    /// The value that a formula gets of a cell that can follow from an input.
+    fn read(&self, at: CellKey, value: CalcValue) -> CalcValue {
+        let Some(trial) = self.trial else { return value };
+        if let Some(reads) = trial.reads.borrow_mut().as_mut() {
+            reads.insert(at, value.clone());
+        }
+        match trial.moved.get() {
+            Some((moved, to)) if moved == at => CalcValue::number(to),
+            _ => value,
+        }
     }
 
     /// Why a cell that an array may fill has no value.
@@ -859,6 +741,13 @@ impl WhatIf<'_> {
     /// What the affected formula `node` gives under the substitution, an array with the cells it fills.
     fn outcome(&self, node: NodeId) -> Result<SpillOutcome, NotModeled> {
         if let Some(held) = self.memo.borrow().get(&node) {
+            if held.is_none() {
+                self.note(live_anchor(self.state, node), None, Why::Circular);
+            } else if let Some(trial) = self.trial
+                && let Some(found) = trial.of.borrow().get(&node)
+            {
+                trial.first.borrow_mut().get_or_insert_with(|| found.clone());
+            }
             return match held {
                 Some(result) => result.clone(),
                 None => Err(circular()),
@@ -872,7 +761,10 @@ impl WhatIf<'_> {
                 let result = self.outcome(next);
                 self.depth.set(0);
                 match self.deeper.take() {
-                    Some(deeper) if waiting.contains(&deeper) => return Err(circular()),
+                    Some(deeper) if waiting.contains(&deeper) => {
+                        self.note(live_anchor(self.state, deeper), None, Why::Circular);
+                        return Err(circular());
+                    }
                     Some(deeper) => waiting.push(deeper),
                     None if waiting.len() == 1 => return result,
                     None => {
@@ -890,7 +782,13 @@ impl WhatIf<'_> {
         }
         self.memo.borrow_mut().insert(node, None);
         self.depth.set(self.depth.get() + 1);
+        // Another formula reads its cells as they are while one of them is moved for the formula that needs it.
+        let apart = self.trial.map(|trial| (trial, trial.moved.take(), trial.reads.borrow_mut().take()));
         let result = self.evaluate(node);
+        if let Some((trial, moved, reads)) = apart {
+            trial.moved.set(moved);
+            *trial.reads.borrow_mut() = reads;
+        }
         self.depth.set(self.depth.get() - 1);
         if self.deeper.get().is_some() {
             self.memo.borrow_mut().remove(&node);
@@ -900,6 +798,12 @@ impl WhatIf<'_> {
             self.refused
                 .borrow_mut()
                 .get_or_insert_with(|| refused.clone());
+            if let Some(trial) = self.trial {
+                self.note(live_anchor(self.state, node), None, Why::Unavailable(refused.to_string()));
+                trial.of.borrow_mut().extend(trial.first.borrow().clone().map(|found| (node, found)));
+            }
+        } else if let Some(order) = self.trial.and_then(|trial| trial.taping()).as_deref_mut() {
+            order.push(node);
         }
         self.memo.borrow_mut().insert(node, Some(result.clone()));
         result
@@ -923,15 +827,15 @@ impl WhatIf<'_> {
         if let Some(value) = direct {
             return self.placed(live_anchor(self.state, node), role, value);
         }
-        let functions = self.functions.filter(|functions| instance.plan().calls_for_trials(functions));
-        // Without its function a call gives #NAME?, which IFERROR and the like would turn into an ordinary value.
-        // What a data table shows for one waits for Excel's answer.
-        if self.kept.is_some() && functions.is_none() && instance.plan().has_user_calls() {
-            return Err(NotModeled::Evaluation(EvalFault::NotModelled {
-                construct: "a trial that calls a macro or an add-in",
-                owner: "dc-hsa5.4",
-            }));
-        }
+        // A data table calls only what promises to work on its arguments: what Excel does with the others is not known.
+        let functions = self.functions.filter(|functions| match self.trial {
+            Some(_) => instance.plan().may_call(functions),
+            None => instance.plan().calls_only_on_arguments(functions),
+        });
+        let mut effects = match self.trial {
+            Some(trial) if trial.withheld => calc_fml::UserFunctionEffects::withholding(),
+            _ => calc_fml::UserFunctionEffects::watching(),
+        };
         let mut reader = WhatIfReader { what_if: self, denial: Cell::new(None) };
         let mut scratch = EvalScratch::new();
         let catalog = SnapshotCatalog::new(self.inputs);
@@ -957,6 +861,7 @@ impl WhatIf<'_> {
             });
             let mut host = WorkbookReader::new(self.view, self.uncomputed);
             host.tried = Some(&self.overrides);
+            host.entered = self.trial.is_some();
             let mut services = FormulaEvaluationContext::new(
                 self.mode,
                 &mut reader,
@@ -976,6 +881,11 @@ impl WhatIf<'_> {
             }
             if let Some(functions) = functions {
                 services = services.with_functions(functions);
+                if self.trial.is_some() {
+                    // A call that starts on another thread or waits for one needs an owner that comes back to it.
+                    let frame = calc_fml::UserInvocationFrame::new(None, std::rc::Rc::new(()));
+                    services = services.with_invocation(frame.with_single_threaded(true)).with_user_function_effects(&mut effects);
+                }
             }
             let at = live_anchor(self.state, node);
             let mut random = match self.draws {
@@ -996,6 +906,10 @@ impl WhatIf<'_> {
         };
         if taken.is_some() {
             *self.observe.borrow_mut() = taken;
+        }
+        if let Some((function, what)) = effects.beyond_arguments() {
+            self.note(live_anchor(self.state, node), Some(function.to_owned()), what.into());
+            return Err(refusal("a trial of a function that does more than work on its arguments"));
         }
         #[cfg(debug_assertions)]
         if let Some(direct) = direct {
@@ -1033,11 +947,11 @@ impl WhatIf<'_> {
         instance.over_ordinary_numbers(self.mode, |at| {
             let plain = |value: &CalcValue| value.as_number().filter(|_| value.is_plain());
             if let Some(value) = self.overrides.get(&at) {
-                return plain(value);
+                return if self.trial.is_some() { plain(&self.read(at, value.clone())) } else { plain(value) };
             }
             match self.affected.at(at) {
                 Some(node) => match self.outcome(node) {
-                    Ok(SpillOutcome::Scalar(value)) => plain(&value),
+                    Ok(SpillOutcome::Scalar(value)) => plain(&self.read(at, value)),
                     _ => None,
                 },
                 None => {
@@ -1179,7 +1093,7 @@ impl WhatIf<'_> {
                 continue;
             }
             let outcome = self.outcome(node);
-            if outcome.is_err() || self.kept.is_some_and(|(circular, _)| circular.contains(&anchor)) {
+            if outcome.is_err() || self.trial.is_some_and(|trial| trial.circular.contains(&anchor)) {
                 let undecided = self.undecided.borrow().get(&anchor).and_then(|extent| extent.intersection(part));
                 out.extend(undecided.into_iter().flat_map(cells_of).filter(free).map(|at| (at, Changed::Unknown)));
                 for spills in [self.view.spills, &self.state.spills] {
@@ -1307,14 +1221,15 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
         }
         let width = u64::from(area.column_count());
         let first = area.first();
-        // Reads the cells of indexes `from..to` (row-major) through the engine's reader, one row
-        // segment at a time.
+        // Reads the cells of indexes `from..to` (row-major) through the engine's reader: the rest of a row, the whole
+        // rows after it at once, and the beginning of the last row.
         let mut plain =
             |from: u64, to: u64, sink: &mut dyn FnMut(CellRun<'_>) -> ControlFlow<()>| {
                 let mut at = from;
                 while at < to {
                     let row = at / width;
-                    let row_end = ((row + 1) * width).min(to);
+                    let last_row = if at % width == 0 { (to / width).max(row + 1) - 1 } else { row };
+                    let row_end = ((last_row + 1) * width).min(to);
                     let segment = GridArea::new(
                         CellKey::new(
                             area.sheet(),
@@ -1324,12 +1239,12 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
                         .expect("a cell of the area"),
                         CellKey::new(
                             area.sheet(),
-                            first.row() + row as u32,
+                            first.row() + last_row as u32,
                             first.column() + ((row_end - 1) % width) as u32,
                         )
                         .expect("a cell of the area"),
                     )
-                    .expect("one row of the area");
+                    .expect("rows of the area");
                     let mut stopped = false;
                     base.read_area(request, segment, &mut |run| {
                         let flow = sink(run);
@@ -1366,7 +1281,11 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
                 }
             };
             let flow = match value {
-                Some(value) => sink(CellRun::Values(std::slice::from_ref(&value))),
+                Some(value) => {
+                    let at = || CellKey::new(area.sheet(), first.row() + (index / width) as u32, first.column() + (index % width) as u32);
+                    let value = if what_if.trial.is_some() { what_if.read(at().expect("a cell of the area"), value) } else { value };
+                    sink(CellRun::Values(std::slice::from_ref(&value)))
+                }
                 None => sink(CellRun::Missing(1)),
             };
             if flow.is_break() {
@@ -1379,6 +1298,15 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
         self.note(&base);
     }
 
+    /// A trial counts the cells as they are after an entry. What a data table counts waits for Excel's answer.
+    fn rows_hold_a_cell(&mut self, sheet: calc_value::SheetId, first_row: u32, last_row: u32) -> Option<bool> {
+        self.what_if.trial?;
+        let mut reader = WorkbookReader::new(self.what_if.view, self.what_if.uncomputed);
+        reader.tried = Some(&self.what_if.overrides);
+        reader.entered = true;
+        reader.rows_hold_a_cell(sheet, first_row, last_row)
+    }
+
     fn is_dynamic_array(&self, anchor: CellKey) -> Option<bool> {
         WorkbookReader::new(self.what_if.view, self.what_if.uncomputed).is_dynamic_array(anchor)
     }
@@ -1388,6 +1316,9 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
             return SpillExtent::None;
         }
         if let Some(node) = self.what_if.affected.at(anchor) {
+            if let Some(trial) = self.what_if.trial.filter(|trial| trial.reads.borrow().is_some()) {
+                trial.sizes.borrow_mut().insert(anchor);
+            }
             return match self.what_if.outcome(node) {
                 Ok(SpillOutcome::Fills(spill)) if !spill.is_fixed() => SpillExtent::Area(spill.area()),
                 Ok(SpillOutcome::Scalar(_)) => SpillExtent::Area(GridArea::cell(anchor)),

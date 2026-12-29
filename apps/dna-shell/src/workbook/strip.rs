@@ -39,6 +39,8 @@ pub enum StripItem {
     /// Overtype, Extend, Add, End and Scroll Lock.
     Flags,
     Calculation,
+    /// What the view works out while a person explores, which a click suspends.
+    Background,
     /// How many cells show an error value now.
     Errors,
     /// Where the selection is when the view shows something coarser, or not at all.
@@ -65,12 +67,13 @@ pub enum StripItem {
 }
 
 impl StripItem {
-    pub const ALL: [(Self, &'static str); 19] = [
+    pub const ALL: [(Self, &'static str); 20] = [
         (Self::ApplicationStatus, "application-status"),
         (Self::Mode, "mode"),
         (Self::GroupedSheets, "grouped-sheets"),
         (Self::Flags, "flags"),
         (Self::Calculation, "calculation"),
+        (Self::Background, "background"),
         (Self::Errors, "errors"),
         (Self::Location, "location"),
         (Self::Difference, "difference"),
@@ -123,6 +126,7 @@ impl StripLayout {
                 Item::GroupedSheets,
                 Item::Flags,
                 Item::Calculation,
+                Item::Background,
                 Item::Macros,
                 Item::Location,
                 Item::Difference,
@@ -417,6 +421,11 @@ fn strip(session: Session, place: Place) -> impl IntoView {
         Event::Pressed { id } if id == CALCULATION => {
             let _ = session.command("calc.calculate");
         }
+        Event::Pressed { id } if id == BACKGROUND => {
+            if let Some(work) = session.local::<dna_kit::view::InBackground>().0.get_untracked() {
+                let _ = session.command(work.command);
+            }
+        }
         Event::Pressed { id } => status_bar::press(session, &id),
         Event::Changed { value: Value::Number(percent), .. } => status_bar::zoom_to(session, percent),
         _ => {}
@@ -449,6 +458,7 @@ fn strip(session: Session, place: Place) -> impl IntoView {
 const AGENT: &str = "agent-state";
 const MACROS: &str = "macro-security";
 const CALCULATION: &str = "calculation";
+const BACKGROUND: &str = "background";
 
 /// What an item shows, read for as long as the strip has it.
 fn reader(session: Session, place: Place, items: Memo<Vec<StripItem>>, item: StripItem) -> Memo<Vec<Part>> {
@@ -474,6 +484,10 @@ fn reader(session: Session, place: Place, items: Memo<Vec<StripItem>>, item: Str
         }),
         StripItem::Flags => Memo::new(move |_| flags(session)),
         StripItem::Calculation => calculation(session),
+        StripItem::Background => Memo::new(move |_| {
+            let work = session.local::<dna_kit::view::InBackground>().0.get();
+            work.map(|work| Part { marks: vec![mark("data-command", work.command)], ..Part::button(BACKGROUND, &work.tip, work.text) }).into_iter().collect()
+        }),
         StripItem::Errors => {
             let read = session.following::<query::CensusOf>();
             Memo::new(move |_| match read.at(Some(query::CensusOf { scope: SourceRef::Workbook })) {

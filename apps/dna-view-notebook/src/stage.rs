@@ -703,7 +703,7 @@ pub(super) fn evaluate_parts(session: Session, assist: FormulaAssist, draft: imp
             return;
         };
         pending.set_value(Some(reply));
-        request.set(Some(query::EvaluateDraftPart { at, formula, start, len }));
+        request.set(Some(query::EvaluateDraftPart { at, formula, start, len, calls: false }));
     });
     Effect::new(move |_| {
         let asked = request.get();
