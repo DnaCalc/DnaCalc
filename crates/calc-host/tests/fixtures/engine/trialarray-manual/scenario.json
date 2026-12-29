@@ -1,0 +1,57 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "trialarray-manual",
+  "shape": [
+    "trialspill"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions that followed gc-trialspill-*",
+    "statement": "A what-if table whose input cell belongs to a dynamic array shows #REF! in all its cells. Which other arrays do that?"
+  },
+  "description": "Manual calculation: the spill grows into the input cell, first shown by a calculation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B1": "=SEQUENCE(A1)",
+          "D4": 7,
+          "E3": "=B2",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B2"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "set",
+      "Grid!A1",
+      2
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "set",
+      "Grid!A1",
+      1
+    ],
+    [
+      "calculate"
+    ]
+  ]
+}

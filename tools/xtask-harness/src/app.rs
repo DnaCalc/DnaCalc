@@ -1,5 +1,5 @@
 //! `cargo xtask app bundle <app> [--out <dir>]` and `cargo xtask app smoke <app> [--bundle <dir>]
-//! [--browser chromium|firefox|safari] [--suite core|full] [--group <name>] [--case <substring>] [--list] [--workbook <file> [--skin <manifest.json>]]`: the browser
+//! [--browser chromium|firefox|safari] [--suite core|full] [--group <name>] [--case <substring>] [--share <k>/<n>] [--list] [--workbook <file> [--skin <manifest.json>]]`: the browser
 //! bundle of an application and its smoke test, for DNA OneCalc (`onecalc`) and DNA Calc
 //! (`classic-preview`). `cargo xtask onecalc bundle|smoke ...` is the same command for `onecalc`.
 //!
@@ -72,7 +72,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-pub const USAGE: &str = "usage: cargo xtask app bundle onecalc|classic-preview [--out <dir>] [--pack <file>]\n       cargo xtask app smoke onecalc|classic-preview [--bundle <dir> | --url <page>] [--browser chromium|firefox|safari] [--suite core|full] [--group <name>] [--case <substring>] [--list] [--workbook <file> [--skin <manifest.json>]]\n       cargo xtask app commands classic-preview [--out <file>] [--bundle <dir> | --url <page>] [--attach <host:port>]\n       cargo xtask app cast classic-preview --out <dir>\n       cargo xtask app play classic-preview <scenario.txt>... [--bundle <dir>] [--out <dir>]\n       cargo xtask app fuzz classic-preview [--bundle <dir>] [--seconds <s>] [--seed <n>] [--out <dir>] [--replay <case.json>]\n       cargo xtask app paint-compare classic-preview --out <dir> [--bundle <dir>] [--reference <dir>] [--workbook <file>] [--zooms 75,100,150]\n       cargo xtask app xll-accept onecalc --exe <dna-onecalc-desktop.exe> --bundle <dir> --plan <plan.json> --out <dir> [--var NAME=VALUE]... [--set <name>]... [--transport in-process|surrogate]
+pub const USAGE: &str = "usage: cargo xtask app bundle onecalc|classic-preview [--out <dir>] [--pack <file>]\n       cargo xtask app smoke onecalc|classic-preview [--bundle <dir> | --url <page>] [--browser chromium|firefox|safari] [--suite core|full] [--group <name>] [--case <substring>] [--share <k>/<n>] [--list] [--workbook <file> [--skin <manifest.json>]]\n       cargo xtask app commands classic-preview [--out <file>] [--bundle <dir> | --url <page>] [--attach <host:port>]\n       cargo xtask app cast classic-preview --out <dir>\n       cargo xtask app play classic-preview <scenario.txt>... [--bundle <dir>] [--out <dir>]\n       cargo xtask app fuzz classic-preview [--bundle <dir>] [--seconds <s>] [--seed <n>] [--out <dir>] [--replay <case.json>]\n       cargo xtask app paint-compare classic-preview --out <dir> [--bundle <dir>] [--reference <dir>] [--workbook <file>] [--zooms 75,100,150]\n       cargo xtask app xll-accept onecalc --exe <dna-onecalc-desktop.exe> --bundle <dir> --plan <plan.json> --out <dir> [--var NAME=VALUE]... [--set <name>]... [--transport in-process|surrogate]
        cargo xtask onecalc bundle|smoke ... (the same, for onecalc)";
 
 /// Independent page scenario. `core` is a prefix, so it has no omitted prerequisites.
@@ -98,6 +98,9 @@ pub(crate) struct SmokeSelection {
     suite: Option<String>,
     groups: Vec<String>,
     cases: Vec<String>,
+    /// `--share K/N`: of the groups only every Nth, from the Kth. The program's window starts its page slower with every
+    /// group (a browser gets a new tab for each), so a long run goes in several starts of the program.
+    share: Option<(usize, usize)>,
     list: bool,
 }
 impl SmokeSelection {
@@ -105,6 +108,7 @@ impl SmokeSelection {
         let core = self.suite.as_deref() == Some("core")
             || (self.suite.is_none() && self.groups.is_empty() && self.cases.is_empty());
         (!core || index < group.start + group.core)
+            && self.share.is_none_or(|(which, of)| group.start % of == which - 1)
             && (self.groups.is_empty() || self.groups.iter().any(|g| g == group.name))
             && (self.cases.is_empty()
                 || self
@@ -415,6 +419,13 @@ pub fn run(raw: &[String]) -> ExitCode {
                         selection.suite = Some(suite.clone())
                     }
                     ("--group", Some(group)) => selection.groups.push(group.clone()),
+                    ("--share", Some(share)) => {
+                        let parts = share.split_once('/').and_then(|(which, of)| Some((which.parse().ok()?, of.parse().ok()?)));
+                        let Some((which, of)) = parts.filter(|(which, of)| (1..=*of).contains(which)) else {
+                            return usage(raw);
+                        };
+                        selection.share = Some((which, of));
+                    }
                     ("--case", Some(case)) => selection.cases.push(case.clone()),
                     ("--bundle", Some(dir)) => bundle_dir = Some(PathBuf::from(dir)),
                     ("--url", Some(page)) => url = Some(page.clone()),
@@ -1426,8 +1437,7 @@ impl Session {
             // Safari's driver loses text that comes in one piece.
             let css = serde_json::to_string(css).expect("a serializable selector");
             self.script(&format!("document.querySelector({css}).focus();"))?;
-            self.post("/actions", json!({"actions":[{"type":"key","id":"keys","actions":key_presses(text)}]}))?;
-            return Ok(());
+            return self.press(key_presses(text));
         }
         if self.bidi.is_some() && text.chars().count() > 1 && text.contains(|key| ('\u{E000}'..='\u{F8FF}').contains(&key)) {
             // Firefox's driver gives all keys of one Element Send Keys in a single turn of the page, which no keyboard
@@ -3837,6 +3847,14 @@ fn desktop_skip(app: &App, group: &CaseGroup, _selected: &[usize]) -> Option<&'s
     None
 }
 
+/// Cases of the page that say what only a browser's page does, by the start of their name, with what the program does.
+const ONLY_IN_A_BROWSER: &[(&str, &str)] = &[
+    ("Classic recovers what was committed when the workbook engine stops", "the program calculates itself and has no worker to stop"),
+    ("The File page: New, Save As", "the program can save to the file, so Save is there"),
+    ("Classic runs a reviewed workbook macro at Guarded", "the program knows where a file came from and says so"),
+    ("Classic gives a macro the files a person chooses", "the program asks with the system's own dialog"),
+];
+
 /// Drive a manifest through the operator's Studio and confirm the workbook identity and
 /// model revision stay fixed. The images show the declared preview and the three base themes.
 fn run_skin_workbook(
@@ -4019,6 +4037,7 @@ fn run_browser(
             } else {
                 start_group(app, &session, page).map_err(stopped)?;
             }
+            let mut unprepared = None;
             for (number, action) in group.setup.iter().enumerate() {
                 if let Err(error) = act(ws, app, &session, action) {
                     // Which step of the group's setup, and where the keys were going.
@@ -4026,12 +4045,21 @@ fn run_browser(
                         .script(r#"return {focus:document.activeElement?.getAttribute('data-dnacalc')??document.activeElement?.tagName,editing:window.__dnaProbe?.().draft??null,dialogs:Array.from(document.querySelectorAll('dialog[open],[data-dialog]')).map(e=>e.getAttribute('data-dialog')||e.getAttribute('data-dnacalc')),status:document.querySelector('[data-dnacalc=status]')?.textContent};"#)
                         .map(|state| format!("; page state {state}"))
                         .unwrap_or_default();
-                    return Err(stopped(format!(
-                        "group {} setup action {} failed: {error}{state}",
-                        group.name,
-                        number + 1
-                    )));
+                    let why = format!("group {} setup action {} failed: {error}{state}", group.name, number + 1);
+                    if session_failure(&error) {
+                        return Err(stopped(why));
+                    }
+                    unprepared = Some(why);
+                    break;
                 }
+            }
+            // Its cases can't run, but the groups after it can.
+            if let Some(why) = unprepared {
+                failed += selected.len();
+                for &index in &selected {
+                    println!("{} SMOKE {} failed: {}\n    {why}", app.label, browser.name, app.cases[index].name);
+                }
+                continue;
             }
             let (mut gp, mut gf, mut prerequisites) = (0, 0, 0);
             // Earlier cases are explicit prerequisites, including all their assertions. A
@@ -4039,6 +4067,12 @@ fn run_browser(
             for index in group.start..=last {
                 let case = &app.cases[index];
                 let requested = selected.contains(&index);
+                let only = ONLY_IN_A_BROWSER.iter().find(|(name, _)| selection.attach.is_some() && case.name.starts_with(name));
+                if let Some((_, reason)) = only {
+                    skipped += usize::from(requested);
+                    println!("{} SMOKE {} skipped: {} ({reason})", app.label, browser.name, case.name);
+                    continue;
+                }
                 let case_started = Instant::now();
                 let failures = run_case(ws, app, &session, case);
                 if !requested {
@@ -4403,8 +4437,11 @@ fn smoke_selected(
         if let Some(dir) = &save_dir {
             command.arg("--save-dir").arg(dir).args(["--no-print-ui", "--one-window"]);
         }
+        // Settings of its own, as a first start has them: the cases choose their macro level, and no person's is changed.
         if app.key == "classic-preview" {
-            command.args(["--macros", "off"]);
+            let settings = ws.root.join("target/app-smoke-settings").join(std::process::id().to_string());
+            command.env("DNACALC_WEBVIEW2_DATA", settings.join("page"));
+            command.env(if cfg!(windows) { "LOCALAPPDATA" } else { "XDG_CONFIG_HOME" }, &settings);
         }
         let child = match command.stdin(Stdio::null()).spawn() {
             Ok(child) => child,

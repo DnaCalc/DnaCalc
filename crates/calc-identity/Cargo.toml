@@ -1,0 +1,13 @@
+[package]
+name = "calc-identity"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Who a build of DNA Calc is: its name, where its updates and reports go, its folders and its COM class. A fork changes src/this.rs."
+
+[package.metadata.dnacalc]
+portability = "portable"
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.67"

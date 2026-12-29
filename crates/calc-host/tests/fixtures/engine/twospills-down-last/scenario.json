@@ -1,0 +1,65 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "twospills-down-last",
+  "shape": [
+    "trialarray"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions from the review of the Solver plan",
+    "statement": "A formula whose answer depends on cells it does not name, and arrays that meet or grow while a what-if table tries a value."
+  },
+  "description": "The array that goes right is entered first, the one that goes down last, then D1 grows.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "D1": 1
+        }
+      }
+    ]
+  },
+  "steps": [
+    [
+      "formula",
+      "Grid!A2",
+      "=SEQUENCE(1,D1,10)"
+    ],
+    [
+      "formula",
+      "Grid!B1",
+      "=SEQUENCE(D1)"
+    ],
+    [
+      "set",
+      "Grid!D1",
+      2
+    ],
+    [
+      "calculate-full"
+    ],
+    [
+      "set",
+      "Grid!D1",
+      1
+    ],
+    [
+      "calculate-full"
+    ],
+    [
+      "set",
+      "Grid!D1",
+      2
+    ],
+    [
+      "set",
+      "Grid!D1",
+      3
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

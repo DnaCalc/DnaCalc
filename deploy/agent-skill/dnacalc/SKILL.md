@@ -28,6 +28,8 @@ meant to work on every platform. Decide first which of these a request is:
   and wait for their yes, because an issue is public. Leave their own data out.
 - We take reports and suggestions from agents, and no code. The source is under the MIT licence, so a person who wants a change now can have
   it in their fork. To work on the source, clone <https://github.com/DnaCalc/DnaCalc> and start with its `AGENTS.md`.
+- A fork has to be kept current with ours, and how it is made decides how hard that is. Read
+  [Keep a fork current](https://github.com/DnaCalc/DnaCalc/blob/master/docs/guide/KEEP_A_FORK.md) before you change anything in one.
 - Offer what the person asked for. Do not add AI to a workbook, or advertise it, unasked.
 
 ## Workbook files

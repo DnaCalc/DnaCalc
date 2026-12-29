@@ -34,7 +34,12 @@
 }
 /* A newer version waits: the one thing in the title bar that stands out. */
 .dna-workbook .dna-book-mast .dna-update-ready { border-color: currentColor; font-weight: 600; white-space: nowrap; }
-.dna-book-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dna-book-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+/* The workbook's name, then in small and quieter letters what state it is in, then a line before the buttons. */
+.dna-book-mast > strong { margin-inline-end: var(--dna-gap-1); font-weight: 400; opacity: 0.75; }
+.dna-book-state { font-size: 0.8rem; opacity: 0.75; white-space: nowrap; }
+.dna-book-state:not(:empty)::before { content: "·"; margin-inline-end: var(--dna-gap-2); }
+.dna-book-divider { inline-size: 1px; block-size: 1.4rem; margin-inline: var(--dna-gap-1); background: currentColor; opacity: 0.35; }
 .dna-view-menu { margin-inline-start: auto; }
 .dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item { font-weight: 600; }
 .dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item::after { content: " ▾"; }

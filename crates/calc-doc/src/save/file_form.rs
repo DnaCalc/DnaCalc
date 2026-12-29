@@ -85,7 +85,7 @@ pub(super) fn held_file_form(
     names: &[DefinedName],
     links: &[(u32, String)],
 ) -> Result<FileForm, FileFormError> {
-    walked_file_form(
+    let mut form = walked_file_form(
         formula,
         &|_, text| {
             names
@@ -95,7 +95,13 @@ pub(super) fn held_file_form(
         },
         links,
         if formula.is_form_explicit() { Question::Held } else { Question::Stored },
-    )
+    )?;
+    // Excel saves a range over every row as its columns (engine case other-copyedge-opened).
+    let lines = String::from_utf16(&form.text).ok().and_then(|text| calc_fml::reference::whole_lines(&format!("={text}")));
+    if let Some(lines) = lines {
+        form.text = lines[1..].encode_utf16().collect();
+    }
+    Ok(form)
 }
 
 /// The same file-form walk with a caller's scoped name lookup. This lets authored

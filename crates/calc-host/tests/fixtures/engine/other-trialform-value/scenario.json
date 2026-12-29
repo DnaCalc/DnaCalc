@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-trialform-value",
+  "shape": [
+    "trialform"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/4c3f82c16004d9c7e8e5b35aaf3c2eafde5a716e/crates/calc-engine/src/data_table.rs#L282-L296",
+    "section": "What-if inputs and array formulas",
+    "statement": "For each trial input, DNA Calc checks whether the formula is classified as an array or a spill covers the cell. Either condition gives a reference error in the table."
+  },
+  "description": "Replace INDIRECT with a constant formula that changes the input value.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B1": "=INDIRECT(\"A1\")",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!B1","=2"],
+    ["calculate"],
+    ["set","Grid!D4",11],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

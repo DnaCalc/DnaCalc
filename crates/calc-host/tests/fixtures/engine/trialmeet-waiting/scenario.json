@@ -1,0 +1,76 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "trialmeet-waiting",
+  "shape": [
+    "trialarray"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions from the review of the Solver plan",
+    "statement": "A formula whose answer depends on cells it does not name, and arrays that meet or grow while a what-if table tries a value."
+  },
+  "description": "Manual calculation: a what-if table is calculated alone, by its range, while a formula it reads only in one of its trials still waits.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "C1": 2,
+          "D1": "=C1*2",
+          "E1": "=IF(A1,D1,7)",
+          "G3": "=E1",
+          "H3": "=D1",
+          "F4": 0,
+          "F5": 1
+        },
+        "data_tables": [
+          [
+            "F3:H5",
+            null,
+            "A1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "set",
+      "Grid!C1",
+      4
+    ],
+    [
+      "calculate-range",
+      "Grid!G4:H5"
+    ],
+    [
+      "calculate-range",
+      "Grid!F3:H5"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "set",
+      "Grid!C1",
+      5
+    ],
+    [
+      "calculate-sheet",
+      "Grid"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calc-mode",
+      "automatic"
+    ]
+  ]
+}

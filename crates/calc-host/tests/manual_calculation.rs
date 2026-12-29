@@ -429,3 +429,64 @@ fn automatic_calculation_chosen_again_calculates_what_was_cancelled() {
     drain(&mut book);
     assert_eq!(shown(&book, "B1 C1"), "6 7");
 }
+
+fn number_format(book: &mut HostSession, address: &str, code: &str) {
+    let patch = calc_host::FormatPatch { number_format: Some(code.into()), ..Default::default() };
+    let areas = vec![GridArea::cell(key(book, address))];
+    go(book, SkinIntent::Command(calc_host::WorkbookCommand::FormatCells { areas, patch }));
+}
+
+/// Under precision as displayed every number format given calculates the volatile formulas, of an empty cell and the
+/// one it has too; without it none does (Excel 16.0.20729, round 16, showspill-looks).
+#[test]
+fn a_number_format_calculates_volatile_formulas_under_precision_as_displayed() {
+    let mut book = blank();
+    enter(&mut book, &[("A1", "=RAND()"), ("C1", "3"), ("B1", "=SEQUENCE(2)/INDIRECT(\"C1\")"), ("D1", "=B2")]);
+    let mut last = shown(&book, "A1");
+    number_format(&mut book, "J9", "0.0");
+    assert_eq!(shown(&book, "A1"), last);
+    go(&mut book, SkinIntent::SetDisplayedPrecision);
+    for (cell, code) in [("J9", "0.00"), ("J9", "0.00"), ("J8", "General"), ("C1", "0"), ("B2", "0.00"), ("B2", "0.00")] {
+        last = shown(&book, "A1");
+        number_format(&mut book, cell, code);
+        assert_ne!(shown(&book, "A1"), last, "{cell} {code}");
+    }
+    assert_eq!(shown(&book, "B2 D1"), "0.67 0.67");
+    last = shown(&book, "A1");
+    go(&mut book, SkinIntent::SetDisplayedPrecision);
+    assert_ne!(shown(&book, "A1"), last);
+}
+
+/// Precision as displayed set under manual calculation, the first time or again, rounds the constants and what the
+/// formulas show, also in a spill. What reads them waits (Excel 16.0.20729, round 16, showspill-manual and -first).
+#[test]
+fn precision_as_displayed_under_manual_calculation_rounds_what_shows() {
+    let sheet = [("A1", "3"), ("A3", "1.26"), ("B1", "=SEQUENCE(2)/A1"), ("D1", "=B2"), ("G2", "=1/3")];
+    let mut book = blank();
+    enter(&mut book, &sheet);
+    mode(&mut book, Manual);
+    number_format(&mut book, "A3", "0.0");
+    number_format(&mut book, "B2", "0.00");
+    go(&mut book, SkinIntent::SetDisplayedPrecision);
+    assert_eq!(shown(&book, "A3 B1 B2 D1 G2").replace('?', ""), "1.3 0.333333333333333 0.67 0.666666666666667 0.333333333333333");
+    go(&mut book, SkinIntent::Recalculate);
+    assert_eq!(shown(&book, "A3 B2 D1"), "1.3 0.67 0.67");
+
+    let mut book = blank();
+    enter(&mut book, &sheet);
+    go(&mut book, SkinIntent::SetDisplayedPrecision);
+    mode(&mut book, Manual);
+    for (cell, code) in [("B2", "0.00"), ("G2", "0.0")] {
+        let before = shown(&book, "B2 G2").replace('?', "");
+        number_format(&mut book, cell, code);
+        assert_eq!(shown(&book, "B2 G2").replace('?', ""), before);
+    }
+    let before = shown(&book, "D1").replace('?', "");
+    go(&mut book, SkinIntent::SetDisplayedPrecision);
+    assert_eq!(shown(&book, "B2 D1 G2").replace('?', ""), format!("0.67 {before} 0.3"));
+    enter(&mut book, &[("A1", "7")]);
+    go(&mut book, SkinIntent::SetDisplayedPrecision);
+    assert_eq!(shown(&book, "B2 D1 G2").replace('?', ""), format!("0.67 {before} 0.3"));
+    go(&mut book, SkinIntent::Recalculate);
+    assert_eq!(shown(&book, "B2 D1 G2"), "0.29 0.29 0.3");
+}

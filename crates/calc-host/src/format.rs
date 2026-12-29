@@ -1115,7 +1115,6 @@ fn default_border() -> crate::EdgeChange {
         weight: Some(crate::EdgeWeight::Thin),
         color: Some(FillColor::Automatic),
         tint: None,
-        drawn_only: false,
     }
 }
 

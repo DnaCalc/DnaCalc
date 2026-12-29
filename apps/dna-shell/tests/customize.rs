@@ -133,7 +133,7 @@ fn undo_puts_a_changed_view_back_and_a_locked_window_has_no_panel() {
     session.command("customize.open").unwrap();
     assert_eq!(enabled(session, UNDO), Some(false));
     let mut mine = arrange::as_it_came(session, &map).unwrap();
-    mine.chrome.toolbars.clear();
+    mine.chrome.sheet_tabs = !mine.chrome.sheet_tabs;
     arrange::install_view(session, mine.clone()).unwrap();
     assert_eq!(enabled(session, UNDO), Some(true));
     session.command("customize.undo").unwrap();

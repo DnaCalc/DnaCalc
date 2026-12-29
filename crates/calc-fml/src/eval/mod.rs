@@ -187,6 +187,16 @@ impl<'e> EvaluatedNode<'e> {
 
 pub use calc_syntax::FormulaForm;
 
+/// Whether `block` calls a function, or hands one on, for which `which` is true.
+fn calls(block: &[Instruction], which: impl Fn(&Target) -> bool) -> bool {
+    block.iter().any(|instruction| match instruction {
+        Instruction::Call { target, .. } | Instruction::LazyCall { target, .. } | Instruction::Function(target) => {
+            which(target)
+        }
+        _ => false,
+    })
+}
+
 impl CompiledPlan {
     /// The nodes a plan compiled by [`compile_traced`] shows [`EvaluationObserver::evaluated`] when
     /// they run: a node never shown after an evaluation was skipped (the untaken branch of IF).
@@ -552,6 +562,17 @@ impl CompiledPlan {
         ))
     }
 
+    /// Whether the formula calls user functions, all of which allow [`calc_func::UserFunction::allows_trials`].
+    pub fn calls_for_trials(&self, functions: &crate::CallableTable) -> bool {
+        let mut calls = self.blocks.iter().flatten().filter_map(|instruction| match instruction {
+            Instruction::UserCall { binding, .. } => Some(binding.as_ref()),
+            _ => None,
+        }).peekable();
+        calls.peek().is_some() && calls.all(|binding| {
+            binding.and_then(|binding| functions.resolve(*binding)).is_some_and(|function| function.allows_trials())
+        })
+    }
+
     /// The plan's references in the order compile met them, those in arguments a lazy function
     /// may never ask for included.
     pub fn references(&self) -> &[ReferenceOperand] {
@@ -683,15 +704,14 @@ impl CompiledPlan {
     }
 
     fn volatile_calls_where(&self, keep: impl Fn(Option<usize>) -> bool) -> bool {
-        self.blocks.iter().enumerate().any(|(index, block)| {
-            keep(self.name_owner(index))
-                && block.iter().any(|instruction| match instruction {
-                    Instruction::Call { target, .. }
-                    | Instruction::LazyCall { target, .. }
-                    | Instruction::Function(target) => target.0.traits().volatile,
-                    _ => false,
-                })
-        })
+        (self.blocks.iter().enumerate())
+            .any(|(index, block)| keep(self.name_owner(index)) && calls(block, |target| target.0.traits().volatile))
+    }
+
+    /// Whether the formula, or a defined name it uses, calls RAND, RANDBETWEEN or RANDARRAY.
+    pub fn draws(&self) -> bool {
+        let draws = |target: &Target| matches!(target.0.spelling(), "RAND" | "RANDBETWEEN" | "RANDARRAY");
+        self.blocks.iter().any(|block| calls(block, draws))
     }
 
     /// Whether the formula itself carries Excel's volatile token: it calls RAND, RANDBETWEEN,

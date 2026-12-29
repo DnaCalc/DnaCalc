@@ -2540,8 +2540,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Keys("grid", "\u{e03a}"),
             Action::Wait(Check::Js(
+                // The program's window has the Developer tab (L) too.
                 "the ribbon shows the Excel tab letters",
-                "Array.from(document.querySelectorAll('[data-key-tip]'), tip => tip.dataset.keyTip).join('') === 'FHNPMARWY123Q'",
+                "Array.from(document.querySelectorAll('[data-key-tip]'), tip => tip.dataset.keyTip).join('').replace('WL', 'W') === 'FHNPMARWY123Q'",
             )),
             Action::Keys("grid", "hv\u{e00c}"),
         ],
@@ -20411,8 +20412,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[role='listbox'] [data-command='strip.hide']"),
             Action::Wait(Check::Absent("strip")),
             Action::Wait(Check::Absent("refusal")),
-            Action::Into("name-box", "No such name"),
-            Action::Keys("name-box", "\u{e007}"),
+            // The active cell holds a number, so there is no operand to choose.
+            Action::Click("[data-command='shell.search']"),
+            Action::Into("[aria-label='Find a command or cell']", "Choose formula operand"),
+            Action::Click("[role='listbox'] [data-command='map.rewire']"),
             Action::Wait(Check::Rendered("refusal", true)),
             Action::Click("[data-command='view.classic']"),
             Action::Wait(Check::Rendered("strip", true)),
@@ -20921,10 +20924,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views.arrange']"),
             Action::Wait(Check::Rendered("arrange-views", true)),
             Action::Keys("[id='arrange-map-up']", "\u{e007}"),
-            Action::Wait(Check::TextContains("[data-arrange=summary]", "opens on Grid and offers Board, Model map, Notebook")),
+            Action::Wait(Check::TextContains("[data-arrange=summary]", "opens on Grid and offers Board, What-if, Model map, Notebook")),
             Action::Click("[id='arrange-classic-offer']"),
             Action::Wait(Check::Js("the keys are on the question", "document.activeElement?.id === 'arrange-ask'")),
-            Action::Wait(Check::Js("the window is as it was", "window.__dnaProbe().arrangement.views[3] === 'notebook' && window.__dnaProbe().arranging.asks === 'classic'")),
+            Action::Wait(Check::Js("the window is as it was", "(views => views.indexOf('notebook') + 1 === views.indexOf('map'))(window.__dnaProbe().arrangement.views) && window.__dnaProbe().arranging.asks === 'classic'")),
             Action::Click("[data-arrange=replace]"),
             Action::Wait(Check::TextContains("[data-arrange=summary]", "opens on Board")),
             Action::Keys("[id='arrange-notebook-down']", "\u{e00c}"),
@@ -21825,7 +21828,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Wait(Check::Js("the tabs stand in Excel's order, File first and Home shown",
-                "[...document.querySelectorAll('.dna-deck-ribbon [data-ribbon-tab]')].map(tab => tab.textContent).join() === 'File,Home,Insert,Page Layout,Formulas,Data,Review,View,Help' && document.querySelector('.dna-deck-ribbon [aria-selected=true]').textContent === 'Home'")),
+                "[...document.querySelectorAll('.dna-deck-ribbon [data-ribbon-tab]')].map(tab => tab.textContent).join().replace(',Developer', '') === 'File,Home,Insert,Page Layout,Formulas,Data,Review,View,Help' && document.querySelector('.dna-deck-ribbon [aria-selected=true]').textContent === 'Home'")),
             // A color from the palette, and then the button alone on another cell.
             Action::Click("[data-cell=B2]"),
             Action::Ribbon("h", &["TabHome.GroupFont.CellFillColorPicker", "TabHome.GroupFont.CellFillColorPicker.light-green"]),
@@ -29392,6 +29395,77 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Value("name-box", "D4"), Check::Absent("[data-dnacalc=refusal]")],
     },
+    // What-if: the picture shows states of the workbook that no cell has, until the person enters one.
+    Case {
+        name: "What-if draws curves for a model it makes, tries a value on them, keeps it as a scenario and enters it",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-command='view.what-if']"),
+            Action::Wait(Check::Rendered("[data-what-if=start]", true)),
+            Action::Wait(Check::Absent("formula-bar")),
+            Action::Wait(Check::Absent("name-box")),
+            Action::Click("[data-what-if-ready=loan]"),
+            // Own money, price, rate and years each move both results.
+            Action::Wait(Check::Count("[data-what-if-input]", 4)),
+            Action::Wait(Check::Count("[data-what-if-result]", 2)),
+            Action::Wait(Check::Count("[data-what-if=curve] path.way", 8)),
+            Action::Wait(Check::Js("Solver is there, and not to be pressed", "document.querySelector('[data-what-if=solver]').disabled")),
+            // An arrow key on a slider tries a value. The rate goes up a little, and the payment with it.
+            Action::Wait(Check::Js("the workbook as it is before", "(window.whatIfModel = __dnaProbe().stamp.model) > 0")),
+            Action::Keys("[data-what-if-input=B4] [data-what-if=value]", "\u{e014}\u{e014}\u{e014}"),
+            Action::Wait(Check::Rendered("[data-what-if-case=trial]", true)),
+            Action::Wait(Check::TextContains("[data-what-if-result=B8] small", "now")),
+            Action::Wait(Check::Js("no cell has changed", "window.whatIfModel === __dnaProbe().stamp.model")),
+            // A target has a button at the value where a curve reaches it.
+            Action::Into("[data-what-if-result=B8] [data-what-if=target]", "17000"),
+            Action::Keys("[data-what-if-result=B8] [data-what-if=target]", "\u{e007}"),
+            Action::Wait(Check::Rendered("[data-what-if=turn]", true)),
+            Action::Click("[data-what-if=keep]"),
+            Action::Wait(Check::Focused("[data-what-if=name]")),
+            Action::Into("[data-what-if=name]", "Dearer money"),
+            Action::Keys("[data-what-if=name]", "\u{e007}"),
+            Action::Wait(Check::Rendered("[data-what-if-case='Dearer money']", true)),
+            Action::Wait(Check::Absent("[data-what-if-case=trial]")),
+            Action::Click("[data-what-if-case='Dearer money'] [data-what-if=enter]"),
+            Action::Wait(Check::Js("the cell has the value of the case", "window.whatIfModel !== __dnaProbe().stamp.model")),
+            Action::Wait(Check::TextContains("[data-what-if-case=''] .dna-whatif-changes", "the worksheet")),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=refusal]"),
+            Check::Attr("[data-what-if-case='Dearer money']", "data-what-if-case", "Dearer money"),
+        ],
+    },
+    Case {
+        name: "What-if stands as a table beside its picture, and calculates how sure a result is from ranges in the workbook",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-command='view.what-if']"),
+            Action::Click("[data-what-if-ready=loan]"),
+            Action::Wait(Check::Count("[data-what-if-input]", 4)),
+            // The table is there or one press away, as the window has room.
+            Action::Wait(Check::Js("the table is shown", "!!document.querySelector('[data-what-if-table]') || (document.querySelector('[data-what-if=table]').click(), false)")),
+            Action::Wait(Check::TextContains("[data-what-if-question=matters] p", "matters most")),
+            // A value typed in the table is tried in the picture too, and the sentence says what it does. 12 is 12%.
+            Action::Into("[data-what-if-try=B4]", "12"),
+            Action::Keys("[data-what-if-try=B4]", "\u{e007}"),
+            Action::Wait(Check::TextContains("[data-what-if-question=act] p", "With Yearly rate 12.00%, Monthly payment goes from")),
+            Action::Into("[data-what-if-target=B8]", "17000"),
+            Action::Keys("[data-what-if-target=B8]", "\u{e007}"),
+            Action::Wait(Check::TextContains("[data-what-if-question=takes] p", "For Monthly payment to be 17,000: ")),
+            // The ranges are an ordinary table on a worksheet of its own.
+            Action::Click("[data-what-if-question=sure] [data-what-if=unsure-all]"),
+            Action::Wait(Check::Count("[data-what-if-range]", 4)),
+            Action::Wait(Check::TextContains("[data-what-if-question=sure] p", "8 times in 10, Monthly payment lies between")),
+            Action::Wait(Check::TextContains("[data-what-if-question=sure] p", "It is 17,000 or more in")),
+            Action::Click("[data-what-if-range=B5] [data-what-if=sure]"),
+            Action::Wait(Check::Count("[data-what-if-range]", 3)),
+            Action::Wait(Check::Js("the picture is shown", "!!document.querySelector('[data-what-if=dots]') || (document.querySelector('[data-what-if=picture]').click(), false)")),
+            Action::Wait(Check::Count("[data-what-if=dots] button", 100)),
+            // The luck is the same every time, so the band is too.
+            Action::Wait(Check::Rendered("[data-what-if=band]", true)),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -29404,7 +29478,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 748;
+const DIALOG_CASES: usize = 750;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -34183,4 +34257,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("board-long-list", 745),
     dialog_single_case("notebook-cancel-text", 746),
     dialog_single_case("classic-alt-first-drag", 747),
+    dialog_single_case("what-if", 748),
+    dialog_single_case("what-if-table", 749),
 ];

@@ -10,9 +10,12 @@
 //!    statically (`-C target-feature=+crt-static`, so the folder needs no Visual C++ redistributable) and
 //!    each page embedded in its executable (`DNACALC_ONECALC_PAGE`, `DNACALC_CALC_PAGE`, read by the
 //!    executables' `build.rs`, which also make them window programs);
+//!    with `--tuned` a recording of the calculation at work is made first and the compiler uses it (`tuned.rs`):
+//!    a faster program from a build that takes twice as long;
 //!    With `--dna-kode <folder>`, DNA Calc's folder also gets DNA Kode, as its project delivers it, and CalcVBA's
 //!    `calcvba-service.exe` and `calcvba-cli.exe`, built from the CalcVBA that DNA Calc itself is built with;
-//!    `DnaCalc.Clock.xll`, the clock of models for Excel, goes into DNA Calc's folder too;
+//!    `DnaCalc.Clock.xll`, the clock of models for Excel, and `DnaCalc.Uncertain.xll`, the function
+//!    DNACALC.UNCERTAIN for Excel, go into DNA Calc's folder too;
 //! 3. checks the executables' import tables: they must name no C++ runtime DLL;
 //! 4. assembles `<out>/DNA-OneCalc/` (the executables, `XLCALL32.DLL`, `README.txt`, `LICENSE`), writes
 //!    `<out>/DNA-OneCalc-<version>-win-x64.zip` of it, and records every file's size and SHA-256, the
@@ -35,7 +38,7 @@ mod installer;
 mod update;
 const WINDOWS_TARGET: &str = "x86_64-pc-windows-msvc";
 
-pub const USAGE: &str = "usage: cargo xtask package onecalc [--out <dir>] [--no-zip] [--without-calc | --dna-kode <its folder>] [--target x86_64-pc-windows-msvc]\n       cargo xtask package installer [--package <existing package dir>] [--out <dir>] [--wixl <path>]\n       cargo xtask package onecalc-clean-run --package <DNA-OneCalc folder> --work <empty dir> --out <dir> [--fixtures <dir>] [--x5 <X5Native64.xll>]";
+pub const USAGE: &str = "usage: cargo xtask package onecalc [--out <dir>] [--no-zip] [--without-calc | --dna-kode <its folder>] [--tuned] [--target x86_64-pc-windows-msvc]\n       cargo xtask package installer [--package <existing package dir>] [--out <dir>] [--wixl <path>]\n       cargo xtask package onecalc-clean-run --package <DNA-OneCalc folder> --work <empty dir> --out <dir> [--fixtures <dir>] [--x5 <X5Native64.xll>]";
 
 /// The folder the zip holds, and the executable's name in it.
 pub const FOLDER: &str = "DNA-OneCalc";
@@ -46,6 +49,8 @@ pub const CALC_EXE: &str = "dna-calc-desktop.exe";
 pub const CALC_FOLDER: &str = "DNA-Calc";
 /// The clock of models for Excel (calc-clock-addin), in DNA Calc's folder. The installer tells Excel where it is.
 const CLOCK: &str = "DnaCalc.Clock.xll";
+/// The function DNACALC.UNCERTAIN for Excel (calc-uncertain-addin), in DNA Calc's folder. A person opens it in Excel.
+const UNCERTAIN: &str = "DnaCalc.Uncertain.xll";
 /// DNA Kode in DNA Calc's folder, where the program looks for it (`code_editor.rs`).
 const DNA_KODE_FOLDER: &str = "DnaKode";
 const DNA_KODE_EXE: &str = "DnaKode.IDE.exe";
@@ -61,13 +66,14 @@ pub(crate) fn windows_package_name(folder: &str, version: &str, extension: &str)
     format!("{folder}-{version}-win-x64.{extension}")
 }
 
-const CALC_README: &str = "DNA Calc\r\n\r\nThe Excel workbook application on your desktop. Run dna-calc-desktop.exe.\r\n\r\nWhat you can do:\r\n  - open an Excel workbook: start dna-calc-desktop.exe FILE (or --open FILE) and its sheets,\r\n    cells, formulas, formats and charts show in the window;\r\n  - edit cells and formulas, which recalculate through the same function library as DNA Calc - Formula Explorer;\r\n  - open, save and save as with the program's own dialogs (Ctrl+O, Ctrl+S, F12); closing a changed\r\n    workbook asks Save, Don't Save or Cancel;\r\n  - load Excel add-ins from the command line: dna-calc-desktop.exe --xll PATH.\r\n\r\nThis folder is the whole program:\r\n  dna-calc-desktop.exe  the application; its page is inside it\r\n  XLCALL32.DLL          lets Excel add-ins (.xll) find the application, as they find Excel\r\n  DnaCalc.Clock.xll     runs models with a clock in Excel; DNA Calc itself does not need it\r\n  LICENSE               MIT licence\r\n\r\nIt needs the Microsoft Edge WebView2 Runtime (the Evergreen runtime, already part of Windows 11 and\r\nof current Microsoft Edge installations). If it is missing the application says so and gives the\r\ndownload page: https://developer.microsoft.com/microsoft-edge/webview2/\r\n\r\ndna-calc-desktop.exe --version prints the version. The browser profile is kept under\r\n%LOCALAPPDATA%\\DNA Calc\\webview2. Delete that folder to forget it.\r\n";
+const CALC_README: &str = "DNA Calc\r\n\r\nThe Excel workbook application on your desktop. Run dna-calc-desktop.exe.\r\n\r\nWhat you can do:\r\n  - open an Excel workbook: start dna-calc-desktop.exe FILE (or --open FILE) and its sheets,\r\n    cells, formulas, formats and charts show in the window;\r\n  - edit cells and formulas, which recalculate through the same function library as DNA Calc - Formula Explorer;\r\n  - open, save and save as with the program's own dialogs (Ctrl+O, Ctrl+S, F12); closing a changed\r\n    workbook asks Save, Don't Save or Cancel;\r\n  - load Excel add-ins from the command line: dna-calc-desktop.exe --xll PATH.\r\n\r\nThis folder is the whole program:\r\n  dna-calc-desktop.exe  the application; its page is inside it\r\n  XLCALL32.DLL          lets Excel add-ins (.xll) find the application, as they find Excel\r\n  DnaCalc.Clock.xll     runs models with a clock in Excel; DNA Calc itself does not need it\r\n  DnaCalc.Uncertain.xll the function DNACALC.UNCERTAIN for Excel; DNA Calc itself does not need it\r\n  LICENSE               MIT licence\r\n\r\nIt needs the Microsoft Edge WebView2 Runtime (the Evergreen runtime, already part of Windows 11 and\r\nof current Microsoft Edge installations). If it is missing the application says so and gives the\r\ndownload page: https://developer.microsoft.com/microsoft-edge/webview2/\r\n\r\ndna-calc-desktop.exe --version prints the version. The browser profile is kept under\r\n%LOCALAPPDATA%\\DNA Calc\\webview2. Delete that folder to forget it.\r\n";
 
 const README: &str = "DNA Calc - Formula Explorer\r\n\r\nOne Excel formula at a time, with the inputs it needs, on your desktop. Run dna-onecalc-desktop.exe.\r\n\r\nWhat you can do:\r\n  - type an Excel formula, see its result, its parts and a step-by-step trace; format the result;\r\n  - open and save a session file (Ctrl+O, Ctrl+S, Ctrl+Shift+S; recent files are remembered);\r\n  - load Excel add-ins (.xll, .xlam) and use their functions; open an .xlsm session with its macros;\r\n  - the window title shows the session name, with * for unsaved changes, and asks before closing it;\r\n  - dna-onecalc-desktop.exe --version prints the version.\r\n\r\nThis folder is the whole program:\r\n  dna-onecalc-desktop.exe  the application; its page is inside it\r\n  dna-calc-desktop.exe     DNA Calc, the workbook application; its page is inside it\r\n  XLCALL32.DLL             lets Excel add-ins (.xll) find the application, as they find Excel\r\n  LICENSE                  MIT licence\r\n\r\nIt needs the Microsoft Edge WebView2 Runtime (the Evergreen runtime, already part of Windows 11 and\r\nof current Microsoft Edge installations). If it is missing the application says so and gives the\r\ndownload page: https://developer.microsoft.com/microsoft-edge/webview2/\r\n\r\nExcel add-ins (.xll, .xlam) load from the Add-ins panel. A file Formula Explorer cannot open as a session can\r\nbe opened in DNA Calc when dna-calc-desktop.exe is in this folder.\r\n\r\nThe application keeps its settings (window place, recent files) and its browser profile under\r\n%LOCALAPPDATA%\\DNA OneCalc. Delete that folder to forget them.\r\n";
 
 pub fn run(raw: &[String]) -> ExitCode {
     match raw.split_first() {
         Some((command, rest)) if command == "onecalc" => build(rest),
+        Some((command, [])) if command == "identity" => identity(),
         Some((command, rest)) if command == "installer" => installer::run(rest),
         Some((command, rest)) if command == "update" || command == "update-check" => update::run(command != "update", rest),
         #[cfg(windows)]
@@ -93,10 +99,35 @@ fn build_number(ws: &Workspace) -> Result<String, String> {
     Ok(cargo::git(&ws.root, &["rev-list", "--count", "HEAD"])?.trim().to_owned())
 }
 
+/// Refuses to package a fork that says it is DNA Calc: our next release would replace it, and its reports would come to us.
+fn own_identity(root: &Path) -> Result<(), String> {
+    let origin = cargo::git(root, &["config", "--get", "remote.origin.url"]).ok();
+    match calc_identity::faults(&calc_identity::THIS, origin.as_deref().map(str::trim)) {
+        faults if faults.is_empty() => Ok(()),
+        faults => Err(format!("{}. See docs/guide/KEEP_A_FORK.md, \"If you give your fork to other people\"", faults.join("; "))),
+    }
+}
+
+/// `package identity`: the same question for the packaging that is a script.
+fn identity() -> ExitCode {
+    let asked = std::env::current_dir().map_err(|why| why.to_string()).and_then(|cwd| own_identity(&Workspace::load(&cwd)?.root));
+    match asked {
+        Ok(()) => {
+            println!("PACKAGE IDENTITY {}", calc_identity::THIS.name);
+            ExitCode::SUCCESS
+        }
+        Err(why) => {
+            eprintln!("PACKAGE IDENTITY refused: {why}");
+            ExitCode::from(1)
+        }
+    }
+}
+
 fn build(raw: &[String]) -> ExitCode {
     let mut out = None;
     let mut zip = true;
     let mut calc = true;
+    let mut tuned = false;
     let mut dna_kode = None;
     let mut args = raw.iter();
     while let Some(arg) = args.next() {
@@ -108,6 +139,7 @@ fn build(raw: &[String]) -> ExitCode {
             "--target" if args.next().map(String::as_str) == Some(WINDOWS_TARGET) => (),
             "--no-zip" => zip = false,
             "--without-calc" => calc = false,
+            "--tuned" => tuned = true,
             "--dna-kode" => match args.next() {
                 Some(path) => dna_kode = Some(PathBuf::from(path)),
                 None => return ExitCode::from(2),
@@ -127,7 +159,7 @@ fn build(raw: &[String]) -> ExitCode {
         .and_then(|cwd| Workspace::load(&cwd))
         .and_then(|ws| {
             let out = out.unwrap_or_else(|| ws.root.join("target/onecalc-package"));
-            package(&ws, &out, zip, calc, dna_kode.as_deref())
+            package(&ws, &out, zip, calc, tuned, dna_kode.as_deref())
         });
     match result {
         Ok(manifest) => {
@@ -141,8 +173,9 @@ fn build(raw: &[String]) -> ExitCode {
     }
 }
 
-fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool, dna_kode: Option<&Path>) -> Result<Value, String> {
+fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool, tuned: bool, dna_kode: Option<&Path>) -> Result<Value, String> {
     // What goes with DNA Calc comes first: a fault in it shows before the long builds.
+    own_identity(&ws.root)?;
     let mut beside = Vec::new();
     if let Some(folder) = dna_kode {
         let files = dna_kode_files(folder)?;
@@ -198,34 +231,36 @@ fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool, dna_kode: Option<&
 
     // 2. The executable and the companion, release, the C runtime static, the page embedded.
     println!("ONECALC PACKAGE building release (crt-static, pages embedded)");
-    let mut build = Command::new(cargo::cargo_program());
-    if !cfg!(windows) {
-        build.arg("xwin");
-    }
-    build
-        .current_dir(&ws.root)
-        .args([
-            "build",
-            "--release",
-            "--locked",
-            "--target",
-            WINDOWS_TARGET,
-            "-p",
-            "dna-onecalc-desktop",
-            "-p",
-            "calc-xll-shim",
-        ])
-        .arg("--target-dir")
-        .arg(ws.target_dir())
-        .env("RUSTFLAGS", "-C target-feature=+crt-static")
-        .env("DNACALC_ONECALC_PAGE", &block);
-    if calc {
+    let number = if calc { Some(build_number(ws)?) } else { None };
+    let build = |target_dir: &Path, flags: &str| {
+        let mut build = Command::new(cargo::cargo_program());
+        if !cfg!(windows) {
+            build.arg("xwin");
+        }
         build
-            .args(["-p", "dna-calc-desktop", "-p", "calc-clock-addin"])
-            .env("DNACALC_CALC_PAGE", &calc_block)
-            .env("DNACALC_BUILD", build_number(ws)?);
+            .current_dir(&ws.root)
+            .args(["build", "--release", "--locked", "--target", WINDOWS_TARGET, "-p", "dna-onecalc-desktop", "-p", "calc-xll-shim"])
+            .arg("--target-dir")
+            .arg(target_dir)
+            .env("RUSTFLAGS", flags)
+            .env("DNACALC_ONECALC_PAGE", &block);
+        if let Some(number) = &number {
+            build
+                .args(["-p", "dna-calc-desktop", "-p", "calc-clock-addin", "-p", "calc-uncertain-addin"])
+                .env("DNACALC_CALC_PAGE", &calc_block)
+                .env("DNACALC_BUILD", number);
+        }
+        if tuned {
+            build.args(crate::tuned::PACKAGES);
+        }
+        build
+    };
+    let mut flags = "-C target-feature=+crt-static".to_owned();
+    if tuned {
+        let recording = crate::tuned::record(ws, WINDOWS_TARGET, &flags, &build)?;
+        flags = crate::tuned::flags(&flags, &recording);
     }
-    let built = cargo::output(&mut build)?;
+    let built = cargo::output(&mut build(&ws.target_dir(), &flags))?;
     if !built.status.success() {
         return Err(format!(
             "cargo build failed:\n{}",
@@ -245,12 +280,13 @@ fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool, dna_kode: Option<&
         None
     };
 
-    let clock = if calc {
-        let path = release.join("calc_clock_addin.dll");
-        Some(fs::read(&path).map_err(|e| io("cannot read", &path, e))?)
-    } else {
-        None
-    };
+    let mut addins = Vec::new();
+    if calc {
+        for (name, library) in [(CLOCK, "calc_clock_addin.dll"), (UNCERTAIN, "calc_uncertain_addin.dll")] {
+            let path = release.join(library);
+            addins.push((name, fs::read(&path).map_err(|e| io("cannot read", &path, e))?));
+        }
+    }
 
     // 3. What the executable and the companion link to.
     let mut imports = json!({});
@@ -258,9 +294,7 @@ fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool, dna_kode: Option<&
     if let Some(bytes) = &calc_exe {
         checked.push((CALC_EXE, bytes));
     }
-    if let Some(bytes) = &clock {
-        checked.push((CLOCK, bytes));
-    }
+    checked.extend(addins.iter().map(|(name, bytes)| (*name, bytes)));
     for (name, bytes) in checked {
         let list = pe_imports(bytes)?;
         if let Some(runtime) = list.iter().find(|dll| needs_redistributable(dll)) {
@@ -329,7 +363,7 @@ fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool, dna_kode: Option<&
                 .ok_or(format!("{name} missing"))?;
             entries.push((name.to_owned(), bytes));
         }
-        entries.push((CLOCK.to_owned(), clock.ok_or(format!("{CLOCK} missing"))?));
+        entries.extend(addins.into_iter().map(|(name, bytes)| (name.to_owned(), bytes)));
         entries.push(("README.txt".to_owned(), CALC_README.as_bytes().to_vec()));
         entries.append(&mut beside);
         let mut bytes_total = 0;

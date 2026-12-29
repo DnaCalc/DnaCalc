@@ -20,6 +20,7 @@ growth-counts = ["calc-host/growth-counts"]
 # (NotModeled's CompileError, EvalFault and FunctionFault, and the catalogue that spells a
 # FunctionId).
 [dependencies]
+calc-identity = { path = "../../crates/calc-identity" }
 calc-catalogue = { path = "../../crates/calc-catalogue" }
 calc-engine = { path = "../../crates/calc-engine" }
 # calc-doc reads the parts of an oracle workbook and of the package Excel saved, stored or
@@ -30,7 +31,7 @@ calc-func = { path = "../../crates/calc-func" }
 calc-host = { path = "../../crates/calc-host" }
 calc-host-vba = { path = "../../crates/calc-host-vba" }
 calc-vba = { path = "../../crates/calc-vba" }
-calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "e54f50dcb6ebafccb70d4585aaf09e715c9533c5" }
+calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "c95f5e977e47ec21530ec2fbcb1a7b094c2be265" }
 # DNACALC_TRUST_ALL_MACROS=1 trusts every workbook file's project beside the manifest (dc-15dk).
 calc-macro-security = { path = "../../crates/calc-macro-security" }
 calc-verdict = { path = "../calc-verdict" }

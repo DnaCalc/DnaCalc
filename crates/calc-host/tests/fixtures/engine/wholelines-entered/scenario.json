@@ -1,0 +1,131 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "wholelines-entered",
+  "shape": [
+    "trialarray"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions from the review of the Solver plan",
+    "statement": "A formula whose answer depends on cells it does not name, and arrays that meet or grow while a what-if table tries a value."
+  },
+  "description": "References over every row or column, with both ends written, each with other fixed parts: how the text shows after entry, and after a fill down and a fill right.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A20": "=FORMULATEXT(L3)",
+          "A21": "=FORMULATEXT(O3)",
+          "A22": "=FORMULATEXT(N3)"
+        }
+      },
+      {
+        "name": "Data",
+        "cells": {
+          "A1": 3
+        }
+      },
+      {
+        "name": "My Data",
+        "cells": {
+          "A1": 4
+        }
+      }
+    ]
+  },
+  "steps": [
+    [
+      "formula",
+      "Grid!C3",
+      "=ROWS($A$1:$A$1048576)"
+    ],
+    [
+      "formula",
+      "Grid!D3",
+      "=ROWS(A1:B1048576)"
+    ],
+    [
+      "formula",
+      "Grid!E3",
+      "=ROWS(A$1:A$1048576)"
+    ],
+    [
+      "formula",
+      "Grid!F3",
+      "=ROWS($A1:$A1048576)"
+    ],
+    [
+      "formula",
+      "Grid!G3",
+      "=ROWS(A1048576:A1)"
+    ],
+    [
+      "formula",
+      "Grid!H3",
+      "=COLUMNS($A$1:$XFD$1)"
+    ],
+    [
+      "formula",
+      "Grid!I3",
+      "=COLUMNS(A1:XFD3)"
+    ],
+    [
+      "formula",
+      "Grid!J3",
+      "=COLUMNS($A1:$XFD1)"
+    ],
+    [
+      "formula",
+      "Grid!K3",
+      "=COLUMNS(A1:$XFD1)"
+    ],
+    [
+      "formula",
+      "Grid!L3",
+      "=ROWS(A1:XFD1048576)"
+    ],
+    [
+      "formula",
+      "Grid!M3",
+      "=ROWS($A$1:$XFD$1048576)"
+    ],
+    [
+      "formula",
+      "Grid!N3",
+      "=ROWS(A$1:XFD1048576)"
+    ],
+    [
+      "formula",
+      "Grid!O3",
+      "=ROWS(Data!A1:A1048576)+COLUMNS('My Data'!A1:XFD1)"
+    ],
+    [
+      "formula",
+      "Grid!P3",
+      "=ROWS(A1:A1048575)"
+    ],
+    [
+      "formula",
+      "Grid!Q3",
+      "=LET(r,A1:A1048576,ROWS(r))"
+    ],
+    [
+      "formula",
+      "Grid!R3",
+      "=SUM(Data!A1:A1048576 Data!A1:XFD1)"
+    ],
+    [
+      "fill-down",
+      "Grid!C3:R4"
+    ],
+    [
+      "fill-right",
+      "Grid!R3:S3"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

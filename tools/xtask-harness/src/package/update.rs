@@ -169,13 +169,11 @@ fn try_all(options: &Options) -> Result<(), String> {
     let keys = match &options.key {
         Some(key) => vec![key.clone()],
         None => {
-            let ws = Workspace::load(&std::env::current_dir().map_err(|why| why.to_string())?)?;
-            let keys = fs::read_to_string(ws.root.join("apps/dna-calc-desktop/update-keys.txt")).map_err(|why| why.to_string())?;
-            keys.lines().map(str::trim).filter(|key| !key.is_empty() && !key.starts_with('#')).map(str::to_owned).collect()
+            calc_identity::THIS.updates.map(|updates| updates.keys()).unwrap_or_default()
         }
     };
     if keys.is_empty() || options.old.is_empty() {
-        return Err("it needs a public key in apps/dna-calc-desktop/update-keys.txt, and --old".into());
+        return Err("it needs a public key in this build's identity (crates/calc-identity), and --old".into());
     }
     for folder in &options.old {
         let trial = std::env::temp_dir().join(format!("dna-update-check-{}", std::process::id()));

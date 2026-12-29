@@ -1,0 +1,151 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "trialdue-changes",
+  "shape": [
+    "trialstale"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions that followed other-trialform-*",
+    "statement": "A what-if table keeps its results when a volatile formula in its input cell is replaced. When does it calculate again?"
+  },
+  "description": "The input cell holds a volatile OFFSET. Which changes reach the table: its row value through a formula, a formula that does not read the input cell, one further away, and a second volatile cell.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "RowValue",
+        "cells": {
+          "A1": 1,
+          "B1": "=OFFSET(A1,0,0)",
+          "D4": "=A2",
+          "E3": "=B1",
+          "F3": "=40+2",
+          "A2": 7
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "OneApart",
+        "cells": {
+          "A1": 1,
+          "B1": "=OFFSET(A1,0,0)",
+          "D4": 7,
+          "E3": "=B1+G1",
+          "F3": "=G1*2",
+          "G1": 1
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "BothApart",
+        "cells": {
+          "A1": 1,
+          "B1": "=OFFSET(A1,0,0)",
+          "D4": 7,
+          "E3": "=G1",
+          "F3": "=G1*2",
+          "G1": 1
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Constant",
+        "cells": {
+          "A1": 1,
+          "B1": "=OFFSET(A1,0,0)",
+          "D4": 7,
+          "E3": "=B1+G1+H1",
+          "F3": "=40+2",
+          "G1": 1,
+          "H1": "=0*RAND()"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Far",
+        "cells": {
+          "A1": 1,
+          "B1": "=OFFSET(A1,0,0)",
+          "D4": 7,
+          "E3": "=K1",
+          "F3": "=40+2",
+          "G1": 1,
+          "K1": "=B1+G1"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "calculate"
+    ],
+    [
+      "set",
+      "RowValue!A2",
+      8
+    ],
+    [
+      "set",
+      "OneApart!G1",
+      2
+    ],
+    [
+      "set",
+      "BothApart!G1",
+      2
+    ],
+    [
+      "set",
+      "Constant!G1",
+      2
+    ],
+    [
+      "set",
+      "Far!G1",
+      2
+    ],
+    [
+      "formula",
+      "Far!K1",
+      "=B1+G1*10"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

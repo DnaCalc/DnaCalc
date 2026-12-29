@@ -418,7 +418,7 @@ impl WorkbookAutomation {
             }
             AutoValue::Missing | AutoValue::Empty => None,
             AutoValue::Text(_) => None,
-            _ => return Err(geometry::type_mismatch()),
+            _ => return Err(AutoError::excel(1004, "Reference isn't valid.")),
         };
         self.with_write(|session| {
             let meta = self.metadata()?;

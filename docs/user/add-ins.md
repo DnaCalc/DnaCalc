@@ -62,6 +62,24 @@ on Excel starts the clock by itself. It needs no administrator rights, only coun
 - **To remove it**, clear its tick in Excel's Add-ins window, or uninstall DNA Calc.
 - It is for 64-bit Excel.
 
+## Uncertain inputs, in Excel
+
+The function `=DNACALC.UNCERTAIN(name, low, most likely, high, run)` gives the value of an uncertain input in one run of a model. DNA Calc
+has it built in. For Excel on Windows it is a small add-in, `DnaCalc.Uncertain.xll`, in DNA Calc's folder
+(`%LOCALAPPDATA%\Programs\DNA Calc`). Open that file in Excel with File, Open to use it until you close Excel, or add it under File, Options, Add-ins, Go to
+have it every time. Both give the same values.
+
+To try a model many times, let the inputs read the number of the run:
+
+1. Type 0 in a cell, for example B1. It is the number of the run, and with 0 every input has its most likely value.
+2. In place of a price of 40, type `=DNACALC.UNCERTAIN("Price", 36, 40, 44, $B$1)`. Do the same for the other uncertain inputs, each with a name of
+   its own.
+3. Put the numbers 1 to 500 in a column. One row higher and one column to the right, refer to the result.
+4. Select both columns and choose Data, What-If Analysis, Data Table, with B1 as the column input cell. Each row is now one run.
+
+A run gives the same values each time, so the results only change when the model does. In DNA Calc's [What-if view](README.md) you don't need
+these steps: there, inputs stay plain numbers.
+
 ## An XLL add-in on Linux, on a Mac or in the browser
 
 An `.xll` file is a Windows program, so it cannot run on Linux, on a Mac or in a web page. Its source code often can. (On Linux you can also

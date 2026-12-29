@@ -6,10 +6,12 @@ use calc_platform_desktop::dialogs::{self, FileFilter, FileQuestion, FileUse};
 use std::path::{Path, PathBuf};
 
 /// The pages on the web that the Workshop leads to. The page of DNA Calc names one, and never an address.
-const PAGES: [(&str, &str); 10] = [
+const PAGES: [(&str, &str); 12] = [
     ("editors", "https://github.com/DnaCalc/CalcVBA/blob/master/docs/reference/EDITORS.md"),
     ("vs-code", "https://code.visualstudio.com/download"),
     ("dotnet", "https://dotnet.microsoft.com/download"),
+    ("visual-studio", "https://visualstudio.microsoft.com/downloads/"),
+    ("debug", "https://github.com/DnaCalc/DnaCalc/blob/master/docs/user/workshop.md#visual-studio"),
     ("excel-dna", "https://excel-dna.net"),
     ("xloil", "https://xloil.readthedocs.io"),
     ("pyxll", "https://www.pyxll.com"),
@@ -105,6 +107,7 @@ impl App {
                 dialogs::show_folder(&folder);
                 return Ok(());
             }
+            "run" => crate::visual_studio::add_to_run_button(&self.project(rest)?.0)?,
             "drop" => drop(Choices::change(&self.settings, |choices| choices.forget_project(rest))?),
             "page" => {
                 let page = PAGES.iter().find(|(name, _)| *name == rest).ok_or("The Workshop has no such page")?;

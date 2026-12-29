@@ -1090,7 +1090,11 @@ impl Run<'_, '_> {
         pending: &mut Option<Box<PendingUserCall>>,
         quantum: usize,
     ) -> Result<bool, EvalFault> {
-        if self.read_policy == crate::ReadPolicy::DiagnosticSnapshot {
+        if self.read_policy == crate::ReadPolicy::DiagnosticSnapshot
+            && !binding
+                .and_then(|handle| self.functions?.resolve(handle))
+                .is_some_and(|function| function.allows_trials())
+        {
             return Err(not_modelled_by(
                 "a diagnostic snapshot calling a user function without an effect-free capability",
                 "dc-hsa5",

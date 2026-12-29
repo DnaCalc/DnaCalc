@@ -3,6 +3,7 @@
 pub mod addin_menus;
 pub mod addin_ribbon;
 pub mod arrange;
+pub mod array_text;
 mod assistant;
 pub mod border_pen;
 pub mod shapes;

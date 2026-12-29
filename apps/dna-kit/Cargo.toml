@@ -10,6 +10,7 @@ description = "Strand UI components and view registration."
 portability = "portable"
 
 [dependencies]
+calc-identity = { path = "../../crates/calc-identity" }
 calc-catalogue = { path = "../../crates/calc-catalogue" }
 calc-formula-kernel = { path = "../../crates/calc-formula-kernel" }
 calc-skin = { path = "../../crates/calc-skin" }
@@ -20,7 +21,7 @@ dna-skin-runtime = { path = "../dna-skin-runtime" }
 leptos = { version = "=0.8.19", default-features = false, features = ["csr"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
-web-sys = { version = "=0.3.94", features = ["AbortSignal", "Clipboard", "CssStyleDeclaration", "CustomEvent", "CustomEventInit", "DomRect", "Document", "Element", "Event", "EventInit", "EventTarget", "Headers", "HtmlElement", "HtmlIFrameElement", "HtmlTextAreaElement", "KeyboardEvent", "KeyboardEventInit", "Location", "MessageChannel", "MessageEvent", "MessagePort", "Navigator", "Node", "NodeList", "PointerEvent", "RequestCredentials", "RequestInit", "ResizeObserver", "Response", "Storage", "Window"] }
+web-sys = { version = "=0.3.94", features = ["AbortSignal", "Clipboard", "CssStyleDeclaration", "CustomEvent", "CustomEventInit", "DomRect", "Document", "Element", "Event", "FocusOptions", "EventInit", "EventTarget", "Headers", "HtmlElement", "HtmlIFrameElement", "HtmlTextAreaElement", "KeyboardEvent", "KeyboardEventInit", "Location", "MessageChannel", "MessageEvent", "MessagePort", "Navigator", "Node", "NodeList", "PointerEvent", "RequestCredentials", "RequestInit", "ResizeObserver", "Response", "Storage", "Window"] }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.67"

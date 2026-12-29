@@ -28,6 +28,7 @@ pub fn display_formula(text: &str) -> String {
 /// incomplete or unsupported syntax stays exactly as authored.
 pub fn display_formula_in(text: &str, own_table: Option<&str>) -> String {
     let shown = crate::eval::display_saved_reference_operators(&display_formula_functions(text));
+    let shown = crate::reference::whole_lines(&shown).unwrap_or(shown);
     display_table_references(&shown, own_table).unwrap_or(shown)
 }
 
@@ -49,6 +50,9 @@ pub fn worksheet_formula_display<'a>(
     const LIMIT: usize = 8_192;
     let text = crate::eval::display_saved_reference_operators(text);
     let mut shown = display_formula_tokens(&text, true);
+    if let Some(lines) = crate::reference::whole_lines(&shown) {
+        shown = lines;
+    }
     if let Some(named) = legacy {
         shown = crate::eval::explicit_legacy_intersections(&shown, named).unwrap_or(shown);
     }

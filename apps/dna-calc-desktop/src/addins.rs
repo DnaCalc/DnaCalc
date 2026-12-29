@@ -430,6 +430,8 @@ pub(crate) struct Addins {
     vba: RefCell<VbaAddins>,
     pub(crate) office: RefCell<OfficeAddins>,
     kept: RefCell<KeptList>,
+    /// A debugger may end the program while an add-in loads, which says nothing against the add-in.
+    pub(crate) debugging: Cell<bool>,
     /// The XLLs whose functions are withdrawn, and since when.
     leaving: RefCell<BTreeMap<String, Instant>>,
     /// What the XLLs have on the ribbon, by id.
@@ -596,6 +598,7 @@ impl Addins {
             vba: RefCell::new(vba),
             office,
             kept: RefCell::new(kept),
+            debugging: Cell::default(),
             leaving: RefCell::default(),
             ribbons: RefCell::default(),
             vba_ribbons: RefCell::default(),
@@ -1019,7 +1022,7 @@ impl AddinProvider for Provider<'_> {
             // The person's yes is their choice for this add-in as it is.
             self.addins.choose_level(&addin.id, Some(level), now);
         }
-        if file {
+        if file && !self.addins.debugging.get() {
             self.addins.kept.borrow_mut().change(&addin.place, |kept| kept.trying = true);
         }
         let outcome = match (com, addin.kind) {
