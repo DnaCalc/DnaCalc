@@ -447,3 +447,46 @@ fn undo_linked_total() {
     }
     assert_eq!(results, [(true, true); 4]);
 }
+
+#[test]
+fn rate_at_zero() {
+    use calc_host::{Domain, Input, ProjectedValue, ProjectionRequest, SkinIntent, Slope, Unobserved, WorkBudget, value::CalcValue};
+
+    let mut wrong = Vec::new();
+    for rate in ["20", "=IF(A1<>0,20,-3)", "=IF(A1,20,-3)"] {
+        let mut book = HostSession::open(Arc::new(MemorySource::new(blank_package())), &Default::default(), Default::default()).unwrap();
+        let [x, price, total] = [1, 2, 3].map(|c| CellKey::new(book.host().sheets()[0].id(), 1, c).unwrap());
+        let enter = |book: &mut HostSession, at, text: &str| {
+            assert!(book.dispatch(SkinIntent::EnterCell { at, text: text.into() }).accepted());
+            while book.has_pending_calculation() {
+                book.advance(WorkBudget::UNLIMITED, &mut Unobserved);
+            }
+        };
+        enter(&mut book, x, "0");
+        enter(&mut book, price, rate);
+        enter(&mut book, total, "=A1*B1");
+        let slopes = book.host().with_fast_calc(|fast| {
+            let point = fast.point(&[Input { cell: x, may_be: Domain::Number }], &[CalcValue::number(0.)], &[total]);
+            assert_eq!(point.value(0), &Ok(CalcValue::number(0.)));
+            [point.forward(&[1.]).remove(0), point.backward(&[1.]).remove(0)]
+        }).unwrap();
+        println!("B1 {rate}, C1 at zero: {slopes:?}");
+        for value in [-0.125_f64, 0., 0.125, -0.0009765625, 0.0009765625] {
+            enter(&mut book, x, &value.to_string());
+            let page = calc_host::project(book.host(), &ProjectionRequest { cells: vec![total] }).unwrap();
+            let held = page.cells()[0].value();
+            assert!(matches!(held, ProjectedValue::Calculated { .. }));
+            let actual = held.shown().unwrap().as_number().unwrap();
+            println!("A1={value}, C1={actual}");
+            assert_eq!(actual.to_bits(), (20. * value).to_bits());
+        }
+        for slope in slopes {
+            match slope {
+                Slope::By { slope: 20., .. } => (),
+                Slope::Doubtful { at, .. } if rate != "20" && at == price => (),
+                other => wrong.push((rate, other)),
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "expected slope 20 or a doubtful rate: {wrong:?}");
+}
