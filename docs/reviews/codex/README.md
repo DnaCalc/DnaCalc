@@ -13,6 +13,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Undo restores a sale but leaves it out of another workbook's total](undo-linked-total.md), saving 20 instead of 51 | DNA Calc 851ef0fbf |
 | Open | [Copying a due date in PowerShell moves it forward 1,462 days](table-date.md) in a workbook using the 1904 calendar | DNA Calc 588c3093f |
 | Open | [Exporting a table hides a price error from SUM](table-error.md), giving 17 even when the source total is #DIV/0! | DNA Calc 588c3093f |
+| Open | [OK in Function Arguments with no edit](empty-argument.md) turns a missing price into 12 and doubles an average, including on reopen | DNA Calc 8404e2875 |
 | Open | [Naming one argument in PowerShell drops an amount](mixed-arguments.md), changing a sum from 178 to 3 | DNA Calc 588c3093f |
 | Open | [An unused form makes a macro write 2 instead of 175](page-members.md) when its control and page names match an unrelated property access | DNA Calc 278a68fb4 |
 | Open | [Writing across a table heading skips the amount above it](header-write.md) and saves 20 instead of 70 | DNA Calc 278a68fb4 |
