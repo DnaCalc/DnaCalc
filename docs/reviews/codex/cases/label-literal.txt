@@ -1,0 +1,26 @@
+# control: append a category to a unit | Net [USD]: East
+Dim c As Chart, s As Series
+Range("A1:B1").Value = Array("Region", "Amount")
+Range("A2:B2").Value = Array("East", 47): Range("A3:B3").Value = Array("West", 11)
+Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B3"): c.ChartType = 51
+Set s = c.SeriesCollection(1): s.HasDataLabels = True
+s.Points(1).DataLabel.Text = "Net [USD]: "
+s.Points(1).DataLabel.Format.TextFrame2.TextRange.InsertChartField msoChartFieldCategoryName
+r = s.Points(1).DataLabel.Text
+# append a category, save, reopen and change the amount | Net [VALUE]: /Net [VALUE]: East/Net [VALUE]: East/Net [VALUE]: East
+Dim b As Workbook, w As Worksheet, c As Chart, s As Series, p As String
+Set b = Workbooks.Add(xlWBATWorksheet): Set w = b.Worksheets(1)
+w.Range("A1:B1").Value = Array("Region", "Amount")
+w.Range("A2:B2").Value = Array("East", 47): w.Range("A3:B3").Value = Array("West", 11)
+Set c = w.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData w.Range("A1:B3"): c.ChartType = 51
+Set s = c.SeriesCollection(1): s.HasDataLabels = True
+s.Points(1).DataLabel.Text = "Net [VALUE]: "
+r = s.Points(1).DataLabel.Text
+s.Points(1).DataLabel.Format.TextFrame2.TextRange.InsertChartField msoChartFieldCategoryName
+r = r & "/" & s.Points(1).DataLabel.Text
+p = ThisWorkbook.Path & "\labels.xlsx": b.SaveAs p, xlOpenXMLWorkbook: b.Close False
+Set b = Workbooks.Open(p): Set w = b.Worksheets(1)
+Set s = w.ChartObjects(1).Chart.SeriesCollection(1)
+r = r & "/" & s.Points(1).DataLabel.Text
+w.Range("B2").Value = 19
+r = r & "/" & s.Points(1).DataLabel.Text
