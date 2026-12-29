@@ -449,8 +449,8 @@ pub(crate) fn prepare(
     if !controls.is_empty() {
         edits.push(CellEdit::Controls { sheet: added, controls });
     }
-    // The order that a session gave the objects goes along.
-    if !defs.stacking(source).is_empty() {
+    // The order that the file or a session gave the objects goes along.
+    if !defs.stacking(source).is_empty() || host.loaded().sheet(source).is_some_and(|sheet| sheet.shapes().layers.len() > 1) {
         use calc_doc_model::DrawnObject;
         let parts: Vec<String> = edits.iter().filter_map(|edit| if let CellEdit::Charts { charts, .. } = edit { Some(charts) } else { None })
             .flatten().map(|chart| chart.part.clone()).collect();

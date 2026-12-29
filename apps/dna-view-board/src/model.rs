@@ -161,7 +161,7 @@ pub fn headers(area: Area, cells: &[WorkbookCell]) -> Vec<String> {
     let Area(first, last) = area;
     (first.3..=last.3)
         .map(|column| {
-            cells.iter().find(|cell| (cell.at.2, cell.at.3) == (first.2, column))
+            cells.iter().find(|cell| cell.at == Key(first.0, first.1, first.2, column))
                 .map_or_else(|| column_letters(column), |cell| cell.text.clone())
         })
         .collect()
@@ -342,7 +342,7 @@ impl Axis {
     fn key(self, source: &Source) -> String {
         let cells = source.reads(self.column);
         if self.month {
-            format!("IF(ISNUMBER({cells}),{cells}-DAY({cells})+1,\"\")")
+            format!("IF(ISNUMBER({cells}),INT({cells})-DAY({cells})+1,\"\")")
         } else {
             format!("IFERROR(IF({cells}=\"\",\"\",{cells}),\"\")")
         }
@@ -433,11 +433,12 @@ pub fn counted(literal: &str) -> Vec<Group> {
 const DRAWN: u32 = VALUES;
 const LARGEST: usize = 4;
 
-/// Asks for the largest groups of every column that has few enough values, for the overview of the columns.
+/// Asks for the largest groups of every column that has few enough values, for the overview of the columns. An
+/// apostrophe stands before a text, and characters that no cell has part the values.
 pub fn largest_of(source: &Source, facts: &[Fact]) -> Option<String> {
     let columns: Vec<String> = facts.iter().enumerate()
         .map(|(column, fact)| if fact.few() { format!(
-            "LET(c,{},u,UNIQUE(c),n,DROP(FREQUENCY(XMATCH(c,u),SEQUENCE(ROWS(u))),-1),TEXTJOIN(CHAR(10),FALSE,TAKE(SORTBY(u&CHAR(9)&n,-n),{LARGEST})))",
+            "LET(c,{},u,UNIQUE(c),n,DROP(FREQUENCY(XMATCH(c,u),SEQUENCE(ROWS(u))),-1),TEXTJOIN(CHAR(30),FALSE,TAKE(SORTBY(IF(ISTEXT(u),\"'\",\"\")&u&CHAR(31)&n,-n),{LARGEST})))",
             Axis { column, month: false }.key(source)
         ) } else { "\"\"".into() })
         .collect();
@@ -446,9 +447,13 @@ pub fn largest_of(source: &Source, facts: &[Fact]) -> Option<String> {
 
 /// Reads the answer to [`largest_of`]: for each column its largest values.
 pub fn largest(literal: &str) -> Vec<Vec<Group>> {
-    values(literal).iter().map(|text| text.lines().filter_map(|line| {
-        let (value, count) = line.rsplit_once('\t')?;
-        Some(Group { text: value.into(), entry: value.into(), count: count.parse::<f64>().ok()? as u32 })
+    values(literal).iter().map(|text| text.split('\u{1e}').filter_map(|one| {
+        let (value, count) = one.rsplit_once('\u{1f}')?;
+        let (text, entry) = match value.strip_prefix('\'') {
+            Some(text) => (text, as_text(text)),
+            None => (value, value.into()),
+        };
+        Some(Group { text: text.into(), entry, count: count.parse::<f64>().ok()? as u32 })
     }).collect()).collect()
 }
 
@@ -619,7 +624,8 @@ mod tests {
         assert_eq!((values("12"), values("\"\""), values("#VALUE!")), (vec!["12".into()], vec![String::new()], vec![]));
         let seen = counted(r#"{"Won","Won",7;46023,"Jan 2026",3}"#);
         assert_eq!(counted(r#"{"007","007",1}"#)[0].entry, "'007", "a text of digits stays a text");
-        assert_eq!(largest("{\"\",\"Won\t7\nLost\t1\"}"), [vec![], vec![group("Won", 7), group("Lost", 1)]]);
+        assert_eq!(largest("{\"\",\"'Won\u{1f}7\u{1e}'Lost\nand gone\u{1f}1\"}"), [vec![], vec![group("Won", 7), group("Lost\nand gone", 1)]]);
+        assert_eq!(largest("\"'007\u{1f}2\u{1e}7\u{1f}1\"")[0].iter().map(|one| one.entry.clone()).collect::<Vec<_>>(), ["'007", "7"]);
         assert_eq!(seen, [group("Won", 7), Group { text: "Jan 2026".into(), entry: "46023".into(), count: 3 }]);
     }
 

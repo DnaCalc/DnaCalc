@@ -4596,19 +4596,16 @@ fn label_text(series: &calc_host::chart::SeriesView, j: usize, value: f64, share
     // An empty cell of the range leaves its place empty, and one beyond the range has none.
     let cell = || series.label_cells.get(j).map(|cell| cell.clone().unwrap_or_default());
     let size = || series.sizes.get(j).copied().flatten().map(|size| label(size, 0.0));
-    if let Some(mut shown) = shown_cell(series, j) {
-        if labels.fields {
-            for (field, text) in [
-                ("[CELLRANGE]", cell()), ("[SERIESNAME]", Some(name.to_owned())), ("[CATEGORYNAME]", Some(category())), ("[XVALUE]", Some(category())),
-                ("[VALUE]", Some(value())), ("[YVALUE]", Some(value())), ("[BUBBLESIZE]", size()), ("[PERCENTAGE]", share.clone()),
-            ] {
-                // What the chart has nothing for keeps its name, as Excel draws it.
-                if let Some(text) = text {
-                    shown = shown.replace(field, &text);
-                }
-            }
-        }
-        return Some(shown);
+    if let Some(shown) = shown_cell(series, j) {
+        let field = |kind: &str| match kind {
+            "CELLRANGE" => cell(),
+            "SERIESNAME" => Some(name.to_owned()),
+            "CATEGORYNAME" | "XVALUE" => Some(category()),
+            "VALUE" | "YVALUE" => Some(value()),
+            "BUBBLESIZE" => size(),
+            _ => share.clone(),
+        };
+        return Some(if labels.fields { calc_host::label_with_fields(&shown, field) } else { shown });
     }
     let mut parts = Vec::new();
     if labels.cells && let Some(cell) = cell() {

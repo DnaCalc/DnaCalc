@@ -563,3 +563,66 @@ fn dc_iqu0m__steps_never_go_to_an_empty_workbook_when_their_file_is_open_in_anot
     assert_eq!((second.shown(second.at(1, 1)), second.shown(second.at(2, 1))), ("40".into(), "mine".into()));
     assert_eq!(recovery::offer(second.session), None);
 }
+
+/// Native-only: the copy of one workbook cannot be read the first time (docs/reviews/codex, recovery-retry.md).
+#[test]
+fn what_a_first_restore_brought_back_comes_back_with_the_rest() {
+    for blocked in [false, true] {
+        let store = Rc::new(MemoryStore::default());
+        let start = || {
+            let page = Page::following();
+            recovery::attach(page.session, store.clone());
+            page.settle();
+            page
+        };
+        let journal = |slot| store.text(slot).and_then(|text| Recovery::read(&text));
+        let file = calc_host::blank_package();
+        let lost = start();
+        enter(&lost, 2, 1, "first");
+        lost.session.open("Sales.xlsx".into(), file.clone());
+        lost.settle();
+        enter(&lost, 3, 1, "second");
+        assert_eq!(journal(Slot::Current).unwrap().books.len(), 2);
+        drop(lost);
+
+        let page = start();
+        assert_eq!(journal(Slot::Recovered).unwrap().books.len(), 2);
+        let restore = || {
+            page.session.command(recovery::RESTORE).unwrap();
+            page.settle();
+        };
+        if blocked {
+            // Simulate one unavailable read of the file copy. Neither journal is changed by the test.
+            let key = store.bases().pop().unwrap();
+            store.drop_base(&key);
+            restore();
+            assert_eq!(page.shown(page.at(2, 1)), "first");
+            assert_eq!(journal(Slot::Current).unwrap().books[0].name(), "Book1");
+            assert_eq!(journal(Slot::Recovered).unwrap().books[0].name(), "Sales.xlsx");
+            assert!(recovery::offer(page.session).is_some());
+            store.keep_base(&key, &file).unwrap();
+        }
+        restore();
+        drop(page);
+
+        // Honor the requested reload. In the control, recover the session once more by hand.
+        let next = start();
+        recovery::poll(next.session);
+        next.settle();
+        if recovery::offer(next.session).is_some() {
+            next.session.command(recovery::RESTORE).unwrap();
+            next.settle();
+        }
+        let books = query::OpenWorkbooksOf::decode(
+            next.port.ask(query::OpenWorkbooksOf {}.request(), page::BUDGET).unwrap(),
+        ).unwrap().body.workbooks;
+        let mut contents = Vec::new();
+        for book in books {
+            next.session.operate(calc_skin::Operation::SwitchWorkbook { to: book.workbook }, None);
+            next.settle();
+            contents.push((next.shown(next.at(2, 1)), next.shown(next.at(3, 1))));
+        }
+        contents.sort();
+        assert_eq!(contents, [(String::new(), "second".into()), ("first".into(), String::new())]);
+    }
+}

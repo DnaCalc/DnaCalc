@@ -385,7 +385,8 @@ impl WorkbookAutomation {
                 let mut blanks = match within.first() {
                     None => Vec::new(),
                     Some(area) => match Self::special_areas(session, &within, area.first(), SpecialKind::Blanks) {
-                        Ok(blanks) => blanks,
+                        // Of one cell it searches the whole used range, which Replace does not.
+                        Ok(blanks) => blanks.iter().flat_map(|blank| within.iter().filter_map(|area| area.intersection(*blank))).collect(),
                         Err(AutoError::Excel { .. }) => Vec::new(),
                         Err(other) => return Err(other),
                     },

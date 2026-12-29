@@ -310,15 +310,8 @@ impl WorkbookAutomation {
                 });
                 if labels.source.is_some() {
                     let own = &series.labels.as_ref()?.points.iter().find(|(at, _)| *at as usize == point)?.1;
-                    let mut text = own.source.as_ref()?.cache.first().cloned().flatten()?;
-                    for name in calc_doc_model::LABEL_FIELDS.iter().filter(|_| own.fields) {
-                        let held = format!("[{name}]");
-                        // What the chart has nothing for keeps its name (Excel 16.0.20729).
-                        if text.contains(&held) && let Some(said) = field(name) {
-                            text = text.replace(&held, &said);
-                        }
-                    }
-                    return Some(text);
+                    let text = own.source.as_ref()?.cache.first().cloned().flatten()?;
+                    return Some(if own.fields { calc_doc_model::label_with_fields(&text, field) } else { text });
                 }
                 // A cell beyond the range or a size that is not there leaves no room; an empty cell does.
                 let there = |name: &&str| match *name {
@@ -395,16 +388,9 @@ impl WorkbookAutomation {
             let own = labels.source.as_ref().filter(|source| source.formula.is_none()).and_then(|source| source.cache.first().cloned().flatten());
             // The first field takes the place of what the label showed by itself.
             let mut text = own.unwrap_or_default();
-            // A field counts as one letter, and is never cut.
-            let mut at = 0;
-            let mut left = usize::try_from(place).unwrap_or(usize::MAX);
-            while left > 0 && let Some(next) = text[at..].chars().next() {
-                let field = calc_doc_model::LABEL_FIELDS.iter().map(|name| name.len() + 2)
-                    .find(|length| text[at..].get(1..length - 1).is_some_and(|name| calc_doc_model::LABEL_FIELDS.contains(&name)) && text[at..].get(..*length).is_some_and(|field| field.starts_with('[') && field.ends_with(']')));
-                at += field.filter(|_| labels.fields).unwrap_or(next.len_utf8());
-                left -= 1;
-            }
-            text.insert_str(at, &format!("[{name}]"));
+            // A field counts as one letter.
+            let at = usize::try_from(place).ok().and_then(|place| text.char_indices().nth(place)).map_or(text.len(), |(at, _)| at);
+            text.insert(at, calc_doc_model::label_field_mark(name).expect("one of the fields"));
             labels.source = Some(calc_doc_model::ChartData { cache: vec![Some(text)], ..Default::default() });
             labels.fields = true;
         })?;

@@ -456,6 +456,12 @@ pub(crate) fn value_with(
     overrides: BTreeMap<CellKey, CalcValue>,
 ) -> Result<Option<CalcValue>, NotModeled> {
     let node = state.node_at(at).ok_or_else(|| refusal("a changed input of a cell without a formula"))?;
+    if let Some(Binding::Placed(instance, _)) = state.bindings.get(&node)
+        && instance.plan().has_user_calls()
+    {
+        // The functions are not at hand here, and IFERROR would hide that one is missing.
+        return Err(refusal("a changed input of a formula that calls a macro or an add-in"));
+    }
     let (uncomputed, external) = (Cell::new(None), Cell::new(false));
     let what_if = WhatIf {
         state,

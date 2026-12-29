@@ -902,17 +902,25 @@ impl<P> CustomTerm<P> {
             return None;
         }
         let own: Vec<char> = own.to_lowercase().chars().collect();
-        Some(if self.typed { own == self.value } else { matches_pattern(&self.value, &own) } == equal)
+        // Without a `*` or `?` a `~` is a `~`, as for COUNTIF.
+        let literal = self.typed || !self.value.iter().any(|unit| matches!(unit, '*' | '?'));
+        Some(if literal { own == self.value } else { matches_pattern(&self.value, &own) } == equal)
     }
 }
 
-/// Whether `text` is as `pattern` says, in which `*` is any characters, `?` is one, and `~` takes the next as it is.
+/// Whether `text` is as `pattern` says, in which `*` is any characters, `?` is one, and `~` takes the next as it is; one at
+/// the end is nothing.
 fn matches_pattern(pattern: &[char], text: &[char]) -> bool {
     // The places in the pattern that the text read so far may lead to.
     let after_stars = |mut places: BTreeSet<usize>| {
         let mut from: Vec<usize> = places.iter().copied().collect();
         while let Some(place) = from.pop() {
-            if pattern.get(place) == Some(&'*') && places.insert(place + 1) {
+            let nothing = match pattern.get(place) {
+                Some('*') => true,
+                Some('~') => place + 1 == pattern.len(),
+                _ => false,
+            };
+            if nothing && places.insert(place + 1) {
                 from.push(place + 1);
             }
         }
@@ -923,7 +931,7 @@ fn matches_pattern(pattern: &[char], text: &[char]) -> bool {
         let next = places.iter().filter_map(|&place| match pattern.get(place)? {
             '*' => Some(place),
             '?' => Some(place + 1),
-            '~' if place + 1 < pattern.len() => (pattern[place + 1] == *unit).then_some(place + 2),
+            '~' => (pattern.get(place + 1) == Some(unit)).then_some(place + 2),
             own => (own == unit).then_some(place + 1),
         });
         places = after_stars(next.collect());

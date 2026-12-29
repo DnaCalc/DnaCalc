@@ -1830,6 +1830,7 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
             let label = own_label(&mut changed, *series, *point)?;
             // An empty text gives the label what it says by itself.
             label.source = (!text.is_empty()).then(|| calc_doc_model::ChartData { cache: vec![Some(text.clone())], ..Default::default() });
+            label.fields = false;
             replaced(host, sheet, part, changed)
         }
         ChartDesign::Place(piece, place) => {

@@ -19,8 +19,9 @@ pub(crate) const SHOWN: usize = 8;
 /// How many results are looked at for the first picture, and the most that stand beside each other.
 const LOOKED: usize = 60;
 pub(crate) const RESULTS: usize = 3;
-/// The most worksheets whose scenarios are read.
-const SHEETS: usize = 4;
+/// The most worksheets whose scenarios are read. Inputs on others are not offered: a case could keep a value there that
+/// is not read back.
+const SHEETS: usize = 24;
 
 /// A cell with what a person calls it.
 #[derive(Clone, Debug, PartialEq)]
@@ -212,6 +213,14 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
         let draft = state.draft.get();
         add(&mut found.inputs, &draft.inputs);
         add(&mut found.results, &draft.results);
+        let mut sheets: Vec<(u32, u32)> = Vec::new();
+        found.inputs.retain(|driver| {
+            let sheet = (driver.at.0, driver.at.1);
+            if !sheets.contains(&sheet) && sheets.len() < SHEETS {
+                sheets.push(sheet);
+            }
+            sheets.contains(&sheet)
+        });
         Some(found)
     });
     let now = asking::follow(session, Memo::new(move |_| {

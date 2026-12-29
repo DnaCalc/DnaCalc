@@ -167,6 +167,8 @@ mod tests {
             (include_str!("../../cases/reviewed-sheet-case.json"), &[("März!A1", 1.0), ("März!A2", 1.0), ("März!A3", 1.0)]),
             (include_str!("../../cases/reviewed-subtotal-space.json"), &[("S!A3", 2.0)]),
             (include_str!("../../cases/reviewed-growth.json"), &[("S!D1", 3.0)]),
+            (include_str!("../../cases/reviewed-sumif-copy.json"), &[("Grid!B3", 11.0), ("Grid!B4", 11.0), ("Grid!G1", 12.0)]),
+            (include_str!("../../cases/reviewed-filter-tilde.json"), &[("Orders!D1", 24.0), ("Orders!E1", 24.0)]),
         ] {
             let document = serde_json::from_str(text).expect("a case is JSON");
             let case = super::Case::read(&document).expect("a case");

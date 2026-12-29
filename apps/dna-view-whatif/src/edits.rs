@@ -37,14 +37,20 @@ pub(crate) fn keep(session: Session, state: State, name: &str, values: &Values, 
         return Err(format!("The worksheet is protected against changes of the case {name}."));
     }
     let name = held.map_or(name, |case| case.name.clone());
-    let changes = by_sheet(values).into_iter().map(|(sheet, values)| {
+    let values = by_sheet(values);
+    // Where the case has no value any more, the cells have their own again.
+    let gone: Vec<_> = held.iter().flat_map(|case| &case.sheets).filter(|sheet| !values.iter().any(|(own, _)| own == *sheet))
+        .map(|sheet| Change::Model(ModelChange::EditScenario {
+            scenario: ScenarioRef { sheet: *sheet, name: name.clone() }, change: ScenarioChange::Remove,
+        })).collect();
+    let changes = values.into_iter().map(|(sheet, values)| {
         let scenario = ScenarioRef { sheet, name: name.clone() };
         Change::Model(if held.is_some_and(|case| case.sheets.contains(&sheet)) {
             ModelChange::EditScenario { scenario, change: ScenarioChange::Values { values } }
         } else {
             ModelChange::SaveScenarioValues { scenario, values }
         })
-    }).collect();
+    }).chain(gone).collect();
     let label = format!("Keep the case {name}");
     submit(session, &label, changes, move || state.go(Some(name)))
 }

@@ -5,11 +5,11 @@ pub fn values(literal: &str) -> Vec<String> {
     typed(literal).into_iter().map(|(value, _)| value).collect()
 }
 
-/// The same, each with whether it is text.
+/// The same, each with whether it is text. An error among others is a value like them.
 pub fn typed(literal: &str) -> Vec<(String, bool)> {
     let mut rest = literal.strip_prefix('{').and_then(|rest| rest.strip_suffix('}')).unwrap_or(literal);
     let mut values = Vec::new();
-    if rest.starts_with('#') {
+    if literal.starts_with('#') {
         return values;
     }
     while !rest.is_empty() {
@@ -45,5 +45,6 @@ mod tests {
         ]);
         assert_eq!(values("12.5"), ["12.5"]);
         assert!(values("#NAME?").is_empty());
+        assert_eq!(values("{#N/A,\"=H1\";#DIV/0!,2}"), ["#N/A", "=H1", "#DIV/0!", "2"]);
     }
 }

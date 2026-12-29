@@ -254,3 +254,35 @@ Range("A2").Validation.Add xlValidateInputOnly: Range("A2").Validation.InputMess
 r = Range("A2").Validation.Type & "/" & Range("A2").Validation.InputMessage
 Range("A2:C3").Validation.Delete: Range("A3:C3").Validation.Add xlValidateInputOnly: Range("A3:C3").Validation.InputTitle = "t"
 Range("A2:A3").Validation.Delete: Range("B3:C3").Validation.InputTitle = "u": r = r & "/" & Range("B3").Validation.InputTitle
+# blanks_replaced_beside_a_note | ///8/7/5
+Range("A1").Value = 5: Range("B2").Value = 8: Range("C1").Formula = "=SUM(A1:A2)"
+Range("C3").Value = "note"
+Range("B2:B3").Replace "", 7, xlWhole
+r = Range("A2").Value & "/" & Range("B1").Value & "/" & Range("C2").Value & "/" & Range("B2").Value & "/" & Range("B3").Value & "/" & Range("C1").Value
+# blanks_replaced_where_the_range_meets_the_used_cells_in_one | ///8/7/5
+Range("A1").Value = 5: Range("B2").Value = 8: Range("C1").Formula = "=SUM(A1:A2)"
+Range("B2:B3").Replace "", 7, xlWhole
+r = Range("A2").Value & "/" & Range("B1").Value & "/" & Range("C2").Value & "/" & Range("B2").Value & "/" & Range("B3").Value & "/" & Range("C1").Value
+# and_after_saving | ///8/7/5
+Dim src As String, s As Worksheet
+Range("A1").Value = 5: Range("B2").Value = 8: Range("C1").Formula = "=SUM(A1:A2)"
+Range("B2:B3").Replace "", 7, xlWhole
+src = ThisWorkbook.Path & "\again.xlsm"
+ThisWorkbook.SaveCopyAs src
+Set s = Workbooks.Open(src).Worksheets("Data")
+r = s.Range("A2").Value & "/" & s.Range("B1").Value & "/" & s.Range("C2").Value & "/" & s.Range("B2").Value & "/" & s.Range("B3").Value & "/" & s.Range("C1").Value
+# the_next_blank_after_the_foot_of_a_column | $C$1/$B$3
+Range("D2").Value = "head"
+Range("D3").Value = "note"
+r = Range("A1:C4").Find("", Range("B4"), xlFormulas, xlWhole, xlByColumns, xlNext).Address
+r = r & "/" & Range("A1:C4").Find("", Range("B4"), xlFormulas, xlWhole, xlByColumns, xlPrevious).Address
+# and_under_the_used_rows | $C$1/$B$3
+Range("D2").Value = "head"
+r = Range("A1:C4").Find("", Range("B4"), xlFormulas, xlWhole, xlByColumns, xlNext).Address
+r = r & "/" & Range("A1:C4").Find("", Range("B4"), xlFormulas, xlWhole, xlByColumns, xlPrevious).Address
+# blanks_after_a_cell_under_the_used_rows_by_rows | $A$1/$C$3/$A$1/$C$3
+Range("D2").Value = "head"
+r = Range("A1:C6").Find("", Range("B5"), xlFormulas, xlWhole, xlByRows, xlNext).Address
+r = r & "/" & Range("A1:C6").Find("", Range("B5"), xlFormulas, xlWhole, xlByRows, xlPrevious).Address
+r = r & "/" & Range("A1:C3,A8:C9").Find("", Range("B9"), xlFormulas, xlWhole, xlByRows, xlNext).Address
+r = r & "/" & Range("A1:C3,A8:C9").Find("", Range("B9"), xlFormulas, xlWhole, xlByRows, xlPrevious).Address

@@ -30,6 +30,8 @@ struct State {
     outcome: RwSignal<Option<String>>,
     /// The file that the program opened in this page's window, until the workbook is there.
     opened: StoredValue<Option<(String, Vec<u8>)>>,
+    /// The journal of the workbooks that a restore brought back while others did not open.
+    restored: StoredValue<Option<String>>,
     /// This start was asked for by Restore: the replay begins without another click.
     auto: RwSignal<bool>,
 }
@@ -118,6 +120,10 @@ pub fn restore(session: Session) -> Result<(), String> {
         && matches!(session.seam(), Seam::Idle)
         && stamp.is_some_and(|stamp| stamp.model == Revision(0) || !recovered.books.iter().any(|book| book.base == Base::Blank));
     let Some(stamp) = stamp.filter(|_| untouched) else {
+        // What an earlier restore brought back in this session comes back with the rest.
+        if let Some(restored) = state.restored.get_value() {
+            let _ = store.set_text(Slot::Recovered, Some(&together(restored, &recovered)));
+        }
         let _ = store.set_text(Slot::Current, None);
         if store.restart() {
             return Ok(());
@@ -138,6 +144,25 @@ pub fn restore(session: Session) -> Result<(), String> {
     }
     Restore { session, store, blank: stamp, waiting, last, renumber, done: Vec::new() }.next();
     Ok(())
+}
+
+/// The journal of what was restored, followed by what was not. Two sessions can have given their workbooks the same
+/// identity, so one that is taken gets another.
+fn together(restored: String, waiting: &Recovery) -> String {
+    let mut taken: Vec<_> = Recovery::read(&restored).iter().flat_map(|held| &held.books).map(|book| book.opened.workbook).collect();
+    let mut text = restored;
+    for book in &waiting.books {
+        let mut opened = book.opened;
+        if taken.contains(&opened.workbook) {
+            let all = taken.iter().chain(waiting.books.iter().map(|book| &book.opened.workbook));
+            opened.workbook = WorkbookId(all.map(|id| id.0).max().unwrap_or(0) + 1);
+            text.push_str(&book.rewritten(opened, book.entries.len()));
+        } else {
+            text.push_str(&book.unchanged());
+        }
+        taken.push(opened.workbook);
+    }
+    text
 }
 
 /// A restore under way, one workbook after the other.
@@ -267,6 +292,7 @@ impl Restore {
             let text: String =
                 restored.iter().filter_map(|one| Some(one.book.rewritten(one.now?, one.replayed))).collect();
             let _ = store.set_text(Slot::Current, Some(&text));
+            state.restored.set_value((!lost.is_empty()).then_some(text));
             session.adopt_journal();
             let kept: String = lost.iter().map(|one| one.book.unchanged()).collect();
             let _ = store.set_text(Slot::Recovered, (!lost.is_empty()).then_some(&kept));
@@ -289,6 +315,7 @@ pub fn discard(session: Session) {
         store.settled();
     }
     state.recovered.set(None);
+    state.restored.set_value(None);
     state.inspecting.set(false);
 }
 

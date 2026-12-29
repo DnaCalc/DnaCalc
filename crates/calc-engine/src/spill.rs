@@ -461,14 +461,18 @@ impl SpillIndex {
 
     /// Puts in the spills that moved with their cells, each unless it meets another. Deleted rows or columns can
     /// bring a spill onto one above or left of it, or onto an array over fixed cells, which keeps its cells whichever
-    /// stands first.
-    pub(crate) fn insert_apart(&mut self, mut moved: Vec<Spill>) {
+    /// stands first. Gives those that found no place.
+    pub(crate) fn insert_apart(&mut self, mut moved: Vec<Spill>) -> Vec<Spill> {
         moved.sort_by_key(|spill| !spill.is_fixed());
+        let mut left = Vec::new();
         for spill in moved {
             if self.meeting(spill.area()).is_empty() {
                 self.insert(spill);
+            } else {
+                left.push(spill);
             }
         }
+        left
     }
 
     /// The spill whose area holds `at`, its anchor included.
