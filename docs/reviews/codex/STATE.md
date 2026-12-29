@@ -1,12 +1,20 @@
 # Independent review checkpoint
 
-Updated 2026-12-29 23:05 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
+Updated 2026-12-29 23:36 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
 
 Use only codex/findings in both repositories. No production edits. Only cases, scripts, generators and reports, all under docs/reviews/codex. Merge origin/master regularly. Fetch both roughly every 30 minutes, giving new commits priority. Push each finding with `git push origin HEAD:refs/heads/codex/findings`. Never push master. Use this file as the combined checkpoint after each round.
 
 ## Resume here
 
-Fetched both repositories 2026-12-29 23:04 UTC. DNA Calc added 24 database recordings in one commit. Merged and reviewed it. CalcVBA unchanged. Next scheduled fetch 23:19. Last regular report 21:33, handoff status 22:00, next regular report due 2026-12-30 01:33 if there is news. Last [look back](METHOD.md) 13:31, next tomorrow or after six active testing hours without a finding since 23:03, whichever comes first. **89 proven: 74 open, 15 repaired, none rejected.** [Three waiting for Excel](README.md#waiting-for-excel). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
+Fetched both repositories 2026-12-29 23:35 UTC. DNA Calc added 15 reopening scenarios in one commit. Merged and reviewed it. CalcVBA unchanged. Next scheduled fetch 23:49. Last regular report 21:33, handoff status 22:00, next regular report due 2026-12-30 01:33 if there is news. Last [look back](METHOD.md) 13:31, next tomorrow or after six active testing hours without a finding since 23:35, whichever comes first. **91 proven: 76 open, 15 repaired, none rejected.** [Four waiting for Excel](README.md#waiting-for-excel). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
+
+- DNA Calc ad16559e5 (23:29–23:35). Does a save warning mean the calculated result changed? The [save check stops at a required zero](saved-zero.md) in 13 scenarios. A one-cell case confirmed the cache rule and recovered the original bits after Calculate and Rebuild, for both signs. Four more [display warnings](display-twin.md) extend an existing report. The three differences after range calculation overlap the recordings. One new finding.
+
+- DNA Calc 0534775be (23:19–23:29). Does a Stop rule still reject 77 on reopening? In all 20 reopened Manual spill trials it got through before Calculate. Reduced to [a list of 2 and 4](manual-list.md) on the Classic workbook port. The saved 77 failed the workbook's audit after calculation. Two earlier App regression tests passed. Of 240 direct entries without opening the list, six saved an invalid 77: list, whole and decimal rules reading a formula before Calculate in XLSX and XLSB. All 80 entries of 2 were valid and all 80 entries of `=77` were refused.
+
+- Does a list follow a spill through shrink, restore, reversal, Undo and Redo? In 3,584 checks with 896 same-format saves and no refusals, values, dimensions, validity of 44 and five nonzero entry decisions agreed. Tried named spills and fixed ranges, one and four workers, automatic and Manual after Calculate, rebuild and reopen. Fixed ranges offered trailing zeros for blanks in 416 checks per format. Reduced to 11, blank, 33: [does the blank allow zero?](excel-questions/list-blank.md) Waiting for Excel.
+
+- CalcVBA 3a3215f11. Can a ByRef record and its own field see each other's writes in either argument order? All 432 programs (seed 29122909, sources and paired results kept locally) matched independent predictions on VM3 and JIT. Varied array fields, record arrays, parenthesized copies, unrelated records, forwarding, early return, handled error 6, Long, String and Variant.
 
 - DNA Calc 0534775be (22:49–23:05). Are the warnings in the new recordings real workbook faults? Two independent checks give false alarms on the same four cases. One [compares a number with a blank](display-twin.md). The other [rejects an IFERROR result](overflow-reader.md) that matches Excel after full calculation. Both reproduced in two-cell workbooks built from formulas on clean master. The original opening values really do differ. Do not count those recorded differences again.
 
@@ -114,7 +122,7 @@ Fetched both repositories 2026-12-29 23:04 UTC. DNA Calc added 24 database recor
 
 ### Next work
 
-1. Compare a list sourced from a named spill with the worksheet values and a fixed-range control. Shrink it past the chosen value, restore it and change the order. Check validity, dependent lookups and offered entries after Undo, Redo and same-format saves. In VBA compare writes through a ByRef record and its own field passed separately, in both argument orders. For Classic see the [working build settings](second-selection.md#run-on-a-clean-build). An IFERROR argument referring to B1 with `=IF(TRUE,#NAME?,0)` once left a browser waiting for preview. No cause or saved change established.
+1. Reopen a Manual workbook with a chart, conditional formatting and a list reading the same cells. Compare the displayed values, points, formatting and list before and after Calculate against a literal control, then save and reopen in the same format. In VBA replace a whole ByRef record while a nested call holds its field, then write that field and check the parent. For Classic see the [working build settings](second-selection.md#run-on-a-clean-build). An IFERROR argument referring to B1 with `=IF(TRUE,#NAME?,0)` once left a browser waiting for preview. No cause or saved change established.
 2. The first 171 scenarios included 60 rejected data table edits. Reran those with the correct D1:E4 rectangle, plus patterns for sorting, displayed precision and names. All 114 corrected inputs ran. Another 36 name changes isolated differences on saving and reentering the @ prefix, overlapping open dc-v3ikr.68 and dc-hkebk. Do not count them as new faults. Trials with 480 results agreed with entry and forced calculation. Sixteen shared range scenarios gave 51,172 comparisons without a discrepancy.
 3. Verified 83 compressed and raw answer files from CalcFunc-Evidence against manifest.tsv. Applied 521,741 distinct numeric argument and answer tuples from 13 functions to the library, excluding errors, unsupported rows and non-normal inputs other than zero. At least one of the Intel or AMD models matched each numeric result. Every direct answer obtained matched the general route for its own mode. This does not select a CPU for a recording of unknown provenance. Check recorded errors next and separate processor-specific cases. That checkout is absent on this orb.
 
@@ -128,7 +136,7 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in eac
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | 0534775bedf796b5afb47e639b531693aaef93b3 | 0534775be | 959 | 0 |
+| DnaCalc | ad16559e5643925bab657f9d831cab684c4ffb35 | ad16559e5 | 960 | 0 |
 | CalcVBA | 3a3215f11b3341808c6887b8a702f450a1c70393 | 6d364c952 | 47 | 0 |
 
 ## Work and proof
@@ -149,6 +157,7 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 
 311 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only` within the queue at this tip. These are mechanical checks. Both parents are separate work.
 
+- ad16559e5 — Verified 30 hashes for 15 ms-reopen recordings and 1,215 unchanged earlier summaries. In 141 states, 656 of 794 formula readings matched under the scenario rules (82.62%, including 27 held), 138 mismatched, none refused. Full calculation and rebuild agreed. The workbook fuzzer made 5,888 comparisons, 15 left out: 13 save, 12 loaded, three reopened and four display warnings. See the two checker reports above.
 - 0534775be — Checked 48 hashes, all 24 ms-dbedit summaries and the unchanged 1,191 earlier cases. Replayed 243 states: 804 of 945 formula readings matched under the scenario rules (85.07%, including 42 held), 141 mismatched, none refused. The workbook fuzzer flagged 58 differences in 18 cases (6,878 comparisons, 19 left out). In 70 variants with Calculate, Undo, Redo and rebuild in both calculation modes, 43 flags in 28 cases (21,395 comparisons, 25 left out). All were on omitted fields, none in 36 explicit-field controls. See the saved counts and two checker reports above.
 - c4e3ca2f1 — Does the nightly record still identify the tested build after the merge? Both release suffixes resolve to their full commit, the earlier and later timestamps are in order and the calc and onecalc records are unchanged. The new content record points to 8404e2875. Read the publish step and nightly record test. No live deployment or access to its archives.
 - 0f184a1ae — Checked 26 hashes for the 13 ms-fitedit workbooks. All 114 states reproduced the summary: 434 of 565 formula readings matched the recording (76.81%), 131 mismatches and no refusals. The previous 1,178 cases were unchanged. All 4,443 internal comparisons agreed, 13 left out. Inserted Undo, Redo, Calculate and Rebuild after each set in automatic and manual mode. All 22,925 comparisons agreed, 26 left out. Agreement between paths does not clear the recorded differences.
