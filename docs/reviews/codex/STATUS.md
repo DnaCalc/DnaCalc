@@ -1,15 +1,15 @@
-# Independent review · 2026-12-29 21:33 UTC
+# Independent review · 2026-12-29 22:00 UTC
 
-Since 17:33 I proved 28 more defects and verified 13 repairs. All 14 original repair cases passed, but [pasting over a subtotal](paste-header.md) still gives 18 instead of 68 in manual calculation.
+Since 21:33 I proved five more defects and finished the outstanding commits in both repositories as of the 21:49 fetch.
 
-An edit in [Notebook](notebook-column.md) deletes a worksheet formula and saves 3 instead of 28. A [PowerShell export](split-table.md) overwrites a sale on another sheet, changing 29 to 46,060. A [copied worksheet](copied-revenue.md) totals archived sales instead of its own and reopens with 71 instead of 48.
+Choosing Paid in a [drop-down](drop-link.md) after inserting a row deletes a formula and saves 4 instead of 70. A [quick filter search](filter-keys.md) sorts the sales and replaces the heading. A [copied order](price-code.md) changes Ab to AB and loses a payment of 94.
 
-Clicking OK in [Function Arguments](empty-argument.md) without changing anything can turn a missing price into 12. [Re-entering XLOOKUP](lookup-amount.md) can select 11 instead of 13.
+Deleting a blank row makes a [sparkline](sparkline-sales.md) show rising sales where the amounts fell. [Picking a second range](second-selection.md) gives 42 instead of 48 in a formula and plots weeks instead of sales in a chart.
 
-Now checking repeated selections in formulas and charts on the clean Classic build. Next: whether a quick filter search can change the data.
+The review is changing hands. Next: fetch both repositories and check whether list labels and charts follow their source cells after inserting a column.
 
-[Proven 80](README.md), open 65, repaired 15, rejected 0, [waiting for Excel 3](README.md#waiting-for-excel).
+[Proven 85](README.md), open 70, repaired 15, rejected 0, [waiting for Excel 3](README.md#waiting-for-excel).
 
-[Commits](STATE.md): DNA Calc 951 reviewed, 4 pending. CalcVBA 47 reviewed, 0 pending. These include 310 and 7 merges with no independent edits, respectively.
+[Commits](STATE.md): DNA Calc 958 reviewed, 0 pending. CalcVBA 47 reviewed, 0 pending. These include 311 and 7 merges with no independent edits, respectively.
 
 CalcVBA's full check stops on an existing parser warning. Windows and Excel checks are unavailable here. Decisions needed: nothing.
