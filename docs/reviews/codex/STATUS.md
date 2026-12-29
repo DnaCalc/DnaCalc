@@ -1,11 +1,13 @@
-# Independent review · 2026-12-29 09:33 UTC
+# Independent review · 2026-12-29 13:33 UTC
 
-Both findings branches now accept pushes. The review has started.
+The review has proved 12 defects, including two that let an App store a quantity the workbook rejects.
 
-Now checking the latest table changes in DNA Calc and preparing to compare how CalcVBA passes arguments back to callers. Next are edits to workbooks under manual calculation.
+Growing a table can [omit an amount](reverse-table.md) from a sum. A [SUBTOTAL](subtotal-space.md) can switch columns. An entry form can use [the previous row's maximum](entry-relative.md) or [accept a formula above a fixed maximum](entry-formula.md). In [CalcVBA](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md), both engines can overwrite the wrong collection and the JIT can run a later getter after an error.
 
-No findings yet. Proven 0, repaired 0, rejected 0, waiting for Excel 0.
+Now checking whole rows and columns after copying and saving. Next: filling formulas and moving cells beside spilled arrays.
 
-Reviews completed 0. Waiting 876 commits including merges (847 DNA Calc and 29 CalcVBA).
+[Proven 12](README.md), repaired 0, rejected 0, [waiting for Excel 1](excel-questions/cut-nested.md).
 
-Blocked or needs a decision — nothing.
+[Commits](STATE.md): DNA Calc 558 reviewed, 344 pending. CalcVBA 37 reviewed, 0 pending. These include 296 and 6 merges with no independent edits, respectively.
+
+CalcVBA's full check stops on an existing parser warning. The language-service tests ran separately. Windows and Excel checks are unavailable here. Decisions needed: nothing.
