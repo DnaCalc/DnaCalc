@@ -1,13 +1,14 @@
 # Independent review checkpoint
 
-Updated 2026-12-29 14:57 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
+Updated 2026-12-29 15:09 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
 
 Use only codex/findings in both repositories. No production edits. Only cases, scripts, generators and reports, all under docs/reviews/codex. Merge origin/master regularly. Fetch both roughly every 30 minutes, giving new commits priority. Push each finding with `git push origin HEAD:refs/heads/codex/findings`. Never push master. Use this file as the combined checkpoint after each round.
 
 ## Resume here
 
-Both repositories fetched 2026-12-29 14:49 UTC. Fetch again by 15:19. Last report 13:33, next due 17:33 if there is news. Last [look back](METHOD.md) 13:31, next tomorrow or after six active testing hours without a finding since 14:56, whichever comes first. **24 proven: 22 open, two repaired, none rejected.** Two waiting for Excel: [cutting nested names](excel-questions/cut-nested.md) and [grouping a sheet span](excel-questions/span-wrappers.md). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
+Fetched DNA Calc 2026-12-29 15:05 UTC and CalcVBA 15:06. Keep the regular 15:19 check. Last report 13:33, next due 17:33 if there is news. Last [look back](METHOD.md) 13:31, next tomorrow or after six active testing hours without a finding since 15:05, whichever comes first. **25 proven: 23 open, two repaired, none rejected.** Two waiting for Excel: [cutting nested names](excel-questions/cut-nested.md) and [grouping a sheet span](excel-questions/span-wrappers.md). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
 
+- DNA Calc 8016095dc. [Moving a card under Status changes Previous](board-header.md) when two named ranges on different sheets start at A1. Compared the Board's column names with the selected sheet, then checked each cell after the move and history, and again on XLSX reopen. With the second list one row lower, the same action updates Status. Verified in the native shell with en-US (15:00–15:05). Without a locale, the default test host refuses the Board's TEXT calls by design.
 - DNA Calc 8016095dc. [Sorting moves a box that spans two rows](shape-sort.md) in one of two equivalent XLSX representations. Same reported placement, dimensions and corner cells before sorting. The smaller pair agreed. Confirmed in both sort directions and on an isolated rebuild (14:46–14:47, 14:51–14:56).
 - CalcVBA 7b168006e (14:47–14:51). Both published cases now meet the independent expectation on a clean master build. Both engines return `Collection/Nothing` after the index changes and error 13 without reading the second argument. Marked the respective repairs d6eaf8dfa and 7b168006e in the CalcVBA index. The full check still stops at the pre-existing parser lint.
 
@@ -26,7 +27,7 @@ Both repositories fetched 2026-12-29 14:49 UTC. Fetch again by 15:19. Last repor
 
 ### Next work
 
-1. Give new commits priority. For 7f2f616e5 compare the fast and general paths with lazy branches, errors and text or dates. For 28cf08b30 vary UNIQUE over rows and columns with different kinds of values and repeated text. Check the Board as the row and column assignments of a card change. Check What-if inputs that are not on the first four offered sheets when other inputs change their rank.
+1. Give new commits priority. On the Board compare a count in Columns with the actual rows left when clicking that value, especially for text resembling a number, and test month groups when dates include times. Check What-if inputs that are not on the first four offered sheets when other inputs change their rank. Check formulas that share a template across worksheet boundaries (2744bc865).
 2. The first 171 scenarios included 60 rejected data table edits. Reran those with the correct D1:E4 rectangle, plus patterns for sorting, displayed precision and names. All 114 corrected inputs ran. Another 36 name changes isolated differences on saving and reentering the @ prefix, overlapping open dc-v3ikr.68 and dc-hkebk. Do not count them as new faults. Trials with 480 results agreed with entry and forced calculation. Sixteen shared range scenarios gave 51,172 comparisons without a discrepancy.
 3. Verified 83 compressed and raw answer files from CalcFunc-Evidence against manifest.tsv. Applied 521,741 distinct numeric argument and answer tuples from 13 functions to the library, excluding errors, unsupported rows and non-normal inputs other than zero. At least one of the Intel or AMD models matched each numeric result. Every direct answer obtained matched the general route for its own mode. This does not select a CPU for a recording of unknown provenance. Check recorded errors next and separate processor-specific cases. Check surviving reader formulas after sorting and filtering tables too.
 
@@ -40,7 +41,7 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in eac
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | 8016095dca9fe453cd4879b6bb561fa5f591d0e1 | 5e20a4711 | 632 | 288 |
+| DnaCalc | 851ef0fbfc8b7cbb0b7ce92c2027ffa5a2e23222 | 851ef0fbf | 640 | 281 |
 | CalcVBA | 7b168006edfd7f666313d02928dfe567da9fc30f | 7b168006e | 40 | 0 |
 
 ## Work and proof
@@ -160,6 +161,9 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 - c64c5e911, 804321ec4, 152c6f090 — Traced the title bar's read-only and edited states, pending versus running Calculate action, and the feedback text when another worksheet is closed. Read the changed smoke cases. Nine new-view tests passed, including copying and restoring the map's toolbar. No browser run.
 - dcd91ea08 — 23 host print tests and two synthetic VBA checks passed. The latter include 24 recorded page and break counts in fixtures/print-extent/excel.tsv. That test strips the used-range field, so does not prove it.
 - f3db96fe4, 5e20a4711 — Ran the five groups of project-written macro comparisons (real-macros-15 to 19, with their existing known differences) and eight adjacent sort tests. On eight independent tests sorting rows or columns, manual or automatic, new or reopened shapes, the notes, physical borders, rules, values and formulas met expectations in all 56 states including history and reopen. Large shapes differed as above. For printing, crossed four formats on row 500 with four on column AZ. With B3 occupied, 16 cases each kept the same print extent and page count through XLSX saves with and without an edit: six pages with a column fill or border, one otherwise. No physical printout.
+- 7f2f616e5, 28cf08b30, 5dfc9af9b, 854485d68 — 120 cases on 8016095dc with and without engine debug assertions. Matched 66,960 pairs with and without an unused LET and 15,360 independent UNIQUE checks of typed rows, columns, first spelling, error elements, dimensions and clearing. Included 15/16/17 formats, 31/32/33 dependencies, lazy branches, blanks and history in both calculation modes. The worker and fresh checks each agreed at all 3,312 comparisons. Two UNIQUE acceptance tests passed. The values command's extra 1,000 generated cases (seed 1) also gave identical logs and file digests, including 420 cases with refused steps. Excluded these extras from the independent counts by setting `--count 0` or selecting only the named cases.
+- 6408338f9, 06e3fcb59, 91d41461e — Beyond the status move in the smoke case, tried the same lane choice on two named lists on different sheets. See board-header. All seven Board tests, five map layout tests (including 40 worksheets), seven arrangement and seven view menu tests passed. No browser or focus test.
+- 851ef0fbf — Checked 17 new IFNA and IFERROR recordings against their input and workbook hashes, operation sequence and summaries. Across 157 states the recorded comparison has 1,407 passes of 1,658 formula cells (84.86%), 251 failures, all mismatches, none refused. The 106 formula text differences are separate. These are the already published observations, not new findings. No live Excel run.
 
 ### CalcVBA
 
