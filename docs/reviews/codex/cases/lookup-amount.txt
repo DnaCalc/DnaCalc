@@ -1,0 +1,16 @@
+# one key, an explicit intersection, and a legacy lookup | 13,13,13/13,13,13/13,13,13
+Dim s As Worksheet, f As String, col As Long
+Set s = Worksheets("Data")
+s.Range("A1:B1").Value2 = Array(2,11): s.Range("A2:B2").Value2 = Array(3,13)
+s.Range("D2").Formula = "=XLOOKUP(A2,A1:A2,B1:B2)"
+s.Range("E2").Formula2 = "=XLOOKUP(@A1:A2,A1:A2,B1:B2)"
+s.Range("F2").Formula = "=XLOOKUP(A1:A2,A1:A2,B1:B2)"
+r = s.Range("D2").Value2 & "," & s.Range("E2").Value2 & "," & s.Range("F2").Value2
+For col = 4 To 6
+    s.Cells(4,col).Formula = "=FORMULATEXT(" & s.Cells(2,col).Address & ")"
+    s.Cells(2,col).Formula2 = s.Cells(4,col).Value2
+Next col
+r = r & "/" & s.Range("D2").Value2 & "," & s.Range("E2").Value2 & "," & s.Range("F2").Value2
+f = ThisWorkbook.Path & "\amount.xlsm": ThisWorkbook.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data"): Application.CalculateFullRebuild
+r = r & "/" & s.Range("D2").Value2 & "," & s.Range("E2").Value2 & "," & s.Range("F2").Value2
