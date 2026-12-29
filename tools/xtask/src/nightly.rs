@@ -514,6 +514,14 @@ fn differences(root: &Path, dir: &Path, log: &Path) -> Result<String, String> {
     result
 }
 
+/// Puts the folder `new` in the place of `old`.
+fn replace_folder(new: &Path, old: &Path) -> Result<(), String> {
+    if old.exists() {
+        fs::remove_dir_all(old).map_err(|e| format!("{}: {e}", old.display()))?;
+    }
+    fs::rename(new, old).map_err(|e| format!("{}: {e}", old.display()))
+}
+
 /// Compares master with every kept Excel answer, pushes the lists of what differs, and says how many cases that is.
 fn compare(root: &Path, dir: &Path, log: &Path) -> Result<String, String> {
     let evidence = dir.join("CalcFunc-Evidence");
@@ -526,7 +534,8 @@ fn compare(root: &Path, dir: &Path, log: &Path) -> Result<String, String> {
     }
     git(&evidence, &["pull", "--ff-only", "-q"])?;
     git(root, &["pull", "--no-rebase", "--no-edit", "-q"])?;
-    let measured = dir.join("measured");
+    // Beside the last finished comparison, which the Handbook reads until this one has replaced it.
+    let measured = dir.join("measured.new");
     let _ = fs::remove_dir_all(&measured);
     let xtask = own_program()?;
     let mut command = Command::new("timeout");
@@ -538,7 +547,7 @@ fn compare(root: &Path, dir: &Path, log: &Path) -> Result<String, String> {
         return Ok(format!("failed: {last}"));
     }
     let found = text.lines().rfind(|l| l.contains(" cases differ")).unwrap_or("no count was printed");
-    let found = found.split(" (list").next().unwrap_or_default().to_owned();
+    let found = found.split(" (compared").next().unwrap_or_default().to_owned();
     git(root, &[&["add", "--"], &MEASURED[..]].concat())?;
     if !git(root, &["diff", "--cached", "--name-only"])?.is_empty() {
         git(root, &["commit", "-q", "-m", &format!("dc-1lmbf: the night's comparison with Excel's kept answers: {found}")])?;
@@ -547,6 +556,7 @@ fn compare(root: &Path, dir: &Path, log: &Path) -> Result<String, String> {
     push(root)?;
     // Written last: the Handbook takes its figures from here once the commit is on master.
     fs::write(measured.join("pin"), pin).map_err(|e| e.to_string())?;
+    replace_folder(&measured, &dir.join("measured"))?;
     Ok(found)
 }
 
@@ -1114,6 +1124,20 @@ mod tests {
         fs::write(night.join("file"), "somebody's work").unwrap();
         assert!(set_aside(&night, "2026-12-28").is_err());
         assert_eq!(fs::read_to_string(night.join("file")).unwrap(), "somebody's work");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_finished_comparison_takes_the_place_of_the_last_one() {
+        let dir = std::env::temp_dir().join(format!("xtask-measured-{}", std::process::id()));
+        let (new, old) = (dir.join("measured.new"), dir.join("measured"));
+        for text in ["first", "second"] {
+            fs::create_dir_all(&new).unwrap();
+            fs::write(new.join("pin"), text).unwrap();
+            replace_folder(&new, &old).unwrap();
+            assert_eq!(fs::read_to_string(old.join("pin")).unwrap(), text);
+            assert!(!new.exists());
+        }
         fs::remove_dir_all(&dir).unwrap();
     }
 }

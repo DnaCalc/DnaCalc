@@ -528,7 +528,7 @@ fn status(root: &Path, as_json: bool) -> Result<(), String> {
     let mut rows = read_list(&text_of(root, LIST)?)?;
     explain(&mut rows, &causes);
     let needs = needs(&rows, &causes, &beads(root));
-    let measured = crate::cargo::git(root, &["log", "-1", "--format=%cs", "--", LIST]).unwrap_or_default();
+    let measured = crate::cargo::git(root, &["log", "-1", "--format=%cs", "--", "crates/calc-func/witness-status.tsv"]).unwrap_or_default();
     let count = |id: &str| rows.iter().filter(|row| row.cause == id).count();
     if as_json {
         let causes: Vec<Value> = causes
@@ -538,7 +538,7 @@ fn status(root: &Path, as_json: bool) -> Result<(), String> {
         println!("{}", json!({"measured": measured.trim(), "cases": rows.len(), "new": count(NEW), "causes": causes, "needs": needs}));
         return Ok(());
     }
-    println!("{} cases differ, {} of them new (list of {})", rows.len(), count(NEW), measured.trim());
+    println!("{} cases differ, {} of them new (compared on {})", rows.len(), count(NEW), measured.trim());
     let mut order: Vec<&Cause> = causes.iter().collect();
     order.sort_by_key(|cause| (cause.decision, std::cmp::Reverse(count(&cause.id))));
     for cause in order {
