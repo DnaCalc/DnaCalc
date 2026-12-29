@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-trialself-horizontal",
+  "shape": [
+    "trialself"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Excel Recalculation",
+    "url": "https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation",
+    "statement": "Excel tolerates circular references involving a data table and its model. Compare which values the model and the trial cells read after an edit."
+  },
+  "description": "Use a row input and read the first result across the table.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "C2": "=A1+5",
+          "D1": 3,
+          "E1": 4,
+          "G1": "=D2+E2"
+        },
+        "data_tables": [
+          [
+            "C1:E2",
+            "A1",
+            null
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!C2","=A1+D2"],
+    ["calculate"],
+    ["set","Grid!D1",5],
+    ["calculate-full"],
+    ["formula","Grid!C2","=A1+5"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **945 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **972 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,11 +26,11 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 945 or select a group](#run-from-the-repository-root).
+[Run all 972 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
-This snapshot covers all 1133 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -100,8 +100,55 @@ This snapshot covers all 1133 workbooks on 29 December 2026. Only the cases unde
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 | Not looked at yet: subtotals of GROUPBY and PIVOTBY after a key changes | The order in which a subtotal adds its rows, how groups sort when no subtotals show, and which spelling a repeated label gets. See [the experiment](#groupby-and-pivotby-after-a-key-changes). | `ms-groupedit-*` |
 | Not looked at yet: formulas that stop using their own value | What a circular formula shows after an edit takes its own cell out of the branch, or a ranked function no longer reads it. See [the experiment](#when-a-formula-stops-using-its-own-value). | `cw-loopoff-*`, `ms-distedit-*` |
+| Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### When a what-if data table reads another result
+
+[Charles Williams](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) describes evaluating a model with substituted input values. [Microsoft](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) explains that Excel allows a data table to depend on its own results. These tests measure which values are visible after each edit. The following sequences come from the saved workbooks.
+
+- **A second table reads the first.** In `cw-triallink-series`, D2 changes from 8 to 11 and the dependent model K1 changes from 18 to 21. With trial input 4, Excel leaves K2 at 12 and DNA Calc gives 15. Across four consecutive edits to A3, K2 reads 12, 16, 16, 18 in Excel and 15, 16, 17, 18 in DNA Calc. Replacing D2 in the second model with the equivalent `C2+A3` restores agreement. In `again` and `outside`, repeating the same entry or editing an unrelated cell lets K2 catch up. In manual mode the first ordinary calculation leaves 12 versus 15. A second calculation agrees. Requesting full calculation first gives 15 in both engines. Both orders of creating the tables during replay show the difference when the shared input changes.
+- **A model reads its own first result.** In `ms-trialself-first`, the model starts at 7 and the trials at 8 and 9. Replace `=A1+5` with `=A1+D2`. Excel now reports 13 for the model and 11 and 15 for its trials. DNA Calc reports 0 and retains 8 and 9. Ordinary calculation leaves those readings unchanged. Full calculation and rebuild advance the Excel values again. Restoring the original formula restores agreement. With one iteration enabled the first pair of trial results matches, but the model gives 13 versus 10.
+- **Which trial is read.** With the same two inputs of 3 and 4, `ms-trialself-after` reads the second result only during the first trial. Excel gives 10 in D2 and DNA Calc gives 5. Reading the first result during the second trial agrees. In `ms-trialself-trial` only the first trial reads itself, so the ordinary model agrees while D2 gives 9 versus 8. Changing that trial input from 3 to 5 clears the difference.
+
+Counts include dependents and repeated observations. No VBA or add-ins are required.
+
+```powershell
+cargo xtask scenario --case cw-triallink-again --case cw-triallink-direct --case cw-triallink-first --case cw-triallink-full --case cw-triallink-manual --case cw-triallink-names --case cw-triallink-outside --case cw-triallink-second --case cw-triallink-series --case cw-triallink-sheet --case cw-triallink-trials --case ms-trialself-after --case ms-trialself-before --case ms-trialself-both --case ms-trialself-defined --case ms-trialself-first --case ms-trialself-horizontal --case ms-trialself-last --case ms-trialself-manual --case ms-trialself-one --case ms-trialself-ordinary --case ms-trialself-other --case ms-trialself-plain --case ms-trialself-sum --case ms-trialself-trial --case ms-trialself-two --case ms-trialself-zero --out target/trial-results
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `588c3093ff7a` were compared across 27 workbooks and 236 states. Of 1,308 formula readings, 1,054 matched and 254 differed. A fresh Excel session reproduced all 236 states in 27 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [cw-triallink-again](cw-triallink-again/scenario.json) | Enter the same model input twice, then change it again. | 6 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [cw-triallink-direct](cw-triallink-direct/scenario.json) | Replace the reference to the first result with its arithmetic equivalent. | 0 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [cw-triallink-first](cw-triallink-first/scenario.json) | Create the source table first and edit the input used by both models. | 6 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [cw-triallink-full](cw-triallink-full/scenario.json) | Request full calculation immediately after the manual edit. | 3 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [cw-triallink-manual](cw-triallink-manual/scenario.json) | Calculate twice after a manual edit and then return to automatic mode. | 6 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [cw-triallink-names](cw-triallink-names/scenario.json) | Read the first result through a defined name inside a LAMBDA. | 6 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [cw-triallink-outside](cw-triallink-outside/scenario.json) | Edit an unrelated cell between model edits. | 6 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [cw-triallink-second](cw-triallink-second/scenario.json) | Create the dependent table first and edit the input used by both models. | 6 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [cw-triallink-series](cw-triallink-series/scenario.json) | Change the first model four times in succession. | 6 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [cw-triallink-sheet](cw-triallink-sheet/scenario.json) | Request worksheet calculation immediately after the manual edit. | 6 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [cw-triallink-trials](cw-triallink-trials/scenario.json) | Change a trial value instead of the model. | 6 | 0 |
+| [Microsoft / Excel Recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-trialself-after](ms-trialself-after/scenario.json) | Read the later trial in the first trial. | 6 | 0 |
+| [Microsoft / Excel Recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-trialself-before](ms-trialself-before/scenario.json) | Read an earlier trial in the second trial. | 0 | 0 |
+| [Microsoft / Excel Recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-trialself-both](ms-trialself-both/scenario.json) | Use a two-input table and read the top left result. | 24 | 0 |
+| [Microsoft / Excel Recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-trialself-defined](ms-trialself-defined/scenario.json) | Read the first result through a workbook name. | 20 | 0 |
+| [Microsoft / Excel Recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-trialself-first](ms-trialself-first/scenario.json) | Add the first result to the input, change the first trial and restore the original model. | 20 | 0 |
+| [Microsoft / Excel Recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-trialself-horizontal](ms-trialself-horizontal/scenario.json) | Use a row input and read the first result across the table. | 16 | 0 |
+| [Microsoft / Excel Recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-trialself-last](ms-trialself-last/scenario.json) | Add the last result to the input instead. | 20 | 0 |
+| [Microsoft / Excel Recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-trialself-manual](ms-trialself-manual/scenario.json) | Calculate only the table range after changing the model in manual mode. Then calculate the workbook. | 11 | 0 |
+| [Microsoft / Excel Recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-trialself-one](ms-trialself-one/scenario.json) | Repeat the first-result edit with one iteration enabled. | 17 | 0 |
+| [Microsoft / Excel Recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-trialself-ordinary](ms-trialself-ordinary/scenario.json) | Read the first result only at the ordinary input value. | 0 | 0 |
+| [Microsoft / Excel Recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-trialself-other](ms-trialself-other/scenario.json) | Read the first result of an independent output in the same table. | 0 | 0 |
+| [Microsoft / Excel Recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-trialself-plain](ms-trialself-plain/scenario.json) | Read the same initial value from a cell outside the table. | 0 | 0 |
+| [Microsoft / Excel Recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-trialself-sum](ms-trialself-sum/scenario.json) | Read both results while the table is being evaluated. | 20 | 0 |
+| [Microsoft / Excel Recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-trialself-trial](ms-trialself-trial/scenario.json) | Read the first result only during its own trial, then change that trial. | 4 | 0 |
+| [Microsoft / Excel Recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-trialself-two](ms-trialself-two/scenario.json) | Repeat the first-result edit with two iterations enabled. | 19 | 0 |
+| [Microsoft / Excel Recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-trialself-zero](ms-trialself-zero/scenario.json) | Multiply the first result by zero before adding it to the input. | 20 | 0 |
 
 ### When a formula stops using its own value
 
@@ -2271,7 +2318,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 945 cases against saved Excel readings.
+# Replay all 972 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.
