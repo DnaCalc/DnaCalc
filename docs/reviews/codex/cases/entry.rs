@@ -535,3 +535,10 @@ fn jump_at_zero(formulas: &[&str], expected: impl Fn(f64) -> f64) {
 fn numeric_condition() {
     jump_at_zero(&["=IF(A1<>0,12,A1*7+4)", "=IF(A1,12,A1*7+4)"], |x| if x == 0. { 4. } else { 12. });
 }
+
+#[test]
+fn symmetric_jump() {
+    jump_at_zero(&["=IF(A1<0,-1,IF(A1>0,1,0))", "=IFS(A1<0,-1,A1>0,1,TRUE,0)", "=SIGN(A1)"], |x| {
+        if x == 0. { 0. } else { x.signum() }
+    });
+}
