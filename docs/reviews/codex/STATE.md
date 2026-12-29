@@ -1,12 +1,14 @@
 # Independent review checkpoint
 
-Updated 2026-12-29 14:46 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
+Updated 2026-12-29 14:51 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
 
 Use only codex/findings in both repositories. No production edits. Only cases, scripts, generators and reports, all under docs/reviews/codex. Merge origin/master regularly. Fetch both roughly every 30 minutes, giving new commits priority. Push each finding with `git push origin HEAD:refs/heads/codex/findings`. Never push master. Use this file as the combined checkpoint after each round.
 
 ## Resume here
 
-Both repositories fetched 2026-12-29 14:20 UTC. Fetch again by 14:50. Last report 13:33, next due 17:33 if there is news. Last [look back](METHOD.md) 13:31, next tomorrow or after six active testing hours without a finding since 14:45, whichever comes first. **23 proven and open, none repaired or rejected.** Two waiting for Excel: [cutting nested names](excel-questions/cut-nested.md) and [grouping a sheet span](excel-questions/span-wrappers.md). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
+Both repositories fetched 2026-12-29 14:49 UTC. Fetch again by 15:19. Last report 13:33, next due 17:33 if there is news. Last [look back](METHOD.md) 13:31, next tomorrow or after six active testing hours without a finding since 14:45, whichever comes first. **23 proven: 21 open, two repaired, none rejected.** Two waiting for Excel: [cutting nested names](excel-questions/cut-nested.md) and [grouping a sheet span](excel-questions/span-wrappers.md). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
+
+- CalcVBA 7b168006e (14:47–14:51). Both published cases now meet the independent expectation on a clean master build. Both engines return `Collection/Nothing` after the index changes and error 13 without reading the second argument. Marked the respective repairs d6eaf8dfa and 7b168006e in the CalcVBA index. The full check still stops at the pre-existing parser lint.
 
 - DNA Calc 8016095dc. Three What-if findings. An [error in the first label](whatif-label.md) hides later valid ranges. Reversed the rows and corrected the label (14:29–14:37). [Clearing a value on a second sheet](scenario-clear.md) leaves 50 in the case, and Enter overwrites 7. [Keeping a trial with five input sheets](scenario-fifth.md) changes 75 to 36. Checked the view against each worksheet's scenarios and actual cells after Enter (14:37–14:45, including the isolated rebuild). The first case stored the wrong values, the second read the right ones incompletely.
 - DNA Calc 8016095dc. [Retrying Restore](recovery-retry.md) clears the first workbook's recovered edit before restarting for the second. Both survive if both file copies are available at once. Compared one pass with two in the same window mode (14:20–14:27). The first experiment changed window modes too. That is unnecessary for the proof.
@@ -38,7 +40,7 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in eac
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
 | DnaCalc | 8016095dca9fe453cd4879b6bb561fa5f591d0e1 | dcd91ea08 | 630 | 290 |
-| CalcVBA | 9d679613e2e51de17180f1c883f80b47376a5f25 | 9d679613e | 37 | 0 |
+| CalcVBA | 7b168006edfd7f666313d02928dfe567da9fc30f | 7b168006e | 40 | 0 |
 
 ## Work and proof
 
@@ -161,6 +163,7 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 
 6 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only` within the queue at this tip. These are mechanical checks. Both parents are separate work.
 
+- af2402c18, d6eaf8dfa, 7b168006e — All three new differential tests and both original reproductions passed. Seed 291226: 60 ByRef counters with numeric and logical updates to variables, elements and record fields, 15 subscript cases with two unrelated items, five argument controls and 36 direct, named or CallByName combinations. VM3 and JIT agreed on values, errors and effects. Ignored process-specific object addresses only. Three wrong predictions used signed Not for Byte. The existing notByte case in spec_pass_laneb_vm3.rs expects Byte:254 for Not CByte(1); all three agreed with eight-bit inversion.
 - 9d68d05df — Ran six qualified forms of DoEvents in VM3 and JIT. All returned normally.
 - 0bb4666df — Compared 180 array and record programs with fractional, text, invalid and variable subscripts, plus ByRef edits. Outputs agreed once process-specific record addresses were removed.
 - 029f29723 — 128 generated append, error, mid-string and ByRef cases gave equal public results on both engines.
