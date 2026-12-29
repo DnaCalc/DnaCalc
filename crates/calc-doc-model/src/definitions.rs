@@ -1005,11 +1005,6 @@ impl Definitions {
             return self;
         }
         let outlined = self.axis_layouts.outlined_in(rows.iter().map(|(sheet, _)| *sheet).collect());
-        // While a filter of the sheet has a condition, a row hidden by hand counts as filtered, outside its list too
-        // (Excel 16.0.20729, engine case ms-filterresize-hide).
-        let sheets: std::collections::BTreeSet<SheetId> = rows.iter().map(|(sheet, _)| *sheet).collect();
-        let filtering: std::collections::BTreeSet<SheetId> =
-            sheets.into_iter().filter(|sheet| self.has_filter_condition(*sheet)).collect();
         for (sheet, row) in rows {
             if self
                 .filters
@@ -1022,26 +1017,12 @@ impl Definitions {
             {
                 self.hidden_rows.insert((sheet, row), RowHidden::Filtered);
             } else if outlined.get(sheet, crate::Axis::Rows, row).hidden() {
-                let why = if filtering.contains(&sheet) { RowHidden::Filtered } else { RowHidden::Manual };
-                self.hidden_rows.entry((sheet, row)).or_insert(why);
+                self.hidden_rows.insert((sheet, row), RowHidden::Manual);
             } else {
                 self.hidden_rows.remove(&(sheet, row));
             }
         }
         self
-    }
-
-    /// Whether a filter of `sheet`, its own or a table's, hides `row` itself. A row hidden by hand or with its group
-    /// while a filter is on counts as [`RowHidden::Filtered`] too, though no filter hides it.
-    pub fn filter_hides(&self, sheet: SheetId, row: u32) -> bool {
-        let tables = self.tables.iter().filter(|table| table.sheet == sheet).filter_map(|table| table.filter.as_ref());
-        self.filters.get(&sheet).into_iter().chain(tables).any(|filter| filter.filtered_rows.contains(&row))
-    }
-
-    /// Whether a filter of `sheet`, its own or a table's, has a condition.
-    fn has_filter_condition(&self, sheet: SheetId) -> bool {
-        let tables = self.tables.iter().filter(|table| table.sheet == sheet).filter_map(|table| table.filter.as_ref());
-        self.filters.get(&sheet).into_iter().chain(tables).any(|filter| !filter.columns.is_empty())
     }
 
     pub fn auto_filter(&self, sheet: SheetId) -> Option<&crate::AutoFilter> {
@@ -1469,6 +1450,15 @@ impl Definitions {
         self.hidden_rows
             .range((sheet, first)..=(sheet, last))
             .map(|((_, row), why)| (*row, *why))
+    }
+
+    /// Whether SUBTOTAL and AGGREGATE take every hidden row of `sheet` as filtered, those hidden by hand too: while a
+    /// filter of the sheet, its own or a table's, has a condition, wherever its list lies and whether or not it hides
+    /// a row. What counts is the filter at the time of the calculation, not when the row was hidden (Excel
+    /// 16.0.20729, engine cases ms-filterscope-* and ms-filterresize-hide).
+    pub fn hidden_rows_count_as_filtered(&self, sheet: SheetId) -> bool {
+        let tables = self.tables.iter().filter(|table| table.sheet == sheet).filter_map(|table| table.filter.as_ref());
+        self.filters.get(&sheet).into_iter().chain(tables).any(|filter| !filter.columns.is_empty())
     }
 
     /// Whether nothing is defined.

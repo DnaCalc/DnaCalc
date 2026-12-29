@@ -3535,6 +3535,10 @@ impl calc_func::CellReader for SessionCells<'_> {
             }
         }
         left_out.hidden_rows.extend(host.engine.rows_hidden_by_default(host.model(), area));
+        if host.model().definitions().hidden_rows_count_as_filtered(area.sheet()) {
+            left_out.filtered_rows.append(&mut left_out.hidden_rows);
+            left_out.filtered_rows.sort_unstable();
+        }
         Some(left_out)
     }
 }

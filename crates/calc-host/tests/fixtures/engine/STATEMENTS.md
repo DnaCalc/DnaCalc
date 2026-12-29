@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **780 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **789 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,11 +26,11 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 780 or select a group](#run-from-the-repository-root).
+[Run all 789 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
-This snapshot covers all 957 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 972 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -74,7 +74,9 @@ This snapshot covers all 957 workbooks on 29 December 2026. Only the cases under
 | A table in the way of a spill | A formula outside a table spills over no cell of it, a blank one neither. A table that comes, goes or gets another size blocks the spill or lets it go, under manual calculation at the next calculation. | `ms-tablespill-*` |
 | An entry right under a table | What a program writes over a filled cell joins the table as in a blank one. Every formula there makes a total row, also one that does not read the table. A number put in a total row becomes a text. A formula beside the headers names the new column `0`. | `ms-tableentry-*`, `entrytable-*` |
 | An entry into a spill that waits | Under manual calculation the spill's formula shows `#SPILL!` at once and is not calculated, though its next result would leave that cell free. | `ms-stockresize-*`, `manualentry-*` |
-| Filters and table sizes | A filtered table that gets another size keeps the rows it hides, and new rows show; the filter is not applied again. While a filter of the sheet has a condition, a row hidden by hand counts as filtered, below the list too, so SUBTOTAL 1 to 11 leaves it out. | `ms-filterresize-*` |
+| Filters and table sizes | A filtered table that gets another size keeps the rows it hides, and new rows show; the filter is not applied again. | `ms-filterresize-*` |
+| Rows hidden by hand beside a filter | While a filter of the sheet has a condition, even one that hides nothing, every hidden row of the sheet counts as filtered, so SUBTOTAL 1 to 11 leaves it out. The filter at the time of the calculation decides, not when the row was hidden. A formula that reads only such rows waits for a full calculation, or until the row is hidden again. | `ms-filterscope-*`, `ms-filterresize-hide`, `filterhide-*` |
+| Worksheet.Calculate under automatic calculation | Formulas that are up to date stay as they are, as with Range.Calculate. | `ms-filterscope-sheet` |
 | Ranges that follow a table | When a table gets rows, a range over all its rows grows with it, in array formulas too. A reference to one cell stays, whatever else its formula holds. | `other-tablereach-*` |
 | The `@` before a name | An ordinary formula shows it before every name but one cell or one constant, also before two areas, OFFSET and the name of a name. It stays as written when the name gets another definition. | `other-areaorder-*`, `nametext-*` |
 | INDIRECT with the text of a name | It takes a name that writes its cell or range. One that works it out (a function, two areas, brackets, an intersection, another name) gives `#REF!`. | `other-areaorder-*`, `nametext-indirect` |
@@ -82,11 +84,48 @@ This snapshot covers all 957 workbooks on 29 December 2026. Only the cases under
 | Open | What Excel does | Workbooks |
 |---|---|---|
 | All data rows of a table deleted with their sheet rows | Excel deletes all rows but one, calculates, and empties the last without calculating. So a reader shows the last row's value until the next calculation. DNA Calc shows 0 at once. Automatic calculation only. | `list-rows-all-deleted` |
-| A filtered row that a shorter table lets go | It shows, but SUBTOTAL over the range outside the table keeps its value until a full calculation, even when that formula itself is calculated. DNA Calc counts the row at once. More questions for Excel are written. | `ms-filterresize-shrink`, `ms-filterresize-regrow` |
+| A table that gets another size | Excel calculates only the formulas that need the table. SUBTOTAL over a filtered row that a shorter table shows again keeps its value until something it reads changes, or a full calculation. DNA Calc calculates every formula. | `ms-filterresize-shrink`, `ms-filterresize-regrow`, `filterhide-shrink` |
+| The sheet's filter switched off | The calculation that follows still takes rows hidden by hand as filtered; the next full one does not. DNA Calc counts them at once. | `filterhide-range-after` |
 | Two arrays that grow into the same free cell at once | The array that has the cell keeps it. Otherwise neither the place nor the direction decides: the same change can end one way the first time and the other way the second. DNA Calc takes the first cell in row order. | `twospills-*`, `trialmeet-two-spills` |
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 
 ## Further experiments
+
+### Hiding an already hidden row switches a subtotal twice
+
+[Microsoft's SUBTOTAL reference](https://support.microsoft.com/en-us/excel/functions/subtotal-function) distinguishes manually hidden rows from filtered rows. The [earlier table case](ms-filterresize-hide/scenario.json) suggested testing whether a filter on a separate range affects that distinction. In the [smallest example](ms-filterscope-repeat/scenario.json), D4 contains 8 and F1 contains `=SUBTOTAL(9,D4)`. The filter covers only A1:A3. The [Excel driver](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/tools/excel-session/scenario-job.ps1#L223-L234) sets the entire row's Hidden property on every hide call.
+
+| Step | Operation | Excel F1 | DNA Calc F1 |
+|---|---|---:|---:|
+| 1 | Hide row 4 | 8 | 8 |
+| 2 | Filter A1:A3 for values below 4 | 8 | 8 |
+| 3 | Hide row 4 again | 0 | 8 |
+| 4 | Remove the filter | 0 | 8 |
+| 5 | Hide row 4 a third time | 8 | 8 |
+
+The first difference at step 3 is `n:0000000000000000` versus `n:4020000000000000`. No step shows the row. [Three hides without a filter](ms-filterscope-none/scenario.json) leave 8 in both engines.
+
+- **Which calculation matters?** After hiding first and then filtering, [calculating F1 directly](ms-filterscope-range/scenario.json) leaves 8. [Calculating the sheet](ms-filterscope-sheet/scenario.json) also leaves 8. Full calculation changes Excel to zero. After removing the filter, sheet calculation leaves zero and full calculation restores 8. [Filtering a table](ms-filterscope-table/scenario.json) also separates range from full calculation. In [manual mode](ms-filterscope-manual/scenario.json), filtering first and then hiding makes the next calculation of F1 return zero in Excel.
+- **Must any row fail the filter?** [A criterion accepting every record](ms-filterscope-all/scenario.json) still produces zero in Excel when row 4 is then hidden. Both engines give 8 for `AGGREGATE(9,0,D4)` and zero for `AGGREGATE(9,1,D4)` and `SUBTOTAL(109,D4)`. See [Microsoft's AGGREGATE options](https://support.microsoft.com/en-us/excel/functions/aggregate-function).
+- **Which sheet matters?** [Filter Grid and hide row 4 on both sheets](ms-filterscope-cross/scenario.json). In Excel, readers on either sheet give zero for Grid!D4 and 8 for Out!D4. DNA Calc gives 8 for both. [Rows above and far below the filter](ms-filterscope-distant/scenario.json) show the same effect on Grid. Removing the filter followed by full calculation restores agreement.
+
+```powershell
+cargo xtask scenario --case ms-filterscope-all --case ms-filterscope-cross --case ms-filterscope-distant --case ms-filterscope-manual --case ms-filterscope-none --case ms-filterscope-range --case ms-filterscope-repeat --case ms-filterscope-sheet --case ms-filterscope-table --out target/filter-scope
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 9 workbooks and 83 states. Of 187 formula readings, 159 matched and 28 differed. A fresh Excel session reproduced all 83 states in 9 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-filterscope-all](ms-filterscope-all/scenario.json) | Apply a criterion that accepts every row. Compare SUBTOTAL and AGGREGATE over the hidden cell before and after clearing the filter. | 4 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-filterscope-cross](ms-filterscope-cross/scenario.json) | Filter Grid and hide row 4 first on Out and then on Grid. Each sheet reads both cells. | 6 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-filterscope-distant](ms-filterscope-distant/scenario.json) | Hide one row above the filtered list and another far below it. Clear the filter while both stay hidden. | 7 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-filterscope-manual](ms-filterscope-manual/scenario.json) | Use manual calculation. Remove the filter and calculate, then repeat the hide and calculate once more. | 5 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-filterscope-none](ms-filterscope-none/scenario.json) | Repeat the same three hides without filtering. | 0 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-filterscope-range](ms-filterscope-range/scenario.json) | Calculate just the subtotal while the filter is active and once more after removing it. | 0 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-filterscope-repeat](ms-filterscope-repeat/scenario.json) | Hide row 4 before filtering rows 1 to 3. Repeat the same hide after applying the filter and again after removing it. | 2 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-filterscope-sheet](ms-filterscope-sheet/scenario.json) | Calculate the sheet while the filter is active and again after removing it. Compare full calculation. | 3 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-filterscope-table](ms-filterscope-table/scenario.json) | Filter a table after hiding a row outside it. Calculate the subtotal alone and then the workbook in full. | 1 | 0 |
 
 ### Resizing a filtered table and hiding a row below it
 
@@ -1800,7 +1839,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 780 cases against saved Excel readings.
+# Replay all 789 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.

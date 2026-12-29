@@ -2163,7 +2163,6 @@ fn check_row_visibility(
     }
     if definitions.hidden_rows(sheet, first, last).any(|(row, why)| {
         why == crate::RowHidden::Filtered
-            && definitions.filter_hides(sheet, row)
             && !filter.is_some_and(|f| f.filtered_rows.contains(&row))
             && !definitions.tables().iter().any(|t| {
                 t.sheet == sheet && t.filter.as_ref().is_some_and(|f| !f.unsupported && f.filtered_rows.contains(&row))

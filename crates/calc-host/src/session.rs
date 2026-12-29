@@ -2489,6 +2489,14 @@ impl HostSession {
                     }
                     command => command,
                 };
+                let rows_hidden = match &command {
+                    crate::WorkbookCommand::AxisFormat { sheet, rows: true, first, count, hidden: Some(true), .. } => {
+                        let last = first.saturating_add(count.saturating_sub(1));
+                        let corners = (CellKey::new(*sheet, *first, 1), CellKey::new(*sheet, last, crate::value::MAX_COLUMNS));
+                        if let (Ok(top), Ok(bottom)) = corners { GridArea::new(top, bottom).ok() } else { None }
+                    }
+                    _ => None,
+                };
                 let prepared = match &command {
                     crate::WorkbookCommand::SortRowsWithOptions {
                         area,
@@ -2507,6 +2515,9 @@ impl HostSession {
                     }
                     _ => crate::actions::prepare(&self.host, &mut self.sheet_keys, command),
                 };
+                if let (Ok(_), Some(rows)) = (&prepared, rows_hidden) {
+                    self.host.engine.rows_hidden_again(&self.host.model, rows);
+                }
                 prepared
                     .map_err(IntentError::Workbook)
                     .and_then(|edits| {
@@ -2768,6 +2779,13 @@ impl HostSession {
                     &mut receipt,
                 ),
             },
+            // Under automatic calculation Worksheet.Calculate leaves the formulas that are up to date as they are too
+            // (Excel 16.0.20729, engine case ms-filterscope-sheet).
+            SkinIntent::Calculate { scope: scope @ calc_engine::CalcScope::Sheet(_), selection: calc_engine::EvalSelection::ForceAll }
+                if self.host.calc_mode() != CalcMode::Manual =>
+            {
+                self.request_calculation(scope, calc_engine::EvalSelection::DirtyAndVolatile, false, &mut receipt)
+            }
             SkinIntent::Calculate { scope, selection } => {
                 self.request_calculation(scope, selection, false, &mut receipt)
             }

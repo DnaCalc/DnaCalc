@@ -707,8 +707,7 @@ pub fn prepare_edit_showing<'s, 'r>(
     // 16.0.20729, engine cases creator-spillhide-*).
     let mut rows_pending = Vec::new();
     for area in rows_shown_otherwise(inputs, change) {
-        let mut dependents = state.dependents_of_area(inputs, area, &leaving);
-        dependents.retain(|node| !reads_only_spills_from_above(state, *node, area));
+        let dependents = readers_of_rows(state, inputs, area, &leaving);
         rows_pending.extend(dependents.iter().copied());
         seeds.push(InputSeed::Area { area, dependents });
     }
@@ -984,6 +983,23 @@ fn deleted_area(op: &WorkbookOp) -> Option<GridArea> {
     }
 }
 
+/// What is calculated when the rows of `area` are hidden or shown, but for the formulas in `leaving`.
+fn readers_of_rows(state: &EngineState, inputs: &ModelRoot, area: GridArea, leaving: &BTreeSet<NodeId>) -> Vec<NodeId> {
+    let mut readers = state.dependents_of_area(inputs, area, leaving);
+    readers.retain(|node| !reads_only_spills_from_above(state, *node, area));
+    readers
+}
+
+impl EngineState {
+    /// Makes what reads the rows of `area` pending, for rows that are hidden once more: no edit says so, but Excel
+    /// calculates their readers, which may see another filter by now (16.0.20729, engine case ms-filterscope-repeat).
+    pub fn rows_hidden_again(&mut self, inputs: &ModelRoot, area: GridArea) {
+        let readers = readers_of_rows(self, inputs, area, &BTreeSet::new());
+        self.contract.invalidate(readers.iter().copied());
+        self.pending.extend(readers);
+    }
+}
+
 /// Whether all that `node` reads in `rows` is the rest of spills whose anchors are not there, as `B2#` does when
 /// only a row below B2 is meant, or the cells that its own result fills.
 fn reads_only_spills_from_above(state: &EngineState, node: NodeId, rows: GridArea) -> bool {
@@ -1048,10 +1064,16 @@ fn rows_shown_otherwise(inputs: &ModelRoot, change: &OpBatch) -> Vec<GridArea> {
                 let filtered = |table: &calc_doc_model::Table| {
                     table.filter.as_ref().map(|filter| filter.filtered_rows.clone()).unwrap_or_default()
                 };
+                // A condition counts though it hides no row (Excel 16.0.20729, engine case filterhide-table-before).
+                let conditions = |table: &calc_doc_model::Table| {
+                    table.filter.as_ref().map(|filter| filter.columns.clone()).unwrap_or_default()
+                };
                 let same = |table: &calc_doc_model::Table, others: &[calc_doc_model::Table]| {
-                    let rows = filtered(table);
-                    rows.is_empty()
-                        || others.iter().any(|other| other.sheet == table.sheet && filtered(other) == rows)
+                    let (rows, columns) = (filtered(table), conditions(table));
+                    rows.is_empty() && columns.is_empty()
+                        || others.iter().any(|other| {
+                            other.sheet == table.sheet && filtered(other) == rows && conditions(other) == columns
+                        })
                 };
                 now.iter().filter(|table| !same(table, next)).for_each(|table| add(table.area));
                 next.iter().filter(|table| !same(table, now)).for_each(|table| add(table.area));
