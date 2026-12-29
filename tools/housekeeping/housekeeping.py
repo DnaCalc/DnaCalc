@@ -109,7 +109,8 @@ if mtime(H + '/nightly-build/nights.tsv'):  # the newest answer of each step aft
     rows = [l.split('\t') for l in open(H + '/nightly-build/nights.tsv').read().splitlines()]
     for i, step in ((9, 'calcvba'), (10, 'libraries'), (11, 'addins'), (12, 'differences')):
         out['late'][step] = ([[r[0], r[i][:160]] for r in rows[1:] if r[i:i + 1] and r[i] not in ('', '-')] or [None])[-1]
-    out['compared'] = (time.time() - mtime(H + '/nightly-build/measured/pin')) / 86400
+    # 29 Dec: a comparison that starts empties this folder, so one that failed read as "20816 days ago"
+    out['compared'] = (time.time() - mtime(H + '/nightly-build/measured/pin')) / 86400 if mtime(H + '/nightly-build/measured/pin') else None
 out['published'] = ([l.split('\t')[0] for l in open(H + '/nightly-build/nights.tsv').read().splitlines() if l.split('\t')[8:9] and l.split('\t')[8][:2] == '20'] or [''])[-1] if mtime(H + '/nightly-build/nights.tsv') else ''
 if FUZZ:
     D = H + '/function-fuzzer/'  # the program: cargo xtask fuzz smart, docs/design/function-fuzzer.md
@@ -179,8 +180,8 @@ def check_stopped(hosts, open_beads):
         for step, found in ((h or {}).get('late') or {}).items():
             if found and re.match('failed|did not run', found[1]):
                 yield 60, f'nightly build of {found[0]}, step {step}: {found[1]}'
-        if h and h.get('compared', 0) > 0.6:
-            yield 60, f'the nightly comparison with Excel last ran {day(h["compared"])} ago, so not last night: see the lines of the 22:00 run in dna-koderbot:~/nightly-build/nights.tsv'
+        if h and 'compared' in h and (h['compared'] is None or h['compared'] > 0.6):
+            yield 60, f'the nightly comparison with Excel {"has no finished result" if h["compared"] is None else "last ran " + day(h["compared"]) + " ago"}, so none from last night: see the lines of the 22:00 run in dna-koderbot:~/nightly-build/nights.tsv'
     # 27 Dec: the Claude app updated itself at 05:49 and took the Excel answer service with it; no check looked
     excel = os.path.join(ROOT, '..', 'codex-runs', 'excel-service-v2')
     if os.path.exists(os.path.join(excel, 'status.json')) and age_of(os.path.join(excel, 'status.json')) > 1 / 24 and not os.path.exists(os.path.join(excel, 'stop')):
@@ -213,8 +214,9 @@ def check_stale(hosts, open_beads):
     try:
         page = urllib.request.urlopen(urllib.request.Request('https://dnacalc.com/status/', headers={'User-Agent': 'housekeeping'}), timeout=20).read().decode('utf-8', 'replace')
         shown = re.search(r'(\d+) functions · [\d,]+ in the last bits · [\d,]+ open differences · last visit ([\d-]+)', page)
-        if shown and (int(shown[1]), shown[2]) != (len(rows), newest):
-            yield age(shown[2]), f'dnacalc.com/status shows {shown[1]} fuzzed functions of {shown[2]}; the table here has {len(rows)} of {newest}: publish the site'
+        asked = sum(r['asked'] != '0' for r in rows)
+        if shown and (int(shown[1]), shown[2]) != (asked, newest):
+            yield age(shown[2]), f'dnacalc.com/status shows {shown[1]} fuzzed functions of {shown[2]}; the table here has {asked} of {newest}: publish the site'
     except Exception as e:
         yield 99, f'dnacalc.com/status: {e}'
     # 23 Dec: dnacalc.com/status had shown the corpus count of 22 November for a month, and no check read its date
@@ -321,6 +323,10 @@ def check_owner(hosts, open_beads):
             yield 60, f'{host}: the report of lane {lane} has a message for the owner: pass it on'
     for b in open_beads:
         labels = b.get('labels') or []
+        # 29 Dec: whether Unguarded may copy raw memory waited 11 days for the owner in the last comment of a bead with neither label
+        last = ((b.get('comments') or [{}])[-1].get('text') or '')
+        if not {'owner-asked', 'owner-question'} & set(labels) and re.search(r"waiting (for|on) the owner|wait on the owner|the owner's (decision|answers?)\b|owner's decision", last, re.I):
+            yield age(b['comments'][-1]['created_at']), f'{b["id"]} {b["title"][:60]}: its last comment waits for the owner, and nobody was asked: decide it, or put it in an owner-question bead'
         if 'owner-asked' in labels or 'owner-question' in labels:
             kind = 'asked' if 'owner-asked' in labels else 'waiting for an answer'
             yield age(b['created_at']), f'{b["id"]} {b["title"][:90]} ({kind} {day(age(b["created_at"]))} ago)'
