@@ -809,6 +809,8 @@ impl App {
                 for other in runtime.open_workbook_ids().into_iter().filter(|other| Some(*other) != had) {
                     runtime.detach_workbook(other);
                 }
+                // Nor what that one cut or copied.
+                let _ = runtime.execute_app(calc_host::automation::Actor::User, calc_host::automation::AppCommand::ClearMark);
             }
             match given.map_or_else(|| self.open_skin_primary(), Ok) {
                 Ok(wire) => {

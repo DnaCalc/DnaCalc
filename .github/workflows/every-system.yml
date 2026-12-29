@@ -6,9 +6,8 @@
 # a pull request. At most two Macs at once: an account has five, and mac-numerics.yml takes three.
 name: every-system
 on:
-  # Every night at 02:40 in Johannesburg: tests and values. Not the libraries, which change with their releases.
-  schedule:
-    - cron: "40 0 * * *"
+  # Started from outside every night, tests and values: GitHub's own clock (`schedule`) started nothing in this repository,
+  # not even a trial for every ten minutes on 29 December 2026.
   workflow_dispatch:
     inputs:
       parts:
