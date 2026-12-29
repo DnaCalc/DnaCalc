@@ -144,12 +144,15 @@ fn formula_limit() {
 #[test]
 fn paste_header() {
     use calc_skin::query::Query;
-    for (manual, together, header, old) in [
-        (false, true, "Amount", "=11+6"),
-        (true, true, "Price", "=11+6"),
-        (true, true, "Amount", "17"),
-        (true, false, "Amount", "=11+6"),
-        (true, true, "Amount", "=11+6"),
+    for (manual, together, original, header, old) in [
+        (false, true, "Price", "Amount", "=11+6"),
+        (true, true, "Price", "Price", "=11+6"),
+        (true, true, "Price", "Amount", "17"),
+        (true, false, "Price", "Amount", "=11+6"),
+        (true, true, "Price", "Amount", "=11+6"),
+        (true, true, "Price", "Amount", "=SUBTOTAL(9,C2:D2)"),
+        (true, false, "Total", "Amount", "=SUBTOTAL(9,C2:D2)"),
+        (true, true, "Total", "Amount", "=SUBTOTAL(9,C2:D2)"),
     ] {
         let (host, sheet) = blank();
         let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
@@ -171,8 +174,12 @@ fn paste_header() {
             println!("{input} shows {} ({:?})", f64::from_bits(bits), cell.shown.provenance);
             bits
         };
-        println!("manual={manual} together={together} heading={header} old={old}");
-        commit(vec![enter(a1, "Price"), enter(a2, old)]).unwrap();
+        println!("manual={manual} together={together} {original} to {header} old={old}");
+        let mut inputs = vec![enter(a1, original), enter(a2, old)];
+        if old.starts_with("=SUBTOTAL") {
+            inputs.extend([enter(at(2, 3), "11"), enter(at(2, 4), "6")]);
+        }
+        commit(inputs).unwrap();
         commit(vec![Change::Model(ModelChange::CreateTable {
             selected: Area(a1, a2), headers: true, style: None, name: None,
         })]).unwrap();

@@ -4,7 +4,15 @@
 
 In manual calculation a pasted `=61+6` shows **17**, the value of the formula it replaced. A new `=A2+1` then shows **18 instead of 68**. Both values are marked stale. The pasted formula has no precedents, and the clipboard supplied text only.
 
-## Reproduce
+## The original case passes, but Total still fails
+
+[7b845bb04](https://github.com/DnaCalc/DnaCalc/commit/7b845bb04f371de796e6b7da8dcb590050d599cc) fixes the original Price case. The same paste still fails on clean master `8404e287515833b4d410d62b2ec9939b819c10b4`, Linux x86-64, automatic until the switch to manual. No random inputs. Run the command below. The eighth example fails after seven controls pass.
+
+Use **Total** in A1, 11 and 6 in C2:D2 and `=SUBTOTAL(9,C2:D2)` in A2. Make A1:A2 a table. Follow steps 2 and 3 below. A2 shows 17 immediately and on Redo. D1 shows 18 until Calculate Full, when A2 and D1 give 67 and 68. Change only A1 from Total to Price before making the table, or paste the two lines separately, and the correct values appear immediately.
+
+The word Total in `SUBTOTAL` does not refer to the heading. The [test for a formula following a rename](../../../crates/calc-host/src/session.rs#L4071-L4090) looks for the old heading anywhere in the previous formula, ignoring case. The same failure occurs with a heading of `11` above `=11+6`. This is the original fault under a narrower condition.
+
+## Reproduce the original failure
 
 Run the [case](cases/entry.rs) from the repository root. It sends the same two plain-text fields as the grid through the workbook port. No browser or system clipboard is needed.
 

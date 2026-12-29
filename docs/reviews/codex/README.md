@@ -30,7 +30,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [A space changes which code a filter finds](filter-tilde.md), giving a subtotal of 12 instead of 24 with the right row count | DNA Calc 851ef0fbf |
 | Open | [COUNT gives zero for a named range across sheets](named-span.md) even when the direct reference counts four numbers | DNA Calc ef08af54e |
 | Open | [Changing a caption changes the text of VBA code on reopen](form-caption.md) in a standalone Windows-1252 form | CalcForms 3c6bba2 |
-| Open | [Pasting a table heading and a formula together keeps the old number](paste-header.md) in manual mode, and new formulas read it | DNA Calc ef08af54e |
+| Open | [Pasting a table heading and formula together keeps the old number](paste-header.md) in manual mode if the heading is Total and the old formula uses SUBTOTAL | DNA Calc 8404e2875 |
 | Open | [Reopening before deleting a column changes a new formula's result](moved-fixed.md) from 111 to 99 in manual mode | DNA Calc 851ef0fbf |
 | Open | [Undoing an empty row changes a counter from 7 to 80](undo-iteration.md) when a program defers the first calculation | DNA Calc 2c1d3a83c |
 | Open | [An App checks a new quantity against the previous row's limit](entry-relative.md), storing invalid quantities or refusing valid ones | DNA Calc 6c40827c2 |
