@@ -2468,6 +2468,8 @@ impl HostSession {
                 // that are hidden, a filter applied again, and a sort that moves no row, but not over a single row
                 // (16.0.20729, engine cases cw-action-name, cw-rowpass-*, ms-pass-sort and ms-sortpass-*).
                 let calculates_again = match &command {
+                    // Under precision as displayed also a number format that a cell has (engine case showspill-looks).
+                    crate::WorkbookCommand::FormatCells { .. } => self.host.precision_as_displayed(),
                     crate::WorkbookCommand::Name(_)
                     | crate::WorkbookCommand::AxisFormat { rows: true, hidden: Some(true), .. } => true,
                     crate::WorkbookCommand::AutoFilter { change, .. } | crate::WorkbookCommand::TableFilter { change, .. } => {
@@ -2864,15 +2866,7 @@ impl HostSession {
     }
 
     fn set_displayed_precision(&mut self, receipt: &mut IntentReceipt) -> Result<(), IntentError> {
-        if self.host.precision_as_displayed() {
-            return Ok(());
-        }
-        if self.host.calc_mode() != CalcMode::Automatic {
-            return Err(IntentError::Command(crate::CommandError::NotModelled {
-                what: "Enabling PrecisionAsDisplayed outside automatic calculation",
-                owner: "dc-oxh8w.64",
-            }));
-        }
+        // Set again it does the same once more (engine cases ms-showspill-again and showspill-manual).
         let mut edits = Vec::new();
         for sheet in self.host.model().sheets() {
             for (at, input) in self.host.model().sheet_cells(sheet.id()).into_iter().flatten() {
@@ -2897,6 +2891,22 @@ impl HostSession {
         }
         self.host.revoke_calculation_handles();
         self.host.options.precision_as_displayed = Some(true);
+        if self.host.calc_mode() == CalcMode::Manual {
+            // Excel rounds what the cells show and leaves what reads them to the next calculation (engine cases
+            // showspill-manual and showspill-manual-first).
+            let host = &self.host;
+            let shown = host.engine.shown_rounded(&|at, number| {
+                calc_func::round_displayed_precision(number, host.number_format(at)?)
+            });
+            for (at, value, spill) in shown {
+                self.host.engine.hold_value(at, value);
+                if let Some(spill) = spill {
+                    self.host.engine.hold_spill(spill);
+                }
+            }
+            receipt.deltas += self.deliver_changes(DeltaCause::Committed { revision: self.host.revision() }, false);
+            return Ok(());
+        }
         calculate_full(&mut self.host);
         self.recalculate(receipt);
         Ok(())

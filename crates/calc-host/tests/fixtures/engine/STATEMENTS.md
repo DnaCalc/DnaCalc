@@ -30,7 +30,7 @@ The [15 follow-up cases](#questions-that-followed) run with the full engine corp
 
 ## Where the differences stand
 
-This snapshot covers all 889 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 895 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -70,6 +70,7 @@ This snapshot covers all 889 workbooks on 29 December 2026. Only the cases under
 | Long chains of spills that read each other's second cell | They all settle, however long the chain is. DNA Calc stopped after 32 rounds and refused the rest. | `gc-wave-*` |
 | A minus directly before a zero | It is part of the number each time a formula is read: a file's `=--0` is `=-0` once opened. `=- 0` stays. | `signed-zeros` |
 | A range written over every row or column | `=ROWS(A1:A1048576)` shows and saves as `=ROWS(A:A)`, and `A1:XFD1` as `1:1`, unless only one end is fixed. In memory it keeps both ends, so a fill down gives `#REF!` until the file is opened again. Inserted and deleted rows leave it whole. | `other-copyedge-*`, `wholelines-*` |
+| Number formats under precision as displayed | Every format given calculates what is volatile, also of an empty cell or one that has the format already, but a formula whose format stays is not calculated. Setting the option again calculates everything. Under manual calculation it only rounds what the cells show, and what reads them waits. | `ms-showspill-*`, `showspill-general`, tests/manual_calculation.rs of calc-host |
 
 | Open | What Excel does | Workbooks |
 |---|---|---|
@@ -2186,3 +2187,4 @@ An independent review of the engine asked these. Excel's COUNTBLANK over blank r
 | [sortrefs-mixed](sortrefs-mixed/scenario.json) | Ranges with a fixed end, whole rows, several columns and ends in the other order are shortened by a sort past the edge. The same formulas copied there are `#REF!`. |
 | [wholelines-entered](wholelines-entered/scenario.json), [wholelines-opened](wholelines-opened/scenario.json) | The same formulas over every row or column, entered and read from a file, are filled down. Where a relative end moves, the entered ones give `#REF!` and those from the file do not. A range over the whole sheet gives `#REF!` in both. |
 | [wholelines-copied](wholelines-copied/scenario.json) | A copy to another column works and one to another row gives `#REF!`. Inserted or deleted rows leave `=ROWS(A1:A1048576)` at 1,048,576. |
+| [showspill-general](showspill-general/scenario.json) | Under precision as displayed a new format of a spill's first cell calculates the spill, the one it has already does not, and one of its other cells waits. Four more workbooks of that round hold RAND and are tests of calc-host instead. |

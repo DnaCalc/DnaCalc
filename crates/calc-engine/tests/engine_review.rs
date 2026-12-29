@@ -15,7 +15,7 @@ use calc_doc_model::{
 use calc_engine::contract::CommandId;
 use calc_engine::{
     CalcScope, EngineState, EvalSelection, FormulaResult, PinnedCalculation, RecalcProgress,
-    Unobserved, WorkBudget, begin_recalc, begin_recalc_scoped, commit_edit, finish, prepare_edit,
+    Unobserved, WorkBudget, begin_recalc, begin_recalc_scoped, commit_edit, finish, prepare_edit_showing,
     relocate_formula, relocate_formula_losslessly, step,
 };
 use calc_fml::reference::{ReferenceNotation, ReferenceTracker};
@@ -102,8 +102,10 @@ fn edit(
         base: root.revision(),
         operations,
     };
-    let prepared = prepare_edit(state, root, &change).unwrap();
     let next = root.apply(&change).unwrap();
+    // The host tells which cells show another number format.
+    let format = |root: &ModelRoot, at| root.definitions().cell_format(at);
+    let prepared = prepare_edit_showing(state, root, &change, &|at| format(root, at) != format(&next, at)).unwrap();
     commit_edit(prepared);
     next
 }

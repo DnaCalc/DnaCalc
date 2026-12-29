@@ -11,7 +11,7 @@ use calc_doc_model::{
     WorkbookOp,
 };
 use calc_engine::{CalcTick, FormulaNode, InputSeed, NodeChange, PrepareError};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::{convert::Infallible, fmt, ops::ControlFlow};
 
@@ -877,7 +877,10 @@ fn stage_slice<T>(
     }
 
     // Under automatic calculation Excel calculates its volatile formulas after an entry, not after such an edit.
-    let only_looks = batch.operations.iter().all(|op| changes_only_looks(&host.model, op));
+    // Under precision as displayed a format calculates them too, of any cell (engine case showspill-looks).
+    let formats = batch.operations.iter().any(|op| matches!(op, WorkbookOp::SetStyles(_) | WorkbookOp::SetFormat { .. }));
+    let only_looks = !(formats && host.precision_as_displayed())
+        && batch.operations.iter().all(|op| changes_only_looks(&host.model, op));
     let pivot_change = batch
         .operations
         .iter()
@@ -1501,10 +1504,20 @@ fn stage_slice<T>(
     let insertion = (initializes_sheet || fills_rows).then(|| &batch.operations[..moved_first])
         .or_else(|| vacates_sheet.then(|| &batch.operations[batch.operations.len() - 1..]))
         .map(|operations| OpBatch { base, operations: operations.to_vec() });
-    let engine = calc_engine::prepare_edit(
+    // Under precision as displayed a cell whose number format stays, as General assigned to one that has it, keeps
+    // its value (engine case ms-showspill-general).
+    let shown_anew: BTreeSet<CellKey> = if host.precision_as_displayed() && formats {
+        let after = FormatsAfter::new(host, edits);
+        let anchors = host.engine.nodes().map(FormulaNode::anchor);
+        anchors.filter(|at| after.number_format(*at) != host.number_format(*at)).collect()
+    } else {
+        BTreeSet::new()
+    };
+    let engine = calc_engine::prepare_edit_showing(
         &mut host.engine,
         &host.model,
         insertion.as_ref().unwrap_or(&batch),
+        &|at| shown_anew.contains(&at),
     )
     .map_err(CommandError::Engine)?;
 

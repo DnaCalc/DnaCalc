@@ -20487,7 +20487,7 @@ fn dc_oxh8w_50__window_view_members_and_freeze_panes() {
 
 /// Application.CalculateBeforeSave and Workbook.PrecisionAsDisplayed puts (dc-oxh8w.53): the value
 /// reads back, a non-Boolean is a type mismatch (as the iteration puts), a put without a value is 1004, and PrecisionAsDisplayed
-/// True is a typed refusal owned by dc-oxh8w.64 while False is accepted.
+/// True and False are accepted, also under Manual calculation.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_53__calculate_before_save_and_precision_as_displayed_puts() {
@@ -20519,20 +20519,11 @@ fn dc_oxh8w_53__calculate_before_save_and_precision_as_displayed_puts() {
         invoke(&model, &book, "PrecisionAsDisplayed", vec![]),
         Ok(AutoValue::Bool(false))
     ));
-    let refused = put(&book, "PrecisionAsDisplayed", AutoValue::Bool(true)).unwrap_err();
-    assert!(
-        matches!(
-            refused,
-            AutoError::NotModelled {
-                owner: "dc-oxh8w.64",
-                ..
-            }
-        ),
-        "{refused:?}"
-    );
+    // Under Manual calculation too (Excel 16.0.20729, 29 December 2026, showspill-manual-first).
+    assert!(put(&book, "PrecisionAsDisplayed", AutoValue::Bool(true)).is_ok());
     assert!(matches!(
         invoke(&model, &book, "PrecisionAsDisplayed", vec![]),
-        Ok(AutoValue::Bool(false))
+        Ok(AutoValue::Bool(true))
     ));
     assert!(matches!(
         put(&book, "PrecisionAsDisplayed", AutoValue::text("x")),
