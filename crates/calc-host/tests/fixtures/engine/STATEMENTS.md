@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **826 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **830 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 826 or select a group](#run-from-the-repository-root).
+[Run all 830 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -85,6 +85,27 @@ This snapshot covers all 957 workbooks on 29 December 2026. Only the cases under
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 
 ## Further experiments
+
+### WEEKNUM can return a number after an out-of-range edit
+
+[Microsoft](https://support.microsoft.com/en-us/excel/functions/weeknum-function) lists #NUM! for an out-of-range return type. The [week state handling in DNA Calc](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-func/src/catalogue/dates.rs#L443-L485) suggested varying what ran first. **These are evaluation refusals.** The scenario runner reports an unimplemented WEEKNUM argument when it cannot establish the preceding state. The 46 refused readings describe one limitation. All 100 readings with a result agree.
+
+* [Boundary](ms-weekstate-limit/scenario.json) — `=0*WEEKNUM(A1,A2)+WEEKNUM(A1,A3)` starts with 44928, 2 and 21, giving 1. Change A3 to 22. At step 1 Excel returns 2 (`4000000000000000`) and DNA Calc refuses F1. Change only A2 to 1 and Excel returns 1. Type −1 still gives 1. Both engines return #NUM! for type 0. The [dependent cells](ms-weekstate-chain/scenario.json) also show the change from 2 to 1. Restoring type 2 restores agreement through full calculation and rebuild in all four workbooks.
+* [Intervening calls](ms-weekstate-dates/scenario.json) — DATE and DAYS360 preserve the 2 to 1 change. Excel gives #NUM! with EDATE, EOMONTH, YEARFRAC, NETWORKDAYS, WORKDAY or WORKDAY.INTL between the two calls. ISOWEEKNUM gives 2 in both states. These observations apply to the recorded order and Excel build.
+* [Branches](ms-weekstate-branches/scenario.json) — at step 1 the final type is 99. Excel gives 2 with EDATE in the unselected IF, IFERROR and CHOOSE arms, but #NUM! with IFS, SWITCH or an unused LET binding. Selecting EDATE changes IF and CHOOSE to #NUM!, then reversing the edit restores 2.
+
+```powershell
+cargo xtask scenario --case ms-weekstate-branches --case ms-weekstate-chain --case ms-weekstate-dates --case ms-weekstate-limit --out target/week-state
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 4 workbooks and 30 states. Of 146 formula readings, 100 matched and 0 differed. DNA Calc refused 46 readings. A fresh Excel session reproduced all 30 states in 4 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekstate-branches](ms-weekstate-branches/scenario.json) | Place EDATE in selected and unselected branches and an unused LET binding. Toggle the condition and restore a legal WEEKNUM type. | 0 | 18 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekstate-chain](ms-weekstate-chain/scenario.json) | Split the two calls across dependent cells. Edit the return type alone, then recalculate both cells. | 0 | 3 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekstate-dates](ms-weekstate-dates/scenario.json) | Insert a calendar or business day function between two WEEKNUM calls. Multiply the intervening result by zero. | 0 | 20 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekstate-limit](ms-weekstate-limit/scenario.json) | Start with ISO weeks, cross from 21 to 22, switch the earlier call from Monday to Sunday, then return to a valid type. | 0 | 5 |
 
 ### Formatting a blank changes which subtotals update on AutoFilter
 
@@ -1946,7 +1967,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 826 cases against saved Excel readings.
+# Replay all 830 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.
