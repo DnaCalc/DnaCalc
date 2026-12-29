@@ -124,3 +124,11 @@ fn relative_limit() {
     let higher = compare(["3", "9"], "=C2", "7");
     assert_eq!([lower, higher], [[false, false], [true, true]]);
 }
+
+#[test]
+fn formula_limit() {
+    let compare = |entry| [false, true].map(|together| accepted(["9", "3"], "3", entry, together));
+    assert_eq!(compare("7"), [false, false]);
+    assert_eq!(compare("=2+1"), [true, true]);
+    assert_eq!(compare("=6+1"), [false, false]);
+}
