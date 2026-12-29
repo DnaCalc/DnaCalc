@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # The test drives private What-if handlers in a build-directory copy of the view.
 set -eu
-name=${1:?Give the test name and optionally a build directory}
+case ${1:-} in
+    clear|fifth) name=$1 ;;
+    *) echo 'Usage: scenarios.sh clear|fifth [build-directory]' >&2; exit 2 ;;
+esac
 here=$(dirname "$(realpath "$0")")
 source "$here/shell-case.sh" "${2:-}"
 mkdir -p "$out/view"

@@ -72,3 +72,47 @@ fn clear() {
         assert_eq!(entered, ("7".into(), "17".into()));
     }
 }
+
+#[test]
+fn fifth() {
+    Executor::init_futures_executor().unwrap();
+    for split in [false, true] {
+        let page = Page::open();
+        let session = page.session;
+        let first = page.at(1, 1);
+        let total = page.at(1, 2);
+        let mut data = vec![enter(first, "2")];
+        for (name, value) in [("Site2", "3"), ("Site3", "5"), ("Site4", "7")] {
+            data.push(enter(new_input(&page, name), value));
+        }
+        let last = if split { new_input(&page, "Site5") } else { page.at(2, 1) };
+        let end = if split { "Site5!A1" } else { "A2" };
+        data.push(enter(last, "11"));
+        data.push(enter(total, format!("=A1+Site2!A1+Site3!A1+Site4!A1+{end}")));
+        submit(session, "Data", data, || {}).unwrap();
+        page.settle();
+        let state = State::default();
+        let view = reading::follow(session, state);
+        let before = read(&page, view);
+        assert_eq!(before.about.inputs.len(), 5);
+        assert_eq!(before.now.results[0].number, Some(28.0));
+        state.try_value(first, 10.0);
+        state.try_value(last, 50.0);
+        let trial = read(&page, view).trial.unwrap();
+        assert_eq!(trial.results[0].number, Some(75.0));
+        let values = state.trial.get_untracked().into_iter().map(|(k, v)| (k, number(v))).collect();
+        edits::keep(session, state, "Busy", &values, &[]).unwrap();
+        let kept = read(&page, view);
+        let saved = stored(&page);
+        assert_eq!(saved.len(), 2);
+        assert!(values.iter().all(|pair| saved.contains(pair)));
+        let case = &view.cases.get_untracked()[0];
+        assert_eq!(page.shown(total), "28");
+        edits::enter_case(session, state, &case.name, &case.values).unwrap();
+        page.settle();
+        let entered = (page.shown(last), page.shown(total));
+        println!("{end}: saved 2, read {}, trial 75, kept {:?}, entered {entered:?}", case.values.len(), kept.cases[0].results[0]);
+        assert_eq!(kept.cases[0].results[0].number, Some(75.0));
+        assert_eq!(entered, ("50".into(), "75".into()));
+    }
+}
