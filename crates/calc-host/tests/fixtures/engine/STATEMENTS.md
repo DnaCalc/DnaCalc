@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **761 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **770 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 761 or select a group](#run-from-the-repository-root).
+[Run all 770 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -84,6 +84,35 @@ This snapshot covers all 931 workbooks on 29 December 2026. Only the cases under
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 
 ## Further experiments
+
+### A quoted colon changes which cell a formula reads after a table grows
+
+Two implementation details suggested these tests. DNA Calc [checks the formula for a colon before rewriting references](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-engine/src/structural.rs#L530-L560) and [skips existing legacy arrays when collecting formulas](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-host/src/tables.rs#L484-L527). The Excel results below come from resizing Stock in the saved workbooks.
+
+- In the [one-formula case](other-tablereach-colon/scenario.json), A2 contains 10 and A3 contains 20. At step 1 grow Stock from A1:A2 to A1:A3. Excel keeps `=A2+LEN(":")` and returns 11 (`n:4026000000000000`). DNA Calc changes A2 to A3 and returns 21 (`n:4035000000000000`). The difference survives rebuild. [Changing the quoted colon to a comma](other-tablereach-comma/scenario.json) gives agreement throughout.
+- [Put 10 in both rows](other-tablereach-equal/scenario.json) and the first result matches bit for bit. FORMULATEXT already shows the different references. Changing A2 to 15 gives 16 in Excel and 11 in DNA Calc.
+- A colon in [an unrelated range](other-tablereach-elsewhere/scenario.json) also moves the reference. Shrinking Stock back leaves it pointing outside the table. [Starting with two data rows](other-tablereach-two/scenario.json) prevents the difference. [Entering a number in the blank row below Stock](other-tablereach-absolute/scenario.json) even moves `$A$2` to `$A$3` in DNA Calc. In [a formula with both forms](other-tablereach-degenerate/scenario.json), both engines extend `A2:A2` to `A2:A3`. Only DNA Calc moves the separate A2 as well.
+- **Legacy array formulas.** Grow Stock from A1:A4 to A1:A5. Both engines extend [an ordinary SUM](other-tablereach-ordinary/scenario.json) through A5. For [the same SUM entered as a legacy array](other-tablereach-legacy/scenario.json), Excel extends the range and returns 150 (`n:4062c00000000000`). DNA Calc retains A2:A4 and returns 70 (`n:4051800000000000`). Changing A5 to 90 gives 160 versus 70 through rebuild.
+
+There were 25 formula text differences in addition to the value comparisons below. Neither engine refused an edit in this set.
+
+```powershell
+cargo xtask scenario --case other-tablereach-absolute --case other-tablereach-colon --case other-tablereach-comma --case other-tablereach-degenerate --case other-tablereach-elsewhere --case other-tablereach-equal --case other-tablereach-legacy --case other-tablereach-ordinary --case other-tablereach-two --out target/table-reach
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 9 workbooks and 46 states. Of 122 formula readings, 76 matched and 46 differed. A fresh Excel session reproduced all 46 states in 9 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [DNA Calc / Rewriting a reference as a table changes size](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-engine/src/structural.rs#L530-L560) | [other-tablereach-absolute](other-tablereach-absolute/scenario.json) | Fix both coordinates of the single cell. Grow Stock by entering a number below it. | 8 | 0 |
+| [DNA Calc / Rewriting a reference as a table changes size](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-engine/src/structural.rs#L530-L560) | [other-tablereach-colon](other-tablereach-colon/scenario.json) | Grow a one-row table under a single-cell reference. The only colon is inside a text literal. | 3 | 0 |
+| [DNA Calc / Rewriting a reference as a table changes size](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-engine/src/structural.rs#L530-L560) | [other-tablereach-comma](other-tablereach-comma/scenario.json) | Change only the quoted character from a colon to a comma. | 0 | 0 |
+| [DNA Calc / Rewriting a reference as a table changes size](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-engine/src/structural.rs#L530-L560) | [other-tablereach-degenerate](other-tablereach-degenerate/scenario.json) | Use A2:A2 as a range alongside the single-cell reference. | 10 | 0 |
+| [DNA Calc / Rewriting a reference as a table changes size](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-engine/src/structural.rs#L530-L560) | [other-tablereach-elsewhere](other-tablereach-elsewhere/scenario.json) | Put the colon in an unrelated range. Change the first data cell after resizing. | 10 | 0 |
+| [DNA Calc / Rewriting a reference as a table changes size](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-engine/src/structural.rs#L530-L560) | [other-tablereach-equal](other-tablereach-equal/scenario.json) | Expand over another 10. Read the formula text before changing A2 to 15. | 7 | 0 |
+| [DNA Calc / Selecting formulas to update after a table resize](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-host/src/tables.rs#L484-L527) | [other-tablereach-legacy](other-tablereach-legacy/scenario.json) | Resize Stock with a single-cell legacy array formula. | 8 | 0 |
+| [DNA Calc / Selecting formulas to update after a table resize](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-host/src/tables.rs#L484-L527) | [other-tablereach-ordinary](other-tablereach-ordinary/scenario.json) | Use the same sum as an ordinary formula and change the new last row. | 0 | 0 |
+| [DNA Calc / Rewriting a reference as a table changes size](https://github.com/DnaCalc/DnaCalc/blob/bf57e85cd918e511c6710c9ae37825e2f2b910bd/crates/calc-engine/src/structural.rs#L530-L560) | [other-tablereach-two](other-tablereach-two/scenario.json) | Start with two data rows. The formula still reads A2 and a separate range. | 0 | 0 |
 
 ### When an entry below a table becomes data or a total
 
@@ -1740,13 +1769,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 761 cases against saved Excel readings.
+# Replay all 770 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
-# Replay the 162 cases from other implementations and conformance reports.
+# Replay the 171 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 544 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 553 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.
