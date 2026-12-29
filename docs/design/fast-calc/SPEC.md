@@ -228,7 +228,7 @@ A user function doesn't say what it does. Its registration tells a little, and t
 
 **The macro setting holds.** Where macros are off, the call gives `#NAME?`, as in the sheet. The Goal Seek dialog works on the live workbook here, because fast-calc writes nothing. Its copy, which has no user functions, isn't needed for it.
 
-**Slow functions.** A function that takes a second takes it in each trial. A caller can stop between trials (`enough`), and What-if shows what it has.
+Extra calls are ordinary. Excel makes them too: while a person fills in Function Arguments, presses F9 on a part of a formula, or replaces text in formulas. A function that must run exactly once, such as one that makes a payment, doesn't belong in a cell. Section 5.5 says how a function can hold back, and how a person can.
 
 ### 5.4 Telling a person which way it goes
 
@@ -254,7 +254,8 @@ pub struct Obstacle {
     pub results: Vec<usize>,        // which of the results follow from it
 }
 
-pub struct Work { pub formulas: usize, pub cells_read: u64, pub largest: Vec<(CellKey, u64)> }
+pub struct Work { pub formulas: usize, pub cells_read: u64, pub largest: Vec<(CellKey, u64)>,
+    pub calls: usize, pub time_of_calls: Duration }  // of user functions, in one trial (5.5)
 ```
 
 - **Which formulas count.** Those that follow from an input and that a result follows from. A formula beside that path is no obstacle. Without inputs, every formula that the results follow from counts. This is how one asks about a single formula or a whole calculation.
@@ -270,6 +271,7 @@ pub struct Work { pub formulas: usize, pub cells_read: u64, pub largest: Vec<(Ce
 | `Volatile` | F20 calls GetPrice, which makes itself volatile | Remove `Application.Volatile` if the function doesn't need it |
 | `ReadsOtherCells` | F20 calls GetPrice, which reads B7. B7 isn't one of its arguments | Pass B7 as an argument |
 | `AsksTheWorkbook` | F20 calls GetPrice, which asks for the active sheet or uses other parts of the workbook | Pass what it needs as arguments |
+| `HeldBack` | F20: GetPrice asks not to be called now, with its own reason | What the function says |
 | `Asynchronous` | F20 waits for GetPrice, which answers later | Enter its last value |
 | `UserFunction` | F20 calls GetPrice, a macro or add-in function | Remark: it is called in each trial, and no trouble is known |
 | `LiveData` | F20 gets live data with RTD, or calls GetPrice, which does | Enter its last value, if it needn't follow the inputs |
@@ -297,7 +299,7 @@ pub enum Way { FastCalc, SheetCalc, BeganFastThenSheet }
 | Slopes became dearer: formulas are stepped, or have no slope | `slopes` |
 | More trials for the same problem: other starting values, other limits | `trials` |
 
-`work` counts formulas and cells instead of measuring time. So it is the same on every computer and can be compared from one day to the next. A view that keeps its set-up in the workbook, as What-if does and the Solver will, keeps the last report with it and compares: "Slower than on 28 December: F20 now calls GetPrice, which makes itself volatile." Goal Seek keeps no set-up and shows only how things stand now.
+`work` counts formulas and cells instead of measuring time, except for user functions. So it is the same on every computer and can be compared from one day to the next. A view that keeps its set-up in the workbook, as What-if does and the Solver will, keeps the last report with it and compares: "Slower than on 28 December: F20 now calls GetPrice, which makes itself volatile." Goal Seek keeps no set-up and shows only how things stand now.
 
 **At each interface:**
 
@@ -314,6 +316,52 @@ pub enum Way { FastCalc, SheetCalc, BeganFastThenSheet }
 - **While a search runs and after it.** The number of trials, and the way if it is the slower one.
 - **What-if.** A result without a value shows its reason in place of a bare question mark.
 - **A formula by itself.** Where a view explains a formula, it can ask the same question without inputs and show the answer.
+
+### 5.5 Exploring, and holding back
+
+A function can be called for four purposes:
+
+| Purpose | When | Where the values come from |
+|---|---|---|
+| `calculation` | The workbook is calculated, also by sheet-calc in a search | The cells |
+| `search` | Goal Seek or the Solver, started by a person or a macro | Trial values |
+| `exploring` | What-if, and slopes shown to a person | Trial values that nobody entered |
+| `entry` | Function Arguments, or F9 on a part of a formula | The cells and what is being typed |
+
+The last two are **exploratory**: the person is looking and has not asked for a result to keep. In Function Arguments and for F9 the function is simply called, as Excel does. The watch of 5.3 isn't needed there, because the cells hold what they show. Asynchronous functions and `RTD` are left out, and the dialog says so.
+
+**When exploring starts.** Opening a view never calls a user function. In What-if the calls begin when the person does something: presses Explore on the proposed model, chooses inputs or results, or moves a mark in a model that was saved earlier. Beside the first of these stands a note: "What-if calculates in the background while you explore. It calls GetPrice and 2 other functions." Until then the view shows what the cells hold. A model without user functions has no such effects and is calculated at once.
+
+**Suspending it.** While a person explores, the status bar has one item for it:
+
+| Shows | Meaning | A click |
+|---|---|---|
+| What-if: ready | It is on, and nothing is being calculated | Suspends |
+| What-if: 120 of 300 | It is calculating | Suspends, after the call that is running |
+| What-if: suspended | Nothing is called | Goes on |
+
+Function Arguments has a small status bar of its own at the bottom with the same three states: "Values: ready", "Values: calculating GetPrice", "Values: suspended". While suspended, the old values stay, dimmed, and new ones show nothing. OK works all the same. Each switch holds for its activity until the workbook is closed. Suspending never touches the ordinary calculation.
+
+**How a function holds back:**
+
+1. **The way that exists: is the function wizard open?** Add-ins ask Windows. Excel-DNA's `ExcelDnaUtil.IsInFunctionWizard()` looks among the windows of Excel's main thread for one whose class name begins with `bosa_sdm_XL` and whose children are one `ScrollBar` and five `EDTBX`. Microsoft's example for the C API looks for the same class name and an empty title. So on Windows, DNA Calc has a hidden window of that kind while it makes exploratory calls, and at no other time. In a search it has none, because Excel's Goal Seek is no wizard. Where our own runtime carries Excel-DNA, off Windows, it answers directly.
+2. **A clear way, new.** Two functions that an add-in calls through `xlUDF` and VBA through `Application.Run`:
+   - `DNACALC.PURPOSE()` gives the purpose as one of the four words.
+   - `DNACALC.HOLDBACK(reason)` says that this call gives no result. Whatever the function returns is thrown away, and the obstacle carries the function's own reason: "F20: GetPrice asks not to be called while exploring".
+
+   In Excel neither exists. The call fails there, and the function goes on as usual, so one add-in serves both programs.
+
+**When a function held back without saying so.** A function that sees the wizard often returns `#N/A` or a text, and that looks like a result. So the first trial of an exploration is made with the values that the cells hold now. If a formula with a user function then gives something else than its cell shows, the function treats exploring differently, or depends on something hidden. The view says so and offers **Calculate it anyway**, which repeats the calls without the hidden window. It isn't offered after `HOLDBACK`.
+
+**Slow functions.** Nobody should start a thousand calls without knowing it and then find the program hanging.
+
+- **The time is known beforehand.** The engine keeps how long each user function took in its last call. The survey multiplies it by the calls of one trial (`Work::calls`, `Work::time_of_calls`). It is the only measured time in it.
+- **Before a search.** If one trial takes more than a tenth of a second in user functions, the line under the cells says so: "Each trial takes about 1.2 s, because of GetPrice. Goal Seek needs up to 101." The person can still press OK.
+- **During it.** A search gives control back after each trial, and also between the calls of one trial once these took longer than a tenth of a second. So the window stays alive and shows the number of trials, the time so far, and **Stop**. Goal Seek also has **Pause**, as Excel's dialog does. After Stop the person chooses the best value so far or the first one.
+- **In What-if** the answer that the person is waiting for comes first: the present point, then the ends of each curve, then the points between. A newer move makes the older questions void. With slow functions it stops at the ends and offers the rest: "8 of 300 states. Calculate all, about 6 minutes."
+- **One call that doesn't return** can't be stopped from outside, in Excel neither. A function that asks `xlAbort` hears of Esc at once. A thread-safe function runs on another thread, so the window stays alive meanwhile.
+
+The tenth of a second and the 8 states are first values, to be tried with real add-ins.
 
 ## 6. Gradients
 
@@ -512,6 +560,8 @@ These are rules about numbers, and the repository adds none without fresh Excel 
 | What stands in the way is decided in several places | `CompiledPlan::allows` (5.1) |
 | `TrialRefusal` names a cell only when that cell waits for a calculation. For the rest it holds a text such as "a trial that calls a macro or an add-in", without cell or function, and only the first obstacle met | `Obstacle` with cell, function and code, and `survey` for all of them (5.4) |
 | The view is told one sentence for three reasons: "it repeats a circular calculation, or calls a macro or an add-in". What-if drops it and shows "?" | The sentences of 5.4, shown |
+| Function Arguments and F9 on a part of a formula give no value where a VBA or add-in function is called (`EvaluateDraftPart`) | They call it (5.5) |
+| What-if asks for trials as soon as its view opens | With user functions it waits until the person begins (5.5) |
 | Goal Seek calculates the whole copy for each trial, and the dialog refuses a goal behind a VBA or add-in function | Section 7 |
 | `Trials::values` takes any `CalcValue` as an input, also an infinite number, an array, a reference or a picture, and hands rich values out | The one check at the door (2.1), and the core alone in the answer |
 | -0 and very small numbers stay as they are, in fast-calc and in `CellEdit::Set` | They become 0 in both, as Excel's cell writes do |
@@ -528,6 +578,7 @@ Data tables share this code, so every change passes the repository's gate for pe
 - **Every row of the table in section 5**, fast-calc against the judge.
 - **The survey and the trials agree.** For every row of section 5, and in all real set-ups: where the survey has no obstacle, every trial answers, and where it has one, a trial that reaches it gives that obstacle, with the same cell and code. Where addresses are worked out, the trial may find more. Cases cover two obstacles at once, one beside the path, one in a branch that isn't taken, and a single formula without inputs.
 - **User functions**: each row of 5.3 as a VBA function and as an XLL function, also inside `IFERROR`, `LET`, `MAP` and the criterion of a D function, with the number of calls. A function that behaves for one value and not for the next. A volatile one beside the path.
+- **Exploring**: opening each view calls no user function; suspending stops after the running call; the hidden window is found by a copy of the check in Excel-DNA and of the one in Microsoft's example while exploring, and not during a calculation or a search; `HOLDBACK` and its reason arrive; a function that takes a second keeps the window alive between calls.
 - **Every function in the catalogue** has an entry in `allows`. Each one that says "steps" is stepped once with ordinary arguments.
 - **Gradients**: forward and backward agree; known derivatives come out right; `changes` gives what whole trials give, for numbers, texts and logicals; every slope in the real set-ups agrees with whole trials or is marked doubtful. A small gradient search, in the tests only, solves problems with a known answer.
 - **Goal Seek**: both callers, with fast-calc and with sheet-calc, give the recorded rows of trials. Cases cover a goal behind a VBA or add-in function, a user function that must not be called, manual mode, a failure, events and Undo.
@@ -541,10 +592,11 @@ These compare the engine with itself, except for Goal Seek's trials. That the en
 | 1 | The tests on real workbooks and on section 5, the corrections in 8.1 that concern fast-calc and its values, `allows`, and `survey` with its reasons | No difference in the real set-ups, with at least 5,000 values that moved, and every row of section 5 holds |
 | 2 | The new names, and Goal Seek on fast-calc (7.1 to 7.3) with its search as it is. The question for views, and the line in Goal Seek and What-if (5.4) | The six recorded searches make the same trials as before the change. A Goal Seek through an add-in function names the cell before it starts. Time is measured before and after in the five largest set-ups |
 | 3 | Gradients in Rust (section 6) | The tests in 8.2 pass, and a trial without a tape is as fast as before |
+| 3a | Exploring (5.5): starting, suspending, the hidden window, calls from Function Arguments and F9, slow functions | An Excel-DNA add-in with `IsInFunctionWizard` holds back in What-if and in Function Arguments on Windows, and calculates in the sheet |
 | 4 | The search as Excel does it (7.4) | Excel has answered the questions, and each rule holds for cases that didn't help to find it |
 | 5 | The C library's calls (5.4 and 6.6) | A small C program searches with them |
 
-Steps 1 to 3 and 5 need no Excel. Step 4 needs a few short runs.
+Steps 1 to 3a and 5 need no Excel. Step 4 needs a few short runs, and so do `DNACALC.PURPOSE` and `DNACALC.HOLDBACK`, which follow after that.
 
 If a real workbook turns out slow, three improvements are at hand, in this order: the short route for texts, logicals and dates that recalculation already has; a list in place of the map of values; and starting each trial in the order in which the last one finished. They don't change what fast-calc answers.
 
@@ -553,7 +605,7 @@ If a real workbook turns out slow, three improvements are at hand, in this order
 1. **What should a search do while `RTD` or an asynchronous function is still waiting for its answer?** What Excel does isn't recorded. Our Goal Seek ends with an error.
 2. **Which worksheets get `Calculate`** after a search when formulas on several sheets follow from the changing cell? Our Excel runs had one sheet.
 3. **What should a search do with a circular reference?** 4 of the 139 set-ups have one. All four are large project models, and sheet-calc takes about 20 ms for each trial.
-4. **Should What-if call user functions while a person drags a mark?** Excel's data tables call them, so the design does too. But a function that sends something to a server gets values that nobody entered.
+4. **Can an ordinary function call `xlUDF` with a name that Excel doesn't know, without harm?** `DNACALC.PURPOSE` and `DNACALC.HOLDBACK` rest on it, for functions with and without `#` and `$`, and on the same for `Application.Run` in VBA. A short run in Excel answers it.
 
 ## Appendix A. Measurements
 
@@ -615,3 +667,8 @@ Excel 16.0.20729 on 28 December 2026, read from our own cells, user functions an
 - Simplex LP took 10 for two cells: the origin, 8, 4 and 1 in both cells, the origin again, then 1 in one cell after the other, the start, and the answer twice.
 - The last calculation is made with the values that stay. "Discard" writes the first values back, as one more change.
 - Maximizing A1 up to 2 with `(1E16+A1)-1E16 <= 0` gives 2 with both methods, and the sheet itself shows the constraint as 0 there.
+
+**The function wizard**
+
+- Microsoft describes how a C API function finds out that it is called from Function Arguments or Replace, and why: it may take long and slow the dialog down ([Call XLL functions from the Function Wizard](https://learn.microsoft.com/en-us/office/client-developer/excel/how-to-call-xll-functions-from-the-function-wizard-or-replace-dialog-boxes)).
+- Excel-DNA's check is in its public source, [Excel.cs](https://github.com/Excel-DNA/ExcelDna/blob/master/Source/ExcelDna.Integration/Excel.cs). A comment there names another one, whether the first button of the Standard toolbar is enabled, and says that it seems not to work right in Excel 2013.
