@@ -1,12 +1,16 @@
 # Independent review checkpoint
 
-Updated 2026-12-29 21:39 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
+Updated 2026-12-29 21:50 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
 
 Use only codex/findings in both repositories. No production edits. Only cases, scripts, generators and reports, all under docs/reviews/codex. Merge origin/master regularly. Fetch both roughly every 30 minutes, giving new commits priority. Push each finding with `git push origin HEAD:refs/heads/codex/findings`. Never push master. Use this file as the combined checkpoint after each round.
 
 ## Resume here
 
-Fetched both repositories 2026-12-29 21:35 UTC. Next scheduled fetch 21:49. Last report 21:33, next due 2026-12-30 01:33. Last [look back](METHOD.md) 13:31, next tomorrow or after six active testing hours without a finding since 21:38, whichever comes first. **82 proven: 67 open, 15 repaired, none rejected.** [Three waiting for Excel](README.md#waiting-for-excel). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
+Fetched both repositories 2026-12-29 21:49 UTC. Next scheduled fetch 22:19. Last report 21:33, next due 2026-12-30 01:33. Last [look back](METHOD.md) 13:31, next tomorrow or after six active testing hours without a finding since 21:44, whichever comes first. **83 proven: 68 open, 15 repaired, none rejected.** [Three waiting for Excel](README.md#waiting-for-excel). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
+
+- DNA Calc 0f184a1ae and CalcVBA 3a3215f11 (21:39–21:50). Does a copied sheet keep the code a rule reads? Eight of 64 cases per VBA backend changed [Ab to AB](price-code.md), losing the payment, validation result or highlight. All 36 further copies per backend kept the right limit as it changed from 17 to 10 and then 19, including after reopening. Tried direct and nested names, with and without a cell reading the same name and with conflicts in the receiving workbook. The new master changed only the site record.
+
+- All 360 seeded Mid$ programs (29122904, sources and pairs kept locally) agreed on VM3, JIT and the separately calculated answers. Tested strings and Variants in variables, fields and arrays, passing an actual argument or a copy through one or two calls, with early return or handled overflow. Checked the return, type, error number, changed code and its neighbour. In 440 same-format saves of the XLSX and XLSB features twins, 11 text constants, the two numeric readers and all three sheets agreed with the expected text and bits live, rebuilt and reopened. No refused saves. Covered edits to a name, unrelated edits, sheet and workbook scopes, Undo and Redo. The first trial asked for Undo after lowercasing a code already lowercase. Changed that trial to uppercase so the name actually changes.
 
 - DNA Calc 0354694cb and 0f184a1ae (21:31–21:39). Can pacing or a second selection change a committed edit? [Highlighting another reference](second-selection.md) gave 42 instead of 48 and plotted weeks as sales. Typing or separate visits worked. A [quick filter search](filter-keys.md) reordered the sales, changed Region to e and left 29 instead of 12. Repeated both on clean master through Redo. The new forecast recordings reproduced the documented 131 failures. No new disagreement in the added history comparisons. No gap on either master at this fetch.
 
@@ -80,7 +84,7 @@ Fetched both repositories 2026-12-29 21:35 UTC. Next scheduled fetch 21:49. Last
 
 ### Next work
 
-1. Copy a sheet between workbooks with a name used only by validation or a conditional format. Compare with a second copy that also has a cell reading the name, then edit the limit and reopen. Vary the scope and whether another name stands between the rule and the amount. Rotate through seeded VBA and same-format saves. For Classic see the [working build settings](second-selection.md#run-on-a-clean-build). An IFERROR argument referring to B1 with `=IF(TRUE,#NAME?,0)` once left a browser waiting for preview. No cause or saved change established.
+1. Compare the numbers a sparkline displays with the source cells during row and column edits, copies and save/reopen. Include another sheet, a newly added line after an insertion and a save before the edit as controls. Rotate through seeded VBA and same-format saves. For Classic see the [working build settings](second-selection.md#run-on-a-clean-build). An IFERROR argument referring to B1 with `=IF(TRUE,#NAME?,0)` once left a browser waiting for preview. No cause or saved change established.
 2. The first 171 scenarios included 60 rejected data table edits. Reran those with the correct D1:E4 rectangle, plus patterns for sorting, displayed precision and names. All 114 corrected inputs ran. Another 36 name changes isolated differences on saving and reentering the @ prefix, overlapping open dc-v3ikr.68 and dc-hkebk. Do not count them as new faults. Trials with 480 results agreed with entry and forced calculation. Sixteen shared range scenarios gave 51,172 comparisons without a discrepancy.
 3. Verified 83 compressed and raw answer files from CalcFunc-Evidence against manifest.tsv. Applied 521,741 distinct numeric argument and answer tuples from 13 functions to the library, excluding errors, unsupported rows and non-normal inputs other than zero. At least one of the Intel or AMD models matched each numeric result. Every direct answer obtained matched the general route for its own mode. This does not select a CPU for a recording of unknown provenance. Check recorded errors next and separate processor-specific cases. That checkout is absent on this orb.
 
@@ -94,7 +98,7 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in eac
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | 0f184a1ae0b19e06d6cd38d6b8bce7cacf769313 | 0f184a1ae | 956 | 0 |
+| DnaCalc | 487f6c21b10b0bd94f058cc0533047cc2b9bef87 | c4e3ca2f1 | 958 | 0 |
 | CalcVBA | 3a3215f11b3341808c6887b8a702f450a1c70393 | 6d364c952 | 47 | 0 |
 
 ## Work and proof
@@ -113,8 +117,9 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 
 ### DnaCalc
 
-310 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only` within the queue at this tip. These are mechanical checks. Both parents are separate work.
+311 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only` within the queue at this tip. These are mechanical checks. Both parents are separate work.
 
+- c4e3ca2f1 — Does the nightly record still identify the tested build after the merge? Both release suffixes resolve to their full commit, the earlier and later timestamps are in order and the calc and onecalc records are unchanged. The new content record points to 8404e2875. Read the publish step and nightly record test. No live deployment or access to its archives.
 - 0f184a1ae — Checked 26 hashes for the 13 ms-fitedit workbooks. All 114 states reproduced the summary: 434 of 565 formula readings matched the recording (76.81%), 131 mismatches and no refusals. The previous 1,178 cases were unchanged. All 4,443 internal comparisons agreed, 13 left out. Inserted Undo, Redo, Calculate and Rebuild after each set in automatic and manual mode. All 22,925 comparisons agreed, 26 left out. Agreement between paths does not clear the recorded differences.
 - d9c6c2e3c, 83e1135cd, 27b55208c, 3d09e39d0 — Read the browser changes and cases. On Linux Chromium a long word wrapped to twelve lines within 59 pixels (widest 58.75). On Linux and the simulated Mac path, Enter on Cancel restored the prior words and kept the Notebook editor, Escape kept the saved edit. No live Mac, Safari or Firefox run. Tested paced and quick menu keys, typed, repeated and newly highlighted chart and dialog references, accepted values and undo history. See [filter search](filter-keys.md) and [second selection](second-selection.md). The newer master added only recordings.
 - dbb88a3a5, 7653cd656, d23475a13, ac7056334 — Checked Mac versus Linux library selection, registration, argument types, Windows-only expectations and test output across line endings. Passed four header tests, four invocation tests, three Unix loader tests, two portable Declare tests, 19 app driver and interop tests and the native add-in cache test. Used the project's portable C fixture on Linux with six inputs, ten formulas and two saves per input. Direct calls, LET, LAMBDA, a host SUM, non-ASCII text, a weighted transpose and a shortened array agreed including numeric bits and the cache read back without the add-in. No Mac or Windows run, installer, workflow or macro batch.
