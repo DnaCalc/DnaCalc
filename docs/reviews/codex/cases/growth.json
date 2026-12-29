@@ -1,0 +1,14 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "growth",
+  "description": "The range follows the data when a value extends a table.",
+  "shape": ["tableentry"],
+  "workbook": {
+    "sheets": [{
+      "name": "S",
+      "cells": {"A1": "Quantity", "A2": 1, "D1": "=SUM(A2:A2)"},
+      "tables": [{"name": "Sales", "ref": "A1:A2"}]
+    }]
+  },
+  "steps": [["set", "S!A3", 2]]
+}
