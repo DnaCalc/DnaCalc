@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Keep just the rounded number (or its control) and its neighbour, with no edits.
+# Reduce the recorded workbooks to one formula and, for a display or reader, its neighbour.
 set -eu
 fixtures=crates/calc-host/tests/fixtures/engine
 out=$(mktemp -d)
@@ -8,9 +8,17 @@ property=${1:-displays}
 case "$property" in
     displays) cases=(finite ordinary cached) ;;
     explained) cases=(finite ordinary fullfirst) ;;
-    *) echo "usage: $0 [displays|explained]" >&2; exit 2 ;;
+    save|loaded|tiny-bars) cases=(1021 1022) ;;
+    *) echo "usage: $0 [displays|explained|save|loaded|tiny-bars]" >&2; exit 2 ;;
 esac
 for case in "${cases[@]}"; do
+    if [[ $case == 1021 || $case == 1022 ]]; then
+        jq --arg exponent "$case" --arg property "$property" '
+            {format,case:(.case+"-"+$exponent),workbook:{sheets:[.workbook.sheets[0] | {name,cells:{B1:(.cells.B1|gsub("1022";$exponent))}}]},steps:[]}
+            | if $property == "tiny-bars" then .workbook.sheets[0].cells.B2 = 0 else . end' \
+            "$fixtures/ms-reopen-fresh/scenario.json" > "$out/$case.json"
+        continue
+    fi
     jq --arg property "$property" '
         {format,case,workbook:{sheets:[.workbook.sheets[0] | {name,cells}]},steps:[]}
         | if $property == "explained" then
@@ -18,6 +26,7 @@ for case in "${cases[@]}"; do
           else .workbook.sheets[0].cells |= {C2,C3} end' \
         "$fixtures/ms-dbedit-$case/scenario.json" > "$out/$case.json"
 done
+if [[ $property == tiny-bars ]]; then property=displays; fi
 if [[ $property == explained ]]; then
     jq '.workbook.sheets[0].cells.D3 = "=C2"' "$out/fullfirst.json" > "$out/direct.json"
     cases+=(direct)
