@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **883 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **894 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 883 or select a group](#run-from-the-repository-root).
+[Run all 894 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -85,6 +85,34 @@ This snapshot covers all 957 workbooks on 29 December 2026. Only the cases under
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 
 ## Further experiments
+
+### When a second COUNTIFS condition changes FORMULATEXT
+
+Microsoft describes how [Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) translate implicit intersection and how [FORMULATEXT](https://support.microsoft.com/en-us/excel/functions/formulatext-function) returns the formula as text. The following boundaries come from these workbooks. The scenario operation `type` assigns a formula through Range.Formula. The operation `formula` uses Range.Formula2.
+
+- **One condition versus two.** In `positive`, both engines read back `=SUM(COUNTIFS(A1:A4,@D1:D3))` after the first `type`. Adding `B1:B4,">0"` admits every row. The total stays at 2. Excel returns `=SUM(COUNTIFS(A1:A4,@D1:D3,B1:B4,">0"))` in G1 while DNA Calc omits the `@`. H1 reads 39 in Excel and 38 in DNA Calc. Removing the condition restores agreement and placing it first repeats the difference.
+- **Position of the operator.** In `pair`, Excel marks both criteria on the first legacy assignment. DNA Calc marks neither. The same pattern reaches three criteria and the other conditional aggregates. In `index`, Excel marks the outer `INDEX` even for one condition or the computed array `D1:D3+0`. Both engines agree on `INDEX(D1:D3,2)`. SUMPRODUCT and ROWS also agree when consuming the two-condition counts.
+- **Recalculation and recovery.** In `manual` the formula text diverges on assignment. Calculating F1 alone leaves G1 and H1 in agreement. Calculating G1:H1 exposes the difference, with lengths of 41 and 39. Copy and fill carry the difference through a full calculation. Assigning through Formula2 restores agreement. The differences in calculated cells are in G (FORMULATEXT) and H (LEN). The aggregate values and spill readings agree. The 80 separate formula text differences in F are excluded from the mismatch counts below.
+
+```powershell
+cargo xtask scenario --case ms-criteriaform-consumers --case ms-criteriaform-expressions --case ms-criteriaform-family --case ms-criteriaform-horizontal --case ms-criteriaform-index --case ms-criteriaform-manual --case ms-criteriaform-move --case ms-criteriaform-pair --case ms-criteriaform-positive --case ms-criteriaform-single --case ms-criteriaform-third --out target/conditional-criteria
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `bf57e85cd918` were compared across 11 workbooks and 100 states. Of 699 formula readings, 543 matched and 156 differed. A fresh Excel session reproduced all 100 states in 11 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-criteriaform-consumers](ms-criteriaform-consumers/scenario.json) | Pass the same counts to SUM, SUMPRODUCT and ROWS. | 6 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-criteriaform-expressions](ms-criteriaform-expressions/scenario.json) | Compare intersection inside arithmetic, a conditional reference and a transposed criterion. | 8 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-criteriaform-family](ms-criteriaform-family/scenario.json) | Compare weighted sums, means and extrema with the same two criteria. | 32 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-criteriaform-horizontal](ms-criteriaform-horizontal/scenario.json) | Cross a vertical criterion with a horizontal criterion outside the formula column. | 2 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-criteriaform-index](ms-criteriaform-index/scenario.json) | Select the second element from a reference, a computed array and one or two criteria. | 24 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-criteriaform-manual](ms-criteriaform-manual/scenario.json) | Recalculate the aggregate and its text readers separately in manual mode. | 8 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-criteriaform-move](ms-criteriaform-move/scenario.json) | Copy and fill the same formula through intersecting rows. | 58 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-criteriaform-pair](ms-criteriaform-pair/scenario.json) | Read both criteria and the spill before and after a key changes. | 8 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-criteriaform-positive](ms-criteriaform-positive/scenario.json) | Keep all weights positive. Add a redundant second condition to the legacy formula, then remove it. | 4 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-criteriaform-single](ms-criteriaform-single/scenario.json) | Read the legacy formula for one range and criterion while a key changes. | 0 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-criteriaform-third](ms-criteriaform-third/scenario.json) | Add a third array criterion and edit one key. | 6 | 0 |
 
 ### Blank fallback cells inside IFNA and IFERROR
 
@@ -2136,7 +2164,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 883 cases against saved Excel readings.
+# Replay all 894 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.
