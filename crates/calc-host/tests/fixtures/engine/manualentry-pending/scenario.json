@@ -1,0 +1,228 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "manualentry-pending",
+  "shape": [
+    "manualentry"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "dynamic arrays and spilled array behaviour",
+    "statement": "Under manual calculation an entry into a spill shows #SPILL! at once."
+  },
+  "description": "Under manual calculation the size of an array changes and waits: then an entry in a cell it shows, or in one that it would take.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grow",
+        "cells": {
+          "A1": 2,
+          "D1": "=SEQUENCE(A1)",
+          "F1": "=SUM(D1#)",
+          "F2": "=D2"
+        }
+      },
+      {
+        "name": "Beyond",
+        "cells": {
+          "A1": 2,
+          "D1": "=SEQUENCE(A1)",
+          "F1": "=SUM(D1#)",
+          "F2": "=D2"
+        }
+      },
+      {
+        "name": "Shrink",
+        "cells": {
+          "A1": 3,
+          "D1": "=SEQUENCE(A1)",
+          "F1": "=SUM(D1#)",
+          "F2": "=D2"
+        }
+      },
+      {
+        "name": "Words",
+        "cells": {
+          "A1": 2,
+          "D1": "=SEQUENCE(A1)",
+          "F1": "=SUM(D1#)",
+          "F2": "=D2"
+        }
+      },
+      {
+        "name": "Typed",
+        "cells": {
+          "A1": 3,
+          "D1": "=SEQUENCE(A1)",
+          "F1": "=SUM(D1#)",
+          "F2": "=D2"
+        }
+      },
+      {
+        "name": "Formula",
+        "cells": {
+          "A1": 3,
+          "D1": "=SEQUENCE(A1)",
+          "F1": "=SUM(D1#)",
+          "F2": "=D2"
+        }
+      },
+      {
+        "name": "Merged",
+        "cells": {
+          "A1": 3,
+          "D1": "=SEQUENCE(A1)",
+          "F1": "=SUM(D1#)",
+          "F2": "=D2"
+        }
+      },
+      {
+        "name": "Clean",
+        "cells": {
+          "A1": 3,
+          "D1": "=SEQUENCE(A1)",
+          "F1": "=SUM(D1#)",
+          "F2": "=D2"
+        }
+      },
+      {
+        "name": "Single",
+        "cells": {
+          "A1": 2,
+          "D1": "=SEQUENCE(A1)",
+          "F1": "=SUM(D1#)",
+          "F2": "=D2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "set",
+      "Grow!A1",
+      3
+    ],
+    [
+      "set",
+      "Beyond!A1",
+      3
+    ],
+    [
+      "set",
+      "Shrink!A1",
+      1
+    ],
+    [
+      "set",
+      "Words!A1",
+      "x"
+    ],
+    [
+      "set",
+      "Typed!A1",
+      2
+    ],
+    [
+      "set",
+      "Formula!A1",
+      2
+    ],
+    [
+      "set",
+      "Merged!A1",
+      2
+    ],
+    [
+      "set",
+      "Single!A1",
+      1
+    ],
+    [
+      "set",
+      "Grow!D2",
+      99
+    ],
+    [
+      "set",
+      "Beyond!D3",
+      99
+    ],
+    [
+      "set",
+      "Shrink!D2",
+      99
+    ],
+    [
+      "set",
+      "Words!D2",
+      99
+    ],
+    [
+      "type",
+      "Typed!D3",
+      "99"
+    ],
+    [
+      "formula",
+      "Formula!D3",
+      "=1+1"
+    ],
+    [
+      "merge",
+      "Merged!D3:E3"
+    ],
+    [
+      "set",
+      "Clean!D3",
+      99
+    ],
+    [
+      "set",
+      "Single!D2",
+      99
+    ],
+    [
+      "clear",
+      "Clean!D3"
+    ],
+    [
+      "clear",
+      "Shrink!D2"
+    ],
+    [
+      "set",
+      "Single!A1",
+      2
+    ],
+    [
+      "calculate-range",
+      "Grow!D1"
+    ],
+    [
+      "calculate-range",
+      "Beyond!D1"
+    ],
+    [
+      "calculate-range",
+      "Shrink!D1"
+    ],
+    [
+      "calculate-range",
+      "Clean!D1"
+    ],
+    [
+      "calculate-range",
+      "Single!D1"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

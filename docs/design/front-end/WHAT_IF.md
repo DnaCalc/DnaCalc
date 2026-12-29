@@ -157,6 +157,11 @@ found, with its proposal ticked, so a person who agrees presses **Explore** and 
 results, with a bar for each, and the order follows the ticks. Any other cell can be added. **Results and inputs…** opens the page again, with
 what is chosen.
 
+**When it calculates.** Opening the view never calls a VBA or add-in function. The calls begin when the person presses **Explore**, chooses results or inputs, or moves a mark in a
+model that was kept, and a note beside the button says that What-if will calculate in the background and which functions it calls. Until then the picture has the values in
+the cells, and the inputs stand in the order of how many formulas read them. A workbook without such functions is calculated at once. An item in the status bar shows that What-if is ready,
+calculating or suspended, and a click on it suspends or goes on. Slow functions, and how a function holds back: [the fast-calc spec](../fast-calc/SPEC.md), section 5.5. Not built yet.
+
 The scenarios stay outside the model. They belong to the workbook, as in Excel, so two models can look at one scenario and each show other results of it.
 
 ## 5. Keys

@@ -3682,11 +3682,20 @@ fn act_click(app: &App, session: &Session, name: &str) -> Result<(), String> {
             let current = session.element(&selector)?;
             session.post(&format!("/element/{current}/click"), json!({}))?;
         }
-        // A card that still gets its text moves its buttons between the look at the place and the click.
-        Err(error) if error.contains("element click intercepted") => {
+        // A card that still gets its text moves its buttons between the look at the place and the click. Safari's driver
+        // also looks for a control where a bar of the page can lie over it.
+        Err(error) if error.contains("click intercepted") => {
             thread::sleep(Duration::from_millis(300));
+            let quoted = serde_json::to_string(&selector).unwrap();
+            session.script(&format!("document.querySelector({quoted})?.scrollIntoView({{block:'center',inline:'nearest'}});"))?;
             let current = session.element(&selector)?;
-            session.post(&format!("/element/{current}/click"), json!({}))?;
+            session.post(&format!("/element/{current}/click"), json!({})).map_err(|error| {
+                let there = session.script(&format!(
+                    "const r=document.querySelector({quoted}).getBoundingClientRect(),e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);\
+                     return [r.left,r.top,r.width,r.height,innerWidth,innerHeight].map(Math.round).join()+' '+(e?.outerHTML||'nothing').slice(0,200);"
+                )).unwrap_or_default();
+                format!("{error}; at its place: {there}")
+            })?;
         }
         Err(error) if error.contains("Element <g> could not be scrolled into view") => {
             let there = session.place(&element)?;
@@ -4028,6 +4037,9 @@ fn wait_skin(session: &Session, script: &str, message: &str) -> Result<Value, St
     }
 }
 
+/// How many groups of cases one Safari shows, each in a page of its own.
+const GROUPS_PER_SAFARI: usize = 5;
+
 /// Runs `app`'s selected groups in one new session of `browser`, from group `from` (an index into
 /// `app.groups`, then into the workbook paths after them). A group that cannot start stops the run
 /// with what ran before it ([`Interrupted`]); a case's failure is counted and the run goes on.
@@ -4041,14 +4053,15 @@ fn run_browser(
     from: usize,
 ) -> Result<(usize, usize, usize), Interrupted> {
     let before_any = |error: String| Interrupted { error, resume: from, counts: (0, 0, 0) };
-    let (_driver, session) = open_attached(
+    let open = || open_attached(
         browser,
         &ws.root.join("target/app-smoke-downloads"),
         None,
         selection.attach.as_deref(),
         selection.save_dir.as_deref(),
-    )
-    .map_err(before_any)?;
+    );
+    let (mut driver, mut session) = open().map_err(before_any)?;
+    let mut on_this_browser = 0;
     let (mut passed, mut failed, mut skipped) = (0, 0, 0);
     let outcome = (|| -> Result<(), (String, usize)> {
         let groups = app.groups.iter().enumerate().skip(from);
@@ -4082,13 +4095,29 @@ fn run_browser(
                 }
             }
             let started = Instant::now();
+            // Safari keeps the memory of the pages before it in one process: after some ten of them it does little else
+            // than look for memory, and in the end a page doesn't load.
+            if session.safari && on_this_browser == GROUPS_PER_SAFARI {
+                session.end();
+                drop(driver);
+                (driver, session) = open().map_err(stopped)?;
+                on_this_browser = 0;
+            }
+            on_this_browser += 1;
             if app.key == "onecalc" && !group.name.starts_with("skin-0") {
                 let (url, fragment) = page.find('#').map_or((page, ""), |hash| page.split_at(hash));
                 let join = if url.contains('?') { '&' } else { '?' };
                 let legacy = format!("{url}{join}skin=legacy{fragment}");
                 start_group(app, &session, &legacy).map_err(stopped)?;
             } else {
-                start_group(app, &session, page).map_err(stopped)?;
+                // A page whose files did not all arrive gets one more try in the same session.
+                start_group(app, &session, page).or_else(|error| {
+                    if !error.contains("Load failed") {
+                        return Err(error);
+                    }
+                    println!("{} SMOKE {} group {} loads again after: {error}", app.label, browser.name, group.name);
+                    start_group(app, &session, page)
+                }).map_err(stopped)?;
             }
             let mut unprepared = None;
             for (number, action) in group.setup.iter().enumerate() {

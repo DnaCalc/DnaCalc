@@ -166,8 +166,9 @@ fn run(task: &Task, early: bool, backend: Backend) -> String {
 #[test]
 fn common_libraries_work_early_and_late_on_both_engines() {
     let mut wrong = Vec::new();
-    // Windows on ARM doesn't find ADO by its name for a program for Intel; bound early it works.
-    let no_ado_by_name = cfg!(target_arch = "x86_64") && std::env::var("PROCESSOR_IDENTIFIER").is_ok_and(|name| name.starts_with("ARM"));
+    // Windows on ARM doesn't find ADO by its name; bound early it works.
+    let no_ado_by_name = cfg!(target_arch = "aarch64")
+        || cfg!(target_arch = "x86_64") && std::env::var("PROCESSOR_IDENTIFIER").is_ok_and(|name| name.starts_with("ARM"));
     for task in TASKS {
         for backend in [Backend::Interpreter, Backend::Jit] {
             let late = run(task, false, backend);
