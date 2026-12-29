@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-groupedit-columns",
+  "shape": [
+    "groupedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "PIVOTBY function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/pivotby-function",
+    "statement": "PIVOTBY groups and aggregates records. Test whether changing a key changes the labels or the values of subtotals."
+  },
+  "description": "Use the two fields as columns and include subtotals.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": "a",
+          "A3": "b",
+          "B2": "x",
+          "B3": "x",
+          "C2": 1,
+          "C3": 2,
+          "G2": "=PIVOTBY(A2:A3,A2:B3,C2:C3,SUM,0,1,,2)",
+          "P2": "=EXACT(J3,B2)",
+          "P3": "=SUM(G2#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B3","X"],
+    ["set","Grid!A3","a"],
+    ["set","Grid!A3","b"],
+    ["set","Grid!B3","x"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
