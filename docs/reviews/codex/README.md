@@ -14,6 +14,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [An App accepts a formula that breaks a fixed Stop rule](entry-formula.md) even when it refuses the same number | DNA Calc d8235ca46 |
 | Open | [Editing a numerator loses both array results and their total](array-ratios.md) because a previous-row division is refused as circular | DNA Calc 96f49e65d |
 | Open | [Undo stops at a combined name removal and sheet visibility change](visibility.md) in a skin client | DNA Calc 30e6bf97d |
+| Open | [Inserting a column disconnects a view from its whole column](whole-binding.md) through Redo and XLSX reopen | DNA Calc 8016095dc |
 | Open | [A Forms button stops working when its text argument contains !](button.md) because the host changes the assigned macro | DNA Calc 30e6bf97d |
 | Open | [A text box shows an extra term in an equation](equation-repeat.md) when the separator also occurs inside the first equation | DNA Calc 019419f5a |
 | Open | [SHEET returns #N/A for an uppercase accented name](sheet-case.md) that resolves as a worksheet reference | DNA Calc 846a73c0e |

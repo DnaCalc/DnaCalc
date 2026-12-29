@@ -1,4 +1,4 @@
-// Table entries through the workbook port used by the App form and the grid.
+// Entries and bindings through the workbook port used by the App form and the grid.
 use calc_host::{HostSession, MemorySource, ValidationStatus, blank_package, value::CellKey};
 use calc_skin::{
     grid::{Area, Key, Sheet},
@@ -197,5 +197,71 @@ fn paste_header() {
         assert_eq!(read(a2, "=61+6"), 67f64.to_bits());
         assert_eq!(read(d1, "=A2+1"), 68f64.to_bits());
         assert_eq!([pasted, redone, reader], [67f64.to_bits(), 67f64.to_bits(), 68f64.to_bits()]);
+    }
+}
+
+#[test]
+fn whole_column_binding() {
+    use calc_skin::query::Query;
+    use std::num::NonZeroU128;
+
+    let anchor = AnchorId(NonZeroU128::new(1).unwrap());
+    let connect = |host: &SkinHost| host.connect(Origin::User { view: ViewId("app".into()) }, WritePolicy::Commit);
+    let read = |host: &SkinHost| {
+        let port = connect(host);
+        let part = query::ViewPartOf::decode(port.ask(query::ViewPartOf.request(), BUDGET).unwrap()).unwrap();
+        let rows = &part.body.documents[0].body["root"]["bind"]["rows"];
+        assert_eq!(rows["anchor"], anchor.to_string());
+        let address = rows["address"].as_str().unwrap();
+        let resolve = |address: &str| {
+            let query = query::ResolveBound { bound: Bound { anchor, address: address.into() } };
+            port.ask(query.request(), BUDGET).is_ok()
+        };
+        (address.to_owned(), resolve(address), resolve("Sheet1!C:C"))
+    };
+    for original in ["Sheet1!B1:B1048576", "Sheet1!B:B"] {
+        let (host, sheet) = blank();
+        let port = connect(&host);
+        let mut commit = edits(&host, &port);
+        let at = |col| Key(sheet.0, sheet.1, 1, col);
+        commit(vec![Change::Model(ModelChange::Enter { at: at(2), text: "7".into(), over: false })]).unwrap();
+        let resolve = query::Resolve { address: original.into() };
+        let source = query::Resolve::decode(port.ask(resolve.request(), BUDGET).unwrap()).unwrap().body;
+        let mut doc = PresentationChange::CreateDoc {
+            doc: DocId(NonZeroU128::new(9).unwrap()), expect_view_rev: None,
+            view: ViewId("forms".into()), sheet: None, schema: 1, body: Default::default(),
+        };
+        if let PresentationChange::CreateDoc { body, .. } = &mut doc {
+            body["root"]["bind"]["rows"]["anchor"] = anchor.to_string().into();
+            body["root"]["bind"]["rows"]["address"] = original.into();
+        }
+        commit(vec![
+            Change::Presentation(PresentationChange::Bind { anchor, source }),
+            Change::Presentation(doc),
+        ]).unwrap();
+        let before = read(&host);
+        assert_eq!(before, (original.into(), true, false));
+        commit(vec![Change::Model(ModelChange::InsertCells {
+            selected: Area(at(1), at(1)), shift: InsertShift::EntireColumn,
+        })]).unwrap();
+        let after = read(&host);
+        port.run(Operation::Undo).unwrap();
+        while host.advance() {}
+        assert_eq!(read(&host), before);
+        port.run(Operation::Redo).unwrap();
+        while host.advance() {}
+        assert_eq!(read(&host), after);
+        let saved = host.with_session(SelectionCause::Open, |session| {
+            let mut bytes = Vec::new();
+            session.save(&Default::default(), &mut bytes).unwrap();
+            bytes
+        });
+        let reopened = SkinHost::new(HostSession::open(
+            Arc::new(MemorySource::new(saved)), &Default::default(), Default::default(),
+        ).unwrap());
+        let again = read(&reopened);
+        println!("{original}: (stored, resolves, C:C resolves) after {after:?}, reopened {again:?}");
+        assert!(after.2 && again.2, "the anchor must move to column C");
+        assert!(after.1 && again.1, "the document must still resolve to that anchor");
     }
 }
