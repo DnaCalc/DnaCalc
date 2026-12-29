@@ -2,7 +2,7 @@
 
 Clusters: `CL-08-01`–`CL-08-08` · Governing decisions: `D-06`, `D-65`–`D-69` · Mockups: [Pro 21 F05](http://127.0.0.1:8720/p21/app.html#F05), [Pro 21 A01](http://127.0.0.1:8720/p21/app.html#A01), [Pro 21 A02](http://127.0.0.1:8720/p21/app.html#A02), [Pro 21 A03](http://127.0.0.1:8720/p21/app.html#A03), [Pro 21 S10](http://127.0.0.1:8720/p21/app.html#S10), [Pro 21 S11](http://127.0.0.1:8720/p21/app.html#S11), [Pro 21 U05](http://127.0.0.1:8720/p21/customise.html#U05)
 
-**Since 29 December 2026** Forms maker is called the App builder, Classic the Grid, and a workbook can open as its App alone: [MINI_APPS.md](../MINI_APPS.md) takes precedence where this part says otherwise.
+**Since 29 December 2026** Forms maker is called the App builder, Classic the Grid, a workbook can open as its App alone, and an App can have several pages and a form that adds rows to a table: [MINI_APPS.md](../MINI_APPS.md) takes precedence where this part says otherwise.
 
 ---
 

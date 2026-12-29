@@ -101,6 +101,48 @@ fn new_row_filled(request: &Batch) -> bool {
         && entries.iter().all(|change| matches!(change, Change::Model(ModelChange::Enter { .. } | ModelChange::EnterLiteral { .. })))
 }
 
+/// The last row of data of a table that gets a row under it: the new row takes its formats and its data validation,
+/// which an entry that comes in the same batch must meet as well.
+struct RowAbove(GridArea);
+
+impl RowAbove {
+    fn of(request: &Batch, host: &calc_host::HostState) -> Option<Self> {
+        let at = match &request.changes[0] {
+            Change::Model(ModelChange::ChangeTable { at, .. }) => cell(*at).ok()?,
+            Change::Model(ModelChange::ShiftTable { selected, .. }) => cell(selected.0).ok()?,
+            _ => return None,
+        };
+        let table = host.model().definitions().tables().iter().find(|table| table.area.contains(at))?;
+        let (first, last) = (table.area.first(), table.area.last());
+        let end = |column| CellKey::new(first.sheet(), last.row() - table.totals_rows, column).ok();
+        GridArea::new(end(first.column())?, end(last.column())?).ok().map(Self)
+    }
+
+    /// The cell above `at`, a cell of the new row.
+    fn like(&self, at: CellKey) -> Option<CellKey> {
+        let like = CellKey::new(at.sheet(), self.0.first().row(), at.column()).ok()?;
+        (at.row() > like.row() && self.0.contains(like)).then_some(like)
+    }
+
+    /// Whether the table's rules let the entries in. They are judged together, as the row they make.
+    fn check(&self, host: &calc_host::HostState, after: &calc_doc_model::ModelRoot, edits: &[CellEdit]) -> Result<(), Refusal> {
+        let governed = |at: CellKey| after.definitions().validations(at.sheet()).iter().flat_map(|rule| &rule.areas)
+            .any(|&(top, left, bottom, right)| (top..=bottom).contains(&at.row()) && (left..=right).contains(&at.column()));
+        let entries: BTreeMap<_, _> = edits.iter().filter_map(|edit| match edit {
+            CellEdit::Set { at, input } if !matches!(input, CellInput::Formula(_)) => Some((self.like(*at)?, (*at, input))),
+            _ => None,
+        }).collect();
+        let asked: Vec<_> = entries.iter().map(|(like, (_, input))| (*like, Some(*input))).collect();
+        let refused = host.check_entries(&asked, &[]).into_iter()
+            .map(|(like, failure)| (entries[&like].0, failure))
+            .find(|(at, failure)| failure.style == calc_host::ErrorStyle::Stop && governed(*at));
+        match refused {
+            Some((at, failure)) => Err(Refusal::Validation { target: source_area(GridArea::cell(at)), reason: failure.to_string() }),
+            None => Ok(()),
+        }
+    }
+}
+
 /// One worksheet changes, with nothing beside it but what belonged to it: names that go, and documents of views. A
 /// Notebook goes with its worksheet in one step of Undo this way.
 fn one_sheet(request: &Batch) -> bool {
@@ -908,6 +950,11 @@ fn prepare_one(
     let mut page_setup = None;
     // What a person typed (Enter, Enter Selection, a page's input), for the formats Excel gives the cells.
     let mut typed = Vec::new();
+    let row_above = if request.changes.len() > 1 && new_row_filled(request) {
+        RowAbove::of(request, state.session().host())
+    } else {
+        None
+    };
     let mut styled = BTreeMap::new();
     let removes_anchor = request.changes.iter().any(|change| {
         matches!(change, Change::Presentation(PresentationChange::RemoveAnchor { .. }))
@@ -1264,7 +1311,13 @@ fn prepare_one(
                         )?;
                     }
                     // A clipboard cell with the Text format keeps its characters: 00123 and =A1 are text.
+                    let like = row_above.as_ref().and_then(|row| row.like(at));
                     let entry = match change {
+                        ModelChange::Enter { .. } if like.is_some_and(|like| state.session().host().number_format(like) == Some("@"))
+                            && !text.is_empty() && !text.starts_with('\'') =>
+                        {
+                            prepare_typed(&state.session(), at, &format!("'{text}"))?
+                        }
                         ModelChange::EnterStyled { style, .. }
                             if style.number_format.as_deref() == Some("@") && !text.is_empty() =>
                         {
@@ -1275,7 +1328,7 @@ fn prepare_one(
                         }
                         ModelChange::Enter { over: true, .. } => {
                             let session = state.session();
-                            prepare_typed(&session, at, &session.typed_over(at, text))?
+                            prepare_typed(&session, at, &session.typed_over(like.unwrap_or(at), text))?
                         }
                         _ => prepare_typed(&state.session(), at, text)?,
                     };
@@ -3420,6 +3473,9 @@ fn prepare_one(
             Some((paste, ..)) => state.session_mut().preview_skin_paste(paste),
             None => state.session_mut().preview_edits(&edits),
         }.map_err(refusal)?;
+        if let Some(row) = &row_above {
+            row.check(state.session().host(), &after, &edits)?;
+        }
         if !ranges_with_metadata.is_empty() {
             properties.extend(range_properties(&before, &after, &ranges_with_metadata, &edits));
             if before.definitions().styles() != after.definitions().styles() {
