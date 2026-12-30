@@ -1,0 +1,29 @@
+# a live price must keep the order provisional | 155/False/0/365/False/365/0;155/False/0/365/False/365/0;
+Dim supplier, orders, s, f, pass
+Set supplier = Workbooks.Add(xlWBATWorksheet)
+supplier.Worksheets(1).Range("A1").Value2 = 31
+supplier.SaveAs ThisWorkbook.Path & "\prices.xlsx", xlOpenXMLWorkbook
+supplier.Close False
+For pass = 1 To 2
+    Set supplier = Workbooks.Open(ThisWorkbook.Path & "\prices.xlsx", 0)
+    Set orders = Workbooks.Add(xlWBATWorksheet): Set s = orders.Worksheets(1)
+    If pass = 1 Then s.Range("E1").Formula = "=[prices.xlsx]Sheet1!A1"
+    orders.Names.Add "NextPrice", "=[prices.xlsx]Sheet1!$A$1"
+    If pass = 2 Then s.Range("E1").Formula = "=[prices.xlsx]Sheet1!A1"
+    s.Range("A1").Formula = "=NextPrice*5"
+    s.Range("E1").ClearContents
+    Application.CalculateFullRebuild
+    r = r & s.Range("A1").Value2 & "/" & IsEmpty(orders.LinkSources(1))
+    s.Range("B1").Value2 = 0
+    If IsEmpty(orders.LinkSources(1)) Then s.Range("B1").Value2 = s.Range("A1").Value2
+    supplier.Worksheets(1).Range("A1").Value2 = 73
+    Application.CalculateFullRebuild
+    r = r & "/" & s.Range("B1").Value2 & "/" & s.Range("A1").Value2
+    f = ThisWorkbook.Path & "\order" & pass & ".xlsx": orders.SaveAs f, xlOpenXMLWorkbook
+    orders.Close False: supplier.Close False
+    Set orders = Workbooks.Open(f, 0)
+    Application.CalculateFullRebuild
+    Set s = orders.Worksheets(1)
+    r = r & "/" & IsEmpty(orders.LinkSources(1)) & "/" & s.Range("A1").Value2 & "/" & s.Range("B1").Value2 & ";"
+    orders.Close False
+Next pass
