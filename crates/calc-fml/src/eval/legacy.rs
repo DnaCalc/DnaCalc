@@ -629,6 +629,11 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
         }
         let mut lifted = shapes.iter().enumerate().filter(|(index, shape)| {
             **shape != Shape::Scalar && calc_catalogue::file_form_lifts_range(entry, file_form, *index)
+                // TYPE intersects a range there and takes a computed array whole, for one answer.
+                && !(**shape == Shape::Array
+                    && LegacyPlace::for_grouped_position(entry.parameters(), entry.groups(), *index).intersects_reference(false)
+                    && parameter_lifting(entry, *index, LiftingMode::Dynamic, LiftingOrigin::Array) == Some(Lifting::Whole)
+                    && !may_give_reference(args[*index]))
         });
         if let Some((index, first)) = lifted.next() {
             // XLOOKUP gives one cell or a row of its return array as its two arrays lie, which isn't asked here.
@@ -638,6 +643,18 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             return Some(if *first == Shape::Untold || lazy { Shape::Untold } else { Shape::Array });
         }
         Some(if lazy && shapes.contains(&Shape::Untold) { Shape::Untold } else { Shape::Scalar })
+    }
+}
+
+/// Whether `node`, which has more than one value, may be a reference and not a computed array.
+fn may_give_reference(node: &SyntaxNode) -> bool {
+    match (node.kind(), node.children()) {
+        (SyntaxKind::GroupingExpr, _) => node.child_nodes().any(may_give_reference),
+        (SyntaxKind::BinaryExpr | SyntaxKind::PrefixExpr | SyntaxKind::PostfixExpr | SyntaxKind::ArrayLiteralExpr, _) => false,
+        (SyntaxKind::CallExpr, [SyntaxChild::Token(name), SyntaxChild::Node(_)]) => {
+            calc_catalogue::named(name.text()).is_none_or(|entry| entry.result().may_be_reference_or_callable())
+        }
+        _ => true,
     }
 }
 
