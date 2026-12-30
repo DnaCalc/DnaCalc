@@ -148,25 +148,17 @@ An Excel that no program of ours reaches, such as Excel for Mac, can be asked wi
 2026), as a cell-context set. The service's Excel has the PC's own region, so the set is asked in an Excel started under
 the other one, as in `docs/research/locale-regions-2026-12-23`.
 
-## The hourly run
+## The continuous run
 
-Since 23 December 2026 a loop on dna-firehorse, `~/codex-runs/fuzz-hourly/hourly.sh`, starts
-`cargo xtask fuzz smart run --minutes 50 --excel-seconds 900` every hour, at most 6 hours of Excel's time a day. Its log
-is `hourly.log` beside it.
-
-- To pause it: `touch ~/function-fuzzer/PAUSE`. To go on: remove that file.
-- It also waits while a slot is reserved and while the disk has less than 45 GB free.
-- Its clone does not update itself. Update it only while `PAUSE` is there.
-- After a restart of the machine it is started by hand:
-  `cd ~/codex-runs/fuzz-hourly && nohup setsid ./hourly.sh > /dev/null 2>&1 < /dev/null &`.
-- Once a day, after an exit code other than 0 and after a new everyday finding it packs the folder for
-  `cargo xtask fuzz smart keep`, which runs elsewhere.
+The background loop runs `cargo xtask fuzz smart run` from the latest published fuzzer. It keeps the
+findings, visits and saved cases across runs. Put function names in `state/FOCUS` to give them every
+second run. With that file empty the queue chooses every time.
 
 ## Rules
 
-- At most one of the Excels at a time, 6 hours of Excel's time a day, and none while a slot is reserved
-  (`--reserved FILE`, `~/codex-runs/EXCEL-RESERVED` unless given, looked at before each request). An hourly run of
-  900 seconds keeps to that. A run starts only when the service answers a simple question within a minute.
+- Each run uses one Excel at low priority. It checks for `PAUSE` in the run folder and for a reservation
+  (`--reserved FILE`, normally `~/codex-runs/EXCEL-RESERVED`) before asking. A pause for low memory or
+  disk space clears automatically. A run starts only when the service answers a simple question within a minute.
 - Culture and separators are recorded with each answer, and kept answers of other settings are left aside.
 - Excel takes the Windows region when it starts. A run names the culture it expects (`--culture`), and answers of
   a worker whose culture or separators differ from the first answer's are set aside, not counted as differences.

@@ -198,6 +198,45 @@ fn counts(spec: &MergedSpec, out: &mut [Value], rng: &mut Rng) {
     }
 }
 
+/// A line of fields or a small table. Adjacent separators leave a field empty,
+/// short rows need padding and two delimiters can have a common prefix.
+fn delimited(split: bool, out: &mut [Value], rng: &mut Rng) {
+    let &(column, alternate, row) = rng.pick(&[
+        (",", ";", "|"),
+        (",", ", ", ";"),
+        ("-", "--", "/"),
+        (":", "::", ";"),
+        (" ", "/", "|"),
+        ("x", "X", ";"),
+        ("=", ":", ","),
+    ]);
+    let several = rng.chance(0.4);
+    let records = if split && out.len() > 2 { 2 + rng.gen_range(3) } else { 1 };
+    let mut text = String::new();
+    for r in 0..records {
+        if r > 0 {
+            text.push_str(row);
+        }
+        let fields = if r == 0 { 3 + rng.gen_range(3) } else { 1 + rng.gen_range(4) };
+        for c in 0..fields {
+            if c > 0 {
+                text.push_str(if several && rng.chance(0.5) { alternate } else { column });
+            }
+            if rng.chance(0.8) {
+                text.push_str(*rng.pick(&["A", "B", "42", "007", "East", "West", "café", "東京"]));
+            }
+        }
+    }
+    out[0] = text.into();
+    out[1] = if several { json!([column, alternate]) } else { json!(column) };
+    if let Some(third) = out.get_mut(2) {
+        *third = if split { json!(row) } else { hex_f64(*rng.pick(&[-3.0, -2.0, -1.0, 1.0, 2.0, 3.0])) };
+    }
+    for flag in out.iter_mut().take(5).skip(3) {
+        *flag = hex_f64(whole(rng, 0, 1));
+    }
+}
+
 /// A part of `text`, by whole characters.
 fn part(text: &str, rng: &mut Rng) -> String {
     let letters: Vec<char> = text.chars().collect();
@@ -216,6 +255,10 @@ pub fn fit(spec: &MergedSpec, out: &mut [Value], rng: &mut Rng) {
     let pair = |a: &str, b: &str| named(a).zip(named(b));
     money_and_dates(spec, out, rng);
 
+    if matches!(function, "TEXTSPLIT" | "TEXTBEFORE" | "TEXTAFTER") && rng.chance(0.75) {
+        delimited(function == "TEXTSPLIT", out, rng);
+        return;
+    }
     if let (Some(0), Some(1), Some(2)) = (named("database"), named("field"), named("criteria")) {
         let [table, field, criteria] = database(function == "DGET", rng);
         (out[0], out[1], out[2]) = (table, field, criteria);
@@ -391,6 +434,44 @@ mod tests {
     use crate::fuzz::smart::case::Case;
     use crate::fuzz::smart::{explore, ordinary};
     use crate::fuzz::steer::touchstone_bulk_context;
+
+    fn everyday_cases(function: &str, seed: u64) -> Vec<Case> {
+        let hints = crate::fuzz::hints::load_default_hints().unwrap();
+        let spec = DomainSpec::for_function_with_hints(function, &hints).unwrap();
+        let mut rng = Rng::from_seed(seed);
+        (0..96)
+            .map(|_| Case {
+                function: function.to_owned(),
+                args: ordinary::arguments(&spec.merged, &mut rng),
+                typed: if rng.chance(0.5) { u32::MAX } else { 0 },
+                edge: false,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn everyday_delimiters_split_tables_and_find_fields_from_the_right() {
+        use crate::fuzz::smart::excel;
+        for function in ["TEXTSPLIT", "TEXTBEFORE", "TEXTAFTER"] {
+            let cases = everyday_cases(function, 19);
+            let answers = excel::ours(&cases, &excel::usual_settings());
+            let reached = cases
+                .iter()
+                .zip(&answers)
+                .filter(|(case, answer)| {
+                    if function == "TEXTSPLIT" {
+                        let spill = &answer["spill"];
+                        spill.as_array().is_some_and(|rows| rows.len() > 1)
+                            && spill[0].as_array().is_some_and(|row| row.len() > 1)
+                    } else {
+                        case.args.get(2).and_then(super::number).is_some_and(|n| n < 0.0)
+                            && answer["value"].as_str().is_some_and(|v| v.starts_with("text:") && v != "text:")
+                    }
+                })
+                .count();
+            assert!(reached >= 8, "{function} reached only {reached} of 96");
+        }
+    }
 
     /// Before the arguments were fitted to each other, nine in ten of these calls only gave an error.
     #[test]
