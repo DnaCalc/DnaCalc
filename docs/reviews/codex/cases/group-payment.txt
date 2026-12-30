@@ -1,0 +1,34 @@
+# copy beside Archive | 1/=6*7/10;2/=6*7/20;2/=6*7/20
+Dim s, t, b, d, a, f
+Set s = ThisWorkbook.Worksheets("Data"): Set t = ThisWorkbook.Worksheets("Results")
+t.Range("C5").Value2 = 1: s.Range("B1").Formula = "=Results!C5*10"
+Set d = s.DropDowns.Add(10,40,70,20): d.AddItem "New": d.AddItem "Paid": d.LinkedCell = "Results!$C$5"
+Set b = Workbooks.Add(xlWBATWorksheet): Set a = b.Worksheets(1): a.Name = "Archive": a.Range("C5").Formula = "=6*7"
+ThisWorkbook.Worksheets(Array("Data", "Results")).Copy After:=a
+Set s = b.Worksheets(2): Set t = b.Worksheets(3): Set d = s.DropDowns(1)
+Application.CalculateFullRebuild
+r = t.Range("C5").Value2 & "/" & a.Range("C5").Formula & "/" & s.Range("B1").Value2
+d.Value = 2
+Application.CalculateFullRebuild
+r = r & ";" & t.Range("C5").Value2 & "/" & a.Range("C5").Formula & "/" & s.Range("B1").Value2
+f = ThisWorkbook.Path & "\free.xlsx": b.SaveCopyAs f
+Set b = Workbooks.Open(f): Set a = b.Worksheets(1): Set s = b.Worksheets(2): Set t = b.Worksheets(3)
+Application.CalculateFullRebuild
+r = r & ";" & t.Range("C5").Value2 & "/" & a.Range("C5").Formula & "/" & s.Range("B1").Value2
+# copy beside Results | 1/=6*7/10;2/=6*7/20;2/=6*7/20
+Dim s, t, b, d, a, f
+Set s = ThisWorkbook.Worksheets("Data"): Set t = ThisWorkbook.Worksheets("Results")
+t.Range("C5").Value2 = 1: s.Range("B1").Formula = "=Results!C5*10"
+Set d = s.DropDowns.Add(10,40,70,20): d.AddItem "New": d.AddItem "Paid": d.LinkedCell = "Results!$C$5"
+Set b = Workbooks.Add(xlWBATWorksheet): Set a = b.Worksheets(1): a.Name = "Results": a.Range("C5").Formula = "=6*7"
+ThisWorkbook.Worksheets(Array("Data", "Results")).Copy After:=a
+Set s = b.Worksheets(2): Set t = b.Worksheets(3): Set d = s.DropDowns(1)
+Application.CalculateFullRebuild
+r = t.Range("C5").Value2 & "/" & a.Range("C5").Formula & "/" & s.Range("B1").Value2
+d.Value = 2
+Application.CalculateFullRebuild
+r = r & ";" & t.Range("C5").Value2 & "/" & a.Range("C5").Formula & "/" & s.Range("B1").Value2
+f = ThisWorkbook.Path & "\taken.xlsx": b.SaveCopyAs f
+Set b = Workbooks.Open(f): Set a = b.Worksheets(1): Set s = b.Worksheets(2): Set t = b.Worksheets(3)
+Application.CalculateFullRebuild
+r = r & ";" & t.Range("C5").Value2 & "/" & a.Range("C5").Formula & "/" & s.Range("B1").Value2
