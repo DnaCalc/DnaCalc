@@ -1,0 +1,7 @@
+A1 = "<log><at>2024-01-01</at><at>2024-01-02T12:00:00Z</at></log>"
+=MAX(FILTERXML(A1,"//at"))
+=FILTERXML(A1,"//at")
+=FILTERXML("<x>2024-01-01T12:00</x>","/x")
+=FILTERXML("<x at='2024-01-01T12:00:00'/>","/x/@at")
+=FILTERXML("<x>2024-01-01 12:00</x>","/x")
+=VALUE("2024-01-01T12:00")

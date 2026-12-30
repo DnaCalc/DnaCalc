@@ -6,6 +6,7 @@ Each row links to a comparison repeated in a fresh Excel workbook. The commit id
 |---|---|---|---|
 | Open | [The first amount is 10 instead of 30](group-blank-first.md) when a descending table summary has a blank category | GROUPBY | `5af6e4300` |
 | Open | [A report selects East instead of West](group-tied-amounts.md) when sales tie in a two-field table | GROUPBY | `5af6e4300` |
+| Open | [A log shows 1 January instead of 2 January](xml-timestamp.md) when MAX skips an imported timestamp | FILTERXML | `7633283bf` |
 | Open | [An order worth 10 drops out of a total of 30](xml-any-tag.md) when it has both A and B tags and the filter asks for a tag other than A | FILTERXML | `5af6e4300` |
 | Open | [A report totals 20 instead of 30](xml-later-value.md) when only the second quantity exceeds the limit | FILTERXML | `5af6e4300` |
 | Open | [A sum is 5 instead of 3](xml-numeric-filter.md) when an XML filter compares +2 or 2E1 with zero | FILTERXML | `5af6e4300` |
