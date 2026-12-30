@@ -437,11 +437,17 @@ fn text(value: &Val) -> Option<Result<String, Val>> {
     })
 }
 
+/// Whether a number is TRUE: not 0, and not one of the positive numbers below 2^-1026, whose top sixteen bits are 0 too
+/// (Excel 16.0.20625, NUM.SUBNORMAL.LOGICAL in docs/semantics/numbers-at-the-edges.md).
+fn is_true(number: f64) -> bool {
+    number != 0.0 && number.to_bits() >> 48 != 0
+}
+
 fn logical(value: &Val) -> Option<Result<bool, Val>> {
     Some(match value {
         Empty => Ok(false),
         Logical(logical) => Ok(*logical),
-        Number(number) => Ok(*number != 0.0),
+        Number(number) => Ok(is_true(*number)),
         Error(_) => Err(value.clone()),
         Text(text) if text.eq_ignore_ascii_case("true") => Ok(true),
         Text(text) if text.eq_ignore_ascii_case("false") => Ok(false),
@@ -1176,7 +1182,7 @@ impl Eval<'_> {
                         got => {
                             for value in self.values(&got)?.1 {
                                 match value {
-                                    Number(number) => held.push(number != 0.0),
+                                    Number(number) => held.push(is_true(number)),
                                     Logical(logical) => held.push(logical),
                                     Error(_) => return Some(Got::One(value)),
                                     _ => {}
