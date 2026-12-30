@@ -187,3 +187,30 @@ pub(crate) fn astray(
     }
     Ok((judged, None))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::properties::{Property, check};
+    use super::*;
+
+    /// A constant can be no subnormal number, which is entered as 0, and no number past the largest one. A column with such a
+    /// value is left out, and its neighbour with ordinary numbers is compared.
+    #[test]
+    fn a_value_that_no_constant_can_be_is_not_compared() {
+        for (formula, compared) in [
+            ("=ROUND(7E+307*2,-308)", 1),
+            ("=ROUND(8E+307*2,-308)", 0),
+            ("=1.5*2^-1021-2^-1021", 1),
+            ("=1.5*2^-1022-2^-1022", 0),
+            ("=2^-1022-1.5*2^-1022", 0),
+        ] {
+            let case = json!({"workbook": {"sheets": [{"name": "Grid", "cells": {"A1": formula, "A2": 0}}]}, "steps": []});
+            let checked = check(&Case::read(&case).expect("a case"), &[Property::Displays]);
+            let failures: Vec<_> = checked.failures.iter().map(|failure| &failure.detail).collect();
+            assert_eq!((failures, checked.compared), (vec![], compared), "{formula}");
+        }
+        let case = json!({"workbook": {"sheets": [{"name": "Grid", "cells": {
+            "A1": "=1.5*2^-1022-2^-1022", "A2": 0, "B1": 3, "B2": 4}}]}, "steps": []});
+        assert_eq!(check(&Case::read(&case).expect("a case"), &[Property::Displays]).compared, 1);
+    }
+}
