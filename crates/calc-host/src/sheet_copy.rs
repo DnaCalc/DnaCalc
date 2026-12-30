@@ -419,6 +419,10 @@ pub(crate) fn prepare(
     let first = defs.controls(source).iter().map(|control| control.id).chain(host.active_x_controls(source).iter().map(|control| control.id)).min();
     let numbered = |id: u32| block * 1024 + id - first.map_or(0, |first| first / 1024 * 1024);
     for shape in shapes.iter_mut().filter(|shape| shape.kept.is_some()) {
+        // The copy of a control stands where code moved the running control.
+        if let Some(anchor) = host.active_x_place(source, shape.id).and_then(|place| place.anchor) {
+            shape.anchor = anchor;
+        }
         shape.id = numbered(shape.id);
     }
     // A button's macro stays that of the source where this has macros. Else it is looked for in the workbook of the copy.
@@ -511,10 +515,6 @@ pub(crate) fn prepare(
                 control.auto_load = place.auto_load.unwrap_or(control.auto_load);
                 control.hidden = place.hidden.unwrap_or(control.hidden);
             }
-            // Where its drawing object stands now, unless code moved the running control.
-            let shape = host.shapes(source).iter().find(|shape| shape.id == control.id);
-            let moved = host.active_x_place(source, control.id).and_then(|place| place.anchor.clone());
-            control.anchor = moved.or_else(|| shape.map(|shape| shape.anchor.clone())).or(control.anchor);
             control.id = numbered(control.id);
             control.data_part = Some(crate::state::new_active_x_part(added, control.id));
             control

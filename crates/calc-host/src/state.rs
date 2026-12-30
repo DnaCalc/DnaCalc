@@ -1107,7 +1107,7 @@ impl HostState {
         controls.retain(|control| stands(self.shapes(sheet), control.id) || !stands(opened, control.id));
         for (_, control) in self.active_x.added.iter().filter(|(own, _)| *own == sheet) {
             if let Some(shape) = self.shapes(sheet).iter().find(|shape| shape.id == control.id) {
-                controls.push(calc_doc::SheetActiveXControl { name: shape.name.clone(), ..control.clone() });
+                controls.push(calc_doc::SheetActiveXControl { name: shape.name.clone(), anchor: Some(shape.anchor), ..control.clone() });
             }
         }
         controls

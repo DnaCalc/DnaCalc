@@ -167,14 +167,15 @@ impl Edited {
             .collect()
     }
 
-    /// The ActiveX controls that `sheet` holds and the file does not, as they are now.
+    /// The ActiveX controls that `sheet` holds and the file does not, as they are now: a control stands where its
+    /// drawing object does, which moves with the rows and columns, unless code moved the running control.
     fn active_x_new(&self, sheet: calc_doc_model::value::SheetId) -> Vec<crate::SheetActiveXControl> {
         let now = self.model.definitions().shapes(sheet);
         let mut new: Vec<_> = self.active_x.added.iter()
             .filter(|(own, _)| *own == sheet)
             .filter_map(|(_, control)| {
                 let shape = now.iter().find(|shape| shape.id == control.id)?;
-                Some(crate::SheetActiveXControl { name: shape.name.clone(), edit_as: shape.edit_as.clone(), ..control.clone() })
+                Some(crate::SheetActiveXControl { name: shape.name.clone(), anchor: Some(shape.anchor), edit_as: shape.edit_as.clone(), ..control.clone() })
             })
             .collect();
         for control in &mut new {
