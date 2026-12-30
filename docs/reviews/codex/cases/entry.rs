@@ -1338,3 +1338,66 @@ fn saved_rate() {
     }
     assert!(wrong.is_empty(), "the local total changed on reopen: {wrong:?}");
 }
+
+#[test]
+fn missed_subtotal() {
+    use calc_host::{
+        CalcMode, DeltaMirror, FilterChange, FilterCriteria, Interest, ProjectedValue, ProjectionRequest,
+        SkinIntent, WorkbookCommand, project, value::GridArea,
+    };
+    use std::{cell::RefCell, rc::Rc};
+
+    let mut wrong = Vec::new();
+    for repeat in [false, true] {
+        let mut book = HostSession::open(
+            Arc::new(MemorySource::new(blank_package())), &Default::default(), Default::default(),
+        ).unwrap();
+        let sheet = book.host().sheets()[0].id();
+        let at = |r, c| CellKey::new(sheet, r, c).unwrap();
+        let total = at(1, 6);
+        for (r, c, text) in [(1, 1, "Amount"), (2, 1, "2"), (3, 1, "4"), (4, 4, "8"), (1, 6, "=SUBTOTAL(9,D4)")] {
+            enter(&mut book, at(r, c), text);
+        }
+        let run = |book: &mut HostSession, intent| {
+            let receipt = book.dispatch(intent);
+            assert!(receipt.accepted(), "{receipt:?}");
+            while book.has_pending_calculation() { book.advance_calculation(); }
+            receipt.deltas
+        };
+        let hide = || SkinIntent::Command(WorkbookCommand::AxisFormat {
+            sheet, rows: true, first: 4, count: 1, size_bits: None, hidden: Some(true),
+        });
+        if repeat { run(&mut book, hide()); }
+        for change in [
+            FilterChange::Enable { area: GridArea::new(at(1, 1), at(3, 1)).unwrap() },
+            FilterChange::Column {
+                column: 1, criteria: Some(FilterCriteria::Values { values: vec!["2".into()], blank: false }),
+            },
+        ] {
+            let revision = book.host().revision().get();
+            run(&mut book, SkinIntent::Command(WorkbookCommand::AutoFilter { sheet, revision, change }));
+        }
+        run(&mut book, SkinIntent::SetCalcMode(CalcMode::Manual));
+        assert_eq!(calculated(&book, total).to_bits(), 8f64.to_bits());
+        let mirror = Rc::new(RefCell::new(DeltaMirror::default()));
+        let sink = Rc::clone(&mirror);
+        book.subscribe(Interest::Area(GridArea::cell(total)), Box::new(move |delta| {
+            sink.borrow_mut().apply(delta).unwrap();
+        })).unwrap();
+        let current = |book: &HostSession| {
+            let page = project(book.host(), &ProjectionRequest { cells: vec![total] }).unwrap();
+            let sent = mirror.borrow();
+            let held = sent.cell(total).unwrap();
+            let describe = |v: &ProjectedValue| (v.shown().unwrap().as_number().unwrap(), matches!(v, ProjectedValue::Stale(_)));
+            (describe(page.cells()[0].value()), describe(held.value()))
+        };
+        assert_eq!(current(&book), ((8., false), (8., false)));
+        let deltas = run(&mut book, hide());
+        let (asked, sent) = current(&book);
+        println!("repeated={repeat}: {deltas} updates, (amount, stale) asked={asked:?} sent={sent:?}");
+        if asked != sent { wrong.push(repeat); }
+        run(&mut book, SkinIntent::Recalculate);
+        assert_eq!(current(&book), ((0., false), (0., false)));
+    }
+    assert!(wrong.is_empty(), "subscriber disagrees with a fresh read: repeated={wrong:?}");
+}

@@ -108,6 +108,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Reopening a sheet changes a button caption](caption-space.md) so it no longer matches the cell that supplied the text | DNA Calc 278a68fb4 |
 | Open | [FORMULATEXT adds an @ before TYPE](type-ordinary.md) so an audit counts 20 characters instead of the recorded 19 | DNA Calc 2bba8acff |
 | Repaired [7b845bb04][batch] | [SHEET returns #N/A for an uppercase accented name](sheet-case.md) that resolves as a worksheet reference | DNA Calc 846a73c0e |
+| Open | [A subscriber still calls a stale subtotal of 8 calculated](missed-subtotal.md) after a second Hide in Manual, until Calculate gives 0 | DNA Calc ddf86ae38 |
 | Open | [The workbook says a division by zero rises](undefined-response.md) when a client asks which way a result changes | DNA Calc 851ef0fbf |
 | Open | [The library benchmark edits the wrong worksheet](drive-sheet.md) and reads back the expected amount from that same wrong cell | DNA Calc 2c1d3a83c |
 | Open | [A failed model run passes comparison](failed-rerun.md) when the output folder still holds answers from a previous run | DNA Calc 2c1d3a83c |
