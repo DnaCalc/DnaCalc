@@ -631,9 +631,14 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             **shape != Shape::Scalar && calc_catalogue::file_form_lifts_range(entry, file_form, *index)
         });
         if let Some((index, first)) = lifted.next() {
-            // XLOOKUP gives one cell or a row of its return array as its two arrays lie, which isn't asked here.
+            // XLOOKUP gives one cell or a row of its return array as its two arrays lie.
             if index > 0 && calc_catalogue::file_shape_rule(&name) == calc_catalogue::FileShapeRule::LookupRange {
-                return Some(Shape::Untold);
+                let axes = |at: usize| args.get(at).filter(|_| shapes[at] == Shape::Range).and_then(|arg| crate::array_form::address_axes(&arg.text()));
+                return Some(match (axes(1), axes(2)) {
+                    _ if shapes[3..].iter().any(|shape| *shape != Shape::Scalar) => Shape::Untold,
+                    (Some((true, false)), Some((_, line))) | (Some((false, true)), Some((line, _))) => Shape::reference(line),
+                    _ => Shape::Untold,
+                });
             }
             return Some(if *first == Shape::Untold || lazy { Shape::Untold } else { Shape::Array });
         }
