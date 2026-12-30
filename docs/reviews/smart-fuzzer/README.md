@@ -9,7 +9,7 @@ Each row links to a comparison repeated in a fresh Excel workbook. The commit id
 | Open | [An order worth 10 drops out of a total of 30](xml-any-tag.md) when it has both A and B tags and the filter asks for a tag other than A | FILTERXML | `5af6e4300` |
 | Open | [A report totals 20 instead of 30](xml-later-value.md) when only the second quantity exceeds the limit | FILTERXML | `5af6e4300` |
 | Open | [A sum is 5 instead of 3](xml-numeric-filter.md) when an XML filter compares +2 or 2E1 with zero | FILTERXML | `5af6e4300` |
-| Open | [Price and quantity change places](xml-attributes.md) when a sheet reads several attributes of one XML item | FILTERXML | `5af6e4300` |
+| Open | [A report adds identifiers and gets 46 instead of 120](xml-attributes.md) when each sale lists the amount first | FILTERXML | `5af6e4300` |
 | Open | [A date in a report becomes 15 March 2023 instead of 2023-03-15](system-sections.md) when a later format section uses the system date or time | TEXT | `5af6e4300` |
 | Open | [An imported total is 8 instead of 5](xml-code-position.md) when a filter reads part of a code that starts with an emoji | FILTERXML | `5af6e4300` |
 | Open | [A time code that Excel rejects lets a report show a value](short-time.md) even when the invalid section is unused | TEXT | `5af6e4300` |
