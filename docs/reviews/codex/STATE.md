@@ -1,12 +1,22 @@
 # Independent review checkpoint
 
-Updated 2026-12-30 14:33 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
+Updated 2026-12-30 15:06 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
 
 Use only codex/findings in both repositories. No production edits. Only cases, scripts, generators and reports, all under docs/reviews/codex. Merge origin/master regularly. Fetch both roughly every 30 minutes, giving new commits priority. Push each finding with `git push origin HEAD:refs/heads/codex/findings`. Never push master. Use this file as the combined checkpoint after each round.
 
 ## Resume here
 
-Fetched both repositories 2026-12-30 at 14:19 UTC. Neither master changed. Next scheduled fetch 14:49. Last regular report Dec 30 at 13:52, next due at 17:52 with news. Last [look back](METHOD.md) Dec 30 at 00:02, next Dec 31 or after six active testing hours without a finding since 13:03, whichever comes first. **132 proven: 117 open, 15 repaired, none rejected.** [Five waiting for Excel](README.md#waiting-for-excel). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
+Fetched both repositories 2026-12-30 at 14:49 UTC. Merged and reviewed the one DNA Calc arrival. CalcVBA did not change. Next scheduled fetch 15:19. Last regular report Dec 30 at 13:52, next due at 17:52 with news. Last [look back](METHOD.md) Dec 30 at 00:02, next Dec 31 or after six active testing hours without a finding since 15:00, whichever comes first. **133 proven: 118 open, 15 repaired, none rejected.** [Five waiting for Excel](README.md#waiting-for-excel). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
+
+- DNA Calc 40ddd1ca1 (14:56–15:02). Does a price change reach an order through another open workbook? [A macro saved 51 instead of 219](chain-price.md) even after a full rebuild. The direct formula beside it saved 219. Reading the middle cell at 29 before changing the price to 73 saved 87. Reading it at 73 gave the right answer. Reproduced on clean master with both VBA engines. Checked the saved formulas, amounts, both link targets and inputs, then rebuilt the order alone. One new finding.
+
+- Both engines agreed in 256 further trials (14:57–15:06, 1f5844236 runner, unchanged product code). In all 128 trials that skipped the middle book or read only its name, both reads and the reopened order gave 51 instead of 219. Reading the cell or saving the middle book worked in all 128 controls. Varied Calculate, full, rebuild or no explicit calculation, one or two edits, a doubled price with half the multiplier, presence of the direct formula, Save As and Save Copy As. The existing `ordinary_macros::links` integration test passed on 40ddd1ca1.
+
+- Classic's single window followed both links in all 432 trials (14:52–14:55, e7eda5eba libraries on unchanged product code). Changed 17 to 29 then 73 before reading. Compared three opening orders, each active book, Undo, Redo, rebuild, both save orders and a subtotal over 1, 61, 62, 63, 64, 65 or 129 rows against the direct equivalent. Checked calculated bits, stored values, link inputs and 864 XLSX files reopened separately. No difference.
+
+- CalcVBA 5d7083fb8 (14:52–14:56). Can another ByRef argument see a For Each counter in the same array slot after a handled error? All 192 shared slots agreed with a shared local variable and differed from separate slots as predicted. All 576 programs matched independent predictions on VM3 and JIT (seed 30123030, programs and results kept locally). Checked changes to either argument, the handler's reads, selector calls, neighbours, typed values, visits, 288 cases each of errors 6 and 13 and Err.Number after Resume. Exit For kept the item, normal completion left Empty.
+
+- Removed the superseded 8c25b1dd7 macro runner and 339 compiler outputs. Both newer builds produced byte-identical copies for the linked-price control and the earlier sheet-copy failure. Reclaimed 1.40 GiB. All 5,395 retained checksums matched. Free space after cleanup: 7.31 GiB.
 
 - DNA Calc e7eda5eba (14:21–14:30). Does saving twice restore the linked price? [An unrelated two-cell fixed array kept it out of both copies](saved-link-price.md#a-fixed-array-keeps-the-price-out-of-both-copies). Both refused calculation instead of giving 146. A spill showing the same two numbers worked on clean master. In 360 further trials, 36 pairs lacked the price twice, 24 first copies alone gave zero and the other 300 pairs agreed. Checked the source price, calculated bits and external link XML for all 720 ordinary and recovery copies. Both existing dc_9420z tests passed on unchanged product code. Extended the existing reports, no new count.
 
@@ -346,7 +356,7 @@ Fetched both repositories 2026-12-30 at 14:19 UTC. Neither master changed. Next 
 
 ### Next work
 
-1. Link an order to a price through an intermediate workbook and directly. Change the price twice before reading the order, then Undo and Redo. Compare the intermediate window shown and hidden, both save orders and reopening the order alone. Keep Classic batches small. In CalcVBA pass the same array slot as both a For Each counter and a second ByRef argument. Compare with two distinct slots and an explicit shared variable. Check what the handler reads before Resume and the final slot after Exit For. An IFERROR argument referring to B1 with `=IF(TRUE,#NAME?,0)` once left a browser waiting for preview. No cause or saved change established.
+1. Give two orders the same price through an intervening workbook. After changing the source, break one order's link and compare its fixed amount with the other order and with direct entry. Try UpdateLink first, then save and reopen. Keep Classic batches small. In CalcVBA use two nested For Each loops over different arrays. Compare shared ByRef counters with an explicit shared local, including a handled error and early exit from just the inner loop. An IFERROR argument referring to B1 with `=IF(TRUE,#NAME?,0)` once left a browser waiting for preview. No cause or saved change established.
 2. The first 171 scenarios included 60 rejected data table edits. Reran those with the correct D1:E4 rectangle, plus patterns for sorting, displayed precision and names. All 114 corrected inputs ran. Another 36 name changes isolated differences on saving and reentering the @ prefix, overlapping open dc-v3ikr.68 and dc-hkebk. Do not count them as new faults. Trials with 480 results agreed with entry and forced calculation. Sixteen shared range scenarios gave 51,172 comparisons without a discrepancy.
 3. Verified 83 compressed and raw answer files from CalcFunc-Evidence against manifest.tsv. Applied 521,741 distinct numeric argument and answer tuples from 13 functions to the library, excluding errors, unsupported rows and non-normal inputs other than zero. At least one of the Intel or AMD models matched each numeric result. Every direct answer obtained matched the general route for its own mode. This does not select a CPU for a recording of unknown provenance. Check recorded errors next and separate processor-specific cases. That checkout is absent on this orb.
 
@@ -360,7 +370,7 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in eac
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | e7eda5eba4ecb56d28e30247dbe3ae2ec85b1efe | e7eda5eba | 1011 | 0 |
+| DnaCalc | 40ddd1ca17fc219d951dcbf101d683804d859e50 | 40ddd1ca1 | 1012 | 0 |
 | CalcVBA | 5d7083fb84148762dcb0fcd52b08416243b6150e | 5d7083fb8 | 53 | 0 |
 
 ## Work and proof
@@ -380,6 +390,8 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 ### DnaCalc
 
 329 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only` within the queue at this tip. These are mechanical checks. Both parents are separate work. Kept the earlier 311 results and checked the 18 newcomers separately because fetching an older blob for the full repeat failed.
+
+- 40ddd1ca1 — Replayed all 15 [near-zero array recordings](../../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md#final-subtraction-in-multi-cell-arrays) with the tool from 2bba8acff. Verified 30 hashes, operations and arguments, 91 states and 1,638 unchanged older summaries. All new summaries reproduced. Of 817 formula readings, 693 matched (84.82%, including 19 held) and 124 mismatched, none refused. Of 194 spill readings, 57 differed. All 817 formula texts, 115 constants and 91 sheet lists agreed. No checker discrepancy in 5,613 comparisons with 14 left out or another 26,778 with 30 left out across 30 automatic and Manual histories with Calculate, Undo, Redo, full calculation and rebuild. No new finding from the recordings.
 
 - e7eda5eba: Replayed all 18 [regex and nested array recordings](../../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md#regex-replacements-error-text-and-nested-arrays) with the tool from 2bba8acff. Verified 36 hashes, operations and arguments, 136 states and 1,620 unchanged older summaries. Reproduced all new summaries. Of 744 formula readings, 551 matched (74.05%, including 42 held) and 193 failed: 187 mismatches and six refusals in CHOOSE. All 356 constants and 136 sheet lists agreed. Found 70 formula text and 11 spill differences. The checker made 5,132 comparisons with 18 left out and another 20,525 with 36 left out across 36 automatic and Manual variants with Calculate, Undo, Redo, full calculation and rebuild. Re-entry warned about the formula kind at consumer D2 and the added @ at trap H3. Only D2 warned in both variants. Both overlap the recorded differences. No new finding.
 
