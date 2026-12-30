@@ -175,8 +175,8 @@ fn plain(cell: &WorkbookCell) -> bool {
 }
 
 /// Where unwrapped text wider than its cell is drawn. `None` when the cell's own clip draws it right: the text
-/// fits, or it is aligned left with no empty cell to its right. Numbers, logical values and errors never leave
-/// their cell.
+/// fits, or it is aligned left with no empty cell to its right. `beyond` is the width of the next cells over which it is
+/// centered too. Numbers, logical values and errors never leave their cell.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn overflow(
     key: Key,
@@ -184,6 +184,7 @@ pub(super) fn overflow(
     align: H,
     merged: bool,
     em: f64,
+    beyond: f64,
     columns: &[(u32, usize)],
     cells: &BTreeMap<Key, &WorkbookCell>,
     slots: &BTreeMap<(u32, u32), merged::Slot>,
@@ -193,9 +194,10 @@ pub(super) fn overflow(
         return None;
     }
     let need = widest(text, em);
-    if !merged && need <= width(key.3) - 9. {
+    if !merged && beyond == 0. && need <= width(key.3) - 9. {
         return None;
     }
+    let need = need + beyond;
     let mut room = Overflow { left: 0., right: 0., left_lines: Vec::new(), right_lines: Vec::new() };
     let start = columns.binary_search_by_key(&key.3, |&(col, _)| col).ok().filter(|_| !merged);
     if let Some(start) = start {
@@ -231,12 +233,13 @@ impl Overflow {
     /// Paper over the gridlines the text runs across, no wider than the text: Excel leaves them out under it, over the
     /// row's whole height.
     /// Positions are taken from the end of the text that the alignment holds in place.
-    fn paper(&self, align: H, cell: f64) -> Option<String> {
+    /// `beyond` is the width of the next cells over which the text is centered too.
+    fn paper(&self, align: H, cell: f64, beyond: f64) -> Option<String> {
         let inset = "var(--dna-cell-pad, var(--dna-gap-1)) - var(--dna-cell-indent, 0px)";
         let position = |line: &f64, right: bool| match align {
             H::Left => format!("left calc({}px - {inset}) top", cell - 1. + line),
             H::Right => format!("right calc({}px - {inset}) top", cell - 1. + line),
-            _ => format!("calc(50% {} {}px) top", if right { '+' } else { '-' }, line + cell / 2.),
+            _ => format!("calc(50% {} {}px) top", if right { '+' } else { '-' }, line + (cell + if right { -beyond } else { beyond }) / 2.),
         };
         let lines: Vec<_> = self.right_lines.iter().map(|line| position(line, true))
             .chain(self.left_lines.iter().map(|line| position(line, false)))
@@ -279,7 +282,7 @@ pub(super) fn nearest(cells: &[WorkbookCell]) -> BTreeMap<u32, WorkbookCell> {
 }
 
 fn leaves(cell: &WorkbookCell) -> bool {
-    matches!(cell.shown.value, RawValue::Text(_)) && !cell.wrap_text && !cell.alignment.shrink
+    matches!(cell.shown.value, RawValue::Text(_)) && !cell.wrap_text && !cell.alignment.shrink && cell.alignment.rotation == 0
         && matches!(horizontal(cell.alignment.horizontal, Some(&cell.shown.value)), H::Left | H::Center)
 }
 
@@ -332,12 +335,17 @@ pub(super) fn incoming(
     height: f64,
     indented: bool,
     ink: Option<String>,
+    beyond: f64,
     width: impl Fn(u32) -> f64,
 ) -> Option<AnyView> {
     let em = em(source.face.as_deref().or(normal), scale);
-    let Incoming { reach, distance, room } = reaching(source, landing, merges, em, &width)?;
-    let align = horizontal(source.alignment.horizontal, Some(&source.shown.value));
-    let own = width(source.at.3);
+    let Incoming { reach, distance, room } = reaching(source, landing, merges, em, beyond, &width)?;
+    let align = match horizontal(source.alignment.horizontal, Some(&source.shown.value)) {
+        H::CenterAcrossSelection => H::Center,
+        align => align,
+    };
+    let own = width(source.at.3) + beyond;
+    let turned = source.alignment.rotation != 0;
     let indent = indent(source.alignment.indent, scale).unwrap_or_else(|| "0px".into());
     // Its pieces say themselves how they look.
     let font = if source.pieces.is_empty() { source.font_effects } else { Default::default() };
@@ -358,7 +366,27 @@ pub(super) fn incoming(
         H::Center => format!("{}px", own / 2. - distance),
         _ => format!("calc(var(--dna-cell-pad, var(--dna-gap-1)) + {indent} - {distance}px)"),
     };
-    let paper = room.paper(align, own).map(|paper| paper.replace("var(--dna-cell-indent, 0px)", &indent));
+    let paper = room.paper(align, own, 0.).map(|paper| paper.replace("var(--dna-cell-indent, 0px)", &indent));
+    let face = source.face.as_deref().or(normal).map(|face| format!(
+        "{};font-family:var(--dna-cell-family);font-size:var(--dna-cell-size);font-size-adjust:var(--dna-cell-adjust);",
+        face.css(scale, None)));
+    if turned {
+        let written = if source.pieces.is_empty() {
+            view! { <span data-text=source.text.clone()></span> }.into_any()
+        } else {
+            crate::text_pieces::view(&source.pieces, normal, scale, source.display_fill().is_some(), true)
+        };
+        let written = view! { <span class="dna-text-pieces">{written}</span> }.into_any();
+        let place = CssText(format!("position:absolute;inset-block:0;left:{}px;width:{own}px;", -distance)).and(face);
+        return Some(view! {
+            <span class=class aria-hidden="true" style:color=ink
+                style:margin-left=if indented { "calc(-1 * var(--dna-cell-pad, var(--dna-gap-1)) - var(--dna-cell-indent, 0px))" } else { "calc(-1 * var(--dna-cell-pad, var(--dna-gap-1)))" }
+                style:width=format!("{}px", landing.cells.iter().map(|cell| cell.0).sum::<f64>())
+                style:height=format!("{}px", (height - 1.).max(0.))>
+                <span style=place>{turned_text(written, source.alignment, false, None)}</span>
+            </span>
+        }.into_any());
+    }
     let style = CssText::of([
         ("margin-left", Some(start)),
         ("transform", (align == H::Center).then(|| "translateX(-50%)".to_owned())),
@@ -377,9 +405,7 @@ pub(super) fn incoming(
             V::Center | V::Distributed => Some("2px".into()),
             V::Bottom => None,
         }),
-    ]).and(source.face.as_deref().or(normal).map(|face| format!(
-        "{};font-family:var(--dna-cell-family);font-size:var(--dna-cell-size);font-size-adjust:var(--dna-cell-adjust);",
-        face.css(scale, None))));
+    ]).and(face);
     Some(view! {
         <span class=class aria-hidden="true"
             style:align-items=match source.alignment.vertical {
@@ -457,7 +483,38 @@ pub(super) fn printed_before<'a>(
     printed: impl Fn(u32) -> bool,
 ) -> Option<&'a WorkbookCell> {
     cells.range(Key(at.0, at.1, at.2, 0)..at).rev().map(|(_, &cell)| cell).find(|cell| !empty(cell))
-        .filter(|cell| leaves(cell) && (cell.at.3..at.3).all(printed))
+        .filter(|cell| {
+            let align = cell.alignment;
+            let text = matches!(cell.shown.value, RawValue::Text(_));
+            let across = align.rotation == 0 && align.horizontal == H::CenterAcrossSelection && !cell.wrap_text && !align.shrink;
+            let turned = align.rotation != 0 && align.rotation != CellAlignment::STACKED;
+            (leaves(cell) || text && (across || turned)) && cell.draws_text() && (cell.at.3..at.3).all(printed)
+        })
+}
+
+/// How far empty cells of the row of `key` go on at its left and its right, in one part of the drawn columns.
+pub(super) fn beside(
+    key: Key,
+    columns: &[(u32, usize)],
+    cells: &BTreeMap<Key, &WorkbookCell>,
+    slots: &BTreeMap<(u32, u32), merged::Slot>,
+    width: impl Fn(u32) -> f64,
+) -> (f64, f64) {
+    let Ok(start) = columns.binary_search_by_key(&key.3, |&(col, _)| col) else { return (0., 0.) };
+    let free = |&(col, part): &(u32, usize)| part == columns[start].1 && !slots.contains_key(&(key.2, col))
+        && cells.get(&Key(key.0, key.1, key.2, col)).is_none_or(|cell| empty(cell));
+    (columns[..start].iter().rev().take_while(|&column| free(column)).map(|column| width(column.0)).sum(),
+        columns[start + 1..].iter().take_while(|&column| free(column)).map(|column| width(column.0)).sum())
+}
+
+/// Turned text of a printed cell `cell` wide, over the empty cells on both sides and no further.
+pub(super) fn turned_within(text: AnyView, (left, right): (f64, f64), cell: f64) -> AnyView {
+    view! {
+        <span style:position="absolute" style:inset-block="0" style:left=format!("{}px", -left)
+            style:width=format!("{}px", left + cell + right) style:overflow="clip visible">
+            <span style:position="absolute" style:inset-block="0" style:left=format!("{left}px") style:width=format!("{cell}px")>{text}</span>
+        </span>
+    }.into_any()
 }
 
 #[derive(Debug, PartialEq)]
@@ -469,7 +526,7 @@ pub(super) struct Incoming {
     pub room: Overflow,
 }
 
-pub(super) fn reaching(source: &WorkbookCell, landing: &Landing, merges: &[Area], em: f64, width: &impl Fn(u32) -> f64) -> Option<Incoming> {
+pub(super) fn reaching(source: &WorkbookCell, landing: &Landing, merges: &[Area], em: f64, beyond: f64, width: &impl Fn(u32) -> f64) -> Option<Incoming> {
     let (from, at) = (source.at, landing.at);
     if merges.iter().any(|&Area(a, b)| (a.2..=b.2).contains(&at.2) && a.3 < at.3 && b.3 >= from.3) {
         return None;
@@ -479,10 +536,11 @@ pub(super) fn reaching(source: &WorkbookCell, landing: &Landing, merges: &[Area]
     if own <= 0. {
         return None;
     }
+    let own = own + beyond;
     let distance: f64 = (from.3..at.3).map(width).sum();
     let need = widest(&source.text, em);
     let end = match horizontal(source.alignment.horizontal, Some(&source.shown.value)) {
-        H::Center => (own + need) / 2.,
+        H::Center | H::CenterAcrossSelection => (own + need) / 2.,
         _ => need + f64::from(source.alignment.indent) * em + 9.,
     } - distance;
     if end <= 0. {
@@ -510,6 +568,7 @@ pub(super) fn overflow_text(
     room: &Overflow,
     align: H,
     cell: f64,
+    beyond: f64,
     stale: bool,
     strike: Option<&'static str>,
 ) -> AnyView {
@@ -522,7 +581,9 @@ pub(super) fn overflow_text(
             style:padding-left=format!("calc(var(--dna-cell-pad, var(--dna-gap-1)) + {left}px)")
             style:padding-right=format!("calc(var(--dna-cell-pad, var(--dna-gap-1)) + {right}px)")>
             <span class:dna-stale-text=stale style:text-decoration-line=strike
-                style=("--dna-text-paper", room.paper(align, cell))>{text}</span>
+                // The middle of all the cells that it is centered over, which may lie past the room it has here.
+                style:left=(beyond > 0.).then(|| format!("{}px", beyond / 2.))
+                style=("--dna-text-paper", room.paper(align, cell, beyond))>{text}</span>
         </span>
     }
     .into_any()
@@ -688,7 +749,7 @@ pub(crate) mod tests {
         let slots = BTreeMap::new();
         let long = "x".repeat(100);
         let at = |column, text: &str, align, columns: &[(u32, usize)], slots: &BTreeMap<_, _>| {
-            overflow(key(column), text, align, false, 14., columns, &cells, slots, |_| 50.)
+            overflow(key(column), text, align, false, 14., 0., columns, &cells, slots, |_| 50.)
         };
         // A formula that returns empty text still holds its cell. The line beside a filled cell stays.
         let right = at(3, &long, H::Left, &columns, &slots).unwrap();
@@ -735,12 +796,12 @@ pub(crate) mod tests {
         assert_eq!((start.cells.as_slice(), &start.source), ([(50., false), (50., true)].as_slice(), &None));
         assert_eq!(landing(key(6), &drawn, &cells, &slots, width), None);
         // Three columns lie between the text's left edge and the first one drawn.
-        let on = reaching(&source, &start, &[], 14., &width).unwrap();
+        let on = reaching(&source, &start, &[], 14., 0., &width).unwrap();
         assert_eq!((on.reach, on.distance, on.room.right_lines.as_slice()), (100., 150., [150.].as_slice()));
-        assert_eq!(reaching(&text(2, "short"), &start, &[], 14., &width), None);
-        assert_eq!(reaching(&source, &start, &[Area(key(3), key(4))], 14., &width), None);
+        assert_eq!(reaching(&text(2, "short"), &start, &[], 14., 0., &width), None);
+        assert_eq!(reaching(&source, &start, &[Area(key(3), key(4))], 14., 0., &width), None);
         let hidden = |column: u32| if column == source.at.3 { 0. } else { width(column) };
-        assert_eq!(reaching(&source, &start, &[], 14., &hidden), None);
+        assert_eq!(reaching(&source, &start, &[], 14., 0., &hidden), None);
         // Only the nearest content counts, and a number, wrapped or right-aligned text stays where it is.
         let mut wrapped = text(4, &long);
         wrapped.wrap_text = true;

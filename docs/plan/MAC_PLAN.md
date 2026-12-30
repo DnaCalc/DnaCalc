@@ -235,7 +235,7 @@ say Linux today:
 | `Declare` into native libraries | `crates/calc-vba/src/runtime/spreadsheet.rs`, the three `target_os = "linux"` | *Done: `foo.dll` in a workbook looks for `foo.dylib` and `libfoo.dylib`, and a call that takes `AddressOf` is still refused* |
 | Add-ins in C, built for the Mac | `crates/calc-xll-host/src/sys/unix.rs`; the `cfg`s in `apps/dnacalc/src/{application_addins,lib,mounts,cells}.rs` | The Mac has no `dl_iterate_phdr`: list loaded libraries with `_dyld_image_count` and `_dyld_get_image_name`, stack limits with `pthread_get_stackaddr_np`. *Done: the application and `dnacalc` load them* |
 | COM objects inside the process | `crates/calc-com-host/src/sysv.rs` (Intel's calling convention only) | Write the ARM one, or leave it refused; no add-in needs it yet |
-| VBA's compiler to machine code (JIT) | `calcvba-jit/src/native.rs` in the CalcVBA repository: three places take "System V" to mean "not Windows" | Apple's ARM convention is neither. On ARM, DNA Calc uses the interpreter, so this is only about speed. The memory must come from `mmap` with `MAP_JIT` in a signed program |
+| VBA's compiler to machine code (JIT) | `default_backend` in `crates/calc-vba/src/lib.rs` | *Done: macros run on it on Apple's processors too. CalcVBA's own 194 tests of it pass there. The three places in `calcvba-jit/src/native.rs` that take "System V" to mean "not Windows" only serve the export of a project as a native library. A signed program needs an entitlement for it (step 7). The forms library is compiled when the first form opens, which takes 0.2 seconds: CalcVBA stores ready code for x86-64 only* |
 | Office Add-ins, and all add-in managing | A thread of its own works on this for Linux | Take over what it did; Linux and Mac follow one rule |
 
 Windows' own `.xll` and `.dll` files, COM add-ins and RTD servers never run on a Mac. They are refused with a message.
@@ -276,10 +276,12 @@ xcrun stapler staple DNA-Calc-<version>-macos-arm64.dmg
 spctl --assess --type execute --verbose "DNA Calc.app"
 ```
 
-The entitlements are `com.apple.security.cs.allow-jit` and, so that people's own add-ins can load,
-`com.apple.security.cs.disable-library-validation`. Leave both out until step 6 needs them: Apple's gatekeeper looks
-harder at a program that has the second. Read Apple's current page on notarization before the first try; these commands were written
-without a Mac.
+The entitlements are `com.apple.security.cs.allow-unsigned-executable-memory` and, so that people's own add-ins can load,
+`com.apple.security.cs.disable-library-validation`. **Without the first, macOS ends the program at its first macro** (tried
+with the hardened runtime and a local signature). The narrower `com.apple.security.cs.allow-jit` is not enough: it covers
+memory asked for with `MAP_JIT`, and Cranelift 0.133 asks without it. With `Backend::Interpreter` in `default_backend` the
+first is not needed. Leave the second out until people use such add-ins: Apple's gatekeeper looks harder at a program that has it. Read
+Apple's current page on notarization before the first try; these commands were written without a Mac.
 
 Done when the `.dmg` from a download opens on a Mac that has never seen DNA Calc, installs by dragging, and opens a
 workbook with a double-click.
@@ -607,5 +609,6 @@ Add a line for each step you did: date, macOS version, Mac model, commit, what y
 | 2026-12-27 | step 5 | Mac with M3 Ultra, macOS 27.3 | 196bb99b8 | Finder's Open With starts the program with the workbook, and opens a second one in a window of its own |
 | 2026-12-28 | tests and values, `every-system` | GitHub's machines: M Mac (macOS 15), Intel Mac (macOS 26), Linux and Windows, each on x64 and ARM | 638c58ea5 (values), 9473b9aad (tests) | the same questions on all six: 2.6 million answers of the engine, functions, macros and models, and 38 printed pages; no answer and no page differs. All tests pass on the Intel Mac in run 52246197915; on the M Mac two of three parts so far, because no machine was free for the third |
 | 2026-12-28 | the page in Safari | the same Mac with macOS 15 | c5a55689b | The machine has no graphics chip, so Safari waits 15 seconds for each WebGL drawing. With the sheet as a table its cases run (`program.yml`, part `safari`) |
+| 2026-12-30 | step 4 | Mac with M3 Ultra, macOS 27.3 | 588c3093ff, with changes | the process of a window's page was ended by hand: the window stayed blank for good. Now it loads its page again, with the workbook as it was. Tried: a new workbook, a file (then saved), two windows, before the page had connected, twice within 30 seconds (it says so first), and the program ended afterwards (the recovery offers all edits). Whether this was the blank window of 25 December is not known |
 
 The project's own work item is dc-17spk.23. Commit messages of its own people begin with it; yours need not.

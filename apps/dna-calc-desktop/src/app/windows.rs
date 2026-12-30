@@ -43,6 +43,10 @@ const LOOK: Duration = Duration::from_millis(200);
 const REST: Duration = Duration::from_secs(2);
 const BETWEEN_COPIES: Duration = Duration::from_secs(20);
 
+/// A page that ends this soon after it came back would do so again and again: the person hears of it in between.
+#[cfg(target_os = "macos")]
+const SOON: Duration = Duration::from_secs(30);
+
 impl Windows {
     pub(super) fn new(debugging: bool) -> Self {
         Self {
@@ -81,6 +85,10 @@ impl App {
     /// Once per tick.
     pub(super) fn tend_windows(self: &Rc<Self>) {
         let answering = !self.serving.borrow().is_empty() || super::HOLDING.get() || self.in_vba_break();
+        #[cfg(target_os = "macos")]
+        if !answering {
+            self.bring_pages_back();
+        }
         if answering || self.with_shown_host(|host| host.busy()).unwrap_or(true) {
             return;
         }
@@ -136,6 +144,45 @@ impl App {
             // A large workbook takes the program's time at most now and then.
             window.next_copy.set(Instant::now() + BETWEEN_COPIES.max(now.elapsed() * 50));
         }
+    }
+
+    /// A window whose page ended is blank. It gets the page again, with its workbook as it is: that is the program's, and
+    /// nothing of it was lost.
+    #[cfg(target_os = "macos")]
+    fn bring_pages_back(&self) {
+        for window in self.open_windows() {
+            if !window.page_ended.get() {
+                continue;
+            }
+            let _for = self.serving(&window);
+            // Before a page had connected there may be no workbook yet, and none to wait for.
+            if self.with_shown_host(|host| host.busy()).unwrap_or(false) {
+                continue;
+            }
+            let Ok(mut carrier) = window.skin.try_borrow_mut() else { continue };
+            window.page_ended.set(false);
+            eprintln!("dna-calc-desktop: the page's process ended; the page loads again");
+            if let Some(wire) = carrier.leave_page() {
+                window.given.replace(Some(wire));
+                window.journal_anew.set(true);
+            }
+            drop(carrier);
+            let soon = window.page_again.replace(Some(Instant::now())).is_some_and(|last| last.elapsed() < SOON);
+            if soon {
+                self.tell("DNA Calc's page stopped working again. Your workbook is still open: choose OK to show it once more, and then save it.");
+            }
+            if let Err(why) = window.load_again(&self.options, window.journal_anew.get()) {
+                eprintln!("dna-calc-desktop: the page does not load again: {why}");
+            }
+        }
+    }
+
+    /// The journal of a page that took the place of one that ended begins with the workbook as it is now.
+    pub(super) fn begin_journal_anew(&self) {
+        let unsaved = self.shown_file().is_some_and(|file| file.unsaved);
+        let Some((name, at, bytes)) = self.with_shown_host(|host| host.copy_for_recovery()).flatten() else { return };
+        let what = if unsaved { format!("kept:{}", serde_json::json!([name, at])) } else { format!("opened:{name}") };
+        self.post(&format!("desktop:{what}"), Some(&bytes));
     }
 
     /// The person went to another window: its workbook is the active one.

@@ -368,7 +368,9 @@ impl Region<'_> {
         let Some(&end) = free.last() else { return };
         let Some((_, source)) = self.cells.range(Key(at.0, at.1, row, 0)..at).rev().find(|(_, cell)| !empty(cell)) else { return };
         let leaves = matches!(source.shown.value, RawValue::Text(_)) && !source.wrap_text && !source.alignment.shrink
-            && source.alignment.rotation == 0 && source.draws_text() && matches!(horizontal(source), H::Left | H::Center);
+            && source.draws_text() && matches!(horizontal(source), H::Left | H::Center | H::CenterAcrossSelection);
+        let turned = source.alignment.rotation != 0;
+        let leaves = if turned { matches!(source.shown.value, RawValue::Text(_)) && source.draws_text() && source.alignment.rotation != CellAlignment::STACKED } else { leaves };
         // Columns that are not printed end the text, and so does a merged area on the way.
         let printed = |column: u32| self.layout.width(column) == 0. || self.paper.print.plan.pages.iter().flat_map(|page| &page.regions)
             .any(|region| (region.area.0.2..=region.area.1.2).contains(&row) && (region.area.0.3..=region.area.1.3).contains(&column));
@@ -380,6 +382,14 @@ impl Region<'_> {
         let column = source.at.3;
         let cell = Space { x0: self.x(column), y0: self.y(row), x1: self.x(column + 1), y1: self.y(row + 1) };
         let shown = Space { x0: self.x(first), x1: self.x(end + 1), ..cell };
+        if turned {
+            // The clip is all that this page shows of it.
+            return self.turned(source, &source.text, &Room { cell, shown, merged: true }, &[], &[], faces, out);
+        }
+        let mut cell = cell;
+        if horizontal(source) == H::CenterAcrossSelection {
+            cell.x1 = (column + 1..=MAX_COLUMNS).take_while(|&next| self.across(source, next)).last().map_or(cell.x1, |last| self.x(last + 1));
+        }
         let style = self.style(source);
         let line = self.parts(source, (0, source.text.len()), 1.);
         let width = length(&line);
@@ -389,6 +399,12 @@ impl Region<'_> {
         }
         crossed.extend(free.iter().copied().take_while(|&column| self.x(column + 1) < x + width).map(|column| (row, column)));
         self.write(&line, Place { x, baseline: self.baseline(source, style, cell), clip: Some(shown.rect()), turn: None, stretch: 0. }, faces, out);
+    }
+
+    /// The cell in `column` of the row of `cell` is empty, and the text of a cell before it is centered over it too.
+    fn across(&self, cell: &WorkbookCell, column: u32) -> bool {
+        self.cells.get(&Key(cell.at.0, cell.at.1, cell.at.2, column))
+            .is_some_and(|next| empty(next) && next.alignment.horizontal == H::CenterAcrossSelection)
     }
 
     fn look<'a>(&'a self, cell: &'a WorkbookCell, style: Style<'a>) -> Look<'a> {
@@ -545,11 +561,10 @@ impl Region<'_> {
         let mut clip = clip;
         if align == H::CenterAcrossSelection && !room.merged {
             // Over the next cells of the selection, which are empty and aligned the same way.
-            let end = right.iter().take_while(|&&column| self.cells.get(&Key(cell.at.0, cell.at.1, cell.at.2, column))
-                .is_some_and(|next| next.alignment.horizontal == H::CenterAcrossSelection)).last();
-            if let Some(&end) = end {
+            // Those on the next page count for its place too.
+            let end = (cell.at.3 + 1..=MAX_COLUMNS).take_while(|&column| self.across(cell, column)).last();
+            if let Some(end) = end {
                 space.x1 = self.x(end + 1);
-                clip = Some(space.rect());
                 crossed.extend(right.iter().take_while(|&&column| column < end).chain([&cell.at.3]).map(|&column| (cell.at.2, column)));
             }
         }
@@ -583,8 +598,12 @@ impl Region<'_> {
         };
         let width = length(&line);
         let x = self.start(cell, width, space, style, beside);
+        space.x1 = space.x1.min(self.x(self.region.area.1.3 + 1));
+        if align == H::CenterAcrossSelection && !room.merged {
+            clip = Some(space.rect());
+        }
         let runs_over = matches!(cell.shown.value, RawValue::Text(_)) && !cell.alignment.shrink && !room.merged
-            && matches!(align, H::Left | H::Center | H::Right);
+            && matches!(align, H::Left | H::Center | H::Right | H::CenterAcrossSelection);
         if runs_over {
             // Over the empty cells beside it, as far as the text goes.
             let (from, to) = (x, x + width);
@@ -593,7 +612,7 @@ impl Region<'_> {
                     break;
                 }
                 crossed.insert((cell.at.2, column - 1));
-                space.x1 = self.x(column + 1);
+                space.x1 = self.x(column + 1).max(space.x1);
             }
             for &column in left {
                 if space.x0 <= from {
@@ -641,13 +660,13 @@ impl Region<'_> {
             }
             return;
         }
-        // It may go on over an empty cell beside it, never over the next row.
+        // It may go on over the empty cells on both sides, never over the next row.
         let mut clip = room.shown;
         if !room.merged {
-            if rotation > 0 && let Some(&end) = right.last() {
+            if let Some(&end) = right.last() {
                 clip.x1 = self.x(end + 1);
             }
-            if rotation < 0 && let Some(&end) = left.last() {
+            if let Some(&end) = left.last() {
                 clip.x0 = self.x(end);
             }
         }

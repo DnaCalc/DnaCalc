@@ -8015,11 +8015,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=B60]", "WWWWWWWWWWWWWWWW")),
         ],
         checks: &[
-            Check::Js("the off-page calculated text now fits", r#"(() => {
-                const cell = document.querySelector('[data-cell=B60]');
-                const long = cell.querySelector('.dna-overflow-text > span');
-                return (long ? long.getBoundingClientRect().right < cell.getBoundingClientRect().right : cell.scrollWidth <= cell.clientWidth);
-            })()"#),
+            // Excel's width for these letters in Aptos Narrow, twelve pixels each and eleven for the cell. The font that stands in for it here draws them wider.
+            Check::Js("the column is as wide as Excel makes it for the off-page calculated text",
+                "Math.round(document.querySelector('[data-cell=B60]').getBoundingClientRect().width) === 203"),
             Check::Value("formula-bar", "=REPT(\"W\",16)"),
             Check::Js("reading the source does not write to the workbook", "__dnaProbe().stamp.model === 4"),
         ],
@@ -27686,7 +27684,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Value("[data-field='function-arguments.1']", "2")),
             Action::Wait(Check::TextContains("[data-dialog='function-arguments']", "SndArg")),
             Action::Wait(Check::TextContains("[data-dialog='function-arguments']", "A test function for VBA IntelliSense - from an xlam")),
-            Action::Wait(Check::TextContains("function-result", "Not shown: it calls a function from VBA")),
+            // It calls them for its result (owner, 2026-12-29).
+            Action::Wait(Check::TextContains("function-result", "Formula result = 3")),
             Action::Click("dialog-cancel"),
             Action::Wait(Check::Absent("dialog")),
             Action::KeyChord("\u{e00a}\u{e008}", "e"),

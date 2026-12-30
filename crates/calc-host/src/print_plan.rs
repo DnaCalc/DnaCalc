@@ -7,6 +7,7 @@ use crate::HostState;
 use crate::printing::{Geometry, PageBreak as ModelBreak, PageSettings, PrintLimits, PrintPlan, paginate_within};
 use crate::value::{CellKey, GridArea};
 use calc_session_types::grid::Area;
+use calc_session_types::metrics::GridMetrics;
 use calc_value::SheetId;
 use std::collections::BTreeMap;
 
@@ -93,7 +94,16 @@ impl Spans {
     }
 }
 
-/// The print ranges: the print area, else the used area, formatted cells and merges, extended to
+/// The last row and column of `area` that aren't hidden; `None` where no cell of it shows.
+pub(crate) fn last_shown(metrics: &GridMetrics, area: GridArea) -> Option<(u32, u32)> {
+    let (first, last) = (area.first(), area.last());
+    // Asked for each cell of the sheet: only an area of more rows or columns needs a search.
+    let row = if first.row() == last.row() { last.row() } else { metrics.visible_row(last.row(), false, last.row()) };
+    let column = if first.column() == last.column() { last.column() } else { metrics.visible_col(last.column(), false, last.column()) };
+    (row >= first.row() && column >= first.column() && metrics.height(row) > 0. && metrics.width(column) > 0.).then_some((row, column))
+}
+
+/// The print ranges: the print area, else the used area, formatted cells, merges and the columns that text runs into, extended to
 /// `extent` (the last row and column a drawing reaches; `(0, 0)` for none).
 pub fn print_areas(
     host: &HostState,
@@ -154,14 +164,20 @@ pub fn print_areas(
             right = right.max(metrics.col_at(x - 1e-7, calc_value::MAX_COLUMNS));
         }
     }
-    if let Some(a) = host.used_area(sheet) {
-        bottom = bottom.max(a.last().row());
-        right = right.max(a.last().column());
-    }
+    // Nothing in a hidden row or column adds pages, and of a larger area only the part that shows does (Excel for Mac 16.118:
+    // tests/fixtures/print-hidden).
+    let layout = calc_session_types::metrics::sheet_metrics(Some(geometry.bands()));
+    let mut take = |area: GridArea| {
+        if let Some((row, column)) = last_shown(&layout, area) {
+            bottom = bottom.max(row);
+            right = right.max(column);
+        }
+    };
+    let used = host.occupied_areas(sheet);
+    used.iter().copied().for_each(&mut take);
     for line in host.model().definitions().sparklines(sheet).iter().flat_map(|group| &group.sparklines) {
         if let Some(cell) = host.sparkline_cell(sheet, &line.cell) {
-            bottom = bottom.max(cell.row());
-            right = right.max(cell.column());
+            take(GridArea::cell(cell));
         }
     }
     // Only a fill (white too) or a border adds pages: of a cell of its own, or of whole columns, which count to the right
@@ -174,14 +190,15 @@ pub fn print_areas(
     let background = corner.map(|region| region.format);
     let mut rows = Spans::default();
     let mut columns = Spans::default();
+    let mut filled = 0;
     for (area, format) in regions.iter().map(|region| (region.area, region.format)) {
         if area.last().column() == calc_value::MAX_COLUMNS {
             rows.add(format, area.first().row(), area.last().row());
         } else if area.last().row() == calc_value::MAX_ROWS {
             columns.add(format, area.first().column(), area.last().column());
             // Columns that look as the sheet does to its last cell are its background.
-            if background != Some(format) {
-                right = right.max(area.last().column());
+            if background != Some(format) && let Some((_, column)) = last_shown(&layout, area) {
+                filled = filled.max(column);
             }
         }
     }
@@ -189,13 +206,15 @@ pub fn print_areas(
         if rows.hold(format, area.first().row(), area.last().row()) || columns.hold(format, area.first().column(), area.last().column()) {
             continue;
         }
-        bottom = bottom.max(area.last().row());
-        right = right.max(area.last().column());
+        take(area);
     }
-    for a in &geometry.merges {
-        bottom = bottom.max(a.1.2);
-        right = right.max(a.1.3);
-    }
+    let mut merges = host.merged_areas(sheet);
+    merges.retain(|&merge| last_shown(&layout, merge).is_some());
+    merges.iter().copied().for_each(&mut take);
+    right = right.max(filled);
+    // Text goes on over the empty cells beside it to its end.
+    let metrics = crate::printing::printer_metrics(geometry, 1., 1);
+    right = crate::text_reach::last_column(host, sheet, &metrics, &used, &merges, right);
     if bottom == 0 || right == 0 {
         return Ok(Vec::new());
     }

@@ -821,6 +821,9 @@ impl App {
                     if let Some((name, bytes)) = window.opened.take() {
                         self.post(&format!("desktop:opened:{name}"), Some(&bytes));
                     }
+                    if window.journal_anew.take() {
+                        self.begin_journal_anew();
+                    }
                 }
                 Err(why) => {
                     eprintln!("dna-calc-desktop: {why}");
