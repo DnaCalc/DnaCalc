@@ -1,0 +1,10 @@
+A1 = "<r><x>+2</x><x>3</x></r>"
+A2 = "<r><x>2E1</x><x>3</x></r>"
+A3 = "<r><x>2</x><x>3</x></r>"
+A4 = "<r><x p='+2'>A</x><x p='3'>B</x></r>"
+=SUM(FILTERXML(A1,"//x[.>0]"))
+=SUM(FILTERXML(A2,"//x[.>0]"))
+=SUM(FILTERXML(A3,"//x[.>0]"))
+=FILTERXML(A4,"//x[@p>0]")
+=FILTERXML(A1,"//x")
+=FILTERXML("<x>+2</x>","//x[.>0]")

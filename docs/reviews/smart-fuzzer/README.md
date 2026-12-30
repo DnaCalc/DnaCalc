@@ -5,5 +5,6 @@ Each row links to a comparison repeated in a fresh Excel workbook. The commit id
 | State | What goes wrong | Function | Commit |
 |---|---|---|---|
 | Open | [The first amount is 10 instead of 30](group-blank-first.md) when a descending table summary has a blank category | GROUPBY | `5af6e4300` |
+| Open | [A sum is 5 instead of 3](xml-numeric-filter.md) when an XML filter compares +2 or 2E1 with zero | FILTERXML | `5af6e4300` |
 | Open | [A date in a report becomes 15 March 2023 instead of 2023-03-15](system-sections.md) when a later format section uses the system date or time | TEXT | `5af6e4300` |
 | Open | [A time code that Excel rejects lets a report show a value](short-time.md) even when the invalid section is unused | TEXT | `5af6e4300` |
