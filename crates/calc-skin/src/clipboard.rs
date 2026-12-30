@@ -248,11 +248,12 @@ pub fn file_name(rows: usize, columns: usize, separator: Separator) -> String {
     format!("formula-result-{rows}x{columns}.{}", separator.extension())
 }
 
-/// A name for text on the clipboard: its length and an FNV-1a hash. Line ends and the last line end don't count, because they
-/// can differ by platform. It tells one text from another; it is no protection against a made-up text.
+/// A name for text on the clipboard: its length and an FNV-1a hash. How lines end doesn't count, nor whether the last one
+/// does, because that can differ by platform; every other line end is a row. It
+/// tells one text from another; it is no protection against a made-up text.
 pub fn text_name(text: &str) -> String {
     let plain = text.replace("\r\n", "\n").replace('\r', "\n");
-    let plain = plain.trim_end_matches('\n');
+    let plain = plain.strip_suffix('\n').unwrap_or(&plain);
     let hash = plain.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3));
     format!("{:x}-{hash:016x}", plain.len())
 }
@@ -344,7 +345,7 @@ mod tests {
         let name = text_name("17\r\n29\r\n");
         assert_eq!(name, text_name("17\n29"));
         assert_eq!(name, text_name("17\r29\r"));
-        for other in ["", "17", "29\r\n17\r\n", "17\t29", "17\r\n28\r\n", "17\r\n\r\n29\r\n"] {
+        for other in ["", "17", "29\r\n17\r\n", "17\t29", "17\r\n28\r\n", "17\r\n\r\n29\r\n", "17\r\n29\r\n\r\n"] {
             assert_ne!(name, text_name(other), "{other:?}");
         }
     }

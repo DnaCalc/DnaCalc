@@ -1127,7 +1127,7 @@
     {"args":null,"chords":[{"chord":"3","layer":"view","when":"block:what-if"}],"does":"Goes to the question of What-if that finds the input value for a target.","enabled_when":"block:what-if","id":"what-if.takes","label":"What does it take?"},
     {"args":null,"chords":[{"chord":"Alt+Shift+F11","layer":"view","when":"!editing && !mode:key-tips"}],"does":"Opens the Workshop over the window: what the person writes macros, .NET, Python, Java and JavaScript add-ins in, and their projects.","enabled_when":"!editing && !mode:key-tips","id":"workshop.open","label":"Workshop: editors for macros, Python and add-in projects"}
   ],
-  "contract": "1.120",
+  "contract": "1.121",
   "examples": [
     {"file":"examples/calm-review.dnaskin.json","schema":"dna.skin/1"},
     {"file":"examples/classic-and-app.dnaarrangement.json","schema":"dna.arrangement/1"},
