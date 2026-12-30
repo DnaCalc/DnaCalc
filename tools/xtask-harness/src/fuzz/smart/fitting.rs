@@ -237,6 +237,48 @@ fn delimited(split: bool, out: &mut [Value], rng: &mut Rng) {
     }
 }
 
+/// A small ledger with at least one line in the intersection. Two other
+/// lines miss just the first or just the second condition.
+fn intersecting(count: bool, out: &mut [Value], rng: &mut Rng) {
+    let rows = 5 + rng.gen_range(8);
+    let line = rng.gen_range(rows);
+    let horizontal = rng.chance(0.2);
+    let range = |values: Vec<Value>| {
+        if horizontal {
+            json!({ "range": [values] })
+        } else {
+            json!({ "range": values.into_iter().map(|v| [v]).collect::<Vec<_>>() })
+        }
+    };
+    let first = usize::from(!count);
+    if !count {
+        out[0] = range((0..rows).map(|_| hex_f64(whole(rng, 1, 1000))).collect());
+    }
+    for (i, pair) in out[first..].chunks_exact_mut(2).enumerate() {
+        let (test, yes, no) = match rng.gen_range(6) {
+            0 => (json!("paid"), json!("Paid"), json!("Pending")),
+            1 => (json!("E*"), json!("East"), json!("West")),
+            2 => (json!("<>closed"), json!("Open"), json!("Closed")),
+            3 => (json!("A~*"), json!("A*"), json!("AB")),
+            _ => {
+                let cut = whole(rng, 2, 99);
+                (json!(format!(">={cut}")), hex_f64(cut), hex_f64(cut - 1.0))
+            }
+        };
+        let cell = |r| {
+            let hit = match (r + rows - line) % rows {
+                0 => true,
+                1 => i != 0,
+                2 => i != 1,
+                _ => rng.chance(0.6),
+            };
+            if hit { yes.clone() } else { no.clone() }
+        };
+        pair[0] = range((0..rows).map(cell).collect());
+        pair[1] = test;
+    }
+}
+
 /// A part of `text`, by whole characters.
 fn part(text: &str, rng: &mut Rng) -> String {
     let letters: Vec<char> = text.chars().collect();
@@ -257,6 +299,10 @@ pub fn fit(spec: &MergedSpec, out: &mut [Value], rng: &mut Rng) {
 
     if matches!(function, "TEXTSPLIT" | "TEXTBEFORE" | "TEXTAFTER") && rng.chance(0.75) {
         delimited(function == "TEXTSPLIT", out, rng);
+        return;
+    }
+    if matches!(function, "SUMIFS" | "AVERAGEIFS" | "COUNTIFS" | "MINIFS" | "MAXIFS") && given >= 4 && rng.chance(0.6) {
+        intersecting(function == "COUNTIFS", out, rng);
         return;
     }
     if let (Some(0), Some(1), Some(2)) = (named("database"), named("field"), named("criteria")) {
@@ -470,6 +516,36 @@ mod tests {
                 })
                 .count();
             assert!(reached >= 8, "{function} reached only {reached} of 96");
+        }
+    }
+
+    #[test]
+    fn removing_either_condition_changes_the_answer() {
+        use crate::fuzz::smart::excel;
+        for function in ["SUMIFS", "AVERAGEIFS", "COUNTIFS", "MINIFS", "MAXIFS"] {
+            let first = usize::from(function != "COUNTIFS");
+            let mut cases = everyday_cases(function, 7);
+            cases.retain(|case| case.args.len() >= first + 4);
+            let answers = excel::ours(&cases, &excel::usual_settings());
+            let without = |index: usize| {
+                let mut shorter = cases.clone();
+                for case in &mut shorter {
+                    case.args.drain(index..index + 2);
+                }
+                excel::ours(&shorter, &excel::usual_settings())
+            };
+            let mut different = 0;
+            for ((both, left), right) in answers.iter().zip(without(first + 2)).zip(without(first)) {
+                if let (Some(b), Some(l), Some(r)) =
+                    (super::number(&both["value"]), super::number(&left["value"]), super::number(&right["value"]))
+                    && b != 0.0
+                    && b != l
+                    && b != r
+                {
+                    different += 1;
+                }
+            }
+            assert!(different >= 3, "{function}: both conditions mattered only {different} times");
         }
     }
 
