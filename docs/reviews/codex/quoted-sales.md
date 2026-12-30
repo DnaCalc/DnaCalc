@@ -25,6 +25,8 @@ bash docs/reviews/codex/cases/macros.sh quoted-sales
 
 Both VBA backends gave the table on clean isolated master `487f6c21b10b0bd94f058cc0533047cc2b9bef87`, Linux x86-64, Rust 1.94.1, automatic calculation, en-US, no random input. Excel was unavailable. Its recorded [named single-cell reference](../../../crates/calc-host/tests/fixtures/engine/creator-span-named/excel.json) and [quotes on renamed sheets](../../../crates/calc-host/tests/fixtures/engine/sheet-quotes/excel.json) cover the two controls separately.
 
+**Excel also has a recording of the combination.** On build 16.0.20729.20116, [opening a quoted name](../../../crates/calc-host/tests/fixtures/engine/ms-inorder-opened/excel.json) gives 3 for `SUM(Parts)` and 2 for `SHEETS(Parts)`. The sum rises to 6 after an edit and stays 6 through removing and restoring the space. In [the spelling comparison](../../../crates/calc-host/tests/fixtures/engine/ms-inorder-rewrite/excel.json), steps 4–6 alternate `$A$1`, `$A$1:$A$1` and `$A$1` with the quotes unchanged. Excel keeps 11. Replaying on `402f727bf` gave `#REF!`, 11 and `#REF!`. These recordings cover the named sum, not the COUNT or IFERROR formulas above.
+
 ## What distinguishes the failure
 
 Without VBA, `SUM(Revenue)` and `SHEETS(Revenue)` gave `#REF!` and `COUNT(Revenue)` gave 0. Undo restored all three. Redo brought back the errors. After reopening the XLSX, changing 29 to 37 raised the direct sum to 54 while the named total still showed 0 with `IFERROR`.
