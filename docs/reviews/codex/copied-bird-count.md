@@ -37,4 +37,23 @@ In 16 additional host runs I varied the tab name, whether the source was reopene
 
 [The table rename check](../../../crates/calc-fml/src/reference/structured.rs#L347-L359) looks at every token in a qualified reference. Calling [rename_table](../../../crates/calc-fml/src/reference/structured.rs#L248-L258) for `Birds` on just `Birds!A1` returns “A reference names the table with a workbook or worksheet before it”. Here `Birds` is the worksheet and `A1` is a cell. The same error on the full C1 formula prevents the separate `Birds[Count]` from changing. [Sheet copy discards the error](../../../crates/calc-host/src/sheet_copy.rs#L253-L257) and [keeps the original input](../../../crates/calc-host/src/sheet_copy.rs#L272-L287).
 
-Related paths to check: [copying a whole table](../../../crates/calc-host/src/copy.rs#L1964-L1978) and [renaming a table](../../../crates/calc-host/src/tables.rs#L1901-L1911). The latter passes the error back. This example needs no workbook names or second workbook, unlike [the cross-workbook case](copied-revenue.md).
+[Renaming a table](../../../crates/calc-host/src/tables.rs#L1901-L1911) passes the error back. This example needs no workbook names or second workbook, unlike [the cross-workbook case](copied-revenue.md).
+
+## A pasted table passes the mistake to new rows
+
+The two tables can agree at first. The copy saves the wrong formula for **rows that do not exist yet**.
+
+1. Start again with 100 in `Birds!A1`. On `Sheet1`, enter `Count` and `Observed` in A1:B1 and 7 in A2. Make A1:B2 a table named `Birds`.
+2. Enter `=SUM(Birds[Count])+Birds!$A$1` in B2. Copy A1:B2 and use Paste Special, All at D1. Both B2 and E2 give 107.
+3. Save as XLSX, reopen and rebuild. Enter 13 in D3 to extend the copy. Both E2 and the new E3 should give 7 + 13 + 100 = 120. Both give 107.
+4. Change A2 in the original to 41. B2 should now give 141. E2 and E3 change to 141 too. With the second tab named `Nests` instead, both stay at 120.
+
+Run the [case](cases/entry.rs#L1778-L1822) with the same tools as above:
+
+```sh
+bash docs/reviews/codex/cases/entry.sh pasted_bird_column target/bird-check
+```
+
+On `416aede2009f95859df2640ae78ddcfd5d7de0b6` the final assertion fails. [Paste](../../../crates/calc-host/src/copy.rs#L1964-L1978) also discards the table rename error. It uses the same rewrite for [the table's formula rule](../../../crates/calc-host/src/copy.rs#L2335-L2343) as for the cells. The XLSX table `Birds3` contains `SUM(Birds[Count])+Birds!$A$1` in `calculatedColumnFormula`. [Adding a row](../../../crates/calc-host/src/tables.rs#L329-L354) reads that rule. The `Nests` file has `SUM(Birds3[Count])+Nests!$A$1` there.
+
+In 64 further trials I changed the copy's 7 to 29, used Undo and Redo, reopened, resized the table and entered 13. I tested both whole-table paste and worksheet copy, with and without quotes around the tab name. All eight sums with `Birds` or `BIRDS` as the tab gave 107 instead of 142. In 16 more trials using `Birds[@Count]` or just `[@Count]`, the new row gave `#VALUE!` instead of 113. The original table has no third row. All 32 trials with `Nests` or `Birds2` and the eight remaining direct-cell controls worked. A second save, reopen and rebuild after editing the original preserved every result.

@@ -1774,3 +1774,49 @@ fn copied_bird_count() {
     });
     assert_eq!(totals, [[129f64.to_bits(); 4]; 2]);
 }
+
+#[test]
+fn pasted_bird_column() {
+    let totals = ["Nests", "Birds"].map(|tab| {
+        let (host, sheet) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut commit = edits(&host, &port);
+        let mut change = |op| commit(vec![Change::Model(op)]).unwrap();
+        let at = |row, col| Key(sheet.0, sheet.1, row, col);
+        let put = |at, text: &str| ModelChange::Enter { at, text: text.into(), over: false };
+        change(ModelChange::InsertWorksheetAfter { after: sheet });
+        let other = host.with_session(SelectionCause::Open, |b| Sheet::of(b.host().sheets()[1].id()));
+        change(ModelChange::RenameSheet { sheet: other, name: tab.into() });
+        change(put(Key(other.0, other.1, 1, 1), "100"));
+        change(put(at(1, 1), "Count"));
+        change(put(at(1, 2), "Observed"));
+        change(put(at(2, 1), "7"));
+        let from = Area(at(1, 1), at(2, 2));
+        change(ModelChange::CreateTable { selected: from, headers: true, style: None, name: Some("Birds".into()) });
+        change(put(at(2, 2), &format!("=SUM(Birds[Count])+{tab}!$A$1")));
+        let workbook = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+        port.run(Operation::CopyCells { workbook, copy: 1, from }).unwrap();
+        change(ModelChange::PasteCopied {
+            copy: 1, to: Area(at(1, 4), at(1, 4)),
+            contents: PasteContents::Special { part: PastePart::All, transpose: false, skip_blanks: false, arithmetic: None },
+        });
+
+        let mut bytes = Vec::new();
+        host.with_session(SelectionCause::Open, |b| b.save_copy(&Default::default(), &mut bytes).unwrap());
+        let mut book = HostSession::open(Arc::new(MemorySource::new(bytes)), &Default::default(), Default::default()).unwrap();
+        assert!(book.dispatch(calc_host::SkinIntent::Rebuild).accepted());
+        while book.has_pending_calculation() { book.advance_calculation(); }
+        let id = book.host().sheets()[0].id();
+        let cell = |row, col| CellKey::new(id, row, col).unwrap();
+        let pair = |b: &HostSession| [2, 3].map(|r| calculated(b, cell(r, 5)));
+        assert_eq!(calculated(&book, cell(2, 5)), 107.);
+        enter(&mut book, cell(3, 4), "13");
+        let grown = pair(&book);
+        enter(&mut book, cell(2, 1), "41");
+        assert_eq!(calculated(&book, cell(2, 2)), 141.);
+        let after = pair(&book);
+        println!("{tab}: E3 {:?}, E2:E3 {grown:?}, after editing A2 {after:?}", book.host().shown_formula(cell(3, 5)));
+        [grown, after]
+    });
+    assert_eq!(totals, [[[120.; 2]; 2]; 2]);
+}
