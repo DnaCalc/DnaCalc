@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-csefit-rows",
+  "shape": [
+    "csefit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "INDEX function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/index-function",
+    "statement": "INDEX can return a value or a reference. Test how the surrounding function handles several positions in a legacy array."
+  },
+  "description": "Use zero as the column or row index to select complete rows or columns.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 4,
+          "B1": 10,
+          "B2": 20,
+          "B3": 40,
+          "J1": "=SUM(E1:E3)",
+          "J2": "=SUM(G1:H1)"
+        },
+        "arrays": [
+          [
+            "E1:E3",
+            "=SUM(INDEX(A1:B3,{1;2;3},0))"
+          ],
+          [
+            "G1:H1",
+            "=SUM(INDEX(A1:B3,0,{1,2}))"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",5],
+    ["set","Grid!B3",3],
+    ["set","Grid!A2",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

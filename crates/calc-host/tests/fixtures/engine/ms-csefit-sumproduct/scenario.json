@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-csefit-sumproduct",
+  "shape": [
+    "csefit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "INDEX function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/index-function",
+    "statement": "INDEX can return a value or a reference. Test how the surrounding function handles several positions in a legacy array."
+  },
+  "description": "Use SUMPRODUCT on the same indexed values. Check both the fixed and dynamic outputs.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 4,
+          "G1": "=SUMPRODUCT(INDEX(A1:A3,{1;2;3}))"
+        },
+        "arrays": [
+          [
+            "D1:D3",
+            "=SUMPRODUCT(INDEX(A1:A3,{1;2;3}))"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",5],
+    ["set","Grid!A2",null],
+    ["set","Grid!A2",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

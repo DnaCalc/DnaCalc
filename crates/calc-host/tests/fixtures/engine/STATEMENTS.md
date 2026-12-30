@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **1151 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1194 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 1151 or select a group](#run-from-the-repository-root).
+[Run all 1194 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,90 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### Fixed arrays, indexed subtotals and row-major calculation
+
+Microsoft describes [clipping and padding in Ctrl+Shift+Enter arrays](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-vs-legacy-cse-array-formulas) and says [INDEX can return a value or reference](https://support.microsoft.com/en-us/excel/functions/index-function). Exceljet shows [a selector wrapped in N and IF](https://exceljet.net/formulas/return-array-with-index-function) and [a visibility test using SUBTOTAL and OFFSET](https://exceljet.net/formulas/count-visible-rows-with-criteria). The comparisons below use our own fixed rectangles, edits and calculation sequences. State 0 is the reopened book. Later state numbers count steps from 1.
+
+#### What reaches the outer function
+
+- [Sum](ms-csefit-sum/scenario.json) puts `=SUM(INDEX(A1:A3,{1;2;3}))` in D1:D3 with inputs 1, 2 and 4. Excel opens with 1, 2, 4. DNA Calc repeats 7. D1 differs at the bit level (`3ff0000000000000` versus `401c000000000000`) and F1 totals 7 versus 21. A division error in A2 affects just D2 in Excel and all three outputs in DNA. Even [one fixed cell](ms-csefit-one/scenario.json) gives 1 versus 7. The [dynamic formula](ms-csefit-dynamic/scenario.json) agrees.
+- [Shape](ms-csefit-shape/scenario.json) repeats the Excel column across the target, pads the extra row with `#N/A` and clips a short target to 1, 2. DNA fills both rectangles with 7. [Complete rows and columns](ms-csefit-rows/scenario.json) and [perpendicular selectors](ms-csefit-matrix/scenario.json) distinguish a separate sum per selection from one total for the rectangle. Excel sums the six cells in the latter output to 77 versus 462 in DNA.
+- Adding zero [after INDEX](ms-csefit-outside/scenario.json) gives agreement. Adding it [inside INDEX](ms-csefit-inside/scenario.json) does not. In the [selector test](ms-csefit-coerce/scenario.json) N or IF alone leaves the difference. Nesting IF inside N gives three 7s in both engines, as does [SUMPRODUCT](ms-csefit-sumproduct/scenario.json). [MAX, PRODUCT and STDEV.S](ms-csefit-reductions/scenario.json), [OFFSET, INDIRECT and CHOOSE](ms-csefit-sources/scenario.json) and [XLOOKUP with changing keys](ms-csefit-lookup/scenario.json) probe the boundary with other functions. For example, STDEV.S opens with `#DIV/0!` versus 1.5275252316519468. OFFSET and INDIRECT separate the inputs in Excel, while CHOOSE gives 7 in both engines.
+- [Reference identity](ms-csefit-coordinate/scenario.json), [blank and criteria tests](ms-csefit-blank/scenario.json) and [formula inspection](ms-csefit-formula/scenario.json) distinguish references from values even without a sum. Excel reads row 3 and `$A$3` at D1 and E1 while DNA gives `#VALUE!` for both. Replacing a constant 2 by `=1+1` changes the status and text in Excel without changing the value.
+
+#### Visibility and calculation order
+
+- [Visible rows](ms-csefit-visible/scenario.json) uses `=SUBTOTAL(109,INDEX(B2:B4,{1;2;3}))`. Excel opens with 1, 2, 4 and returns 1, 0, 4 after hiding row 3. DNA returns three `#VALUE!` errors throughout. After filtering, editing A3 leaves the total at 5 in Excel until reapplication brings it back to 7. Both engines ignore the nested subtotals in H2. The dynamic expression gives `#VALUE!` in both. [OFFSET](ms-csefit-offset/scenario.json) agrees through hide, show, filter, edit, reapply and removal.
+- [Codes and options](ms-csefit-codes/scenario.json) contrasts manual hiding with AutoFilter. For the middle row Excel gives 0, 2, 0, 2 after hiding and 0, 0, 0, 2 after filtering, in order of SUBTOTAL 109 and 9 then AGGREGATE options 1 and 4. [Error on the hidden row](ms-csefit-hiddenerror/scenario.json), [zero and out-of-range positions](ms-csefit-indices/scenario.json) and [scalar, array and calculated arguments](ms-csefit-arguments/scenario.json) vary what the reference covers. In Excel hiding suppresses the division error, zero selects the whole column of inputs and position 4 gives `#REF!` only at that position. Scalar `2` works in both engines. Changing it to `{2}` gives Excel 2 versus DNA `#VALUE!` at open.
+- In [manual mode](ms-csefit-manual/scenario.json) hide row 3 and change B3 to 15. At step 5 ordinary range calculation gives 1, 0, 4 in Excel while H1 still holds 7. Calculating H1 at step 6 gives 5. [Row-major calculation](ms-csefit-rowmajor/scenario.json) at step 5 instead gives three errors, temporarily matching DNA. After showing the row and calculating at step 8 Excel totals 20. [Manual OFFSET](ms-csefit-manualoffset/scenario.json) matches throughout.
+- [No edit is needed](ms-csefit-ordered/scenario.json). At step 2 in manual mode Excel changes 1, 2, 4 to three 7s. Refreshing the readers gives 21, ordinary range calculation restores the three individual values and refreshing the readers restores 7. [SUBTOTAL on visible rows](ms-csefit-orderedsub/scenario.json) makes the same transition to errors and back. In [automatic mode](ms-csefit-auto/scenario.json) even two row-major calls leave the Excel array at 1, 2, 4. When [the range includes the readers](ms-csefit-scope/scenario.json) in manual mode, step 3 leaves H1 at 7 versus 21 while both arrays have three 12s. [INDEX alone](ms-csefit-direct/scenario.json) and [SUM alone](ms-csefit-plain/scenario.json) agree throughout. Microsoft describes [row-major traversal](https://learn.microsoft.com/en-us/office/vba/api/excel.range.calculaterowmajororder). These changes in the array itself are experimental observations. The [Excel driver](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/tools/excel-session/scenario-job.ps1#L276-L277) invokes the two range methods separately. These tests calculate whole arrays. Excel rejected attempts to calculate only part of one in a separate pilot.
+
+#### Which cell supplies the position
+
+- [Implicit coordinates](ms-csefit-position/scenario.json) compare ROW and COLUMN with explicit references. In [addresses](ms-csefit-coords/scenario.json), F1 reads `F1` in Excel and `E1` in DNA. [Switching axes](ms-csefit-switch/scenario.json) moves the first difference from F1 to E2. [Explicit vectors](ms-csefit-explicit/scenario.json) agree.
+- [Position as an index](ms-csefit-selector/scenario.json) returns 10 in F1 and `#REF!` in G1 in Excel against 1 in both in DNA. [Branch selection](ms-csefit-branch/scenario.json) gives 20 versus 2 at E2. [Text and offset references](ms-csefit-textref/scenario.json) give Excel errors even at the first position.
+
+#### Reading the fixed extent
+
+- Microsoft describes [the spill operator](https://support.microsoft.com/en-us/excel/spilled-range-operator) for dynamic arrays. In [the fixed case](ms-csefit-hash/scenario.json) Excel sums `D1#` to 60, as for D1:D3. DNA refuses the anchor read. This is separate from a worksheet error. Both return `#REF!` from D2#. With [one output cell](ms-csefit-single/scenario.json) both engines read 10. For [a reference via text](ms-csefit-indirect/scenario.json) Excel gives `#REF!` and DNA refuses. Clearing the target and entering the formula dynamically removes the direct refusal.
+- [Resizing the source](ms-csefit-resize/scenario.json) and [copying part of the result](ms-csefit-copy/scenario.json) test which cells count toward the extent. Excel reports three rows even for one repeated value, two values padded with `#N/A` or four clipped to three. The dynamic version grows to four. Copying one cell agrees. Copying two makes `ROWS(K1#)` read 2 in Excel at step 2 and triggers the refusal in DNA until the copy is cleared.
+
+The [legacy array roles](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/recalc.rs#L4226-L4238), [fixed-area fill rules](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/spill.rs#L191-L221) and [fixed extent marked unmodelled](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/read.rs#L3234-L3245) suggested these probes. The saved XML confirms the fixed ranges, including one-cell arrays. The counts below include repeated readings of the same condition.
+
+Replay this group with the following command.
+
+```powershell
+cargo xtask scenario --case ms-csefit-arguments --case ms-csefit-auto --case ms-csefit-blank --case ms-csefit-branch --case ms-csefit-codes --case ms-csefit-coerce --case ms-csefit-coordinate --case ms-csefit-coords --case ms-csefit-copy --case ms-csefit-direct --case ms-csefit-dynamic --case ms-csefit-explicit --case ms-csefit-formula --case ms-csefit-hash --case ms-csefit-hiddenerror --case ms-csefit-indices --case ms-csefit-indirect --case ms-csefit-inside --case ms-csefit-lookup --case ms-csefit-manual --case ms-csefit-manualoffset --case ms-csefit-matrix --case ms-csefit-offset --case ms-csefit-one --case ms-csefit-ordered --case ms-csefit-orderedsub --case ms-csefit-outside --case ms-csefit-plain --case ms-csefit-position --case ms-csefit-reductions --case ms-csefit-resize --case ms-csefit-rowmajor --case ms-csefit-rows --case ms-csefit-scope --case ms-csefit-selector --case ms-csefit-shape --case ms-csefit-single --case ms-csefit-sources --case ms-csefit-sum --case ms-csefit-sumproduct --case ms-csefit-switch --case ms-csefit-textref --case ms-csefit-visible --out target/legacy-index
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `727c33869171` were compared across 43 workbooks and 341 states. Of 2,633 formula readings, 1,244 matched and 1373 differed. DNA Calc refused 16 readings. A fresh Excel session reproduced all 341 states in 43 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-csefit-arguments](ms-csefit-arguments/scenario.json) | Compare a scalar selector, a one-item array and an array input made by adding zero. | 18 | 0 |
+| [Microsoft / Range.CalculateRowMajorOrder](https://learn.microsoft.com/en-us/office/vba/api/excel.range.calculaterowmajororder) | [ms-csefit-auto](ms-csefit-auto/scenario.json) | Repeat row-major calculation in automatic mode, then edit the middle input and repeat. | 45 | 0 |
+| [Microsoft / INDEX function](https://support.microsoft.com/en-us/excel/functions/index-function) | [ms-csefit-blank](ms-csefit-blank/scenario.json) | Count blank, numeric and matching inputs one position at a time. Distinguish empty text from a cleared cell. | 84 | 0 |
+| [Microsoft / ROW function](https://support.microsoft.com/en-us/excel/functions/row-function) | [ms-csefit-branch](ms-csefit-branch/scenario.json) | Choose a different source range below the first row. | 42 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-csefit-codes](ms-csefit-codes/scenario.json) | Compare codes 9 and 109 and two AGGREGATE options on hidden rows and filtered rows. | 84 | 0 |
+| [Microsoft / INDEX function](https://support.microsoft.com/en-us/excel/functions/index-function) | [ms-csefit-coerce](ms-csefit-coerce/scenario.json) | Wrap the INDEX selector in N alone, IF alone and both together. | 36 | 0 |
+| [Microsoft / INDEX function](https://support.microsoft.com/en-us/excel/functions/index-function) | [ms-csefit-coordinate](ms-csefit-coordinate/scenario.json) | Read row number, address and reference identity from a reordered vector with a repeated position. | 60 | 0 |
+| [Microsoft / ROW function](https://support.microsoft.com/en-us/excel/functions/row-function) | [ms-csefit-coords](ms-csefit-coords/scenario.json) | Read the address of each cell in the output. | 24 | 0 |
+| [Microsoft / Spilled range operator](https://support.microsoft.com/en-us/excel/spilled-range-operator) | [ms-csefit-copy](ms-csefit-copy/scenario.json) | Copy one result and then a column of results into fresh cells. Recalculate after an edit. | 0 | 2 |
+| [Microsoft / Range.CalculateRowMajorOrder](https://learn.microsoft.com/en-us/office/vba/api/excel.range.calculaterowmajororder) | [ms-csefit-direct](ms-csefit-direct/scenario.json) | Use INDEX without SUM under the same calculation sequence. | 0 | 0 |
+| [Microsoft / INDEX function](https://support.microsoft.com/en-us/excel/functions/index-function) | [ms-csefit-dynamic](ms-csefit-dynamic/scenario.json) | Use the same SUM expression in a dynamic formula instead of a fixed array. | 0 | 0 |
+| [Microsoft / ROW function](https://support.microsoft.com/en-us/excel/functions/row-function) | [ms-csefit-explicit](ms-csefit-explicit/scenario.json) | Switch between explicit row and column vectors. | 0 | 0 |
+| [Microsoft / INDEX function](https://support.microsoft.com/en-us/excel/functions/index-function) | [ms-csefit-formula](ms-csefit-formula/scenario.json) | Look up formula status and text at the selected positions. Replace a constant with an equal-valued formula. | 54 | 0 |
+| [Microsoft / Spilled range operator](https://support.microsoft.com/en-us/excel/spilled-range-operator) | [ms-csefit-hash](ms-csefit-hash/scenario.json) | Read a fixed array at its top left and one row below. Clear it and enter the same formula as a spill. | 0 | 2 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-csefit-hiddenerror](ms-csefit-hiddenerror/scenario.json) | Hide and restore a row containing a division error. Change the selector to omit that row. | 33 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-csefit-indices](ms-csefit-indices/scenario.json) | Include zero for the entire range and an invalid row alongside valid positions. | 30 | 0 |
+| [Microsoft / Spilled range operator](https://support.microsoft.com/en-us/excel/spilled-range-operator) | [ms-csefit-indirect](ms-csefit-indirect/scenario.json) | Compare direct and text references to the same top left cell before and after changing to a spill. | 0 | 4 |
+| [Microsoft / INDEX function](https://support.microsoft.com/en-us/excel/functions/index-function) | [ms-csefit-inside](ms-csefit-inside/scenario.json) | Add zero to the source inside INDEX. Compare with adding zero to the result. | 20 | 0 |
+| [Microsoft / Dynamic arrays and legacy CSE formulas](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-vs-legacy-cse-array-formulas) | [ms-csefit-lookup](ms-csefit-lookup/scenario.json) | Change the key order for XLOOKUP. Compare a legacy result with its dynamic counterpart. | 17 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-csefit-manual](ms-csefit-manual/scenario.json) | Hide row 3 and edit it in manual mode. Calculate the array normally and then its readers. | 60 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-csefit-manualoffset](ms-csefit-manualoffset/scenario.json) | Calculate the OFFSET version and its readers separately after editing a hidden row. | 0 | 0 |
+| [Microsoft / INDEX function](https://support.microsoft.com/en-us/excel/functions/index-function) | [ms-csefit-matrix](ms-csefit-matrix/scenario.json) | Select rows and columns with perpendicular vectors and change one input. | 35 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-csefit-offset](ms-csefit-offset/scenario.json) | Replace the indexed references by three single-cell offsets. Perform the same visibility changes. | 0 | 0 |
+| [Microsoft / INDEX function](https://support.microsoft.com/en-us/excel/functions/index-function) | [ms-csefit-one](ms-csefit-one/scenario.json) | Use a one-cell legacy array and change only the second input. | 6 | 0 |
+| [Microsoft / Range.CalculateRowMajorOrder](https://learn.microsoft.com/en-us/office/vba/api/excel.range.calculaterowmajororder) | [ms-csefit-ordered](ms-csefit-ordered/scenario.json) | Calculate the indexed sum in row order before and after editing a precedent. Refresh readers separately. | 62 | 0 |
+| [Microsoft / Range.CalculateRowMajorOrder](https://learn.microsoft.com/en-us/office/vba/api/excel.range.calculaterowmajororder) | [ms-csefit-orderedsub](ms-csefit-orderedsub/scenario.json) | Calculate indexed subtotals in row order with all rows visible. Check range and workbook recovery. | 62 | 0 |
+| [Microsoft / INDEX function](https://support.microsoft.com/en-us/excel/functions/index-function) | [ms-csefit-outside](ms-csefit-outside/scenario.json) | Add zero after INDEX and compare the fixed and dynamic forms. | 0 | 0 |
+| [Microsoft / Range.CalculateRowMajorOrder](https://learn.microsoft.com/en-us/office/vba/api/excel.range.calculaterowmajororder) | [ms-csefit-plain](ms-csefit-plain/scenario.json) | Use SUM without INDEX under the same calculation sequence. | 0 | 0 |
+| [Microsoft / ROW function](https://support.microsoft.com/en-us/excel/functions/row-function) | [ms-csefit-position](ms-csefit-position/scenario.json) | Compare implicit row and column numbers with explicit references. | 96 | 0 |
+| [Microsoft / INDEX function](https://support.microsoft.com/en-us/excel/functions/index-function) | [ms-csefit-reductions](ms-csefit-reductions/scenario.json) | Compare the maximum, product and sample standard deviation of the same selected values. | 53 | 0 |
+| [Microsoft / Spilled range operator](https://support.microsoft.com/en-us/excel/spilled-range-operator) | [ms-csefit-resize](ms-csefit-resize/scenario.json) | Make the result smaller and larger than the fixed output. Compare the written area with the spill reference. | 0 | 8 |
+| [Microsoft / Range.CalculateRowMajorOrder](https://learn.microsoft.com/en-us/office/vba/api/excel.range.calculaterowmajororder) | [ms-csefit-rowmajor](ms-csefit-rowmajor/scenario.json) | Repeat the hidden edit with row-major calculation of the same array. | 47 | 0 |
+| [Microsoft / INDEX function](https://support.microsoft.com/en-us/excel/functions/index-function) | [ms-csefit-rows](ms-csefit-rows/scenario.json) | Use zero as the column or row index to select complete rows or columns. | 39 | 0 |
+| [Microsoft / Range.CalculateRowMajorOrder](https://learn.microsoft.com/en-us/office/vba/api/excel.range.calculaterowmajororder) | [ms-csefit-scope](ms-csefit-scope/scenario.json) | Calculate a rectangle containing the array and both readers in row order and then normally. | 36 | 0 |
+| [Microsoft / ROW function](https://support.microsoft.com/en-us/excel/functions/row-function) | [ms-csefit-selector](ms-csefit-selector/scenario.json) | Use output coordinates to index a source one column narrower. | 60 | 0 |
+| [Microsoft / Dynamic arrays and legacy CSE formulas](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-vs-legacy-cse-array-formulas) | [ms-csefit-shape](ms-csefit-shape/scenario.json) | Repeat a column in a wider target and compare a shorter target. Count and sum the results. | 65 | 0 |
+| [Microsoft / Spilled range operator](https://support.microsoft.com/en-us/excel/spilled-range-operator) | [ms-csefit-single](ms-csefit-single/scenario.json) | Use one output cell for the same expression and repeat the changes. | 0 | 0 |
+| [Microsoft / Dynamic arrays and legacy CSE formulas](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-vs-legacy-cse-array-formulas) | [ms-csefit-sources](ms-csefit-sources/scenario.json) | Compare OFFSET, INDIRECT and CHOOSE under SUM as an input changes. | 36 | 0 |
+| [Microsoft / INDEX function](https://support.microsoft.com/en-us/excel/functions/index-function) | [ms-csefit-sum](ms-csefit-sum/scenario.json) | Give SUM three INDEX selections in a three-cell legacy array. Change, clear and replace the middle input with an error. | 26 | 0 |
+| [Microsoft / INDEX function](https://support.microsoft.com/en-us/excel/functions/index-function) | [ms-csefit-sumproduct](ms-csefit-sumproduct/scenario.json) | Use SUMPRODUCT on the same indexed values. Check both the fixed and dynamic outputs. | 0 | 0 |
+| [Microsoft / ROW function](https://support.microsoft.com/en-us/excel/functions/row-function) | [ms-csefit-switch](ms-csefit-switch/scenario.json) | Switch between row and column numbers without resizing the output. | 35 | 0 |
+| [Microsoft / ROW function](https://support.microsoft.com/en-us/excel/functions/row-function) | [ms-csefit-textref](ms-csefit-textref/scenario.json) | Compare text and offset references derived from the output position. | 72 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-csefit-visible](ms-csefit-visible/scenario.json) | Compare fixed and dynamic subtotals over three INDEX selections. Hide, filter and reapply. | 36 | 0 |
 
 ### What reaches a formula when it selects a 3-D reference
 
@@ -2751,7 +2835,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 1151 cases against saved Excel readings.
+# Replay all 1194 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.
