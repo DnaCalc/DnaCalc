@@ -1,0 +1,56 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-inorder-rewrite",
+  "shape": [
+    "inorder"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "SHEETS function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/sheets-function",
+    "statement": "SHEETS counts sheets in a reference, including a named 3-D reference. Compare how workbook names and literal references respond to edits."
+  },
+  "description": "Rewrite a quoted single address as an explicit range with identical start and end cells. Toggle between the two definitions.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SUM(Parts)",
+          "B1": "=SHEETS(Parts)",
+          "C1": "=VSTACK(Parts)",
+          "D1": "=SUM(North:East!A1)"
+        }
+      },
+      {
+        "name": "North",
+        "cells": {
+          "A1": 1
+        }
+      },
+      {
+        "name": "East",
+        "cells": {
+          "A1": 2
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Parts",
+        "refers_to": "=North:East!$A$1"
+      }
+    ]
+  },
+  "steps": [
+    ["rename-sheet","North","One End"],
+    ["name","Parts","='One End:East'!$A$1:$A$1"],
+    ["set","One End!A1",9],
+    ["name","Parts","='One End:East'!$A$1"],
+    ["name","Parts","='One End:East'!$A$1:$A$1"],
+    ["name","Parts","='One End:East'!$A$1"],
+    ["rename-sheet","One End","North"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
