@@ -26,6 +26,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [An exact search for a total also replaces a single price](find-total.md), saving 55 instead of 20 in the other cell | DNA Calc 8c25b1dd7 |
 | Open | [Replacing a label removes the `@` that Find shows](replace-price.md), saving 110 instead of 38 in Classic and VBA | DNA Calc c5ae92db9 |
 | Open | [Copying a price sheet redirects an existing order to the copy](live-price.md), saving the trial price of 75 instead of the live price of 23 | DNA Calc 8c25b1dd7 |
+| Open | [A macro saves the last price it read through another workbook](chain-price.md), giving 51 instead of 219 even after a full rebuild | DNA Calc 40ddd1ca1 |
 | Open | [ChangeLink puts an order back on the old price list](change-price.md), saving 14 instead of 86 when the old workbook opened first | DNA Calc 1f5844236 |
 | Open | [Moving a price to a new sheet leaves a linked order reading the old cell](moved-price.md), saving 58 instead of 34 when the cell is reused | DNA Calc 92633d1ef |
 | Open | [A saved link keeps the old sheet names](added-link-sheet.md). Exchanging names swaps prices and saves 109 instead of 121. Adding a sheet can leave the total unable to recalculate without the source | DNA Calc 1f5844236 |

@@ -1,0 +1,18 @@
+# rebuilding follows a price through another open workbook | 51/51/219/219/219/219
+Dim sales, prices, orders, source, price, sheet, f
+Set sales = Workbooks.Add(xlWBATWorksheet): Set source = sales.Worksheets(1).Range("A1")
+source.Value2 = 17: sales.SaveAs ThisWorkbook.Path & "\sales.xlsx", xlOpenXMLWorkbook
+Set prices = Workbooks.Add(xlWBATWorksheet): Set price = prices.Worksheets(1).Range("A1")
+price.Formula = "=[sales.xlsx]Sheet1!A1": prices.SaveAs ThisWorkbook.Path & "\prices.xlsx", xlOpenXMLWorkbook
+Set orders = Workbooks.Add(xlWBATWorksheet): Set sheet = orders.Worksheets(1)
+sheet.Range("A1").Formula = "=[prices.xlsx]Sheet1!A1*3"
+sheet.Range("B1").Formula = "=[sales.xlsx]Sheet1!A1*3"
+r = sheet.Range("A1").Value2 & "/" & sheet.Range("B1").Value2
+source.Value2 = 73: sales.Save
+Application.CalculateFullRebuild
+r = r & "/" & sheet.Range("A1").Value2 & "/" & sheet.Range("B1").Value2
+f = ThisWorkbook.Path & "\orders.xlsx": orders.SaveAs f, xlOpenXMLWorkbook
+orders.Close False: prices.Close False: sales.Close False
+Set orders = Workbooks.Open(f, 0): Application.CalculateFullRebuild
+Set sheet = orders.Worksheets(1)
+r = r & "/" & sheet.Range("A1").Value2 & "/" & sheet.Range("B1").Value2
