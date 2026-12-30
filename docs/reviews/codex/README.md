@@ -29,7 +29,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [ChangeLink puts an order back on the old price list](change-price.md), saving 14 instead of 86 when the old workbook opened first | DNA Calc 1f5844236 |
 | Open | [Moving a price to a new sheet leaves a linked order reading the old cell](moved-price.md), saving 58 instead of 34 when the cell is reused | DNA Calc 92633d1ef |
 | Open | [A saved link keeps the old sheet names](added-link-sheet.md). Exchanging names swaps prices and saves 109 instead of 121. Adding a sheet can leave the total unable to recalculate without the source | DNA Calc 1f5844236 |
-| Open | [A comment on a price name changes a reopened order from 129 to 0](named-price.md). [Redirecting a working name](named-price.md#redirecting-a-working-name-loses-the-new-price) gives a total of 17 instead of 230 even without a comment | DNA Calc 56909d809 |
+| Open | [A comment on a price name changes a reopened order from 129 to 0](named-price.md). Redirecting the name to [another sheet](named-price.md#redirecting-a-working-name-loses-the-new-price) gives 17 instead of 230, or to [another workbook](named-price.md#switching-price-lists-drops-129-from-the-total) gives 54 instead of 183 | DNA Calc e7eda5eba |
 | Open | [The first save loses a linked price after a move to an existing sheet](saved-link-price.md), so the order recalculates to 0 instead of 34 | DNA Calc 92633d1ef |
 | Open | [Undo restores a sale but leaves it out of another workbook's total](undo-linked-total.md), saving 20 instead of 51 | DNA Calc 851ef0fbf |
 | Open | [Copying a due date in PowerShell moves it forward 1,462 days](table-date.md) in a workbook using the 1904 calendar | DNA Calc 588c3093f |

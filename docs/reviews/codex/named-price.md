@@ -24,7 +24,7 @@ Define `CurrentPrice` in the order workbook to read 43 from the open price list.
 CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3 bash docs/reviews/codex/cases/entry.sh named_price target/review-named-price
 ```
 
-The [case](cases/entry.rs#L1580-L1650) uses the Classic workbook port, checks the reopened formula and compares both [calculated numbers](cases/entry.rs#L714-L720) by bits. The assertion failed with the three pairs above on clean isolated master `56909d80981e241045f79a959738f1271cc5b022`, Linux x86-64, Rust 1.94.1, default settings, automatic calculation. No random inputs or Excel run.
+The [case](cases/entry.rs#L1580-L1668) uses the Classic workbook port, checks the reopened formula and compares both [calculated numbers](cases/entry.rs#L714-L720) by bits. The assertion failed with the three pairs above on clean isolated master `56909d80981e241045f79a959738f1271cc5b022`, Linux x86-64, Rust 1.94.1, default settings, automatic calculation. No random inputs or Excel run.
 
 In a further 192 trials on `1f5844236` (same product code), **32 first files recalculated to zero** instead of 129 or, after changing 43 to 71, 213. Half were ordinary saves and half recovery copies. Workbook and sheet names failed equally often. In all 32 the live rebuild reported `MissingInput`, the saved formula had no result, and `xl/externalLinks/externalLink1.xml` had no price for Sheet1. The zero came from recalculating the reopened file. A second copy without edits gave the right amount in all 32.
 
@@ -38,4 +38,16 @@ The reopened order costs **0 and the total is 17**. Defining the name as West!B1
 
 Of 608 further trials, 64 first copies lost 71, including 32 recovery copies and 32 after Redo. All 64 reported `MissingInput` before saving. The other 544 first copies and all 608 second copies gave the right amounts. I checked both results and the XML of every pair. Workbook and sheet names failed equally. Saving before changing the name or typing a note in the summary did not help. Undo, a direct reference, another cell on the same sheet and editing either price in the source before saving worked. All ten existing `name_` tests in `calc-skin-host`'s workbook test passed.
 
-**Hypothesis:** the [name writer](../../../crates/calc-host/src/names.rs#L277-L292) uses `RestoreNames` for a comment and [for a change of formula](../../../crates/calc-host/src/names.rs#L365-L390). The [link reader](../../../crates/calc-host/src/linked_books.rs#L236-L271) handles `SetName` but skips `RestoreNames`. With B1 already present, the [name formula](../../../crates/calc-host/src/names.rs#L117-L165) can already use `[1]` instead of `[sales.xlsx]`. The [file lookup](../../../crates/calc-fml/src/array_form.rs#L293-L300) skips numbered links. Check changing the source workbook as well as the sheet. I found no matching report in either tracker or review.
+## Switching price lists drops 129 from the total
+
+Keep `old.xlsx` open with 17 in Sheet1!A1. Use the original `sales.xlsx` with 43 and 53. Start `CurrentPrice` at `=[old.xlsx]Sheet1!$A$1`. Enter the original A1 and B1 formulas and `=A1+B1` in C1. A1 gives 51. Change only the name to `=[sales.xlsx]Sheet1!$A$1`, rebuild and save once. Close all three files and rebuild the summary alone.
+
+The same command on clean isolated master `e7eda5eba4ecb56d28e30247dbe3ae2ec85b1efe` gave **54 instead of 183** (`SwitchBook`): A1 lost all three units at 43. With both lists open but the name pointing at `sales.xlsx` from the start (`BothOpen`), A1 gave 129 and C1 gave 183. The five earlier cases reproduced too.
+
+In 528 further trials on `56909d809` (same product code), I checked calculated bits, formulas, names, file paths and saved inputs in 1,056 XLSX copies. The new list was `new.xlsx` and Sheet1 was called East.
+
+- In 48 first copies the name pointed to the right file and sheet, but the link held only West's price. All 48 reopened at 54. Half were recovery copies and half followed Redo. Editing the old price didn't help. Editing the new price or saving twice did.
+- In 64 first copies without B1, the name mentioned `new.xlsx` but the only link still pointed to `old.xlsx`. Both copies refused calculation (`dc-ylr`).
+- The other 416 first copies agreed, including all direct references, fresh names and Undo controls. Linking B1 to East instead of West also worked.
+
+**Hypothesis:** the [name writer](../../../crates/calc-host/src/names.rs#L277-L292) uses `RestoreNames` for a comment and [for a change of formula](../../../crates/calc-host/src/names.rs#L365-L390). The [link reader](../../../crates/calc-host/src/linked_books.rs#L236-L271) handles `SetName` but skips `RestoreNames`. With B1 already present, the [name formula](../../../crates/calc-host/src/names.rs#L117-L165) can already use `[1]` instead of `[sales.xlsx]`. The [file lookup](../../../crates/calc-fml/src/array_form.rs#L293-L300) skips numbered links. Check whether changing a name used through another name also misses the new input. I found no matching report in either tracker or review.

@@ -456,12 +456,12 @@ fn undefined_response() {
     assert_eq!(zero, [Unknown, Rises]);
 }
 
-fn open_pair(sales: Vec<u8>, summary: Vec<u8>) -> [WireSession; 2] {
+fn open_books<const N: usize>(files: [(&str, Vec<u8>); N]) -> [WireSession; N] {
     use calc_host::portability::{HostKind, HostProfile};
     use std::{cell::RefCell, rc::Rc};
 
     let runtime = calc_host::automation::HostRuntime::new();
-    [("sales.xlsx", sales), ("summary.xlsx", summary)].map(|(name, file)| {
+    files.map(|(name, file)| {
         let bytes = Arc::new(MemorySource::new(file));
         let session = HostSession::open_named(bytes, &Default::default(), Default::default(), name).unwrap();
         let id = runtime.adopt(Rc::new(RefCell::new(session)));
@@ -630,7 +630,7 @@ fn saved_link_price() {
 }
 
 fn linked_windows() -> [WireSession; 2] {
-    open_pair(blank_package(), blank_package())
+    open_books([("sales.xlsx", blank_package()), ("summary.xlsx", blank_package())])
 }
 
 #[test]
@@ -658,7 +658,7 @@ fn added_link_sheet() {
         if early { add_rates(&source); }
         enter(&summary, 0, 1, "=[sales.xlsx]Sheet1!A1*2");
         let [sales, orders] = [source, summary].map(|window| save(&window));
-        let [source, summary] = open_pair(sales, orders);
+        let [source, summary] = open_books([("sales.xlsx", sales), ("summary.xlsx", orders)]);
         settle(&source);
         settle(&summary);
         if !early { add_rates(&source); }
@@ -1581,11 +1581,17 @@ fn missed_subtotal() {
 fn named_price() {
     use calc_host::{SheetChange, SkinIntent, WorkbookCommand};
     #[derive(Debug, PartialEq)]
-    enum Case { NameFirst, Comment, WestFirst, Fresh, Redirect }
+    enum Case { NameFirst, Comment, WestFirst, Fresh, Redirect, BothOpen, SwitchBook }
     use Case::*;
 
-    let results = [NameFirst, Comment, WestFirst, Fresh, Redirect].map(|case| {
-        let [sales, summary] = linked_windows();
+    let results = [NameFirst, Comment, WestFirst, Fresh, Redirect, BothOpen, SwitchBook].map(|case| {
+        let (old, [sales, summary]) = if matches!(case, BothOpen | SwitchBook) {
+            let [old, sales, summary] = open_books(["old.xlsx", "sales.xlsx", "summary.xlsx"].map(|name| (name, blank_package())));
+            run(&old, SkinIntent::EnterCell { at: linked_cell(&old, 0, 1, 1), text: "17".into() });
+            (Some(old), [sales, summary])
+        } else {
+            (None, linked_windows())
+        };
         run(&sales, SkinIntent::EnterCell { at: linked_cell(&sales, 0, 1, 1), text: "43".into() });
         run(&sales, SkinIntent::Command(WorkbookCommand::Sheet {
             sheet: None, change: SheetChange::Add { name: "West".into() },
@@ -1602,7 +1608,8 @@ fn named_price() {
                 at: Key(sheet.0, sheet.1, 1, column), text: text.into(), over: true,
             });
             let west = || cell(2, "=[sales.xlsx]West!A1+1");
-            let new_price = "=[sales.xlsx]West!$B$1";
+            let first = "=[sales.xlsx]Sheet1!$A$1";
+            let second = "=[sales.xlsx]West!$B$1";
             let name = |change| Change::Model(ModelChange::Name { scope: NameScope::Workbook, change });
             let mut apply = |change| {
                 commit(vec![change]).unwrap();
@@ -1611,18 +1618,23 @@ fn named_price() {
             if case == WestFirst { apply(west()); }
             apply(name(NameChange::Define {
                 name: "CurrentPrice".into(),
-                formula: if case == Fresh { new_price } else { "=[sales.xlsx]Sheet1!$A$1" }.into(),
+                formula: match case { Fresh => second, SwitchBook => "=[old.xlsx]Sheet1!$A$1", _ => first }.into(),
                 comment: (case == Comment).then(|| "Per unit".into()),
             }));
             apply(cell(1, "=CurrentPrice*3"));
             match case {
                 NameFirst | Comment => apply(west()),
+                BothOpen | SwitchBook => {
+                    apply(west());
+                    apply(cell(3, "=A1+B1"));
+                }
                 WestFirst => (),
                 Fresh | Redirect => apply(cell(2, "=A1+17")),
             }
-            if case == Redirect {
+            if matches!(case, Redirect | SwitchBook) {
+                let (before, new_price) = if case == Redirect { (129., second) } else { (51., first) };
                 let order = linked_cell(&summary, 0, 1, 1);
-                assert_eq!(host.read_session(|s| calculated(s, order)).unwrap(), 129.);
+                assert_eq!(host.read_session(|s| calculated(s, order)).unwrap(), before);
                 apply(name(NameChange::SetFormula {
                     name: "CurrentPrice".into(), formula: new_price.into(), comment: None,
                 }));
@@ -1633,6 +1645,7 @@ fn named_price() {
         summary.host().with_session(SelectionCause::Open, |s| s.save(&Default::default(), &mut file).unwrap());
         drop(summary);
         drop(sales);
+        drop(old);
         let mut saved = HostSession::open_named(
             Arc::new(MemorySource::new(file)), &Default::default(), Default::default(), "summary.xlsx",
         ).unwrap();
@@ -1642,9 +1655,14 @@ fn named_price() {
         assert_eq!(saved.host().shown_formula(order).as_deref(), Some("=CurrentPrice*3"));
         let amounts = [order, other].map(|at| calculated(&saved, at));
         println!("{case:?}: {amounts:?}");
+        if matches!(case, BothOpen | SwitchBook) {
+            let total = calculated(&saved, CellKey::new(order.sheet(), 1, 3).unwrap());
+            println!("{case:?} total: {total}");
+            assert_eq!(total.to_bits(), (amounts[0] + amounts[1]).to_bits());
+        }
         amounts.map(f64::to_bits)
     });
     let original = [129., 54.].map(f64::to_bits);
     let changed = [213., 230.].map(f64::to_bits);
-    assert_eq!(results, [original, original, original, changed, changed]);
+    assert_eq!(results, [original, original, original, changed, changed, original, original]);
 }
