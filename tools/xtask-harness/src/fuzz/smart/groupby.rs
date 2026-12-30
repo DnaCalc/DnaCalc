@@ -7,9 +7,34 @@ use serde_json::{Value, json};
 
 const AGGREGATES: &[&str] = &["SUM", "MAX", "MIN", "COUNT", "COUNTA", "AVERAGE"];
 
+/// Two regions sell the same product for the same amount. A second
+/// product in one region makes the group totals different. Sort the
+/// table by amount to exercise the order of the tied rows.
+fn tied(rng: &mut Rng) -> Vec<Value> {
+    let &(a, b) = rng.pick(&[("East", "West"), ("West", "East"), ("North", "South")]);
+    let &(x, y) = rng.pick(&[("Pen", "Pad"), ("Book", "Box"), ("S", "L")]);
+    let shared = rng.gen_i64_inclusive(2, 200);
+    let amount = hex_f64(shared as f64);
+    let other = hex_f64(rng.gen_i64_inclusive(1, shared - 1) as f64);
+    let parent = if rng.chance(0.5) { a } else { b };
+    vec![
+        json!({"range": [[a, x], [b, x], [parent, y]]}),
+        json!({"range": [[amount], [amount], [other]]}),
+        json!(rng.pick(AGGREGATES)),
+        hex_f64(0.0),
+        hex_f64(0.0),
+        hex_f64(if rng.chance(0.5) { -3.0 } else { 3.0 }),
+        json!(true),
+        hex_f64(1.0),
+    ]
+}
+
 /// Small sales tables. A category can be missing or repeated with another spelling.
 /// Compare the hierarchy with the table order, in both directions.
 pub fn arguments(rng: &mut Rng) -> Vec<Value> {
+    if rng.chance(0.2) {
+        return tied(rng);
+    }
     let n = 3 + rng.gen_range(8);
     let width = 1 + rng.gen_range(2);
     let mut keys = Vec::new();
@@ -83,6 +108,27 @@ pub fn look(case: &Case, context: &WitnessInvocation) -> String {
 mod tests {
     use super::*;
     use crate::fuzz::smart::{excel, explore, functions, visit};
+
+    #[test]
+    fn table_sort_reaches_ties_between_different_regions() {
+        let mut rng = Rng::from_seed(83);
+        let cases: Vec<_> = (0..48)
+            .map(|_| Case { function: "GROUPBY".to_owned(), args: arguments(&mut rng), typed: 0, edge: false })
+            .collect();
+        let answers = excel::ours(&cases, &excel::usual_settings());
+        for sort in [-3.0, 3.0] {
+            assert!(cases.iter().zip(&answers).any(|(case, answer)| {
+                case.args.get(5) == Some(&hex_f64(sort))
+                    && case.args.get(7) == Some(&hex_f64(1.0))
+                    && answer["spill"].as_array().is_some_and(|rows| {
+                        rows.len() >= 3 && rows.windows(2).any(|pair| {
+                            let (a, b) = (&pair[0], &pair[1]);
+                            a[0] != b[0] && a[1] == b[1] && a[2] == b[2] && a[2].as_str().is_some_and(|s| s.starts_with("0x"))
+                        })
+                    })
+            }));
+        }
+    }
 
     #[test]
     fn grouped_calls_use_a_named_aggregate_on_the_sheet() {
