@@ -777,6 +777,26 @@ mod tests {
     }
 
     #[test]
+    fn a_key_that_comes_twice_is_compared_twice() {
+        let at = std::env::temp_dir().join(format!("systems-twice-{}.tsv", std::process::id()));
+        let left = |lines: &str| {
+            fs::write(&at, lines).unwrap();
+            Left { values: BTreeMap::from([("cells".to_owned(), table(&at).unwrap())]), ..Left::default() }
+        };
+        let mut systems = BTreeMap::from([(REFERENCE.to_owned(), left("a/B1\t16\na/B1\t28\n"))]);
+        for (lines, passed, differences) in [
+            ("a/B1\t16\na/B1\t28\n", true, ""),
+            ("a/B1\t19\na/B1\t28\n", false, "cells\tmac-arm64\ta/B1\t16\t19\n"),
+            ("a/B1\t16\n", false, "cells\tmac-arm64\ta/B1 (2)\t28\t(none)\n"),
+        ] {
+            systems.insert("mac-arm64".into(), left(lines));
+            let (_, found, result) = judge(&systems);
+            assert_eq!((found.as_str(), &result["passed"]), (differences, &json!(passed)));
+        }
+        fs::remove_file(&at).unwrap();
+    }
+
+    #[test]
     fn a_test_that_fails_on_one_system_is_named_with_it() {
         let left = |state: &str| Left { tests: map(&[("calc-doc\tlib\tzip::opens", state)]), ..Left::default() };
         let systems = BTreeMap::from([(REFERENCE.to_owned(), left("ok")), ("windows-x64".to_owned(), left("FAILED"))]);

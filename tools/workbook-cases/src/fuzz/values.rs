@@ -122,6 +122,11 @@ pub(crate) fn books(list: &[&str], from: usize, out: &mut impl Write) -> std::io
     out.flush()
 }
 
+/// The names under which the values of the cases at `paths` are written.
+pub(crate) fn names(paths: &[String]) -> Result<Vec<String>, String> {
+    Ok(paths.iter().map(|path| std::path::Path::new(path).file_stem().unwrap_or_default().to_string_lossy().into_owned()).collect())
+}
+
 /// The `kept` cases, then `count` made ones. Each is made from the seed and its number alone.
 pub(crate) fn all(kept: &[(String, Case)], seed: u64, count: u64, out: &mut impl Write) -> std::io::Result<()> {
     for (name, case) in kept {
@@ -139,6 +144,19 @@ pub(crate) fn all(kept: &[(String, Case)], seed: u64, count: u64, out: &mut impl
 
 #[cfg(test)]
 mod tests {
+    /// The comparison of two systems knows a case by its name alone.
+    #[test]
+    fn no_two_cases_have_one_name() {
+        let names = |paths: &[&str]| super::names(&paths.iter().map(|path| (*path).to_owned()).collect::<Vec<_>>());
+        assert_eq!(names(&["cases/sales.json", "cases/stock.json", "scenario.json"]).unwrap(), ["sales", "stock", "scenario"]);
+        assert_eq!(names(&["engine/sales/scenario.json", "engine/stock/scenario.json"]).unwrap(), ["sales", "stock"]);
+        for paths in [["a/sales.json", "b/sales.json"], ["a/sales/scenario.json", "sales.json"], ["sales.json", "sales.json"]] {
+            assert!(names(&paths).is_err_and(|why| why.contains(paths[0]) && why.contains(paths[1])), "{paths:?}");
+        }
+        assert!(names(&["made-0.json"]).is_err());
+        assert!(names(&["made-up.json"]).is_ok());
+    }
+
     /// Native-only: it runs whole sessions, as the fuzzer does.
     #[test]
     fn the_same_seed_shows_the_same() {
