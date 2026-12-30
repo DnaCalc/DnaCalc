@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-phasor-priority",
+  "shape": [
+    "phasor"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "How to correct a #CALC! error",
+    "url": "https://support.microsoft.com/en-us/excel/how-to-correct-a-calc-error",
+    "statement": "An empty or nested array can produce a calculation error. Compare which error reaches complex arithmetic and its dependents."
+  },
+  "description": "Reverse two arguments or two cells containing different errors. Repeat with a blocked output and a division error.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": 1,
+          "A1": "=SEQUENCE(B1)",
+          "A2": "=NA()",
+          "A3": "=A1",
+          "C1": "=IMSUM(A1,NA())",
+          "C2": "=IMSUM(NA(),A1)",
+          "C3": "=IMPRODUCT(A1:A2)",
+          "C4": "=IMPRODUCT(A2:A3)",
+          "D1": "=IMSUM(IFERROR(A1,2))",
+          "D2": "=IMSUM(IFNA(A1,2))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",0],
+    ["set","Grid!B1",2],
+    ["formula","Grid!A2","=1/0"],
+    ["set","Grid!B1",0],
+    ["set","Grid!B1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
