@@ -1280,3 +1280,61 @@ fn find_total() {
     }
     assert!(wrong.is_empty(), "only D3 matches the entire formula: {wrong:?}");
 }
+
+#[test]
+fn saved_rate() {
+    use calc_host::{NameEdit, NameScope, SaveFormat, SavePolicy, SkinIntent, WorkbookCommand};
+
+    let send = |book: &mut HostSession, op| {
+        let reply = book.dispatch(op);
+        assert!(reply.accepted(), "{reply:?}");
+        while book.has_pending_calculation() { book.advance_calculation(); }
+    };
+    let open = |bytes| {
+        let mut book = HostSession::open(Arc::new(MemorySource::new(bytes)), &Default::default(), Default::default()).unwrap();
+        send(&mut book, SkinIntent::Rebuild);
+        book
+    };
+    let key = |book: &HostSession, row, col| CellKey::new(book.host().sheets()[1].id(), row, col).unwrap();
+    let read = |book: &HostSession| {
+        let at = key(book, 5, 8);
+        (book.host().shown_formula(at).unwrap(), calculated(book, at).to_bits())
+    };
+    let mut wrong = vec![];
+    for (ext, format) in [("xlsx", SaveFormat::Xml), ("xlsb", SaveFormat::Xlsb)] {
+        let file = std::fs::read(format!("crates/calc-doc/tests/fixtures/dc_5sr/features.{ext}")).unwrap();
+        let policy = SavePolicy { format, ..Default::default() };
+        let reopen = |book: &mut HostSession| {
+            let mut bytes = vec![];
+            book.save_copy(&policy, &mut bytes).unwrap();
+            open(bytes)
+        };
+        for (name, old) in [("OrderCost", "=SUM(D4:D6+2)"), ("Rate", "=3+4"), ("Rate", "=SUM(D4:D6+2)")] {
+            let mut book = open(file.clone());
+            let scope = NameScope::Sheet(book.host().sheets()[1].id());
+            send(&mut book, SkinIntent::Command(WorkbookCommand::Name(NameEdit {
+                id: None, version: None, name: name.into(), scope, formula: Some("='Other Sheet'!$D$4:$D$6".into()),
+            })));
+            for (r, c, text) in [(4, 4, "7"), (5, 4, "19"), (6, 4, "29"), (5, 8, old)] {
+                let at = key(&book, r, c);
+                enter(&mut book, at, text);
+            }
+            let mut book = reopen(&mut book);
+            let original = read(&book);
+            assert_eq!(original, (old.into(), if old == "=3+4" { 7f64 } else { 61f64 }.to_bits()));
+            let formula = format!("=SUM({name}+1)");
+            let total = key(&book, 5, 8);
+            enter(&mut book, total, &formula);
+            let changed = read(&book);
+            assert_eq!(changed, (formula, 58f64.to_bits()));
+            send(&mut book, SkinIntent::Undo);
+            assert_eq!(read(&book), original);
+            send(&mut book, SkinIntent::Redo);
+            assert_eq!(read(&book), changed);
+            let saved = read(&reopen(&mut book));
+            println!("{ext}, over {old}: {} = 58, reopened {} = {}", changed.0, saved.0, f64::from_bits(saved.1));
+            if saved != changed { wrong.push((ext, name, old)); }
+        }
+    }
+    assert!(wrong.is_empty(), "the local total changed on reopen: {wrong:?}");
+}
