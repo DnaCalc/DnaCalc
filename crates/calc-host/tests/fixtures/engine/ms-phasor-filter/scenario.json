@@ -1,0 +1,53 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-phasor-filter",
+  "shape": [
+    "phasor"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "How to correct a #CALC! error",
+    "url": "https://support.microsoft.com/en-us/excel/how-to-correct-a-calc-error",
+    "statement": "An empty or nested array can produce a calculation error. Compare which error reaches complex arithmetic and its dependents."
+  },
+  "description": "Remove the last matching complex value. Check whether the result of ERROR.TYPE makes a second spill reach H5.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B1": "2+3j",
+          "B2": "4-1j",
+          "B3": "1+j",
+          "C1": 1,
+          "C2": 1,
+          "C3": 2,
+          "H5": 9,
+          "D1": "=FILTER(B1:B3,C1:C3=A1)",
+          "E1": "=IMSUM(D1#)",
+          "E2": "=IMPRODUCT(D1#)",
+          "F1": "=ERROR.TYPE(E1)",
+          "F2": "=IMSUM(IFERROR(D1#,0))",
+          "G1": "=ERROR.TYPE(D1)",
+          "H1": "=SEQUENCE(IFERROR(F1,1))",
+          "I1": "=ROWS(H1#)",
+          "I2": "=SUM(H1#)",
+          "J1": "=ISERROR(H1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",3],
+    ["set","Grid!A1",3],
+    ["set","Grid!H5",null],
+    ["set","Grid!A1",2],
+    ["set","Grid!H5",9],
+    ["set","Grid!A1",3],
+    ["set","Grid!C3",3],
+    ["set","Grid!A1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

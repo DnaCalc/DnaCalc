@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **1060 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1083 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 1060 or select a group](#run-from-the-repository-root).
+[Run all 1083 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,61 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### Which array errors survive a calculation and a save
+
+Microsoft documents [empty and nested array errors](https://support.microsoft.com/en-us/excel/how-to-correct-a-calc-error), [blocked spills](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) and [ERROR.TYPE](https://support.microsoft.com/en-us/excel/functions/error-type-function). [EngineerExcel's circuit example](https://engineerexcel.com/complex-number-functions-in-excel/) uses COMPLEX and IMDIV to calculate current. Our own tests of complex arithmetic, suffixes and precision led to a difference when the inputs come from a dynamic array. [DNA Calc's complex operand reader](https://github.com/DnaCalc/DnaCalc/blob/588c3093ff7ac2e9d9e432896da5049fc68d2192/crates/calc-func/src/catalogue/engineering.rs#L222-L296) and [ToolPak argument list](https://github.com/DnaCalc/DnaCalc/blob/588c3093ff7ac2e9d9e432896da5049fc68d2192/crates/calc-catalogue/src/arguments.rs#L5-L36) suggested testing other functions and argument positions. The observations below come from these workbooks.
+
+**A different error can block a second spill**
+
+* In [zero](ms-phasor-zero/scenario.json), set A1 from 2 to 0. At step 1 `=IMSUM(SEQUENCE(A1))` gives `#VALUE!` in Excel and `#CALC!` in DNA Calc. Ordinary calculation, full calculation and rebuild preserve the split. Restoring one row clears it. [SUM](ms-phasor-sum/scenario.json) agrees throughout.
+* In [filter](ms-phasor-filter/scenario.json), removing the last match leaves FILTER at `#CALC!` in both engines. IMSUM and IMPRODUCT return `#VALUE!` versus `#CALC!`. ERROR.TYPE returns 3 versus 14. A sequence of that many rows fits above H5 only in Excel. Clearing H5 exposes the longer output. [Supplying zero for no matches](ms-phasor-default/scenario.json) keeps the results aligned.
+* [Blocking the source](ms-phasor-obstruct/scenario.json) instead gives `#VALUE!` versus `#SPILL!`, so the second sequence has 3 versus 9 rows. [Argument order](ms-phasor-priority/scenario.json) matters when an earlier error competes with NA(). The [ordinary errors](ms-phasor-ordinary/scenario.json) agree. In manual mode, the first divergence occurs at step 3 when [calculating everything together](ms-phasor-together/scenario.json), step 4 when [calculating the source first](ms-phasor-manual/scenario.json) and step 5 when [calculating just the readers](ms-phasor-readers/scenario.json) before ordinary calculation.
+
+**The function and argument position matter**
+
+* In [width](ms-phasor-width/scenario.json), the first zero-row edit gives `#CALC!` in B1. GCD, LCM, MULTINOMIAL, SERIESSUM and FVSCHEDULE agree when given B1 directly. With VSTACK(B1) or B1:B2 they give `#VALUE!` in Excel versus `#CALC!` in DNA Calc. The same split occurs with a blocked sequence at step 2, this time against `#SPILL!`. SUM agrees in all three columns.
+* In [flows](ms-phasor-flows/scenario.json), XIRR differs on the single cell and XNPV on the two-cell range, for both amounts and dates. All four VSTACK calls agree on `#NUM!` with the unequal lengths. In [roles](ms-phasor-roles/scenario.json), the holiday argument of WORKDAY and NETWORKDAYS, including their INTL versions, and the guess for XIRR give `#VALUE!` versus the source error. The date, day count, weekend and XNPV rate inputs agree. Clearing the obstruction restores agreement at step 3.
+
+**An unobstructed output loses its second row on open**
+
+* In [saved](ms-phasor-saved/scenario.json), B2 blocks B1's sequence. C1 contains `=VSTACK(B1,2)` and has room for two rows. Excel's saved worksheet XML records C1:C2 and a 2 in C2. At state 0 both engines show `#SPILL!` in C1. Excel has no C2 value and DNA Calc has 2 (`4000000000000000`). Ordinary calculation restores C2 even though B1 remains blocked. In [unrelated](ms-phasor-unrelated/scenario.json), ROWS starts at 1 versus 2 and ISBLANK(C2) gives TRUE versus FALSE. Entering 2 in unrelated A6 restores agreement.
+* [Returning B1:B2 directly](ms-phasor-plain/scenario.json) loses the 7 in the second row on open. A [two-by-two result](ms-phasor-matrix/scenario.json) loses the other three cells. Moving the error to the [second position](ms-phasor-tail/scenario.json), creating the [obstruction after opening](ms-phasor-live/scenario.json), or opening with [a calculation error](ms-phasor-calcfirst/scenario.json) all match.
+* In [manual mode](ms-phasor-anchor/scenario.json), calculating B1 and the readers leaves the difference. Calculating C1 restores the second row at step 4 and calculating the readers restores their agreement at step 5. [Targeting C2](ms-phasor-child/scenario.json) leaves it blank in Excel until ordinary calculation at step 4.
+
+Seventeen workbooks diverged and six controls matched throughout. The published cases had no refused operations or formula text differences. During exploration Excel rejected entry of `=1E308`. We excluded that capture and used multiplication to reach the same magnitude in a separate comparison.
+
+```powershell
+cargo xtask scenario --case ms-phasor-anchor --case ms-phasor-calcfirst --case ms-phasor-child --case ms-phasor-default --case ms-phasor-filter --case ms-phasor-flows --case ms-phasor-live --case ms-phasor-manual --case ms-phasor-matrix --case ms-phasor-nested --case ms-phasor-obstruct --case ms-phasor-ordinary --case ms-phasor-plain --case ms-phasor-priority --case ms-phasor-readers --case ms-phasor-roles --case ms-phasor-saved --case ms-phasor-sum --case ms-phasor-tail --case ms-phasor-together --case ms-phasor-unrelated --case ms-phasor-width --case ms-phasor-zero --out target/array-errors
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `588c3093ff7a` were compared across 23 workbooks and 211 states. Of 1,635 formula readings, 1,375 matched and 260 differed. A fresh Excel session reproduced all 211 states in 23 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [How to correct a #SPILL! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-phasor-anchor](ms-phasor-anchor/scenario.json) | Calculate the blocked source, then the stack anchor between two reader calculations in manual mode. | 24 | 0 |
+| [How to correct a #SPILL! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-phasor-calcfirst](ms-phasor-calcfirst/scenario.json) | Save a different error in the first position, then create the obstruction by editing the size after opening. | 0 | 0 |
+| [How to correct a #SPILL! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-phasor-child](ms-phasor-child/scenario.json) | Calculate the absent second output and its readers in manual mode, then run ordinary calculation. | 20 | 0 |
+| [How to correct a #CALC! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-calc-error) | [ms-phasor-default](ms-phasor-default/scenario.json) | Supply zero when the same filter has no matching row. | 0 | 0 |
+| [How to correct a #CALC! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-calc-error) | [ms-phasor-filter](ms-phasor-filter/scenario.json) | Remove the last matching complex value. Check whether the result of ERROR.TYPE makes a second spill reach H5. | 27 | 0 |
+| [Microsoft / XIRR function](https://support.microsoft.com/en-us/excel/functions/xirr-function) | [ms-phasor-flows](ms-phasor-flows/scenario.json) | Compare cash flows and dates supplied as scalars or arrays to XIRR and XNPV. | 12 | 0 |
+| [How to correct a #SPILL! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-phasor-live](ms-phasor-live/scenario.json) | Cause the identical obstruction after opening. Check the stack before and after the blocked source recovers. | 0 | 0 |
+| [How to correct a #CALC! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-calc-error) | [ms-phasor-manual](ms-phasor-manual/scenario.json) | Calculate the source by itself and then recalculate the readers. | 24 | 0 |
+| [How to correct a #SPILL! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-phasor-matrix](ms-phasor-matrix/scenario.json) | Check both dimensions of a saved two-by-two output whose first element is the error. | 5 | 0 |
+| [How to correct a #CALC! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-calc-error) | [ms-phasor-nested](ms-phasor-nested/scenario.json) | Ask MAP for one value and then a nested array. Compare source and aggregate errors. | 4 | 0 |
+| [How to correct a #SPILL! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-phasor-obstruct](ms-phasor-obstruct/scenario.json) | Grow the input into an occupied cell. Repeat the edit, clear the obstruction, shrink and block again. | 24 | 0 |
+| [How to correct a #CALC! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-calc-error) | [ms-phasor-ordinary](ms-phasor-ordinary/scenario.json) | Replace the source with familiar worksheet errors and read them through the same functions. | 0 | 0 |
+| [How to correct a #SPILL! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-phasor-plain](ms-phasor-plain/scenario.json) | Return the source rectangle directly, including the occupied cell under the blocked formula. | 5 | 0 |
+| [How to correct a #CALC! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-calc-error) | [ms-phasor-priority](ms-phasor-priority/scenario.json) | Reverse two arguments or two cells containing different errors. Repeat with a blocked output and a division error. | 12 | 0 |
+| [How to correct a #CALC! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-calc-error) | [ms-phasor-readers](ms-phasor-readers/scenario.json) | Calculate only readers while the source is pending, then use ordinary calculation. | 18 | 0 |
+| [Microsoft / WORKDAY function](https://support.microsoft.com/en-us/excel/functions/workday-function) | [ms-phasor-roles](ms-phasor-roles/scenario.json) | Move the error between a date, day count, weekend mask and holiday list. Also compare a financial guess and a rate. | 15 | 0 |
+| [How to correct a #SPILL! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-phasor-saved](ms-phasor-saved/scenario.json) | Reopen an unobstructed two-row stack starting with a blocked array error. Run ordinary calculation before changing anything. | 1 | 0 |
+| [How to correct a #CALC! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-calc-error) | [ms-phasor-sum](ms-phasor-sum/scenario.json) | Use SUM on the same sequence as a control for the zero-row edit. | 0 | 0 |
+| [How to correct a #SPILL! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-phasor-tail](ms-phasor-tail/scenario.json) | Place the same error second in the stack and repeat the opening and edit sequence. | 0 | 0 |
+| [How to correct a #CALC! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-calc-error) | [ms-phasor-together](ms-phasor-together/scenario.json) | Calculate the dirty source and both sets of dependents in a single range. | 30 | 0 |
+| [How to correct a #SPILL! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-phasor-unrelated](ms-phasor-unrelated/scenario.json) | Edit an unrelated cell with the source still blocked. Check the second row and the downstream counts. | 5 | 0 |
+| [Microsoft / SERIESSUM function](https://support.microsoft.com/en-us/excel/functions/seriessum-function) | [ms-phasor-width](ms-phasor-width/scenario.json) | Compare a scalar, a one-element array and a two-cell range in integer, series and schedule functions. | 30 | 0 |
+| [How to correct a #CALC! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-calc-error) | [ms-phasor-zero](ms-phasor-zero/scenario.json) | Request zero rows inside IMSUM and then restore one and two rows. | 4 | 0 |
 
 ### A cleared cell inside IFERROR can remove an entire histogram
 
@@ -2514,7 +2569,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 1060 cases against saved Excel readings.
+# Replay all 1083 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.
