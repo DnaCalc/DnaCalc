@@ -23,8 +23,8 @@ pub struct MacroFiles<'a> {
     pub workbook: Option<&'a Path>,
     /// The person's choice for this workbook.
     pub windows_compatibility: bool,
-    /// A mount configuration the person names. Without one, Windows compatibility reads
-    /// `$XDG_CONFIG_HOME/dnacalc/mounts.toml` where it exists.
+    /// A mount configuration the person names. Without one it is `$XDG_CONFIG_HOME/dnacalc/mounts.toml` where that
+    /// exists; its mounts count only with Windows compatibility, its native libraries always.
     pub mounts: Option<&'a Path>,
     /// The macro level is Unguarded.
     pub unguarded: bool,
@@ -86,7 +86,22 @@ struct Config {
     #[serde(default)]
     native_library_dirs: Vec<PathBuf>,
     #[serde(default)]
+    native_callback: Vec<NativeCallback>,
+    #[serde(default)]
     mount: Vec<Mount>,
+}
+
+/// A function of a native library that calls back a macro's procedure, given with `AddressOf`, only until it returns.
+/// The address ends with the call, so a function that keeps it for later must not be named here.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NativeCallback {
+    /// The library's file.
+    library: PathBuf,
+    /// Its exported name: the `Alias` of the `Declare`, or its name without one.
+    function: String,
+    /// Which parameter takes the address, counted from 1.
+    parameter: usize,
 }
 
 #[derive(Deserialize)]
@@ -316,6 +331,38 @@ fn host_path(path: &Path, config: &Path, home: Option<&Path>) -> Result<PathBuf,
     Ok(config.parent().unwrap_or_else(|| Path::new("")).join(path))
 }
 
+/// The native libraries of the configuration. They are for every macro at Unguarded, with Windows compatibility or not.
+fn add_native(
+    policy: &mut HostPolicy,
+    directories: Vec<PathBuf>,
+    callbacks: Vec<NativeCallback>,
+    config: &Path,
+    home: Option<&Path>,
+) -> Result<(), String> {
+    for directory in directories {
+        let host = host_path(&directory, config, home)?;
+        let directory = std::fs::canonicalize(&host)
+            .map_err(|error| fail(format!("native library directory {} is unavailable: {error}", host.display())))?;
+        if !directory.is_dir() {
+            return Err(fail(format!("native library directory {} is unavailable", directory.display())));
+        }
+        policy.native_library_dirs.push(directory);
+    }
+    for callback in callbacks {
+        let library = std::path::absolute(host_path(&callback.library, config, home)?).map_err(|error| fail(error.to_string()))?;
+        let parameter = callback.parameter.checked_sub(1)
+            .ok_or_else(|| fail(format!("native callback {}: parameters are counted from 1", callback.function)))?;
+        // A Declare that gives a path keeps it as written, and one that gives a name finds the resolved folder's file.
+        // The file may be missing: macOS keeps its own libraries in one cache, and only their folders exist.
+        let resolved = library.parent().and_then(|folder| std::fs::canonicalize(folder).ok())
+            .zip(library.file_name()).map(|(folder, name)| folder.join(name));
+        for path in resolved.into_iter().chain([library]) {
+            policy.synchronous_native_callbacks.insert((path, callback.function.clone(), parameter));
+        }
+    }
+    Ok(())
+}
+
 /// `raw` with its links resolved, also where only its folder exists.
 pub fn canonical_host_path(raw: &str) -> Option<PathBuf> {
     let absolute = std::path::absolute(Path::new(raw)).ok()?;
@@ -391,6 +438,13 @@ impl MacroFiles<'_> {
             false => path.to_string_lossy().into_owned(),
         };
         let mut policy = HostPolicy { windows_faithful: false, ..macro_policy() };
+        // Of the configuration only the native libraries count here: its mounts are for Windows paths.
+        if cfg!(any(target_os = "linux", target_os = "macos")) {
+            let home = home_path();
+            if let Some((path, config)) = read_config(self, home.as_deref())? {
+                add_native(&mut policy, config.native_library_dirs, config.native_callback, &path, home.as_deref())?;
+            }
+        }
         policy.native_library_dirs.extend(workbook.as_deref().and_then(Path::parent).map(Path::to_owned));
         Ok(MacroFilePlan {
             policy,
@@ -412,22 +466,7 @@ impl MacroFiles<'_> {
                 mount.host = host_path(&mount.host, &config_path, home.as_deref())?;
                 policy = add_mount(policy, mount, &mut directories)?;
             }
-            for directory in config.native_library_dirs {
-                let host = host_path(&directory, &config_path, home.as_deref())?;
-                let directory = std::fs::canonicalize(&host).map_err(|error| {
-                    fail(format!(
-                        "native library directory {} is unavailable: {error}",
-                        host.display()
-                    ))
-                })?;
-                if !directory.is_dir() {
-                    return Err(fail(format!(
-                        "native library directory {} is unavailable",
-                        directory.display()
-                    )));
-                }
-                policy.native_library_dirs.push(directory);
-            }
+            add_native(&mut policy, config.native_library_dirs, config.native_callback, &config_path, home.as_deref())?;
             config.default_directory
         } else {
             needs_unguarded = true;
