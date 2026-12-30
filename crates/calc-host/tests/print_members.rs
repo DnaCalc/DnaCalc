@@ -499,5 +499,6 @@ fn hidden_rows_and_columns_add_no_printed_pages() {
         });
         format!("{}\t{last}\n", sheet.name().text().to_string_lossy())
     }).collect();
-    assert_eq!(own, include_str!("fixtures/print-hidden/excel.tsv"));
+    // A checkout on Windows has two characters at the end of a line.
+    assert_eq!(own, include_str!("fixtures/print-hidden/excel.tsv").replace("\r\n", "\n"));
 }
