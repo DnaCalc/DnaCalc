@@ -1,0 +1,18 @@
+# payment must not exceed 17 | 17:False/17:False/17:False/0
+Dim s, f
+Set s = ThisWorkbook.Worksheets("Data")
+s.Range("A1").Value2 = 40: s.Range("D1").Value2 = 25
+s.Range("B1").Formula = "=MIN(D1,17)"
+s.Range("A1").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlLessEqual, "=$B$1"
+Application.CalculateFullRebuild
+Application.Calculation = xlCalculationManual
+r = s.Range("B1").Value2 & ":" & s.Range("A1").Validation.Value & "/"
+s.Range("D1").Value2 = 26
+r = r & s.Range("B1").Value2 & ":" & s.Range("A1").Validation.Value & "/"
+s.Range("C1").Value2 = 0
+If s.Range("A1").Validation.Value Then s.Range("C1").Value2 = s.Range("A1").Value2
+Application.Calculate
+r = r & s.Range("B1").Value2 & ":" & s.Range("A1").Validation.Value & "/"
+f = ThisWorkbook.Path & "\payment.xlsm": ThisWorkbook.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data")
+r = r & s.Range("C1").Value2
