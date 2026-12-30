@@ -51,6 +51,12 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    categories, filters, totals and both sort directions. MAP pairs two ranges, sometimes of different sizes.
    SCAN and REDUCE try a starting value, a blank cell or an omitted start.
 
+   ROUND, ROUNDUP, ROUNDDOWN, TRUNC, DOLLAR and FIXED also get lists of prices
+   and decimal places. The lists run alongside each other or across one another.
+   When the last price has no matching digit count, a word such as `pending`,
+   a number stored as text, a blank or an existing error can change which error
+   reaches that position.
+
    FORMULATEXT and ISFORMULA read a formula on a sheet. The first cell calls a named
    aggregate with a small integer, sometimes followed by a cell holding the same
    number directly. Upper, lower and mixed case show how the function name is read

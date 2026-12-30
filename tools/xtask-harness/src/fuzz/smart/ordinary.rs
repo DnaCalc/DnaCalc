@@ -321,6 +321,28 @@ fn quantity_discounts(rng: &mut Rng) -> Vec<Value> {
     }
 }
 
+/// Round a list of prices. The places can line up, stop one price
+/// short, or run across the top to try several precisions per price.
+fn price_places(rng: &mut Rng) -> Vec<Value> {
+    let n = 3 + rng.gen_range(4);
+    let mut prices: Vec<_> = (0..n).map(|_| hex_f64(rng.gen_i64_inclusive(-500_000, 500_000) as f64 / 100.0)).collect();
+    let short = rng.chance(0.5);
+    if short {
+        // Missing places can compete with an earlier error or with a
+        // price that first needs converting to a number (ms-roundgrid).
+        prices[n - 1] = match rng.gen_range(6) {
+            0..=2 => json!("pending"),
+            3 => json!("12"),
+            4 => json!({"error": "Div0"}),
+            _ => Value::Null,
+        };
+    }
+    let places = (0..n - usize::from(short)).map(|_| whole(rng, -2, 3)).collect();
+    let along = rng.chance(0.5);
+    let cross = !short && rng.chance(0.4);
+    vec![records(vec![prices], along), records(vec![places], along ^ cross)]
+}
+
 /// The arguments of an everyday call.
 pub fn arguments(spec: &MergedSpec, rng: &mut Rng) -> Vec<Value> {
     if super::named::reads_formulas(&spec.function) {
@@ -342,6 +364,9 @@ pub fn arguments(spec: &MergedSpec, rng: &mut Rng) -> Vec<Value> {
     }
     if spec.function == "LOOKUP" && rng.chance(0.45) {
         return quantity_discounts(rng);
+    }
+    if matches!(spec.function.as_str(), "ROUND" | "ROUNDUP" | "ROUNDDOWN" | "TRUNC" | "DOLLAR" | "FIXED") && rng.chance(0.25) {
+        return price_places(rng);
     }
     if matches!(spec.function.as_str(), "MATCH" | "XMATCH" | "XLOOKUP") && rng.chance(0.4) {
         return fitting::repeated_key(&spec.function, rng);
@@ -395,6 +420,45 @@ mod tests {
     use super::*;
     use crate::fuzz::domain::DomainSpec;
     use crate::fuzz::smart::case::Case;
+
+    #[test]
+    fn prices_and_places_line_up_run_short_or_cross() {
+        use crate::fuzz::smart::{case::rows, excel};
+        let hints = crate::fuzz::hints::load_default_hints().unwrap();
+        let mut rng = Rng::from_seed(317);
+        for function in ["ROUND", "ROUNDUP", "ROUNDDOWN", "TRUNC", "DOLLAR", "FIXED"] {
+            let spec = DomainSpec::for_function_with_hints(function, &hints).unwrap();
+            let mut seen = [false; 4];
+            for _ in 0..300 {
+                let args = arguments(&spec.merged, &mut rng);
+                let Some(prices) = rows(&args[0]) else { continue };
+                let places = rows(&args[1]).unwrap();
+                let (height, width) = (prices.len().max(places.len()), prices[0].len().max(places[0].len()));
+                let kind = if prices.len() > 1 && places.len() == 1 || prices.len() == 1 && places.len() > 1 {
+                    0
+                } else if prices.len() == places.len() && prices[0].len() == places[0].len() {
+                    1
+                } else {
+                    assert_eq!(prices.len() * prices[0].len(), places.len() * places[0].len() + 1);
+                    if prices.last().unwrap().last().unwrap() != "pending" { continue }
+                    if height > 1 { 2 } else { 3 }
+                };
+                if seen[kind] { continue }
+                let case = Case { function: function.to_owned(), args, typed: 0, edge: false };
+                assert!(case.ordinary());
+                let answer = &excel::ours(&[case], &excel::usual_settings())[0];
+                let spill = answer["spill"].as_array().unwrap();
+                assert_eq!((spill.len(), spill[0].as_array().unwrap().len()), (height, width));
+                assert!(!answer["value"].as_str().unwrap().starts_with("error:"));
+                if kind >= 2 {
+                    assert!(spill[height - 1][width - 1].as_str().unwrap().starts_with("error:"));
+                }
+                seen[kind] = true;
+                if seen.iter().all(|&s| s) { break }
+            }
+            assert_eq!(seen, [true; 4], "{function}");
+        }
+    }
 
     /// Every function gets calls it takes, with numbers a person could type.
     #[test]
