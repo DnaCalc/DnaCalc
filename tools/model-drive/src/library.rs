@@ -405,3 +405,17 @@ impl Drop for Through {
         unsafe { (self.library.dna_engine_free)(self.engine) };
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A name between quotes has each of its apostrophes twice, as in a formula.
+    #[test]
+    fn a_full_address_names_the_sheet_of_the_case() {
+        let named = |sheet, area| String::from_utf16_lossy(&full(sheet, area)).trim_end_matches('\0').to_owned();
+        assert_eq!(named("My sheet", [2, 2, 2, 2]), "'My sheet'!B2");
+        assert_eq!(named("O'Brien", [2, 2, 5, 3]), "'O''Brien'!B2:C5");
+        assert_eq!(named("Jan ''26", [1, 1, 1, 1]), "'Jan ''''26'!A1");
+    }
+}
