@@ -35,3 +35,16 @@ The interpreter and JIT both returned `51/51/51/219/51/219` instead of `51/51/21
 **Hypothesis:** [before a macro call](../../../crates/calc-host/src/automation.rs#L2532), [follow_open_links](../../../crates/calc-host/src/automation/link_values.rs#L57-L72) checks the workbook being asked. [The order checks its immediate sources](../../../crates/calc-host/src/linked_books.rs#L376-L397). Rebuilding each book can leave the middle one using its previous input until a call there follows its own link. In contrast, [Classic checks the other open workbooks too](../../../crates/calc-skin-host/src/shown_workbook.rs#L394-L417). Check longer chains and two orders that share the same price list.
 
 I found no matching case in either tracker or review. The [existing macro example](../../../crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#L9-L12) links directly. The two-workbook cases dc-17fbn and dc-9420z involve a structural edit or Undo. Neither is needed here.
+
+## Breaking the link freezes 51
+
+Even an explicit update of the order leaves **51 instead of 219** as a fixed number. Insert these two lines after line 12 of the [same case](cases/chain-price.txt) and run the command above:
+
+```vb
+orders.UpdateLink prices.FullName, xlExcelLinks
+orders.BreakLink prices.FullName, xlLinkTypeExcelLinks
+```
+
+Both engines gave the same six amounts as before on the same clean master. This time A1 in the saved worksheet contained only `<v>51</v>`, with no formula left to correct. B1 still calculated 219. Calling `prices.UpdateLink` or reading `price.Value2` just before the two lines fixed A1 at 219. [BreakLink should keep the value](../../architecture/OBJECT_MODEL.md#L547-L548) of three units at the current price of 73.
+
+I added a second live order through `prices.xlsx`. After breaking the first link, reading the price gave 73 and both live formulas gave 219. Changing the price to 83 and saving the price list took both live orders to 249. The fixed amount stayed at 51, including after reopening. In 64 trials per engine, all 16 that skipped reading or updating the middle workbook froze 51. The other 48 froze 219. I varied which workbook received UpdateLink, the order of formula entry, a full rebuild and Save As versus Save Copy As.
