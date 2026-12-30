@@ -345,6 +345,12 @@ fn price_places(rng: &mut Rng) -> Vec<Value> {
 
 /// The arguments of an everyday call.
 pub fn arguments(spec: &MergedSpec, rng: &mut Rng) -> Vec<Value> {
+    if spec.function == "INDIRECT" {
+        let table = Table { rows: 2 + rng.gen_range(5), width: 1 + rng.gen_range(3), mix: rng.gen_range(7), along: rng.chance(0.5) };
+        let mut target = block(&table, "reference", rng);
+        target["join"] = json!(*rng.pick(&[":", ":", ":", ":", " : ", "..", " .. ", ".", "..."]));
+        return if rng.chance(0.3) { vec![target, json!(false)] } else { vec![target] };
+    }
     if super::named::reads_formulas(&spec.function) {
         let mut name = rng.pick(super::named::AGGREGATES).to_string();
         match rng.gen_range(3) {

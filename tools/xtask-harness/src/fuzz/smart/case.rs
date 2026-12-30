@@ -24,6 +24,7 @@ pub struct Case {
     /// an empty cell, `{"error"}`, `{"range": rows}`, or rows for an array.
     /// A named aggregate is stored as text in its function argument.
     /// A range may also say which branch passes it on, e.g. `"via":"IFNA"` for IFNA(#N/A,B1:B3).
+    /// INDIRECT stores the target range and the separator between its endpoints in `join`.
     pub args: Vec<Value>,
     /// One bit for each argument written in the formula. Null there is an argument left out.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -138,6 +139,12 @@ impl Case {
         {
             return Err("a formula reader needs one small range".to_owned());
         }
+        if self.function == "INDIRECT"
+            && (self.edge || self.size() > 64 || !matches!(self.args.as_slice(),
+                [target] | [target, Value::Bool(_)] if target.get("range").is_some()))
+        {
+            return Err("INDIRECT needs a small target and an optional reference style".to_owned());
+        }
         // Even TOCOL on a mutated input must fit the 64 rows read back.
         if self.has_branch()
             && (!super::blocks::reads_selected(&self.function) || self.edge || self.size() > 64)
@@ -179,6 +186,31 @@ impl Case {
                 }
             }
             let last = column + width as u32 - 1;
+            if self.function == "INDIRECT" && i == 0 {
+                // Derive both endpoints from the cells just placed. A change
+                // or cut must never direct a read into another question.
+                let join = match arg["join"].as_str() {
+                    Some(s @ (":" | " : " | ".." | " .. " | "." | "...")) => s,
+                    _ => return Err("unknown INDIRECT separator".to_owned()),
+                };
+                let address = |row: usize, col: u32| match self.args.get(1) {
+                    Some(Value::Bool(false)) => format!("R{row}C{col}"),
+                    _ => format!("{}{row}", column_letters(col)),
+                };
+                let from = address(top, column);
+                let to = address(top + rows.len() - 1, last);
+                let text = format!("{sheet}{from}{join}{to}");
+                column = last + 1;
+                if in_formula {
+                    parts.push(format!("\"{text}\""));
+                } else {
+                    let cell = format!("{}{top}", column_letters(column));
+                    cells.insert(cell.clone(), format!("text:{text}").into());
+                    parts.push(format!("{sheet}{cell}"));
+                    column += 1;
+                }
+                continue;
+            }
             let mut text = format!("{sheet}{}{top}", column_letters(column));
             if rows.len() * width > 1 {
                 text += &format!(":{}{}", column_letters(last), top + rows.len() - 1);
@@ -258,6 +290,42 @@ mod tests {
     use super::*;
     use crate::fuzz::rng::hex_f64;
     use serde_json::json;
+
+    #[test]
+    fn indirect_reads_its_own_rows_on_a_shared_sheet_and_alone() {
+        use crate::fuzz::smart::{excel, explore, functions, visit};
+        assert!(functions(&crate::fuzz::hints::load_default_hints().unwrap()).iter().any(|f| f == "INDIRECT"));
+        let prices = json!([[hex_f64(15.0)], [hex_f64(35.0)]]);
+        let mut case = Case {
+            function: "INDIRECT".into(),
+            args: vec![json!({"range": prices, "join": ":"})],
+            typed: 0,
+            edge: false,
+        };
+        let mut cells = Map::new();
+        assert_eq!(case.place("D!", 71, &mut cells).unwrap(), "=INDIRECT(D!C71)");
+        assert_eq!(cells["C71"], "text:D!B71:B72");
+        let settings = excel::usual_settings();
+        let context = excel::invocation(&settings);
+        assert!(explore::look(&case, &context).answer.starts_with("array:"));
+        let mut other = case.clone();
+        other.typed = 3;
+        other.args.push(json!(false));
+        other.args[0]["range"] = json!([[hex_f64(8.0), hex_f64(12.0)]]);
+        assert_eq!(other.alone().unwrap().1, "=INDIRECT(\"R1C2:R1C3\",FALSE)");
+        let answers = excel::ours(&[case.clone(), other], &settings);
+        assert_eq!(answers[0]["spill"], prices);
+        assert_eq!(answers[1]["spill"], json!([[hex_f64(8.0), hex_f64(12.0)]]));
+        case.args[0]["join"] = json!("..");
+        case.typed = 1;
+        assert_eq!(case.alone_at(5).unwrap().1, "=INDIRECT(\"B5..B6\")");
+        case.args[0]["join"] = json!(":Z500");
+        assert!(visit::held_back(&case).is_some());
+        case.args[0] = json!("A1");
+        assert!(visit::held_back(&case).is_some());
+        case.args[0] = json!({"range": vec![vec![Value::Null]; 65], "join": ":"});
+        assert!(visit::held_back(&case).is_some());
+    }
 
     #[test]
     fn at_the_edge_the_last_range_ends_at_the_last_column() {

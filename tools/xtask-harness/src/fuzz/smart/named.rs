@@ -11,6 +11,11 @@ pub(super) fn reads_formulas(function: &str) -> bool {
     matches!(function, "FORMULATEXT" | "ISFORMULA")
 }
 
+/// These readers can be asked once their arguments are placed on a sheet.
+pub(super) fn sheet_reader(function: &str) -> bool {
+    reads_formulas(function) || function == "INDIRECT"
+}
+
 /// Build a formula only from a known aggregate and a small integer, also
 /// when a mutation or a cut has changed the first cell of the range.
 pub(super) fn input_formula(function: &str, call: &Value, cell: &Value) -> Result<String, &'static str> {
