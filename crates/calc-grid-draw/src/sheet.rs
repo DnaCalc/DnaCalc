@@ -366,7 +366,9 @@ impl Region<'_> {
             !merges.contains_key(&(row, column)) && self.cells.get(&Key(at.0, at.1, row, column)).is_none_or(|cell| empty(cell))
         }).collect();
         let Some(&end) = free.last() else { return };
-        let Some((_, source)) = self.cells.range(Key(at.0, at.1, row, 0)..at).rev().find(|(_, cell)| !empty(cell)) else { return };
+        // It goes on over what hidden columns hold.
+        let Some((_, source)) = self.cells.range(Key(at.0, at.1, row, 0)..at).rev()
+            .find(|(_, cell)| !empty(cell) && self.layout.width(cell.at.3) > 0.) else { return };
         let leaves = matches!(source.shown.value, RawValue::Text(_)) && !source.wrap_text && !source.alignment.shrink
             && source.draws_text() && matches!(horizontal(source), H::Left | H::Center | H::CenterAcrossSelection);
         let turned = source.alignment.rotation != 0;
