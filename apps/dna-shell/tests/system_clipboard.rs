@@ -113,6 +113,42 @@ fn text_from_another_program_is_entered_as_typed_in_one_edit() {
     assert_eq!(page.shown(page.at(3, 3)), "old", "one Undo takes the whole paste back");
 }
 
+/// Another program gets the cells that show (Excel for Windows: "When you copy or paste hidden or filtered data to another
+/// application or another instance of Excel, only visible cells are copied"), and the workbook its hidden ones too.
+/// Native-only: links the workbook service and drives the page core through its packets.
+#[test]
+fn hidden_rows_and_columns_stay_out_of_the_text_for_other_programs() {
+    let page = Page::open();
+    let held = clipboard(&page);
+    for (row, fields) in [(1, ["2", "20", "200"]), (2, ["40", "41", "42"]), (3, ["7", "70", "700"])] {
+        for (column, text) in (1..).zip(fields) {
+            enter(&page, row, column, text);
+        }
+    }
+    let press = |key: &str| {
+        assert!(page.press(key, Focus::Stage), "{key}");
+        page.settle();
+    };
+    let copy = |last: (u32, u32)| {
+        select(&page, (1, 1), last);
+        press("Ctrl+C");
+        held.borrow_mut().take().expect("text for other programs")
+    };
+    assert_eq!(copy((3, 3)), "2\t20\t200\r\n40\t41\t42\r\n7\t70\t700\r\n");
+    select(&page, (2, 1), (2, 1));
+    press("Ctrl+9");
+    assert_eq!(copy((3, 1)), "2\r\n7\r\n");
+    assert_eq!(copy((1_048_576, 1)), "2\r\n7\r\n", "a whole column");
+    select(&page, (1, 2), (1, 2));
+    press("Ctrl+0");
+    let text = copy((3, 3));
+    assert_eq!(text, "2\t200\r\n7\t700\r\n");
+    select(&page, (1, 5), (1, 5));
+    paste(&page, &text);
+    let pasted = |row, column| page.shown(page.at(row, column));
+    assert_eq!([pasted(2, 5), pasted(2, 6), pasted(3, 7)], ["40", "41", "700"], "inside the workbook every cell is pasted");
+}
+
 /// Native-only: links the workbook service and drives the page core through its packets.
 #[test]
 fn a_copied_column_holds_its_used_rows_and_cut_cells_move_on_paste() {
