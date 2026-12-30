@@ -5,6 +5,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | State | What goes wrong | Reproduced on |
 |---|---|---|
 | Open | [Retrying Restore drops the workbook that just came back](recovery-retry.md) when the second file was temporarily unavailable | DNA Calc 8016095dc |
+| Open | [Pasting one price erases the formula below it](one-price.md) after copying a column ending in blanks, saving 7 instead of 47 | DNA Calc 879c2d2fa |
 | Open | [Editing a Notebook result deletes a formula in an inserted column](notebook-column.md) and saves 3 instead of 28 | DNA Calc 588c3093f |
 | Open | [A PowerShell export writes the values on one sheet and their formats on another](split-table.md), changing an unrelated total from 29 to 46,060 | DNA Calc 588c3093f |
 | Open | [An XLSB total of three prices reopens with just one](saved-rate.md), giving 20 instead of 58 when a sheet and workbook both define `Rate` | DNA Calc 8c25b1dd7 |
