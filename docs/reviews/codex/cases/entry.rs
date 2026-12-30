@@ -1666,3 +1666,55 @@ fn named_price() {
     let changed = [213., 230.].map(f64::to_bits);
     assert_eq!(results, [original, original, original, changed, changed, original, original]);
 }
+
+#[test]
+fn array_link_price() {
+    use calc_host::{ArrayFormula, ArrayKind, CellEdit, FormulaText, ProjectedValue, ProjectionRequest, SkinIntent, value::{ExcelText, GridArea}};
+
+    let results = [(false, false), (true, true), (true, false)].map(|(fixed, extra)| {
+        let [source, summary] = price_on_rates(true, extra);
+        let [d1, d2] = [1, 2].map(|row| linked_cell(&summary, 0, row, 4));
+        if fixed {
+            run(&summary, SkinIntent::Edit { edits: vec![CellEdit::SetArray {
+                array: ArrayFormula::new(GridArea::new(d1, d2).unwrap(), ArrayKind::Legacy),
+                formula: FormulaText::new(ExcelText::from_interop_assignment("{1;2}")).unwrap(),
+            }] });
+        } else {
+            run(&summary, SkinIntent::EnterCell { at: d1, text: "=SEQUENCE(2)".into() });
+        }
+        let price = linked_cell(&source, 1, 3, 4);
+        run(&source, SkinIntent::EnterCell { at: price, text: "73".into() });
+        let local = linked_cell(&source, 0, 1, 2);
+        assert_eq!(source.host().read_session(|s| calculated(s, local)).unwrap(), 146.);
+        settle(&summary);
+        run(&summary, SkinIntent::Rebuild);
+        let files = [1, 2].map(|_| {
+            let mut bytes = Vec::new();
+            summary.host().with_session(SelectionCause::Open, |s| s.save(&Default::default(), &mut bytes).unwrap());
+            settle(&summary);
+            bytes
+        });
+        drop(summary);
+        drop(source);
+        let orders = files.map(|file| {
+            let mut saved = HostSession::open_named(
+                Arc::new(MemorySource::new(file)), &Default::default(), Default::default(), "summary.xlsx",
+            ).unwrap();
+            assert!(saved.dispatch(SkinIntent::Rebuild).accepted());
+            while saved.has_pending_calculation() { saved.advance_calculation(); }
+            let cell = |row, column| CellKey::new(saved.host().sheets()[0].id(), row, column).unwrap();
+            assert_eq!([1, 2].map(|r| calculated(&saved, cell(r, 4))), [1., 2.]);
+            let at = cell(1, 1);
+            assert_eq!(saved.host().shown_formula(at).as_deref(), Some("=[sales.xlsx]Rates!D3*2"));
+            let page = calc_host::project(saved.host(), &ProjectionRequest { cells: vec![at] }).unwrap();
+            match page.cells()[0].value() {
+                ProjectedValue::Calculated { value, .. } => value.as_number(),
+                ProjectedValue::NotModeled { refusal, .. } => { println!("{refusal:?}"); None }
+                other => panic!("expected a calculated order, got {other:?}"),
+            }
+        });
+        println!("Fixed array={fixed}, extra link={extra}, orders: {orders:?}");
+        orders.map(|v| v.map(f64::to_bits))
+    });
+    assert_eq!(results, [[Some(146f64.to_bits()); 2]; 3]);
+}
