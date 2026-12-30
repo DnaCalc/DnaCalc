@@ -1580,14 +1580,18 @@ fn missed_subtotal() {
 #[test]
 fn named_price() {
     use calc_host::{SheetChange, SkinIntent, WorkbookCommand};
+    #[derive(Debug, PartialEq)]
+    enum Case { NameFirst, Comment, WestFirst, Fresh, Redirect }
+    use Case::*;
 
-    let results = [(false, None), (false, Some("Per unit")), (true, None)].map(|(west_first, comment)| {
+    let results = [NameFirst, Comment, WestFirst, Fresh, Redirect].map(|case| {
         let [sales, summary] = linked_windows();
         run(&sales, SkinIntent::EnterCell { at: linked_cell(&sales, 0, 1, 1), text: "43".into() });
         run(&sales, SkinIntent::Command(WorkbookCommand::Sheet {
             sheet: None, change: SheetChange::Add { name: "West".into() },
         }));
-        run(&sales, SkinIntent::EnterCell { at: linked_cell(&sales, 1, 1, 1), text: "53".into() });
+        let (column, price) = if matches!(case, Fresh | Redirect) { (2, "71") } else { (1, "53") };
+        run(&sales, SkinIntent::EnterCell { at: linked_cell(&sales, 1, 1, column), text: price.into() });
         settle(&summary);
         {
             let host = summary.host();
@@ -1598,19 +1602,31 @@ fn named_price() {
                 at: Key(sheet.0, sheet.1, 1, column), text: text.into(), over: true,
             });
             let west = || cell(2, "=[sales.xlsx]West!A1+1");
+            let new_price = "=[sales.xlsx]West!$B$1";
+            let name = |change| Change::Model(ModelChange::Name { scope: NameScope::Workbook, change });
             let mut apply = |change| {
                 commit(vec![change]).unwrap();
                 settle(&summary);
             };
-            if west_first { apply(west()); }
-            apply(Change::Model(ModelChange::Name {
-                scope: NameScope::Workbook,
-                change: NameChange::Define {
-                    name: "CurrentPrice".into(), formula: "=[sales.xlsx]Sheet1!$A$1".into(), comment: comment.map(String::from),
-                },
+            if case == WestFirst { apply(west()); }
+            apply(name(NameChange::Define {
+                name: "CurrentPrice".into(),
+                formula: if case == Fresh { new_price } else { "=[sales.xlsx]Sheet1!$A$1" }.into(),
+                comment: (case == Comment).then(|| "Per unit".into()),
             }));
             apply(cell(1, "=CurrentPrice*3"));
-            if !west_first { apply(west()); }
+            match case {
+                NameFirst | Comment => apply(west()),
+                WestFirst => (),
+                Fresh | Redirect => apply(cell(2, "=A1+17")),
+            }
+            if case == Redirect {
+                let order = linked_cell(&summary, 0, 1, 1);
+                assert_eq!(host.read_session(|s| calculated(s, order)).unwrap(), 129.);
+                apply(name(NameChange::SetFormula {
+                    name: "CurrentPrice".into(), formula: new_price.into(), comment: None,
+                }));
+            }
         }
         run(&summary, SkinIntent::Rebuild);
         let mut file = Vec::new();
@@ -1622,11 +1638,13 @@ fn named_price() {
         ).unwrap();
         assert!(saved.dispatch(SkinIntent::Rebuild).accepted());
         while saved.has_pending_calculation() { saved.advance_calculation(); }
-        let [order, west] = [1, 2].map(|column| CellKey::new(saved.host().sheets()[0].id(), 1, column).unwrap());
+        let [order, other] = [1, 2].map(|column| CellKey::new(saved.host().sheets()[0].id(), 1, column).unwrap());
         assert_eq!(saved.host().shown_formula(order).as_deref(), Some("=CurrentPrice*3"));
-        let amounts = [order, west].map(|at| calculated(&saved, at));
-        println!("West first={west_first}, comment={comment:?}: {amounts:?}");
+        let amounts = [order, other].map(|at| calculated(&saved, at));
+        println!("{case:?}: {amounts:?}");
         amounts.map(f64::to_bits)
     });
-    assert_eq!(results, [[129f64.to_bits(), 54f64.to_bits()]; 3]);
+    let original = [129., 54.].map(f64::to_bits);
+    let changed = [213., 230.].map(f64::to_bits);
+    assert_eq!(results, [original, original, original, changed, changed]);
 }
