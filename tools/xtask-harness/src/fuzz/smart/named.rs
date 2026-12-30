@@ -10,7 +10,7 @@ pub(super) const AGGREGATES: &[&str] = &["SUM", "MAX", "MIN", "COUNT", "COUNTA",
 pub(super) fn position(function: &str) -> Option<usize> {
     match function {
         "BYROW" | "BYCOL" => Some(1),
-        "GROUPBY" | "REDUCE" | "SCAN" | "MAP" => Some(2),
+        "GROUPBY" | "REDUCE" | "SCAN" | "MAP" | "MAKEARRAY" => Some(2),
         _ => None,
     }
 }
@@ -29,6 +29,11 @@ pub(super) fn operand(case: &Case) -> Result<Option<(usize, &str)>, &'static str
     let fits = match case.function.as_str() {
         "GROUPBY" => case.args.len() <= 8 && shape(0, 2).is_some_and(|n| shape(1, 2) == Some(n)),
         "BYROW" | "BYCOL" => case.args.len() == 2 && shape(0, 8).is_some(),
+        // A mutated dimension must stay small even if a number becomes
+        // text or a range and would be coerced when placed on the sheet.
+        "MAKEARRAY" => case.args.len() == 3 && case.args[..2].iter().all(|value| {
+            crate::fuzz::rng::parse_hex_bits(value).map(f64::from_bits).is_some_and(|n| (0.0..=8.0).contains(&n))
+        }),
         "MAP" => case.args.len() == 3 && shape(0, 8).is_some() && shape(1, 8).is_some(),
         _ => case.args.len() == 3 && !case.args[0].is_array() && case.args[0].get("range").is_none() && shape(1, 8).is_some(),
     };
@@ -66,13 +71,37 @@ mod tests {
     use crate::fuzz::smart::{excel, explore, functions, ordinary, visit};
 
     #[test]
+    fn makearray_bounds_both_dimensions_after_mutation() {
+        use crate::fuzz::rng::hex_f64;
+        let mut case = Case {
+            function: "MAKEARRAY".to_owned(),
+            args: vec![hex_f64(2.0), hex_f64(3.0), json!("SUM")],
+            typed: u32::MAX,
+            edge: false,
+        };
+        assert_eq!(case.alone().unwrap().1, "=MAKEARRAY(2,3,SUM)");
+        let answer = &excel::ours(std::slice::from_ref(&case), &excel::usual_settings())[0];
+        let grid = answer["spill"].as_array().unwrap();
+        assert_eq!((grid.len(), grid[0].as_array().unwrap().len()), (2, 3));
+        assert_eq!(grid[1][2], hex_f64(5.0));
+        for index in [0, 1] {
+            let before = case.args[index].clone();
+            for changed in [hex_f64(900.0), json!("900"), json!({"range": [[hex_f64(900.0)]]})] {
+                case.args[index] = changed;
+                assert!(visit::held_back(&case).is_some());
+            }
+            case.args[index] = before;
+        }
+    }
+
+    #[test]
     fn named_aggregates_run_on_the_sheet_and_survive_only_valid_cuts() {
         let hints = crate::fuzz::hints::load_default_hints().unwrap();
         let all = functions(&hints);
         let mut rng = Rng::from_seed(29);
         let settings = excel::usual_settings();
         let context = excel::invocation(&settings);
-        for function in ["BYROW", "BYCOL", "SCAN", "REDUCE", "MAP"] {
+        for function in ["BYROW", "BYCOL", "SCAN", "REDUCE", "MAP", "MAKEARRAY"] {
             assert!(all.iter().any(|s| s == function));
             let spec = DomainSpec::for_function_with_hints(function, &hints).unwrap();
             let mut seen = false;

@@ -282,6 +282,9 @@ fn single(arg: &GenericArgSpec, rng: &mut Rng) -> Value {
 /// Named functions avoid inventing a LAMBDA. Give MAP two lists,
 /// occasionally of different lengths, and a fold a starting value or none.
 fn with_aggregate(function: &str, rng: &mut Rng) -> Vec<Value> {
+    if function == "MAKEARRAY" {
+        return vec![whole(rng, 1, 8), whole(rng, 1, 8), json!(rng.pick(super::named::AGGREGATES))];
+    }
     let mut table = Table { rows: 3 + rng.gen_range(6), width: 2 + rng.gen_range(3), mix: rng.gen_range(7), along: rng.chance(0.5) };
     let first = block(&table, "array", rng);
     let operation = json!(rng.pick(super::named::AGGREGATES));
