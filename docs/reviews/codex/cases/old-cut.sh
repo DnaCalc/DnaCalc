@@ -187,5 +187,51 @@ fn third_window() {
         assert_eq!(saved, expected);
     }
 }
+
+#[test]
+fn quick_copy() {
+    for (older_dest, table) in [(false, true), (true, false), (true, true)] {
+        let (first, second) = price_windows();
+        // Give the windows identical content so either can make the first Copy.
+        enter(&second, 1, 1, "17");
+        enter(&second, 2, 1, "29");
+        enter(&first, 2, 2, "=8*5");
+        enter(&first, 4, 2, "=SUM(B1:B3)");
+        let (source, dest) = if older_dest { (&second, &first) } else { (&first, &second) };
+        enter(dest, 1, 4, "7");
+        let pending = Rc::new(RefCell::new(None));
+        for page in [source, dest] {
+            let write = pending.clone();
+            system_clipboard::attach(page.session, Bridge {
+                write: Rc::new(move |out, done| *write.borrow_mut() = Some((out, done))),
+                read: None,
+            });
+        }
+        source.host.runtime().activate_workbook(source.host.shown_workbook().unwrap());
+        select(source, (1, 1), (2, 1));
+        assert!(source.press("Ctrl+C", Focus::Stage));
+        let (old, written) = pending.take().unwrap();
+        written(true);
+        assert_eq!(old.rows, [["17"], ["29"]]);
+
+        dest.host.runtime().activate_workbook(dest.host.shown_workbook().unwrap());
+        select(dest, (1, 4), (1, 4));
+        assert!(dest.press("Ctrl+C", Focus::Stage));
+        let (new, written) = pending.take().unwrap();
+        assert_eq!(new.rows, [["7"]]);
+        assert_eq!(old.id > new.id, older_dest);
+        println!("table={table}, first Copy {}, second Copy {}", old.id, new.id);
+        // As in rapid_paste_uses_the_latest_copy, the second write is still waiting.
+        paste_price(dest, 1, &old, table);
+        written(true);
+        let saved = saved_prices(source, dest);
+        assert!(dest.press("Ctrl+z", Focus::Stage));
+        let formula = Some("=8*5".to_owned());
+        assert_eq!(saved_prices(source, dest), (["17", "29", "", "40", "40"].map(String::from), formula.clone()));
+        assert!(dest.press("Ctrl+y", Focus::Stage));
+        assert_eq!(saved_prices(source, dest), saved);
+        assert_eq!(saved, (["17", "29", "7", "40", "47"].map(String::from), formula));
+    }
+}
 RS
 run_case window "${CASE:-old_cut}"
