@@ -1,0 +1,40 @@
+# same sheet | 50:50/50:50/15:15/15:15
+Dim s, b, box, f, original
+Set s = ThisWorkbook.Worksheets("Data"): Set original = s.Range("C5")
+original.Value2 = 50: s.Range("B1").Formula = "=Data!$C$5"
+Set box = s.TextBoxes.Add(180, 90, 80, 20): box.Formula = "=Data!$C$5"
+Set b = Workbooks.Add(xlWBATWorksheet)
+ThisWorkbook.Worksheets(Array("Data", "Results")).Copy After:=b.Worksheets(1)
+Set s = b.Worksheets("Data"): Set box = s.TextBoxes(1)
+Application.CalculateFullRebuild
+r = s.Range("B1").Value2 & ":" & box.Text
+original.Value2 = 92
+Application.CalculateFullRebuild
+r = r & "/" & s.Range("B1").Value2 & ":" & box.Text
+b.Worksheets("Data").Range("C5").Value2 = 15
+Application.CalculateFullRebuild
+r = r & "/" & s.Range("B1").Value2 & ":" & box.Text
+f = ThisWorkbook.Path & "\same.xlsx": b.SaveCopyAs f
+Set b = Workbooks.Open(f): Set s = b.Worksheets("Data"): Set box = s.TextBoxes(1)
+Application.CalculateFullRebuild
+r = r & "/" & s.Range("B1").Value2 & ":" & box.Text
+# other copied sheet | 50:50/50:50/15:15/15:15
+Dim s, b, box, f, original
+Set s = ThisWorkbook.Worksheets("Data"): Set original = ThisWorkbook.Worksheets("Results").Range("C5")
+original.Value2 = 50: s.Range("B1").Formula = "=Results!$C$5"
+Set box = s.TextBoxes.Add(180, 90, 80, 20): box.Formula = "=Results!$C$5"
+Set b = Workbooks.Add(xlWBATWorksheet)
+ThisWorkbook.Worksheets(Array("Data", "Results")).Copy After:=b.Worksheets(1)
+Set s = b.Worksheets("Data"): Set box = s.TextBoxes(1)
+Application.CalculateFullRebuild
+r = s.Range("B1").Value2 & ":" & box.Text
+original.Value2 = 92
+Application.CalculateFullRebuild
+r = r & "/" & s.Range("B1").Value2 & ":" & box.Text
+b.Worksheets("Results").Range("C5").Value2 = 15
+Application.CalculateFullRebuild
+r = r & "/" & s.Range("B1").Value2 & ":" & box.Text
+f = ThisWorkbook.Path & "\other.xlsx": b.SaveCopyAs f
+Set b = Workbooks.Open(f): Set s = b.Worksheets("Data"): Set box = s.TextBoxes(1)
+Application.CalculateFullRebuild
+r = r & "/" & s.Range("B1").Value2 & ":" & box.Text
