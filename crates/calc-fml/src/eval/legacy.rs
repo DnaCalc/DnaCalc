@@ -584,7 +584,7 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             // case ms-criteriaform-index).
             if args.len() == 2 && shapes[0] == Shape::Array && args[0].kind() != SyntaxKind::ArrayLiteralExpr
                 // TRIMRANGE gives cells: `=ROW(INDEX(TRIMRANGE(A1:A6),1))` (engine case creator-trim-ref).
-                && !args[0].text().to_ascii_uppercase().contains("TRIMRANGE(")
+                && !gives_trimmed_range(args[0])
             {
                 return Some(Shape::Array);
             }
@@ -646,6 +646,20 @@ fn gives_reference(node: &SyntaxNode) -> bool {
     matches!(node.children(), [SyntaxChild::Token(name), SyntaxChild::Node(_)]
         if node.kind() == SyntaxKind::CallExpr
             && ["OFFSET", "INDIRECT"].iter().any(|function| name.text().eq_ignore_ascii_case(function)))
+}
+
+/// Whether what `node` gives is a range that TRIMRANGE trimmed, also as the choice of a function that hands on a range.
+fn gives_trimmed_range(node: &SyntaxNode) -> bool {
+    match (node.kind(), node.children()) {
+        (SyntaxKind::GroupingExpr, _) => node.child_nodes().any(gives_trimmed_range),
+        (SyntaxKind::CallExpr, [SyntaxChild::Token(name), SyntaxChild::Node(args)]) => {
+            let is = |function: &str| name.text().eq_ignore_ascii_case(function);
+            is("TRIMRANGE")
+                || ["IF", "IFS", "IFERROR", "IFNA", "CHOOSE", "SWITCH", "LET"].into_iter().any(is)
+                    && args.child_nodes().any(gives_trimmed_range)
+        }
+        _ => false,
+    }
 }
 
 /// The range operator of a trimmed range a file stores as a call: `C1:.C20` as `_xlfn._TRO_TRAILING(C1:C20)`.
