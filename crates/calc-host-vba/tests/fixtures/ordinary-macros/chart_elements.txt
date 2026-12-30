@@ -70,6 +70,19 @@ Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.SeriesCollection(
 On Error GoTo E
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): Set a = c.Axes(xlValue, xlSecondary)
 E: r = "error " & Err.Number
+# a label with a number format of its own keeps it | 3 kg 3 kg/3 3/3 kg 3 kg/3 t/3 kg/3.0/0.5 of all; 3 kg/3 kg
+Dim c As Chart, s, w, b, f: Set c = Plot(xlColumnClustered): Set w = Worksheets("Data"): Set s = c.SeriesCollection(1)
+w.Range("B2").Value = 3: w.Range("B2").NumberFormat = "0"" kg""": s.HasDataLabels = True
+r = s.Points(1).DataLabel.Text & " " & s.Points(1).DataLabel.Caption
+w.Range("B2").NumberFormat = "General": r = r & "/" & s.Points(1).DataLabel.Text & " " & s.Points(1).DataLabel.Caption
+s.DataLabels.NumberFormat = "0"" kg""": r = r & "/" & s.Points(1).DataLabel.Text & " " & s.Points(1).DataLabel.Caption
+s.Points(1).DataLabel.NumberFormat = "0"" t""": r = r & "/" & s.Points(1).DataLabel.Text
+s.HasDataLabels = False: s.HasDataLabels = True: s.DataLabels.NumberFormat = "0"" kg""": s.Points(1).DataLabel.Font.Bold = True: r = r & "/" & s.Points(1).DataLabel.Text
+f = ThisWorkbook.Path & "\ownformat.xlsm": ThisWorkbook.SaveCopyAs f
+Set b = Workbooks.Open(f): f = b.Worksheets("Data").ChartObjects(1).Chart.SeriesCollection(1).Points(1).DataLabel.Text & "/" & b.Worksheets("Data").ChartObjects(1).Chart.SeriesCollection(1).Points(1).DataLabel.Characters.Text: b.Close False
+s.DataLabels.NumberFormat = "0.0": r = r & "/" & s.Points(1).DataLabel.Text
+Set c = Plot(xlPie): Set s = c.SeriesCollection(1): w.Range("B2").Value = 5: w.Range("B3").Value = 5: w.Range("B4:B9").ClearContents
+s.HasDataLabels = True: s.DataLabels.ShowPercentage = True: s.DataLabels.ShowValue = False: s.DataLabels.NumberFormat = "0.0"" of all""": r = r & "/" & s.Points(1).DataLabel.Text & "; " & f
 # legend_look | 10/8/True/65535/255/False/8/65535/255/False
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasLegend = True: Set t = c.Legend: r = t.Font.Size: t.Font.Size = 8: t.Font.Bold = True: t.Interior.Color = vbYellow: t.Border.Color = vbRed: t.IncludeInLayout = False: r = r & "/" & t.Font.Size & "/" & t.Font.Bold & "/" & t.Interior.Color & "/" & t.Format.Line.ForeColor.RGB & "/" & t.IncludeInLayout: Set t = Again().Legend: r = r & "/" & t.Font.Size & "/" & t.Interior.Color & "/" & t.Border.Color & "/" & t.IncludeInLayout
 # legend_entries | 2/1/1/1/2
