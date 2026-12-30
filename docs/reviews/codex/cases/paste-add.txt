@@ -1,0 +1,20 @@
+# add seven to forty | 40/47/47/47/47
+Dim s, f
+Set s = ThisWorkbook.Worksheets("Data")
+s.Range("B1").Formula = "=5+2"
+s.Range("B2").FormulaArray = "=5+2"
+s.Range("C1:C3").Value2 = 40
+Application.CalculateFullRebuild
+r = s.Range("C2").Value2
+s.Range("B1").Copy
+s.Range("C1").PasteSpecial Operation:=xlPasteSpecialOperationAdd
+s.Range("B2").Copy
+s.Range("C2").PasteSpecial Operation:=xlPasteSpecialOperationAdd
+s.Range("B2").Copy
+s.Range("C3").PasteSpecial Paste:=xlPasteValues, Operation:=xlPasteSpecialOperationAdd
+Application.CalculateFullRebuild
+r = r & "/" & s.Range("C1").Value2 & "/" & s.Range("C2").Value2 & "/" & s.Range("C3").Value2
+f = ThisWorkbook.Path & "\price.xlsm": ThisWorkbook.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data")
+Application.CalculateFullRebuild
+r = r & "/" & s.Range("C2").Value2
