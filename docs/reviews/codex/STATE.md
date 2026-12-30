@@ -1,12 +1,12 @@
 # Independent review checkpoint
 
-Updated 2026-12-30 13:27 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
+Updated 2026-12-30 13:52 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
 
 Use only codex/findings in both repositories. No production edits. Only cases, scripts, generators and reports, all under docs/reviews/codex. Merge origin/master regularly. Fetch both roughly every 30 minutes, giving new commits priority. Push each finding with `git push origin HEAD:refs/heads/codex/findings`. Never push master. Use this file as the combined checkpoint after each round.
 
 ## Resume here
 
-Fetched both repositories 2026-12-30 at 13:19 UTC. Neither master changed. Next scheduled fetch 13:49. Last regular report Dec 30 at 09:52, next due at 13:52 with news. Last [look back](METHOD.md) Dec 30 at 00:02, next Dec 31 or after six active testing hours without a finding since 13:03, whichever comes first. **132 proven: 117 open, 15 repaired, none rejected.** [Five waiting for Excel](README.md#waiting-for-excel). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
+Fetched both repositories 2026-12-30 at 13:49 UTC. Reviewed one new DNA Calc commit with 18 recordings. CalcVBA unchanged. Next scheduled fetch 14:19. Last regular report Dec 30 at 13:52, next due at 17:52 with news. Last [look back](METHOD.md) Dec 30 at 00:02, next Dec 31 or after six active testing hours without a finding since 13:03, whichever comes first. **132 proven: 117 open, 15 repaired, none rejected.** [Five waiting for Excel](README.md#waiting-for-excel). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
 
 - DNA Calc 56909d809 (13:21–13:26). Does redirecting a working name to a different sheet give the same order as naming that price from the start? [The first file lost the new price](named-price.md#redirecting-a-working-name-loses-the-new-price), giving 0 and 17 instead of 213 and 230 on clean master. Of 608 further trials, 64 first copies omitted 71, half after Redo and half recovery copies. The other 544 first copies and all second copies agreed with the expected amounts. Compared both calculated numbers by bits and checked the formulas, names and saved inputs in all 1,216 XLSX files. Direct references, same-sheet changes, Undo and editing either price worked. All ten existing workbook tests filtered by `name_` passed. Extended the existing finding, no new count.
 
@@ -346,7 +346,7 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in eac
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | 56909d80981e241045f79a959738f1271cc5b022 | 56909d809 | 1010 | 0 |
+| DnaCalc | e7eda5eba4ecb56d28e30247dbe3ae2ec85b1efe | e7eda5eba | 1011 | 0 |
 | CalcVBA | 5d7083fb84148762dcb0fcd52b08416243b6150e | 5d7083fb8 | 53 | 0 |
 
 ## Work and proof
@@ -366,6 +366,8 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 ### DnaCalc
 
 329 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only` within the queue at this tip. These are mechanical checks. Both parents are separate work. Kept the earlier 311 results and checked the 18 newcomers separately because fetching an older blob for the full repeat failed.
+
+- e7eda5eba: Replayed all 18 [regex and nested array recordings](../../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md#regex-replacements-error-text-and-nested-arrays) with the tool from 2bba8acff. Verified 36 hashes, operations and arguments, 136 states and 1,620 unchanged older summaries. Reproduced all new summaries. Of 744 formula readings, 551 matched (74.05%, including 42 held) and 193 failed: 187 mismatches and six refusals in CHOOSE. All 356 constants and 136 sheet lists agreed. Found 70 formula text and 11 spill differences. The checker made 5,132 comparisons with 18 left out and another 20,525 with 36 left out across 36 automatic and Manual variants with Calculate, Undo, Redo, full calculation and rebuild. Re-entry warned about the formula kind at consumer D2 and the added @ at trap H3. Only D2 warned in both variants. Both overlap the recorded differences. No new finding.
 
 - 56909d809: Replayed all 36 [delimiter recordings](../../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md#which-delimiter-survives-implicit-intersection) with the existing tool from 2bba8acff. Verified 72 hashes, operations and arguments, 244 states and 1,584 unchanged earlier summaries. Reproduced all new summaries. Of 832 formula readings, 602 matched (72.35% as printed, including nine held) and 230 failed: 213 mismatches and 17 refusals in the two union cases. All 499 constants and 244 sheet lists agreed. Found 65 formula text and 13 spill differences. The checker made 6,986 comparisons with 35 left out, plus 28,632 with 70 left out across 72 automatic and Manual variants with Calculate, Undo, Redo, full calculation and rebuild. Seven originals and their 14 variants warned that re-entering the displayed text changed the formula or its kind. These overlap the recorded intersection differences. No new finding.
 

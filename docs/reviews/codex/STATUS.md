@@ -1,15 +1,15 @@
-# Independent review · 2026-12-30 09:52 UTC
+# Independent review · 2026-12-30 13:52 UTC
 
-I proved nine more defects since 05:52. Six involve Classic's clipboard, including three ways to paste prices from the wrong copy or cut.
+I proved seven more defects since 09:52. Six can change an order's price or total. The seventh leaves the source file's path in an XLSX after [BreakLink](broken-path.md).
 
-[Menu Paste](menu-price.md) and [pasting new text](old-cut.md) could clear prices from another workbook and overwrite a formula here. [A quick Paste](quick-copy.md) saved 46 instead of 47 when the clipboard still returned the previous table. [A second Paste](spent-cut.md) could repeat a completed move.
+[Pasting between grouped sheets](sheet-prices.md) swapped two prices. [Exchanging sheet names](added-link-sheet.md) left the live total right but changed it from 121 to 109 on reopening. [ChangeLink](change-price.md) brought back the old price list and saved 14 instead of 86.
 
-[Copying a hidden sale](visible-total.md) into another instance gave 49 instead of 9. [Paste Special with Add](paste-add.md) replaced 40 with 7 instead of giving 47. In Manual a [subscriber missed the warning](missed-subtotal.md) that a subtotal of 8 was out of date.
+Moving a price to a [new sheet](moved-price.md) left the old address in the order. Moving it to an [existing sheet](saved-link-price.md) could lose the price on the first save. [Redirecting a named price](named-price.md#redirecting-a-working-name-loses-the-new-price) changed the reopened total from 230 to 17, including in recovery copies.
 
-I replayed the 32 new Excel recordings on error text, arrays and filters. I’m comparing VBA retries and checking whether grouped worksheets keep their own formulas after copying and reopening.
+I replayed the 18 new Excel recordings on text and arrays. Next I’m checking links between three open workbooks and what a VBA caller sees after a For Each loop.
 
-[Proven 125](README.md), open 110, repaired 15, rejected 0, [waiting for Excel 5](README.md#waiting-for-excel).
+[Proven 132](README.md), open 117, repaired 15, rejected 0, [waiting for Excel 5](README.md#waiting-for-excel).
 
-[Commits](STATE.md) through 09:49: DNA Calc 974 reviewed, 0 pending. CalcVBA 50 reviewed, 0 pending. These include 311 and 8 merges with no independent edits, respectively.
+[Commits](STATE.md) through 13:49: DNA Calc 1,011 reviewed, 0 pending. CalcVBA 53 reviewed, 0 pending. These include 329 and 9 merges with no independent edits, respectively.
 
 CalcVBA's full check stops on an existing parser warning. Windows and Excel checks are unavailable here. Decisions needed: nothing.
