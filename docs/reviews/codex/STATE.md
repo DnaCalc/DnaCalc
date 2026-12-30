@@ -1,12 +1,20 @@
 # Independent review checkpoint
 
-Updated 2026-12-30 10:33 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
+Updated 2026-12-30 11:12 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
 
 Use only codex/findings in both repositories. No production edits. Only cases, scripts, generators and reports, all under docs/reviews/codex. Merge origin/master regularly. Fetch both roughly every 30 minutes, giving new commits priority. Push each finding with `git push origin HEAD:refs/heads/codex/findings`. Never push master. Use this file as the combined checkpoint after each round.
 
 ## Resume here
 
-Fetched both repositories 2026-12-30 at 10:19 and 10:27 UTC. DNA Calc did not change this round. Reviewed and merged three CalcVBA arrivals. Next scheduled fetch 10:49. Last regular report Dec 30 at 09:52, next due at 13:52 with news. Last [look back](METHOD.md) Dec 30 at 00:02, next Dec 31 or after six active testing hours without a finding since 10:06, whichever comes first. **126 proven: 111 open, 15 repaired, none rejected.** [Five waiting for Excel](README.md#waiting-for-excel). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
+Fetched both repositories 2026-12-30 at 10:49, 10:57 and 11:10 UTC. Reviewed and merged five DNA Calc arrivals. CalcVBA did not change. Next scheduled fetch 11:19. Last regular report Dec 30 at 09:52, next due at 13:52 with news. Last [look back](METHOD.md) Dec 30 at 00:02, next Dec 31 or after six active testing hours without a finding since 11:07, whichever comes first. **128 proven: 113 open, 15 repaired, none rejected.** [Five waiting for Excel](README.md#waiting-for-excel). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
+
+- DNA Calc 92633d1ef (10:58–11:07). Can a price move between sheets without changing a linked order? A move to a new tab [left the old address in the order](moved-price.md). Reusing the cell gave 58 instead of 34 in 32 of 128 trials. On an existing tab [the first save omitted the price](saved-link-price.md) despite the right address. Of 128 additional XLSX files, 16 recalculated to 0 without the source, eight each with Save and Save Copy As. The other 112 gave 34. Checked the external link XML. A second save without edits kept 17. Both findings reproduced on clean master. Both existing dc_9420z tests passed.
+
+- Single links survived renaming the source sheet and reusing its old name. All 2,304 states in 384 Classic trials agreed, including 1,536 XLSX saves. Compared Paste Link, a typed reference and both together, quoted names, equal and different prices, removing and restoring a link, source edits, Undo and Redo. Checked live calculated bits, displayed amounts and saved formulas. Used the native page from 9a3bc227c. The first process stalled. Finished in smaller batches by tab and name, counting each state once.
+
+- CalcVBA 5d7083fb8 (10:52–10:57). If the error handler changes the row and writes to its amount, does Resume use the new amount? All 192 retries agreed with an explicit second call. Holding the first record fixed with `With` changed an amount or the other argument's read in 144 triples. All 576 programs matched independent predictions on VM3 and JIT (seed 30123022, programs and results kept locally). Checked types, selector order, forwarding, parentheses, visits, a neighbouring field, 288 cases each of errors 6 and 13 and Err.Number after Resume.
+
+- Removed two superseded test executables and 236 compiler files used only by those older builds. Kept both newer builds, the comparison tools and evidence. Reclaimed 1.72 GiB. All 9,802 retained checksums matched. Free space after cleanup: 19.0 GiB.
 
 - DNA Calc 5af6e4300 (10:19–10:28). Do equal prices hide a wrong reference? [Paste Link changed the wrong order to 292](sheet-prices.md#equal-prices-hide-the-wrong-links) instead of raising the first to 146. Both started at the right amounts. Reproduced on isolated master. Of 160 trials across workbooks, 16 used Paste Link on grouped outer tabs with just one workbook reopened. All 16 swapped the links. Paste Values swapped eight distinct pairs. Other nonadjacent pairs gave 32 refusals without changes. The 96 controls agreed. Checked untouched tabs, source edits, Undo, Redo and 256 pairs of XLSX copies. The saved formulas were still reversed. The default policy declined link updates after reopening in both the control and the failing case. All 23 existing clipboard tests passed. The seven review cases reproduced the reported differences. Extended the grouped Paste finding, no new count.
 
@@ -288,7 +296,7 @@ Fetched both repositories 2026-12-30 at 10:19 and 10:27 UTC. DNA Calc did not ch
 
 ### Next work
 
-1. Compare a single Paste Link with a typed reference to the same open workbook. Rename the source tab and give another tab its old name. Change one price, then undo and redo. Compare live totals and saved formulas, distinguishing the default use of saved values after reopening. In CalcVBA compare Resume with an explicit retry when a handler changes a field inside the selected record as well as the selector. Check which changes survive a parenthesized argument. An IFERROR argument referring to B1 with `=IF(TRUE,#NAME?,0)` once left a browser waiting for preview. No cause or saved change established.
+1. Compare the first recovery copy with the first ordinary save in separate fresh sessions after moving a linked price. Try a name and a direct reference, inspect the saved input, then reopen each copy alone and rebuild. Keep Classic batches small. In CalcVBA compare Resume with an explicit retry when the handler updates the selected amount through a second ByRef call. Vary whether the two arguments share the field and check typed amounts and the next read. An IFERROR argument referring to B1 with `=IF(TRUE,#NAME?,0)` once left a browser waiting for preview. No cause or saved change established.
 2. The first 171 scenarios included 60 rejected data table edits. Reran those with the correct D1:E4 rectangle, plus patterns for sorting, displayed precision and names. All 114 corrected inputs ran. Another 36 name changes isolated differences on saving and reentering the @ prefix, overlapping open dc-v3ikr.68 and dc-hkebk. Do not count them as new faults. Trials with 480 results agreed with entry and forced calculation. Sixteen shared range scenarios gave 51,172 comparisons without a discrepancy.
 3. Verified 83 compressed and raw answer files from CalcFunc-Evidence against manifest.tsv. Applied 521,741 distinct numeric argument and answer tuples from 13 functions to the library, excluding errors, unsupported rows and non-normal inputs other than zero. At least one of the Intel or AMD models matched each numeric result. Every direct answer obtained matched the general route for its own mode. This does not select a CPU for a recording of unknown provenance. Check recorded errors next and separate processor-specific cases. That checkout is absent on this orb.
 
@@ -302,7 +310,7 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in eac
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | 5af6e43007ba5f7f3a4c3191bd163c1e0278ba97 | 5af6e4300 | 1003 | 0 |
+| DnaCalc | 8329dced3bab40bb999957d547e3484aab89471e | 8329dced3 | 1008 | 0 |
 | CalcVBA | 5d7083fb84148762dcb0fcd52b08416243b6150e | 5d7083fb8 | 53 | 0 |
 
 ## Work and proof
@@ -321,7 +329,13 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 
 ### DnaCalc
 
-328 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only` within the queue at this tip. These are mechanical checks. Both parents are separate work. Kept the earlier 311 results and checked the 17 newcomers separately because fetching an older blob for the full repeat failed.
+329 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only` within the queue at this tip. These are mechanical checks. Both parents are separate work. Kept the earlier 311 results and checked the 18 newcomers separately because fetching an older blob for the full repeat failed.
+
+- 8329dced3 — Documentation only. Verified that the Mac plan links to [issue 24](https://github.com/DnaCalc/DnaCalc/issues/24) and that it points contributors to the review index and the answers on master.
+
+- 92633d1ef — Replayed all 33 [Cut, Copy, Fill and name recordings](../../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md#which-cells-a-formula-reads-after-a-cut) with the existing tool from 2bba8acff. Checked 66 hashes, operation order, 206 states and 1,520 unchanged earlier summaries. All new summaries reproduced: of 755 formula readings 395 matched (52.32%, including six held), 360 differed and none were refused. Found 192 formula text and 27 spill differences. These are published results. The workbook checker made 6,386 comparisons with 27 left out. In 66 automatic and Manual variants with Calculate, Undo, Redo, full calculation and rebuild it made 27,488 comparisons with 56 left out. No warnings.
+
+- 7003aed22, 4f6a5f77a — Read both versions of the sorting example. The command-line test passed on Linux x86-64. Eight neighbouring examples agreed on order and comparison count in both directions, including duplicate, equal, sorted and reversed inputs. No Mac run.
 
 - c2c0823c6 — Both command-line print tests and all 99 grid tests passed. In 18 variants of [text over a hidden column](../../../crates/calc-host/tests/fixtures/print-hidden/text-over-hidden.xlsx) the drawing lists kept the sentence on all three pages across one, two and four hidden columns with numbers or text, just as with blanks. Visible content stopped it. All 180 live and reopened pairs agreed at 150 and 600 dpi on opening, an unrelated edit, Undo, Redo and rebuild. Checked text on each page, not the painted pixels.
 
