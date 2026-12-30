@@ -293,6 +293,9 @@ mod formula_display_tests {
             ("=SUM(Sales[#All])", "=SUM(Sales[#All])", "=SUM(Sales[#All])"),
             ("=Sales[[#Headers],[Qty]]", "=Sales[[#Headers],[Qty]]", "=Sales[[#Headers],[Qty]]"),
             ("=SUM(Sales[[Qty]:[Price]])", "=SUM(Sales[[Qty]:[Price]])", "=SUM(Sales[[Qty]:[Price]])"),
+            // Beside a parameter of the same name, the short spelling is the parameter.
+            ("=LET(Sales,3,SUM(Sales[])+Sales)", "=LET(Sales,3,SUM(Sales[])+Sales)", "=LET(Sales,3,SUM(Sales[])+Sales)"),
+            ("=LAMBDA([Qty],SUM(Sales[Qty]))()", "=LAMBDA([Qty],SUM(Sales[Qty]))()", "=LAMBDA([Qty],SUM(Sales[Qty]))()"),
         ] {
             assert_eq!(display_formula_in(stored, Some("SALES")), inside, "{stored}");
             assert_eq!(display_formula(stored), outside, "{stored}");
