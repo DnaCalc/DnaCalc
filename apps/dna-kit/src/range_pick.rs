@@ -717,6 +717,42 @@ mod tests {
         }
     }
 
+    /// What is highlighted after a pick is what the next one replaces (second-selection of the reviewer's findings).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_pick_replaces_the_selected_text_and_not_the_pick_before() {
+        let begin = |last, picks, text: &str, from, to| Pointed::begin(last, "box", picks, text, Some((from, to)));
+        let after_d1 = || {
+            let mut first = begin(None, Picks::Argument, "A1+B1", 3, 5);
+            assert_eq!(first.write("D1"), "A1+D1");
+            Some(first)
+        };
+        for (from, to, wants) in [
+            (0, 2, "C1+D1"), (0, 5, "C1"), (0, 4, "C11"),
+            // The caret alone, and the last pick or a part of it, leave the place where it was.
+            (5, 5, "A1+C1"), (1, 1, "A1+C1"), (3, 5, "A1+C1"), (3, 4, "A1+C1"),
+        ] {
+            assert_eq!(begin(after_d1(), Picks::Argument, "A1+D1", from, to).write("C1"), wants, "{from} to {to}");
+        }
+        // The pick after that takes the new place.
+        let mut second = begin(after_d1(), Picks::Argument, "A1+D1", 0, 2);
+        let text = second.write("C1");
+        assert_eq!(begin(Some(second), Picks::Argument, &text, 2, 2).write("E1:E9"), "E1:E9+D1");
+        // A chart's formula and that of a rule.
+        let mut values = begin(None, Picks::Chart, "=SERIES(,Data!$A$2:$A$3,Data!$B$2:$B$3,1)", 24, 38);
+        let text = values.write("Data!$D$2:$D$3");
+        assert_eq!(text, "=SERIES(,Data!$A$2:$A$3,Data!$D$2:$D$3,1)");
+        for from in [9, 14] {
+            let mut categories = begin(Some(values.clone()), Picks::Chart, &text, from, 23);
+            assert_eq!(categories.write("Data!$C$2:$C$3"), "=SERIES(,Data!$C$2:$C$3,Data!$D$2:$D$3,1)", "{from}");
+        }
+        let mut rule = begin(None, Picks::Formula, "=A1>B1", 4, 6);
+        let text = rule.write("$D$1");
+        assert_eq!(begin(Some(rule), Picks::Formula, &text, 1, 3).write("$C$1"), "=$C$1>$D$1");
+        assert_eq!(begin(None, Picks::Formula, "=A1>B1", 1, 3).write("$C$1"), "=$C$1>B1");
+        assert_eq!(begin(None, Picks::Formula, "=A1>B1", 1, 1).write("$C$1"), "=$C$1");
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_p1ef1__the_arrow_keys_stay_on_the_sheet() {
