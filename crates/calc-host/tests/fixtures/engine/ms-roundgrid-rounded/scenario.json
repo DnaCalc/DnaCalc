@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-roundgrid-rounded",
+  "shape": [
+    "roundgrid"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Initial underflow in directed rounding at 727c33869",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/rounding.rs#L543-L570",
+    "statement": "The directed rounding path can produce a subnormal result from a normal input. Test what another calculation sees before and after refreshing that result."
+  },
+  "description": "Start with a normal amount and compare three inline rounding functions with ROUND before taking the remainder. Change the divisor by one step.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": 0,
+          "A1": "=2^(-1022)",
+          "B1": "=4*A1*(1+A2*2^(-52))",
+          "D1": "=MOD(ROUNDUP(-A1,1),B1)",
+          "D2": "=MOD(ROUNDDOWN(-A1,1),B1)",
+          "D3": "=MOD(TRUNC(-A1,1),B1)",
+          "D4": "=MOD(ROUND(-A1,1),B1)",
+          "D5": "=ROUNDUP(-A1,1)*2^1022",
+          "D6": "=IFERROR(D1,17)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",1],
+    ["set","Grid!A2",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

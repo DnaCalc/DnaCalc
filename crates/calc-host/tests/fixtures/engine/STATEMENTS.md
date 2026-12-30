@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **1465 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1483 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 1465 or select a group](#run-from-the-repository-root).
+[Run all 1483 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,60 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### Missing digit counts and tiny remainders
+
+**Which error reaches the last row?**
+
+[Exceljet](https://exceljet.net/glossary/pairwise-lifting) describes how Excel combines arrays in pairs. The [DNA Calc evaluator](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/run.rs#L4480-L4493) checks for an existing error in an earlier argument when a later array runs out. We tested whether an amount that cannot be converted to a number behaves like an existing error.
+
+* [Short range](ms-roundgrid-short/scenario.json) opens with three numbers and two digit counts. Both engines return `#N/A` for the third number. Change A3 to the text `bad` at step 1. The last element of `=ROUNDUP(A1:A3,B1:B2)` and its ROUNDDOWN counterpart now gives `#VALUE!` in Excel and `#N/A` in DNA Calc. ERROR.TYPE returns 3 versus 7. ROUND and TRUNC give `#VALUE!` in both engines. Numeric text restores agreement.
+* [Blank](ms-roundgrid-blank/scenario.json) agrees on open. At step 1 a formula returning empty text reproduces the split. An existing division error passes through both engines. Clearing the cell restores the original result. In [expand](ms-roundgrid-expand/scenario.json), putting a real `#N/A` in B3 or adding it with EXPAND produces `#VALUE!` in both. Explicitly converting the amounts with `--` also restores agreement.
+* [Fallback](ms-roundgrid-fallback/scenario.json) shows the cost of changing the error. On open, IFNA leaves Excel's `#VALUE!` in place but substitutes 42 in DNA Calc, making the sum 46.8. IFERROR treats both errors alike. [Across](ms-roundgrid-across/scenario.json) moves the difference to the last column. Reversing which argument is shorter restores agreement. [Fixed](ms-roundgrid-fixed/scenario.json) shows the same error in both a fixed array and a dynamic spill.
+* [Extent](ms-roundgrid-extent/scenario.json) starts with one digit count that applies to every amount. Growing it to two at step 1 leaves the third amount without a partner. At three counts the engines agree. The same transition occurs with TAKE and a range ending at INDEX.
+* In [kind](ms-roundgrid-kind/scenario.json) TRUE agrees. Its spelling as text differs at step 1, a percentage agrees, then `1E999` as text differs. In [grid](ms-roundgrid-grid/scenario.json) only the text column differs on open. The neighbouring division error agrees. [Entry](ms-roundgrid-entry/scenario.json) opens with the error difference. Classic Formula at step 1 intersects both ranges and restores agreement. Formula2 brings the difference back. Turning only the second range sideways gives each amount both digit counts and restores agreement.
+* In [manual mode](ms-roundgrid-manual/scenario.json), shortening the places array and calculating only the readers leaves the books in agreement. Calculating D1 at step 4 changes D3 to `#VALUE!` versus `#N/A`. At step 5, the two dependent sequences sum to 1 and 3 respectively. Sheet calculation with a blocked D3 restores agreement. Clearing it and calculating at step 10 brings back the difference. Restoring the third count and calculating at step 12 resolves it.
+
+**MOD near the smallest normal number**
+
+Let M be `2^-1022`. A nonzero binary64 value smaller in magnitude than M is called subnormal. [Microsoft](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) describes Excel's lower limit. We generated the smaller values by calculation after opening and also tested expressions with no separate cell holding the tiny dividend. The [implementation](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/rounding.rs#L836-L872) suggested testing the divisor's low bits separately.
+
+* In [neighbor](ms-roundgrid-neighbor/scenario.json), the step 1 edit produces a dividend of -M/2. With divisor 4M, both engines return 3.5M. Raise the divisor by one binary64 step and Excel returns `002c000000000002` while DNA Calc returns `#NUM!`. Subtracting one whole divisor from the dividend before MOD gives `#NUM!` in both. [Sign](ms-roundgrid-sign/scenario.json) checks the same effect with a decimal divisor and both signs reversed.
+* [Cutoff](ms-roundgrid-cutoff/scenario.json) brackets a change in Excel. At -M/16 the result is below the positive divisor. With a slightly smaller magnitude it is above the divisor. Both engines follow that switch for 4M. For its immediate successor DNA Calc returns `#NUM!` on both sides.
+* [Boundary](ms-roundgrid-boundary/scenario.json) distinguishes a refusal from a worksheet error. At step 1, with dividend -M/2 and divisor M, Excel gives `#NUM!` and IFERROR returns 77. DNA Calc refuses evaluation (`FunctionId(6.11)`). Both return M with divisor 1.5M and both give `#NUM!` one step below it. One step above it, Excel gives `0010000000000001` and DNA Calc gives `#NUM!`. In [refusal](ms-roundgrid-refusal/scenario.json) the first row prevents DNA Calc from returning the whole spill, including an exact multiple that evaluates to zero separately.
+* In [rounded](ms-roundgrid-rounded/scenario.json), a normal input goes through ROUNDUP, ROUNDDOWN or TRUNC inside MOD. Step 1 changes only the divisor by one binary64 step. Excel returns `0028000000000005` and DNA Calc returns `#NUM!`. ROUND agrees. No saved subnormal input is needed.
+* [Cached](ms-roundgrid-cached/scenario.json) separates this from the [previously observed zero on reopen](ms-reopen-fresh/scenario.json). The XML stores 0 in B1, but D1 and D2 both store about 7.775E-308. Recalculating only the readers at step 2 gives Excel zero through B1 and the original nonzero value inline. After refreshing B1 and then the readers at steps 3 and 4, Excel's two MOD calls agree again while DNA Calc gives `#NUM!` for both. Switching to 4M restores agreement across engines.
+
+The 12 refused formula readings come from the MOD refusal in two workbooks. Five calls were refused directly and seven dependent readings lacked an input. The comparison counted 48 differing spill cells separately. A differing child can mark its formula as mismatched even if the anchor values agree. All formula texts agreed.
+
+Replay the group with the following command.
+
+```powershell
+cargo xtask scenario --case ms-roundgrid-across --case ms-roundgrid-blank --case ms-roundgrid-boundary --case ms-roundgrid-cached --case ms-roundgrid-cutoff --case ms-roundgrid-entry --case ms-roundgrid-expand --case ms-roundgrid-extent --case ms-roundgrid-fallback --case ms-roundgrid-fixed --case ms-roundgrid-grid --case ms-roundgrid-kind --case ms-roundgrid-manual --case ms-roundgrid-neighbor --case ms-roundgrid-refusal --case ms-roundgrid-rounded --case ms-roundgrid-short --case ms-roundgrid-sign --out target/roundgrid
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `727c33869171` were compared across 18 workbooks and 122 states. Of 860 formula readings, 702 matched and 146 differed. DNA Calc refused 12 readings. A fresh Excel session reproduced all 122 states in 18 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Exceljet / Pairwise lifting](https://exceljet.net/glossary/pairwise-lifting) | [ms-roundgrid-across](ms-roundgrid-across/scenario.json) | Transpose both arguments to move the missing digit count into the last column. Swap the shorter argument and compare. | 8 | 0 |
+| [Microsoft / ROUNDUP function](https://support.microsoft.com/en-us/excel/functions/roundup-function) | [ms-roundgrid-blank](ms-roundgrid-blank/scenario.json) | Compare a blank amount, an empty string, a pre-existing division error and a cleared cell when no digit count is available. | 4 | 0 |
+| [DNA Calc / MOD with a subnormal dividend at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/rounding.rs#L772-L804) | [ms-roundgrid-boundary](ms-roundgrid-boundary/scenario.json) | Walk the divisor through the point where the adjusted remainder first reaches the smallest normal number. Compare error handling one step to either side. | 4 | 4 |
+| [Microsoft / Floating-point arithmetic, denormalized numbers](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) | [ms-roundgrid-cached](ms-roundgrid-cached/scenario.json) | Read a cached directed rounding and the same expression inline. Recalculate the dependent cells before refreshing the rounded value. | 21 | 0 |
+| [DNA Calc / Threshold for a small remainder at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/rounding.rs#L836-L872) | [ms-roundgrid-cutoff](ms-roundgrid-cutoff/scenario.json) | Move just below the magnitude where the small dividend switches the direction of the adjustment. Use an exact divisor alongside a nearby one. | 6 | 0 |
+| [Microsoft / ROUNDUP function](https://support.microsoft.com/en-us/excel/functions/roundup-function) | [ms-roundgrid-entry](ms-roundgrid-entry/scenario.json) | Enter the short pair through classic Formula and Formula2. Turn the second range sideways so that each amount gets both places. | 4 | 0 |
+| [Microsoft / EXPAND function](https://support.microsoft.com/en-us/excel/functions/expand-function) | [ms-roundgrid-expand](ms-roundgrid-expand/scenario.json) | Give the missing position an explicit error with EXPAND or a cell. Compare text coercion before the rounding call. | 4 | 0 |
+| [Microsoft / ROUNDDOWN function](https://support.microsoft.com/en-us/excel/functions/rounddown-function) | [ms-roundgrid-extent](ms-roundgrid-extent/scenario.json) | Grow one digit count into two and then three. Compare the variable array with the variable reference. | 8 | 0 |
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-roundgrid-fallback](ms-roundgrid-fallback/scenario.json) | Compare inline and spilled values in IFNA and IFERROR. Trace a missing digit count into a sum. | 20 | 0 |
+| [DNA Calc / Padding a lifted call at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/run.rs#L4480-L4493) | [ms-roundgrid-fixed](ms-roundgrid-fixed/scenario.json) | Compare the last row under FormulaArray and a dynamic formula. Clear and restore an amount whose value cannot be converted. | 12 | 0 |
+| [Exceljet / Pairwise lifting](https://exceljet.net/glossary/pairwise-lifting) | [ms-roundgrid-grid](ms-roundgrid-grid/scenario.json) | Round two columns at once. Supply only two rows of places and change the missing row between text and a real error. | 6 | 0 |
+| [DNA Calc / Padding a lifted call at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/run.rs#L4480-L4493) | [ms-roundgrid-kind](ms-roundgrid-kind/scenario.json) | Compare a Boolean to its spelling and test a percentage and an out-of-range exponent. Use the same input spill in the two directions. | 8 | 0 |
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-roundgrid-manual](ms-roundgrid-manual/scenario.json) | Shorten the digit count array in manual mode. Calculate the anchor and its readers separately, obstruct the last cell, then clear it and restore the length. | 25 | 0 |
+| [DNA Calc / Threshold for a small remainder at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/rounding.rs#L836-L872) | [ms-roundgrid-neighbor](ms-roundgrid-neighbor/scenario.json) | Compare a power-of-two divisor with the next binary64 value. Compare the same tiny dividend and a residue obtained after one division. | 2 | 0 |
+| [DNA Calc / MOD with a subnormal dividend at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/rounding.rs#L772-L804) | [ms-roundgrid-refusal](ms-roundgrid-refusal/scenario.json) | Keep the second dividend an exact multiple. Compare separate evaluation with the same row inside the spill and a fallback. | 0 | 8 |
+| [DNA Calc / Initial underflow in directed rounding at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/rounding.rs#L543-L570) | [ms-roundgrid-rounded](ms-roundgrid-rounded/scenario.json) | Start with a normal amount and compare three inline rounding functions with ROUND before taking the remainder. Change the divisor by one step. | 4 | 0 |
+| [DNA Calc / Padding a lifted call at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/run.rs#L4480-L4493) | [ms-roundgrid-short](ms-roundgrid-short/scenario.json) | Leave one amount without a digit count. Change that amount from a number to invalid text and then numeric text. | 4 | 0 |
+| [Microsoft / MOD function](https://support.microsoft.com/en-us/excel/functions/mod-function) | [ms-roundgrid-sign](ms-roundgrid-sign/scenario.json) | Reverse both signs, then one at a time. Compare an inline difference and the same dividend read through a cell. | 6 | 0 |
 
 ### Final subtraction in multi-cell arrays
 
@@ -3510,7 +3564,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 1465 cases against saved Excel readings.
+# Replay all 1483 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.

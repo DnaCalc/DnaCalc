@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-roundgrid-short",
+  "shape": [
+    "roundgrid"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Padding a lifted call at 727c33869",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/run.rs#L4480-L4493",
+    "statement": "The evaluator checks earlier arguments for existing errors when an array is too short. Compare an existing error with an input that would need conversion to a number."
+  },
+  "description": "Leave one amount without a digit count. Change that amount from a number to invalid text and then numeric text.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1.25,
+          "A2": 2.75,
+          "B1": 0,
+          "B2": 1,
+          "A3": 3,
+          "D1": "=ROUNDUP(A1:A3,B1:B2)",
+          "E1": "=ROUNDDOWN(A1:A3,B1:B2)",
+          "F1": "=ROUND(A1:A3,B1:B2)",
+          "G1": "=TRUNC(A1:A3,B1:B2)",
+          "I1": "=ERROR.TYPE(D3)",
+          "I2": "=IFNA(E3,42)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A3","=\"bad\""],
+    ["formula","Grid!A3","=\"3\""],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

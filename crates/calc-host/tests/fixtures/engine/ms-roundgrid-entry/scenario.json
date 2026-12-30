@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-roundgrid-entry",
+  "shape": [
+    "roundgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "ROUNDUP function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/roundup-function",
+    "statement": "ROUNDUP rounds away from zero using the requested number of digits. Test input conversion when the digits array ends first."
+  },
+  "description": "Enter the short pair through classic Formula and Formula2. Turn the second range sideways so that each amount gets both places.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1.25,
+          "A2": 2.75,
+          "B1": 0,
+          "B2": 1,
+          "A3": "=\"bad\"",
+          "D1": "=ROUNDUP(A1:A3,B1:B2)",
+          "G1": "=FORMULATEXT(D1)",
+          "G2": "=IFERROR(ROWS(D1#),0)",
+          "G3": "=IFERROR(COLUMNS(D1#),0)",
+          "G4": "=IFNA(D3,7)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!D1","=ROUNDUP(A1:A3,B1:B2)"],
+    ["formula","Grid!D1","=ROUNDUP(A1:A3,B1:B2)"],
+    ["formula","Grid!D1","=ROUNDUP(A1:A3,TRANSPOSE(B1:B2))"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

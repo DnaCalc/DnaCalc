@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-roundgrid-across",
+  "shape": [
+    "roundgrid"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "section": "Pairwise lifting",
+    "url": "https://exceljet.net/glossary/pairwise-lifting",
+    "statement": "Exceljet describes combining the elements of arrays in pairs. Test what happens when an amount has no corresponding digit count."
+  },
+  "description": "Transpose both arguments to move the missing digit count into the last column. Swap the shorter argument and compare.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1.25,
+          "A2": 2.75,
+          "B1": 0,
+          "B2": 1,
+          "A3": "=\"x\"",
+          "D1": "=ROUNDDOWN(TRANSPOSE(A1:A3),TRANSPOSE(B1:B2))",
+          "D2": "=ROUNDDOWN(TRANSPOSE(B1:B2),TRANSPOSE(A1:A3))",
+          "D3": "=ERROR.TYPE(F1)",
+          "D4": "=ERROR.TYPE(F2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3",5],
+    ["formula","Grid!A3","=\"x\""],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

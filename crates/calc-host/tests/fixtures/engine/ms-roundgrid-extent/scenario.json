@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-roundgrid-extent",
+  "shape": [
+    "roundgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "ROUNDDOWN function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/rounddown-function",
+    "statement": "ROUNDDOWN rounds toward zero using the requested number of digits. Test the last cell as a variable number of digit counts arrives."
+  },
+  "description": "Grow one digit count into two and then three. Compare the variable array with the variable reference.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1.25,
+          "A2": 2.75,
+          "B1": 0,
+          "B2": 1,
+          "B3": 0,
+          "C1": 1,
+          "A3": "=\"bad\"",
+          "D1": "=ROUNDDOWN(A1:A3,TAKE(B1:B3,C1))",
+          "E1": "=ROUNDDOWN(A1:A3,B1:INDEX(B1:B3,C1))",
+          "F1": "=ERROR.TYPE(D3)",
+          "F2": "=IFNA(E3,3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C1",2],
+    ["set","Grid!C1",3],
+    ["set","Grid!C1",2],
+    ["set","Grid!C1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

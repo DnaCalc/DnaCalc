@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-roundgrid-cutoff",
+  "shape": [
+    "roundgrid"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Threshold for a small remainder at 727c33869",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/rounding.rs#L836-L872",
+    "statement": "The code applies a separate rule below 2^-1026 and checks whether the low part of the split divisor is subnormal. Compare a small dividend with the same remainder after actual division."
+  },
+  "description": "Move just below the magnitude where the small dividend switches the direction of the adjustment. Use an exact divisor alongside a nearby one.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": 1,
+          "A1": "=2^(-1022)",
+          "A3": "=A1-A1*(1+A2)",
+          "B1": "=4*A1*(1+2^(-52))",
+          "B2": "=4*A1",
+          "D1": "=MOD(A3,B1)",
+          "D2": "=MOD(A3,B2)",
+          "D3": "=A3*2^1022",
+          "D4": "=D1>B1",
+          "D5": "=D2>B2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",0.0625],
+    ["formula","Grid!A2","=1/16-2^(-52)"],
+    ["set","Grid!A2",0.03125],
+    ["set","Grid!A2",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

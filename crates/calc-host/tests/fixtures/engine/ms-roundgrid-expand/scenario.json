@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-roundgrid-expand",
+  "shape": [
+    "roundgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "EXPAND function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/expand-function",
+    "statement": "EXPAND fills added cells with #N/A by default. Compare explicit expansion to leaving the second argument shorter."
+  },
+  "description": "Give the missing position an explicit error with EXPAND or a cell. Compare text coercion before the rounding call.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1.25,
+          "A2": 2.75,
+          "B1": 0,
+          "B2": 1,
+          "A3": "=\"bad\"",
+          "B3": "=NA()",
+          "D1": "=ROUNDUP(A1:A3,B1:B2)",
+          "E1": "=ROUNDUP(A1:A3,EXPAND(B1:B2,3))",
+          "F1": "=ROUNDUP(A1:A3,B1:B3)",
+          "G1": "=ROUNDUP(--A1:A3,B1:B2)",
+          "H1": "=ROUNDUP(A1:A3,NA())"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3",1],
+    ["formula","Grid!A3","=\"bad\""],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
