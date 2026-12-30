@@ -279,6 +279,39 @@ fn intersecting(count: bool, out: &mut [Value], rng: &mut Rng) {
     }
 }
 
+/// A list and a path into it. Put plain and signed numbers in the same list
+/// so a comparison in the path can select a different set than one on the sheet.
+fn xml(rng: &mut Rng) -> [Value; 2] {
+    let &(namespace, prefix) =
+        rng.pick(&[("", ""), ("", ""), (" xmlns='urn:list'", ""), (" xmlns:p='urn:list'", "p:")]);
+    let tag = format!("{prefix}{}", rng.pick(&["item", "price", "entry"]));
+    let count = 2 + rng.gen_range(3);
+    let path = match rng.gen_range(9) {
+        0 => format!("//{tag}/@id"),
+        1 => format!("//{tag}[{}]", 1 + rng.gen_range(count)),
+        2 => format!("//{tag}[@id=\"{}\"]", 1 + rng.gen_range(count)),
+        3 => format!("/list/{tag}"),
+        4 => format!("//{tag}/@id | //{tag}/@amount"),
+        5 => format!("//{tag}[@amount>0]"),
+        6 => format!("//{tag}[.>0]"),
+        _ => format!("//{tag}"),
+    };
+    let values =
+        ["007", "2.50", "12%", "-1", "TRUE", "False", "9:30", "2024-03-01", "East", "A &amp; B", " café ", "#N/A"];
+    let mut list = format!("<list{namespace}>");
+    for id in 1..=count {
+        let amount = match id {
+            1 => *rng.pick(&["+6", "2E1", "8.50"]),
+            2 => "15",
+            _ => *rng.pick(&["-4", "0", "1.5", "+10"]),
+        };
+        let value = if path.contains("[.>") { amount } else { rng.pick(&values) };
+        list += &format!("<{tag} id='{id}' amount='{amount}'>{value}</{tag}>");
+    }
+    list += "</list>";
+    [list.into(), path.into()]
+}
+
 /// A part of `text`, by whole characters.
 fn part(text: &str, rng: &mut Rng) -> String {
     let letters: Vec<char> = text.chars().collect();
@@ -303,6 +336,11 @@ pub fn fit(spec: &MergedSpec, out: &mut [Value], rng: &mut Rng) {
     }
     if matches!(function, "SUMIFS" | "AVERAGEIFS" | "COUNTIFS" | "MINIFS" | "MAXIFS") && given >= 4 && rng.chance(0.6) {
         intersecting(function == "COUNTIFS", out, rng);
+        return;
+    }
+    if function == "FILTERXML" {
+        let [list, path] = xml(rng);
+        (out[0], out[1]) = (list, path);
         return;
     }
     if let (Some(0), Some(1), Some(2)) = (named("database"), named("field"), named("criteria")) {
@@ -547,6 +585,25 @@ mod tests {
             }
             assert!(different >= 3, "{function}: both conditions mattered only {different} times");
         }
+    }
+
+    #[test]
+    fn everyday_xml_selects_values_and_fields_of_the_same_item() {
+        use crate::fuzz::smart::excel;
+        let cases = everyday_cases("FILTERXML", 42);
+        let answers = excel::ours(&cases, &excel::usual_settings());
+        let spills = |path: &str| {
+            cases.iter().zip(&answers).any(|(case, answer)| {
+                answer["spill"].is_array() && case.args[1].as_str().is_some_and(|s| s.contains(path))
+            })
+        };
+        assert!(spills(" | "));
+        assert!(spills("[.>0]"));
+        assert!(spills("[@amount>0]"));
+        for kind in ["0x", "text:", "logical:"] {
+            assert!(answers.iter().any(|answer| answer["value"].as_str().is_some_and(|s| s.starts_with(kind))));
+        }
+        assert!(answers.iter().any(|a| a["spill"].is_null() && a["value"].as_str().is_some_and(|s| s.starts_with("0x"))));
     }
 
     /// Before the arguments were fitted to each other, nine in ten of these calls only gave an error.
