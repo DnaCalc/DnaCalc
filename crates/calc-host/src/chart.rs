@@ -917,12 +917,7 @@ impl HostState {
                                 }
                                 let names = series.name.as_ref().map(|data| self.source_values(data, origin, None)).unwrap_or_default();
                                 saved |= names.saved;
-                                let name = names
-                                    .values
-                                    .into_iter()
-                                    .flatten()
-                                    .next()
-                                    .map(|value| self.source_text(series.name.as_ref(), origin, &value))
+                                let name = self.name_text(series.name.as_ref(), origin, &names.values)
                                     .unwrap_or_else(|| format!("Series{}", u64::from(series.index) + 1));
                                 let color = series
                                     .fill
@@ -1394,10 +1389,15 @@ impl HostState {
             .name
             .as_ref()
             .map(|data| self.data_values(data, origin).0)
-            // The texts of several cells stand beside each other (Excel 16.0.20729).
-            .map(|names| names.iter().flatten().map(|value| self.source_text(series.name.as_ref(), origin, value)).collect::<Vec<_>>())
-            .filter(|names| !names.is_empty())
-            .map_or_else(|| format!("Series{}", place as u64 + 1), |names| names.join(" "))
+            .and_then(|names| self.name_text(series.name.as_ref(), origin, &names))
+            .unwrap_or_else(|| format!("Series{}", place as u64 + 1))
+    }
+
+    /// The name that the cells of `source`, which hold `values`, give a series: the texts of several stand beside each
+    /// other (Excel 16.0.20729). `None` when they hold nothing.
+    fn name_text(&self, source: Option<&ChartData>, origin: CellKey, values: &[Option<CalcValue>]) -> Option<String> {
+        let texts: Vec<_> = values.iter().flatten().map(|value| self.source_text(source, origin, value)).collect();
+        (!texts.is_empty()).then(|| texts.join(" "))
     }
 
     /// The text of the cell that a series' name, a label or a title reads: a number under a number format shows as the cell shows it (Q22:
