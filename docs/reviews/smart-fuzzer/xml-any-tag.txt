@@ -1,0 +1,7 @@
+A1 = "<r><o p='10'><x>A</x><x>B</x></o><o p='20'><x>B</x></o></r>"
+=SUM(FILTERXML(A1,"//o[x!='A']/@p"))
+=FILTERXML(A1,"//o[x!='A']/@p")
+=SUM(FILTERXML(A1,"//o[not(x='A')]/@p"))
+=SUM(FILTERXML(A1,"//o[x='A']/@p"))
+=FILTERXML("<o>1</o>","/o[x!='A']")
+=FILTERXML("<o p='1'><x>B</x><x>A</x></o>","/o[x!='A']/@p")
