@@ -271,6 +271,31 @@ pub fn edited_text(host: &HostState, at: CellKey, input: Option<&CellInput>) -> 
     text.filter(reads_back).or_else(|| Some(digits(number)).filter(reads_back)).unwrap_or(plain)
 }
 
+/// The text of the cell `at` in which Find and Replace look: [`edited_text`], and a formula as the formula bar shows it, with
+/// the `@` of an ordinary one.
+pub fn sought_text(host: &HostState, at: CellKey, input: Option<&CellInput>) -> String {
+    match input {
+        Some(CellInput::Formula(_)) => host.shown_formula_text(at, &entry_text(input)),
+        _ => edited_text(host, at, input),
+    }
+}
+
+/// `input`, which replaces the formula `before` in the cell `at`, as an ordinary formula where that was one and its text
+/// did not show each `@`: a macro reads `Range.Formula`, which has none, and some formulas are shown without.
+fn of_the_same_kind(host: &HostState, at: CellKey, before: Option<&CellInput>, input: CellInput, by_program: bool) -> CellInput {
+    use calc_doc_model::{FormulaForm, FormulaText};
+    let (Some(CellInput::Formula(held)), CellInput::Formula(formula)) = (before, &input) else { return input };
+    let model = host.model();
+    if held.form() != FormulaForm::Legacy || model.array_containing(at).is_some() {
+        return input;
+    }
+    let shown = crate::shown::shown_without_intersections(model, at, &entry_text(before));
+    if !by_program && crate::shown::explicit_intersections(Some(model), at, &shown).is_some() {
+        return input;
+    }
+    FormulaText::with_form(formula.text().clone(), FormulaForm::Legacy).map_or(input, CellInput::Formula)
+}
+
 /// The text of the cell `at` in the formula bar: [`edited_text`], and in the output of a PivotTable, where nothing was
 /// entered, its value as if it had been.
 pub fn formula_bar_text(host: &HostState, at: CellKey) -> String {
@@ -560,7 +585,8 @@ pub fn replace_edits(
     // A display page is not the scope of a replacement. Finish the same bounded
     // search before preparing any edits, even when only the first page is visible.
     let walk = SearchWalk { by_columns: false, mode: SearchMode::ReplaceAll };
-    let found = find_ordered(host, options, walk, |cell| edited_text(host, cell.at(), cell.input()))?;
+    let sought = if by_program { edited_text } else { sought_text };
+    let found = find_ordered(host, options, walk, |cell| sought(host, cell.at(), cell.input()))?;
     if found.partial {
         return Err(REPLACE_LIMIT.into());
     }
@@ -569,7 +595,7 @@ pub fn replace_edits(
     let mut output_characters = 0usize;
     for row in found.rows {
         let at = row.at();
-        let source = edited_text(host, at, row.input());
+        let source = sought(host, at, row.input());
         let label = cell_label(host, at);
         if only.is_some_and(|only| only != at) {
             continue;
@@ -598,7 +624,7 @@ pub fn replace_edits(
         // `+A1` stays text here, unlike when it is typed, and a Text cell takes numbers.
         let (input, format) = crate::entry::program_entry(&text, &environment).map_err(|e| e.to_string())?;
         let edit = match input {
-            Some(input) => CellEdit::Set { at, input },
+            Some(input) => CellEdit::Set { at, input: of_the_same_kind(host, at, row.input(), input, by_program) },
             None => CellEdit::Clear {
                 area: GridArea::cell(at),
             },

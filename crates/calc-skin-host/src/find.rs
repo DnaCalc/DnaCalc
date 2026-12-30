@@ -75,7 +75,7 @@ fn matches(
             crate::query::show_cell(state, projected).text
         }),
         FindLookIn::Formulas => search::find_ordered(host, &search, walk, |projected| {
-            search::edited_text(host, projected.at(), projected.input())
+            search::sought_text(host, projected.at(), projected.input())
         }),
     }
     .map_err(|reason| Refusal::Excel { reason })
