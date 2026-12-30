@@ -365,6 +365,42 @@ fn import_table(trim: bool, out: &mut [Value], rng: &mut Rng) {
     }
 }
 
+/// A list of transactions. The same key occurs twice, with a different
+/// amount each time. A wildcard can match both occurrences too.
+pub(super) fn repeated_key(function: &str, rng: &mut Rng) -> Vec<Value> {
+    let &(key, other, pattern) = rng.pick(&[
+        ("East", "West", "E*"),
+        ("A-12", "B-12", "A-??"),
+        ("x*y", "xby", "x~*y"),
+        ("007", "008", "*7"),
+        ("R?", "R1", "R~?"),
+    ]);
+    let len = 4 + rng.gen_range(9);
+    let first = rng.gen_range(len / 2);
+    let last = len - 1 - rng.gen_range(len / 2);
+    let along = rng.chance(0.5);
+    let wild = function == "MATCH" || rng.chance(0.35);
+    let word = if wild { pattern } else { key };
+    let labels = (0..len).map(|i| json!(if i == first || i == last { key } else { other }));
+    let mut args = vec![json!(word), super::ordinary::records(vec![labels.collect()], along)];
+    if function == "XLOOKUP" {
+        let price = rng.gen_i64_inclusive(1, 500);
+        let mut fields = vec![(0..len).map(|i| hex_f64((price + i as i64) as f64)).collect()];
+        if rng.chance(0.45) {
+            fields.push((0..len).map(|_| hex_f64(whole(rng, 1, 10))).collect());
+        }
+        args.push(super::ordinary::records(fields, along));
+        args.push(json!("missing"));
+    }
+    if function == "MATCH" {
+        args.push(hex_f64(0.0));
+    } else {
+        args.push(hex_f64(if wild { 2.0 } else { 0.0 }));
+        args.push(hex_f64(if rng.chance(0.7) { -1.0 } else { 1.0 }));
+    }
+    args
+}
+
 /// A part of `text`, by whole characters.
 fn part(text: &str, rng: &mut Rng) -> String {
     let letters: Vec<char> = text.chars().collect();
@@ -718,6 +754,43 @@ mod tests {
                 blanks > 0 && errors > 0 && h * w + blanks + errors == height * width
             });
             assert!(reached, "{function} did not exercise the import");
+        }
+    }
+
+    #[test]
+    fn repeated_keys_reach_the_last_match_and_literal_wildcards() {
+        use crate::fuzz::smart::excel;
+        use crate::fuzz::rng::hex_f64;
+        for function in ["XLOOKUP", "XMATCH", "MATCH"] {
+            let cases = everyday_cases(function, 19);
+            let actual = excel::ours(&cases, &excel::usual_settings());
+            let mut escaped = false;
+            let mut reverse = false;
+            if function == "XLOOKUP" {
+                assert!(cases.iter().zip(&actual).any(|(case, answer)| {
+                    case.args.last() == Some(&hex_f64(-1.0)) && answer["spill"].is_array()
+                }));
+            }
+            for (case, answer) in cases.iter().zip(&actual) {
+                let result = &answer["value"];
+                if super::number(result).is_none() {
+                    continue;
+                }
+                if case.args[0].as_str().is_some_and(|s| s.contains("~?") || s.contains("~*")) {
+                    escaped = true;
+                }
+                if function != "MATCH" && case.args.last() == Some(&hex_f64(-1.0)) {
+                    let mut forward = case.clone();
+                    *forward.args.last_mut().unwrap() = hex_f64(1.0);
+                    let other = &excel::ours(&[forward], &excel::usual_settings())[0]["value"];
+                    reverse |= super::number(other).is_some() && result != other;
+                }
+                if escaped && (function == "MATCH" || reverse) {
+                    break;
+                }
+            }
+            assert!(escaped, "{function} missed literal wildcard characters");
+            assert!(function == "MATCH" || reverse, "{function} did not distinguish the two records");
         }
     }
 

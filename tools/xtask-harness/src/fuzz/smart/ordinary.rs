@@ -192,10 +192,15 @@ fn block(table: &Table, name: &str, rng: &mut Rng) -> Value {
             column(&Table { mix, ..*table }, name, rng)
         })
         .collect();
-    if table.along {
+    records(columns, table.along)
+}
+
+/// Equal-length fields, one per column or one per row.
+pub(super) fn records(columns: Vec<Vec<Value>>, along: bool) -> Value {
+    if along {
         return json!({ "range": columns });
     }
-    json!({"range": (0..table.rows).map(|r| columns.iter().map(|c| &c[r]).collect::<Vec<_>>()).collect::<Vec<_>>()})
+    json!({"range": (0..columns[0].len()).map(|r| columns.iter().map(|c| &c[r]).collect::<Vec<_>>()).collect::<Vec<_>>()})
 }
 
 fn whole(rng: &mut Rng, low: i64, high: i64) -> Value {
@@ -278,6 +283,9 @@ fn single(arg: &GenericArgSpec, rng: &mut Rng) -> Value {
 pub fn arguments(spec: &MergedSpec, rng: &mut Rng) -> Vec<Value> {
     if spec.function == "GROUPBY" {
         return super::groupby::arguments(rng);
+    }
+    if matches!(spec.function.as_str(), "MATCH" | "XMATCH" | "XLOOKUP") && rng.chance(0.4) {
+        return fitting::repeated_key(&spec.function, rng);
     }
     let count = match (spec.min_arity, spec.max_arity) {
         (low, high) if high > low && rng.chance(0.5) => {
