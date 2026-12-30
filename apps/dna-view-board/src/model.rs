@@ -614,6 +614,25 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_list_takes_its_columns_from_its_own_worksheet() {
+        let on = |sheet, column| Key(0, sheet, 1, column);
+        let cell = |sheet, column, text: &str| {
+            let shown = calc_skin::Shown { value: calc_skin::RawValue::Text(text.encode_utf16().collect()), provenance: calc_skin::Provenance::Literal };
+            let cell = serde_json::json!({ "at": on(sheet, column), "input": text, "text": text, "shown": shown, "spill": null, "style": 0 });
+            serde_json::from_value::<WorkbookCell>(cell).unwrap()
+        };
+        let read = [
+            cell(1, 1, "Item"), cell(1, 2, "Status"), cell(1, 3, "Previous"),
+            cell(2, 1, "Item"), cell(2, 2, "Previous"), cell(2, 3, "Status"),
+        ];
+        assert_eq!(headers(Area(on(1, 1), on(1, 3)), &read), ["Item", "Status", "Previous"]);
+        assert_eq!(headers(Area(on(2, 1), on(2, 3)), &read), ["Item", "Previous", "Status"]);
+        assert_eq!(headers(Area(on(2, 3), on(2, 4)), &read), ["Status", "D"], "an empty cell has the letter of its column");
+        assert_eq!(headers(Area(on(3, 1), on(3, 2)), &read), ["A", "B"]);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn an_answer_is_read_value_by_value() {
         assert_eq!(values(r#"{"Won","Say ""no"", or; so";46023,TRUE}"#), ["Won", "Say \"no\", or; so", "46023", "TRUE"]);
         assert_eq!((values("12"), values("\"\""), values("#VALUE!")), (vec!["12".into()], vec![String::new()], vec![]));
