@@ -14,6 +14,9 @@ The work has two halves that do not wait for each other:
 and results as a pull request or an issue: [How to send us what you find](#how-to-send-us-what-you-find). A result is useful
 also when it is a failure, or only the first step.
 
+To repair faults in the engine and the page, for which a Mac needs no Excel: [issue 24](https://github.com/DnaCalc/DnaCalc/issues/24) says where
+the list is and how to go about it.
+
 If you have a day and a Mac with Excel, do section 2, step 1 of section 3, and then "The first day" in section 4. Write what
 you find under "Results" at the end.
 
