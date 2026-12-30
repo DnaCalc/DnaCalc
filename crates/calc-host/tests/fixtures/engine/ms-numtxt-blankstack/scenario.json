@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-numtxt-blankstack",
+  "shape": [
+    "numtxt"
+  ],
+  "source": {
+    "author": "TrumpExcel",
+    "section": "ARRAYTOTEXT Function in Excel",
+    "url": "https://trumpexcel.com/excel-functions/arraytotext/",
+    "statement": "The examples note that empty positions remain in the list. Pass a blank through IFERROR before stacking it."
+  },
+  "description": "Put a cleared input under VSTACK beside a number. Contrast the direct input and IFERROR.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "C1": "=ARRAYTOTEXT(VSTACK(1,IFERROR(A1,0)),1)",
+          "C2": "=ARRAYTOTEXT(VSTACK(1,A1),1)",
+          "C3": "=ARRAYTOTEXT(VSTACK(1,IFERROR(A1&\"\",0)),1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",null],
+    ["calculate"],
+    ["formula","Grid!A1","=\"\""],
+    ["set","Grid!A1",0],
+    ["set","Grid!A1",null],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

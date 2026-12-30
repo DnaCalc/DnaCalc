@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-numtxt-select",
+  "shape": [
+    "numtxt"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "VSTACK function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/vstack-function",
+    "statement": "VSTACK appends arrays vertically. Compare how error handlers supply a generated array, selected range or scalar to a nested formula."
+  },
+  "description": "Switch a fallback between a range and a scalar, and compare the selected range with arithmetic on it.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 4,
+          "A3": 7,
+          "C1": "=ARRAYTOTEXT(VSTACK(IFERROR(A1,A2:A3)),1)",
+          "C2": "=ARRAYTOTEXT(VSTACK(IFERROR(A1,A2:A3+0)),1)",
+          "C3": "=ARRAYTOTEXT(IFERROR(A1,A2:A3),1)",
+          "C4": "=ROWS(VSTACK(IFERROR(A1,A2:A3)))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A1","=NA()"],
+    ["set","Grid!A2",5],
+    ["set","Grid!A1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

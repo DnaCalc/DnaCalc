@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-numtxt-keys",
+  "shape": [
+    "numtxt"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "UNIQUE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/unique-function",
+    "statement": "UNIQUE returns distinct values. Compare the keys made from errors and text by strict VALUETOTEXT."
+  },
+  "description": "Compare real errors with text lookalikes. Measure exact matches and distinct keys.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": 7,
+          "A3": "#CALC!",
+          "B1": 1,
+          "A1": "=SEQUENCE(B1)",
+          "C1": "=VALUETOTEXT(A1,1)",
+          "C2": "=VALUETOTEXT(A3,1)",
+          "D1": "=EXACT(C1,C2)",
+          "D2": "=XMATCH(C1,C2:C2,0)",
+          "E1": "=UNIQUE(C1:C2)",
+          "G1": "=ROWS(E1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",0],
+    ["set","Grid!A3","#SPILL!"],
+    ["set","Grid!B1",2],
+    ["set","Grid!B1",1],
+    ["formula","Grid!A1","=NA()"],
+    ["set","Grid!A3","#N/A"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

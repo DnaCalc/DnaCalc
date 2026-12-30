@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-numtxt-inline",
+  "shape": [
+    "numtxt"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "ARRAYTOTEXT function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/arraytotext-function",
+    "statement": "The strict format preserves the array layout and quotes text. Compare error values alone and inside arrays."
+  },
+  "description": "Compare an error passed to VSTACK directly, through a cell and inside an array created by IF.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": 1,
+          "A1": "=SEQUENCE(B1)",
+          "C1": "=ARRAYTOTEXT(VSTACK(1,SEQUENCE(B1)),1)",
+          "C2": "=ARRAYTOTEXT(VSTACK(1,A1),1)",
+          "C3": "=ARRAYTOTEXT(IF({0;1},SEQUENCE(B1),1),1)",
+          "C4": "=ARRAYTOTEXT(A1,1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",0],
+    ["set","Grid!B1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
