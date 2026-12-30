@@ -27411,5 +27411,22 @@ fn a_shown_formula_with_offset_or_indirect_keeps_its_value_when_written_back() {
             }
         }
     }
+    // A height and a width written as 1 give one cell, which takes no `@`.
+    for (i, (source, expected)) in [
+        ("=SUM(OFFSET(A101,1,0,1,1)*2)", "=SUM(OFFSET(A101,1,0,1,1)*2)"),
+        ("=SUM(OFFSET(A101:A103,1,0,1,(1))*2)", "=SUM(OFFSET(A101:A103,1,0,1,(1))*2)"),
+        ("=OFFSET(A101,1,0)*2", "=OFFSET(A101,1,0)*2"),
+        ("=SUM(OFFSET(A101,1,0,0+1,1)*2)", "=SUM(@OFFSET(A101,1,0,0+1,1)*2)"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let target = range(&model, &format!("B{}", 102 + i * 100));
+        invoke_kind(&model, &target, "Formula", InvokeKind::Put, vec![AutoValue::text(source)]).unwrap();
+        let shown = text(&model, &target, "Formula2");
+        if shown != expected {
+            failures.push(format!("{source}: shows {shown}"));
+        }
+    }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
