@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-pastegrid-hidden",
+  "shape": [
+    "pastegrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Copy visible cells only",
+    "url": "https://support.microsoft.com/en-us/excel/copy-visible-cells-only",
+    "statement": "The desktop guidance describes copying hidden cells by default and pasting into consecutive cells, even through hidden rows. Test which rows participate in the automated operation."
+  },
+  "description": "Copy just the formula in the rejected row and edit its relocated input.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "B1": "n",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "C1": "result",
+          "E8": 100,
+          "E9": 200,
+          "C2": "=B2+10",
+          "C3": "=B3+20",
+          "C4": "=B4+40",
+          "K1": "=ISFORMULA(F8)",
+          "K2": "=F8+0",
+          "K3": "=SUM(F8:F10)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:C4",1,"x"],
+    ["copy","Grid!C3","Grid!F8"],
+    ["set","Grid!E8",500],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

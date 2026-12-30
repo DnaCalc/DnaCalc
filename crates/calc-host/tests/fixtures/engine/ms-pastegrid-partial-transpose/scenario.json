@@ -1,0 +1,55 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-pastegrid-partial-transpose",
+  "shape": [
+    "pastegrid"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Scenario paste path at 727c338",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/tools/workbook-cases/src/scenario/edits.rs#L430-L450",
+    "statement": "Implementation hypothesis. Scenario Paste uses a snapshot with Values for ordinary value transfer and All for transpose. Compare both with direct Copy after recalculating just one visible formula."
+  },
+  "description": "Transpose after refreshing only C2. Calculate the readers separately before recalculating the workbook.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "B1": "Qty",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "C1": "result",
+          "C2": "=B2*10",
+          "C3": "=B3*10",
+          "C4": "=B4*10",
+          "L1": "=SUM(F7:H9)",
+          "L2": "=ISFORMULA(G7)",
+          "L3": "=ISFORMULA(F8)",
+          "L4": "=SUM(C2:C4)",
+          "L5": "=SUBTOTAL(109,C2:C4)",
+          "L6": "=SUM(F7:F9)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:C4",1,"x"],
+    ["calc-mode","manual"],
+    ["set","Grid!B4",9],
+    ["set","Grid!B2",7],
+    ["calculate-range","Grid!C2"],
+    ["paste-transposed","Grid!B2:C4","Grid!F7"],
+    ["calculate-range","Grid!L1:L6"],
+    ["filter-off","Grid"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

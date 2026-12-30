@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-pastegrid-accept",
+  "shape": [
+    "pastegrid"
+  ],
+  "source": {
+    "author": "ASAP Utilities",
+    "section": "Problem with copying filtered data in Excel 2007",
+    "url": "https://www.asap-utilities.com/blog/problem-with-copying-filtered-data-in-excel-2007-workaround/",
+    "statement": "The author reported that filter selection boundaries affected which hidden rows were copied in Excel 2007. Here the filtered list stays fixed while the source lies entirely outside it."
+  },
+  "description": "Accept every key before manually hiding row 7 below the list. Repeat with the filter off.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "B1": "n",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "D6": 6,
+          "D7": 7,
+          "D8": 8,
+          "K1": "=SUM(F8:F10)",
+          "K2": "=SUBTOTAL(109,D6:D8)",
+          "K3": "=SUBTOTAL(9,D6:D8)",
+          "K4": "=SUBTOTAL(109,B2:B4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:B4",1,"<>"],
+    ["hide-rows","Grid",7,1],
+    ["paste-values","Grid!D6:D8","Grid!F8"],
+    ["filter-off","Grid"],
+    ["paste-values","Grid!D6:D8","Grid!F8"],
+    ["show-rows","Grid",7,1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
