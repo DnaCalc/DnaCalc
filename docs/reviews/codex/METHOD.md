@@ -21,9 +21,26 @@ No report was rejected or verified repaired. Do not count the displayed `@` chan
 
 **Sensitivity check:** in an unpublished copy of `formula_limit` I deliberately expected a refusal only on the combined path for `=2+1` at a limit of 3, omitting the known failure. Both paths accepted it. The check failed on `[true, true]` versus `[true, false]` as required.
 
-## Two changes to judge at the next look back
+## Two trials from the first review
 
-1. For combined workbook commands compare the same edits separately where their final meaning should agree. Check an independent property after both, such as the rule at the destination or an unchanged neighbouring cell. Track discrepancies that ordinary recalculation or Undo alone misses.
-2. For references compare the entered or imported text with the text after the edit and after saving. Keep one control that differs in only a qualifier, fixed endpoint or spelling. Track real changes of meaning separately from documented changes of notation.
+1. Compare combined and separate edits with the same final meaning. Check an independent property after both, such as an unchanged neighbouring cell.
+2. Compare reference text at entry, after editing and after saving. Change one qualifier, fixed endpoint or spelling to distinguish a change in notation from a change in meaning.
 
-Next time record time and yield for each. Keep a method if it exposes a new fault or rules out a plausible false report that the usual comparisons cannot distinguish. Otherwise retire it after a full sample of the relevant changes.
+## Second look back, 2026-12-30 00:02 UTC
+
+**Keep both comparisons.** Since 13:31 the two indexes gained 80 proven findings: 40 by 17:33, 28 more by 21:33, five by the 22:00 handoff and seven by 00:01. These [samples](STATE.md) include builds and overlapping work. They do not measure the cost of all 80 findings.
+
+| Activity on Dec 29 (UTC) | Elapsed | New findings in sample |
+|---|---:|---|
+| Combined vs separate edits, 13:42–48, 14:08–15, 17:33–47 | 27 min | 3: [paste](paste-header.md), [copy](sumif-copy.md) and [Undo before calculation](undo-iteration.md) |
+| Reference controls, 13:33–38, 13:49–54, 14:16–24 | 18 min | 3: [checker warning](whole-reentry.md), [named range](named-span.md) and [view binding](whole-binding.md) |
+| Compare readers of the same name, 23:53–00:00 | 7 min | 1: [drop-down](renamed-choice.md). Both totals, validation and formatting followed the change in the host trials. |
+| VBA loop counters, 23:53:07–23:54:40 | 93 s | 0 in 360 completed comparisons |
+
+**Repairs and double counting.** Verified 15 repairs, none rejected. The original Price paste now works, but `Total` inside `SUBTOTAL` still fails. Keep that report open. The changed DCOUNT also appeared when typing the old value back, so it does not establish a separate Undo fault. The empty list on reopening repeats [manual-list](manual-list.md). The missing highlights follow the [painting policy](../../../crates/calc-host/src/conditional.rs#L13-L18).
+
+**Missed regression:** [CalcVBA's counter repair](https://github.com/DnaCalc/CalcVBA/commit/af2402c18b9b9354f2b157d2e8ae933a33348e13) fixed a loop that advanced without updating the caller's typed variable through a ByRef Variant. Check the caller after the loop as well as the values visited inside it. The 360 neighbouring cases used typed parameters, with a parenthesized copy as the control.
+
+**Sensitivity:** changed only the expected reopened total in an unpublished copy of the working drop-down control, from 44 to 43. Both engine runs flagged the actual 44.
+
+**One trial for next time:** after renaming, give the old name to a different amount and compare two users of the original name. Repeat with a reopen before the edit. Record time and count only faults or false alarms that a formula-only check missed. Keep the extra comparison if it distinguishes one in the next sample of supported edits. Otherwise drop it.
