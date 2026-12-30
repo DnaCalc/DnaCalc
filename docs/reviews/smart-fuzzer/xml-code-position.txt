@@ -1,0 +1,7 @@
+A1 = "<r><i n='3' s='😀A'/><i n='5' s='XA'/></r>"
+=SUM(FILTERXML(A1,"//i[substring(@s,2)='A']/@n"))
+=SUM(FILTERXML(A1,"//i[substring(@s,3)='A']/@n"))
+=SUM(FILTERXML(A1,"//i[string-length(@s)=2]/@n"))
+=SUM(FILTERXML(A1,"//i[contains(@s,'A')]/@n"))
+=FILTERXML("<x>😀A</x>","/x[substring(.,2)='A']")
+=FILTERXML("<x>𠀀A</x>","/x[substring(.,2)='A']")
