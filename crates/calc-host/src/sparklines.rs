@@ -223,7 +223,7 @@ impl HostState {
     /// rewritten through each of the session's row and column inserts and deletes in order as a formula in the
     /// sparkline's cell (where it was at that edit), as the save moves the stored extension. A relative reference
     /// (`Spark!A3:E3`, as Excel writes a sparkline's data) moves with its cells this way, as Excel moves it.
-    fn sparkline_formula(&self, sheet: SheetId, cell: &str, formula: &str) -> String {
+    pub(crate) fn sparkline_formula(&self, sheet: SheetId, cell: &str, formula: &str) -> String {
         use calc_doc_model::{FormulaRewriter, FormulaText, StructuralChange, value::ExcelText};
         let origin = CellKey::new(sheet, 1, 1).ok();
         let Some(mut at) =
@@ -240,7 +240,8 @@ impl HostState {
             if let Ok(current) = FormulaText::new(ExcelText::from_utf16_code_units(
                 text.encode_utf16().collect(),
             )) && let Some(next) =
-                calc_engine::ReferenceRewriter.formula(self.loaded.model(), &current, at, &change)
+                // The model's text names the sheets as they are called now, with those added since the file was opened.
+                calc_engine::ReferenceRewriter.formula(self.model(), &current, at, &change)
             {
                 text = next.text().to_string_lossy();
             }

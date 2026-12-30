@@ -1615,9 +1615,10 @@ impl HostState {
         std::borrow::Cow::Owned(chart)
     }
 
-    /// A reference the file wrote on `sheet`, rewritten through the session's row and column inserts and deletes.
+    /// A reference that an object on `sheet` holds, rewritten through the session's row and column inserts and deletes: as
+    /// a formula, so a relative one (`C5`) moves too, and as the save moves it.
     pub(crate) fn current_reference(&self, formula: &str, sheet: SheetId) -> String {
-        self.moved_reference(self.loaded.model(), formula, sheet, 0)
+        self.sparkline_formula(sheet, "A1", formula)
     }
 
     /// A reference that was written on `sheet` when `edits` rows and columns had been inserted or deleted, as it is now.

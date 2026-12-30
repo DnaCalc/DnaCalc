@@ -1932,7 +1932,7 @@ pub(super) fn plan(
                 (Some(groups), Some(edits)) => Some(super::structural::moved_sparklines(
                     &groups,
                     sheet.id(),
-                    base,
+                    model,
                     edits,
                     sheet.part().name(),
                 )?),
@@ -1960,7 +1960,7 @@ pub(super) fn plan(
             // The model keeps them in the loaded workbook's positions, and the parts have taken the inserted and deleted
             // rows and columns already.
             let moved = structural.as_ref().map(|edits| {
-                [before, after].map(|controls| super::structural::moved_controls(controls, sheet.id(), base, edits))
+                [(before, base), (after, model)].map(|(controls, names)| super::structural::moved_controls(controls, sheet.id(), names, edits))
             });
             let (before, after) = moved.as_ref().map_or((before, after), |[before, after]| (before.as_slice(), after.as_slice()));
             if before.is_empty() {
@@ -2001,7 +2001,7 @@ pub(super) fn plan(
     if stacked {
         for sheet in sheets.iter().filter(|sheet| model.sheet_by_id(sheet.id()).is_some()) {
             let controls = model.definitions().controls(sheet.id());
-            let moved = structural.as_ref().map(|edits| super::structural::moved_controls(controls, sheet.id(), base, edits));
+            let moved = structural.as_ref().map(|edits| super::structural::moved_controls(controls, sheet.id(), model, edits));
             super::chart::create::restack(package, sheet.part().name(), model, sheet.id(), moved.as_deref().unwrap_or(controls), &mut out)?;
         }
     }
