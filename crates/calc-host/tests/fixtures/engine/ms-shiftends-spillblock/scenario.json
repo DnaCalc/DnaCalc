@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-shiftends-spillblock",
+  "shape": [
+    "shiftends"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Dynamic array formulas and spilled array behavior",
+    "url": "https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior",
+    "statement": "An array can change the number of cells it fills and can be blocked by content. Test a spill whose source reaches the last row."
+  },
+  "description": "After the range grows, block the second output cell, clear it and write the last source value.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "='Data Set'!A1048576:A1048576",
+          "B1": "=ROWS(A1#)",
+          "C1": "=SUM(A1#)",
+          "D1": "=ISBLANK(A2)"
+        }
+      },
+      {
+        "name": "Data Set",
+        "cells": {
+          "A1048575": 2,
+          "A1048576": 5
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["delete-rows","Data Set",2,1],
+    ["set","Grid!A2",13],
+    ["clear","Grid!A2"],
+    ["set","Data Set!A1048576",17],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

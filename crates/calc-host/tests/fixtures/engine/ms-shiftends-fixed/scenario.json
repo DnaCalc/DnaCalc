@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-shiftends-fixed",
+  "shape": [
+    "shiftends"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Excel specifications and limits",
+    "url": "https://support.microsoft.com/en-us/excel/excel-specifications-and-limits",
+    "statement": "Excel has 1,048,576 rows and 16,384 columns. Test whether a surviving area retains the worksheet boundary when rows or columns are removed."
+  },
+  "description": "Compare a named range with mixed and fixed endpoints after deleting a row inside the range.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SUM(PartHere)",
+          "A2": "=ROWS(PartHere)",
+          "A3": "=SUM('Data Set'!$A$1048574:$A$1048576)",
+          "A4": "=ROWS('Data Set'!A1048574:A$1048576)"
+        }
+      },
+      {
+        "name": "Data Set",
+        "cells": {
+          "A1048575": 2,
+          "A1048576": 5
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "PartHere",
+        "refers_to": "='Data Set'!$A$1048574:$A$1048576"
+      }
+    ]
+  },
+  "steps": [
+    ["delete-rows","Data Set",1048575,1],
+    ["set","Data Set!A1048576",13],
+    ["name","PartHere","='Data Set'!$A$1048574:$A$1048576"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

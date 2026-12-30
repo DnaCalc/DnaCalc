@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-shiftends-corner",
+  "shape": [
+    "shiftends"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "How to correct a #REF! error",
+    "url": "https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error",
+    "statement": "A range can survive deletion where an individual reference becomes invalid. Compare a single sheet name with a sheet name on each endpoint."
+  },
+  "description": "Delete the last column of a rectangle with absolute endpoints. Check the width and the first and last surviving values.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SUM('Data Set'!$A$2:'Data Set'!$C$3)",
+          "B1": "=SUM('Data Set'!$A$2:$C$3)",
+          "C1": "=COLUMNS('Data Set'!$A$2:'Data Set'!$C$3)"
+        }
+      },
+      {
+        "name": "Data Set",
+        "cells": {
+          "A2": 2,
+          "A3": 3,
+          "B2": 5,
+          "B3": 7,
+          "C2": 11,
+          "C3": 13
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["delete-cols","Data Set",3,1],
+    ["set","Data Set!A2",11],
+    ["set","Data Set!B3",13],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

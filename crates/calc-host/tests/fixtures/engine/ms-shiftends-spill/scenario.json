@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-shiftends-spill",
+  "shape": [
+    "shiftends"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Dynamic array formulas and spilled array behavior",
+    "url": "https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior",
+    "statement": "An array can change the number of cells it fills and can be blocked by content. Test a spill whose source reaches the last row."
+  },
+  "description": "Delete a row before the last cell and enter a new value at the bottom. Read the height, sum and new child.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "='Data Set'!A1048576:A1048576",
+          "B1": "=ROWS(A1#)",
+          "C1": "=SUM(A1#)",
+          "D1": "=ISBLANK(A2)"
+        }
+      },
+      {
+        "name": "Data Set",
+        "cells": {
+          "A1048575": 2,
+          "A1048576": 5
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["delete-rows","Data Set",2,1],
+    ["set","Data Set!A1048576",13],
+    ["delete-rows","Data Set",2,1],
+    ["set","Data Set!A1048576",23],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

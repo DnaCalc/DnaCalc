@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-shiftends-last",
+  "shape": [
+    "shiftends"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "How to correct a #REF! error",
+    "url": "https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error",
+    "statement": "A range can survive deletion where an individual reference becomes invalid. Compare a single sheet name with a sheet name on each endpoint."
+  },
+  "description": "Delete the last cell of the range. Compare an explicit endpoint with an endpoint supplied by INDEX.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SUM('Data Set'!A2:'Data Set'!A4)",
+          "B1": "=SUM('Data Set'!A2:A4)",
+          "C1": "=SUM('Data Set'!A2:INDEX('Data Set'!A2:A4,2))",
+          "D1": "=SUM('Data Set'!A2:('Data Set'!A4))"
+        }
+      },
+      {
+        "name": "Data Set",
+        "cells": {
+          "A2": 2,
+          "A3": 3,
+          "A4": 5
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["delete-rows","Data Set",4,1],
+    ["set","Data Set!A3",11],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
