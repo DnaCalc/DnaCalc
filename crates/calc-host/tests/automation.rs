@@ -617,6 +617,93 @@ fn dc_17spk_12_formula2_shows_intersection_in_legacy_readback() {
     );
 }
 
+// INDEX gives a whole column or row for a 0, so Excel shows an `@` unless the row and column are sure to select one
+// (docs/reviews/codex/index-total.md). Measured in Excel 16.0 (capture dc_l10u): `=INDEX(B:B,MATCH("k3",A:A,0))/7`
+// shows none, `=@INDEX(A1:C3,INDEX(A1:C3,1,2),1)` does.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_shown_formula_with_index_keeps_its_value_when_written_back() {
+    let (host, model, _) = blank_report();
+    fill(&host, (101, 1), &[&["7", "13", "1"], &["19", "23", "2"], &["29", "37", "3"]]);
+    // An `@` where `true`. Z1 holds the row or column.
+    let calls = [
+        ("INDEX(A101:A103,Z1)", true),
+        ("INDEX(A101:A103,Z1+0)", true),
+        ("INDEX(A101:A103,0+0)", true),
+        ("INDEX(A101:A103,(0))", true),
+        ("INDEX(A101:A103,0)", true),
+        ("INDEX(A101:B103,Z1,1)", true),
+        ("INDEX(A101:B103,,1)", true),
+        ("INDEX(A101:B103,2,Z1)", true),
+        ("INDEX(A101:C103,INDEX(A101:C103,1,3),1)", true),
+        ("INDEX((A101:A103,B101:B103),Z1,1,2)", true),
+        ("INDEX(A101:A103,2)", false),
+        ("INDEX(A101:A103,(2))", false),
+        ("INDEX(A101:B103,2,2)", false),
+        ("INDEX(A101:A103,MATCH(2,C101:C103,0))", false),
+        ("INDEX((A101:A103,B101:B103),2,1,Z2)", false),
+    ];
+    let settings = [
+        ("=#", "=@#"),
+        ("=#*2", "=@#*2"),
+        ("=SUM(#+1)", "=SUM(@#+1)"),
+        ("=MAX(ABS(#))", "=MAX(ABS(@#))"),
+        ("=TYPE(#)", "=TYPE(@#)"),
+        ("=SUM(#)", "=SUM(#)"),
+        ("=ROWS(#)", "=ROWS(#)"),
+        ("=SUMPRODUCT(#*2)", "=SUMPRODUCT(#*2)"),
+    ];
+    let mut formulas: Vec<_> = calls
+        .iter()
+        .flat_map(|(call, several)| {
+            settings.map(|(source, shown)| {
+                let expected = if *several { shown.replace('#', call) } else { source.replace('#', call) };
+                (source.replace('#', call), Some(expected))
+            })
+        })
+        .collect();
+    // What Excel shows here is not measured; the value stays all the same.
+    formulas.extend(
+        [
+            "=LET(k,2,SUM(INDEX(A101:A103,k)+1))",
+            "=SUM(INDEX((A101:A103),Z1)+1)",
+            "=SUM(INDEX(A101:B103*2,Z1,1)+1)",
+            "=SUM(INDEX({1,2;4,8},Z1,1)+1)",
+            "=SUM(INDEX({1;2;4},Z1)+1)",
+            "=SUM(INDEX(A102,Z1)+1)",
+        ]
+        .map(|source| (source.to_owned(), None)),
+    );
+    let put = |target: &ObjectRef, member: &str, text: &str| {
+        invoke_kind(&model, target, member, InvokeKind::Put, vec![AutoValue::text(text)]).unwrap();
+    };
+    put(&range(&model, "Z2"), "Formula", "2");
+    let mut failures = Vec::new();
+    for selected in ["0", "2"] {
+        put(&range(&model, "Z1"), "Formula", selected);
+        for row in [102, 3] {
+            let target = range(&model, &format!("H{row}"));
+            for (source, expected) in &formulas {
+                let value = || format!("{:?}", invoke(&model, &target, "Value2", vec![]));
+                invoke_kind(&model, &target, "ClearContents", InvokeKind::Method, vec![]).unwrap();
+                put(&target, "Formula", source);
+                let before = value();
+                let shown = invoke(&model, &target, "Formula2", vec![]).ok().and_then(|value| value.as_text());
+                let Some(shown) = shown else {
+                    failures.push(format!("{source}: not shown"));
+                    continue;
+                };
+                put(&target, "Formula2", &shown);
+                let after = value();
+                if before.starts_with("Err") || before != after || expected.as_ref().is_some_and(|expected| *expected != shown) {
+                    failures.push(format!("row {row}, {selected}: {source}: shows {shown}, {before} then {after}"));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 // All legacy-entry rows in the ww36 COM readback, repeated through Touchstone FormulaLocal.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
