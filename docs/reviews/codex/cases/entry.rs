@@ -922,3 +922,70 @@ fn check_sales_source(reuse_tab: bool) {
     }
     assert!(wrong.is_empty(), "the sparkline changed series: {wrong:?}");
 }
+
+#[test]
+fn manual_sort() {
+    use calc_host::{SkinIntent, SortKey, WorkbookCommand, value::GridArea};
+    use calc_skin::query::Query;
+
+    for classic in [false, true] {
+        let (host, sheet) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let enter = |r, c, text: &str| Change::Model(ModelChange::Enter {
+            at: at(r, c), text: text.into(), over: false,
+        });
+        let read = |key| {
+            let q = query::Cells { interest: Interest::Area(Area(key, key)) };
+            query::Cells::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap().body.cells.remove(0)
+        };
+        let number = |n: f64| RawValue::Number { bits: n.to_bits() };
+        let mut commit = edits(&host, &port);
+        commit(vec![enter(1, 7, "10"), enter(2, 7, "20"), enter(1, 8, "=G1*10"), enter(2, 8, "=G2*10")]).unwrap();
+        port.run(Operation::SetCalculation(CalculationMode::Manual)).unwrap();
+        while host.advance() {}
+        commit(vec![enter(1, 7, "5")]).unwrap();
+        assert_eq!(read(at(1, 8)).shown.value, number(100.));
+        if classic {
+            commit(vec![Change::Model(ModelChange::SortRows {
+                selected: Area(at(1, 7), at(2, 8)), keys: vec![RowSort { column: 0, descending: true }],
+                header: false, case_sensitive: false, orders: vec![],
+            })]).unwrap();
+        } else {
+            host.with_session(SelectionCause::Open, |book| {
+                let s = book.host().sheets()[0].id();
+                let area = GridArea::new(CellKey::new(s, 1, 7).unwrap(), CellKey::new(s, 2, 8).unwrap()).unwrap();
+                let command = WorkbookCommand::SortRows {
+                    area, keys: vec![SortKey { column: 7, descending: true }], header: false,
+                    revision: book.host().revision().get(),
+                };
+                assert!(book.dispatch(SkinIntent::Command(command)).accepted());
+                while book.has_pending_calculation() { book.advance_calculation(); }
+            });
+        }
+        assert_eq!(read(at(2, 7)).shown.value, number(5.));
+        assert_eq!(read(at(1, 8)).shown.value, number(200.));
+        let (h2, k1) = (at(2, 8), at(1, 11));
+        let moved = read(h2);
+        assert_eq!(moved.input, "=G2*10");
+        let workbook = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+        port.run(Operation::CopyCells { workbook, copy: 1, from: Area(h2, h2) }).unwrap();
+        commit(vec![Change::Model(ModelChange::PasteCopied {
+            copy: 1, to: Area(k1, k1), contents: PasteContents::Values,
+        })]).unwrap();
+        port.run(Operation::Calculate { scope: SourceRef::Workbook }).unwrap();
+        while host.advance() {}
+        assert_eq!(read(h2).shown.value, number(50.));
+        let saved = host.with_session(SelectionCause::Open, |book| {
+            let mut bytes = vec![];
+            book.save(&Default::default(), &mut bytes).unwrap();
+            bytes
+        });
+        let book = HostSession::open(Arc::new(MemorySource::new(saved)), &Default::default(), Default::default()).unwrap();
+        let cell = CellKey::new(book.host().sheets()[0].id(), 1, 11).unwrap();
+        let pinned = book.host().model().cell(cell);
+        println!("classic={classic} H2 after sort: {:?}; reopened K1: {pinned:?}", moved.shown);
+        assert_eq!(pinned, calc_host::interpret_entry("100").unwrap().as_ref());
+        assert_eq!(moved.shown.value, number(100.));
+    }
+}
