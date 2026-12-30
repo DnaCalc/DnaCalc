@@ -509,6 +509,11 @@ fn apply_paste_arithmetic(
     operation: PasteArithmetic,
 ) -> Result<(), PasteOptionsRefusal> {
     let refuse = PasteOptionsRefusal::NotModelled;
+    // An array formula is one edit of its own, which would take the place of the amounts in its cells. How Excel combines
+    // the two is not recorded.
+    if edits.iter().any(|edit| matches!(edit, CellEdit::SetArray { .. })) {
+        return Err(refuse("with an array formula"));
+    }
     let cells = edits
         .iter()
         .filter_map(|edit| match edit {
