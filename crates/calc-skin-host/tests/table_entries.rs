@@ -144,6 +144,61 @@ fn a_formula_in_a_new_row_meets_its_rule() {
     assert_eq!(compare("=6+1"), [false, false]);
 }
 
+/// The old formula has the old heading as a word of its own, or reads the column by it. A formula elsewhere that reads
+/// the column only follows, and keeps the value it had.
+/// Native-only: it runs whole sessions through the port.
+#[test]
+fn a_formula_pasted_under_a_heading_that_the_old_one_names_gets_its_own_value() {
+    use calc_skin::query::Query;
+    for (heading, new, old) in [
+        ("Price", "Amount", "=SUBTOTAL(9,C2:D2)"),
+        ("Total", "Amount", "=SUBTOTAL(9,C2:D2)"),
+        ("11", "Amount", "=11+6"),
+        ("11", "61", "=11+6"),
+        ("Price", "Amount", "=17+0*LEN(\"price\")"),
+        ("Price", "Amount", "=17+0*ROWS([Price])"),
+        ("Bob's", "Amount", "=17+0*ROWS([Bob''s])"),
+    ] {
+        let (host, sheet) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut commit = edits(&host, &port);
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let (a1, a2, other) = (at(1, 1), at(2, 1), at(1, 6));
+        let enter = |at, text: &str| Change::Model(ModelChange::Enter { at, text: text.into(), over: false });
+        let paste = |at, text: &str| Change::Model(ModelChange::PasteText { at, text: text.into() });
+        let run = |op| {
+            port.run(op).unwrap();
+            while host.advance() {}
+        };
+        let read = |at| {
+            let query = query::Cells { interest: Interest::Area(Area(at, at)) };
+            let answer = query::Cells::decode(port.ask(query.request(), BUDGET).unwrap()).unwrap();
+            let cell = &answer.body.cells[0];
+            let RawValue::Number { bits } = cell.shown.value else { panic!("{cell:?}") };
+            (cell.input.clone(), f64::from_bits(bits))
+        };
+        commit(vec![enter(a1, heading), enter(at(2, 3), "11"), enter(at(2, 4), "6")]).unwrap();
+        commit(vec![Change::Model(ModelChange::CreateTable {
+            selected: Area(a1, a2), headers: true, style: None, name: None,
+        })]).unwrap();
+        commit(vec![enter(a2, old)]).unwrap();
+        let reader = |name: &str| format!("=ROWS(Table1[{}])+H1", name.replace('\'', "''"));
+        commit(vec![enter(other, &reader(heading))]).unwrap();
+        run(Operation::SetCalculation(CalculationMode::Manual));
+        commit(vec![enter(at(1, 8), "5")]).unwrap();
+        assert_eq!((read(a2).1, read(other).1), (17., 1.), "{heading} {old}");
+
+        commit(vec![paste(a1, new), paste(a2, "=61+6")]).unwrap();
+        let pasted = read(a2);
+        assert_eq!(read(other), (reader(new), 1.), "{heading} {old}: a new heading calculates nothing");
+        run(Operation::Undo);
+        assert_eq!((read(a2), read(other)), ((old.to_owned(), 17.), (reader(heading), 1.)), "{heading} {old}");
+        run(Operation::Redo);
+        assert_eq!((pasted, read(a2)), (("=61+6".to_owned(), 67.), ("=61+6".to_owned(), 67.)), "{heading} {old}");
+        assert_eq!(read(other), (reader(new), 1.), "{heading} {old}");
+    }
+}
+
 /// Native-only: it runs whole sessions through the port.
 #[test]
 fn a_formula_pasted_under_a_new_heading_gets_its_own_value() {
