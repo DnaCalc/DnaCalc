@@ -350,7 +350,8 @@ fn qualified_table(text: &str, ours: &dyn Fn(&str) -> bool) -> Result<(), &'stat
     let mut pending = vec![tree.root()];
     while let Some(node) = pending.pop() {
         if matches!(node.kind(), SyntaxKind::QualifiedReferenceExpr | SyntaxKind::SheetSpan3DReferenceExpr)
-            && node.tokens().iter().any(|token| ours(token.text()))
+            // A worksheet before the reference may have the table's name.
+            && node.child_nodes().flat_map(|target| target.tokens()).any(|token| ours(token.text()))
         {
             return Err("A reference names the table with a workbook or worksheet before it");
         }
