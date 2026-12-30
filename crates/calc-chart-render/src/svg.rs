@@ -6875,6 +6875,51 @@ mod ui29_chart_tests {
         }
     }
 
+    /// The labels of each ring of a doughnut are those of its own series: their keys, and where someone moved, turned or
+    /// filled one.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_labels_of_a_ring_are_those_of_its_series() {
+        let mut chart = small_chart();
+        let plot = &mut chart.plots[0];
+        (plot.kind, plot.hole, plot.vary_colors) = (ChartKind::Doughnut, 0.5, false);
+        let mut budget = plot.series[0].clone();
+        (budget.values, budget.color, budget.explicit_color) = (vec![Some(47.), Some(11.)], "FF0000".into(), true);
+        budget.formatted_values.clear();
+        let mut actual = budget.clone();
+        (actual.values, actual.color) = (vec![Some(22.), Some(35.)], "0000FF".into());
+        let keyed = calc_host::ChartLabels { value: true, legend_key: true, ..Default::default() };
+        plot.series = vec![budget, actual];
+        let keys = |chart: &ChartView| -> Vec<String> {
+            chart_svg(chart, 600., 360.).split('<').filter(|tag| tag.contains("chart-label-key"))
+                .map(|tag| tag.split("fill=\"#").nth(1).unwrap()[..6].to_owned()).collect()
+        };
+        for series in &mut chart.plots[0].series {
+            series.labels = Some(keyed.clone());
+        }
+        assert_eq!(keys(&chart), ["FF0000", "FF0000", "0000FF", "0000FF"]);
+        chart.plots[0].series[0].labels = Some(calc_host::ChartLabels { legend_key: false, ..keyed.clone() });
+        assert_eq!(keys(&chart), ["0000FF", "0000FF"]);
+        // Only the second label of the outer ring is moved, turned and filled.
+        let plain = calc_host::ChartLabels { value: true, ..Default::default() };
+        let mut own = calc_host::ChartLabels { moved: Some(("0.1".into(), "0".into())), turn: Some(30 * 60_000), ..plain.clone() };
+        own.paint.fill = Some("CA13DA".into());
+        let label = |chart: &ChartView, text: &str| {
+            let svg = chart_svg(chart, 600., 360.);
+            let place = svg.find(&format!(">{text}</text>")).unwrap_or_else(|| panic!("{text} in {svg}"));
+            svg[svg[..place].rfind("<text ").unwrap()..place].to_owned()
+        };
+        for series in &mut chart.plots[0].series {
+            series.labels = Some(plain.clone());
+        }
+        let before = ["47", "11", "22", "35"].map(|text| label(&chart, text));
+        chart.plots[0].series[1].labels = Some(calc_host::ChartLabels { points: vec![(1, own)], ..plain });
+        let after = ["47", "11", "22", "35"].map(|text| label(&chart, text));
+        assert_eq!(before[..3], after[..3]);
+        assert!((attribute(&after[3], "x") - attribute(&before[3], "x") - 60.).abs() < 0.11 && after[3].contains("rotate(30"), "{after:?}");
+        assert_eq!(chart_svg(&chart, 600., 360.).matches("CA13DA").count(), 1);
+    }
+
     /// The slices of a pie and of its second pie stand where Excel 16.0.20729 has them, for 24 sizes and gaps: the answers of
     /// `PieSliceLocation` in the plot area that Excel gives with them.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
