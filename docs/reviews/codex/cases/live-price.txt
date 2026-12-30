@@ -1,0 +1,21 @@
+# existing direct, sheet and workbook links keep reading rates.xlsx | 17:17:17/17:17:17/17:17:17/23:23:23/23:23:23/
+Dim rates, prices, orders, q, link, f, stepNo
+Set rates = Workbooks.Add(xlWBATWorksheet): Set prices = rates.Worksheets(1)
+prices.Name = "Prices": prices.Range("A1").Value2 = 17
+rates.SaveAs ThisWorkbook.Path & "\rates.xlsx", xlOpenXMLWorkbook
+Set orders = Workbooks.Add(xlWBATWorksheet): Set q = orders.Worksheets(1): q.Name = "Orders"
+link = "='[rates.xlsx]Prices'!$A$1"
+q.Range("B1").Formula = link
+q.Names.Add "SheetPrice", link: q.Range("C1").Formula = "=SheetPrice"
+orders.Names.Add "LivePrice", link: q.Range("D1").Formula = "=LivePrice"
+For stepNo = 1 To 5
+    If stepNo = 2 Then prices.Copy After:=q
+    If stepNo = 3 Then orders.Worksheets(2).Range("A1").Value2 = 75
+    If stepNo = 4 Then prices.Range("A1").Value2 = 23
+    If stepNo = 5 Then
+        f = ThisWorkbook.Path & "\orders.xlsx": orders.SaveCopyAs f
+        Set orders = Workbooks.Open(f): Set q = orders.Worksheets("Orders")
+    End If
+    Application.CalculateFullRebuild
+    r = r & q.Range("B1").Value2 & ":" & q.Range("C1").Value2 & ":" & q.Range("D1").Value2 & "/"
+Next stepNo

@@ -18,6 +18,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Replacing blanks in B2:B3 fills cells outside the range](replace-blanks.md) and saves an unrelated total as 12 instead of 5 | DNA Calc 851ef0fbf |
 | Open | [An exact search for a total also replaces a single price](find-total.md), saving 55 instead of 20 in the other cell | DNA Calc 8c25b1dd7 |
 | Open | [Replacing a label removes the `@` that Find shows](replace-price.md), saving 110 instead of 38 in Classic and VBA | DNA Calc c5ae92db9 |
+| Open | [Copying a price sheet redirects an existing order to the copy](live-price.md), saving the trial price of 75 instead of the live price of 23 | DNA Calc 8c25b1dd7 |
 | Open | [Undo restores a sale but leaves it out of another workbook's total](undo-linked-total.md), saving 20 instead of 51 | DNA Calc 851ef0fbf |
 | Open | [Copying a due date in PowerShell moves it forward 1,462 days](table-date.md) in a workbook using the 1904 calendar | DNA Calc 588c3093f |
 | Open | [A copied worksheet totals the archive instead of the current sales](copied-revenue.md) through a workbook name and reopens with 71 instead of 48 | DNA Calc 0354694cb |
