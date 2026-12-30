@@ -82,7 +82,11 @@ impl WorkbookAutomation {
                 let came: Vec<_> = arriving.sheets.iter().zip(&names).filter_map(|(sheet, name)| {
                     Some((there.model().sheet_by_id(*sheet)?.name().text().to_string_lossy(), name.clone()))
                 }).collect();
-                let edits = crate::between_books::sheets_came(session.host(), &came, &there.full_name(), &|sheet| arriving.leave || added_here.contains(&sheet));
+                let edits = crate::between_books::sheets_came(session.host(), &came, &there.full_name(), &|sheet| arriving.leave || added_here.contains(&sheet), &added_here);
+                Self::rewrite(session, edits, call)?;
+                let together: Vec<_> = arriving.sheets.iter().zip(&added_here).zip(&names)
+                    .map(|((there, here), name)| crate::sparklines::Came { there: *there, here: *here, name: name.clone() }).collect();
+                let edits = crate::sparklines::read_each_other(session.host(), there, &together);
                 Self::rewrite(session, edits, call)?;
                 // A name that a later sheet of these took for itself is the workbook's again where that means the same now.
                 let theirs = there.model().definitions();

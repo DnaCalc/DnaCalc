@@ -921,29 +921,37 @@ fn named_area(name: &str, area: GridArea) -> String {
 
 /// The sparklines of `sheet` for its copy, which is called `name`: those that show its cells show the copy's.
 pub(crate) fn for_sheet_copy(host: &HostState, sheet: SheetId, name: &str) -> Vec<SparklineGroup> {
-    let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
-    let own = |area: Option<GridArea>, text: &str| match area {
-        Some(area) if area.sheet() == sheet => named_area(name, area),
-        _ => text.to_owned(),
-    };
     let mut groups = host.model().definitions().sparklines(sheet).to_vec();
-    for group in &mut groups {
-        for line in &mut group.sparklines {
-            let (data, cell) = (data_of(host, sheet, line), cell_of(host, sheet, line));
-            line.data = own(data, &line.data);
-            if let Some(cell) = cell {
-                line.cell = a1(cell);
-            }
+    for line in groups.iter_mut().flat_map(|group| &mut group.sparklines) {
+        if let Some(cell) = cell_of(host, sheet, line) {
+            line.cell = a1(cell);
         }
-        if let Some(dates) = &mut group.dates {
-            let area = match host.resolve_reference_text(origin, &host.current_reference(dates, sheet)) {
+    }
+    sparklines_read(host, sheet, &mut groups, &|read| (read == sheet).then_some(name));
+    groups
+}
+
+/// Has `groups`, which are those of `sheet` or a copy of them, read the cells of each sheet that `named` gives a name on the
+/// sheet of that name.
+fn sparklines_read<'n>(host: &HostState, sheet: SheetId, groups: &mut [SparklineGroup], named: &dyn Fn(SheetId) -> Option<&'n str>) {
+    let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
+    let read = |area: Option<GridArea>, text: &mut String| {
+        if let Some((area, name)) = area.and_then(|area| Some((area, named(area.sheet())?))) {
+            *text = named_area(name, area);
+        }
+    };
+    for (group, held) in groups.iter_mut().zip(host.model().definitions().sparklines(sheet)) {
+        for (line, held) in group.sparklines.iter_mut().zip(&held.sparklines) {
+            read(data_of(host, sheet, held), &mut line.data);
+        }
+        if let (Some(dates), Some(held)) = (&mut group.dates, &held.dates) {
+            let area = match host.resolve_reference_text(origin, &host.current_reference(held, sheet)) {
                 crate::ReferenceTarget::Area(area) => Some(area),
                 _ => None,
             };
-            *dates = own(area, dates);
+            read(area, dates);
         }
     }
-    groups
 }
 
 /// The cells between two corners, each a row and a column, as a control names them.
@@ -954,25 +962,59 @@ fn area_text(first: (u32, u32), last: (u32, u32)) -> String {
 
 /// The form controls of `sheet` for its copy, which is called `name`: the cells of the sheet they name are the copy's.
 pub(crate) fn controls_for_sheet_copy(host: &HostState, sheet: SheetId, name: &str) -> Vec<FormControl> {
-    let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
-    let own = |text: &mut Option<String>| {
-        let Some(held) = text else { return };
-        let area = match host.resolve_reference_text(origin, &host.current_reference(held, sheet)) {
-            crate::ReferenceTarget::Area(area) if area.sheet() == sheet => area,
-            _ => return,
-        };
-        let range = area_text((area.first().row(), area.first().column()), (area.last().row(), area.last().column()));
-        *text = Some(if held.contains('!') { format!("{}!{range}", calc_fml::reference::format_sheet_qualifier(name)) } else { range });
-    };
     let mut controls = host.model().definitions().controls(sheet).to_vec();
     for control in &mut controls {
         if let Some(anchor) = host.current_anchor(sheet, &control.anchor, control.edit_as.as_deref(), false) {
             control.anchor = anchor;
         }
-        own(&mut control.link);
-        own(&mut control.range);
     }
+    controls_read(host, sheet, &mut controls, &|read| (read == sheet).then_some(name));
     controls
+}
+
+/// Has `controls`, which are those of `sheet` or a copy of them, name the cells of each sheet that `named` gives a name on
+/// the sheet of that name.
+fn controls_read<'n>(host: &HostState, sheet: SheetId, controls: &mut [FormControl], named: &dyn Fn(SheetId) -> Option<&'n str>) {
+    let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
+    let read = |held: &Option<String>, text: &mut Option<String>| {
+        let Some(held) = held else { return };
+        let crate::ReferenceTarget::Area(area) = host.resolve_reference_text(origin, &host.current_reference(held, sheet)) else { return };
+        let Some(name) = named(area.sheet()) else { return };
+        let range = area_text((area.first().row(), area.first().column()), (area.last().row(), area.last().column()));
+        let own = area.sheet() == sheet && !held.contains('!');
+        *text = Some(if own { range } else { format!("{}!{range}", calc_fml::reference::format_sheet_qualifier(name)) });
+    };
+    for (control, held) in controls.iter_mut().zip(host.model().definitions().controls(sheet)) {
+        read(&held.link, &mut control.link);
+        read(&held.range, &mut control.range);
+    }
+}
+
+/// A sheet that came from another workbook together with others: what it was there, and what it is here.
+pub(crate) struct Came {
+    pub(crate) there: SheetId,
+    pub(crate) here: SheetId,
+    pub(crate) name: String,
+}
+
+/// Has the controls and sparklines of the sheets `came`, copied from `source` into `host`, read those sheets here.
+pub(crate) fn read_each_other(host: &HostState, source: &HostState, came: &[Came]) -> Vec<crate::CellEdit> {
+    let named = |sheet: SheetId| came.iter().find(|came| came.there == sheet).map(|came| came.name.as_str());
+    let definitions = host.model().definitions();
+    let mut edits = Vec::new();
+    for sheet in came {
+        let mut controls = definitions.controls(sheet.here).to_vec();
+        controls_read(source, sheet.there, &mut controls, &named);
+        if controls != definitions.controls(sheet.here) {
+            edits.push(crate::CellEdit::Controls { sheet: sheet.here, controls });
+        }
+        let mut groups = definitions.sparklines(sheet.here).to_vec();
+        sparklines_read(source, sheet.there, &mut groups, &named);
+        if groups != definitions.sparklines(sheet.here) {
+            edits.push(crate::CellEdit::Sparklines { sheet: sheet.here, groups });
+        }
+    }
+    edits
 }
 
 pub(crate) fn prepare(
