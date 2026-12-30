@@ -600,7 +600,15 @@ impl HostState {
             return Ok(());
         }
         let fail = || failure_of(validation);
-        let Some(input) = input else {
+        // The check of what a cell holds takes a blank as 0 where the rule does not ignore it, and as no length at all;
+        // in a list it is wrong (Microsoft's remarks on Validation.Value). An entry form still asks for a value.
+        let blank = match validation.kind.as_str() {
+            _ if alerts || validation.allow_blank => None,
+            "whole" | "decimal" | "date" | "time" => calc_doc_model::FiniteNumber::new(0.).map(CellInput::Number),
+            "textLength" => calc_doc_model::CellText::new(calc_doc_model::value::ExcelText::from_interop_assignment("")).map(CellInput::Text),
+            _ => None,
+        };
+        let Some(input) = input.or(blank.as_ref()) else {
             return if validation.allow_blank {
                 Ok(())
             } else {
