@@ -91,8 +91,11 @@ pub fn arguments(spec: &MergedSpec, kind: &str, rng: &mut Rng) -> Vec<Value> {
     let height = *rng.pick(&[1, 2, 3, 5, 8, 13, 24, 40, 60]);
     let mut first: Option<Vec<Value>> = None;
     for (arg, value) in spec.args.iter().zip(out.iter_mut()).filter(|(arg, _)| holds_cells(arg)) {
-        let width = value["range"][0].as_array().map_or(1, Vec::len).min(6);
-        let along = value["range"].as_array().is_some_and(|rows| rows.len() == 1);
+        // A series with runs or gaps becomes the top row of HLOOKUP.
+        let horizontal = spec.function == "HLOOKUP";
+        let axis = if horizontal { &value["range"] } else { &value["range"][0] };
+        let width = axis.as_array().map_or(1, Vec::len).min(6);
+        let along = !horizontal && value["range"].as_array().is_some_and(|rows| rows.len() == 1);
         let columns: Vec<_> = (0..if along { 1 } else { width })
             .map(|at| {
                 let other = (at > 0 || first.is_some()) && rng.chance(0.5);
@@ -100,7 +103,9 @@ pub fn arguments(spec: &MergedSpec, kind: &str, rng: &mut Rng) -> Vec<Value> {
             })
             .collect();
         first.get_or_insert_with(|| columns[0].clone());
-        *value = if along && !arg.name.to_ascii_lowercase().contains("table") {
+        *value = if horizontal {
+            json!({"range": columns})
+        } else if along && !arg.name.to_ascii_lowercase().contains("table") {
             json!({"range": [columns[0]]})
         } else {
             json!({"range": (0..height).map(|r| columns.iter().map(|c| &c[r]).collect::<Vec<_>>()).collect::<Vec<_>>()})
@@ -144,6 +149,30 @@ mod tests {
             held += usize::from(cells.contains(&args[0]));
         }
         assert!((40..180).contains(&held), "{held} of 200");
+    }
+
+    #[test]
+    fn horizontal_lookups_search_across_the_top_and_return_another_row() {
+        let hints = crate::fuzz::hints::load_default_hints().unwrap();
+        let spec = DomainSpec::for_function_with_hints("HLOOKUP", &hints).unwrap();
+        for ordered in [false, true] {
+            let mut rng = Rng::from_seed(31);
+            let mut later = 0;
+            for _ in 0..200 {
+                let args = if ordered { arguments(&spec.merged, "rising", &mut rng) } else { ordinary::arguments(&spec.merged, &mut rng) };
+                let Some(table) = rows(&args[1]) else { continue };
+                let keys = &table[0];
+                if ordered {
+                    let numbers = keys.iter().map(|v| f64::from_bits(parse_hex_bits(v).unwrap()));
+                    assert!(numbers.is_sorted());
+                }
+                let row = parse_hex_bits(&args[2]).map(f64::from_bits).unwrap_or(0.0);
+                if row >= 2.0 && row <= table.len() as f64 && args[0] != keys[0] && keys.contains(&args[0]) {
+                    later += 1;
+                }
+            }
+            assert!(later >= 10, "ordered {ordered}: only {later} lookups after the first key");
+        }
     }
 
     #[test]

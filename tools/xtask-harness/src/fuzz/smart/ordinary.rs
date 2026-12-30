@@ -284,8 +284,12 @@ pub fn arguments(spec: &MergedSpec, rng: &mut Rng) -> Vec<Value> {
         _ => spec.pick_valid_arity(rng),
     };
     let rows = *rng.pick(&[2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 24, 30]);
-    let width = if rng.chance(0.35) { 2 + rng.gen_range(3) } else { 1 };
-    let table = Table { rows, mix: rng.gen_range(7), width, along: rows <= 20 && rng.chance(0.2) };
+    // Give a lookup a price or quantity to return besides the keys themselves.
+    let lookup = matches!(spec.function.as_str(), "VLOOKUP" | "HLOOKUP");
+    let width = if rng.chance(if lookup { 0.8 } else { 0.35 }) { 2 + rng.gen_range(3) } else { 1 };
+    let mix = rng.gen_range(7);
+    let along = if lookup { spec.function == "HLOOKUP" } else { rows <= 20 && rng.chance(0.2) };
+    let table = Table { rows, mix, width, along };
     let mut out: Vec<Value> = Vec::with_capacity(count);
     for arg in spec.args.iter().take(count) {
         let name = arg.name.to_ascii_lowercase();
@@ -298,7 +302,12 @@ pub fn arguments(spec: &MergedSpec, rng: &mut Rng) -> Vec<Value> {
     let database = spec.args.first().is_some_and(|arg| arg.name == "database");
     let held = out.iter().filter(|_| !database).filter_map(|arg| arg["range"].as_array()).find(|_| rng.chance(0.7)).cloned();
     if let Some(rows) = held {
-        let found = rng.pick(&rows).get(0).filter(|v| parse_hex_bits(v).is_some() || v.is_string()).cloned();
+        let key = if spec.function == "HLOOKUP" {
+            rows[0].as_array().map(|keys| rng.pick(keys))
+        } else {
+            rng.pick(&rows).get(0)
+        };
+        let found = key.filter(|v| parse_hex_bits(v).is_some() || v.is_string()).cloned();
         for (arg, spec) in out.iter_mut().zip(&spec.args) {
             let name = spec.name.to_ascii_lowercase();
             if arg.get("range").is_none() && (name.contains("lookup") || spec.semantic_tag == "any") {
