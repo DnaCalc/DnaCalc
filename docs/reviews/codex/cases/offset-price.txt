@@ -1,0 +1,22 @@
+# direct range and OFFSET, then two checks of the reference type | 38,38,1,16/38,38,1,16/38,38,1,16
+Dim s As Worksheet, path As String, pos As Variant, stepNo As Long
+Set s = ThisWorkbook.Worksheets("Data")
+s.Range("A101").Value2 = 7: s.Range("A102").Value2 = 19: s.Range("A103").Value2 = 29
+s.Range("C102").Formula = "=SUM(A101:A103*2)"
+s.Range("D102").Formula = "=SUM(OFFSET(A101,0,0,3,1)*2)"
+s.Range("E102").Formula = "=TYPE(OFFSET(A101,0,0,3,1))"
+s.Range("E3").Formula = "=TYPE(OFFSET(A101,0,0,3,1))"
+For stepNo = 1 To 3
+    If stepNo = 2 Then
+        For Each pos In Array("C102", "D102", "E102", "E3")
+            s.Range(pos).Formula2 = s.Range(pos).Formula2
+        Next pos
+    ElseIf stepNo = 3 Then
+        path = ThisWorkbook.Path & "\prices.xlsm"
+        ThisWorkbook.SaveCopyAs path
+        Set s = Workbooks.Open(path).Worksheets("Data")
+    End If
+    Application.CalculateFullRebuild
+    If stepNo > 1 Then r = r & "/"
+    r = r & s.Range("C102").Value2 & "," & s.Range("D102").Value2 & "," & s.Range("E102").Value2 & "," & s.Range("E3").Value2
+Next stepNo
