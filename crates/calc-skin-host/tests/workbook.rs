@@ -9255,6 +9255,62 @@ fn dc_s9mzo__tables_and_pivot_tables_are_drawn_in_their_style() {
     }
 }
 
+/// A sort whose rows stand in order already is remembered too: Reapply repeats the last sort, and the file keeps it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_sort_that_moves_no_row_is_remembered() {
+    for table in [false, true] {
+        let (host, sheet) = workbook();
+        let operator = port(&host);
+        let at = |row, column| Key(sheet.0, sheet.1, row, column);
+        let sequence = std::cell::Cell::new(0);
+        let commit = |changes: Vec<Change>| {
+            sequence.set(sequence.get() + 1);
+            let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+            operator.commit(Batch { workbook: Some(stamp.workbook), base: Some(stamp.model), ..batch(sequence.get(), changes) }).unwrap();
+            while host.advance() {}
+        };
+        let list = Area(at(1, 1), at(3, 2));
+        // Axle has the smaller number as well.
+        commit([(1, "Part", "Sold"), (2, "Bolt", "20"), (3, "Axle", "10")].into_iter()
+            .flat_map(|(row, part, sold)| [enter(at(row, 1), part), enter(at(row, 2), sold)]).collect());
+        commit(vec![Change::Model(if table {
+            ModelChange::CreateTable { selected: list, headers: true, style: None, name: None }
+        } else {
+            ModelChange::ToggleAutoFilter { selected: list }
+        })]);
+        let sort = |keys: &[(u32, bool)]| commit(vec![Change::Model(ModelChange::SortRows {
+            selected: Area(at(2, 1), at(3, 2)),
+            keys: keys.iter().map(|(column, descending)| calc_skin::RowSort { column: *column, descending: *descending }).collect(),
+            header: false, case_sensitive: false, orders: Vec::new(),
+        })]);
+        let remembered = || host.read_session(|book| {
+            let model = book.host().model();
+            let definitions = model.definitions();
+            if table {
+                definitions.tables()[0].sorted.clone()
+            } else {
+                // The sheet's filter counts its columns from A as 1.
+                let filter = definitions.auto_filter(book.host().sheets()[0].id()).unwrap();
+                filter.sorted.iter().map(|(column, descending)| (column - 1, *descending)).collect()
+            }
+        }).unwrap();
+        sort(&[(0, false)]);
+        assert_eq!(remembered(), [(0, false)], "table: {table}");
+        for keys in [&[(1, false)][..], &[(1, false), (0, true)], &[(0, false)]] {
+            sort(keys);
+            assert_eq!(remembered(), keys, "table: {table}");
+        }
+        operator.run(Operation::Undo).unwrap();
+        assert_eq!(remembered(), [(1, false), (0, true)], "table: {table}");
+        operator.run(Operation::Redo).unwrap();
+        assert_eq!(remembered(), [(0, false)], "table: {table}");
+        // A sort by color is none that Reapply repeats.
+        commit(vec![Change::Model(ModelChange::SortOnTop { selected: Area(at(2, 1), at(3, 2)), at: at(2, 1), by: CellFilter::Fill })]);
+        assert_eq!(remembered(), [], "table: {table}");
+    }
+}
+
 /// A-081: Ctrl+Alt+L reapplies the sheet's filter to the current values, as one edit; a sheet with no filter refuses.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
