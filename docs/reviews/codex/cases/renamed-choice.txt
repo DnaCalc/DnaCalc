@@ -1,0 +1,34 @@
+# link after renaming | 2/=6*7/44;2/=6*7/44
+Dim s, d, f
+Set s = ThisWorkbook.Worksheets("Data")
+s.Range("A1").Value2 = 1: s.Range("B1").Formula = "=6*7"
+ThisWorkbook.Names.Add "Payment", "=Data!$A$1"
+s.Range("C1").Formula = "=Payment+B1"
+Set d = s.DropDowns.Add(10,40,70,20): d.AddItem "New": d.AddItem "Paid"
+ThisWorkbook.Names("Payment").Name = "StatusCode"
+d.LinkedCell = "StatusCode"
+ThisWorkbook.Names.Add "Payment", "=Data!$B$1"
+d.Value = 2
+Application.CalculateFullRebuild
+r = s.Range("A1").Value2 & "/" & s.Range("B1").Formula & "/" & s.Range("C1").Value2
+f = ThisWorkbook.Path & "\after.xlsm": ThisWorkbook.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data")
+Application.CalculateFullRebuild
+r = r & ";" & s.Range("A1").Value2 & "/" & s.Range("B1").Formula & "/" & s.Range("C1").Value2
+# link before renaming | 2/=6*7/44;2/=6*7/44
+Dim s, d, f
+Set s = ThisWorkbook.Worksheets("Data")
+s.Range("A1").Value2 = 1: s.Range("B1").Formula = "=6*7"
+ThisWorkbook.Names.Add "Payment", "=Data!$A$1"
+s.Range("C1").Formula = "=Payment+B1"
+Set d = s.DropDowns.Add(10,40,70,20): d.AddItem "New": d.AddItem "Paid"
+d.LinkedCell = "Payment"
+ThisWorkbook.Names("Payment").Name = "StatusCode"
+ThisWorkbook.Names.Add "Payment", "=Data!$B$1"
+d.Value = 2
+Application.CalculateFullRebuild
+r = s.Range("A1").Value2 & "/" & s.Range("B1").Formula & "/" & s.Range("C1").Value2
+f = ThisWorkbook.Path & "\before.xlsm": ThisWorkbook.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data")
+Application.CalculateFullRebuild
+r = r & ";" & s.Range("A1").Value2 & "/" & s.Range("B1").Formula & "/" & s.Range("C1").Value2
