@@ -91,6 +91,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Finding the next blank after B4 goes back to A1](find-after.md) instead of C1 when a macro searches by column | DNA Calc 851ef0fbf |
 | Open | [Moving a paused clock breaks its next step](moved-clock.md) and formulas that read the tick give #N/A | DNA Calc 851ef0fbf |
 | Open | [Selecting code 007 on the Board shows the task for 7](board-filter.md) and hides both tasks the overview counted | DNA Calc 851ef0fbf |
+| Open | [A chart keeps the old table rows](chart-table-rows.md) after an unrelated row insertion, omitting a new count or plotting one removed from the table even after reopening | DNA Calc 8c5e88cbc |
 | Open | [A sales chart reopens labelled Costs](chart-label.md) when the title or axis is linked after inserting a row on another sheet | DNA Calc c9239e7d0 |
 | Open | [A sales chart loses both region names](series-pair.md) in the legend and all four column labels when the region comes from a second cell | DNA Calc 2bba8acff |
 | Open | [A macro copies Chart Title from a chart headed Revenue](title-reader.md) when the file has the link but no saved copy of the heading | DNA Calc 2bba8acff |

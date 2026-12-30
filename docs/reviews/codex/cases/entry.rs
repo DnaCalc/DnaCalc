@@ -1888,3 +1888,64 @@ fn midnight_filter() {
     });
     assert_eq!(results, [(vec![3, 4], 1.), (vec![3, 4], 1.)]);
 }
+
+#[test]
+fn chart_after_row_insert() {
+    let connect = |host: &SkinHost| host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let save = |host: &SkinHost| {
+        let mut bytes = Vec::new();
+        host.with_session(SelectionCause::Open, |book| book.save_copy(&Default::default(), &mut bytes).unwrap());
+        bytes
+    };
+    let open = |bytes| {
+        let mut book = HostSession::open(Arc::new(MemorySource::new(bytes)), &Default::default(), Default::default()).unwrap();
+        assert!(book.dispatch(calc_host::SkinIntent::Rebuild).accepted());
+        while book.has_pending_calculation() { book.advance_calculation(); }
+        SkinHost::new(book)
+    };
+    let read = |host: &SkinHost| host.with_session(SelectionCause::Open, |book| {
+        let id = book.host().sheets()[0].id();
+        let last = book.host().model().definitions().tables()[0].area.last().row();
+        let total = calculated(book, CellKey::new(id, 1, 3).unwrap());
+        let points = book.host().charts(id).0[0].plots[0].series[0].values.clone();
+        (last, total, points)
+    });
+    let results = [false, true].map(|shrink| {
+        let (host, sheet) = blank();
+        let port = connect(&host);
+        let mut commit = edits(&host, &port);
+        let mut change = |op| commit(vec![Change::Model(op)]).unwrap();
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let put = |r, c, text: &str| ModelChange::Enter { at: at(r, c), text: text.into(), over: false };
+        change(put(1, 1, "Count"));
+        change(put(2, 1, "7"));
+        change(put(3, 1, "13"));
+        if shrink { change(put(4, 1, "43")); }
+        let selected = Area(at(1, 1), at(if shrink { 4 } else { 3 }, 1));
+        change(ModelChange::CreateTable { selected, headers: true, style: None, name: Some("Birds".into()) });
+        change(put(1, 3, "=SUM(Birds[Count])"));
+        change(ModelChange::InsertChart { selected, chart: ChartChoice::Column, shown: Area(at(5, 3), at(30, 16)) });
+        let bytes = save(&host);
+        [false, true].map(|insert_first| {
+            let host = open(bytes.clone());
+            let port = connect(&host);
+            let mut commit = edits(&host, &port);
+            let insert = ModelChange::InsertCells { selected: Area(at(50, 1), at(50, 1)), shift: InsertShift::EntireRow };
+            let resize = if shrink {
+                ModelChange::ChangeTable { at: at(1, 1), change: TableEdit::Resize(Area(at(1, 1), at(3, 1))) }
+            } else {
+                put(4, 1, "43")
+            };
+            for op in if insert_first { [insert, resize] } else { [resize, insert] } {
+                commit(vec![Change::Model(op)]).unwrap();
+            }
+            let after = read(&host);
+            assert_eq!(read(&open(save(&host))), after);
+            println!("shrink={shrink} insert_first={insert_first}: (last row, sum, points) = {after:?}");
+            after
+        })
+    });
+    let grown = (4, 63., vec![Some(7.), Some(13.), Some(43.)]);
+    let shortened = (3, 20., vec![Some(7.), Some(13.)]);
+    assert_eq!(results, [[grown.clone(), grown], [shortened.clone(), shortened]]);
+}
