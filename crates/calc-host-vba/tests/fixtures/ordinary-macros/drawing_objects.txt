@@ -170,3 +170,28 @@ g.Glow.Radius = 6: r = r & " " & (b.Glow.Radius = 6): b.ShapeStyle = 11: b.PickU
 
 # all_charts_selected | 2 DrawingObjects 2
 Dim i: For i = 1 To 2: ActiveSheet.ChartObjects.Add 10, 100 * i, 100, 80: Next: r = ActiveSheet.ChartObjects.ShapeRange.Count: ActiveSheet.ChartObjects.Select: r = r & " " & TypeName(Selection) & " " & Selection.Count
+# a control and a text box follow a renamed name | StatusCode Choices Paid 2 =6*7 2|StatusCode Choices Paid 2 =6*7 2|
+Dim s, d, b, w, p: p = ThisWorkbook.Path & "\renamed uses.xlsx": Workbooks.Add: Set s = ActiveSheet: s.Name = "Data"
+s.Range("A1").Value2 = 1: s.Range("B1").Formula = "=6*7": s.Range("E1").Value2 = "New": s.Range("E2").Value2 = "Paid": s.Range("F1").Value2 = "Old": s.Range("F2").Value2 = "Sold"
+s.Parent.Names.Add "Payment", "=Data!$A$1": s.Parent.Names.Add "Kinds", "=Data!$E$1:$E$2"
+Set d = s.DropDowns.Add(10, 40, 70, 20): d.LinkedCell = "Payment": d.ListFillRange = "Kinds"
+Set b = s.TextBoxes.Add(180, 90, 80, 20): b.Formula = "=Payment"
+s.Parent.Names("Payment").Name = "StatusCode": s.Parent.Names("Kinds").Name = "Choices"
+s.Parent.Names.Add "Payment", "=Data!$B$1": s.Parent.Names.Add "Kinds", "=Data!$F$1:$F$2"
+Set d = s.DropDowns(1): d.Value = 2: Application.CalculateFullRebuild
+Set d = s.DropDowns(1): r = r & d.LinkedCell & " " & d.ListFillRange & " " & d.List(2) & " " & s.Range("A1").Value2 & " " & s.Range("B1").Formula & " " & s.TextBoxes(1).Text & "|"
+ActiveWorkbook.SaveAs p, 51: ActiveWorkbook.Close False: Set w = Workbooks.Open(p): Set s = w.Worksheets("Data")
+Set d = s.DropDowns(1): r = r & d.LinkedCell & " " & d.ListFillRange & " " & d.List(2) & " " & s.Range("A1").Value2 & " " & s.Range("B1").Formula & " " & s.TextBoxes(1).Text & "|" : w.Close False
+# a control and a text box of a file follow a renamed name | StatusCode Choices Paid 2 =6*7 2|StatusCode Choices Paid 2 =6*7 2|
+Dim s, d, b, w, p: p = ThisWorkbook.Path & "\renamed uses.xlsx": Workbooks.Add: Set s = ActiveSheet: s.Name = "Data"
+s.Range("A1").Value2 = 1: s.Range("B1").Formula = "=6*7": s.Range("E1").Value2 = "New": s.Range("E2").Value2 = "Paid": s.Range("F1").Value2 = "Old": s.Range("F2").Value2 = "Sold"
+s.Parent.Names.Add "Payment", "=Data!$A$1": s.Parent.Names.Add "Kinds", "=Data!$E$1:$E$2"
+Set d = s.DropDowns.Add(10, 40, 70, 20): d.LinkedCell = "Payment": d.ListFillRange = "Kinds"
+Set b = s.TextBoxes.Add(180, 90, 80, 20): b.Formula = "=Payment"
+ActiveWorkbook.SaveAs p, 51: ActiveWorkbook.Close False: Set w = Workbooks.Open(p): Set s = w.Worksheets("Data")
+s.Parent.Names("Payment").Name = "StatusCode": s.Parent.Names("Kinds").Name = "Choices"
+s.Parent.Names.Add "Payment", "=Data!$B$1": s.Parent.Names.Add "Kinds", "=Data!$F$1:$F$2"
+Set d = s.DropDowns(1): d.Value = 2: Application.CalculateFullRebuild
+Set d = s.DropDowns(1): r = r & d.LinkedCell & " " & d.ListFillRange & " " & d.List(2) & " " & s.Range("A1").Value2 & " " & s.Range("B1").Formula & " " & s.TextBoxes(1).Text & "|"
+ActiveWorkbook.SaveAs Replace(p, "uses", "again"), 51: ActiveWorkbook.Close False: Set w = Workbooks.Open(Replace(p, "uses", "again")): Set s = w.Worksheets("Data")
+Set d = s.DropDowns(1): r = r & d.LinkedCell & " " & d.ListFillRange & " " & d.List(2) & " " & s.Range("A1").Value2 & " " & s.Range("B1").Formula & " " & s.TextBoxes(1).Text & "|" : w.Close False
