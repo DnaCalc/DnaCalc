@@ -300,8 +300,9 @@ pub fn cells_of([top, left, bottom, right]: [u32; 4]) -> String {
     if (top, left) == (bottom, right) { a1(top, left) } else { format!("{}:{}", a1(top, left), a1(bottom, right)) }
 }
 
+/// `'My sheet'!B2:C5`, with each apostrophe of the name twice.
 fn full(sheet: &str, area: [u32; 4]) -> Vec<u16> {
-    wide(&format!("'{sheet}'!{}", cells_of(area)))
+    wide(&format!("'{}'!{}", sheet.replace('\'', "''"), cells_of(area)))
 }
 
 impl Program for Through {
