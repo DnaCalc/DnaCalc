@@ -533,6 +533,36 @@ fn join_records(out: &mut [Value], rng: &mut Rng) {
     out[2] = json!({"range": cells});
 }
 
+/// Give a pattern something to match twice. Extract both matches or the fields of one code.
+fn regex_records(extract: bool, out: &mut [Value], rng: &mut Rng) {
+    let (text, pattern, mode) = if rng.chance(0.3) {
+        // Two code points per flag. A dot before \X moves the start inside a pair.
+        let flags = ["🇿🇦", "🇨🇦", "🇮🇳", "🇧🇷", "🇩🇪", "🇳🇱"];
+        let count = *rng.pick(&[2, 2, 3]);
+        let text: String = (0..count).map(|_| *rng.pick(&flags)).collect();
+        let unit = *rng.pick(&[r"\X", r".\X", ".."]);
+        let pattern = if extract { unit.to_owned() } else { format!("^{}$", unit.repeat(count)) };
+        (text, pattern, 1.0)
+    } else {
+        let code = |rng: &mut Rng| {
+            let prefix = rng.pick(&["AB", "NY", "de", "ÉT", "AA"]);
+            let separator = rng.pick(&["-", "/"]);
+            format!("{prefix}{separator}{:03}", rng.gen_range(1000))
+        };
+        let text = format!("{}; {}", code(rng), code(rng));
+        let pattern = *rng.pick(&[r"([A-Z]{2})[-/](\d{3})", r"(\w{2})([-/])(\d+)", r"(\p{L}{2})[-/](\d{3})"]);
+        (text, pattern.to_owned(), *rng.pick(&[1.0, 2.0]))
+    };
+    out[0] = text.into();
+    out[1] = pattern.into();
+    if extract && let Some(arg) = out.get_mut(2) {
+        *arg = hex_f64(mode);
+    }
+    if let Some(arg) = out.get_mut(if extract { 3 } else { 2 }) {
+        *arg = hex_f64(whole(rng, 0, 1));
+    }
+}
+
 /// A part of `text`, by whole characters.
 fn part(text: &str, rng: &mut Rng) -> String {
     let letters: Vec<char> = text.chars().collect();
@@ -556,6 +586,10 @@ pub fn fit(spec: &MergedSpec, out: &mut [Value], rng: &mut Rng) {
     let pair = |a: &str, b: &str| named(a).zip(named(b));
     money_and_dates(spec, out, rng);
 
+    if matches!(function, "REGEXEXTRACT" | "REGEXTEST") && rng.chance(0.6) {
+        regex_records(function == "REGEXEXTRACT", out, rng);
+        return;
+    }
     if matches!(function, "TEXTSPLIT" | "TEXTBEFORE" | "TEXTAFTER") && rng.chance(0.75) {
         delimited(function == "TEXTSPLIT", out, rng);
         return;
@@ -819,6 +853,41 @@ mod tests {
                 edge: false,
             })
             .collect()
+    }
+
+    #[test]
+    fn regex_patterns_reach_multiple_codes_their_fields_and_the_middle_of_a_flag() {
+        use crate::fuzz::smart::excel;
+        for function in ["REGEXEXTRACT", "REGEXTEST"] {
+            let cases = everyday_cases(function, 73);
+            let answers = excel::ours(&cases, &excel::usual_settings());
+            let mut modes = [0; 2];
+            let mut pairs = 0;
+            let mut matched = 0;
+            for (case, answer) in cases.iter().zip(answers) {
+                if case.args[1].as_str().is_some_and(|pattern| pattern.contains(r".\X")) {
+                    let text = case.args[0].as_str().unwrap();
+                    assert!(text.chars().all(|c| ('\u{1f1e6}'..='\u{1f1ff}').contains(&c)));
+                    assert!(matches!(text.chars().count(), 4 | 6));
+                    pairs += 1;
+                }
+                if !case.args[0].as_str().is_some_and(|text| text.contains("; ")) {
+                    continue;
+                }
+                matched += usize::from(answer["value"] == "logical:True");
+                if answer["spill"][0].as_array().is_some_and(|row| row.len() >= 2) {
+                    for (index, mode) in [1.0, 2.0].into_iter().enumerate() {
+                        modes[index] += usize::from(case.args.get(2).and_then(super::number) == Some(mode));
+                    }
+                }
+            }
+            assert!(pairs > 0, "{function}");
+            if function == "REGEXEXTRACT" {
+                assert!(modes.iter().all(|&n| n > 0), "{modes:?}");
+            } else {
+                assert!(matched > 0);
+            }
+        }
     }
 
     #[test]

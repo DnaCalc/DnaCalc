@@ -51,6 +51,10 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    categories, filters, totals and both sort directions. MAP pairs two ranges, sometimes of different sizes.
    SCAN and REDUCE try a starting value, a blank cell or an omitted start.
 
+   REGEXTEST and REGEXEXTRACT get pairs of codes such as AB-007 and NY/315. The pattern
+   can find both codes or pick out the parts of one. They also read adjacent country flags
+   one character at a time, in whole clusters, or starting a cluster inside a flag.
+
    A blank can look like zero once the result reaches a cell. To see the value before that,
    `branch` puts the selection inside the formula, for example `=COUNT(IFNA(#N/A,B1:B3))`.
    The range keeps its selection when a row is cut. The fuzzer uses a sheet for the whole
