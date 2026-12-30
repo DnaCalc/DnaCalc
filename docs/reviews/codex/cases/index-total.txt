@@ -1,0 +1,22 @@
+# a literal zero, a zero in A1 and an explicit intersection | 24,24,24/24,24,24/24,24,24
+Dim s As Worksheet, f As String, col As Long
+Set s = ThisWorkbook.Worksheets("Data")
+s.Range("A1").Value2 = 0
+s.Range("B2").Value2 = 13: s.Range("B3").Value2 = 23: s.Range("B4").Value2 = 37
+s.Range("D3").Formula = "=SUM(INDEX(B2:B4,0)+1)"
+s.Range("E3").Formula = "=SUM(INDEX(B2:B4,A1)+1)"
+s.Range("F3").Formula2 = "=SUM(@INDEX(B2:B4,A1)+1)"
+For col = 4 To 6
+    s.Cells(6,col).Formula2 = "=FORMULATEXT(" & s.Cells(3,col).Address & ")"
+Next col
+Application.CalculateFullRebuild
+r = s.Range("D3").Value2 & "," & s.Range("E3").Value2 & "," & s.Range("F3").Value2
+For col = 4 To 6
+    s.Cells(3,col).Formula2 = s.Cells(6,col).Value2
+Next col
+Application.CalculateFullRebuild
+r = r & "/" & s.Range("D3").Value2 & "," & s.Range("E3").Value2 & "," & s.Range("F3").Value2
+f = ThisWorkbook.Path & "\totals.xlsm": ThisWorkbook.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data")
+Application.CalculateFullRebuild
+r = r & "/" & s.Range("D3").Value2 & "," & s.Range("E3").Value2 & "," & s.Range("F3").Value2
