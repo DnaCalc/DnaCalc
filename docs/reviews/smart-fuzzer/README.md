@@ -1,0 +1,7 @@
+# Worksheet differences found by the function fuzzer
+
+Each row links to a comparison repeated in a fresh Excel workbook. The commit identifies the DNA Calc build tested. The most serious differences come first.
+
+| State | What goes wrong | Function | Commit |
+|---|---|---|---|
+| Open | [A date in a report becomes 15 March 2023 instead of 2023-03-15](system-sections.md) when a later format section uses the system date or time | TEXT | `5af6e4300` |

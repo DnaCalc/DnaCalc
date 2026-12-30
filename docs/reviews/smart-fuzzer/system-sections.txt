@@ -1,0 +1,7 @@
+=TEXT(0.5,"[>=1][$-F800]yyyy-mm-dd;[$-F400]h:mm")
+=TEXT(45000,"[>=1][$-F800]yyyy-mm-dd;[$-F400]h:mm")
+=TEXT(0.5,"[>=1]yyyy-mm-dd;[$-F400]h:mm")
+=TEXT(45000,"[<1]h:mm;[$-F800]yyyy-mm-dd")
+=TEXT(45000,"[<1]h:mm;yyyy-mm-dd")
+=TEXT(0,"0;;[$-F400]""off""")
+=TEXT(-1,";[$-F400]")
