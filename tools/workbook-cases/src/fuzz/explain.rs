@@ -386,13 +386,15 @@ fn shown(state: &State, sheet: usize, at: At) -> Option<Val> {
     }
 }
 
+/// A shown value, or `None` for one that is not judged here: also a rounding past the largest number, which Excel keeps on
+/// copying though it is no number otherwise.
 fn decoded(text: &str) -> Option<Val> {
     if text == "empty" {
         return Some(Empty);
     }
     let (class, rest) = text.split_once(':')?;
     Some(match class {
-        "n" => Number(f64::from_bits(u64::from_str_radix(rest, 16).ok()?)),
+        "n" => Number(Some(f64::from_bits(u64::from_str_radix(rest, 16).ok()?)).filter(|number| number.is_finite())?),
         "s" => Text(rest.to_owned()),
         "b" => Logical(rest == "1"),
         "e" => Error(rest.parse().ok()?),
