@@ -29,6 +29,9 @@ const DEBUGGED: u32 = 100;
 /// The one session of all such windows. It counts as closed, so the next page with the same number drops what is there.
 const DEBUGGED_SESSION: &str = "0-0";
 
+/// In the address of a page that takes the place of one that ended while its workbook stayed open.
+pub(crate) const AGAIN: &str = "again";
+
 fn mark(profile: &Path, window: u32) -> PathBuf {
     profile.join(format!("dna-window-{window}"))
 }
@@ -118,8 +121,11 @@ impl DesktopSession {
             .filter(|id| id.len() <= 64 && id.bytes().all(|c| c.is_ascii_digit() || c == b'-'));
         let (id, closed) = if self.debugged() { (DEBUGGED_SESSION, Some(DEBUGGED_SESSION.into())) } else { (&*self.id, closed) };
         let window = if self.window() == 1 { String::new() } else { format!("window.__dnaDesktopWindow='{}';", self.window()) };
+        // A page that comes back has the workbook as it was: nothing of its journal is to be recovered.
         format!(
-            "{window}window.__dnaDesktopSession='{}';window.__dnaDesktopClosed={};",
+            "{window}window.__dnaDesktopSession='{}';window.__dnaDesktopClosed={};\
+             {{let at=new URL(location.href);if(at.searchParams.has('{AGAIN}')){{\
+             window.__dnaDesktopClosed=window.__dnaDesktopSession;at.searchParams.delete('{AGAIN}');history.replaceState(null,'',at);}}}}",
             id,
             serde_json::json!(closed)
         )
@@ -215,6 +221,9 @@ mod tests {
         std::fs::create_dir(&root).unwrap();
         let first = session(&root, 1);
         assert!(first.startup_script().contains("__dnaDesktopClosed=null"));
+        // A page that took the place of an ended one recovers nothing of its own session, and says so once.
+        let again = "if(at.searchParams.has('again')){window.__dnaDesktopClosed=window.__dnaDesktopSession;at.searchParams.delete('again');";
+        assert!(first.startup_script().contains(again), "{}", first.startup_script());
         first.closed().unwrap();
         let crashed = session(&root, 1);
         assert_ne!(first.id, crashed.id);
