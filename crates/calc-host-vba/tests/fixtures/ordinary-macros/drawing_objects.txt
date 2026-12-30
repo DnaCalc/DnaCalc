@@ -170,3 +170,38 @@ g.Glow.Radius = 6: r = r & " " & (b.Glow.Radius = 6): b.ShapeStyle = 11: b.PickU
 
 # all_charts_selected | 2 DrawingObjects 2
 Dim i: For i = 1 To 2: ActiveSheet.ChartObjects.Add 10, 100 * i, 100, 80: Next: r = ActiveSheet.ChartObjects.ShapeRange.Count: ActiveSheet.ChartObjects.Select: r = r & " " & TypeName(Selection) & " " & Selection.Count
+# a control linked to a name without a digit after a row moved | Choice Choices 2 Blue 2 =30+5|Choice Choices Blue 2 =30+5
+Dim s, y, d, w, p: p = ThisWorkbook.Path & "\Choice.xlsx": Workbooks.Add: Set s = ActiveSheet: Set y = Worksheets.Add(, s): y.Name = "Units"
+s.Range("C5").Formula = "=30+5": y.Range("C5").Value2 = 1: y.Range("E5").Value2 = "Red": y.Range("E6").Value2 = "Blue"
+ActiveWorkbook.Names.Add "Choice", "=Units!$C$5": ActiveWorkbook.Names.Add "Choices", "=Units!$E$5:$E$6": y.Rows(1).Insert
+Set d = s.DropDowns.Add(10, 10, 70, 20): d.LinkedCell = "Choice": d.ListFillRange = "Choices"
+r = d.LinkedCell & " " & d.ListFillRange & " " & d.ListCount & " " & d.List(2): d.Value = 2: r = r & " " & y.Range("C6").Value2 & " " & s.Range("C5").Formula
+ActiveWorkbook.SaveAs p, 51: ActiveWorkbook.Close False: Set w = Workbooks.Open(p): Set d = w.Sheets(1).DropDowns(1)
+r = r & "|" & d.LinkedCell & " " & d.ListFillRange & " " & d.List(2) & " " & w.Sheets(2).Range("C6").Value2 & " " & w.Sheets(1).Range("C5").Formula: w.Close False
+# a control linked to a name with a digit after a row moved | Choice2 Choice2s 2 Blue 2 =30+5|Choice2 Choice2s Blue 2 =30+5
+Dim s, y, d, w, p: p = ThisWorkbook.Path & "\Choice2.xlsx": Workbooks.Add: Set s = ActiveSheet: Set y = Worksheets.Add(, s): y.Name = "Units"
+s.Range("C5").Formula = "=30+5": y.Range("C5").Value2 = 1: y.Range("E5").Value2 = "Red": y.Range("E6").Value2 = "Blue"
+ActiveWorkbook.Names.Add "Choice2", "=Units!$C$5": ActiveWorkbook.Names.Add "Choice2s", "=Units!$E$5:$E$6": y.Rows(1).Insert
+Set d = s.DropDowns.Add(10, 10, 70, 20): d.LinkedCell = "Choice2": d.ListFillRange = "Choice2s"
+r = d.LinkedCell & " " & d.ListFillRange & " " & d.ListCount & " " & d.List(2): d.Value = 2: r = r & " " & y.Range("C6").Value2 & " " & s.Range("C5").Formula
+ActiveWorkbook.SaveAs p, 51: ActiveWorkbook.Close False: Set w = Workbooks.Open(p): Set d = w.Sheets(1).DropDowns(1)
+r = r & "|" & d.LinkedCell & " " & d.ListFillRange & " " & d.List(2) & " " & w.Sheets(2).Range("C6").Value2 & " " & w.Sheets(1).Range("C5").Formula: w.Close False
+# a control linked to a name with a digit inside after a row moved | Q1_pay Q1_pays 2 Blue 2 =30+5|Q1_pay Q1_pays Blue 2 =30+5
+Dim s, y, d, w, p: p = ThisWorkbook.Path & "\Q1_pay.xlsx": Workbooks.Add: Set s = ActiveSheet: Set y = Worksheets.Add(, s): y.Name = "Units"
+s.Range("C5").Formula = "=30+5": y.Range("C5").Value2 = 1: y.Range("E5").Value2 = "Red": y.Range("E6").Value2 = "Blue"
+ActiveWorkbook.Names.Add "Q1_pay", "=Units!$C$5": ActiveWorkbook.Names.Add "Q1_pays", "=Units!$E$5:$E$6": y.Rows(1).Insert
+Set d = s.DropDowns.Add(10, 10, 70, 20): d.LinkedCell = "Q1_pay": d.ListFillRange = "Q1_pays"
+r = d.LinkedCell & " " & d.ListFillRange & " " & d.ListCount & " " & d.List(2): d.Value = 2: r = r & " " & y.Range("C6").Value2 & " " & s.Range("C5").Formula
+ActiveWorkbook.SaveAs p, 51: ActiveWorkbook.Close False: Set w = Workbooks.Open(p): Set d = w.Sheets(1).DropDowns(1)
+r = r & "|" & d.LinkedCell & " " & d.ListFillRange & " " & d.List(2) & " " & w.Sheets(2).Range("C6").Value2 & " " & w.Sheets(1).Range("C5").Formula: w.Close False
+# a control linked to a name after the last column after a row moved | XFE1 XFE1s 2 Blue 2 =30+5|XFE1 XFE1s Blue 2 =30+5
+Dim s, y, d, w, p: p = ThisWorkbook.Path & "\XFE1.xlsx": Workbooks.Add: Set s = ActiveSheet: Set y = Worksheets.Add(, s): y.Name = "Units"
+s.Range("C5").Formula = "=30+5": y.Range("C5").Value2 = 1: y.Range("E5").Value2 = "Red": y.Range("E6").Value2 = "Blue"
+ActiveWorkbook.Names.Add "XFE1", "=Units!$C$5": ActiveWorkbook.Names.Add "XFE1s", "=Units!$E$5:$E$6": y.Rows(1).Insert
+Set d = s.DropDowns.Add(10, 10, 70, 20): d.LinkedCell = "XFE1": d.ListFillRange = "XFE1s"
+r = d.LinkedCell & " " & d.ListFillRange & " " & d.ListCount & " " & d.List(2): d.Value = 2: r = r & " " & y.Range("C6").Value2 & " " & s.Range("C5").Formula
+ActiveWorkbook.SaveAs p, 51: ActiveWorkbook.Close False: Set w = Workbooks.Open(p): Set d = w.Sheets(1).DropDowns(1)
+r = r & "|" & d.LinkedCell & " " & d.ListFillRange & " " & d.List(2) & " " & w.Sheets(2).Range("C6").Value2 & " " & w.Sheets(1).Range("C5").Formula: w.Close False
+# a control linked to addresses like functions after a row moved | $LOG$10 LOG10
+Dim d: Workbooks.Add: Rows(1).Insert: Set d = ActiveSheet.DropDowns.Add(10, 10, 70, 20): d.LinkedCell = "LOG10": d.Value = 0
+d.LinkedCell = "$LOG$10": r = d.LinkedCell: Range("LOG10").Value2 = 1: d.LinkedCell = "LOG10": d.AddItem "a": d.AddItem "b": d.Value = 2: r = r & " " & IIf(Range("LOG10").Value2 = 2, "LOG10", "no")
