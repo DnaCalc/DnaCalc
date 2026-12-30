@@ -29,8 +29,13 @@ fn constants(sheet: &DnaSheet, column: u32) -> Option<Vec<(At, Value)>> {
         let (class, rest) = shown.split_once(':')?;
         let value = match class {
             "n" => {
+                // A subnormal number is entered as 0, and JSON has no number for a result past the largest one.
+                let number = f64::from_bits(u64::from_str_radix(rest, 16).ok()?);
+                if number != 0.0 && !number.is_normal() {
+                    return None;
+                }
                 numbers += 1;
-                json!(f64::from_bits(u64::from_str_radix(rest, 16).ok()?))
+                json!(number)
             }
             "b" => json!(rest == "1"),
             "s" if rest.starts_with(|c: char| c.is_ascii_alphabetic()) => json!(rest),
