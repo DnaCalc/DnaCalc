@@ -1,0 +1,57 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lineedit-methods",
+  "shape": [
+    "lineedit"
+  ],
+  "source": {
+    "author": "TrumpExcel",
+    "section": "Intersect Operator in Excel",
+    "url": "https://trumpexcel.com/intersect-operator-in-excel/",
+    "statement": "The lookup example uses INDIRECT to return named ranges for an intersection. Compare a reference returned by a function with a name used directly."
+  },
+  "description": "Compare grouping, INDEX, INDIRECT and a second name for the same range. Redirect the other operand.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A4": 2,
+          "A5": 4,
+          "A6": 8,
+          "B5": 40,
+          "D1": "=SUM(Band Rate)",
+          "E1": "=ISFORMULA(D1)",
+          "F1": "=IFERROR(FORMULATEXT(D1),\"lost\")",
+          "G1": "=D1*10",
+          "D2": "=SUM((Rate) Band)",
+          "D3": "=SUM(INDEX(Rate,0) Band)",
+          "D4": "=SUM(INDIRECT(\"Rate\") Band)",
+          "D5": "=SUM(Alternate Band)",
+          "D6": "=SUM(Band (Rate))"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Rate",
+        "refers_to": "=Grid!$A$4:$A$6"
+      },
+      {
+        "name": "Band",
+        "refers_to": "=Grid!$A$5:$B$5"
+      },
+      {
+        "name": "Alternate",
+        "refers_to": "=Rate"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A5",9],
+    ["name","Band","=Grid!$A$4:$B$4"],
+    ["set","Grid!A4",12],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

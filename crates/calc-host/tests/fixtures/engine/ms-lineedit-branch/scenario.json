@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lineedit-branch",
+  "shape": [
+    "lineedit"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Stored formula repair",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-doc/src/load/sheet.rs#L427-L458",
+    "statement": "Implementation hypothesis. A rejected stored formula can leave a cached constant in its cell. Test an intersection in an initially unused branch."
+  },
+  "description": "Open with the intersection in an unused IF branch and then select it. Inspect the value saved from the first branch.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A4": 2,
+          "A5": 4,
+          "A6": 8,
+          "B5": 40,
+          "D1": "=IF(A4=2,5,SUM(Rate Band))",
+          "E1": "=ISFORMULA(D1)",
+          "F1": "=IFERROR(FORMULATEXT(D1),\"lost\")",
+          "G1": "=D1*10",
+          "H1": "=IF(A4=2,5,SUM(A4:A6 Band))"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Rate",
+        "refers_to": "=Grid!$A$4:$A$6"
+      },
+      {
+        "name": "Band",
+        "refers_to": "=Grid!$A$5:$B$5"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A5",9],
+    ["set","Grid!A4",3],
+    ["set","Grid!A4",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
