@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-cpdays-durationdate",
+  "shape": [
+    "cpdays"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "DURATION function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/duration-function",
+    "statement": "DURATION is a weighted average of cash flow times. Test both duration measures near the limits of the weighted sum."
+  },
+  "description": "Move settlement to the eve of a coupon, then onto it. Return to the start.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=DATE(2024,2,29)",
+          "A2": "=DATE(2026,8,31)",
+          "B1": "=2^B5",
+          "B2": 0.06,
+          "B3": 2,
+          "B4": 0,
+          "B5": 1015,
+          "D1": "=DURATION(A1,A2,B1,B2,B3,B4)",
+          "D2": "=MDURATION(A1,A2,B1,B2,B3,B4)",
+          "E1": "=IFERROR(D1<1E-300,FALSE)",
+          "F1": "=COUPNUM(A1,A2,B3,B4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A1","=DATE(2024,5,31)"],
+    ["formula","Grid!A1","=DATE(2024,8,30)"],
+    ["formula","Grid!A1","=DATE(2024,8,31)"],
+    ["formula","Grid!A1","=DATE(2024,2,29)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

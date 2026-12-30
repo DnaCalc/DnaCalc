@@ -1,0 +1,53 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-cpdays-manual",
+  "shape": [
+    "cpdays"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "PRICE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/price-function",
+    "statement": "PRICE returns a price per 100 of face value. Test how the calculation changes at the limit of a finite double."
+  },
+  "description": "Calculate the results before the rate, then the rate, results and readers separately. Follow with workbook and sheet calculation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=DATE(2024,2,29)",
+          "A2": "=DATE(2026,8,31)",
+          "B1": "=2^B5",
+          "B2": 0.06,
+          "B3": 2,
+          "B4": 0,
+          "B5": 1014,
+          "D1": "=PRICE(A1,A2,B1,B2,100,B3,B4)",
+          "D2": "=ODDFPRICE(A1,A2,DATE(2023,10,31),DATE(2024,8,31),B1,B2,100,B3,B4)",
+          "D3": "=DURATION(A1,A2,B1,B2,B3,B4)",
+          "D4": "=MDURATION(A1,A2,B1,B2,B3,B4)",
+          "F1": "=IFERROR(D3<1E-300,FALSE)",
+          "F2": "=IFERROR(SIGN(D2),9)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!B5",1015],
+    ["calculate-range","Grid!D1:D4"],
+    ["calculate-range","Grid!F1:F2"],
+    ["calculate-range","Grid!B1"],
+    ["calculate-range","Grid!D1:D4"],
+    ["calculate-range","Grid!F1:F2"],
+    ["set","Grid!B5",1016],
+    ["calculate"],
+    ["set","Grid!B5",1019],
+    ["calculate-sheet","Grid"],
+    ["set","Grid!B5",1014],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
