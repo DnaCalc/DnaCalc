@@ -2480,7 +2480,10 @@ fn worksheet(
     let beside = Memo::new(move |previous: Option<&Option<Beside>>| {
         let (sheet, from, _) = beside_edge.get()?;
         strip.with(|strip| match strip {
-            Some(strip) => Some(Beside { sheet, from, rows: alignment::nearest(&strip.cells) }),
+            Some(strip) => {
+                let layout = worksheet_window.with(|shown| shown.as_ref().and_then(|shown| shown.geometry.as_ref()).map(worksheet_metrics)).unwrap_or_default();
+                Some(Beside { sheet, from, rows: alignment::nearest(&strip.cells, |column| layout.width(column)) })
+            }
             None => previous.and_then(Option::as_ref).filter(|shown| (shown.sheet, shown.from) == (sheet, from)).cloned(),
         })
     });

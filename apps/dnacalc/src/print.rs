@@ -110,4 +110,20 @@ mod tests {
         }).expect("text");
         assert_eq!((first.text.as_str(), first.size.round(), first.at), ("4", 92., (791., 550.)));
     }
+
+    /// A text goes on over the next pages, past a number in a hidden column between them.
+    #[test]
+    fn text_goes_on_past_what_a_hidden_column_holds() {
+        let book = concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/calc-host/tests/fixtures/print-hidden/text-over-hidden.xlsx");
+        let cli = crate::parse(&["print".to_owned(), book.to_owned()]).unwrap_or_else(|error| panic!("{}", error.message));
+        let pages: Vec<String> = super::lay(&cli, super::PRINTER_DPI, |_, lists| Ok(lists.map(|list| {
+            list.unwrap().items.iter().filter_map(|item| match item {
+                Item::Text(text) => Some(text.text.as_str()),
+                _ => None,
+            }).collect()
+        }).collect())).unwrap_or_else(|error| panic!("{}", error.message));
+        // Each page draws the whole line, and shows its own part of it.
+        assert_eq!(pages.len(), 3, "{pages:?}");
+        assert!(pages.iter().all(|page| page.contains("holds a number.")), "{pages:?}");
+    }
 }

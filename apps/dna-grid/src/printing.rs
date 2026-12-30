@@ -1265,11 +1265,10 @@ fn region(
             } else { entry };
             // Text that began on an earlier page goes on over this page's first empty cells.
             let incoming = alignment::landing(key, &run, cells, &slots, |c| layout.width(c)).and_then(|landing| {
-                let source = alignment::printed_before(key, cells, |c| layout.width(c) == 0.
-                    || doc.plan.pages.iter().flat_map(|p| &p.regions).any(|r| merged::overlaps(r.area, {
-                        let at = Key(key.0, key.1, row, c);
-                        super::Area(at, at)
-                    })))?;
+                let source = alignment::printed_before(key, cells, |c| layout.width(c), |c| {
+                    let at = Key(key.0, key.1, row, c);
+                    doc.plan.pages.iter().flat_map(|p| &p.regions).any(|r| merged::overlaps(r.area, super::Area(at, at)))
+                })?;
                 let beyond = if source.alignment.rotation == 0 { beyond(source) } else { 0. };
                 alignment::incoming(source, &landing, &doc.geometry.merges, normal, 1., layout.height(row),
                     horizontal == H::Left, source.font_color.map(rgb), beyond, |c| layout.width(c))

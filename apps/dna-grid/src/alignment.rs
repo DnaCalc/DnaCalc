@@ -269,10 +269,11 @@ pub(super) fn below(cell: &WorkbookCell, normal: Option<&CellFace>, scale: f64) 
 /// How many columns left of the drawn ones are read for text that reaches into them.
 pub(super) const BESIDE: u32 = 32;
 
-/// The nearest cell with content on each row of `cells`, where its text can leave the cell to the right.
-pub(super) fn nearest(cells: &[WorkbookCell]) -> BTreeMap<u32, WorkbookCell> {
+/// The nearest cell with content on each row of `cells`, where its text can leave the cell to the right. Text goes on over
+/// what hidden columns hold.
+pub(super) fn nearest(cells: &[WorkbookCell], width: impl Fn(u32) -> f64) -> BTreeMap<u32, WorkbookCell> {
     let mut rows = BTreeMap::<u32, &WorkbookCell>::new();
-    for cell in cells.iter().filter(|cell| !empty(cell)) {
+    for cell in cells.iter().filter(|cell| !empty(cell) && width(cell.at.3) > 0.) {
         let kept = rows.entry(cell.at.2).or_insert(cell);
         if kept.at.3 < cell.at.3 {
             *kept = cell;
@@ -318,7 +319,7 @@ pub(super) fn landing(
         }).collect();
     // Two panes of one run of columns (`2 * band + frozen`): the cell is among those drawn.
     let source = start.checked_sub(1).filter(|&left| columns[left].1 / 2 == segment / 2).and_then(|_| {
-        cells.range(Key(at.0, at.1, at.2, 0)..at).rev().map(|(_, &cell)| cell).find(|cell| !empty(cell))
+        cells.range(Key(at.0, at.1, at.2, 0)..at).rev().map(|(_, &cell)| cell).find(|cell| !empty(cell) && width(cell.at.3) > 0.)
             .filter(|cell| leaves(cell)).cloned()
     });
     (!run.is_empty()).then_some(Landing { at, cells: run, source })
@@ -476,19 +477,22 @@ fn turn(rotation: i16, horizontal: H, vertical: V) -> [(&'static str, String); 3
         number(100. * length_x), line(line_x), line(line_y), -rotation, number(100. * slide)))]
 }
 
-/// The cell on an earlier printed page whose text goes on at `at`. Columns that are not printed end the text.
+/// The cell on an earlier printed page whose text goes on at `at`. Columns that are not printed end the text, but it goes
+/// on over hidden ones and what they hold.
 pub(super) fn printed_before<'a>(
     at: Key,
     cells: &BTreeMap<Key, &'a WorkbookCell>,
+    width: impl Fn(u32) -> f64,
     printed: impl Fn(u32) -> bool,
 ) -> Option<&'a WorkbookCell> {
-    cells.range(Key(at.0, at.1, at.2, 0)..at).rev().map(|(_, &cell)| cell).find(|cell| !empty(cell))
+    let shows = |column| width(column) > 0.;
+    cells.range(Key(at.0, at.1, at.2, 0)..at).rev().map(|(_, &cell)| cell).find(|cell| !empty(cell) && shows(cell.at.3))
         .filter(|cell| {
             let align = cell.alignment;
             let text = matches!(cell.shown.value, RawValue::Text(_));
             let across = align.rotation == 0 && align.horizontal == H::CenterAcrossSelection && !cell.wrap_text && !align.shrink;
             let turned = align.rotation != 0 && align.rotation != CellAlignment::STACKED;
-            (leaves(cell) || text && (across || turned)) && cell.draws_text() && (cell.at.3..at.3).all(printed)
+            (leaves(cell) || text && (across || turned)) && cell.draws_text() && (cell.at.3..at.3).all(|column| !shows(column) || printed(column))
         })
 }
 
@@ -805,17 +809,29 @@ pub(crate) mod tests {
         // Only the nearest content counts, and a number, wrapped or right-aligned text stays where it is.
         let mut wrapped = text(4, &long);
         wrapped.wrap_text = true;
-        assert_eq!(nearest(&[source.clone(), blank(key(4))]).get(&1).map(|cell| cell.at), Some(key(2)));
-        assert!(nearest(&[source.clone(), wrapped]).is_empty());
+        assert_eq!(nearest(&[source.clone(), blank(key(4))], width).get(&1).map(|cell| cell.at), Some(key(2)));
+        assert!(nearest(&[source.clone(), wrapped], width).is_empty());
         let mut right = source.clone();
         right.alignment.horizontal = H::Right;
-        assert!(nearest(&[right]).is_empty());
+        assert!(nearest(&[right], width).is_empty());
         // Across a freeze line with nothing scrolled between, the cell is among those drawn.
         let panes: Vec<_> = (1..=6).map(|column| (column, usize::from(column <= 2))).collect();
         let cells = BTreeMap::from([(key(2), &source)]);
         assert_eq!(landing(key(3), &panes, &cells, &slots, width).unwrap().source, Some(source.clone()));
-        assert_eq!(printed_before(key(4), &cells, |_| true), Some(&source));
-        assert_eq!(printed_before(key(4), &cells, |column| column != 3), None);
+        assert_eq!(printed_before(key(4), &cells, width, |_| true), Some(&source));
+        assert_eq!(printed_before(key(4), &cells, width, |column| column != 3), None);
+        // It goes on over what a hidden column holds.
+        let mut number = blank(key(3));
+        number.input = "1".into();
+        number.shown.value = RawValue::Number { bits: 1_f64.to_bits() };
+        let cells = BTreeMap::from([(key(2), &source), (key(3), &number)]);
+        let hidden = |column: u32| if column == 3 { 0. } else { width(column) };
+        assert_eq!(printed_before(key(4), &cells, width, |_| true), None);
+        assert_eq!(printed_before(key(4), &cells, hidden, |column| column != 3), Some(&source));
+        assert!(nearest(&[source.clone(), number.clone()], width).is_empty());
+        assert_eq!(nearest(&[source.clone(), number.clone()], hidden).get(&1), Some(&source));
+        let frozen = [(1, 1), (2, 1), (4, 0), (5, 0)];
+        assert_eq!(landing(key(4), &frozen, &cells, &slots, hidden).unwrap().source, Some(source.clone()));
         // After a scroll, unread columns lie between the two panes.
         let scrolled = [(1, 1), (2, 1), (6, 2), (7, 2)];
         assert_eq!(landing(key(6), &scrolled, &cells, &slots, width).unwrap().source, None);
