@@ -92,9 +92,7 @@ impl WorkbookAutomation {
                 if range.areas().iter().map(|area| area.cell_count()).sum::<u64>() > 10_000 {
                     return Err(AutoError::not_modelled("Validation.Value of more than 10,000 cells", RANGES));
                 }
-                let good = range.areas().iter().flat_map(cells_of)
-                    .all(|at| !matches!(host.validation_status(at), Some(crate::ValidationStatus::Invalid(_))));
-                Ok(AutoValue::Bool(good))
+                Ok(AutoValue::Bool(!host.shows_invalid(range.areas().iter().flat_map(cells_of))))
             })
         });
         macro_rules! flags { ($($member:literal, $field:ident);*) => {$(

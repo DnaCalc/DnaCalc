@@ -997,6 +997,18 @@ impl HostState {
         self.validation_status_in(at, &context)
     }
 
+    /// Whether one of `cells` breaks its rule by the values that the sheets show, which are what a macro reads: in Manual
+    /// those that were calculated last, with which an entry is compared too, and those that the file saved.
+    pub(crate) fn shows_invalid(&self, mut cells: impl Iterator<Item = CellKey>) -> bool {
+        let context = DetachedEvaluationContext::new_with_numeric_mode(
+            &self.engine,
+            &self.model,
+            DetachedReadPolicy::DisplayedValues,
+            &self.options.numeric,
+        );
+        context.is_ok_and(|context| cells.any(|at| matches!(self.validation_status_in(at, &context), Some(ValidationStatus::Invalid(_)))))
+    }
+
     fn validation_status_in(
         &self,
         at: CellKey,
