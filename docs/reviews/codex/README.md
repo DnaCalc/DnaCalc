@@ -39,6 +39,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Confirming an add-in's previous selection turns a whole column into one cell](repeat-reference.md), changing a total from 182 to 7 | DNA Calc 8404e2875 |
 | Open | [Naming one argument in PowerShell drops an amount](mixed-arguments.md), changing a sum from 178 to 3 | DNA Calc 588c3093f |
 | Open | [An unused form makes a macro write 2 instead of 175](page-members.md) when its control and page names match an unrelated property access | DNA Calc 278a68fb4 |
+| Open | [Changing the second amount makes a macro skip the first](first-amount.md) when it reads the pair's Validation.Value, saving 0 instead of 12 | DNA Calc 402f727bf |
 | Open | [Writing across a table heading skips the amount above it](header-write.md) and saves 20 instead of 70 | DNA Calc 278a68fb4 |
 | Open | [Moving a Status card changes Previous](board-header.md) when a named list takes its headers from another sheet | DNA Calc 8016095dc |
 | Open | [A note in INDEX changes a saved total from 3 to 16](index-note.md) when a macro writes back the formula it just read | DNA Calc 8404e2875 |

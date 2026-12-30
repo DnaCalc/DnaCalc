@@ -1,0 +1,13 @@
+# read the first amount | True:True/True:False:True/12:True
+Dim s, f
+Set s = ThisWorkbook.Worksheets("Data")
+s.Range("A1").Value2 = 12: s.Range("A2").Value2 = 9
+s.Range("A1:A2").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlBetween, "1", "17"
+r = s.Range("A1").Validation.Value & ":" & s.Range("A1:A2").Validation.Value & "/"
+s.Range("A2").Value2 = 40
+r = r & s.Range("A1").Validation.Value & ":" & s.Range("A2").Validation.Value & ":" & s.Range("A1:A2").Validation.Value & "/"
+s.Range("C1").Value2 = 0
+If s.Range("A1:A2").Validation.Value Then s.Range("C1").Value2 = s.Range("A1").Value2
+f = ThisWorkbook.Path & "\amounts.xlsm": ThisWorkbook.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data")
+r = r & s.Range("C1").Value2 & ":" & s.Range("A1:A2").Validation.Value
