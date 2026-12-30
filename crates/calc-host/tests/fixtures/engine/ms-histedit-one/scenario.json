@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-histedit-one",
+  "shape": [
+    "histedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "FREQUENCY function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/frequency-function",
+    "statement": "FREQUENCY groups values by intervals and returns an additional count above the highest interval. Test which values and intervals participate after edits."
+  },
+  "description": "Clear a single bin inside IFERROR and then compare empty text, zero and a handled error.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": 1,
+          "D1": "=FREQUENCY({0;2},IFERROR(B1,0))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",null],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"],
+    ["formula","Grid!B1","=\"\""],
+    ["set","Grid!B1",0],
+    ["formula","Grid!B1","=NA()"],
+    ["set","Grid!B1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

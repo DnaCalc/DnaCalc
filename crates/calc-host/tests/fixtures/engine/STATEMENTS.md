@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **1042 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1060 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 1042 or select a group](#run-from-the-repository-root).
+[Run all 1060 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,56 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### A cleared cell inside IFERROR can remove an entire histogram
+
+Microsoft describes [FREQUENCY's overflow bucket](https://support.microsoft.com/en-us/excel/functions/frequency-function) and describes empty cells as empty text in [IFERROR](https://support.microsoft.com/en-us/excel/functions/iferror-function) and [IFNA](https://support.microsoft.com/en-us/excel/functions/ifna-function). A [histogram report](https://learn.microsoft.com/en-nz/answers/questions/5089045/data-analysis-histogram-tool-seems-to-be-treating) discusses rounding a calculated boundary. The repeated decimal additions and rounded bounds matched in our exploratory tests. We then varied what supplies a bin. [DNA Calc's argument handling](https://github.com/DnaCalc/DnaCalc/blob/588c3093ff7ac2e9d9e432896da5049fc68d2192/crates/calc-func/src/catalogue/statistics.rs#L632-L690) suggested checking an argument error against an error inside a range. The results below come from our workbooks.
+
+**A single cleared input**
+
+* In [one](ms-histedit-one/scenario.json), start with B1 equal to 1 and D1 equal to `=FREQUENCY({0;2},IFERROR(B1,0))`. Both engines spill two ones. Clear B1 at step 1. Excel returns `#VALUE!` and removes D2. DNA Calc retains both ones (each `3ff0000000000000`). Ordinary calculation, full calculation and rebuild preserve the split. Entering `=""` in B1 restores agreement at step 5. [Using B1 directly](ms-histedit-direct/scenario.json) matches throughout.
+* With [the same expression as data](ms-histedit-data/scenario.json), Excel gives `#VALUE!` and DNA Calc spills two zeros. Both give a count of 1 and ISBLANK of TRUE for the inner expression. Putting it in a separate cell first gives both engines the same histogram. A blank [IFNA fallback](ms-histedit-fallback/scenario.json) first diverges at step 2 when C1 becomes `#N/A` and selects B1.
+* [Re-entering the formula](ms-histedit-reenter/scenario.json) keeps the difference. Adding zero removes it. A one-cell area or TAKE of one row brings it back, while [two input cells](ms-histedit-two/scenario.json) agree even when both are cleared.
+
+**Error order and calculation scope**
+
+* In [priority](ms-histedit-priority/scenario.json) at step 1, Excel gives `#VALUE!` where DNA Calc returns the data cell's `#N/A`. Supplying NA() directly as the first argument gives `#N/A` in both. With the cleared expression first and division by zero second, Excel gives `#VALUE!` and DNA Calc gives `#DIV/0!`.
+* With [D2 occupied](ms-histedit-blocked/scenario.json), Excel opens with `#VALUE!` and DNA Calc with `#SPILL!`. Removing the obstruction restores only DNA Calc's spill. Entering zero in B1 restores agreement. In [manual mode](ms-histedit-manual/scenario.json), calculating the readers first still matches. Calculating D1 at step 4 removes the spill in Excel. At step 5 the readers give one row and `#VALUE!` in Excel versus two rows and a sum of 3 in DNA Calc. Entering zero and calculating the whole range restores agreement at step 8.
+
+**Other functions that receive the cleared value**
+
+* At step 1 [VSTACK and HSTACK](ms-histedit-stack/scenario.json) give `#VALUE!` in Excel while DNA Calc spills 0 and 2 vertically or 2 and 0 horizontally. TYPE of the vertical expression gives 16 versus 64. Direct references and adding zero both match. [Seven selection or reshaping functions](ms-histedit-reshape/scenario.json) also give `#VALUE!` versus zero. SORT, UNIQUE, TRANSPOSE, EXPAND and WRAPROWS agree in that workbook.
+* [LAMBDA readers](ms-histedit-lambda/scenario.json) ignore the element in their function bodies. After the clear, Excel gives `#VALUE!` for all five. DNA Calc returns 1 for MAP, BYROW and BYCOL and 6 for REDUCE and SCAN starting at 5. [Passing the result through C1](ms-histedit-lambda-cell/scenario.json) restores agreement.
+* [Paired statistics](ms-histedit-paired/scenario.json) show a different error at step 1 for 20 of 21 formulas. For example, PROB and CORREL give `#VALUE!` in Excel versus `#DIV/0!` with one partner or `#N/A` with two. The direct reference control matches throughout.
+
+Eleven workbooks diverged and seven controls matched throughout. These results describe related consequences of one cleared input. No formula text differences or refused operations occurred in the published cases. Excel rejected some RANK.EQ formulas during exploratory workbook creation. Those attempts are excluded.
+
+```powershell
+cargo xtask scenario --case ms-histedit-blocked --case ms-histedit-data --case ms-histedit-direct --case ms-histedit-fallback --case ms-histedit-lambda --case ms-histedit-lambda-cell --case ms-histedit-manual --case ms-histedit-one --case ms-histedit-paired --case ms-histedit-paired-direct --case ms-histedit-priority --case ms-histedit-reenter --case ms-histedit-reshape --case ms-histedit-reshape-pair --case ms-histedit-stack --case ms-histedit-stack-add --case ms-histedit-stack-direct --case ms-histedit-two --out target/histogram-blanks
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `588c3093ff7a` were compared across 18 workbooks and 169 states. Of 1,117 formula readings, 969 matched and 148 differed. A fresh Excel session reproduced all 169 states in 18 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / FREQUENCY function](https://support.microsoft.com/en-us/excel/functions/frequency-function) | [ms-histedit-blocked](ms-histedit-blocked/scenario.json) | Open with the next output cell occupied. Clear the obstruction, then change the empty bin to zero and back. | 8 | 0 |
+| [Microsoft / FREQUENCY function](https://support.microsoft.com/en-us/excel/functions/frequency-function) | [ms-histedit-data](ms-histedit-data/scenario.json) | Clear the data cell inside IFERROR. Compare a direct reference, COUNT and a separately calculated copy of the same expression. | 4 | 0 |
+| [Microsoft / FREQUENCY function](https://support.microsoft.com/en-us/excel/functions/frequency-function) | [ms-histedit-direct](ms-histedit-direct/scenario.json) | Keep the reference to the bin direct through the same clear and replacement sequence. | 0 | 0 |
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-histedit-fallback](ms-histedit-fallback/scenario.json) | Select a blank fallback with IFNA, then replace it with empty text and a number. | 15 | 0 |
+| [Microsoft / IFERROR function](https://support.microsoft.com/en-us/excel/functions/iferror-function) | [ms-histedit-lambda](ms-histedit-lambda/scenario.json) | Ignore the array element inside each LAMBDA. Check whether the result counts one call or returns an error. | 10 | 0 |
+| [Microsoft / IFERROR function](https://support.microsoft.com/en-us/excel/functions/iferror-function) | [ms-histedit-lambda-cell](ms-histedit-lambda-cell/scenario.json) | Put the same IFERROR result in a worksheet cell before passing it to the five LAMBDA functions. | 0 | 0 |
+| [Microsoft / FREQUENCY function](https://support.microsoft.com/en-us/excel/functions/frequency-function) | [ms-histedit-manual](ms-histedit-manual/scenario.json) | Calculate readers before and after the anchor in manual mode. Restore a zero and calculate them together. | 10 | 0 |
+| [Microsoft / FREQUENCY function](https://support.microsoft.com/en-us/excel/functions/frequency-function) | [ms-histedit-one](ms-histedit-one/scenario.json) | Clear a single bin inside IFERROR and then compare empty text, zero and a handled error. | 4 | 0 |
+| [Microsoft / CORREL function](https://support.microsoft.com/en-us/excel/functions/correl-function) | [ms-histedit-paired](ms-histedit-paired/scenario.json) | Clear one value in paired statistics, with single and unequal input sizes. Compare the error chosen by each reader. | 40 | 0 |
+| [Microsoft / CORREL function](https://support.microsoft.com/en-us/excel/functions/correl-function) | [ms-histedit-paired-direct](ms-histedit-paired-direct/scenario.json) | Use a plain cell reference with the same statistical readers and edits. | 0 | 0 |
+| [Microsoft / FREQUENCY function](https://support.microsoft.com/en-us/excel/functions/frequency-function) | [ms-histedit-priority](ms-histedit-priority/scenario.json) | Set an error in a data cell, supply the same error directly, then exchange the order of the blank and the error. | 6 | 0 |
+| [Microsoft / FREQUENCY function](https://support.microsoft.com/en-us/excel/functions/frequency-function) | [ms-histedit-reenter](ms-histedit-reenter/scenario.json) | Rewrite the bin expression after a clear. Alternate numeric coercion, a one-cell area, two cells and TAKE. | 12 | 0 |
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-histedit-reshape](ms-histedit-reshape/scenario.json) | Compare selection, reshaping and sorting functions when IFNA receives one cleared cell. | 21 | 0 |
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-histedit-reshape-pair](ms-histedit-reshape-pair/scenario.json) | Repeat the array operations with a two-cell input containing the same cleared cell. | 0 | 0 |
+| [Microsoft / VSTACK function](https://support.microsoft.com/en-us/excel/functions/vstack-function) | [ms-histedit-stack](ms-histedit-stack/scenario.json) | Stack a handled blank vertically and horizontally. Check the actual output, rows, sum and an outer error handler. | 18 | 0 |
+| [Microsoft / VSTACK function](https://support.microsoft.com/en-us/excel/functions/vstack-function) | [ms-histedit-stack-add](ms-histedit-stack-add/scenario.json) | Force arithmetic on the handled value before stacking it. | 0 | 0 |
+| [Microsoft / VSTACK function](https://support.microsoft.com/en-us/excel/functions/vstack-function) | [ms-histedit-stack-direct](ms-histedit-stack-direct/scenario.json) | Pass the same cleared cell directly to both stack functions. | 0 | 0 |
+| [Microsoft / FREQUENCY function](https://support.microsoft.com/en-us/excel/functions/frequency-function) | [ms-histedit-two](ms-histedit-two/scenario.json) | Give IFERROR a second input cell. Clear one bin and then both, then restore numeric bounds. | 0 | 0 |
 
 ### When a saved zero changes a spill after reopening
 
@@ -2464,7 +2514,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 1042 cases against saved Excel readings.
+# Replay all 1060 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.
