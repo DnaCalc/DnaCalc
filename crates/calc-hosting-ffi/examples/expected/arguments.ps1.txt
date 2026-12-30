@@ -1,0 +1,6 @@
+IF: 175, 175, 175
+IF with its middle left to a place: 175
+SUM: 178, 1178
+POWER: 8, 8
+a place left out: 0, none
+from the pipeline: 4, 17, 1
