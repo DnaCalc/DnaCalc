@@ -260,7 +260,7 @@ impl WorkbookAutomation {
         })
     }
 
-    /// `DataLabel.Text` of a label that shows the point's value alone, as its cell shows it.
+    /// `DataLabel.Text`, with the point's value in the label's own number format, else as its cell shows it.
     pub(super) fn label_text(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         if matches!(&target.key, ObjectKey::Report { item: calc_object_model::ReportItem::Trendline(..), .. }) {
@@ -273,7 +273,12 @@ impl WorkbookAutomation {
         let (part, (place, _)) = (Self::chart_token(target)?, self.series_at(target)?);
         let text = self.read_host(target, |s, sheet, _| {
             let view = s.host().chart_view_by_part(sheet, &part, true).ok_or_else(|| AutoError::excel(424, "Object required"))?;
-            let plots = view.plots.into_iter().flat_map(|plot| {
+            // A number in the format of the label, where it has one of its own.
+            let own_format = |number: f64| {
+                let (code, _) = labels.number_format.as_ref().filter(|(_, linked)| !linked)?;
+                calc_func::cell_text(&view.format_profile, view.date_system, &calc_value::CalcValue::number(number), code).ok()
+            };
+            let plots = view.plots.iter().cloned().flat_map(|plot| {
                 let round = matches!(plot.kind, crate::chart::ChartKind::Pie | crate::chart::ChartKind::Doughnut);
                 plot.series.into_iter().map(move |series| (round, series))
             });
@@ -300,12 +305,17 @@ impl WorkbookAutomation {
                         },
                         None => (point + 1).to_string(),
                     },
-                    "VALUE" | "YVALUE" => series.label_values.get(point)?.clone()?,
+                    "VALUE" | "YVALUE" => match series.values.get(point).copied().flatten().and_then(own_format) {
+                        Some(text) => text,
+                        None => series.label_values.get(point)?.clone()?,
+                    },
                     "BUBBLESIZE" => series.sizes.get(point).copied().flatten()?.to_string(),
                     _ if !round => return None,
                     _ => {
                         let total: f64 = series.values.iter().flatten().filter(|value| **value > 0.).sum();
-                        format!("{}%", (series.values.get(point).copied().flatten()? / total * 100.).round())
+                        let share = series.values.get(point).copied().flatten()? / total;
+                        // The format is that of the value where the label says both.
+                        Some(share).filter(|_| !labels.value).and_then(own_format).unwrap_or_else(|| format!("{}%", (share * 100.).round()))
                     }
                 });
                 if labels.source.is_some() {
