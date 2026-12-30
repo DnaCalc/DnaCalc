@@ -1046,3 +1046,31 @@ fn reapply_sales() {
         assert_eq!(top().to_bits(), 20_f64.to_bits());
     }
 }
+
+#[test]
+fn saved_sort_column() {
+    for columns in [&[1][..], &[0, 1][..]] {
+        let (host, _) = sales_table(columns);
+        let bytes = host.with_session(SelectionCause::Open, |book| {
+            let s = book.host().sheets()[0].id();
+            assert_eq!(calculated(book, CellKey::new(s, 5, 5).unwrap()), 10.);
+            let mut bytes = vec![];
+            book.save(&Default::default(), &mut bytes).unwrap();
+            bytes
+        });
+        let mut book = HostSession::open(Arc::new(MemorySource::new(bytes)), &Default::default(), Default::default()).unwrap();
+        let key = book.host().model().definitions().tables()[0].sorted.clone();
+        let s = book.host().sheets()[0].id();
+        let cell = |r, c| CellKey::new(s, r, c).unwrap();
+        enter(&mut book, cell(2, 2), "30");
+        let edits = calc_host::prepare_filter_reapply(book.host(), cell(1, 2)).unwrap();
+        if !edits.is_empty() {
+            assert!(book.dispatch(calc_host::SkinIntent::Edit { edits }).accepted());
+            while book.has_pending_calculation() { book.advance_calculation(); }
+        }
+        let first = calculated(&book, cell(5, 5));
+        println!("sorts={columns:?} reopened key={key:?} first sale={first}");
+        assert_eq!(key, [(1, false)], "the last sort was Sold ascending");
+        assert_eq!(first.to_bits(), 20_f64.to_bits());
+    }
+}
