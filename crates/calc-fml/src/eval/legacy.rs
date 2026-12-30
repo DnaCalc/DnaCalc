@@ -801,6 +801,23 @@ mod tests {
         assert_eq!(shown("EDATE(ABS(A1:A3),B1)").as_deref(), Some("EDATE(ABS(@A1:A3),B1)"));
     }
 
+    /// TYPE takes a computed array whole and answers with one number: `=TYPE(VSTACK(B1,2))` (Excel 16.0.20729, engine
+    /// case ms-histedit-stack-direct). It intersects a range, and the condition of COUNTIF runs once for each value.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn type_of_a_computed_array_is_one_value() {
+        let shown = |text: &str| explicit_legacy_intersections(text, |_| None);
+        for text in [
+            "TYPE(VSTACK(B1,2))", "TYPE((HSTACK(B1,2)))", "TYPE(SEQUENCE(3))", "TYPE({1,2})", "TYPE({1,2}+1)",
+            "TYPE(TRANSPOSE({1,2}))", "TYPE(VSTACK(B1,2))+1", "ABS(TYPE(SEQUENCE(3)))", "IF(TYPE(VSTACK(B1,2))=64,1,2)", "TYPE(B1)",
+        ] {
+            assert_eq!(shown(text).as_deref(), Some(text));
+        }
+        assert_eq!(shown("TYPE(B1:B3)").as_deref(), Some("TYPE(@B1:B3)"));
+        assert_eq!(shown("COUNTIF(A1:A3,SEQUENCE(2))").as_deref(), Some("@COUNTIF(A1:A3,SEQUENCE(2))"));
+        assert_eq!(shown("LEN(VSTACK(B1,2))").as_deref(), Some("LEN(@VSTACK(B1,2))"));
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn places_follow_the_measured_rows() {
