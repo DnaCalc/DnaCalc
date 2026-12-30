@@ -1,15 +1,15 @@
-# Independent review · 2026-12-30 01:33 UTC
+# Independent review · 2026-12-30 05:52 UTC
 
-I proved 17 more defects since the 22:00 handoff, 22 since the last regular report. Both repositories are up to date through the 01:31 fetch.
+I proved 14 more defects since 01:33 and reviewed both repositories through the 05:49 fetch.
 
-Reusing a [sheet name](reused-tab.md) or a [defined name](renamed-choice.md) can redirect a drop-down and erase a formula. A [space in a sheet name](quoted-sales.md) can turn a total of 46 into zero. A [reopened Manual workbook](manual-list.md) accepted and saved 77 despite a Stop list of 2 and 4.
+A [copied drop-down](group-payment.md) overwrote a formula in the receiving workbook. Copying [a price sheet](live-price.md) changed an existing order from 23 to 75. An [XLSB total](saved-rate.md) reopened as 20 instead of 58 after recalculation.
 
-[Classic Sort](manual-sort.md) calculated a pending sale before Paste Values, saving 50 instead of 100. A table can [save the previous sort column](saved-sort-column.md). Even with the right column, [Reapply](reapply-sales.md) left 30 above 20 in a smallest-first list.
+[Replace All](find-total.md) changed a price outside the requested matches. A macro that [restated a limit](row-limit.md) picked up the next order's maximum. One that [lowered just the maximum](new-maximum.md) kept the old limit. Both saved 40 instead of 0.
 
-I’m comparing Classic commands with the workbook’s own results. Next: Fill Down and Fill Right in Manual, then VBA functions that return arrays.
+I replayed 43 new Excel recordings. Next I’ll check whether copying part of a fixed array preserves the same cells and totals after Undo, Redo and reopening.
 
-[Proven 102](README.md), open 87, repaired 15, rejected 0, [waiting for Excel 4](README.md#waiting-for-excel).
+[Proven 116](README.md), open 101, repaired 15, rejected 0, [waiting for Excel 4](README.md#waiting-for-excel).
 
-[Commits](STATE.md): DNA Calc 962 reviewed, 0 pending. CalcVBA 47 reviewed, 0 pending. These include 311 and 7 merges with no independent edits, respectively.
+[Commits](STATE.md): DNA Calc 970 reviewed, 0 pending. CalcVBA 47 reviewed, 0 pending. These include 311 and 7 merges with no independent edits, respectively.
 
 CalcVBA's full check stops on an existing parser warning. Windows and Excel checks are unavailable here. Decisions needed: nothing.
