@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **1432 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1450 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 1432 or select a group](#run-from-the-repository-root).
+[Run all 1450 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,60 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### Regex replacements, error text and nested arrays
+
+[PCRE2](https://pcre.org/current/doc/html/pcre2api.html) describes an alternative group reference in extended replacement text. [DNA Calc's implementation notes](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/ported/regex/replace.rs#L1-L18) prompted the separate question of when an invalid replacement matters. The following results come from the saved workbooks.
+
+**Replacement text**
+
+* [Number](ms-matchgrid-number/scenario.json) opens with `=REGEXREPLACE(A1,"(a)2","\g<1>")` and A1 set to `a2`. Excel returns `a` and DNA Calc returns `#VALUE!`. Both accept `$1` and `\1`. Removing the match restores agreement. [Occurrence](ms-matchgrid-occurrence/scenario.json) selects the last match by name. An out-of-range occurrence agrees until a case-insensitive match brings it into range. [Escaping](ms-matchgrid-escape/scenario.json) checks the whole match, a leading zero, upper case and a quoted literal.
+* In [the replacement spill](ms-matchgrid-replacegrid/scenario.json) the readers still agree at step 3. Calculating D1 at step 4 changes two matches to text in Excel and errors in DNA Calc. The third input stays `4` in both. At step 5 the sum of lengths is 3 versus 1. A blocked spill hides the difference after sheet calculation. Clearing the obstruction and calculating brings it back. Switching to `$1` restores agreement.
+* [Branches](ms-matchgrid-branch/scenario.json) isolate a separate failure without backslashes. With `(a)(b)?` matching `a`, the replacement `${2:+$!:N}` gives `N` in Excel and `#VALUE!` in DNA Calc. Replacing `$!` with `$7` restores agreement, while `$<7>` still differs. Matching `ab` selects the malformed token and both return the error. [Fallback](ms-matchgrid-fallback/scenario.json) tests a default, a nested choice and an empty group.
+
+**Reading errors as text**
+
+* [No match](ms-matchgrid-nomatch/scenario.json) gives two errors with ERROR.TYPE 7. For the REGEXEXTRACT error, strict VALUETOTEXT returns `"#N/A"` in Excel and `#N/A` in DNA Calc. LEN reads 6 versus 4. For NA() both give the unquoted form. The concise format and IFNA also agree. [Bad pattern](ms-matchgrid-pattern/scenario.json) shows the same distinction for `#VALUE!` from all three regex functions compared with FIND. [Bad argument](ms-matchgrid-argument/scenario.json) reproduces it with a valid pattern and a bad return mode, group number or case option.
+* [Optional group](ms-matchgrid-optional/scenario.json) opens with a missing second capture. Strict ARRAYTOTEXT of the spill yields `{"a","#N/A"}` versus `{"a",#N/A}`. ISNA and IFNA agree on the child. Changing `(b)?` to `(b*)` captures an empty string and restores agreement. Padding with EXPAND gives an unquoted error in both. In [the manual calculation](ms-matchgrid-block/scenario.json), the first text mismatch appears when the readers run at step 5. Blocking and unblocking the second group tests recovery.
+
+**Saved formulas and implicit intersection**
+
+[A report on r/excel](https://www.reddit.com/r/excel/comments/1mfazcw) compares splitting an extraction inline with splitting the value in a cell. We added explicit `@`, changed the return mode and compared saved formulas with fresh entry.
+
+* [Inline](ms-matchgrid-inline/scenario.json) opens with the same split result but different FORMULATEXT in D5. The saved XML for D2 and D3 has identical formula bodies, with only D3 marked as an array. Excel shows `@` before REGEXEXTRACT in D2 alone. DNA Calc omits `@` in both. On switching to all matches at step 1, D2 gives `{"a","b"}` versus `{"a","c"}`. One match at step 2 still gives three fields versus one. The direct spill, the plain array formula and INDEX agree across engines.
+* [Width](ms-matchgrid-width/scenario.json) starts with the same text difference. At step 4, calculating D1 alone gives 3 versus 1. At step 5, calculating the dependents gives a three-cell sequence versus one cell and a sum of 6 versus 1. Re-entering D1 with Formula2 at step 8 restores agreement. [Other consumers](ms-matchgrid-consumer/scenario.json) include a second extraction and a sequence that opens as `{1,2,3}` versus `{1,1}`. Formula2 restores the sequence and classic Formula brings the difference back.
+* [Constant](ms-matchgrid-constant/scenario.json) needs only a one-element array literal. On open the nested split gives `{"a","b"}` versus `{"a"}`. Formula2 restores the result. The direct spill agrees, though DNA Calc displays `_xlfn.SINGLE` where Excel shows `@`. With [a spill reference](ms-matchgrid-position/scenario.json), E4 under the second field gives `{"c","d"}` in Excel and H4 gives `#VALUE!`. DNA Calc gives `{"a","c"}` in both. Shrinking the spill restores agreement.
+* [IFNA and IFERROR](ms-matchgrid-trap/scenario.json) start with a two-column sequence and no input errors. Excel reports width 2 through both functions. DNA Calc inserts `@` before B2# and gives `#VALUE!` through IFNA in H3, 1 through IFNA in C5 and 1 through IFERROR in H4. Direct width and the inline sequence agree. Re-entering H3 through Formula2 restores that cell.
+* **One refused formula across six readings.** In [CHOOSE](ms-matchgrid-choice/scenario.json), both display `=SUM(@CHOOSE({1},A1,A1+1))`. Excel returns 2 on open. DNA Calc refuses an array in a single-value context. INDEX and the plain sum agree. Removing the explicit intersection at step 3 restores evaluation and putting it back at step 5 restores the refusal.
+
+The replay also found 70 formula text differences and 11 differing spill cells. These are separate from the formula result counts below. Replay the group with the following command.
+
+```powershell
+cargo xtask scenario --case ms-matchgrid-argument --case ms-matchgrid-block --case ms-matchgrid-branch --case ms-matchgrid-choice --case ms-matchgrid-constant --case ms-matchgrid-consumer --case ms-matchgrid-escape --case ms-matchgrid-fallback --case ms-matchgrid-inline --case ms-matchgrid-nomatch --case ms-matchgrid-number --case ms-matchgrid-occurrence --case ms-matchgrid-optional --case ms-matchgrid-pattern --case ms-matchgrid-position --case ms-matchgrid-replacegrid --case ms-matchgrid-trap --case ms-matchgrid-width --out target/matchgrid
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `727c33869171` were compared across 18 workbooks and 136 states. Of 744 formula readings, 551 matched and 187 differed. DNA Calc refused 6 readings. A fresh Excel session reproduced all 136 states in 18 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / VALUETOTEXT, strict format](https://support.microsoft.com/en-us/excel/functions/valuetotext-function) | [ms-matchgrid-argument](ms-matchgrid-argument/scenario.json) | Compare a bad mode, a missing replacement group and an invalid sensitivity with a bad search. | 12 | 0 |
+| [Leila Gharani, XelPlus / Regex in Excel, spilling results](https://www.xelplus.com/regex-in-excel/) | [ms-matchgrid-block](ms-matchgrid-block/scenario.json) | Leave an optional group unset and calculate its readers separately. Block the group, remove the obstruction and fill the group again. | 10 | 0 |
+| [DNA Calc / REGEXREPLACE extended substitution and errors at revision 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/ported/regex/replace.rs#L1-L18) | [ms-matchgrid-branch](ms-matchgrid-branch/scenario.json) | Put a malformed dollar token in the unused branch of a replacement, then select it. Compare an absent group and an invalid escape. | 4 | 0 |
+| [Microsoft / Implicit intersection operator](https://support.microsoft.com/en-us/excel/implicit-intersection-operator) | [ms-matchgrid-choice](ms-matchgrid-choice/scenario.json) | Reduce the array to one CHOOSE index. Compare explicit intersection with INDEX, then enter the plain sum and restore the intersection. | 0 | 6 |
+| [Microsoft / Implicit intersection operator](https://support.microsoft.com/en-us/excel/implicit-intersection-operator) | [ms-matchgrid-constant](ms-matchgrid-constant/scenario.json) | Remove the extraction entirely and split a one-element array beside a scalar literal. Read the direct spill and the nested split. | 1 | 0 |
+| [Microsoft / Translating between Range.Formula and Range.Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-matchgrid-consumer](ms-matchgrid-consumer/scenario.json) | Compare re-extraction and sequence length with a scalar selected by INDEX. Enter the same expression through Formula2 and Formula. | 13 | 0 |
+| [PCRE2 project / pcre2api, Creating a new string with substitutions](https://pcre.org/current/doc/html/pcre2api.html) | [ms-matchgrid-escape](ms-matchgrid-escape/scenario.json) | Distinguish a whole match, a numbered capture next to a digit, quoting, case conversion and invalid group names. | 13 | 0 |
+| [DNA Calc / REGEXREPLACE extended substitution and errors at revision 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/ported/regex/replace.rs#L1-L18) | [ms-matchgrid-fallback](ms-matchgrid-fallback/scenario.json) | Switch a conditional default on and off. Compare an inactive invalid token, an escaped dollar and a nested branch. | 7 | 0 |
+| [b_d_t on r/excel / A quirk when REGEXEXTRACT returns a single value](https://www.reddit.com/r/excel/comments/1mfazcw) | [ms-matchgrid-inline](ms-matchgrid-inline/scenario.json) | Switch from the first to all matches, then leave only one match. Read the split directly and inside a second formula. | 8 | 0 |
+| [Microsoft / VALUETOTEXT, strict format](https://support.microsoft.com/en-us/excel/functions/valuetotext-function) | [ms-matchgrid-nomatch](ms-matchgrid-nomatch/scenario.json) | Compare two worksheet errors with code 7 through strict and concise text conversion, then find a match. | 12 | 0 |
+| [PCRE2 project / pcre2api, Creating a new string with substitutions](https://pcre.org/current/doc/html/pcre2api.html) | [ms-matchgrid-number](ms-matchgrid-number/scenario.json) | Replace one capture with the same group using three spellings. Remove the match and restore it. | 4 | 0 |
+| [Leila Gharani, XelPlus / Regex in Excel, REGEXREPLACE](https://www.xelplus.com/regex-in-excel/) | [ms-matchgrid-occurrence](ms-matchgrid-occurrence/scenario.json) | Select all, last, missing and first matches using a named reference. Change case sensitivity and restore the dollar syntax. | 8 | 0 |
+| [Jake Armstrong, Microsoft / Regular expression functions in Excel, REGEXEXTRACT](https://techcommunity.microsoft.com/blog/microsoft365insiderblog/new-regular-expression-regex-functions-in-excel/4226334) | [ms-matchgrid-optional](ms-matchgrid-optional/scenario.json) | Change a missing second capture into an empty match, then a real match. Compare the spill, its two cells and a padded array. | 16 | 0 |
+| [Microsoft / VALUETOTEXT, strict format](https://support.microsoft.com/en-us/excel/functions/valuetotext-function) | [ms-matchgrid-pattern](ms-matchgrid-pattern/scenario.json) | Change a malformed pattern into a miss and then a hit. Compare the three functions with an ordinary value error. | 8 | 0 |
+| [Microsoft / Implicit intersection operator](https://support.microsoft.com/en-us/excel/implicit-intersection-operator) | [ms-matchgrid-position](ms-matchgrid-position/scenario.json) | Intersect the same horizontal spill beside its first field, under its second field and away from both. Reduce it to one match. | 12 | 0 |
+| [PCRE2 project / pcre2api, Creating a new string with substitutions](https://pcre.org/current/doc/html/pcre2api.html) | [ms-matchgrid-replacegrid](ms-matchgrid-replacegrid/scenario.json) | Calculate readers before the replacement spill, obstruct one of the matches and repair the template. One input never matches. | 20 | 0 |
+| [Microsoft / Translating between Range.Formula and Range.Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-matchgrid-trap](ms-matchgrid-trap/scenario.json) | Compare IFNA and IFERROR on the same horizontal spill without any error in it. Read the width inside and outside the spill columns. | 21 | 0 |
+| [b_d_t on r/excel / A quirk when REGEXEXTRACT returns a single value](https://www.reddit.com/r/excel/comments/1mfazcw) | [ms-matchgrid-width](ms-matchgrid-width/scenario.json) | Recalculate the width before and after the dependent sequence, then replace the saved formula through Formula2. | 18 | 0 |
 
 ### A missing delimiter can return a function
 
@@ -3408,7 +3462,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 1432 cases against saved Excel readings.
+# Replay all 1450 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.

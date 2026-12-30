@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-matchgrid-pattern",
+  "shape": [
+    "matchgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "VALUETOTEXT, strict format",
+    "url": "https://support.microsoft.com/en-us/excel/functions/valuetotext-function",
+    "statement": "The description of strict format excludes errors from quotation. Test whether two errors with the same worksheet error code produce the same text."
+  },
+  "description": "Change a malformed pattern into a miss and then a hit. Compare the three functions with an ordinary value error.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a",
+          "B1": "(",
+          "D1": "=REGEXTEST(A1,B1)",
+          "D2": "=REGEXEXTRACT(A1,B1)",
+          "D3": "=REGEXREPLACE(A1,B1,\"X\")",
+          "D4": "=FIND(\"z\",A1)",
+          "D5": "=ARRAYTOTEXT(D1:D4,1)",
+          "D6": "=LEN(D5)",
+          "F1": "=ERROR.TYPE(D1)",
+          "F2": "=ERROR.TYPE(D2)",
+          "F3": "=ERROR.TYPE(D3)",
+          "F4": "=ERROR.TYPE(D4)",
+          "G1": "=VALUETOTEXT(D1,1)",
+          "G2": "=VALUETOTEXT(D2,1)",
+          "G3": "=VALUETOTEXT(D3,1)",
+          "G4": "=VALUETOTEXT(D4,1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1","b"],
+    ["set","Grid!B1","a"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

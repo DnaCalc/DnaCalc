@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-matchgrid-position",
+  "shape": [
+    "matchgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Implicit intersection operator",
+    "url": "https://support.microsoft.com/en-us/excel/implicit-intersection-operator",
+    "statement": "Implicit intersection can reduce an array to its top left value. Compare the selected field inside a nested function with the directly spilled result."
+  },
+  "description": "Intersect the same horizontal spill beside its first field, under its second field and away from both. Reduce it to one match.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a,b;c,d",
+          "A2": 1,
+          "B1": "([^;]+)",
+          "D1": "=REGEXEXTRACT(A1,B1,A2)",
+          "H1": "=ARRAYTOTEXT(TEXTSPLIT(@D1#,\",\"),1)",
+          "E4": "=ARRAYTOTEXT(TEXTSPLIT(@D1#,\",\"),1)",
+          "H4": "=ARRAYTOTEXT(TEXTSPLIT(@D1#,\",\"),1)",
+          "H5": "=ARRAYTOTEXT(TEXTSPLIT(INDEX(D1#,1,1),\",\"),1)",
+          "H6": "=ARRAYTOTEXT(TEXTSPLIT(D1#,\",\"),1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1","u,v,w"],
+    ["set","Grid!A1","a,b;c,d"],
+    ["formula","Grid!H4","=ARRAYTOTEXT(TEXTSPLIT(@D1#,\",\"),1)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

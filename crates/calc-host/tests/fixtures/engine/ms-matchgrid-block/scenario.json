@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-matchgrid-block",
+  "shape": [
+    "matchgrid"
+  ],
+  "source": {
+    "author": "Leila Gharani, XelPlus",
+    "section": "Regex in Excel, spilling results",
+    "url": "https://www.xelplus.com/regex-in-excel/",
+    "statement": "Multiple extracted values can meet an obstruction and give a spill error. Follow the individual group cells before and after the obstruction."
+  },
+  "description": "Leave an optional group unset and calculate its readers separately. Block the group, remove the obstruction and fill the group again.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a2",
+          "B1": "([a-z])([0-9])?",
+          "D1": "=REGEXEXTRACT(A1,B1,2)",
+          "H1": "=IFNA(E1,3)",
+          "H2": "=IFERROR(ARRAYTOTEXT(D1#,1),0)",
+          "H3": "=VALUETOTEXT(E1,1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1","a"],
+    ["calculate-range","Grid!H1:H3"],
+    ["calculate-range","Grid!D1"],
+    ["calculate-range","Grid!H1:H3"],
+    ["calculate"],
+    ["set","Grid!E1","stop"],
+    ["calculate-sheet","Grid"],
+    ["clear","Grid!E1"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["set","Grid!A1","a2"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

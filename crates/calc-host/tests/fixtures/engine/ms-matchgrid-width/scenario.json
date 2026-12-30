@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-matchgrid-width",
+  "shape": [
+    "matchgrid"
+  ],
+  "source": {
+    "author": "b_d_t on r/excel",
+    "section": "A quirk when REGEXEXTRACT returns a single value",
+    "url": "https://www.reddit.com/r/excel/comments/1mfazcw",
+    "statement": "The author reports that splitting an inline extraction can differ from splitting a cell containing the result and suggests INDEX. Extend the comparison to an explicit intersection inside a saved formula."
+  },
+  "description": "Recalculate the width before and after the dependent sequence, then replace the saved formula through Formula2.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "u,v,w",
+          "A2": 0,
+          "B1": "([^;]+)",
+          "D1": "=SUM(COLUMNS(TEXTSPLIT(@REGEXEXTRACT(A1,B1,A2),\",\")))",
+          "D2": "=SEQUENCE(1,D1)",
+          "D3": "=SUM(D2#)",
+          "D4": "=SUM(COLUMNS(TEXTSPLIT(INDEX(REGEXEXTRACT(A1,B1,A2),1,1),\",\")))",
+          "D5": "=FORMULATEXT(D1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A2",1],
+    ["calculate-range","Grid!D2:D3"],
+    ["calculate-range","Grid!D1"],
+    ["calculate"],
+    ["calculate-sheet","Grid"],
+    ["calc-mode","automatic"],
+    ["formula","Grid!D1","=SUM(COLUMNS(TEXTSPLIT(@REGEXEXTRACT(A1,B1,A2),\",\")))"],
+    ["set","Grid!A1","x,y"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
