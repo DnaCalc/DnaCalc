@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-matchgrid-optional",
+  "shape": [
+    "matchgrid"
+  ],
+  "source": {
+    "author": "Jake Armstrong, Microsoft",
+    "section": "Regular expression functions in Excel, REGEXEXTRACT",
+    "url": "https://techcommunity.microsoft.com/blog/microsoft365insiderblog/new-regular-expression-regex-functions-in-excel/4226334",
+    "statement": "REGEXEXTRACT can return the first match, all matches or groups of the first match. Compare the errors returned by these modes and the values seen by their dependents."
+  },
+  "description": "Change a missing second capture into an empty match, then a real match. Compare the spill, its two cells and a padded array.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a",
+          "B1": "(a)(b)?",
+          "D1": "=REGEXEXTRACT(A1,B1,2)",
+          "D2": "=ERROR.TYPE(E1)",
+          "D3": "=IFNA(E1,71)",
+          "D4": "=ARRAYTOTEXT(D1#,1)",
+          "D5": "=ARRAYTOTEXT(D1:E1,1)",
+          "D6": "=ARRAYTOTEXT(EXPAND(\"a\",1,2),1)",
+          "D7": "=LEN(D4)",
+          "D8": "=ISNA(E1)",
+          "D9": "=VALUETOTEXT(E1,1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1","(a)(b*)"],
+    ["set","Grid!A1","ab"],
+    ["set","Grid!B1","(a)(b)?"],
+    ["set","Grid!A1","a"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

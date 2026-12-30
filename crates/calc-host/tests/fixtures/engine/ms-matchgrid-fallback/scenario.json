@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-matchgrid-fallback",
+  "shape": [
+    "matchgrid"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "REGEXREPLACE extended substitution and errors at revision 727c33869",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/ported/regex/replace.rs#L1-L18",
+    "statement": "The implementation notes describe conditional replacement text and errors when a replacement is made. Probe whether an unused alternative can invalidate the selected replacement."
+  },
+  "description": "Switch a conditional default on and off. Compare an inactive invalid token, an escaped dollar and a nested branch.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "ab",
+          "B1": "(a)(b)?",
+          "A2": 0,
+          "D1": "=REGEXREPLACE(A1,B1,\"${2:-$!}\",A2,0)",
+          "D2": "=REGEXREPLACE(A1,B1,\"${2:-$$!}\",A2,0)",
+          "D3": "=REGEXREPLACE(A1,B1,\"${1:+${2:+Y:$!}:N}\",A2,0)",
+          "D4": "=REGEXREPLACE(A1,B1,\"${2:-\\g<1>}\",A2,0)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1","a"],
+    ["set","Grid!B1","(a)(b*)"],
+    ["set","Grid!A1","x"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

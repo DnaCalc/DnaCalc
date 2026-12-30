@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-matchgrid-consumer",
+  "shape": [
+    "matchgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Translating between Range.Formula and Range.Formula2",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2",
+    "statement": "Excel translates between implicit intersection and array evaluation when reading, writing and saving formulas. Compare the saved expression with fresh entry through both interfaces."
+  },
+  "description": "Compare re-extraction and sequence length with a scalar selected by INDEX. Enter the same expression through Formula2 and Formula.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a,b;c,d",
+          "A2": 1,
+          "B1": "([^;]+)",
+          "D1": "=ARRAYTOTEXT(REGEXEXTRACT(@REGEXEXTRACT(A1,B1,A2),\"[a-z]\",1),1)",
+          "D2": "=ARRAYTOTEXT(SEQUENCE(1,LEN(@REGEXEXTRACT(A1,B1,A2))),1)",
+          "D3": "=ARRAYTOTEXT(SEQUENCE(1,LEN(INDEX(REGEXEXTRACT(A1,B1,A2),1,1))),1)",
+          "D4": "=FORMULATEXT(D2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!D2","=ARRAYTOTEXT(SEQUENCE(1,LEN(@REGEXEXTRACT(A1,B1,A2))),1)"],
+    ["type","Grid!D2","=ARRAYTOTEXT(SEQUENCE(1,LEN(REGEXEXTRACT(A1,B1,A2))),1)"],
+    ["set","Grid!A1","u,v,w"],
+    ["set","Grid!A2",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
