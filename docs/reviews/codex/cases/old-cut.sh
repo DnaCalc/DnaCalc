@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drive two Classic windows on the same application, then reopen each file separately.
+# Drive Classic windows on the same application, then reopen each file separately.
 source "$(dirname "$0")/shell-case.sh"
 sed "s@^mod page;@#[path = \"$tests/page/mod.rs\"] mod page;@" "$tests/system_clipboard.rs" >"$out/window.rs"
 cat >>"$out/window.rs" <<'RS'
@@ -95,50 +95,97 @@ fn menu_price() {
     assert_eq!(replace_cut(true, true, price()), expected);
 }
 
+fn cut_price(source: &Page) -> system_clipboard::Output {
+    let held = Rc::new(RefCell::new(None));
+    let write = held.clone();
+    system_clipboard::attach(source.session, Bridge {
+        write: Rc::new(move |output, done| {
+            write.replace(Some(output));
+            done(true);
+        }),
+        read: None,
+    });
+    select(source, (1, 1), (1, 1));
+    assert!(source.press("Ctrl+X", Focus::Stage));
+    let cut = held.take().unwrap();
+    assert_eq!(cut.text, "17\r\n");
+    assert_eq!(cut.rows, [["17"]]);
+    cut
+}
+
+fn paste_price(dest: &Page, row: u32, cut: &system_clipboard::Output, as_table: bool) {
+    select(dest, (row, 2), (row, 2));
+    if as_table {
+        assert!(!dest.press("Ctrl+V", Focus::Stage));
+        assert!(system_clipboard::paste_event(dest.session, Input::Table {
+            rows: cut.rows.clone(), styles: Default::default(), copy: Some(cut.id),
+        }));
+        dest.settle();
+    } else {
+        paste(dest, &cut.text);
+    }
+}
+
 #[test]
 fn spent_cut() {
     let check = |as_table| {
         let (source, dest) = price_windows();
-        let held = Rc::new(RefCell::new(None));
-        let write = held.clone();
-        system_clipboard::attach(source.session, Bridge {
-            write: Rc::new(move |output, done| {
-                write.replace(Some(output));
-                done(true);
-            }),
-            read: None,
-        });
-        select(&source, (1, 1), (1, 1));
-        assert!(source.press("Ctrl+X", Focus::Stage));
-        let cut = held.take().unwrap();
-        assert_eq!(cut.text, "17\r\n");
-        assert_eq!(cut.rows, [["17"]]);
+        let cut = cut_price(&source);
         dest.settle();
         assert!(dest.session.copy_mark().is_some_and(|mark| mark.elsewhere && mark.cut));
-        let send = |row| {
-            select(&dest, (row, 2), (row, 2));
-            if as_table {
-                assert!(!dest.press("Ctrl+V", Focus::Stage));
-                assert!(system_clipboard::paste_event(dest.session, Input::Table {
-                    rows: cut.rows.clone(), styles: Default::default(), copy: Some(cut.id),
-                }));
-                dest.settle();
-            } else {
-                paste(&dest, &cut.text);
-            }
-        };
-        send(1);
+        paste_price(&dest, 1, &cut, as_table);
         assert!(dest.session.copy_mark().is_none());
         assert_eq!(source.shown(source.at(1, 1)), "");
         assert_eq!(dest.shown(dest.at(1, 2)), "17");
         assert_eq!(dest.shown(dest.at(4, 2)), "57");
-        send(2); // Same clipboard, no intervening Copy.
+        paste_price(&dest, 2, &cut, as_table); // Same clipboard, no intervening Copy.
         println!("table={as_table}, second Paste: {:?}", dest.session.last_refusal());
         saved_prices(&source, &dest)
     };
     let expected = (["", "29", "17", "40", "57"].map(String::from), Some("=8*5".to_owned()));
     assert_eq!(check(true), expected);
     assert_eq!(check(false), expected);
+}
+
+#[test]
+fn third_window() {
+    for saw_cut in [true, false] {
+        let (source, dest) = price_windows();
+        let other = source.host.make_empty_beside().unwrap();
+        let third = Page::on(source.host.beside(other).unwrap(), dna_view_classic::install, Default::default());
+        clipboard(&third);
+        system_clipboard::number_copies_from(third.session, 303);
+        enter(&third, 1, 2, "11");
+        enter(&third, 2, 2, "=8*5");
+        enter(&third, 4, 2, "=SUM(B1:B3)");
+        let activate = |page: &Page| {
+            page.host.runtime().activate_workbook(page.host.shown_workbook().unwrap());
+            page.settle();
+        };
+        activate(&source);
+        let cut = cut_price(&source);
+        if saw_cut {
+            third.settle(); // The only difference: process updates before the first Paste too.
+            assert!(third.session.copy_mark().is_some_and(|mark| mark.elsewhere && mark.cut));
+        }
+        activate(&dest);
+        paste_price(&dest, 1, &cut, true);
+        activate(&third);
+        assert!(third.session.copy_mark().is_none());
+        assert_eq!(third.shown(third.at(4, 2)), "51");
+        paste_price(&third, 2, &cut, true);
+        println!("saw_cut={saw_cut}, second Paste: {:?}", third.session.last_refusal());
+        assert_eq!(saved_prices(&source, &dest).0, ["", "29", "17", "40", "57"]);
+        let expected = (["", "29", "11", "40", "51"].map(String::from), Some("=8*5".to_owned()));
+        let saved = saved_prices(&source, &third);
+        if saved != expected {
+            assert!(third.press("Ctrl+z", Focus::Stage));
+            assert_eq!(saved_prices(&source, &third), expected);
+            assert!(third.press("Ctrl+y", Focus::Stage));
+            assert_eq!(saved_prices(&source, &third), saved);
+        }
+        assert_eq!(saved, expected);
+    }
 }
 RS
 run_case window "${CASE:-old_cut}"
