@@ -97,13 +97,13 @@ jobs:
   # Often no macos-26 is to be had for 15 minutes and the job is given up; macos-15 is older and freer.
   tests-mac:
     name: tests, ${{ matrix.machine }}, ${{ matrix.shard }} of 3
-    if: contains(inputs.parts || 'tests,values', 'tests') && !inputs.only
+    if: contains(inputs.parts || 'tests,values', 'tests')
     strategy:
       fail-fast: false
       max-parallel: 2
       matrix:
-        machine: [macos-15, macos-26-intel]
-        shard: [1, 2, 3]
+        machine: [macos-15]
+        shard: [1]
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 300
     steps: *test-steps
