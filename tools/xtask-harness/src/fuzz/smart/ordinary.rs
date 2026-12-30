@@ -279,10 +279,31 @@ fn single(arg: &GenericArgSpec, rng: &mut Rng) -> Value {
     }
 }
 
+/// Named functions avoid inventing a LAMBDA. Give MAP two lists,
+/// occasionally of different lengths, and a fold a starting value or none.
+fn with_aggregate(function: &str, rng: &mut Rng) -> Vec<Value> {
+    let mut table = Table { rows: 3 + rng.gen_range(6), width: 2 + rng.gen_range(3), mix: rng.gen_range(7), along: rng.chance(0.5) };
+    let first = block(&table, "array", rng);
+    let operation = json!(rng.pick(super::named::AGGREGATES));
+    match function {
+        "BYROW" | "BYCOL" => vec![first, operation],
+        "MAP" => {
+            if rng.chance(0.25) {
+                table.rows -= 1;
+            }
+            vec![first, block(&table, "array", rng), operation]
+        }
+        _ => {
+            let start = if rng.chance(0.3) { Value::Null } else { whole(rng, 0, 20) };
+            vec![start, first, operation]
+        }
+    }
+}
+
 /// The arguments of an everyday call.
 pub fn arguments(spec: &MergedSpec, rng: &mut Rng) -> Vec<Value> {
-    if spec.function == "GROUPBY" {
-        return super::groupby::arguments(rng);
+    if super::named::position(&spec.function).is_some() {
+        return if spec.function == "GROUPBY" { super::groupby::arguments(rng) } else { with_aggregate(&spec.function, rng) };
     }
     if matches!(spec.function.as_str(), "MATCH" | "XMATCH" | "XLOOKUP") && rng.chance(0.4) {
         return fitting::repeated_key(&spec.function, rng);

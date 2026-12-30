@@ -17,7 +17,7 @@ pub struct Case {
     pub function: String,
     /// As the `witness` route takes them: a number by its bits (`0x` and 16 digits), text, a logical, null for
     /// an empty cell, `{"error"}`, `{"range": rows}`, or rows for an array.
-    /// GROUPBY's third argument is the name of a built-in aggregate.
+    /// A named aggregate is stored as text in its function argument.
     pub args: Vec<Value>,
     /// One bit for each argument written in the formula. Null there is an argument left out.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -105,11 +105,11 @@ impl Case {
     /// each reference.
     pub fn place(&self, sheet: &str, top: usize, cells: &mut Map<String, Value>) -> Result<String, String> {
         let mut column = 2;
+        let named = super::named::operand(self)?;
         let mut parts = Vec::with_capacity(self.args.len());
         let last_range = self.args.iter().rposition(|arg| arg.get("range").is_some()).filter(|_| self.edge);
         for (i, arg) in self.args.iter().enumerate() {
-            if self.function == "GROUPBY" && i == 2 {
-                let name = super::groupby::aggregate(self).ok_or("GROUPBY needs a known aggregate and two small tables")?;
+            if let Some((at, name)) = named && at == i {
                 parts.push(name.to_owned());
                 continue;
             }

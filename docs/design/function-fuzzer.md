@@ -44,10 +44,11 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    | `alive` | An everyday call whose numbers are moved to where the answer moves with them. Far out a probability is 0 or 1 whatever the digits |
    | `pair` | An everyday call with two kinds of value put in two single arguments: small whole numbers, nothing, an empty cell, a text, an error |
 
-   GROUPBY takes a function as its third argument. The fuzzer writes one of SUM, MAX, MIN, COUNT, COUNTA
-   and AVERAGE there as a function name. Even during exploration it calculates this call on a sheet.
-   Small tables include repeated and missing categories, with filters, totals and both sort directions.
-   Both input ranges and a supported aggregate must survive a change or a cut.
+   GROUPBY, BYROW, BYCOL, SCAN, REDUCE and MAP can take a built-in function. The fuzzer writes one of
+   SUM, MAX, MIN, COUNT, COUNTA and AVERAGE in that argument and uses a sheet even during exploration.
+   Each change or cut must keep the named function and small ranges. GROUPBY tries missing and repeated
+   categories, filters, totals and both sort directions. MAP pairs two ranges, sometimes of different sizes.
+   SCAN and REDUCE try a starting value, a blank cell or an omitted start.
 
    Half of every round is everyday cases whatever they reach, because a wrong number can come from code that has
    been reached a thousand times. A sixth is what only the function's traits call new.

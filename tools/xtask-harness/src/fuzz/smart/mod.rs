@@ -22,6 +22,7 @@ mod explore;
 mod fitting;
 mod groupby;
 mod make;
+mod named;
 mod ordinary;
 mod queue;
 mod same;
@@ -140,7 +141,7 @@ fn functions(hints: &super::hints::HintBank) -> Vec<String> {
                 && DomainSpec::for_function_with_hints(function, hints)
                     .is_ok_and(|spec| match spec.merged.sweep_static_skip_reason().as_deref() {
                         None => true,
-                        Some("requires-callable-lambda") => function == "GROUPBY",
+                        Some("requires-callable-lambda") => named::position(function).is_some(),
                         _ => false,
                     })
         })

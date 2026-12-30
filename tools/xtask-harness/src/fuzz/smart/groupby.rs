@@ -1,11 +1,7 @@
-//! GROUPBY needs a function in its third slot. Only the names below go into the
-//! formula, never arbitrary text. The direct witness route cannot call them.
-use super::case::Case;
+//! Sales tables for GROUPBY.
+use super::named::AGGREGATES;
 use crate::fuzz::rng::{Rng, hex_f64};
-use calc_verdict::WitnessInvocation;
 use serde_json::{Value, json};
-
-const AGGREGATES: &[&str] = &["SUM", "MAX", "MIN", "COUNT", "COUNTA", "AVERAGE"];
 
 /// Two regions sell the same product for the same amount. A second
 /// product in one region makes the group totals different. Sort the
@@ -68,46 +64,10 @@ pub fn arguments(rng: &mut Rng) -> Vec<Value> {
     args
 }
 
-/// Also checked for mutations and cuts. Keep the two input ranges and the
-/// function, with room for a subtotal per row, a grand total and a header.
-pub fn aggregate(case: &Case) -> Option<&str> {
-    if case.edge || !(3..=8).contains(&case.args.len()) {
-        return None;
-    }
-    let rows = |a: &Value| {
-        let rows = a.get("range")?.as_array()?;
-        (rows.len() <= 12 && rows.iter().all(|line| line.as_array().is_some_and(|r| (1..=2).contains(&r.len()))))
-            .then_some(rows.len())
-    };
-    let n = rows(case.args.first()?)?;
-    let name = case.args.get(2)?.as_str()?;
-    (n > 0 && rows(case.args.get(1)?)? == n && AGGREGATES.contains(&name)).then_some(name)
-}
-
-/// Measure the same placed call used for a comparison. Keep the whole spill
-/// so a change of region can be seen in a heading or a later group.
-pub fn look(case: &Case, context: &WitnessInvocation) -> String {
-    let (cells, formula) = match case.alone() {
-        Ok(laid) => laid,
-        Err(why) => return format!("fault:{why}"),
-    };
-    let settings = json!({"calculation_settings": {
-        "user_culture": context.locale, "international_decimal_separator": context.decimal_separator,
-        "international_thousands_separator": context.thousands_separator,
-        "calculation_clock": context.calculation_clock, "calculation_clock_after": context.calculation_clock,
-    }});
-    let answer = super::excel::ours_alone(&cells, &formula, &settings);
-    if answer["spill"].is_array() {
-        format!("array:{}", answer["spill"])
-    } else {
-        answer["value"].as_str().unwrap_or("fault:Unshown").to_owned()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fuzz::smart::{excel, explore, functions, visit};
+    use crate::fuzz::smart::{Case, excel, explore, functions, named, visit};
 
     #[test]
     fn table_sort_reaches_ties_between_different_regions() {
@@ -142,7 +102,7 @@ mod tests {
         for _ in 0..12 {
             let mut case = Case { function: "GROUPBY".to_owned(), args: arguments(&mut rng), typed: 0, edge: false };
             let (_, formula) = case.alone().unwrap();
-            assert!(formula.contains(&format!(",{}", aggregate(&case).unwrap())));
+            assert!(formula.contains(&format!(",{}", named::operand(&case).unwrap().unwrap().1)));
             assert!(visit::held_back(&case).is_none());
             let seen = explore::look(&case, &excel::invocation(&settings));
             if seen.answer.starts_with("array:") {
