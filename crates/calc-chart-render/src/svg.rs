@@ -4054,7 +4054,7 @@ fn funnel_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area
         if let Some(text) = label_text(series, j, v, None, &series.name) {
             let _ = write!(
                 svg,
-                "<text data-dnacalc=\"chart-data-label\" data-point=\"{j}\" x=\"{middle:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"#FFFFFF\">{}</text>",
+                "<text data-dnacalc=\"chart-data-label\" data-series=\"0\" data-point=\"{j}\" x=\"{middle:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"#FFFFFF\">{}</text>",
                 y + band / 2.0 + 4.0,
                 escape(&text)
             );
@@ -4299,7 +4299,7 @@ fn pie_and_second(
                 svg.push_str("/>");
                 if let Some(text) = label_text(series, *at, value, Some(shown_share(chart, series, *at, value / whole)), &series.name) {
                     let _ = write!(
-                        labels, "<text data-dnacalc=\"chart-data-label\" data-point=\"{at}\" x=\"{sx:.1}\" y=\"{:.1}\" text-anchor=\"middle\"{}>{}</text>",
+                        labels, "<text data-dnacalc=\"chart-data-label\" data-series=\"{offset}\" data-point=\"{at}\" x=\"{sx:.1}\" y=\"{:.1}\" text-anchor=\"middle\"{}>{}</text>",
                         y + height / 2. + 4., label_look(series, *at), escape(&text)
                     );
                 }
@@ -4369,7 +4369,8 @@ fn pie_ring(
             .map_or((x, y), |[_, _, width, height]| (within(x, half_width, width), within(y, half_height, height)));
         let _ = write!(
             labels,
-            "<text data-dnacalc=\"chart-data-label\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\"{}{}>{}</text>",
+            "<text data-dnacalc=\"chart-data-label\" data-series=\"{}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\"{}{}>{}</text>",
+            k + offset,
             y + letters.0 * 0.34,
             label_look(series, j),
             leader_of(series, j, (cx + reach * middle.cos(), cy + reach * middle.sin()), &[cx, cy, hole, r, angle, sweep]),
