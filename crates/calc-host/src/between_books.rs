@@ -107,7 +107,7 @@ impl<'a> Between<'a> {
                 with_book(written, split(&book).1, false)
             };
             let text = text.strip_prefix('=').unwrap_or(text);
-            calc_value::fold_workbook_name(&calc_engine::name_for_workbook(model, text, NameScope::Workbook, None, &qualify).unwrap_or_else(|| text.to_owned()))
+            folded(&calc_engine::name_for_workbook(model, text, NameScope::Workbook, None, &qualify).unwrap_or_else(|| text.to_owned()))
         };
         let localised = self.localised.borrow();
         full(self.to.model(), &self.to.full_name(), held) == full(self.to.model(), &self.to.full_name(), formula)
@@ -537,6 +537,16 @@ pub(crate) fn with_link_numbers(model: &ModelRoot, text: &str, scope: NameScope)
         None => written.written(None),
     };
     calc_engine::name_for_workbook(model, text, scope, None, &number)
+}
+
+/// `formula` with its names, sheets and functions folded, which mean the same in capitals. Its texts are values, and stay
+/// as they are.
+fn folded(formula: &str) -> String {
+    let fold = |token: &calc_fml::syntax::Token| match token.kind() {
+        calc_fml::syntax::TokenKind::StringLiteral => token.text().to_owned(),
+        _ => calc_value::fold_workbook_name(token.text()),
+    };
+    calc_fml::syntax::lex(formula).iter().map(fold).collect()
 }
 
 /// The words of a formula outside its texts and quoted sheet names, without what follows a `!`: its names among them.
