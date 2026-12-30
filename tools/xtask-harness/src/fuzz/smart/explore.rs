@@ -44,13 +44,15 @@ pub fn watch(limit: Duration) {
     });
 }
 
-/// Explore directly where possible. Calling a named aggregate requires a sheet.
+/// A named aggregate or a branch selecting a range requires the actual formula on a sheet.
 pub fn look(case: &Case, context: &WitnessInvocation) -> Seen {
     let started = Instant::now();
     at(Some((started, case.clone())));
     cover::clear();
     let answer = catch_unwind(AssertUnwindSafe(|| match case.function.as_str() {
-        function if super::named::position(function).is_some() => super::named::look(case, context),
+        function if super::named::position(function).is_some() || case.has_branch() => {
+            super::named::look(case, context)
+        }
         _ => evaluate_traced(&case.function, &case.args, context).0,
     }))
         .unwrap_or_else(|panic| {
@@ -174,6 +176,7 @@ impl<'a> Explorer<'a> {
         !crate::fuzz::known::excel_hang_risk(&case.function, &case.args)
             && !crate::fuzz::known::asked_as_sets(&case.function, &case.args)
             && super::named::operand(case).is_ok()
+            && (!case.has_branch() || case.alone().is_ok())
             && validate_generated_args(&case.args, spec.min_arity, spec.max_arity, spec.groups).is_ok()
             && case.args.iter().zip(&spec.args).enumerate().all(|(i, (value, arg))| {
                 let left_out = value.is_null() && case.typed >> i & 1 == 1;

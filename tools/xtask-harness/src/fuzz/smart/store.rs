@@ -241,7 +241,7 @@ pub fn shape(case: &Case) -> String {
             Some(_) => "fraction",
         },
     };
-    case.args.iter().map(one).collect::<Vec<_>>().join(", ")
+    case.args.iter().map(|arg| arg.get("via").and_then(Value::as_str).unwrap_or_else(|| one(arg))).collect::<Vec<_>>().join(", ")
 }
 
 #[cfg(test)]

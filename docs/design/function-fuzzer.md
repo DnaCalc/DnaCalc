@@ -32,6 +32,7 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    |---|---|
    | `ordinary` | What people have in workbooks, by the meaning of each argument: money, rates, dates, series with a season, words, criteria. Arguments fit together: a column the table has, a text that is in the other, units of one kind, a period within the loan, counts near the expected one among up to 1E+9 trials, histories with a wave, a peak or steps in each period Formats for TEXT are picked from a list or put together from digits, dates, sections, conditions, colours and language tags; with 40,000 calls that shows about 8,000 behaviours of our TEXT, where the list alone showed about 6,200 |
    | `block` | Ranges lookups and criteria go wrong on: rising with runs of the same number, falling, mixed kinds, sorted words, neighbouring doubles, blanks between, wildcards; what is sought is in the range or just beside |
+   | `branch` | Let the function read a range through IF, CHOOSE, IFERROR or IFNA. The chosen range can have a blank or a zero in the same place. In paired statistics and FREQUENCY either argument can come from the branch. |
    | `region`, `shape` | The regions, hint files and designed shapes of the older fuzzers |
    | `designed` | The rows of the designed batches, `tools/xtask-harness/fuzz/batches`, where earlier faults were |
    | `change` | A kept case with one thing changed |
@@ -49,6 +50,14 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    Each change or cut must keep the named function and small ranges. GROUPBY tries missing and repeated
    categories, filters, totals and both sort directions. MAP pairs two ranges, sometimes of different sizes.
    SCAN and REDUCE try a starting value, a blank cell or an omitted start.
+
+   A blank can look like zero once the result reaches a cell. To see the value before that,
+   `branch` puts the selection inside the formula, for example `=COUNT(IFNA(#N/A,B1:B3))`.
+   The range keeps its selection when a row is cut. The fuzzer uses a sheet for the whole
+   expression during exploration and asks Excel that expression as well. MAX gets negative
+   amounts. SUM and SUMSQ get a number stored as text, whose contribution can depend on
+   whether the function receives a value or a reference. TOROW and TOCOL ignore blanks so
+   that changing one to zero can change the length of the result.
 
    Half of every round is everyday cases whatever they reach, because a wrong number can come from code that has
    been reached a thousand times. A sixth is what only the function's traits call new.

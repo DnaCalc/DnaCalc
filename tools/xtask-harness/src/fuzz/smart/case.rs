@@ -18,6 +18,7 @@ pub struct Case {
     /// As the `witness` route takes them: a number by its bits (`0x` and 16 digits), text, a logical, null for
     /// an empty cell, `{"error"}`, `{"range": rows}`, or rows for an array.
     /// A named aggregate is stored as text in its function argument.
+    /// A range may also say which branch passes it on, e.g. `"via":"IFNA"` for IFNA(#N/A,B1:B3).
     pub args: Vec<Value>,
     /// One bit for each argument written in the formula. Null there is an argument left out.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -96,6 +97,10 @@ impl Case {
         smart_fuzz::hash64(format!("{}|{}|{}{}", self.function, Value::from(self.args.clone()), self.typed, if self.edge { "|edge" } else { "" }).as_bytes())
     }
 
+    pub fn has_branch(&self) -> bool {
+        self.args.iter().any(|arg| arg.get("via").is_some())
+    }
+
     /// The cells its arguments take at most.
     pub fn size(&self) -> usize {
         self.args.iter().map(|arg| rows(arg).map_or(1, |rows| rows.iter().map(Vec::len).sum())).sum()
@@ -106,6 +111,12 @@ impl Case {
     pub fn place(&self, sheet: &str, top: usize, cells: &mut Map<String, Value>) -> Result<String, String> {
         let mut column = 2;
         let named = super::named::operand(self)?;
+        // Even TOCOL on a mutated input must fit the 64 rows read back.
+        if self.has_branch()
+            && (!super::blocks::reads_selected(&self.function) || self.edge || self.size() > 64)
+        {
+            return Err("a branch needs a small range and a supported reader".to_owned());
+        }
         let mut parts = Vec::with_capacity(self.args.len());
         let last_range = self.args.iter().rposition(|arg| arg.get("range").is_some()).filter(|_| self.edge);
         for (i, arg) in self.args.iter().enumerate() {
@@ -140,7 +151,18 @@ impl Case {
             if rows.len() * width > 1 {
                 text += &format!(":{}{}", column_letters(last), top + rows.len() - 1);
             }
-            parts.push(text);
+            // Do this after laying out the range, so the branch reads the
+            // same cells in a batch, alone and after a change of size.
+            parts.push(match arg.get("via") {
+                None => text,
+                Some(via) => match via.as_str() {
+                    Some("IFNA") => format!("IFNA(#N/A,{text})"),
+                    Some("IFERROR") => format!("IFERROR(#N/A,{text})"),
+                    Some("IF") => format!("IF(TRUE,{text},0)"),
+                    Some("CHOOSE") => format!("CHOOSE(1,{text},0)"),
+                    _ => return Err("unknown range selection".to_owned()),
+                },
+            });
             column = if last_range == Some(i) { next } else { last + 1 };
         }
         Ok(format!("={}({})", self.function, parts.join(",")))

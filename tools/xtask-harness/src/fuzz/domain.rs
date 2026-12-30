@@ -1490,11 +1490,11 @@ pub fn mutate_case(spec: &DomainSpec, parent: &[Value], rng: &mut Rng) -> Vec<Va
                     let mut new_cells = cells;
                     new_cells[c] = hex_f64(mutated);
                     new_rows[r] = Value::Array(new_cells);
-                    out[idx] = if is_range {
-                        json!({ "range": new_rows })
+                    if is_range {
+                        out[idx]["range"] = Value::Array(new_rows);
                     } else {
-                        Value::Array(new_rows)
-                    };
+                        out[idx] = Value::Array(new_rows);
+                    }
                     return out;
                 }
             }

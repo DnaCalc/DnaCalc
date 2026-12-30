@@ -117,6 +117,9 @@ impl Maker<'_> {
         out.extend(families.map(|(family, _)| format!("shape/{family}/{function}")));
         let designed = self.designed.iter().filter(|batch| call_of(batch, function).is_some());
         out.extend(designed.map(|batch| format!("designed/{}/{function}", batch.name.replace('/', "-"))));
+        if blocks::reads_selected(function) {
+            out.push(format!("branch/range/{function}"));
+        }
         if blocks::takes_blocks(&self.spec.merged) {
             out.extend(blocks::KINDS.iter().map(|kind| format!("block/{kind}/{function}")));
         }
@@ -147,6 +150,7 @@ impl Maker<'_> {
                 let region = spec.regions.iter().find(|r| r.name == detail)?;
                 spec.generate(region.kind, rng)
             }
+            "branch" => blocks::selected(&spec.function, rng),
             "block" => blocks::arguments(&spec.merged, detail, rng),
             "shape" => shapes::generate(detail, &spec.function, rng),
             "designed" => {

@@ -163,7 +163,11 @@ fn cut_out<T: Clone>(items: &[T], from: usize, to: usize) -> Vec<T> {
 }
 
 fn put(arg: &mut Value, rows: Vec<Vec<Value>>) {
-    *arg = if arg.get("range").is_some() { json!({ "range": rows }) } else { json!(rows) };
+    if let Some(range) = arg.get_mut("range") {
+        *range = json!(rows);
+    } else {
+        *arg = json!(rows);
+    }
 }
 
 #[cfg(test)]

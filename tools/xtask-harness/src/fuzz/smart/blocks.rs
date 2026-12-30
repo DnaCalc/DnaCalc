@@ -137,11 +137,114 @@ pub fn arguments(spec: &MergedSpec, kind: &str, rng: &mut Rng) -> Vec<Value> {
     out
 }
 
+/// Read a selected range before the worksheet can turn its blanks into zeros.
+/// The same cells also work in an ordinary question with `via` removed.
+pub fn reads_selected(function: &str) -> bool {
+    matches!(function,
+        "AVERAGE" | "COUNT" | "COUNTA" | "MAX" | "MIN" | "MEDIAN" | "PRODUCT" | "SUM" | "SUMSQ" |
+        "STDEV.S" | "VAR.S" | "ISBLANK" | "COUNTBLANK" | "ROWS" | "COLUMNS" | "TOCOL" | "TOROW" |
+        "FREQUENCY" | "CORREL" | "SLOPE" | "STEYX" | "RSQ")
+}
+
+pub fn selected(function: &str, rng: &mut Rng) -> Vec<Value> {
+    let paired = matches!(function, "FREQUENCY" | "CORREL" | "SLOPE" | "STEYX" | "RSQ");
+    // A zero among positive numbers leaves MAX unchanged. SUM and SUMSQ
+    // need a number stored as text, which a reader can count or skip.
+    let text = matches!(function, "SUM" | "SUMSQ");
+    let height = if text && rng.chance(0.7) { 1 } else { *rng.pick(&[1, 2, 3, 4, 6]) };
+    let width = if function == "COLUMNS" || (height > 1 && !paired && rng.chance(0.3)) { 2 } else { 1 };
+    let sign = if function == "MAX" { -1.0 } else { 1.0 };
+    let numbers = |height, rng: &mut Rng| {
+        let rows: Vec<Vec<_>> = (0..height)
+            .map(|_| (0..width).map(|_| hex_f64(sign * rng.gen_i64_inclusive(1, 50) as f64)).collect())
+            .collect();
+        json!({"range": rows})
+    };
+    let mut selected = numbers(height, rng);
+    let row = rng.gen_range(height);
+    let col = rng.gen_range(width);
+    selected["range"][row][col] = if text {
+        rng.gen_i64_inclusive(1, 50).to_string().into()
+    } else if rng.chance(0.8) {
+        Value::Null
+    } else {
+        hex_f64(0.0)
+    };
+    // COUNTBLANK requires a reference. Excel rejects an IFNA or IFERROR fallback on entry.
+    let ways: &[&str] = if function == "COUNTBLANK" { &["IF", "CHOOSE"] } else { &["IF", "CHOOSE", "IFNA", "IFERROR"] };
+    selected["via"] = json!(rng.pick(ways));
+    if matches!(function, "TOROW" | "TOCOL") {
+        // Ignore blanks so a zero left in their place changes the spill.
+        return vec![selected, hex_f64(1.0)];
+    }
+    if !paired {
+        return vec![selected];
+    }
+    let other = numbers(if function == "FREQUENCY" { 3 } else { height }, rng);
+    if rng.chance(0.5) { vec![selected, other] } else { vec![other, selected] }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::fuzz::domain::DomainSpec;
     use crate::fuzz::smart::case::{Case, rows};
+
+    #[test]
+    fn a_selected_range_keeps_its_blanks_and_branch_on_the_sheet_and_after_a_cut() {
+        use crate::fuzz::smart::{excel, explore, shrink, visit};
+        use smart_fuzz::shrink::Reduce;
+        let settings = excel::usual_settings();
+        let context = excel::invocation(&settings);
+        let mut case = Case {
+            function: "COUNT".into(),
+            args: vec![json!({"range": [[null], [hex_f64(4.0)], [hex_f64(8.0)]], "via": "IFNA"})],
+            typed: 1,
+            edge: false,
+        };
+        let mut cells = serde_json::Map::new();
+        assert_eq!(case.place("D!", 71, &mut cells).unwrap(), "=COUNT(IFNA(#N/A,D!B71:B73))");
+        assert!(!cells.contains_key("B71"));
+        assert_eq!(cells["B72"], hex_f64(4.0));
+        let spec = DomainSpec::for_function("COUNT").unwrap();
+        let simpler = shrink::Simpler { spec: &spec.merged };
+        let cut = simpler.apply(&case, &shrink::Cut::Lines { first: 2, count: 1 }).unwrap();
+        assert_eq!(cut.alone().unwrap().1, "=COUNT(IFNA(#N/A,B1:B2))");
+        assert_eq!(explore::look(&cut, &context).answer, excel::ours(&[cut], &settings)[0]["value"]);
+        let input = json!({"via":"IFNA", "range":[[hex_f64(4.0)]]});
+        let changed = crate::fuzz::domain::mutate_case(&spec, &[input], &mut Rng::from_seed(7));
+        assert_eq!(changed[0]["via"], "IFNA");
+        case.args[0]["via"] = json!("OTHER");
+        assert!(visit::held_back(&case).is_some());
+        case.args[0] = json!({"via":"IF", "range":vec![vec![Value::Null]; 65]});
+        assert!(visit::held_back(&case).is_some());
+        case.args[0] = json!({"via":"IF", "range":[[null]]});
+        case.function = "SEQUENCE".into();
+        assert!(visit::held_back(&case).is_some());
+
+        let mut rng = Rng::from_seed(23);
+        for function in ["COUNT", "AVERAGE", "ISBLANK", "FREQUENCY", "CORREL", "MAX", "SUM", "SUMSQ", "COUNTBLANK", "TOROW", "TOCOL"] {
+            let spec = DomainSpec::for_function(function).unwrap();
+            let mut both = [false; 2];
+            for _ in 0..40 {
+                let args = selected(function, &mut rng);
+                assert!(spec.merged.is_valid_arity(args.len()));
+                let at = args.iter().position(|a| a.get("via").is_some()).unwrap();
+                both[at] = true;
+                let cells = rows(&args[at]).unwrap();
+                match function {
+                    "MAX" => assert!(cells.iter().flatten().filter_map(parse_hex_bits).all(|n| f64::from_bits(n) <= 0.0)),
+                    "SUM" | "SUMSQ" => assert!(cells.iter().flatten().any(|v| v.is_string() && parse_hex_bits(v).is_none())),
+                    "COUNTBLANK" => assert!(matches!(args[at]["via"].as_str(), Some("IF" | "CHOOSE"))),
+                    "TOROW" | "TOCOL" => assert_eq!(args[1], hex_f64(1.0)),
+                    _ => {}
+                }
+                let case = Case { function: function.into(), args, typed: 0, edge: false };
+                assert!(visit::held_back(&case).is_none(), "{}", case.shown());
+            }
+            assert_eq!(both, [true, matches!(function, "FREQUENCY" | "CORREL")]);
+        }
+    }
 
     #[test]
     fn a_lookup_gets_a_range_in_order_and_mostly_a_value_it_holds() {
