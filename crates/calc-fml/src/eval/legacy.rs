@@ -624,7 +624,17 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             }
             return Some(Shape::Array);
         }
-        if file_form.base(args.len())? {
+        let several = file_form.base(args.len())?;
+        // OFFSET and INDIRECT give cells: `=TYPE(@OFFSET(A101,0,0,3,1))`,
+        // `=SUM(TRANSPOSE(@OFFSET(A101,0,0,3,1)))` (Excel 16.0.20527). An array of rows or of texts gives an array.
+        if gives_reference(node) {
+            let given = usize::from(name == "OFFSET");
+            let block = several || given == 1 && shapes.first() == Some(&Shape::Range);
+            if block && shapes[given..].iter().all(|shape| *shape == Shape::Scalar) {
+                return Some(Shape::Range);
+            }
+        }
+        if several {
             return Some(Shape::Array);
         }
         let mut lifted = shapes.iter().enumerate().filter(|(index, shape)| {
