@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-recalcmap-remote",
+  "shape": [
+    "recalcmap"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.Cut",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut",
+    "statement": "Cut moves a range to a specified destination. Test how formulas spanning only part of the source or destination change."
+  },
+  "description": "Observe a cut on Grid from both worksheets. Change the target and then the source.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "C1": "=SUM(A1:A2)"
+        }
+      },
+      {
+        "name": "Other",
+        "cells": {
+          "A1": 11,
+          "A2": 13,
+          "C1": "=SUM(Grid!A1:A2)",
+          "C2": "=SUM(A1:A2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["cut","Grid!A1","Grid!A2"],
+    ["set","Grid!A2",11],
+    ["set","Grid!A1",13],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

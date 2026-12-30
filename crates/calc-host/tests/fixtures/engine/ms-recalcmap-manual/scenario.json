@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-recalcmap-manual",
+  "shape": [
+    "recalcmap"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Excel Recalculation",
+    "url": "https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation",
+    "statement": "Manual mode and range calculation let the tests separate the formula edit from the recalculation of its dependents."
+  },
+  "description": "Cut in manual mode. Calculate the reader, source and reader separately, then recalculate the sheet.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "C1": "=SUM(A1:A2)",
+          "D1": "=C1*10",
+          "D2": "=FORMULATEXT(C1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["cut","Grid!A1","Grid!A2"],
+    ["calculate-range","Grid!D1:D2"],
+    ["calculate-range","Grid!C1"],
+    ["calculate-range","Grid!D1:D2"],
+    ["set","Grid!A1",11],
+    ["calculate-sheet","Grid"],
+    ["set","Grid!A2",13],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

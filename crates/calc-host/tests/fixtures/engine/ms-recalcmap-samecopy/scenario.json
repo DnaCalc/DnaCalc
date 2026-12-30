@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-recalcmap-samecopy",
+  "shape": [
+    "recalcmap"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.Copy",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.copy",
+    "statement": "Copy writes the source range to a destination. Test what changes in references and their dependents."
+  },
+  "description": "Copy 1 over 1, then copy the source onto itself. Compare a third cell left alone.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 1,
+          "A3": 1,
+          "D1": "=#GETTING_DATA",
+          "E1": "=ERROR.TYPE(D1)+0*A1",
+          "E2": "=ERROR.TYPE(D1)+0*A2",
+          "E3": "=ERROR.TYPE(D1)+0*A3",
+          "F1": "=IF(A1,#GETTING_DATA,0)",
+          "F2": "=IF(A2,#GETTING_DATA,0)",
+          "F3": "=IF(A3,#GETTING_DATA,0)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["copy","Grid!A1","Grid!A2"],
+    ["calculate"],
+    ["copy","Grid!A1","Grid!A1"],
+    ["calculate-sheet","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

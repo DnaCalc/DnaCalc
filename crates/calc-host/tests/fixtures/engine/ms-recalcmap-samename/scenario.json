@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-recalcmap-samename",
+  "shape": [
+    "recalcmap"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "section": "Adding, changing or deleting defined names",
+    "url": "https://www.decisionmodels.com/calcsecretsi.htm",
+    "statement": "Changing a name definition can trigger recalculation. Compare the effect of a repeated definition with a change of address."
+  },
+  "description": "Repeat the name definition, redirect it to an equal cell and then change the new input.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 1,
+          "A3": 1,
+          "D1": "=#GETTING_DATA",
+          "E1": "=ERROR.TYPE(D1)+0*BasisHere",
+          "E2": "=ERROR.TYPE(D1)+0*A2",
+          "E3": "=ERROR.TYPE(D1)+0*A3",
+          "F1": "=IF(BasisHere,#GETTING_DATA,0)",
+          "F2": "=IF(A2,#GETTING_DATA,0)",
+          "F3": "=IF(A3,#GETTING_DATA,0)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "BasisHere",
+        "refers_to": "=Grid!$A$2"
+      }
+    ]
+  },
+  "steps": [
+    ["name","BasisHere","=Grid!$A$2"],
+    ["name","BasisHere","=Grid!$A$3"],
+    ["set","Grid!A3",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
