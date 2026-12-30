@@ -638,6 +638,37 @@ mod tests {
         }
     }
 
+    /// `AVERAGE(2,)` is not `AVERAGE(2)`, so OK leaves an empty argument that nobody cleared (empty-argument of the
+    /// reviewer's findings).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn an_empty_argument_at_the_end_stays_unless_it_is_cleared() {
+        let none = FunctionList::default();
+        for text in [
+            "=AVERAGE(2,)", "=IF(FALSE,1,)", "=VLOOKUP(2,{1,12;3,8},2,)", "=SUM(1,,)", "=1+IF(A1,,)*2", "=IF(TRUE,,19)", "=SUM()", "=NotDescribed(1,)",
+        ] {
+            assert_eq!(formula(&dialog(text, None, &none)), text);
+        }
+        // Also in a formula that is being typed, where the call itself is finished.
+        assert_eq!(formula(&dialog("=AVERAGE(2,)", Some(10), &none)), "=AVERAGE(2,)");
+        assert_eq!(formula(&dialog("=IF(A1,SUM(2,)", Some(12), &none)), "=IF(A1,SUM(2,)");
+        // Another argument changes, and the last one gets a value and loses it.
+        let mut state = dialog("=IF(FALSE,1,)", None, &none);
+        write(&mut state, 0, "A1>5");
+        assert_eq!(formula(&state), "=IF(A1>5,1,)");
+        write(&mut state, 2, "7");
+        assert_eq!(formula(&state), "=IF(A1>5,1,7)");
+        write(&mut state, 2, "");
+        assert_eq!(formula(&state), "=IF(A1>5,1,)");
+        write(&mut state, 1, "");
+        assert_eq!(formula(&state), "=IF(A1>5,,)");
+        // What the person clears goes, and so does the place of one that was still to be typed.
+        let mut state = dialog("=SUM(1,2,3)", None, &none);
+        write(&mut state, 2, "");
+        assert_eq!(formula(&state), "=SUM(1,2)");
+        assert_eq!(formula(&dialog("=IF(A1,2,", Some(9), &none)), "=IF(A1,2)");
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_6wuz0__the_bar_names_the_macros_and_addin_functions_of_the_formula() {
