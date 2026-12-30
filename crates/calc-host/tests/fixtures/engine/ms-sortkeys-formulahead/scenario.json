@@ -1,0 +1,54 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-sortkeys-formulahead",
+  "shape": [
+    "sortkeys"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Using structured references with Excel tables",
+    "url": "https://support.microsoft.com/en-us/excel/using-structured-references-with-excel-tables",
+    "statement": "Excel updates structured references when a column is renamed. Check whether sorting changes the header and references to it."
+  },
+  "description": "Keep the relative formulas but include the header in the request and declare it.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "ID",
+          "B1": "Cost",
+          "A2": "a",
+          "A3": "b",
+          "A4": "c",
+          "B2": "=D2",
+          "B3": "=D3",
+          "B4": "=D4",
+          "F1": "=A1&A2&A3&A4",
+          "F2": "=B1",
+          "F3": "=INDEX(Sales[Cost],1)",
+          "F4": "=FORMULATEXT(F3)",
+          "F5": "=Sales[[#Headers],[Cost]]",
+          "F6": "=FORMULATEXT(F5)",
+          "D1": 7,
+          "D2": 3,
+          "D3": 1,
+          "D4": 2
+        },
+        "tables": [
+          {
+            "name": "Sales",
+            "ref": "A1:B4"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["sort","Grid!A1:B4",2,"asc",true],
+    ["set","Grid!D3",7],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-sortkeys-settled",
+  "shape": [
+    "sortkeys"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Using structured references with Excel tables",
+    "url": "https://support.microsoft.com/en-us/excel/using-structured-references-with-excel-tables",
+    "statement": "Excel updates structured references when a column is renamed. Check whether sorting changes the header and references to it."
+  },
+  "description": "Sort text ascending, then descending. Compare recorded formulas with FORMULATEXT after each sort.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "ID",
+          "B1": "Cost",
+          "A2": "a",
+          "A3": "b",
+          "A4": "c",
+          "B2": "z",
+          "B3": "a",
+          "B4": "q",
+          "F1": "=A1&A2&A3&A4",
+          "F2": "=B1",
+          "F3": "=INDEX(Sales[Cost],1)",
+          "F4": "=FORMULATEXT(F3)",
+          "F5": "=Sales[[#Headers],[Cost]]",
+          "F6": "=FORMULATEXT(F5)"
+        },
+        "tables": [
+          {
+            "name": "Sales",
+            "ref": "A1:B4"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["sort","Grid!A2:B4",2,"asc",false],
+    ["sort","Grid!A2:B4",2,"desc",false],
+    ["calculate"],
+    ["calculate-range","Grid!F4:F6"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
