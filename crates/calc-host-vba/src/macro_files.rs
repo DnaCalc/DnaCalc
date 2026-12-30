@@ -86,22 +86,7 @@ struct Config {
     #[serde(default)]
     native_library_dirs: Vec<PathBuf>,
     #[serde(default)]
-    native_callback: Vec<NativeCallback>,
-    #[serde(default)]
     mount: Vec<Mount>,
-}
-
-/// A function of a native library that calls back a macro's procedure, given with `AddressOf`, only until it returns.
-/// The address ends with the call, so a function that keeps it for later must not be named here.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct NativeCallback {
-    /// The library's file.
-    library: PathBuf,
-    /// Its exported name: the `Alias` of the `Declare`, or its name without one.
-    function: String,
-    /// Which parameter takes the address, counted from 1.
-    parameter: usize,
 }
 
 #[derive(Deserialize)]
@@ -331,14 +316,9 @@ fn host_path(path: &Path, config: &Path, home: Option<&Path>) -> Result<PathBuf,
     Ok(config.parent().unwrap_or_else(|| Path::new("")).join(path))
 }
 
-/// The native libraries of the configuration. They are for every macro at Unguarded, with Windows compatibility or not.
-fn add_native(
-    policy: &mut HostPolicy,
-    directories: Vec<PathBuf>,
-    callbacks: Vec<NativeCallback>,
-    config: &Path,
-    home: Option<&Path>,
-) -> Result<(), String> {
+/// The folders of native libraries that the configuration names. They are for every macro at Unguarded, with Windows
+/// compatibility or not.
+fn add_native(policy: &mut HostPolicy, directories: Vec<PathBuf>, config: &Path, home: Option<&Path>) -> Result<(), String> {
     for directory in directories {
         let host = host_path(&directory, config, home)?;
         let directory = std::fs::canonicalize(&host)
@@ -347,18 +327,6 @@ fn add_native(
             return Err(fail(format!("native library directory {} is unavailable", directory.display())));
         }
         policy.native_library_dirs.push(directory);
-    }
-    for callback in callbacks {
-        let library = std::path::absolute(host_path(&callback.library, config, home)?).map_err(|error| fail(error.to_string()))?;
-        let parameter = callback.parameter.checked_sub(1)
-            .ok_or_else(|| fail(format!("native callback {}: parameters are counted from 1", callback.function)))?;
-        // A Declare that gives a path keeps it as written, and one that gives a name finds the resolved folder's file.
-        // The file may be missing: macOS keeps its own libraries in one cache, and only their folders exist.
-        let resolved = library.parent().and_then(|folder| std::fs::canonicalize(folder).ok())
-            .zip(library.file_name()).map(|(folder, name)| folder.join(name));
-        for path in resolved.into_iter().chain([library]) {
-            policy.synchronous_native_callbacks.insert((path, callback.function.clone(), parameter));
-        }
     }
     Ok(())
 }
@@ -402,6 +370,8 @@ fn macro_policy() -> HostPolicy {
     HostPolicy {
         allow_process_spawn: false,
         allow_dynamic_link: cfg!(any(target_os = "linux", target_os = "macos")),
+        // Every library function may take AddressOf, as in Excel (owner, 2026-12-30). Only Unguarded calls a library at all.
+        any_native_callback: true,
         // Off Windows this is CalcVBA's portable classes; the VBA host withholds them in Guarded.
         allow_com_activation: cfg!(not(windows)),
         allow_interaction: false,
@@ -442,7 +412,7 @@ impl MacroFiles<'_> {
         if cfg!(any(target_os = "linux", target_os = "macos")) {
             let home = home_path();
             if let Some((path, config)) = read_config(self, home.as_deref())? {
-                add_native(&mut policy, config.native_library_dirs, config.native_callback, &path, home.as_deref())?;
+                add_native(&mut policy, config.native_library_dirs, &path, home.as_deref())?;
             }
         }
         policy.native_library_dirs.extend(workbook.as_deref().and_then(Path::parent).map(Path::to_owned));
@@ -466,7 +436,7 @@ impl MacroFiles<'_> {
                 mount.host = host_path(&mount.host, &config_path, home.as_deref())?;
                 policy = add_mount(policy, mount, &mut directories)?;
             }
-            add_native(&mut policy, config.native_library_dirs, config.native_callback, &config_path, home.as_deref())?;
+            add_native(&mut policy, config.native_library_dirs, &config_path, home.as_deref())?;
             config.default_directory
         } else {
             needs_unguarded = true;

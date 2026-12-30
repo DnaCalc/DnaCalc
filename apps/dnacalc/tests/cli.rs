@@ -2150,7 +2150,7 @@ End Function
 /// Native-only: a C library sorts an array in the order that a macro's procedure gives.
 #[cfg(any(all(target_os = "linux", target_arch = "x86_64"), target_os = "macos"))]
 #[test]
-fn a_native_library_calls_back_a_macro_where_the_person_allows_it() {
+fn a_native_library_calls_back_an_unguarded_macro() {
     let folder = PathBuf::from(temp("native-callback"));
     std::fs::create_dir_all(&folder).unwrap();
     let library = folder.join(format!("libdnacalc_sort.{}", std::env::consts::DLL_EXTENSION));
@@ -2180,35 +2180,22 @@ End Function
 "#,
     );
     let mounts = temp("native-callback-mounts.toml");
-    let allowed = |callback: &str| {
-        let text = format!(
-            "native_library_dirs = ['native-callback']\n{callback}\n[[mount]]\nwindows = 'C:\\'\nhost = '{}'\n",
-            Path::new(&book).parent().unwrap().display(),
-        );
-        std::fs::write(&mounts, text).unwrap();
-    };
+    let text = format!(
+        "native_library_dirs = ['native-callback']\n[[mount]]\nwindows = 'C:\\'\nhost = '{}'\n",
+        Path::new(&book).parent().unwrap().display(),
+    );
+    std::fs::write(&mounts, text).unwrap();
     let run = |level| {
         dnacalc(&["run", &book, "--macro", "Dialogs.TrySort", "--macro-level", level, "--mounts", &mounts, "--json"])
     };
-    let contract = |function: &str, parameter: usize| {
-        format!(
-            "[[native_callback]]\nlibrary = 'native-callback/{}'\nfunction = '{function}'\nparameter = {parameter}",
-            library.file_name().unwrap().to_str().unwrap(),
-        )
-    };
-
-    allowed(&contract("SortItems", 3));
+    // No list of functions is needed, as in Excel.
     let (report, code, output) = run("unguarded");
     assert_eq!(code, 0, "{output}");
     assert_eq!(report["result"]["value"], "0:6:12,5,3,-7");
     // The person's own file is read without --mounts and without Windows compatibility too.
     let settings = PathBuf::from(temp("native-callback-settings"));
     std::fs::create_dir_all(settings.join("dnacalc")).unwrap();
-    let text = format!(
-        "native_library_dirs = ['{0}']\n[[native_callback]]\nlibrary = '{1}'\nfunction = 'SortItems'\nparameter = 3\n",
-        folder.display(), library.display(),
-    );
-    std::fs::write(settings.join("dnacalc/mounts.toml"), text).unwrap();
+    std::fs::write(settings.join("dnacalc/mounts.toml"), format!("native_library_dirs = ['{}']\n", folder.display())).unwrap();
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_dnacalc"))
         .args(["run", &book, "--macro", "Dialogs.TrySort", "--macro-level", "unguarded", "--json"])
         .env("XDG_CONFIG_HOME", &settings)
@@ -2216,20 +2203,9 @@ End Function
         .unwrap();
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["result"]["value"], "0:6:12,5,3,-7", "{report}");
-    // Guarded calls no native library, whatever the file allows.
+    // Guarded calls no native library.
     let (report, _, _) = run("guarded");
     assert_eq!(report["result"]["value"], "53:0:3,-7,12,5", "{report}");
-    // Nothing named, another function or another parameter: the library is not called.
-    for other in [String::new(), contract("SortOthers", 3), contract("SortItems", 2)] {
-        allowed(&other);
-        let (report, code, output) = run("unguarded");
-        assert_eq!(code, 0, "{output}");
-        assert_eq!(report["result"]["value"], "5:0:3,-7,12,5", "{other}");
-    }
-    allowed(&contract("SortItems", 0));
-    let (report, code, _) = run("unguarded");
-    assert_eq!(code, 2, "{report}");
-    assert!(report["error"].as_str().unwrap().contains("counted from 1"), "{report}");
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

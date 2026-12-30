@@ -122,8 +122,7 @@ workbook options: --json  one JSON document on stdout;  --macro-level off|guarde
                           reach these folders at the level guarded too. With --windows-compatibility alone the file is
                           $XDG_CONFIG_HOME/dnacalc/mounts.toml, where there is one.
                           Each [[mount]] has windows, host and optional mode (read or read-write). The same file's
-                          native_library_dirs and [[native_callback]] (library, function, parameter) hold without these
-                          options too: where a Declare finds its library, and which functions may take AddressOf.
+                          native_library_dirs, where a Declare finds its library, hold without these options too.
          NOW and TODAY read this machine's clock (UTC)
 A cell is A1 or Sheet1!A1 (the first sheet when unqualified).
 exit: 0 done (diff: all cells matched), 1 done with differing or refused cells, 2 usage or refusal

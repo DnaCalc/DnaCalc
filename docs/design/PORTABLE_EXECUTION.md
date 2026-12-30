@@ -332,12 +332,11 @@ bindings from Windows path prefixes to host directories. Wine's `dosdevices` (`c
 
 ```toml
 # ~/.config/dnacalc/mounts.toml (host defaults; a workbook session may add or remove)
-# The native settings hold without Windows compatibility too. Declare library directories on macOS and Linux, searched in this
+# The native library directories hold without Windows compatibility too. Declare library directories on macOS and Linux, searched in this
 # order before the workbook's directory.
 # native_library_dirs = ['/opt/dnacalc/lib']
-# Library functions that may take AddressOf at Unguarded, on macOS and Linux x86-64. Name only a function that has done with
-# the address when it returns: calling it later ends the program. `function` is the exported name; parameters count from 1.
-# [[native_callback]]  library = '/opt/dnacalc/lib/libsort.so'  function = 'SortItems'  parameter = 3
+# At Unguarded every library function may take AddressOf, on macOS and Linux x86-64, as in Excel. The address ends when the
+# function returns: one that keeps it and calls it later ends the program.
 [[mount]]  windows = 'C:\'                          host = '~/.local/share/dnacalc/drive_c'   # private, created on first use
 [[mount]]  windows = 'C:\Users\{user}'              host = '~'
 [[mount]]  windows = 'C:\Users\{user}\Documents'    host = '{xdg:DOCUMENTS}'
