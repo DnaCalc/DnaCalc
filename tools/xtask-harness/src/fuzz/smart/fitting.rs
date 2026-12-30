@@ -337,6 +337,34 @@ fn holidays(function: &str, out: &mut [Value], rng: &mut Rng) {
     }
 }
 
+/// An import with margins, gaps and missing readings. A gap is a genuine
+/// blank, unlike a zero. Keep two populated corners so both dimensions matter.
+fn import_table(trim: bool, out: &mut [Value], rng: &mut Rng) {
+    let (rows, cols) = (4 + rng.gen_range(5), 4 + rng.gen_range(4));
+    let mut cells = vec![vec![Value::Null; cols]; rows];
+    let margin = |rng: &mut Rng| usize::from(trim && rng.chance(0.75));
+    let (top, left, last, right) = (margin(rng), margin(rng), rows - 1 - margin(rng), cols - 1 - margin(rng));
+    for row in &mut cells[top..=last] {
+        for item in &mut row[left..=right] {
+            *item = match rng.gen_range(10) {
+                0 | 1 => Value::Null,
+                2 => json!({"error": "NA"}),
+                3 => json!("missing"),
+                _ => hex_f64(whole(rng, 0, 50)),
+            };
+        }
+    }
+    cells[top][left] = json!("A");
+    cells[last][right] = hex_f64(0.0);
+    out[0] = json!({"range": cells});
+    if let Some(mode) = out.get_mut(1) {
+        *mode = hex_f64(whole(rng, 0, 3));
+    }
+    if let Some(mode) = out.get_mut(2) {
+        *mode = if trim { hex_f64(whole(rng, 0, 3)) } else { json!(rng.chance(0.5)) };
+    }
+}
+
 /// A part of `text`, by whole characters.
 fn part(text: &str, rng: &mut Rng) -> String {
     let letters: Vec<char> = text.chars().collect();
@@ -370,6 +398,10 @@ pub fn fit(spec: &MergedSpec, out: &mut [Value], rng: &mut Rng) {
     }
     if matches!(function, "NETWORKDAYS" | "NETWORKDAYS.INTL" | "WORKDAY" | "WORKDAY.INTL") && rng.chance(0.75) {
         holidays(function, out, rng);
+        return;
+    }
+    if matches!(function, "TRIMRANGE" | "TOCOL" | "TOROW") && rng.chance(0.65) {
+        import_table(function == "TRIMRANGE", out, rng);
         return;
     }
     if let (Some(0), Some(1), Some(2)) = (named("database"), named("field"), named("criteria")) {
@@ -658,6 +690,34 @@ mod tests {
                 }
             }
             assert!(changed.iter().all(|&n| n > 0), "{function}: {changed:?}");
+        }
+    }
+
+    #[test]
+    fn ordinary_imports_lose_blank_borders_or_skip_gaps_and_errors() {
+        use crate::fuzz::smart::excel;
+        let settings = excel::usual_settings();
+        for function in ["TRIMRANGE", "TOCOL", "TOROW"] {
+            let cases = everyday_cases(function, 53);
+            // Stop after the first example. Each input can fill many spill cells.
+            let answers = cases.chunks(6).flat_map(|part| excel::ours(part, &settings));
+            let reached = cases.iter().zip(answers).any(|(case, answer)| {
+                let Some(rows) = case.args[0]["range"].as_array() else { return false };
+                let Some(spill) = answer["spill"].as_array() else { return false };
+                let (height, width) = (rows.len(), rows[0].as_array().unwrap().len());
+                if height < 2 || width < 2 {
+                    return false;
+                }
+                let (h, w) = (spill.len(), spill[0].as_array().unwrap().len());
+                if function == "TRIMRANGE" {
+                    return h < height && w < width;
+                }
+                let cells = rows.iter().flat_map(|row| row.as_array().unwrap());
+                let blanks = cells.clone().filter(|v| v.is_null()).count();
+                let errors = cells.filter(|v| v.get("error").is_some()).count();
+                blanks > 0 && errors > 0 && h * w + blanks + errors == height * width
+            });
+            assert!(reached, "{function} did not exercise the import");
         }
     }
 
