@@ -924,10 +924,15 @@ mod tests {
             ("=INDIRECT(\"Table1[Qty]\")", None),
             ("=LET(Table1,2,Table1*3)", None),
             ("=[Qty]*2", None),
+            // A worksheet may have the table's name.
+            ("=SUM(Table1[Qty])+Table1!A1", Some("=SUM(Orders[Qty])+Table1!A1")),
+            ("=SUM(Table1[Qty],'Table1'!$A$1:$B$2,Table1:Sheet9!A1)", Some("=SUM(Orders[Qty],'Table1'!$A$1:$B$2,Table1:Sheet9!A1)")),
+            ("=Table1!A1+Table1!Rate", None),
         ] {
             assert_eq!(rename_table(before, "Table1", "Orders").unwrap().as_deref(), after, "{before}");
         }
         assert!(rename_table("=SUM(Sheet1!Table1[Qty])", "Table1", "Orders").is_err());
+        assert!(rename_table("=SUM(Table1!Table1[Qty])", "Table1", "Orders").is_err());
     }
 
     /// Convert to Range: "all cell references change to their equivalent absolute A1 style references" (Microsoft,
