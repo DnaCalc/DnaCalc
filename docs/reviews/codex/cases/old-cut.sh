@@ -19,23 +19,24 @@ fn price_windows() -> (Page, Page) {
     (source, dest)
 }
 
+fn reopen(page: &Page) -> Page {
+    let mut bytes = Vec::new();
+    page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        book.save_copy(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+    });
+    let saved = Page::open();
+    saved.session.open("Prices.xlsx".into(), bytes);
+    saved.settle();
+    assert_eq!(saved.session.stamp().unwrap().model.0, 0);
+    saved
+}
+
 fn saved_prices(source: &Page, dest: &Page) -> ([String; 5], Option<String>) {
     source.settle();
     let cells = |a: &Page, b: &Page| [
         a.shown(a.at(1, 1)), a.shown(a.at(2, 1)),
         b.shown(b.at(1, 2)), b.shown(b.at(2, 2)), b.shown(b.at(4, 2)),
     ];
-    let reopen = |page: &Page| {
-        let mut bytes = Vec::new();
-        page.host.with_session(calc_skin::SelectionCause::Open, |book| {
-            book.save_copy(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
-        });
-        let saved = Page::open();
-        saved.session.open("Prices.xlsx".into(), bytes);
-        saved.settle();
-        assert_eq!(saved.session.stamp().unwrap().model.0, 0);
-        saved
-    };
     let live = cells(source, dest);
     let (a, b) = (reopen(source), reopen(dest));
     let saved = cells(&a, &b);
@@ -231,6 +232,69 @@ fn quick_copy() {
         assert!(dest.press("Ctrl+y", Focus::Stage));
         assert_eq!(saved_prices(source, dest), saved);
         assert_eq!(saved, (["17", "29", "7", "40", "47"].map(String::from), formula));
+    }
+}
+
+#[test]
+fn sheet_prices() {
+    use calc_skin::grid::{Key, Sheet};
+    let tabs = |page: &Page| {
+        let sheets = page.session.summary().unwrap().sheets;
+        assert_eq!(sheets.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Sheet2", "Sheet1"]);
+        [sheets[0].sheet, sheets[1].sheet]
+    };
+    let at = |sheet: Sheet, col| Key(sheet.0, sheet.1, 1, col);
+    let read = |page: &Page| tabs(page).map(|sheet| [1, 2].map(|col| page.shown(at(sheet, col))));
+    let group = |page: &Page| {
+        let both = tabs(page);
+        page.host.runtime().activate_workbook(page.host.shown_workbook().unwrap());
+        page.session.select_cell(at(both[0], 1));
+        page.settle();
+        page.session.group_worksheets(both.to_vec());
+        page.settle();
+        assert_eq!(page.session.selection().unwrap().grouped, both);
+        assert_eq!(page.session.active(), Some(at(both[0], 1)));
+    };
+    for from_file in [false, true] {
+        let book = Page::open();
+        enter(&book, 1, 1, "29");
+        assert!(book.press("Shift+F11", Focus::Stage));
+        clipboard(&book);
+        book.session.select_cell(at(tabs(&book)[0], 1));
+        book.settle();
+        paste(&book, "17");
+        let file = reopen(&book);
+        assert_eq!(read(&book), read(&file));
+        let source = if from_file { &file } else { &book };
+        assert_eq!(read(source), [["17", ""], ["29", ""]]);
+        source.host.keep_to_own_window(&Default::default());
+        let other = source.host.make_empty_beside().unwrap();
+        let dest = Page::on(source.host.beside(other).unwrap(), dna_view_classic::install, Default::default());
+        clipboard(&dest);
+        enter(&dest, 1, 2, "=A1*3");
+        assert!(dest.press("Shift+F11", Focus::Stage));
+        dest.session.select_cell(at(tabs(&dest)[0], 2));
+        dest.settle();
+        paste(&dest, "=A1*2");
+        let before = read(&dest);
+        assert_eq!(before, [["", "0"], ["", "0"]]);
+        let held = clipboard(source);
+        group(source);
+        assert!(source.press("Ctrl+C", Focus::Stage));
+        let text = held.take().unwrap();
+        assert_eq!(text, "17\r\n");
+        group(&dest);
+        assert!(dest.session.copy_mark().is_some_and(|mark| mark.elsewhere));
+        paste(&dest, &text);
+        let live = read(&dest);
+        println!("reopened source={from_file}, {:?} to {:?}: {live:?}", tabs(source), tabs(&dest));
+        assert_eq!(read(&reopen(&dest)), live);
+        assert!(dest.press("Ctrl+z", Focus::Stage));
+        assert_eq!(read(&dest), before);
+        assert!(dest.press("Ctrl+y", Focus::Stage));
+        assert_eq!(read(&reopen(&dest)), live);
+        assert_eq!(read(source), [["17", ""], ["29", ""]]);
+        assert_eq!(live, [["17", "34"], ["29", "87"]]);
     }
 }
 RS
