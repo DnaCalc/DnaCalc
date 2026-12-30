@@ -1,0 +1,33 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-shiftends-clip",
+  "shape": [
+    "shiftends"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "SUM function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/sum-function",
+    "statement": "SUM can adjust a range when rows or columns are inserted or deleted within it. Compare the boundaries after reversing the edit."
+  },
+  "description": "Insert a row that pushes the lower end to the bottom of the grid, then remove that row. Compare an area ending one row earlier.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": "=ROWS(A1048574:A1048575)",
+          "C1": "=ROWS(A1048573:A1048574)",
+          "D1": "=FORMULATEXT(B1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["insert-rows","Grid",2,1],
+    ["delete-rows","Grid",2,1],
+    ["formula","Grid!B1","=ROWS(A1048574:A1048575)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

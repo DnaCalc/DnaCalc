@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-shiftends-separate",
+  "shape": [
+    "shiftends"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Excel specifications and limits",
+    "url": "https://support.microsoft.com/en-us/excel/excel-specifications-and-limits",
+    "statement": "Excel has 1,048,576 rows and 16,384 columns. Test whether a surviving area retains the worksheet boundary when rows or columns are removed."
+  },
+  "description": "Write the sheet name on both ends of the last two cells, then delete an earlier row and enter a new last value.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=ROWS('Data Set'!A1048575:A1048576)",
+          "B1": "=ROWS('Data Set'!A1048575:'Data Set'!A1048576)",
+          "A2": "=SUM('Data Set'!A1048575:A1048576)",
+          "B2": "=SUM('Data Set'!A1048575:'Data Set'!A1048576)"
+        }
+      },
+      {
+        "name": "Data Set",
+        "cells": {
+          "A1048575": 2,
+          "A1048576": 5
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["delete-rows","Data Set",2,1],
+    ["set","Data Set!A1048576",13],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

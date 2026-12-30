@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-shiftends-partial",
+  "shape": [
+    "shiftends"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "How to correct a #REF! error",
+    "url": "https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error",
+    "statement": "A range can survive deletion where an individual reference becomes invalid. Compare a single sheet name with a sheet name on each endpoint."
+  },
+  "description": "Delete only A2 and shift cells left. Compare the replacement at the corner with the remaining area.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SUM('Data Set'!A2:'Data Set'!B4)",
+          "B1": "=SUM('Data Set'!A2:B4)"
+        }
+      },
+      {
+        "name": "Data Set",
+        "cells": {
+          "A2": 2,
+          "A3": 3,
+          "A4": 5,
+          "B2": 7,
+          "B3": 11,
+          "B4": 13
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["delete-cells","Data Set!A2","cols"],
+    ["set","Data Set!A2",17],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

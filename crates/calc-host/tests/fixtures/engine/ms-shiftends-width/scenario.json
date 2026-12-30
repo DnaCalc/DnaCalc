@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-shiftends-width",
+  "shape": [
+    "shiftends"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "COLUMNS function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/columns-function",
+    "statement": "COLUMNS counts the columns in a reference. Compare the last cell with a one-cell area after deleting columns to its left."
+  },
+  "description": "Delete two columns to the left of XFD. Check the new width and write into both vacant columns.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=COLUMNS('Data Set'!XFD1:XFD1)",
+          "A2": "=SUM('Data Set'!XFD1:XFD1)",
+          "A3": "='Data Set'!XFD1",
+          "A4": "=COLUMNS('Data Set'!XFD:XFD)"
+        }
+      },
+      {
+        "name": "Data Set",
+        "cells": {
+          "XFC1": 2,
+          "XFD1": 5
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["delete-cols","Data Set",2,2],
+    ["set","Data Set!XFD1",13],
+    ["set","Data Set!XFC1",23],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
