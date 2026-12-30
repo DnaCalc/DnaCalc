@@ -1,0 +1,6 @@
+A1 = "<p><name xml:lang='en'>Book</name><name xml:lang='fr'>Livre</name></p>"
+=IFERROR(FILTERXML(A1,"//name[lang('fr')]"),FILTERXML(A1,"//name[1]"))
+=FILTERXML(A1,"//name[lang('fr')]")
+=FILTERXML("<x xml:lang='en'>5</x>","/x[lang('en')]")
+=FILTERXML(A1,"//name[@xml:lang='fr']")
+=FILTERXML(A1,"//name[2]")
