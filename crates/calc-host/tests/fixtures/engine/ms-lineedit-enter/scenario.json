@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lineedit-enter",
+  "shape": [
+    "lineedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.Formula2",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.formula2",
+    "statement": "Formula2 sets a formula using array evaluation. Enter an intersection after opening the workbook and change its common cell."
+  },
+  "description": "Enter the intersection using Formula2 with a range named Rate. Edit the shared input.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A4": 2,
+          "A5": 4,
+          "A6": 8,
+          "B4": 20,
+          "B5": 40,
+          "B6": 80,
+          "D1": "=0",
+          "E1": "=ISFORMULA(D1)",
+          "F1": "=IFERROR(FORMULATEXT(D1),\"lost\")",
+          "G1": "=D1*10"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Rate",
+        "refers_to": "=Grid!$A$4:$A$6"
+      },
+      {
+        "name": "Band",
+        "refers_to": "=Grid!$A$5:$B$5"
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!D1","=SUM(Band Rate)"],
+    ["set","Grid!A5",9],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

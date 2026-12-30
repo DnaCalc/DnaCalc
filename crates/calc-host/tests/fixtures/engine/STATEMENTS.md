@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **1557 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1580 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 1557 or select a group](#run-from-the-repository-root).
+[Run all 1580 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,67 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### When Rate is both a range name and a function
+
+**A correct opening value can hide a missing formula.** In [Bare](ms-lineedit-bare/scenario.json), Rate is A4:A6 and Band is A5:B5. Excel reads `=SUM(Band Rate)` as the sum of the one cell in both ranges, A5. Excel saves 4 in D1. DNA Calc also shows 4, but ISFORMULA is already false at step 0. Set A5 to 9. Excel gives 9 and its dependent gives 90. DNA Calc keeps 4 and 40 through full calculation and rebuild. [Changing just the name to FixedRate](ms-lineedit-neutral/scenario.json) makes both engines agree.
+
+[Excel TV](https://excel.tv/intersection-operator-with-named-ranges-excel-tips-and-tricks/) demonstrates a two-way lookup using a space between names. [Microsoft](https://support.microsoft.com/en-us/excel/calculation-operators-and-precedence-in-excel) describes that space as the intersection of two references. We varied whether a name doubles as the spelling of a function, where it appears, and how the formula enters the workbook.
+
+The [entry check](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/entry.rs#L552-L578) treats a bare function spelling as an invalid intersection operand, including under parentheses. The [worksheet loader](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-doc/src/load/sheet.rs#L427-L458) can retain the cached scalar of a rejected formula as a constant. These are implementation clues. In [the saved file](ms-lineedit-bare/book.xlsx), D1 contains both `SUM(Band Rate)` and its cached 4. The DNA Calc replay reports a constant.
+
+**Which expressions stay live**
+
+- [Operators](ms-lineedit-operators/scenario.json) puts Rate on either side of the space and also pairs it with a literal address. In Excel the common cell moves to A6 when row 5 is inserted. Writing 13 into the new row leaves the result alone. Writing 17 into A6 updates it. DNA Calc keeps 4. The colon, union and ordinary SUM of Rate still track edits in both engines.
+- [Methods](ms-lineedit-methods/scenario.json) compares the bare name with parentheses, INDEX, an alias and the [INDIRECT lookup technique](https://trumpexcel.com/intersect-operator-in-excel/). Parentheses alone leave the discrepancy in place. The alias and the two functions retain the dependency. Both engines agree when the [intersection is defined in a name](ms-lineedit-definition/scenario.json) or [Rate is local to LET](ms-lineedit-local/scenario.json). The saved LET formula qualifies the local variable as `_xlpm.Rate`.
+- [Missing](ms-lineedit-missing/scenario.json) begins with disjoint areas. Moving Band turns the cached `#NULL!` into 4 and then 9 in Excel. DNA Calc retains the error. [Branch](ms-lineedit-branch/scenario.json) starts with 5 in the other IF branch. Selecting the intersection later gives 9 in Excel and 5 in DNA Calc.
+- [Relative](ms-lineedit-relative/scenario.json) is the structural edit that led to this group. The sum over the overlap of Growing and Fixed starts at 14. Deleting the first row of Growing, its absolute endpoint, takes Excel to `#REF!` while DNA Calc keeps 14. Summing Fixed alone gives 12 in both. [Manual](ms-lineedit-manual/scenario.json) calculates D1 alone at step 4. Excel updates D1 to 9, then G1 to 90 only on the next reader calculation. Deleting the crossing row and calculating the sheet yields `#REF!` in both Excel cells. DNA Calc stays at 4 and 40. [Drop](ms-lineedit-drop/scenario.json) removes Rate completely and redirects it to column B. Excel gives `#NAME?`, then 40 and 67. DNA Calc keeps 4.
+
+**Opening, entering and renaming**
+
+- The driver uses [Formula2](https://learn.microsoft.com/en-us/office/vba/api/excel.range.formula2) for [formula entry](ms-lineedit-enter/scenario.json) and [Formula](https://learn.microsoft.com/en-us/office/vba/api/excel.range.formula) for [type](ms-lineedit-type/scenario.json). Excel accepts both and DNA Calc refuses both edits at step 1. [FixedRate](ms-lineedit-ordinary/scenario.json) enters normally.
+- [Days on open](ms-lineedit-days-open/scenario.json) and [Days on entry](ms-lineedit-days-enter/scenario.json) use the same expression. Both engines retain and update the saved Days formula. Enter it after opening and DNA Calc refuses it. See the [separate check for function spellings in a file](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/entry.rs#L693-L711).
+- [Rename](ms-lineedit-rename/scenario.json) changes Rate to FixedRate. After the rename, editing A5 still gives 9 versus 4. Re-entering the formula with its new spelling restores agreement. [Reverse](ms-lineedit-reverse/scenario.json) introduces Rate by renaming FixedRate. Excel updates the formula text, while DNA Calc [refuses the rename](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/name_change.rs#L337-L348). Compare a [neutral rename](ms-lineedit-retitle/scenario.json) and the [same new name in SUM alone](ms-lineedit-simple-rename/scenario.json).
+
+**The size of the overlap at open**
+
+[Grow](ms-lineedit-grow/scenario.json) starts with one cell in common. [Spill](ms-lineedit-spill/scenario.json) starts with two. Both use `=Rate Band` and then expand to three cells before shrinking to one. With one cell initially, DNA Calc reports a constant and keeps 4 while the Excel sum reaches 19. With two cells initially, DNA Calc refuses to compile the array formula at open (`IntersectionOperand`). [Resize](ms-lineedit-resize/scenario.json) uses FixedRate for the same two-cell start. Both engines follow the change from 2 rows to 3 and then 1. The saved array extents in D1 are `D1` in Grow and `D1:D2` in Spill and Resize.
+
+Ten workbooks show formula or value mismatches, eight match throughout and five encounter refusals. The 107 refused readings come from three entry operations, one rename and one array formula that cannot compile. The replay also reports six differing spill cell readings. Repeated readings of affected cells are included in those counts.
+
+Replay the group with the following command.
+
+```powershell
+cargo xtask scenario --case ms-lineedit-bare --case ms-lineedit-branch --case ms-lineedit-days-enter --case ms-lineedit-days-open --case ms-lineedit-definition --case ms-lineedit-drop --case ms-lineedit-enter --case ms-lineedit-grow --case ms-lineedit-local --case ms-lineedit-manual --case ms-lineedit-methods --case ms-lineedit-missing --case ms-lineedit-neutral --case ms-lineedit-operators --case ms-lineedit-ordinary --case ms-lineedit-relative --case ms-lineedit-rename --case ms-lineedit-resize --case ms-lineedit-retitle --case ms-lineedit-reverse --case ms-lineedit-simple-rename --case ms-lineedit-spill --case ms-lineedit-type --out target/lineedit
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `727c33869171` were compared across 23 workbooks and 140 states. Of 730 formula readings, 356 matched and 267 differed. DNA Calc refused 107 readings. A fresh Excel session reproduced all 140 states in 23 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Excel TV / Using the Intersection Operator with Named Ranges](https://excel.tv/intersection-operator-with-named-ranges-excel-tips-and-tricks/) | [ms-lineedit-bare](ms-lineedit-bare/scenario.json) | Edit the one cell common to Band and Rate. Check formula identity and the first dependent. | 11 | 0 |
+| [DNA Calc / Stored formula repair](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-doc/src/load/sheet.rs#L427-L458) | [ms-lineedit-branch](ms-lineedit-branch/scenario.json) | Open with the intersection in an unused IF branch and then select it. Inspect the value saved from the first branch. | 19 | 0 |
+| [DNA Calc / Catalogue lookup on load](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/entry.rs#L693-L711) | [ms-lineedit-days-enter](ms-lineedit-days-enter/scenario.json) | Enter the intersection using Formula2 with a range named Days. Edit the shared input. | 0 | 16 |
+| [DNA Calc / Catalogue lookup on load](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/entry.rs#L693-L711) | [ms-lineedit-days-open](ms-lineedit-days-open/scenario.json) | Open the saved intersection with a range named Days. Edit the shared input. | 0 | 0 |
+| [Microsoft / Names in formulas](https://support.microsoft.com/en-us/excel/names-in-formulas) | [ms-lineedit-definition](ms-lineedit-definition/scenario.json) | Use the intersection as a defined formula instead of putting the space operator in the worksheet cell. | 0 | 0 |
+| [Microsoft / Names in formulas](https://support.microsoft.com/en-us/excel/names-in-formulas) | [ms-lineedit-drop](ms-lineedit-drop/scenario.json) | Remove the definition and bind the same spelling to column B. Observe the error and its recovery. | 24 | 0 |
+| [Microsoft / Range.Formula2](https://learn.microsoft.com/en-us/office/vba/api/excel.range.formula2) | [ms-lineedit-enter](ms-lineedit-enter/scenario.json) | Enter the intersection using Formula2 with a range named Rate. Edit the shared input. | 0 | 16 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-lineedit-grow](ms-lineedit-grow/scenario.json) | Open with one common cell and expand to three. Contrast the same expression opened with two cells. | 35 | 0 |
+| [Microsoft / LET function](https://support.microsoft.com/en-us/excel/functions/let-function) | [ms-lineedit-local](ms-lineedit-local/scenario.json) | Bind Rate inside LET instead of defining a workbook name. Compare an ordinary local label. | 0 | 0 |
+| [Microsoft / Excel Recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-lineedit-manual](ms-lineedit-manual/scenario.json) | Calculate readers first, then the intersection, then its readers again. Delete the crossing row and recreate the address. | 51 | 0 |
+| [TrumpExcel / Intersect Operator in Excel](https://trumpexcel.com/intersect-operator-in-excel/) | [ms-lineedit-methods](ms-lineedit-methods/scenario.json) | Compare grouping, INDEX, INDIRECT and a second name for the same range. Redirect the other operand. | 35 | 0 |
+| [Correct a #NULL! error](https://support.microsoft.com/en-us/excel/correct-a-null-error) | [ms-lineedit-missing](ms-lineedit-missing/scenario.json) | Start with disjoint names, move Band over the data, then separate them again. | 22 | 0 |
+| [Excel TV / Using the Intersection Operator with Named Ranges](https://excel.tv/intersection-operator-with-named-ranges-excel-tips-and-tricks/) | [ms-lineedit-neutral](ms-lineedit-neutral/scenario.json) | Edit the one cell common to Band and FixedRate. Check formula identity and the first dependent. | 0 | 0 |
+| [Microsoft / Calculation operators and precedence](https://support.microsoft.com/en-us/excel/calculation-operators-and-precedence-in-excel) | [ms-lineedit-operators](ms-lineedit-operators/scenario.json) | Compare intersection in both orders with a range, a union and the name alone. Move the crossing row and then change it. | 33 | 0 |
+| [Microsoft / Range.Formula2](https://learn.microsoft.com/en-us/office/vba/api/excel.range.formula2) | [ms-lineedit-ordinary](ms-lineedit-ordinary/scenario.json) | Enter the intersection using Formula2 with a range named FixedRate. Edit the shared input. | 0 | 0 |
+| [DNA Calc / Mixed range endpoints](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/reference/transform.rs#L869-L877) | [ms-lineedit-relative](ms-lineedit-relative/scenario.json) | Delete the fixed end of a mixed range named Growing. Compare the overlap with a plain sum of the same fixed block. | 27 | 0 |
+| [Microsoft / Names in formulas](https://support.microsoft.com/en-us/excel/names-in-formulas) | [ms-lineedit-rename](ms-lineedit-rename/scenario.json) | Rename the colliding name and change its input before re-entering the formula under the new spelling. | 10 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-lineedit-resize](ms-lineedit-resize/scenario.json) | Resize the overlap with FixedRate from two cells to three and then one. Check the spill and former children. | 0 | 0 |
+| [DNA Calc / Checking an intersection operand](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/entry.rs#L552-L578) | [ms-lineedit-retitle](ms-lineedit-retitle/scenario.json) | Rename a neutral operand to another neutral spelling, edit the crossing cell and insert a row. | 0 | 0 |
+| [DNA Calc / Checking an intersection operand](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/entry.rs#L552-L578) | [ms-lineedit-reverse](ms-lineedit-reverse/scenario.json) | Introduce the same spelling by renaming a live reference after opening. Edit the input and move its row. | 0 | 24 |
+| [DNA Calc / Checking an intersection operand](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/entry.rs#L552-L578) | [ms-lineedit-simple-rename](ms-lineedit-simple-rename/scenario.json) | Rename to Rate where the name is used only as a SUM argument. | 0 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-lineedit-spill](ms-lineedit-spill/scenario.json) | Resize the overlap with Rate from two cells to three and then one. Check the spill and former children. | 0 | 35 |
+| [Microsoft / Range.Formula](https://learn.microsoft.com/en-us/office/vba/api/excel.range.formula) | [ms-lineedit-type](ms-lineedit-type/scenario.json) | Enter the intersection using Formula with a range named Rate. Edit the shared input. | 0 | 16 |
 
 ### What survives a filtered copy
 
@@ -3768,7 +3829,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 1557 cases against saved Excel readings.
+# Replay all 1580 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.

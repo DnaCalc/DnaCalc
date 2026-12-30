@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lineedit-bare",
+  "shape": [
+    "lineedit"
+  ],
+  "source": {
+    "author": "Excel TV",
+    "section": "Using the Intersection Operator with Named Ranges",
+    "url": "https://excel.tv/intersection-operator-with-named-ranges-excel-tips-and-tricks/",
+    "statement": "The example uses a space between two defined names to look up their common cell. Vary whether one name also spells a built-in function."
+  },
+  "description": "Edit the one cell common to Band and Rate. Check formula identity and the first dependent.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A4": 2,
+          "A5": 4,
+          "A6": 8,
+          "B5": 40,
+          "D1": "=SUM(Band Rate)",
+          "E1": "=ISFORMULA(D1)",
+          "G1": "=D1*10"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Rate",
+        "refers_to": "=Grid!$A$4:$A$6"
+      },
+      {
+        "name": "Band",
+        "refers_to": "=Grid!$A$5:$B$5"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A5",9],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
