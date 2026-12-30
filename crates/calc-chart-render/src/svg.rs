@@ -3087,13 +3087,16 @@ fn category_marks(
             })
             .collect()
     };
-    // The category axis' own gridlines stand between the categories.
-    if layout.is_none_or(|l| l.names) && let Some(stroke) = gridline_stroke(chart, category_axis, false) {
-        for p in edges_of_bands() {
+    // The minor marks of the category axis stand at the categories themselves.
+    let at_categories = || -> Vec<f64> { if at_edges { Vec::new() } else { (0..count).map(middle_of).collect() } };
+    // Its own gridlines stand between the categories, and the minor ones where its minor marks do.
+    for minor in [true, false] {
+        let Some(stroke) = gridline_stroke(chart, category_axis, minor).filter(|_| layout.is_none_or(|l| l.names)) else { continue };
+        for p in if minor { at_categories() } else { edges_of_bands() } {
             let (from, to) = if horizontal { ((x0, p), (x1, p)) } else { ((p, y0), (p, y1)) };
             let _ = write!(
                 svg,
-                "<line data-dnacalc=\"chart-gridline\" data-axis=\"{category_axis}\" data-minor=\"false\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" {stroke}/>",
+                "<line data-dnacalc=\"chart-gridline\" data-axis=\"{category_axis}\" data-minor=\"{minor}\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" {stroke}/>",
                 from.0, from.1, to.0, to.1
             );
         }
@@ -3207,10 +3210,8 @@ fn category_marks(
     }
     if layout.is_none_or(|l| l.names) {
         let between = edges_of_bands();
-        // The minor marks stand at the categories themselves.
-        let minor: Vec<f64> = if at_edges { Vec::new() } else { (0..count).map(middle_of).collect() };
         let (from, to, outward) = if horizontal { ((zero, y0), (zero, y1), -1.) } else { ((x0, zero), (x1, zero), 1.) };
-        axis_svg(&mut axes_svg, chart, category_axis, from, to, [&between, &minor], outward);
+        axis_svg(&mut axes_svg, chart, category_axis, from, to, [&between, &at_categories()], outward);
     }
     // Lines and their markers lie over the axes; columns, bars and areas stand on them.
     if matches!(plot.kind, ChartKind::Line) {
