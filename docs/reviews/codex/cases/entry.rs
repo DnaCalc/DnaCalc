@@ -989,3 +989,60 @@ fn manual_sort() {
         assert_eq!(moved.shown.value, number(100.));
     }
 }
+
+fn sales_table(columns: &[u32]) -> (SkinHost, Sheet) {
+    let (host, sheet) = blank();
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let selected = Area(at(1, 1), at(3, 2));
+    let enter = |r, c, text: &str| Change::Model(ModelChange::Enter {
+        at: at(r, c), text: text.into(), over: false,
+    });
+    {
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut commit = edits(&host, &port);
+        commit(vec![enter(1, 1, "Part"), enter(1, 2, "Sold"), enter(2, 1, "Bolt"), enter(2, 2, "20"),
+                    enter(3, 1, "Axle"), enter(3, 2, "10"), enter(5, 5, "=B2")]).unwrap();
+        commit(vec![Change::Model(ModelChange::CreateTable {
+            selected, headers: true, style: None, name: None,
+        })]).unwrap();
+        for &column in columns {
+            commit(vec![Change::Model(ModelChange::SortRows {
+                selected, keys: vec![RowSort { column, descending: false }],
+                header: true, case_sensitive: false, orders: vec![],
+            })]).unwrap();
+        }
+    }
+    (host, sheet)
+}
+
+#[test]
+fn reapply_sales() {
+    for classic in [false, true] {
+        let (host, sheet) = sales_table(&[1]);
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut commit = edits(&host, &port);
+        let top = || host.read_session(|book| {
+            let s = book.host().sheets()[0].id();
+            assert_eq!(book.host().model().definitions().tables()[0].sorted, [(1, false)]);
+            calculated(book, CellKey::new(s, 5, 5).unwrap())
+        }).unwrap();
+        assert_eq!(top(), 10.);
+        commit(vec![Change::Model(ModelChange::Enter { at: at(2, 2), text: "30".into(), over: false })]).unwrap();
+        assert_eq!(top(), 30.);
+        if classic {
+            commit(vec![Change::Model(ModelChange::ReapplyFilter { at: at(1, 2) })]).unwrap();
+        } else {
+            host.with_session(SelectionCause::Open, |book| {
+                let header = CellKey::new(book.host().sheets()[0].id(), 1, 2).unwrap();
+                let edits = calc_host::prepare_filter_reapply(book.host(), header).unwrap();
+                assert!(book.dispatch(calc_host::SkinIntent::Edit { edits }).accepted());
+                while book.has_pending_calculation() { book.advance_calculation(); }
+            });
+        }
+        port.run(Operation::Calculate { scope: SourceRef::Workbook }).unwrap();
+        while host.advance() {}
+        println!("classic={classic} E5 after Reapply and Calculate: {}", top());
+        assert_eq!(top().to_bits(), 20_f64.to_bits());
+    }
+}
