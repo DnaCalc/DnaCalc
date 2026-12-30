@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **1504 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1532 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 1504 or select a group](#run-from-the-repository-root).
+[Run all 1532 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,80 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### Reading a spill while its edges move
+
+**When one range calculation misses new cells**
+
+[Charles Williams](https://www.decisionmodels.com/calcsecretsh.htm) describes a row-by-row pass followed by dependency resolution in Range.Calculate. [Microsoft](https://learn.microsoft.com/en-us/office/vba/excel/concepts/excel-performance/excel-improving-calculation-performance) distinguishes that method from CalculateRowMajorOrder, which ignores dependencies. The [DNA Calc ordering code](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/recalc.rs#L6414-L6447) checks references against the producer and the area it fills. We tested references that first meet a spill during the requested calculation.
+
+* [New rows](ms-spillturn-newrows/scenario.json) starts with A1 equal to 1, `D3=SEQUENCE(A1,1,10)` and `H1=SUM(D4:D5)`. Switch to manual, set A1 to 3 and calculate D1:H5. At step 3 both engines show 11 and 12 in D4:D5. Excel still has 0 in H1. DNA Calc has 23. Repeating exactly the same request at step 4 gives 23 in both. Calculating the sheet on the next growth also gives 23 in both.
+* [Scope](ms-spillturn-scope/scenario.json) changes the bottom row of the target. With D1:H3 both engines give 23 even though the new cells are outside the target. With D1:H4 or D1:H5 Excel gives zero on the first request at steps 7 and 11 respectively. Ordinary calculation restores agreement.
+* [Point references](ms-spillturn-point/scenario.json) compares `SUM(D5:D5)` with `=D5`. At step 3 Excel gives 0 and 12 respectively. DNA Calc gives 12 twice. In Excel `SUM(D4,D5)` gives 23 while `SUM(D4:D5)` on either side gives 0. [Row order](ms-spillturn-roworder/scenario.json) shows the difference in H1 at step 3. Under row-major calculation at step 8 both engines agree on 0, 0, 23 from top to bottom.
+* [Shared row](ms-spillturn-shared/scenario.json) begins with D4 already occupied. At step 3 `SUM(D5:D6)` gives zero versus 12. The next formula includes D4, and both engines return 23. Repeating the first sum to its right now gives 12 in both.
+* [Reshape](ms-spillturn-reshape/scenario.json) changes three rows by two columns into two rows by three columns. A sum above D3 misses the incoming column at step 3, giving 0 versus 27. Another sum on the anchor row gives 27 in both. The outgoing row and the total of D3# also agree. [TAKE](ms-spillturn-frozen/scenario.json) keeps all four shared cells unchanged and still produces the difference at step 5.
+* [A neighbouring formula](ms-spillturn-neighbour/scenario.json) puts `SUM(D3#)` between two copies of `SUM(F3:F4)`. At step 3 Excel gives 0, 75, 27 in order. DNA Calc gives 27, 75, 27. [A name](ms-spillturn-named/scenario.json) reproduces the missed sum. Including `0*D3` in the reader restores agreement.
+* [Other readers](ms-spillturn-readers/scenario.json) see the same boundary at step 3. Excel counts two blanks and returns the XLOOKUP fallback of 42. DNA Calc counts none and finds 15. [Chain](ms-spillturn-chain/scenario.json) uses the count to size another spill. At step 3 Excel returns just 1 while DNA Calc returns 1, 2, 3. Calculating the sum alone at step 4 leaves it at 1 versus 6. Calculating the second anchor and then its sum brings both to 6 at step 6.
+
+**Growing into a cell that the spill reads**
+
+[Microsoft](https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel) describes direct and indirect circular references. The [DNA Calc implementation](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/recalc.rs#L7637-L7663) discusses when an array retains earlier values. Here the formula starts outside a cycle. An edit to the row count creates one. Iteration stays off.
+
+* [One reader](ms-spillturn-one/scenario.json) starts with A1 equal to 1, `B1=SEQUENCE(A1,1,10+B2)` and `D1=B2`. Set A1 to 2. Both engines show 11 in B2. Excel still shows 0 in D1 while DNA Calc shows 11. Even a full rebuild at step 4 leaves those results. Set A1 back to 1 at step 5. Excel keeps B2 at 11 while DNA Calc clears it.
+* In [guard](ms-spillturn-guard/scenario.json) an IF reads B2 only while the formula requests two rows. At step 1 Excel's ISBLANK reader reports TRUE and the spill sum is 10 versus FALSE and 21. Step 4 turns off the reference and both shrink. [Outside](ms-spillturn-outside/scenario.json) reads B3 instead, so the new spill stops one row short of its input. All eight readers agree.
+* [Held](ms-spillturn-held/scenario.json) also changes the starting value. B1:B2 now show 12 and 13. The formula reading B1 still gives 11 in Excel versus 12 in DNA Calc. Even after requesting one row and rebuilding, Excel still displays 12 and 13. Removing the reference at step 5 restores agreement.
+* [Rotate](ms-spillturn-rotate/scenario.json) grows from two rows by three columns to three rows by two columns. Both spills reach E5. In Excel the reader of the vacated F4 updates to zero, the reader of E4 stays at 14 even though E4 is now 13, and the reader of E5 stays at zero although E5 is 15. DNA Calc gives 0, 13 and 15. [Move](ms-spillturn-move/scenario.json) changes the starting value too. At step 1 the spill sum is 87 versus 93.
+* [Dynamic references](ms-spillturn-dynamic/scenario.json) compares three spills on the same sheet. At step 1 only the direct reference leaves Excel's readers at 0 and two rows. With either INDIRECT or OFFSET the readers show 15 and three rows in both engines. [Address](ms-spillturn-address/scenario.json) leaves INDIRECT active during the shrink. The engines agree when B2 appears at step 1. Excel keeps B2 and its readers at step 2 while DNA Calc shrinks to one row. Removing INDIRECT at step 5 restores agreement.
+* [Persist](ms-spillturn-persist/scenario.json) multiplies E5 by zero. The step 1 reader differences remain. At step 2 DNA Calc returns to D3:F4, but Excel retains D3:E5 through a rebuild. Writing zero into E5 at step 6 restores agreement. In [break](ms-spillturn-break/scenario.json) the second cell shows 11 after the requested shrink in Excel. Writing the same number there at step 4 makes it a constant and both engines give 21 in B1.
+* [Refresh](ms-spillturn-refresh/scenario.json) reproduces the difference at step 1. Calculating the anchor and readers together at step 3 leaves Excel's sum at 10 versus 21. Calculating only the readers at step 4 brings it to 21. In [rewrite](ms-spillturn-rewrite/scenario.json), re-entering the same `=B2` at step 3 brings that reader alone up to date. The other readers catch up when calculated separately.
+* [Sheet](ms-spillturn-sheet/scenario.json) and [target](ms-spillturn-target/scenario.json) switch to manual mode before the resize. At step 3, calculating the sheet or the rectangle leaves the E5 reader at 0 versus 15. Calculating just the readers restores agreement at step 4. On the second growth, the engines agree under application calculation in the first workbook and row-major calculation in the second.
+
+**When the cycle passes through a helper**
+
+[Via](ms-spillturn-via/scenario.json) changes the input to `B1=SEQUENCE(A1,1,10+C1)`, with `C1=B2`. At step 1 Excel displays 10 and 11 with C1 still at zero. DNA Calc refuses B1 and C1, reporting that dependencies or spill placement did not stabilize. At step 4 requesting one row gets past the refusal but the engines still differ on the spill extent. Moving C1's reference to B3 at step 6 restores agreement.
+
+[Helper](ms-spillturn-helper/scenario.json) puts the IF in C1. Growth produces refusals at steps 1 and 3. The intervening shrink restores agreement. In [path](ms-spillturn-path/scenario.json), calculating B1 and then C1:D1 separately avoids the refusal. At step 4 both engines show 11 in C1 and 21 in D1. All readings in this control agree.
+
+The 14 refused formula readings come from those two helper cases, including repeat calculations and dependents. The comparison counts 50 differing spill cells separately. An anchor can be marked as mismatched when only the spill extent or a child differs. All formula texts agreed.
+
+Replay the group with the following command.
+
+```powershell
+cargo xtask scenario --case ms-spillturn-address --case ms-spillturn-break --case ms-spillturn-chain --case ms-spillturn-dynamic --case ms-spillturn-frozen --case ms-spillturn-guard --case ms-spillturn-held --case ms-spillturn-helper --case ms-spillturn-move --case ms-spillturn-named --case ms-spillturn-neighbour --case ms-spillturn-newrows --case ms-spillturn-one --case ms-spillturn-outside --case ms-spillturn-path --case ms-spillturn-persist --case ms-spillturn-point --case ms-spillturn-readers --case ms-spillturn-refresh --case ms-spillturn-reshape --case ms-spillturn-rewrite --case ms-spillturn-rotate --case ms-spillturn-roworder --case ms-spillturn-scope --case ms-spillturn-shared --case ms-spillturn-sheet --case ms-spillturn-target --case ms-spillturn-via --out target/spillturn
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `727c33869171` were compared across 28 workbooks and 273 states. Of 1,583 formula readings, 1,344 matched and 225 differed. DNA Calc refused 14 readings. A fresh Excel session reproduced all 273 states in 28 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Circular references](https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel) | [ms-spillturn-address](ms-spillturn-address/scenario.json) | Keep the reference active through INDIRECT. Read the child before and after asking for one row again. | 12 | 0 |
+| [DNA Calc / Holding a previous spill at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/recalc.rs#L7637-L7663) | [ms-spillturn-break](ms-spillturn-break/scenario.json) | After requesting one row again, put the displayed value in B2 and clear it. Grow again and remove the reference. | 16 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-spillturn-chain](ms-spillturn-chain/scenario.json) | Size a second spill from the new column. Recalculate the sum of the second spill before and after refreshing its anchor. | 5 | 0 |
+| [Microsoft / Circular references](https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel) | [ms-spillturn-dynamic](ms-spillturn-dynamic/scenario.json) | Place direct, INDIRECT and OFFSET references to the same relative corner in three separate arrays. | 8 | 0 |
+| [Microsoft / Range.CalculateRowMajorOrder](https://learn.microsoft.com/en-us/office/vba/api/excel.range.calculaterowmajororder) | [ms-spillturn-frozen](ms-spillturn-frozen/scenario.json) | Keep every shared value unchanged with TAKE. Compare the outgoing and incoming sums under ordinary and row-major calculation. | 4 | 0 |
+| [Microsoft / Circular references](https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel) | [ms-spillturn-guard](ms-spillturn-guard/scenario.json) | Read B2 only when the array has two rows. Compare direct values, ISBLANK, an index, two sums and the row count. | 21 | 0 |
+| [DNA Calc / Holding a previous spill at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/recalc.rs#L7637-L7663) | [ms-spillturn-held](ms-spillturn-held/scenario.json) | Change the start value as the second row appears. Request the old height again and test whether rebuilding removes the child. | 11 | 0 |
+| [Microsoft / Circular references](https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel) | [ms-spillturn-helper](ms-spillturn-helper/scenario.json) | Put the condition in the helper. Request one row to turn off the reference and then restore the second row. | 0 | 6 |
+| [DNA Calc / Holding a previous spill at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/recalc.rs#L7637-L7663) | [ms-spillturn-move](ms-spillturn-move/scenario.json) | Change the start value as well as the dimensions. Read the anchor, its sum and the number of rows during the cycle. | 20 | 0 |
+| [DNA Calc / Ordering readers in range calculation at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/recalc.rs#L6414-L6447) | [ms-spillturn-named](ms-spillturn-named/scenario.json) | Use a named range for the new column. Add a reference to the anchor multiplied by zero. | 1 | 0 |
+| [Microsoft / Spilled range operator](https://support.microsoft.com/en-us/excel/spilled-range-operator) | [ms-spillturn-neighbour](ms-spillturn-neighbour/scenario.json) | Put a reader of D3# between identical sums. Also give a sum an explicit dependency on D3. | 1 | 0 |
+| [Microsoft / Range.Calculate](https://learn.microsoft.com/en-us/office/vba/excel/concepts/excel-performance/excel-improving-calculation-performance) | [ms-spillturn-newrows](ms-spillturn-newrows/scenario.json) | Grow a single value to three rows. Repeat the same range calculation and compare with calculating the sheet. | 1 | 0 |
+| [Microsoft / Circular references](https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel) | [ms-spillturn-one](ms-spillturn-one/scenario.json) | Grow B1 into B2, the cell it already reads. Compare B2 with a single direct reader and ask for one row again. | 7 | 0 |
+| [Microsoft / Circular references](https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel) | [ms-spillturn-outside](ms-spillturn-outside/scenario.json) | Move the reference one row beyond the new spill while keeping all eight readers. | 0 | 0 |
+| [DNA Calc / Holding a previous spill at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/recalc.rs#L7637-L7663) | [ms-spillturn-path](ms-spillturn-path/scenario.json) | Calculate a spill and the helper that feeds it in separate requests before ordinary calculation. | 0 | 0 |
+| [DNA Calc / Holding a previous spill at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/recalc.rs#L7637-L7663) | [ms-spillturn-persist](ms-spillturn-persist/scenario.json) | Keep the reference active even when multiplied by zero. Request the previous shape, rebuild, and then overwrite and clear the corner. | 13 | 0 |
+| [DNA Calc / Ordering readers in range calculation at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/recalc.rs#L6414-L6447) | [ms-spillturn-point](ms-spillturn-point/scenario.json) | Compare a one-cell range with two individual references. Repeat the same sum on the other side of the individual references. | 3 | 0 |
+| [Microsoft / Range.Calculate](https://learn.microsoft.com/en-us/office/vba/excel/concepts/excel-performance/excel-improving-calculation-performance) | [ms-spillturn-readers](ms-spillturn-readers/scenario.json) | Check whether the new column reaches a subtotal, a blank count, a lookup and several aggregates during the same calculation. | 8 | 0 |
+| [Microsoft / Worksheet and workbook calculation](https://learn.microsoft.com/en-us/office/vba/excel/concepts/excel-performance/excel-improving-calculation-performance) | [ms-spillturn-refresh](ms-spillturn-refresh/scenario.json) | Request the anchor and its readers together, then just the readers. Compare the two results with a new formula without the cycle. | 13 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-spillturn-reshape](ms-spillturn-reshape/scenario.json) | Switch a six-cell array between tall and wide. Compare readers of the arriving and departing cells with the entire spill. | 1 | 0 |
+| [DNA Calc / Holding a previous spill at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/recalc.rs#L7637-L7663) | [ms-spillturn-rewrite](ms-spillturn-rewrite/scenario.json) | Re-enter the unchanged reader in manual mode. Recalculate its neighbours without changing the spill formula. | 44 | 0 |
+| [Microsoft / Circular references](https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel) | [ms-spillturn-rotate](ms-spillturn-rotate/scenario.json) | Read a new corner through IF. Track the cells that disappear, those that stay in both shapes and the new bottom row. | 20 | 0 |
+| [Microsoft / Range.CalculateRowMajorOrder](https://learn.microsoft.com/en-us/office/vba/api/excel.range.calculaterowmajororder) | [ms-spillturn-roworder](ms-spillturn-roworder/scenario.json) | Calculate three readers and the anchor in one rectangle. Compare ordinary range calculation and row-major calculation. | 1 | 0 |
+| [Microsoft / Range.Calculate](https://learn.microsoft.com/en-us/office/vba/excel/concepts/excel-performance/excel-improving-calculation-performance) | [ms-spillturn-scope](ms-spillturn-scope/scenario.json) | End the calculation at the anchor, the first new cell or the last new cell. Reset the height between trials. | 3 | 0 |
+| [DNA Calc / Ordering readers in range calculation at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/recalc.rs#L6414-L6447) | [ms-spillturn-shared](ms-spillturn-shared/scenario.json) | Start with two rows. Include just the new row or also a cell that was already part of the spill. | 1 | 0 |
+| [Microsoft / Worksheet and workbook calculation](https://learn.microsoft.com/en-us/office/vba/excel/concepts/excel-performance/excel-improving-calculation-performance) | [ms-spillturn-sheet](ms-spillturn-sheet/scenario.json) | Compare a sheet calculation with an application calculation after the spill grows into its own input. | 5 | 0 |
+| [Microsoft / Range.CalculateRowMajorOrder](https://learn.microsoft.com/en-us/office/vba/api/excel.range.calculaterowmajororder) | [ms-spillturn-target](ms-spillturn-target/scenario.json) | Calculate the spill and its readers together, then just the readers. Repeat the growth using row-major calculation. | 5 | 0 |
+| [Microsoft / Circular references](https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel) | [ms-spillturn-via](ms-spillturn-via/scenario.json) | Route the new child through C1. Test ordinary calculation, a rebuild, shrinking and moving the helper reference away. | 1 | 8 |
 
 ### When a blank changes the multiple and overflow changes the count
 
@@ -3632,7 +3706,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 1504 cases against saved Excel readings.
+# Replay all 1532 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.

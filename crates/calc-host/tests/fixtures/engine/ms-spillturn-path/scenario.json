@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-spillturn-path",
+  "shape": [
+    "spillturn"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Holding a previous spill at 727c33869",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/recalc.rs#L7637-L7663",
+    "statement": "The code describes retaining a previous spill under the circular reference rule. Check the cells of the spill and its readers separately when an edit introduces a cycle."
+  },
+  "description": "Calculate a spill and the helper that feeds it in separate requests before ordinary calculation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B1": "=SEQUENCE(A1,1,10+C1)",
+          "C1": "=B2",
+          "D1": "=SUM(B1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",2],
+    ["calculate-range","Grid!B1"],
+    ["calculate-range","Grid!C1:D1"],
+    ["calculate"],
+    ["set","Grid!A1",1],
+    ["calc-mode","automatic"],
+    ["formula","Grid!C1","=B3"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

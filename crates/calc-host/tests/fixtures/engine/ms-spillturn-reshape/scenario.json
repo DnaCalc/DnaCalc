@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-spillturn-reshape",
+  "shape": [
+    "spillturn"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Dynamic array formulas and spilled array behavior",
+    "url": "https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior",
+    "statement": "An array formula places its results in neighbouring cells. Follow separate readers when an edit changes which cells it fills."
+  },
+  "description": "Switch a six-cell array between tall and wide. Compare readers of the arriving and departing cells with the entire spill.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "D3": "=SEQUENCE(A1,5-A1,10)",
+          "H1": "=SUM(F3:F4)",
+          "H2": "=SUM(D5:E5)",
+          "H3": "=SUM(F3:F4)",
+          "H4": "=F4",
+          "H5": "=SUM(D3#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",2],
+    ["calculate-range","Grid!D1:H5"],
+    ["calculate-range","Grid!D1:H5"],
+    ["set","Grid!A1",3],
+    ["calculate-range","Grid!D1:H5"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
