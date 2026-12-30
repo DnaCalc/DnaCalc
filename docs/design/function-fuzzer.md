@@ -56,6 +56,8 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    one character at a time, in whole clusters, or starting a cluster inside a flag.
    FILTERXML gets orders with repeated fields and labels in two languages. A path can read
    the language attribute directly or use XPath's `lang()` to include inherited languages.
+   A log puts a plain date before a timestamp in either elements or attributes. A
+   comparison of the whole column then checks how both values were read.
    A document with a path counts as everyday up to the length of a single Excel text
    literal. Just the tags of a few orders can take more than the usual 100 bytes.
 

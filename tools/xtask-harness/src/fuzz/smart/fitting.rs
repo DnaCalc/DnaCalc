@@ -337,6 +337,23 @@ fn xml_labels(rng: &mut Rng) -> [Value; 2] {
     [list.into(), format!("//{tag}[{test}]").into()]
 }
 
+/// A date followed by a timestamp from a log. Ask for both in one
+/// column so a change of type is visible even when the first date agrees.
+fn xml_times(rng: &mut Rng) -> [Value; 2] {
+    let month = rng.gen_i64_inclusive(1, 12);
+    let day = rng.gen_i64_inclusive(1, 27);
+    let hour = rng.gen_i64_inclusive(0, 23);
+    let minute = rng.pick(&["00", "15", "30", "45"]);
+    let suffix = rng.pick(&["", ":00", ":00Z"]);
+    let date = format!("2024-{month:02}-{day:02}");
+    let time = format!("2024-{month:02}-{:02}T{hour:02}:{minute}{suffix}", day + 1);
+    if rng.chance(0.5) {
+        [format!("<log><at>{date}</at><at>{time}</at></log>").into(), "//at".into()]
+    } else {
+        [format!("<log><entry at='{date}'/><entry at='{time}'/></log>").into(), "//entry/@at".into()]
+    }
+}
+
 /// A list and a path into it. Put plain and signed numbers in the same list
 /// so a comparison in the path can select a different set than one on the sheet.
 fn xml(rng: &mut Rng) -> [Value; 2] {
@@ -361,6 +378,7 @@ fn xml(rng: &mut Rng) -> [Value; 2] {
         5 => format!("//{tag}[@amount>0]"),
         6 => format!("//{tag}[.>0]"),
         7 => format!("//{tag}[substring(.,2)='{suffix}']/@id"),
+        8 if rng.chance(0.8) => return xml_times(rng),
         _ => format!("//{tag}"),
     };
     let values =
@@ -993,6 +1011,32 @@ mod tests {
             assert!(answers.iter().any(|answer| answer["value"].as_str().is_some_and(|s| s.starts_with(kind))));
         }
         assert!(answers.iter().any(|a| a["spill"].is_null() && a["value"].as_str().is_some_and(|s| s.starts_with("0x"))));
+    }
+
+    #[test]
+    fn log_times_select_both_entries_from_elements_and_attributes() {
+        use crate::fuzz::smart::excel;
+        let mut rng = Rng::from_seed(97);
+        let logs: Vec<_> = (0..48).map(|_| Case {
+            function: "FILTERXML".into(), args: super::xml_times(&mut rng).to_vec(), typed: 0, edge: false,
+        }).collect();
+        let answers = excel::ours(&logs, &excel::usual_settings());
+        for path in ["//at", "//entry/@at"] {
+            let mut forms = [false; 3];
+            for (case, result) in logs.iter().zip(&answers).filter(|(c, _)| c.args[1] == path) {
+                assert_eq!(result["spill"].as_array().unwrap().len(), 2);
+                assert!(result["value"].as_str().unwrap().starts_with("0x"));
+                let stamp = case.args[0].as_str().unwrap().split_once('T').unwrap().1;
+                let kind = match (stamp.matches(':').count(), stamp.contains('Z')) {
+                    (1, false) => 0,
+                    (2, false) => 1,
+                    (2, true) => 2,
+                    _ => panic!("unexpected log time {stamp}"),
+                };
+                forms[kind] = true;
+            }
+            assert_eq!(forms, [true; 3]);
+        }
     }
 
     #[test]
