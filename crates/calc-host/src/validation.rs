@@ -414,7 +414,7 @@ impl HostState {
                     DetachedEvaluationContext::new(
                         &self.engine,
                         &self.model,
-                        DetachedReadPolicy::PublishedValues,
+                        DetachedReadPolicy::DisplayedValues,
                     )
                 } else {
                     DetachedEvaluationContext::new_with_numeric_mode(
@@ -962,7 +962,7 @@ impl HostState {
             Some(context) => context,
             None => {
                 owned = if self.shows_waiting_values() {
-                    DetachedEvaluationContext::new(&self.engine, &self.model, DetachedReadPolicy::PublishedValues)
+                    DetachedEvaluationContext::new(&self.engine, &self.model, DetachedReadPolicy::DisplayedValues)
                 } else {
                     DetachedEvaluationContext::new_with_numeric_mode(
                         &self.engine,
