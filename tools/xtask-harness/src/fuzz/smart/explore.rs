@@ -82,7 +82,7 @@ fn too_large(answer: &str) -> bool {
         Some((rows.parse().ok()?, rest.split_once(',')?.0.parse().ok()?))
     };
     let shape = answer.strip_prefix("array:{\"array\":{\"rows\":").and_then(size);
-    shape.is_some_and(|(rows, columns)| rows > 64 || columns > 64 || rows * columns > 2000)
+    shape.is_some_and(|(rows, columns)| super::case::too_many_cells(rows, columns))
 }
 
 /// A case to ask, with the arm that made it.
@@ -173,7 +173,8 @@ impl<'a> Explorer<'a> {
     fn sound(&self, case: &Case) -> bool {
         let spec = &self.maker.spec.merged;
         // A call that is never sent is not looked at either: VDB over 1E+16 periods keeps our own code busy too.
-        !crate::fuzz::known::excel_hang_risk(&case.function, &case.args)
+        !case.asks_for_large_array()
+            && !crate::fuzz::known::excel_hang_risk(&case.function, &case.args)
             && !crate::fuzz::known::asked_as_sets(&case.function, &case.args)
             && super::named::operand(case).is_ok()
             && (!case.has_branch() || case.alone().is_ok())

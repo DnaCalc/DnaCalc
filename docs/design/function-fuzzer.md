@@ -87,8 +87,10 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    the last visit, behaviour not yet settled, and what a second of Excel's time gave in the function's last three visits,
    drawn towards that of functions with the same traits. One visit in four goes to the function that has waited longest.
    The service reads at most 64 rows and 64 columns of a spill. The fuzzer checks both dimensions
-   of the local result, including for the everyday sample and neighbours of a difference. Excel
-   can spill a different size. A spill it cannot return still counts as unread.
+   of the local result, including for the everyday sample and neighbours of a difference.
+   For SEQUENCE and EXPAND it also checks the requested counts before evaluation and
+   confirmation. A refusal can otherwise hide the size of the array. Excel can spill a
+   different size. A spill it cannot return still counts as unread.
 
 5. **Excel is asked sheets of up to 128 cases** (32 after a deadline missed within the hour, 16 after a second), behind all
    other work, and never a case with a record of stopping it (`cell_never.rs`, `fuzz/known.rs`). When a sheet misses its

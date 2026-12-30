@@ -12,6 +12,11 @@ pub const BAND: usize = 70;
 
 const LAST_COLUMN: u32 = 16_384;
 
+/// The service bounds each axis. We also limit the total cost of reading a spill.
+pub(super) fn too_many_cells(rows: usize, columns: usize) -> bool {
+    rows > 64 || columns > 64 || rows * columns > 2000
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Case {
     pub function: String,
@@ -93,6 +98,23 @@ fn typed_argument(arg: &Value) -> Option<String> {
 }
 
 impl Case {
+    /// A refused array has no result size to check. Look at explicit counts
+    /// before building it or asking a confirmation. Keep invalid counts for
+    /// error tests. A missing count or a text such as "2.5" cannot make
+    /// the other axis shorter. Use one as a lower bound if a spill exists.
+    pub(super) fn asks_for_large_array(&self) -> bool {
+        let first = match self.function.as_str() {
+            "SEQUENCE" => 0,
+            "EXPAND" => 1,
+            _ => return false,
+        };
+        let count = |index: usize| {
+            let n = self.args.get(index).and_then(parse_hex_bits).map_or(1.0, f64::from_bits).trunc();
+            (1.0..=1_048_576.0).contains(&n).then_some(n as usize)
+        };
+        count(first).zip(count(first + 1)).is_some_and(|(r, c)| too_many_cells(r, c))
+    }
+
     pub fn key(&self) -> u64 {
         smart_fuzz::hash64(format!("{}|{}|{}{}", self.function, Value::from(self.args.clone()), self.typed, if self.edge { "|edge" } else { "" }).as_bytes())
     }

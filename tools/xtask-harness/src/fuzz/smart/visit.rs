@@ -108,6 +108,9 @@ fn name_of(settings: &Value) -> String {
 
 /// Why a case is not sent, or None.
 pub fn held_back(case: &Case) -> Option<String> {
+    if case.asks_for_large_array() {
+        return Some("the requested array exceeds the spill limit".to_owned());
+    }
     if crate::fuzz::known::excel_hang_risk(&case.function, &case.args) {
         return Some("a pattern that has kept Excel busy".to_owned());
     }
@@ -731,6 +734,29 @@ mod tests {
         let limits = Limits { looks: 300, round: 48, rounds: 4, ..Limits::default() };
         let setting = Setting { spec: &spec, source: "x > 1000.0", designed: &[], taught: &taught, store, engine: "test", seed, limits };
         visit(&setting, excel, &mut store.arms())
+    }
+
+    #[test]
+    fn the_requested_spill_is_bounded_even_without_a_result() {
+        use crate::fuzz::rng::hex_f64;
+        for function in ["SEQUENCE", "EXPAND"] {
+            let case = |rows, cols: Option<f64>| {
+                let mut args = if function == "EXPAND" { vec![hex_f64(5.0)] } else { vec![] };
+                args.push(rows);
+                args.extend(cols.map(hex_f64));
+                Case { function: function.into(), args, typed: 0, edge: false }
+            };
+            let held = |r, c| held_back(&case(hex_f64(r), c)).is_some();
+            assert!(held_back(&case(json!("2.5"), Some(65.0))).is_some());
+            assert!(!held(64.0, None));
+            assert!(!held(40.0, Some(50.0)));
+            assert!(held(41.0, Some(50.0)));
+            assert!(held(65.0, None));
+            assert!(held(2.0, Some(65.0)));
+            assert!(held(4.0, Some(1_048_576.0)));
+            assert!(!held(0.0, Some(66.0)));
+            assert!(!held(1_048_577.0, None));
+        }
     }
 
     #[test]
