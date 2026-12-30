@@ -1803,6 +1803,29 @@ pub(crate) fn unkept(
 mod tests {
     use super::*;
 
+    /// A number is FALSE while its top sixteen bits are 0: 0 and the positive numbers below 2^-1026 (Excel 16.0.20625,
+    /// NUM.SUBNORMAL.LOGICAL in docs/semantics/numbers-at-the-edges.md).
+    #[test]
+    fn a_number_is_true_from_two_to_the_minus_1026() {
+        use super::super::{case::Case, properties::{Property, check}};
+        for (formula, truth) in [
+            ("=1.0625*2^-1022-2^-1022", true),
+            ("=(1.0625-2^-52)*2^-1022-2^-1022", false),
+            ("=2^-1022-(1.0625-2^-52)*2^-1022", true),
+            ("=0*1", false),
+        ] {
+            let cells = serde_json::json!({"B1": formula, "C1": "=IF(B1,1,0)", "C2": "=NOT(B1)", "C3": "=AND(B1)", "C4": "=OR(B1)",
+                "C5": "=AND(B1:B2)", "C6": "=OR(B1:B2)"});
+            let case = serde_json::json!({"workbook": {"sheets": [{"name": "Grid", "cells": cells}]}, "steps": []});
+            let checked = check(&Case::read(&case).expect("a case"), &[Property::Explained]);
+            let failures: Vec<_> = checked.failures.iter().map(|failure| &failure.detail).collect();
+            assert!(failures.is_empty(), "{formula}: {failures:?}");
+            assert!(checked.compared >= 6, "{formula}: {}", checked.compared);
+            let shown = checked.states[0].book.sheets[0].cells[&(1, 3)].value.as_deref().and_then(decoded);
+            assert_eq!(shown, Some(Number(f64::from(u8::from(truth)))), "{formula}");
+        }
+    }
+
     #[test]
     fn formulas_read_as_excel_reads_them() {
         let reads = |text: &str| read(text).is_some();
