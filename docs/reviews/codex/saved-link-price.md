@@ -1,0 +1,33 @@
+# Two saves of the same linked order give 0 and 34
+
+**Open · 2026-12-30 · DNA Calc**
+
+Move a price to another existing sheet. The linked order in a second workbook gets the **right formula**, but the first save leaves out the price of 17. Open that file without the source and recalculate: **the order costs 0 instead of 34**. Save the unchanged summary a second time and that file gives 34.
+
+## Keep both saves
+
+1. In sales.xlsx put 17 in Sheet1!A1 and `=A1*2` in B1. Add a blank worksheet called Rates **before** making the link.
+2. Open summary.xlsx in another window of the same application. Enter `=[sales.xlsx]Sheet1!A1*2` in A1. Both orders show 34.
+3. In sales.xlsx cut Sheet1!A1 and paste it at Rates!D3. The local order still shows 34. The summary formula now reads `=[sales.xlsx]Rates!D3*2`.
+4. Save the summary twice without any edits. Keep each file separately. Close both workbooks. Open each summary on its own without updating links and rebuild its calculation.
+
+| Other link in summary before Cut | First save | Second save |
+|---|---:|---:|
+| B1 reads `=[sales.xlsx]Rates!J5` | 34 | 34 |
+| None | **0** | 34 |
+
+**Expected: 34 throughout.** Neither the price nor its quantity changed. The unrelated link to empty J5 is not part of the order. The [host contract for links](../../../crates/calc-host/src/linked_books.rs#L1-L4) keeps the last values when the other workbook is closed. The [existing move test](../../../crates/calc-host-vba/tests/fixtures/between-books/questions.bas#L311-L334) already has links to both sheets.
+
+## The first file omits D3
+
+In the failing case the live summary reports `MissingInput` before Save. That refusal is not a zero. The worksheet XML has the new formula and no result. In `xl/externalLinks/externalLink1.xml` the file lists Rates but has empty sheet data for it. The working file includes D3 with 17. The reopened zero comes from a fresh calculation. The [other move defect](moved-price.md) keeps the old address even after rebuilding. Here the address is correct in both saves.
+
+```sh
+CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3 bash docs/reviews/codex/cases/entry.sh saved_link_price target/review-moved-price
+```
+
+The [setup](cases/entry.rs#L541-L568) and [case](cases/entry.rs#L599-L624) use ordinary Save, close the two windows, check the formula in both files and compare calculated results by bits. The last assertion failed on a clean build of isolated master `92633d1ef123ff393781b1058b2d2b894e7694bd`, Linux x86-64, Rust 1.94.1, default settings, automatic calculation, no random inputs. No Excel run.
+
+Of 128 additional files, **16 reopened at zero**: eight ordinary saves and eight Save Copy As. All 16 lacked the price. The other 112 held 17 and recalculated to 34. I checked the external link XML in each. The failures followed a move to the other sheet or Redo of that move, with no other link to Rates. Rebuilding before the first save alone did not help. A second save or an unrelated source edit did. Same-sheet moves, Undo without an intervening save, and a second link to Rates worked. Both a literal price and `=9+8` reproduced the loss.
+
+**Hypothesis:** after [rewriting the reference](../../../crates/calc-host/src/linked_books.rs#L455-L467), the [value reader](../../../crates/calc-host/src/linked_books.rs#L145-L168) can skip the previously unread sheet. [Save](../../../crates/calc-host/src/session.rs#L1832-L1839) then [keeps only the cells read and requests another refresh](../../../crates/calc-host/src/linked_books.rs#L511-L529). Check recovery copies and names too. I found no matching report in either tracker or review. dc-ylr covers reading existing external values, not losing an input on the first save.

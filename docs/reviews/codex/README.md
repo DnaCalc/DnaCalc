@@ -27,6 +27,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Replacing a label removes the `@` that Find shows](replace-price.md), saving 110 instead of 38 in Classic and VBA | DNA Calc c5ae92db9 |
 | Open | [Copying a price sheet redirects an existing order to the copy](live-price.md), saving the trial price of 75 instead of the live price of 23 | DNA Calc 8c25b1dd7 |
 | Open | [Moving a price to a new sheet leaves a linked order reading the old cell](moved-price.md), saving 58 instead of 34 when the cell is reused | DNA Calc 92633d1ef |
+| Open | [The first save loses a linked price after a move to an existing sheet](saved-link-price.md), so the order recalculates to 0 instead of 34 | DNA Calc 92633d1ef |
 | Open | [Undo restores a sale but leaves it out of another workbook's total](undo-linked-total.md), saving 20 instead of 51 | DNA Calc 851ef0fbf |
 | Open | [Copying a due date in PowerShell moves it forward 1,462 days](table-date.md) in a workbook using the 1904 calendar | DNA Calc 588c3093f |
 | Open | [A copied worksheet totals the archive instead of the current sales](copied-revenue.md) through a workbook name and reopens with 71 instead of 48 | DNA Calc 0354694cb |

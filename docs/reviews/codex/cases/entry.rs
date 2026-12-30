@@ -534,37 +534,49 @@ fn undo_linked_total() {
     assert_eq!(results, [(true, true); 4]);
 }
 
-#[test]
-fn moved_price() {
+fn linked_cell(window: &WireSession, sheet: usize, row: u32, column: u32) -> CellKey {
+    window.host().read_session(|s| CellKey::new(s.host().sheets()[sheet].id(), row, column).unwrap()).unwrap()
+}
+
+fn price_on_rates(early: bool, extra: bool) -> [WireSession; 2] {
     use calc_host::{SheetChange, SkinIntent, WorkbookCommand, value::GridArea};
 
-    for (early, extra) in [(true, false), (false, true), (false, false)] {
-        let [source, summary] = linked_windows();
-        let cell = |window: &WireSession, sheet: usize, row, column| {
-            window.host().read_session(|s| CellKey::new(s.host().sheets()[sheet].id(), row, column).unwrap()).unwrap()
-        };
-        let add = || {
-            run(&source, SkinIntent::Command(WorkbookCommand::Sheet {
-                sheet: None, change: SheetChange::Add { name: "Rates".into() },
-            }));
-            settle(&summary);
-        };
-        let old = cell(&source, 0, 1, 1);
-        let local = cell(&source, 0, 1, 2);
-        let at = cell(&summary, 0, 1, 1);
-        run(&source, SkinIntent::EnterCell { at: old, text: "17".into() });
-        run(&source, SkinIntent::EnterCell { at: local, text: "=A1*2".into() });
-        if early { add(); }
-        run(&summary, SkinIntent::EnterCell { at, text: "=[sales.xlsx]Sheet1!A1*2".into() });
-        let total = || summary.host().read_session(|s| calculated(s, at).to_bits()).unwrap();
-        assert_eq!(total(), 34f64.to_bits());
-        if !early { add(); }
-        if extra {
-            run(&summary, SkinIntent::EnterCell { at: cell(&summary, 0, 1, 2), text: "=[sales.xlsx]Rates!J5".into() });
-        }
-        let to = GridArea::cell(cell(&source, 1, 3, 4));
-        run(&source, SkinIntent::Copy { from: GridArea::cell(old), to, cut: true });
+    let [source, summary] = linked_windows();
+    let add = || {
+        run(&source, SkinIntent::Command(WorkbookCommand::Sheet {
+            sheet: None, change: SheetChange::Add { name: "Rates".into() },
+        }));
         settle(&summary);
+    };
+    let old = linked_cell(&source, 0, 1, 1);
+    let local = linked_cell(&source, 0, 1, 2);
+    let at = linked_cell(&summary, 0, 1, 1);
+    run(&source, SkinIntent::EnterCell { at: old, text: "17".into() });
+    run(&source, SkinIntent::EnterCell { at: local, text: "=A1*2".into() });
+    if early { add(); }
+    run(&summary, SkinIntent::EnterCell { at, text: "=[sales.xlsx]Sheet1!A1*2".into() });
+    assert_eq!(summary.host().read_session(|s| calculated(s, at).to_bits()).unwrap(), 34f64.to_bits());
+    if !early { add(); }
+    if extra {
+        run(&summary, SkinIntent::EnterCell { at: linked_cell(&summary, 0, 1, 2), text: "=[sales.xlsx]Rates!J5".into() });
+    }
+    let to = GridArea::cell(linked_cell(&source, 1, 3, 4));
+    run(&source, SkinIntent::Copy { from: GridArea::cell(old), to, cut: true });
+    settle(&summary);
+    assert_eq!(source.host().read_session(|s| calculated(s, local)).unwrap(), 34.);
+    [source, summary]
+}
+
+#[test]
+fn moved_price() {
+    use calc_host::SkinIntent;
+
+    for (early, extra) in [(true, false), (false, true), (false, false)] {
+        let [source, summary] = price_on_rates(early, extra);
+        let old = linked_cell(&source, 0, 1, 1);
+        let local = linked_cell(&source, 0, 1, 2);
+        let at = linked_cell(&summary, 0, 1, 1);
+        let total = || summary.host().read_session(|s| calculated(s, at).to_bits()).unwrap();
         run(&source, SkinIntent::EnterCell { at: old, text: "29".into() });
         settle(&summary);
         assert_eq!(source.host().read_session(|s| calculated(s, local)).unwrap(), 34.);
@@ -581,6 +593,33 @@ fn moved_price() {
         println!("Rates before link={early}, extra link={extra}: live {}, saved {formula} with {cached}", f64::from_bits(live));
         assert_eq!(cached.to_bits(), live);
         assert_eq!((f64::from_bits(live), formula.as_str()), (34., "=[sales.xlsx]Rates!D3*2"));
+    }
+}
+
+#[test]
+fn saved_link_price() {
+    for extra in [true, false] {
+        let [source, summary] = price_on_rates(true, extra);
+        let files = [1, 2].map(|_| {
+            let mut file = Vec::new();
+            summary.host().with_session(SelectionCause::Open, |s| s.save(&Default::default(), &mut file).unwrap());
+            settle(&summary);
+            file
+        });
+        drop(summary);
+        drop(source);
+        let totals = files.map(|file| {
+            let mut saved = HostSession::open_named(
+                Arc::new(MemorySource::new(file)), &Default::default(), Default::default(), "summary.xlsx",
+            ).unwrap();
+            let at = CellKey::new(saved.host().sheets()[0].id(), 1, 1).unwrap();
+            assert_eq!(saved.host().shown_formula(at).as_deref(), Some("=[sales.xlsx]Rates!D3*2"));
+            assert!(saved.dispatch(calc_host::SkinIntent::Rebuild).accepted());
+            while saved.has_pending_calculation() { saved.advance_calculation(); }
+            calculated(&saved, at)
+        });
+        println!("Extra link={extra}, rebuilt with the saved inputs: {totals:?}");
+        assert_eq!(totals.map(f64::to_bits), [34f64.to_bits(); 2]);
     }
 }
 
