@@ -33,7 +33,7 @@
 
 use crate::command::CellEdit;
 use crate::state::HostState;
-use calc_doc_model::value::{CalcValue, CellKey, CoreRef, GridArea, fold_defined_name};
+use calc_doc_model::value::{CalcValue, CellKey, CoreRef, GridArea, SheetId, fold_defined_name};
 use calc_func::locale::DateSystem;
 use calc_func::{FillAsk, FillLine, FillShown, FillValue};
 use calc_doc_model::{ArrayFormula, ArrayKind, CellInput, CellText, FiniteNumber};
@@ -501,6 +501,18 @@ impl CopySnapshot {
     /// Whether the cells are of the workbook `host` holds.
     pub fn is_of(&self, host: &HostState) -> bool {
         self.model.same_lineage(&host.model)
+    }
+
+    /// Whether the cells were copied from the worksheet that `sheet` of `host` stands for: the sheet itself, or for cells of
+    /// another workbook the one at the same tab. A sheet's identity is its own workbook's, and the same tab can have another
+    /// one after the file is opened again.
+    pub fn is_from_tab(&self, host: &HostState, sheet: SheetId) -> bool {
+        let from = self.area().sheet();
+        if self.is_of(host) {
+            return from == sheet;
+        }
+        let tab = |model: &calc_doc_model::ModelRoot, sheet| model.sheets().iter().position(|entry| entry.id() == sheet);
+        tab(&self.model, from).is_some_and(|at| tab(&host.model, sheet) == Some(at))
     }
 
     /// Whether `host` still holds the workbook as it was when the cells were cut.
