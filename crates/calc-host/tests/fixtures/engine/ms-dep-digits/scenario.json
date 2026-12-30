@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dep-digits",
+  "shape": [
+    "dep"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "ROUND function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/round-function",
+    "statement": "Negative digit counts round to the left of the decimal point. Follow the result into the depreciation calculation."
+  },
+  "description": "Compare three rounding functions at successive negative digit counts before computing the first depreciation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": -307,
+          "B1": "=DB(100,ROUND(8E307*2,A1),5,1)",
+          "B2": "=DB(100,ROUNDUP(8E307*2,A1),5,1)",
+          "B3": "=DB(100,ROUNDDOWN(8E307*2,A1),5,1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",-308],
+    ["set","Grid!A1",-309],
+    ["set","Grid!A1",-307],
+    ["set","Grid!A1",-308],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **1275 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1300 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 1275 or select a group](#run-from-the-repository-root).
+[Run all 1300 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,70 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### Depreciation at the limits of binary64
+
+**Changing the end of a VDB interval by one representable step can reverse which engine returns zero.** The tests also isolate a disappearing DDB charge, a rounded input that Excel treats differently across depreciation functions, and an evaluation refusal. The extreme amounts are synthetic. The same saved files were checked in a second Excel session.
+
+[ExcelFinancialFunctions](https://fsprojects.github.io/ExcelFinancialFunctions/compatibility.html) reports that splitting a year into halves can change the VDB total in Excel. Our [ordinary-scale control](ms-dep-halves/scenario.json) measures both halves, a full year and DDB. Microsoft describes [partial periods and the switch to straight line](https://support.microsoft.com/en-us/excel/functions/vdb-function), [DDB](https://support.microsoft.com/en-us/excel/functions/ddb-function) and [Excel's numeric limits](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result). At a half-year split the two amounts sum to about 7.54438 and the full year gives 7.69231 in both engines. Turning off the switch makes the totals agree. The exact boundaries below come from our experiments.
+
+#### Moving a charge across a period boundary
+
+Let M be `2^-1022`, the smallest positive normal binary64 number. Multiplying the results by `2^1022` makes the differences easy to read.
+
+- In [endpoint](ms-dep-endpoint/scenario.json) the cost is 1.5M, salvage M, life two and factor two. At step 2 the interval runs from zero to one. The default VDB gives zero in Excel and M/2 in DNA Calc. With switching disabled they agree. At step 3, increasing the endpoint from `3ff0000000000000` to `3ff0000000000001` restores agreement for the default. With switching disabled Excel now gives M/2 and DNA Calc gives zero. Compare [one step down in cost](ms-dep-cost/scenario.json) and [changing the factor](ms-dep-factor/scenario.json).
+- [A second charge](ms-dep-second/scenario.json) changes an already normal total. At two years the default gives 2M in Excel and 2.5M in DNA Calc. One step past two with switching disabled gives 2.5M in Excel and 2M in DNA Calc. [Moving the start](ms-dep-window/scenario.json) and [subtracting cumulative charges](ms-dep-split/scenario.json) distinguish the interval from its two endpoints.
+- [DDB](ms-dep-sixth/scenario.json) with cost M, zero salvage, eight periods and factor four agrees at period five. At six Excel gives zero and DNA Calc returns `0000800000000000` (M/32). [Double the cost](ms-dep-threshold/scenario.json) and the difference disappears. At multiplier bits `3ffffffffffffff0` both engines still give zero. One step down to `3fffffffffffffef`, DNA Calc gives `0000ffffffffffff`. The explicit comparison with zero then differs even though IF using the charge itself agrees. [Fractional periods](ms-dep-fraction/scenario.json) first diverge four representable steps above five, at `4014000000000004`. [Changing salvage](ms-dep-salvage/scenario.json) from M to zero also exposes the difference.
+- [Manual calculation](ms-dep-manual/scenario.json) separates the new charge from the zero test and its dependent. At steps 4, 5 and 6 the divergence reaches B1, then its readers in column C, then D1. [A spilled DDB result](ms-dep-spill/scenario.json) controls a second array. At step 1 Excel produces one row and a sum of 1. DNA Calc produces three rows and a sum of 6.
+
+#### Rounding before calculating depreciation
+
+Microsoft describes [rounding to the left of the decimal point](https://support.microsoft.com/en-us/excel/functions/round-function) and [first-year months in DB](https://support.microsoft.com/en-us/excel/functions/db-function). The main examples start with a finite input and use a live change from 7 to 8 in `ROUND(A1*1E307*2,-308)`. This avoids the saved overflow value in [the earlier DCOUNT example](ms-dbedit-cached/scenario.json).
+
+- As [salvage in DB](ms-dep-first/scenario.json), the rounded amount gives a first charge of 100 in Excel and `#NUM!` in DNA Calc. [Six months](ms-dep-months/scenario.json) splits the Excel amount into 50 and 50. [Digit counts](ms-dep-digits/scenario.json) compare ROUND with ROUNDUP and ROUNDDOWN.
+- For [VDB with the rounded lifetime](ms-dep-life/scenario.json), the default for the first year gives `#DIV/0!` in Excel and `#NUM!` in DNA Calc. With switching disabled the second year gives zero in Excel and `#NUM!` in DNA Calc. [Separate range calculations](ms-dep-recalc/scenario.json) track when the two errors reach their readers. [Multiplication by one](ms-dep-arithmetic/scenario.json) and [an ordinary power error](ms-dep-ordinaryerror/scenario.json) restore agreement.
+- [AMORLINC and AMORDEGRC](ms-dep-dated/scenario.json) both return zero in Excel for the positive rounded cost where DNA Calc returns `#NUM!`. Test [the period](ms-dep-period/scenario.json) and [the rate](ms-dep-rate/scenario.json) independently. Only AMORLINC differs for the rate. Changing the cost input from 8 to −8 restores agreement in the dated example.
+- [A negated cost and NA() in the basis](ms-dep-basis/scenario.json) give `#N/A` in Excel. DNA Calc refuses the calculation. The unnegated argument and a basis of `1/0` agree. With [a reference to the error](ms-dep-basisref/scenario.json), both engines return `#N/A`. Writing `NA()` directly in the formula triggers the refusal at step 2, which persists through full calculation. Restoring the reference clears it. Refused readings are counted separately.
+
+The implementation suggested testing the [two interval calculations](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/ported/depreciation_family.rs#L452-L632), [DDB remainder](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/ported/depreciation_family.rs#L740-L765) and [argument checks for the dated functions](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/financial.rs#L251-L280). The comparisons identify where the outputs diverge. They do not establish the cause.
+
+Counts include repeated observations and dependent formulas. The array comparisons include the affected anchors and separately record 14 differing spill child readings.
+
+Replay the group with the following command.
+
+```powershell
+cargo xtask scenario --case ms-dep-arithmetic --case ms-dep-basis --case ms-dep-basisref --case ms-dep-cost --case ms-dep-dated --case ms-dep-digits --case ms-dep-endpoint --case ms-dep-factor --case ms-dep-first --case ms-dep-fraction --case ms-dep-halves --case ms-dep-life --case ms-dep-manual --case ms-dep-months --case ms-dep-ordinaryerror --case ms-dep-period --case ms-dep-rate --case ms-dep-recalc --case ms-dep-salvage --case ms-dep-second --case ms-dep-sixth --case ms-dep-spill --case ms-dep-split --case ms-dep-threshold --case ms-dep-window --out target/depreciation
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `727c33869171` were compared across 25 workbooks and 210 states. Of 786 formula readings, 590 matched and 190 differed. DNA Calc refused 6 readings. A fresh Excel session reproduced all 210 states in 25 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / ROUND function](https://support.microsoft.com/en-us/excel/functions/round-function) | [ms-dep-arithmetic](ms-dep-arithmetic/scenario.json) | Multiply the rounded argument by one before using it for DB, VDB and the two dated functions. | 0 | 0 |
+| [Microsoft / AMORLINC function](https://support.microsoft.com/en-us/excel/functions/amorlinc-function) | [ms-dep-basis](ms-dep-basis/scenario.json) | Supply NA() as the basis. Compare a negated cost with the same cost passed through a reference. | 0 | 4 |
+| [Microsoft / AMORLINC function](https://support.microsoft.com/en-us/excel/functions/amorlinc-function) | [ms-dep-basisref](ms-dep-basisref/scenario.json) | Refer to a cell containing the basis error and then enter the error directly. Restore the reference. | 0 | 2 |
+| [Microsoft / VDB function](https://support.microsoft.com/en-us/excel/functions/vdb-function) | [ms-dep-cost](ms-dep-cost/scenario.json) | Step down from a full normal remainder, then restore it. | 2 | 0 |
+| [Microsoft / AMORLINC function](https://support.microsoft.com/en-us/excel/functions/amorlinc-function) | [ms-dep-dated](ms-dep-dated/scenario.json) | Change the sign of the rounded cost. Compare the first charge and the next one. | 8 | 0 |
+| [Microsoft / ROUND function](https://support.microsoft.com/en-us/excel/functions/round-function) | [ms-dep-digits](ms-dep-digits/scenario.json) | Compare three rounding functions at successive negative digit counts before computing the first depreciation. | 4 | 0 |
+| [Microsoft / VDB function](https://support.microsoft.com/en-us/excel/functions/vdb-function) | [ms-dep-endpoint](ms-dep-endpoint/scenario.json) | End just short of one period, exactly at one and one binary64 step later. Compare both switch settings. | 10 | 0 |
+| [Microsoft / VDB function](https://support.microsoft.com/en-us/excel/functions/vdb-function) | [ms-dep-factor](ms-dep-factor/scenario.json) | Increase the factor through the first nonzero annual amount. Change it back after extending the period. | 8 | 0 |
+| [Microsoft / DB function](https://support.microsoft.com/en-us/excel/functions/db-function) | [ms-dep-first](ms-dep-first/scenario.json) | Round the salvage value across the overflow boundary, then restore a finite value. | 2 | 0 |
+| [Microsoft / DDB function](https://support.microsoft.com/en-us/excel/functions/ddb-function) | [ms-dep-fraction](ms-dep-fraction/scenario.json) | Move a fractional period past five, through the first disagreement and back. | 10 | 0 |
+| [ExcelFinancialFunctions / Compatibility, VDB](https://fsprojects.github.io/ExcelFinancialFunctions/compatibility.html) | [ms-dep-halves](ms-dep-halves/scenario.json) | Compare one year with two half years at ordinary scale. Toggle the switch and vary the split. | 0 | 0 |
+| [Microsoft / VDB function](https://support.microsoft.com/en-us/excel/functions/vdb-function) | [ms-dep-life](ms-dep-life/scenario.json) | Use a rounded lifetime in VDB. Extend an empty interval and shift the start. | 10 | 0 |
+| [Microsoft / DDB function](https://support.microsoft.com/en-us/excel/functions/ddb-function) | [ms-dep-manual](ms-dep-manual/scenario.json) | Calculate readers, the new charge and readers again in manual mode. Compare sheet and workbook calculation. | 20 | 0 |
+| [Microsoft / DB function](https://support.microsoft.com/en-us/excel/functions/db-function) | [ms-dep-months](ms-dep-months/scenario.json) | Move from a full first year to six months. Inspect the first, second and last charges. | 14 | 0 |
+| [Microsoft / ROUND function](https://support.microsoft.com/en-us/excel/functions/round-function) | [ms-dep-ordinaryerror](ms-dep-ordinaryerror/scenario.json) | Supply an ordinary power error as the same arguments and return to a finite value. | 0 | 0 |
+| [Microsoft / AMORDEGRC function](https://support.microsoft.com/en-us/excel/functions/amordegrc-function) | [ms-dep-period](ms-dep-period/scenario.json) | Compare a very large period with the overflow produced by changing one input. | 2 | 0 |
+| [Microsoft / AMORLINC function](https://support.microsoft.com/en-us/excel/functions/amorlinc-function) | [ms-dep-rate](ms-dep-rate/scenario.json) | Give both functions the same rounded rate as the period changes. | 3 | 0 |
+| [Microsoft / DB function](https://support.microsoft.com/en-us/excel/functions/db-function) | [ms-dep-recalc](ms-dep-recalc/scenario.json) | Calculate the rounded input, the two methods and the error readers in stages. Reverse the order on recovery. | 22 | 0 |
+| [Microsoft / DDB function](https://support.microsoft.com/en-us/excel/functions/ddb-function) | [ms-dep-salvage](ms-dep-salvage/scenario.json) | Compare zero and nonzero salvage at the same late period, then switch to a first-period remainder. | 8 | 0 |
+| [Microsoft / VDB function](https://support.microsoft.com/en-us/excel/functions/vdb-function) | [ms-dep-second](ms-dep-second/scenario.json) | Accumulate a normal first charge and a smaller second one. Move the end into the third year. | 8 | 0 |
+| [Microsoft / DDB function](https://support.microsoft.com/en-us/excel/functions/ddb-function) | [ms-dep-sixth](ms-dep-sixth/scenario.json) | Step through the end of an eight-period life and return to period five. | 3 | 0 |
+| [Microsoft / DDB function](https://support.microsoft.com/en-us/excel/functions/ddb-function) | [ms-dep-spill](ms-dep-spill/scenario.json) | Count and rescale the late charges in a DDB spill. Let the zero comparison control a second spill. | 15 | 0 |
+| [Microsoft / VDB function](https://support.microsoft.com/en-us/excel/functions/vdb-function) | [ms-dep-split](ms-dep-split/scenario.json) | Compare the last interval with the difference of two cumulative amounts. Move the start across one year. | 22 | 0 |
+| [Microsoft / DDB function](https://support.microsoft.com/en-us/excel/functions/ddb-function) | [ms-dep-threshold](ms-dep-threshold/scenario.json) | Move the cost across the last few representable values where the sixth charge changes. Compare a zero test and IF. | 15 | 0 |
+| [Microsoft / VDB function](https://support.microsoft.com/en-us/excel/functions/vdb-function) | [ms-dep-window](ms-dep-window/scenario.json) | Change the start of a two-year window while leaving its end fixed. | 4 | 0 |
 
 ### Coupon boundaries at the limits of binary64
 
@@ -3002,7 +3066,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 1275 cases against saved Excel readings.
+# Replay all 1300 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.

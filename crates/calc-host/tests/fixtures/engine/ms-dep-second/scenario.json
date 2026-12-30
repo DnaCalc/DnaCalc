@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dep-second",
+  "shape": [
+    "dep"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "VDB function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/vdb-function",
+    "statement": "VDB supports partial periods and an optional switch to straight line. Compare the recorded amounts as the inputs change."
+  },
+  "description": "Accumulate a normal first charge and a smaller second one. Move the end into the third year.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B1": "=VDB(4*2^-1022,1.5*2^-1022,3,0,A1,1.5)",
+          "B2": "=VDB(4*2^-1022,1.5*2^-1022,3,0,A1,1.5,TRUE)",
+          "C1": "=B1*2^1022",
+          "C2": "=B2*2^1022"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1.5],
+    ["set","Grid!A1",2],
+    ["set","Grid!A1",{"bits":"4000000000000001"}],
+    ["set","Grid!A1",2.5],
+    ["set","Grid!A1",3],
+    ["set","Grid!A1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
