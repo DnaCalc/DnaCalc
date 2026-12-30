@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-histedit-fallback",
+  "shape": [
+    "histedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "IFNA function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/ifna-function",
+    "statement": "Microsoft describes an empty cell passed to IFNA as empty text. Compare a cleared cell with a formula returning empty text."
+  },
+  "description": "Select a blank fallback with IFNA, then replace it with empty text and a number.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": -1,
+          "A2": 0,
+          "A3": 2,
+          "B1": 1,
+          "C1": 1,
+          "D1": "=FREQUENCY(A1:A3,IFNA(C1,B1))",
+          "F1": "=ROWS(D1#)",
+          "F2": "=SUM(D1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",null],
+    ["formula","Grid!C1","=NA()"],
+    ["set","Grid!C1",1],
+    ["formula","Grid!C1","=NA()"],
+    ["formula","Grid!B1","=\"\""],
+    ["set","Grid!B1",0],
+    ["set","Grid!B1",null],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
