@@ -27360,3 +27360,56 @@ fn dc_3zb90_formats_made_one_by_one_share_their_records() {
     let made = patched_style(&mut table, other, &bold(true)).unwrap();
     assert_ne!(table.cell_formats[made as usize].font_id, table.cell_formats[first as usize].font_id);
 }
+
+// What a cell shows as Formula2, written back, keeps its value: OFFSET and INDIRECT give cells, so the `@` stands
+// right before them (docs/reviews/codex/offset-price.md). Excel 16.0.20527 wrote back `TYPE(@OFFSET(A101,0,0,3,1))`
+// and `=SUM(TRANSPOSE(@OFFSET(A101,0,0,3,1)))`.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_shown_formula_with_offset_or_indirect_keeps_its_value_when_written_back() {
+    let (host, model, _) = blank_report();
+    fill(&host, (101, 1), &[&["7"], &["19"], &["29"]]);
+    let cells = ["OFFSET(A101,0,0,3,1)", "OFFSET(A101,0,0,3)", "OFFSET(A101:A103,0,0)", "INDIRECT(\"A101:A103\")"];
+    let shown = [
+        ("=TYPE(#)", "=TYPE(@#)"),
+        ("=SUM(#*2)", "=SUM(@#*2)"),
+        ("=SUM(2*(#+1))", "=SUM(2*(@#+1))"),
+        ("=MAX(ABS(#))", "=MAX(ABS(@#))"),
+        ("=SUM(TRANSPOSE(#))", "=SUM(TRANSPOSE(@#))"),
+        ("=SUM(IF(TRUE,#*1))", "=SUM(IF(TRUE,@#*1))"),
+        ("=#", "=@#"),
+        ("=#*2", "=@#*2"),
+        ("=SUM(#)", "=SUM(#)"),
+        ("=SUMPRODUCT(#*2)", "=SUMPRODUCT(#*2)"),
+        ("=ROWS(#)", "=ROWS(#)"),
+        ("=TYPE((#))", ""),
+        ("=SUM((#)*2)", ""),
+    ];
+    let mut failures = Vec::new();
+    // In row 102 one of the cells is taken; row 3 is beside none of them.
+    for row in [102, 3] {
+        for (i, reference) in cells.iter().enumerate() {
+            for (j, (source, expected)) in shown.iter().enumerate() {
+                let source = source.replace('#', reference);
+                let target = range(&model, "A1");
+                let target = obj(
+                    invoke(&model, &target, "Offset", vec![AutoValue::I4(row - 1), AutoValue::I4((3 + i * shown.len() + j) as i32)])
+                        .unwrap(),
+                );
+                let value = || format!("{:?}", invoke(&model, &target, "Value2", vec![]).unwrap());
+                let put = |member: &str, text: &str| {
+                    invoke_kind(&model, &target, member, InvokeKind::Put, vec![AutoValue::text(text)]).unwrap();
+                };
+                put("Formula", &source);
+                let before = value();
+                let text = text(&model, &target, "Formula2");
+                put("Formula2", &text);
+                let after = value();
+                if before != after || !expected.is_empty() && text != expected.replace('#', reference) {
+                    failures.push(format!("row {row} {source}: shows {text}, {before} then {after}"));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
