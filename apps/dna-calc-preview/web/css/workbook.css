@@ -280,6 +280,9 @@
 .dna-sheet-painted > [data-pane=left] { inset-inline-start: 0; z-index: 6; }
 .dna-sheet-painted > [data-pane=corner] { inset-block-start: 0; inset-inline-start: 0; z-index: 8; }
 .dna-sheet-painted canvas { position: absolute; display: block; max-inline-size: none; image-rendering: pixelated; }
+/* While two fingers zoom, the sheet as drawn is shown larger or smaller (dna-grid pinch.rs). */
+.dna-sheet[data-pinched] > .dna-sheet-content { will-change: transform; }
+.dna-sheet[data-pinched] .dna-sheet-painted canvas { image-rendering: auto; }
 .dna-sheet-painted > i { display: none; }
 .dna-sheet-painted > [data-colour=paper] { color: var(--dna-paper); }
 .dna-sheet-painted > [data-colour=ink] { color: var(--dna-ink); }
