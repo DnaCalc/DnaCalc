@@ -1607,10 +1607,11 @@ impl HostState {
         if chart.made || self.axis_edits.is_empty() {
             return std::borrow::Cow::Borrowed(chart);
         }
+        let edits = chart.followed_edits;
         let mut chart = chart.clone();
         // The model's text names the sheets as they are called now, with those added since the file was opened.
         for formula in chart.formulas_mut() {
-            *formula = self.moved_reference(self.model(), formula, sheet, 0);
+            *formula = self.moved_reference(self.model(), formula, sheet, edits);
         }
         std::borrow::Cow::Owned(chart)
     }
@@ -4854,6 +4855,7 @@ pub(crate) fn assemble(
         title: new.title,
         title_formula: None,
         made: true,
+        followed_edits: 0,
         copy_of: None,
         auto_title_deleted: new.auto_title_deleted,
         plot_visible_only: true,

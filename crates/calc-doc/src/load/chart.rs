@@ -396,6 +396,7 @@ fn read_chart_xml_within(
         anchor,
         drawing_id: None,
         made: false,
+        followed_edits: 0,
         copy_of: None,
         lang: None,
         unique_next: 0,
