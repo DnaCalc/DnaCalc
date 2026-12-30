@@ -1,0 +1,53 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lastrows-indirect",
+  "shape": [
+    "lastrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Reference operators",
+    "url": "https://support.microsoft.com/en-us/excel/using-calculation-operators-in-excel-formulas",
+    "statement": "The colon joins two references into a range. Check what happens when one or both operands stop returning a reference."
+  },
+  "description": "Return the same two overlapping references with INDIRECT.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "A2": 1,
+          "B1": 10,
+          "B2": 20,
+          "B3": 40,
+          "B4": 80,
+          "C1": 1,
+          "C2": 0,
+          "E1": "=SUM(PartsHere)",
+          "E2": "=SUM(B1:PartsHere)",
+          "E3": "=SUM(PartsHere:B4)",
+          "E4": "=SUM(PartsHere B2:B3)",
+          "E5": "=SUM((PartsHere,B4))",
+          "E6": "=ISREF(PartsHere)",
+          "E7": "=ROWS(PartsHere)",
+          "E8": "=SUM(ROW(PartsHere))",
+          "E9": "=SUM(SUBTOTAL(109,PartsHere))"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "PartsHere",
+        "refers_to": "=INDIRECT({\"Grid!B1:B2\";\"Grid!B2:B3\"})"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",11],
+    ["set","Grid!B2",22],
+    ["set","Grid!B3",44],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

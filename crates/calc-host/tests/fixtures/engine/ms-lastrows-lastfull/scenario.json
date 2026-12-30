@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lastrows-lastfull",
+  "shape": [
+    "lastrows"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "Get value of last non-empty cell",
+    "url": "https://exceljet.net/formulas/get-value-of-last-non-empty-cell",
+    "statement": "Bruns uses a reciprocal test with LOOKUP to find the last nonempty entry. Change the last qualifying row and check the returned result."
+  },
+  "description": "Include the entire result vector before moving the last match.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "x",
+          "A2": "x",
+          "A3": "x",
+          "B1": 10,
+          "B2": 20,
+          "B3": 30,
+          "E1": 2,
+          "F1": "=LOOKUP(2,1/(A1:A3=\"x\"),B1:B3)",
+          "F2": "=F1+1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B3",33],
+    ["set","Grid!A3","y"],
+    ["set","Grid!B3",37],
+    ["set","Grid!A3","x"],
+    ["set","Grid!B3",39],
+    ["set","Grid!A1","x"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
