@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rankcut-matchentry",
+  "shape": [
+    "rankcut"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "MATCH function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/match-function",
+    "statement": "MATCH accepts an exact or approximate match type. Test a two-cell mode reference with and without array evaluation."
+  },
+  "description": "Enter MATCH with Formula and Formula2, then return to Formula.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 5,
+          "A3": 8,
+          "B2": 1,
+          "B3": 0,
+          "C1": 6,
+          "F1": "=IFERROR(D1,-1)",
+          "F3": "=IFERROR(D3,-1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!D1","=MATCH(C1,A1:A3+0,B2:B3)"],
+    ["type","Grid!D3","=MATCH(C1,A1:A3+0,B2:B3)"],
+    ["formula","Grid!D1","=MATCH(C1,A1:A3+0,B2:B3)"],
+    ["formula","Grid!D3","=MATCH(C1,A1:A3+0,B2:B3)"],
+    ["set","Grid!C1",5],
+    ["set","Grid!C1",6],
+    ["type","Grid!D1","=MATCH(C1,A1:A3+0,B2:B3)"],
+    ["type","Grid!D3","=MATCH(C1,A1:A3+0,B2:B3)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

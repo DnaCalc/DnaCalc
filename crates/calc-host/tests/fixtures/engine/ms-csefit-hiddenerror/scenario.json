@@ -1,0 +1,51 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-csefit-hiddenerror",
+  "shape": [
+    "csefit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "SUBTOTAL function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/subtotal-function",
+    "statement": "Codes 9 and 109 both exclude filtered rows. Only 109 excludes manually hidden rows. Test these rules with references selected inside a fixed array."
+  },
+  "description": "Hide and restore a row containing a division error. Change the selector to omit that row.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "B1": "Amount",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "C2": 1,
+          "C3": 2,
+          "C4": 3,
+          "H1": "=SUM(E2:E4)"
+        },
+        "arrays": [
+          [
+            "E2:E4",
+            "=SUBTOTAL(109,INDEX(B2:B4,C2:C4))"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!B3","=1/0"],
+    ["hide-rows","Grid",3,1],
+    ["show-rows","Grid",3,1],
+    ["set","Grid!C3",1],
+    ["set","Grid!C3",2],
+    ["set","Grid!B3",7],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

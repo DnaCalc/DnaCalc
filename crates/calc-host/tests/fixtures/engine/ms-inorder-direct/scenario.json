@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-inorder-direct",
+  "shape": [
+    "inorder"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "3-D references",
+    "url": "https://support.microsoft.com/en-us/excel/create-a-3-d-reference-to-the-same-cell-range-on-multiple-worksheets",
+    "statement": "A 3-D reference reads the same address across sheets. Test the order of those inputs when sheets move within the span."
+  },
+  "description": "Sum the same span without IF and repeat the edits.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SUM(North:East!A1)"
+        }
+      },
+      {
+        "name": "North",
+        "cells": {
+          "A1": 1,
+          "B1": 0
+        }
+      },
+      {
+        "name": "East",
+        "cells": {
+          "A1": 2
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","North!B1",1],
+    ["set","East!A1",5],
+    ["set","North!B1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

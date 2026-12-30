@@ -1,0 +1,32 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-csefit-coords",
+  "shape": [
+    "csefit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "ROW function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/row-function",
+    "statement": "Without a reference ROW uses the row of the formula. Test which position Excel uses inside a fixed output rectangle."
+  },
+  "description": "Read the address of each cell in the output.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {},
+        "arrays": [
+          [
+            "E1:G3",
+            "=ADDRESS(ROW(),COLUMN(),4)"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

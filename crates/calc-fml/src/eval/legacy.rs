@@ -582,7 +582,10 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             }
             // One selector over a computed array gives a row of it: `=@INDEX(D1:D3+0,2)` (Excel 16.0.20729, engine
             // case ms-criteriaform-index).
-            if args.len() == 2 && shapes[0] == Shape::Array && args[0].kind() != SyntaxKind::ArrayLiteralExpr {
+            if args.len() == 2 && shapes[0] == Shape::Array && args[0].kind() != SyntaxKind::ArrayLiteralExpr
+                // TRIMRANGE gives cells: `=ROW(INDEX(TRIMRANGE(A1:A6),1))` (engine case creator-trim-ref).
+                && !args[0].text().to_ascii_uppercase().contains("TRIMRANGE(")
+            {
                 return Some(Shape::Array);
             }
             let selectors = args.get(1..)?;
@@ -630,7 +633,7 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
         if let Some((index, first)) = lifted.next() {
             // XLOOKUP gives one cell or a row of its return array as its two arrays lie, which isn't asked here.
             if index > 0 && calc_catalogue::file_shape_rule(&name) == calc_catalogue::FileShapeRule::LookupRange {
-                return None;
+                return Some(Shape::Untold);
             }
             return Some(if *first == Shape::Untold || lazy { Shape::Untold } else { Shape::Array });
         }

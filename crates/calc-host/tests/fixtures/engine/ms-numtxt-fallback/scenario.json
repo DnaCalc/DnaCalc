@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-numtxt-fallback",
+  "shape": [
+    "numtxt"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "IFNA function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/ifna-function",
+    "statement": "IFNA selects the second argument for #N/A. Compare a cleared fallback with an empty string and zero."
+  },
+  "description": "Clear the selected fallback in IFNA and IFERROR, then choose the other branch.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "A2": "=NA()",
+          "C1": "=ARRAYTOTEXT(IFNA(A2,A1),1)",
+          "C2": "=ARRAYTOTEXT(IFERROR(A2,A1),1)",
+          "C3": "=ARRAYTOTEXT(IF(ISNA(A2),A1,A2),1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",null],
+    ["set","Grid!A2",5],
+    ["formula","Grid!A2","=NA()"],
+    ["set","Grid!A1","3"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

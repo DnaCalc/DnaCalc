@@ -750,7 +750,7 @@ pub(crate) fn invalidated(
         WorkbookQuery::PivotFreshness { .. } => authored || recalculated,
         WorkbookQuery::CalcState => true,
         WorkbookQuery::CalcChanges | WorkbookQuery::CalcIteration | WorkbookQuery::CalcExecution => recalculated,
-        WorkbookQuery::Responses { .. } | WorkbookQuery::Trials { .. } => authored || recalculated || rtd_changed,
+        WorkbookQuery::Responses { .. } | WorkbookQuery::Trials { .. } | WorkbookQuery::FastCalc { .. } => authored || recalculated || rtd_changed,
         WorkbookQuery::Drivers { .. } => authored || recalculated,
         WorkbookQuery::ScenarioCases { .. } => authored,
         WorkbookQuery::Rules { .. } => authored || recalculated,
@@ -2212,7 +2212,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             query::ExpressionTree::encode(&evidence)?
         }
         WorkbookQuery::TrialFor { at } => query::TrialFor::encode(&trial_for(state, *at, budget)?)?,
-        WorkbookQuery::EvaluateDraftPart { at, formula, start, len } => {
+        WorkbookQuery::EvaluateDraftPart { at, formula, start, len, calls } => {
             let at = cell(*at)?;
             checked_sheet(host, Sheet::of(at.sheet()))?;
             if host.has_pending_calculation() {
@@ -2222,6 +2222,9 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 return Err(invalid("Select part of an Excel formula of at most 8192 UTF-16 units."));
             }
             let mut evaluator = WorkbookExpression::new(host, at, &mut meter).map_err(invalid)?;
+            if *calls {
+                evaluator.formula = evaluator.formula.with_calls();
+            }
             let result = calc_formula_kernel::parts::evaluate_part(&mut evaluator, formula, *start, *len);
             meter.check()?;
             query::EvaluateDraftPart::encode(&result.map_err(invalid)?)?
@@ -2345,8 +2348,11 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::Drivers { scope } => {
             query::DriversOf::encode(&crate::what_if::drivers(state, scope, &mut meter)?)?
         }
-        WorkbookQuery::Trials { states, results } => {
-            query::TrialsOf::encode(&crate::what_if::trials(host, states, results, &mut meter)?)?
+        WorkbookQuery::FastCalc { inputs, results } => {
+            query::FastCalcOf::encode(&crate::what_if::fast_calc(host, inputs, results, &mut meter)?)?
+        }
+        WorkbookQuery::Trials { states, results, calls } => {
+            query::TrialsOf::encode(&crate::what_if::trials(host, states, results, *calls, &mut meter)?)?
         }
         WorkbookQuery::ScenarioCases { sheet } => {
             query::ScenarioCasesOf::encode(&crate::what_if::cases(state, *sheet, &mut meter)?)?
@@ -2818,6 +2824,7 @@ fn print_preview(
         header_pictures,
         path,
         theme: host.theme_colours().to_vec(),
+        text_ends: !explicit,
         print_area,
         print_titles,
         notes,

@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-numtxt-entry",
+  "shape": [
+    "numtxt"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Formula vs Formula2",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2",
+    "statement": "Formula and Formula2 use different array evaluation rules. Test both and a fixed array with the same formula."
+  },
+  "description": "Enter a formula in an empty cell. Compare both entry methods with a fixed array and remove the stack.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2
+        },
+        "arrays": [
+          [
+            "F1:F1",
+            "=ARRAYTOTEXT(VSTACK(IFERROR(SEQUENCE(A1),0)),1)"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!C1","=ARRAYTOTEXT(VSTACK(IFERROR(SEQUENCE(A1),0)),1)"],
+    ["set","Grid!A1",0],
+    ["set","Grid!A1",1],
+    ["type","Grid!C1","=ARRAYTOTEXT(VSTACK(IFERROR(SEQUENCE(A1),0)),1)"],
+    ["set","Grid!A1",2],
+    ["formula","Grid!C1","=ARRAYTOTEXT(IFERROR(SEQUENCE(A1),0),1)"],
+    ["formula","Grid!C1","=ARRAYTOTEXT(VSTACK(IFERROR(SEQUENCE(A1),0)),1)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

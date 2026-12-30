@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-groupedit-positive",
+  "shape": [
+    "groupedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "GROUPBY function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/groupby-function",
+    "statement": "GROUPBY groups and aggregates records. Test whether changing a key changes the labels or the values of subtotals."
+  },
+  "description": "Keep every value positive and compare SUM and AVERAGE side by side.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": "a",
+          "A3": "a",
+          "A4": "a",
+          "B2": "X",
+          "B3": "X",
+          "B4": "Y",
+          "C2": 10000000000000000,
+          "C3": 1,
+          "C4": 2,
+          "G2": "=GROUPBY(A2:B4,C2:C4,HSTACK(SUM,AVERAGE),0,2)",
+          "N2": "=SUM(C2:C4)",
+          "N3": "=AVERAGE(C2:C4)",
+          "N4": "=I6",
+          "N5": "=J6"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B3","Z"],
+    ["set","Grid!C3",11],
+    ["set","Grid!B3","X"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

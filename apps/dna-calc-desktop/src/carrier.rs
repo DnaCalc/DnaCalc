@@ -139,6 +139,14 @@ impl SkinCarrier {
         self.primary = Some(session);
     }
 
+    /// The page is gone, and with it its further workers. What its workbook has goes on to the next page.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn leave_page(&mut self) -> Option<WireSession> {
+        self.closing = None;
+        self.extras.clear();
+        self.primary.take().map(WireSession::for_next_page)
+    }
+
     /// Whether channel 0 is currently a level-1 `calc-skin` session.
     pub fn has_primary(&self) -> bool {
         self.primary.is_some()

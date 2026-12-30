@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-cpdays-odddecimal",
+  "shape": [
+    "cpdays"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "ODDFPRICE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/oddfprice-function",
+    "statement": "ODDFPRICE handles a short or long first coupon period. Test the numeric result when the coupon is very large."
+  },
+  "description": "Use a decimal coupon rate. Compare regular and odd first periods across the same threshold.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=DATE(2024,2,29)",
+          "A2": "=DATE(2026,8,31)",
+          "B2": 0.06,
+          "B3": 2,
+          "B4": 0,
+          "B1": "=1E305",
+          "D1": "=ODDFPRICE(A1,A2,DATE(2023,10,31),DATE(2024,8,31),B1,B2,100,B3,B4)",
+          "E1": "=IFERROR(SIGN(D1),9)",
+          "F1": "=COUPNUM(A1,A2,B3,B4)",
+          "G1": "=COUPDAYBS(A1,A2,B3,B4)",
+          "D2": "=PRICE(A1,A2,B1,B2,100,B3,B4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!B1","=1E306"],
+    ["formula","Grid!B1","=1E307"],
+    ["formula","Grid!B1","=1E305"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

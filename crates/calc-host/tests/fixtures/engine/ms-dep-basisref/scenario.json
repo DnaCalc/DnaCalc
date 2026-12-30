@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dep-basisref",
+  "shape": [
+    "dep"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "AMORLINC function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/amorlinc-function",
+    "statement": "AMORLINC prorates an initial charge and takes a period and a basis. Test the effect of a rounded argument and errors in the basis."
+  },
+  "description": "Refer to a cell containing the basis error and then enter the error directly. Restore the reference.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 7,
+          "B1": "=ROUND(A1*1E307*2,-308)",
+          "A2": "=NA()",
+          "C1": "=AMORLINC(-B1,45000,45200,1,0,0.2,A2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",8],
+    ["formula","Grid!C1","=AMORLINC(-B1,45000,45200,1,0,0.2,NA())"],
+    ["calculate-full"],
+    ["formula","Grid!C1","=AMORLINC(-B1,45000,45200,1,0,0.2,A2)"],
+    ["set","Grid!A1",7],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

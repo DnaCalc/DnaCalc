@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-csefit-scope",
+  "shape": [
+    "csefit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.CalculateRowMajorOrder",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.calculaterowmajororder",
+    "statement": "The method calculates a range one cell at a time in row order. Compare with normal calculation of the same legacy array."
+  },
+  "description": "Calculate a rectangle containing the array and both readers in row order and then normally.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "H1": "=SUM(F2:F4)",
+          "H2": "=IFERROR(F3,-1)",
+          "I1": "=FORMULATEXT(F2)",
+          "I2": "=ISFORMULA(F4)"
+        },
+        "arrays": [
+          [
+            "F2:F4",
+            "=SUM(INDEX(B2:B4,{1;2;3}))"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!B3",7],
+    ["calculate-row-major","Grid!E1:I5"],
+    ["calculate-range","Grid!E1:I5"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-csefit-coordinate",
+  "shape": [
+    "csefit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "INDEX function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/index-function",
+    "statement": "INDEX can return a value or a reference. Test how the surrounding function handles several positions in a legacy array."
+  },
+  "description": "Read row number, address and reference identity from a reordered vector with a repeated position.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 4
+        },
+        "arrays": [
+          [
+            "D1:D3",
+            "=ROW(INDEX(A1:A3,{3;1;3}))"
+          ],
+          [
+            "E1:E3",
+            "=CELL(\"address\",INDEX(A1:A3,{3;1;3}))"
+          ],
+          [
+            "F1:F3",
+            "=ISREF(INDEX(A1:A3,{3;1;3}))"
+          ],
+          [
+            "G1:G3",
+            "=ROWS(INDEX(A1:A3,{3;1;3}))"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3",null],
+    ["set","Grid!A3",8],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

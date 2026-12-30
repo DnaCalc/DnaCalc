@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rankcut-large",
+  "shape": [
+    "rankcut"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "LARGE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/large-function",
+    "statement": "LARGE returns the value at a specified rank in descending order. Compare a range of ranks with AGGREGATE function 14."
+  },
+  "description": "Call LARGE directly with the same ranks and output range.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 5,
+          "A3": 8,
+          "B2": 1,
+          "B3": 2,
+          "F1": "=COUNT(D2:D4)",
+          "F2": "=SUM(IFERROR(D2:D4,0))",
+          "F3": "=IFERROR(D3,-1)"
+        },
+        "arrays": [
+          [
+            "D2:D4",
+            "=LARGE(A1:A3,B2:B3)"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B3",3],
+    ["calculate"],
+    ["calculate-sheet","Grid"],
+    ["calculate-full"],
+    ["set","Grid!A3",17],
+    ["calculate-rebuild"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

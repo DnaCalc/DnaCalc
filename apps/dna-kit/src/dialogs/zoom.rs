@@ -2,9 +2,32 @@ use crate::dialog::{Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Targ
 use crate::{Live, Session};
 use calc_skin::Operation;
 use calc_skin::grid::Sheet;
+use leptos::prelude::*;
 
 pub const COMMAND: &str = "classic.zoom";
 const PERCENT: FieldId = "zoom.percent";
+
+/// The zoom, in percent, that two fingers on a touchpad have the sheet at while they move, before it is drawn there.
+#[derive(Clone, Copy)]
+pub struct Fingers(RwSignal<Option<u16>>);
+
+impl Default for Fingers {
+    fn default() -> Self {
+        Self(RwSignal::new(None))
+    }
+}
+
+impl Fingers {
+    pub fn percent(self) -> Option<u16> {
+        self.0.get()
+    }
+
+    pub fn show(self, percent: Option<u16>) {
+        if self.0.try_get_untracked().is_some_and(|before| before != percent) {
+            self.0.set(percent);
+        }
+    }
+}
 
 pub static FAMILY: Family = Family {
     id: "zoom",

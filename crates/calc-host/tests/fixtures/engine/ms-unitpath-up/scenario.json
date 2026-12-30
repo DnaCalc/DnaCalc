@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-unitpath-up",
+  "shape": [
+    "unitpath"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "CONVERT function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/convert-function",
+    "statement": "Microsoft lists K and kel for kelvin, Rank for Rankine and Reau for Réaumur, and describes case-sensitive metric prefixes. Test extreme amounts and the effect of adding or removing a prefix."
+  },
+  "description": "Increase the multiplier of 2^1014 through adjacent binary64 values around 1.024. Count the resulting spill.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B1": "kK",
+          "C1": "Rank",
+          "D1": "=2^1014*A1",
+          "E1": "=CONVERT(D1,B1,C1)",
+          "F1": "=IFERROR(SIGN(E1),2)",
+          "G1": "=SEQUENCE(IF(F1=1,1,3))",
+          "H1": "=SUM(G1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",{"bits":"3ff0624dd2f1a9fb"}],
+    ["set","Grid!A1",{"bits":"3ff0624dd2f1a9fc"}],
+    ["set","Grid!A1",{"bits":"3ff0624dd2f1a9fd"}],
+    ["set","Grid!A1",{"bits":"3ff0624dd2f1a9fc"}],
+    ["set","Grid!A1",{"bits":"3ff0624dd2f1a9fb"}],
+    ["set","Grid!A1",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

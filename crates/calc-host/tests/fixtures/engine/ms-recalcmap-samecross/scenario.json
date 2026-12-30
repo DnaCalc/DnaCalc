@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-recalcmap-samecross",
+  "shape": [
+    "recalcmap"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.Copy",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.copy",
+    "statement": "Copy writes the source range to a destination. Test what changes in references and their dependents."
+  },
+  "description": "Copy 1 between sheets. Compare observers of each end on both sheets, then reverse the direction.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "D1": "=#GETTING_DATA",
+          "E1": "=ERROR.TYPE(D1)+0*A1",
+          "E2": "=ERROR.TYPE(D1)+0*Other!A2",
+          "F1": "=IF(A1,#GETTING_DATA,0)",
+          "F2": "=IF(Other!A2,#GETTING_DATA,0)"
+        }
+      },
+      {
+        "name": "Other",
+        "cells": {
+          "A1": 1,
+          "A2": 1,
+          "D1": "=#GETTING_DATA",
+          "E1": "=ERROR.TYPE(D1)+0*Grid!A1",
+          "E2": "=ERROR.TYPE(D1)+0*A2",
+          "F1": "=IF(Grid!A1,#GETTING_DATA,0)",
+          "F2": "=IF(A2,#GETTING_DATA,0)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["copy","Grid!A1","Other!A2"],
+    ["copy","Other!A2","Grid!A1"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

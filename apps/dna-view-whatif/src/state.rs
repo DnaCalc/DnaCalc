@@ -4,6 +4,7 @@
 
 use crate::ID;
 use crate::answers::Question;
+use crate::calls::Calling;
 use crate::edits;
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::ViewPartFacts;
@@ -78,6 +79,11 @@ pub(crate) struct State {
     pub seen: RwSignal<Option<Question>>,
     /// The one part that the person wants to see. None is both, or the picture where only one has room.
     pub only: RwSignal<Option<Part>>,
+    /// The macros and add-in functions that a trial calls, and whether they are called.
+    pub calls: RwSignal<Vec<String>>,
+    pub calling: RwSignal<Calling>,
+    /// While values are tried: how many states have an answer, of how many.
+    pub trying: RwSignal<Option<(usize, usize)>>,
 }
 
 /// The two ways the view shows one what-if model.
@@ -100,12 +106,28 @@ impl Default for State {
             question: RwSignal::new(None),
             seen: RwSignal::new(Some(Question::Act)),
             only: RwSignal::new(None),
+            calls: RwSignal::default(),
+            calling: RwSignal::default(),
+            trying: RwSignal::default(),
         }
     }
 }
 
 impl State {
+    /// The person does something with the model, so its functions may be called.
+    pub(crate) fn begin(self) {
+        if self.calling.with_untracked(|calling| *calling == Calling::Waiting) {
+            self.calling.set(Calling::On);
+        }
+    }
+
+    /// Some results are unknown, because functions wait for the person to begin.
+    pub(crate) fn calls_wait(self) -> bool {
+        self.calling.get() == Calling::Waiting && self.calls.with(|calls| !calls.is_empty())
+    }
+
     pub(crate) fn set(self, session: Session, change: impl FnOnce(&mut Setting)) {
+        self.begin();
         self.setting.update(change);
         if !edits::writable(session) {
             return;
@@ -116,6 +138,7 @@ impl State {
     /// Forgets what was done with another model.
     fn clear(self) {
         self.planning.set(false);
+        self.calling.set(Calling::Waiting);
         self.draft.set(Draft::default());
         self.setting.set(Setting::default());
         self.go(None);
@@ -140,6 +163,7 @@ impl State {
     }
 
     pub(crate) fn try_value(self, at: Key, value: f64) {
+        self.begin();
         if self.trial.with_untracked(|trial| trial.get(&at) != Some(&value)) {
             self.trial.update(|trial| { trial.insert(at, value); });
         }

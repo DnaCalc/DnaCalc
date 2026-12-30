@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dep-arithmetic",
+  "shape": [
+    "dep"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "ROUND function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/round-function",
+    "statement": "Negative digit counts round to the left of the decimal point. Follow the result into the depreciation calculation."
+  },
+  "description": "Multiply the rounded argument by one before using it for DB, VDB and the two dated functions.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 7,
+          "B1": "=ROUND(A1*1E307*2,-308)",
+          "C1": "=DB(100,B1*1,5,1)",
+          "C2": "=VDB(100,1,B1*1,0,1)",
+          "C3": "=AMORLINC(B1*1,45000,45200,1,0,0.2)",
+          "C4": "=AMORDEGRC(B1*1,45000,45200,1,0,0.2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",8],
+    ["set","Grid!A1",-8],
+    ["set","Grid!A1",7],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

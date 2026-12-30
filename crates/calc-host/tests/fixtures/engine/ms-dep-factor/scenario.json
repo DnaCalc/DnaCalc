@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dep-factor",
+  "shape": [
+    "dep"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "VDB function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/vdb-function",
+    "statement": "VDB supports partial periods and an optional switch to straight line. Compare the recorded amounts as the inputs change."
+  },
+  "description": "Increase the factor through the first nonzero annual amount. Change it back after extending the period.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 1,
+          "B1": "=VDB(1.5*2^-1022,1*2^-1022,2,0,A2,A1)",
+          "B2": "=VDB(1.5*2^-1022,1*2^-1022,2,0,A2,A1,TRUE)",
+          "C1": "=B1*2^1022",
+          "C2": "=B2*2^1022"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1.5],
+    ["set","Grid!A1",2],
+    ["set","Grid!A2",2],
+    ["set","Grid!A1",1.5],
+    ["set","Grid!A1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-groupedit-first",
+  "shape": [
+    "groupedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "GROUPBY function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/groupby-function",
+    "statement": "GROUPBY groups and aggregates records. Test whether changing a key changes the labels or the values of subtotals."
+  },
+  "description": "Keep the first input child first in the output.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": "b",
+          "A3": "b",
+          "B2": "V",
+          "B3": "X",
+          "C2": 1,
+          "C3": 2,
+          "G2": "=GROUPBY(A2:B3,C2:C3,SUM,0,0)",
+          "L2": "=EXACT(G2,A2)",
+          "L3": "=SUM(I2:I3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3","B"],
+    ["set","Grid!C3",4],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

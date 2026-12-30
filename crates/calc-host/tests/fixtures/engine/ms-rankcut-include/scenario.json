@@ -1,0 +1,53 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rankcut-include",
+  "shape": [
+    "rankcut"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "AGGREGATE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/aggregate-function",
+    "statement": "Functions 14 through 19 take an array and an additional argument for a rank, percentile or quartile. Test how a reference in that position responds to edits and calculation."
+  },
+  "description": "Repeat the same visibility commands with an option that includes hidden data.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Key",
+          "B1": "Data",
+          "A2": "x",
+          "A3": "x",
+          "A4": "y",
+          "B2": 2,
+          "B3": 5,
+          "B4": 8,
+          "C2": 1,
+          "C3": 2,
+          "H1": "=SUM(IFERROR(E2:E4,0))",
+          "H2": "=COUNT(E2:E4)",
+          "H3": "=IFERROR(E3,-1)"
+        },
+        "arrays": [
+          [
+            "E2:E4",
+            "=AGGREGATE(14,6,B2:B4,C2:C3)"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",4,1],
+    ["calculate-full"],
+    ["hide-rows","Grid",4,1],
+    ["calculate-full"],
+    ["show-rows","Grid",4,1],
+    ["calculate-full"],
+    ["show-rows","Grid",4,1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

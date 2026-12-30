@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-csefit-manual",
+  "shape": [
+    "csefit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "SUBTOTAL function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/subtotal-function",
+    "statement": "Codes 9 and 109 both exclude filtered rows. Only 109 excludes manually hidden rows. Test these rules with references selected inside a fixed array."
+  },
+  "description": "Hide row 3 and edit it in manual mode. Calculate the array normally and then its readers.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "H1": "=SUM(F2:F4)",
+          "H2": "=IFERROR(F3,-1)"
+        },
+        "arrays": [
+          [
+            "F2:F4",
+            "=SUBTOTAL(109,INDEX(B2:B4,{1;2;3}))"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["hide-rows","Grid",3,1],
+    ["set","Grid!B3",15],
+    ["calculate-range","Grid!H1:H2"],
+    ["calculate-range","Grid!F2:F4"],
+    ["calculate-range","Grid!H1:H2"],
+    ["show-rows","Grid",3,1],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

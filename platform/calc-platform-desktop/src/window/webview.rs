@@ -72,6 +72,8 @@ pub struct WebView {
     characters: RefCell<Option<Characters>>,
     message: RefCell<Option<Handler>>,
     title: RefCell<Option<Handler>>,
+    #[cfg(target_os = "macos")]
+    ended: RefCell<Option<Box<dyn Fn()>>>,
     clipboard: RefCell<Option<String>>,
     downloads: RefCell<Option<PathBuf>>,
     ground: RefCell<Option<[u8; 3]>>,
@@ -97,6 +99,8 @@ impl WebView {
             characters: RefCell::default(),
             message: RefCell::default(),
             title: RefCell::default(),
+            #[cfg(target_os = "macos")]
+            ended: RefCell::default(),
             clipboard: RefCell::default(),
             downloads: RefCell::default(),
             ground: RefCell::default(),
@@ -152,6 +156,14 @@ impl WebView {
     pub fn on_message(&self, handler: impl Fn(String) + 'static) -> Result<(), String> {
         *self.message.borrow_mut() = Some(Rc::new(handler));
         Ok(())
+    }
+
+    /// Calls `handler` when the process that runs the page ended: a fault in it, or the system took its memory. The view is
+    /// blank from then on, until [`Self::navigate`] brings a page in. WebKit loads a page again by itself only where the
+    /// view's delegate does not ask to hear of this, and wry's always does.
+    #[cfg(target_os = "macos")]
+    pub fn on_page_ended(&self, handler: impl Fn() + 'static) {
+        *self.ended.borrow_mut() = Some(Box::new(handler));
     }
 
     /// Saves every download the page starts into `folder`, under the name the page gave it. A file of the same name is
@@ -214,6 +226,11 @@ impl WebView {
         }
         if let Some(handler) = self.title.take() {
             builder = builder.with_document_title_changed_handler(move |title| handler(title));
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(handler) = self.ended.take() {
+            use wry::WebViewBuilderExtDarwin;
+            builder = builder.with_on_web_content_process_terminate_handler(handler);
         }
         if let Some(folder) = self.downloads.take() {
             builder = builder.with_download_started_handler(move |_, path| {

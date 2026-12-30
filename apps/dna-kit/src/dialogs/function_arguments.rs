@@ -3,7 +3,8 @@
 
 use super::insert_function::{WHEN, facts, page_of};
 use crate::addin_menus::lasting;
-use crate::dialog::{self, Commit, Family, Field, FieldId, Kind, Own, Picks, Spec, State, Tab, Target, Value, piece::Piece};
+use crate::dialog::piece::{BOX, Piece, known};
+use crate::dialog::{self, Commit, Family, Field, FieldId, Kind, Own, Picks, Spec, State, Tab, Target, Value};
 use crate::formula_bar::FormulaBar;
 use crate::{Live, Session};
 use calc_catalogue::named;
@@ -19,6 +20,8 @@ const HELP: FieldId = "function-arguments.help";
 /// Never shown: the function, the formula before and after its call, the first box on show, and whether the formula
 /// was being typed when the dialog opened.
 const NAME: FieldId = "function-arguments.name";
+/// The bar at the bottom, about calling macros and add-in functions for the values in the dialog.
+const CALLS: FieldId = "function-arguments.calls";
 const FACTS: FieldId = "function-arguments.facts";
 const BEFORE: FieldId = "function-arguments.before";
 const AFTER: FieldId = "function-arguments.after";
@@ -49,6 +52,13 @@ struct Asked(RwSignal<Option<Watch<query::FunctionsOf>>>);
 /// What parts of formulas have come to, or why the workbook gives no value for them.
 #[derive(Clone, Copy, Default)]
 struct Values(RwSignal<BTreeMap<String, Result<String, String>>>);
+
+/// Whether the person has suspended the calls, for as long as the page is there, and how many parts wait for an answer.
+#[derive(Clone, Copy, Default)]
+struct Calls {
+    suspended: RwSignal<bool>,
+    waiting: RwSignal<usize>,
+}
 
 pub static FAMILY: Family = Family {
     id: ID,
@@ -94,7 +104,7 @@ pub static FAMILY: Family = Family {
     enabled: |state, field| field != HELP || help_page(state).is_some(),
     shown: |state, field| match place(field) {
         Some(at) => (top(state)..top(state) + ROWS).contains(&at),
-        None => matches!(field, PART | HELP),
+        None => matches!(field, PART | HELP) || field == CALLS && !functions(&texts(state).whole).is_empty(),
     },
     changed: |state, field| {
         // The box after the last one comes when that has something in it.
@@ -118,6 +128,19 @@ pub static FAMILY: Family = Family {
 };
 
 static OWN: Own = Own { start, ..Own::drawn(draw) };
+static BAR: Own = Own {
+    hear: |session, event| {
+        if let dna_forms::Event::Pressed { .. } = event {
+            let calls = session.local::<Calls>();
+            calls.suspended.update(|suspended| *suspended = !*suspended);
+            if !calls.suspended.get_untracked() {
+                // What was asked meanwhile has no value for want of the calls.
+                session.local::<Values>().0.update(|values| values.retain(|_, value| value.is_ok()));
+            }
+        }
+    },
+    ..Own::drawn(draw_bar)
+};
 
 /// Opens the dialog on `call` in the cell `at`. `typed` is what is being typed there: it goes, and Cancel brings it back.
 pub(crate) fn open(session: Session, at: Key, call: Call, typed: Option<String>) -> Result<(), String> {
@@ -233,6 +256,7 @@ fn fields(facts: &FunctionFacts, count: usize) -> Vec<Field> {
     }).collect();
     fields.push(Field::new(PART, "", Kind::Own(&OWN)));
     fields.push(Field::new(HELP, "&Help on this function", Kind::Button));
+    fields.push(Field::new(CALLS, "", Kind::Own(&BAR)));
     fields.extend([NAME, FACTS, BEFORE, AFTER, TOP, TYPED].map(|id| Field::new(id, "", Kind::Edit { max_length: 0 })));
     fields
 }
@@ -363,12 +387,14 @@ fn start(session: Session) {
     Effect::new(move |_| bar.set_building(now.get().map(|now| now.whole)));
     // A value holds for one state of the workbook.
     let stamp = Memo::new(move |_| session.stamp().map(|stamp| (stamp.model, stamp.calc)));
+    let suspended = session.local::<Calls>().suspended;
     let turn = StoredValue::new(0_u32);
     Effect::new(move |seen: Option<_>| {
         let at = stamp.get();
         if seen.is_some_and(|seen| seen != at) {
             values.set(BTreeMap::new());
         }
+        suspended.track();
         let Some(now) = now.get() else { return at };
         turn.update_value(|turn| *turn += 1);
         let mine = turn.get_value();
@@ -418,18 +444,53 @@ fn evaluate(session: Session, now: &Texts) {
     parts.sort_unstable();
     parts.dedup();
     let stamp = session.stamp();
+    let calling = session.local::<Calls>();
+    let calls = !calling.suspended.get_untracked();
     for part in parts {
         if values.with_untracked(|values| values.contains_key(part)) {
             continue;
         }
         let part = part.to_owned();
-        let asked = query::EvaluateDraftPart { at: target.active, formula: format!("={part}"), start: 1, len: part.encode_utf16().count() };
+        let asked = query::EvaluateDraftPart { at: target.active, formula: format!("={part}"), start: 1, len: part.encode_utf16().count(), calls };
+        calling.waiting.update(|waiting| *waiting += 1);
         session.ask_once(asked, move |answer| {
+            calling.waiting.update(|waiting| *waiting = waiting.saturating_sub(1));
             if untrack(|| session.stamp()) == stamp {
                 values.update(|values| { values.insert(part, answer.map(|answer| answer.body.literal).map_err(crate::refusal_text)); });
             }
         });
     }
+}
+
+/// The macros and add-in functions that `formula` calls, each once.
+fn functions(formula: &str) -> Vec<String> {
+    let units: Vec<u16> = formula.encode_utf16().collect();
+    let mut names: Vec<String> = Vec::new();
+    for run in assist::highlight(formula).into_iter().filter(|run| run.role == assist::TokenRole::Function) {
+        let name = units.get(run.span.start..run.span.end()).map(String::from_utf16_lossy).unwrap_or_default();
+        if named(&name).is_none() && !names.iter().any(|own| own.eq_ignore_ascii_case(&name)) {
+            names.push(name);
+        }
+    }
+    names
+}
+
+/// The bar at the bottom: whether macros and add-in functions are called for the values above. A click changes it.
+fn draw_bar(session: Session) -> Piece {
+    let mut piece = Piece::default();
+    let Some(names) = dialog::read(session, |state| functions(&texts(state).whole)) else { return piece };
+    let calls = session.local::<Calls>();
+    let who = names.join(", ");
+    let (doing, tip) = match (calls.suspended.get(), calls.waiting.get()) {
+        (true, _) => ("suspended".to_owned(), format!("{who} isn't called for the values here. Click to go on.")),
+        (false, 0) => ("ready".to_owned(), format!("DNA Calc calls {who} for the values here. Click to suspend it.")),
+        (false, _) => (format!("calculating {who}"), format!("DNA Calc calls {who} for the values here. Click to suspend it.")),
+    };
+    let control = piece.put("calls", dna_forms::Kind::Button { default: false }, 0., 0., WIDTH, BOX);
+    control.caption = format!("Values: {doing}");
+    control.tip = tip;
+    control.marks = known("function-calls");
+    piece
 }
 
 /// What the function does, what the argument in hand is for, and the result.
@@ -575,6 +636,13 @@ mod tests {
             write(&mut state, 1, wrong);
             assert!(entered(&state).starts_with("Check "), "{wrong}");
         }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_6wuz0__the_bar_names_the_macros_and_addin_functions_of_the_formula() {
+        assert_eq!(functions("=SUM(GetPrice(A1),getprice(B1))+Rate2(1)"), ["GetPrice", "Rate2"]);
+        assert!(functions("=SUM(A1:A3)+IF(B1,1,2)").is_empty());
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

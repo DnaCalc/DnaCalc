@@ -1,0 +1,54 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-typehash-named",
+  "shape": [
+    "typehash"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "INDIRECT function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/indirect-function",
+    "statement": "INDIRECT returns a reference specified by text. Compare names referring to a range and to a spill."
+  },
+  "description": "Name a spill directly and read it through INDIRECT with and without a sheet qualifier. Change its size and block its output.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B2": "=SEQUENCE(A1)",
+          "H1": "=SUM(SourceCells)",
+          "H2": "=SUM(INDIRECT(\"SourceCells\"))",
+          "H3": "=ISREF(INDIRECT(\"SourceCells\"))",
+          "H4": "=ROWS(INDIRECT(\"SourceCells\"))",
+          "H5": "=SUM(INDIRECT(\"B2#\"))",
+          "H6": "=SUM(INDIRECT(\"AnchorCell#\"))",
+          "J1": "=SUM(INDIRECT(\"Grid!SourceCells\"))",
+          "J2": "=SUM(INDIRECT(\"SourceCells\",FALSE))"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "SourceCells",
+        "refers_to": "=Grid!$B$2#"
+      },
+      {
+        "name": "AnchorCell",
+        "refers_to": "=Grid!$B$2"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["set","Grid!B4",7],
+    ["set","Grid!A1",3],
+    ["set","Grid!B4",null],
+    ["set","Grid!A1",0],
+    ["set","Grid!A1",2],
+    ["set","Grid!A1",3],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

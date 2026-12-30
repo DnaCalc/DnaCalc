@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-unitpath-reenter",
+  "shape": [
+    "unitpath"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "CONVERT function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/convert-function",
+    "statement": "Microsoft lists K and kel for kelvin, Rank for Rankine and Reau for Réaumur, and describes case-sensitive metric prefixes. Test extreme amounts and the effect of adding or removing a prefix."
+  },
+  "description": "Enter a subtraction that produces a subnormal number after opening. Compare inline and referenced conversion to millikelvin.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0.25,
+          "B1": "=CONVERT(2^-1022,\"K\",\"mK\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A2","=2^-1022*(1+A1)-2^-1022"],
+    ["formula","Grid!B1","=CONVERT(A2,\"K\",\"mK\")"],
+    ["formula","Grid!B2","=CONVERT(2^-1022*(1+A1)-2^-1022,\"K\",\"mK\")"],
+    ["set","Grid!A1",1],
+    ["set","Grid!A1",0.25],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

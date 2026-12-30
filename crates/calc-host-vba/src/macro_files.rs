@@ -23,8 +23,8 @@ pub struct MacroFiles<'a> {
     pub workbook: Option<&'a Path>,
     /// The person's choice for this workbook.
     pub windows_compatibility: bool,
-    /// A mount configuration the person names. Without one, Windows compatibility reads
-    /// `$XDG_CONFIG_HOME/dnacalc/mounts.toml` where it exists.
+    /// A mount configuration the person names. Without one it is `$XDG_CONFIG_HOME/dnacalc/mounts.toml` where that
+    /// exists; its mounts count only with Windows compatibility, its native libraries always.
     pub mounts: Option<&'a Path>,
     /// The macro level is Unguarded.
     pub unguarded: bool,
@@ -316,6 +316,21 @@ fn host_path(path: &Path, config: &Path, home: Option<&Path>) -> Result<PathBuf,
     Ok(config.parent().unwrap_or_else(|| Path::new("")).join(path))
 }
 
+/// The folders of native libraries that the configuration names. They are for every macro at Unguarded, with Windows
+/// compatibility or not.
+fn add_native(policy: &mut HostPolicy, directories: Vec<PathBuf>, config: &Path, home: Option<&Path>) -> Result<(), String> {
+    for directory in directories {
+        let host = host_path(&directory, config, home)?;
+        let directory = std::fs::canonicalize(&host)
+            .map_err(|error| fail(format!("native library directory {} is unavailable: {error}", host.display())))?;
+        if !directory.is_dir() {
+            return Err(fail(format!("native library directory {} is unavailable", directory.display())));
+        }
+        policy.native_library_dirs.push(directory);
+    }
+    Ok(())
+}
+
 /// `raw` with its links resolved, also where only its folder exists.
 pub fn canonical_host_path(raw: &str) -> Option<PathBuf> {
     let absolute = std::path::absolute(Path::new(raw)).ok()?;
@@ -355,6 +370,8 @@ fn macro_policy() -> HostPolicy {
     HostPolicy {
         allow_process_spawn: false,
         allow_dynamic_link: cfg!(any(target_os = "linux", target_os = "macos")),
+        // Every library function may take AddressOf, as in Excel (owner, 2026-12-30). Only Unguarded calls a library at all.
+        any_native_callback: true,
         // Off Windows this is CalcVBA's portable classes; the VBA host withholds them in Guarded.
         allow_com_activation: cfg!(not(windows)),
         allow_interaction: false,
@@ -391,6 +408,13 @@ impl MacroFiles<'_> {
             false => path.to_string_lossy().into_owned(),
         };
         let mut policy = HostPolicy { windows_faithful: false, ..macro_policy() };
+        // Of the configuration only the native libraries count here: its mounts are for Windows paths.
+        if cfg!(any(target_os = "linux", target_os = "macos")) {
+            let home = home_path();
+            if let Some((path, config)) = read_config(self, home.as_deref())? {
+                add_native(&mut policy, config.native_library_dirs, &path, home.as_deref())?;
+            }
+        }
         policy.native_library_dirs.extend(workbook.as_deref().and_then(Path::parent).map(Path::to_owned));
         Ok(MacroFilePlan {
             policy,
@@ -412,22 +436,7 @@ impl MacroFiles<'_> {
                 mount.host = host_path(&mount.host, &config_path, home.as_deref())?;
                 policy = add_mount(policy, mount, &mut directories)?;
             }
-            for directory in config.native_library_dirs {
-                let host = host_path(&directory, &config_path, home.as_deref())?;
-                let directory = std::fs::canonicalize(&host).map_err(|error| {
-                    fail(format!(
-                        "native library directory {} is unavailable: {error}",
-                        host.display()
-                    ))
-                })?;
-                if !directory.is_dir() {
-                    return Err(fail(format!(
-                        "native library directory {} is unavailable",
-                        directory.display()
-                    )));
-                }
-                policy.native_library_dirs.push(directory);
-            }
+            add_native(&mut policy, config.native_library_dirs, &config_path, home.as_deref())?;
             config.default_directory
         } else {
             needs_unguarded = true;

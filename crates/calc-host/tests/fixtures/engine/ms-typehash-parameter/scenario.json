@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-typehash-parameter",
+  "shape": [
+    "typehash"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "LAMBDA function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/lambda-function",
+    "statement": "LAMBDA takes parameters and a calculation. Check what the calculation sees when passed a spill."
+  },
+  "description": "Read a spill through a LAMBDA parameter, then replace Formula entry with Formula2.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B2": "=SEQUENCE(A1)",
+          "H3": "=0",
+          "J1": "=FORMULATEXT(H3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!H3","=LAMBDA(x,SUM(x+1))(B2#)"],
+    ["set","Grid!A1",3],
+    ["set","Grid!A1",1],
+    ["formula","Grid!H3","=LAMBDA(x,SUM(x+1))(B2#)"],
+    ["set","Grid!A1",3],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

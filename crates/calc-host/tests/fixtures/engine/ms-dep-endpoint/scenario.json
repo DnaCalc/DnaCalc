@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dep-endpoint",
+  "shape": [
+    "dep"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "VDB function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/vdb-function",
+    "statement": "VDB supports partial periods and an optional switch to straight line. Compare the recorded amounts as the inputs change."
+  },
+  "description": "End just short of one period, exactly at one and one binary64 step later. Compare both switch settings.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0.5,
+          "B1": "=VDB(1.5*2^-1022,1*2^-1022,2,0,A1,2)",
+          "B2": "=VDB(1.5*2^-1022,1*2^-1022,2,0,A1,2,TRUE)",
+          "C1": "=B1*2^1022",
+          "C2": "=B2*2^1022"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",{"bits":"3fefffffffffffff"}],
+    ["set","Grid!A1",1],
+    ["set","Grid!A1",{"bits":"3ff0000000000001"}],
+    ["set","Grid!A1",1.5],
+    ["set","Grid!A1",2],
+    ["set","Grid!A1",1],
+    ["set","Grid!A1",0.5],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

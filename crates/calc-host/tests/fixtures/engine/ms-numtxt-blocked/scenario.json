@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-numtxt-blocked",
+  "shape": [
+    "numtxt"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "How to correct a #SPILL! error",
+    "url": "https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error",
+    "statement": "An occupied cell can block a spill. Test how text conversion treats the resulting error."
+  },
+  "description": "Grow into an occupied cell, switch to zero rows, clear the obstacle and grow again.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": 7,
+          "B1": 1,
+          "A1": "=SEQUENCE(B1)",
+          "C1": "=VALUETOTEXT(A1,1)",
+          "C2": "=VALUETOTEXT(A1)",
+          "C3": "=ERROR.TYPE(A1)",
+          "C4": "=LEN(C1)",
+          "D1": "=ARRAYTOTEXT(A1,1)",
+          "D2": "=ARRAYTOTEXT(A1:A2,1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",2],
+    ["set","Grid!B1",0],
+    ["set","Grid!B1",2],
+    ["set","Grid!A2",null],
+    ["calculate"],
+    ["set","Grid!B1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

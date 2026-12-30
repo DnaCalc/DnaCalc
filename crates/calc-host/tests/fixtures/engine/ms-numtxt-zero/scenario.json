@@ -1,0 +1,33 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-numtxt-zero",
+  "shape": [
+    "numtxt"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "VALUETOTEXT function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/valuetotext-function",
+    "statement": "The strict format encloses text in quotation marks. Compare a dynamic error with the same characters stored as text."
+  },
+  "description": "Reduce a sequence to zero rows inside strict VALUETOTEXT and regrow it.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B1": "=VALUETOTEXT(SEQUENCE(A1),1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",0],
+    ["set","Grid!A1",1],
+    ["set","Grid!A1",2],
+    ["set","Grid!A1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

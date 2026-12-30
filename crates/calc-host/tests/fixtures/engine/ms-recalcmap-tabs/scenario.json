@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-recalcmap-tabs",
+  "shape": [
+    "recalcmap"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "section": "Renaming worksheets and changing worksheet position",
+    "url": "https://www.decisionmodels.com/calcsecretsi.htm",
+    "statement": "Renaming or moving a sheet can trigger calculation. Compare the results on the moved sheet and another sheet."
+  },
+  "description": "Move a worksheet and then rename it. Measure both sides of the cross-sheet references.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "D1": "=#GETTING_DATA",
+          "E1": "=ERROR.TYPE(D1)+0*A1",
+          "E2": "=ERROR.TYPE(D1)+0*Other!A2",
+          "F1": "=IF(A1,#GETTING_DATA,0)",
+          "F2": "=IF(Other!A2,#GETTING_DATA,0)"
+        }
+      },
+      {
+        "name": "Other",
+        "cells": {
+          "A1": 1,
+          "A2": 1,
+          "D1": "=#GETTING_DATA",
+          "E1": "=ERROR.TYPE(D1)+0*Grid!A1",
+          "E2": "=ERROR.TYPE(D1)+0*A2",
+          "F1": "=IF(Grid!A1,#GETTING_DATA,0)",
+          "F2": "=IF(A2,#GETTING_DATA,0)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["move-sheet","Other",1],
+    ["rename-sheet","Other","Next"],
+    ["calculate"],
+    ["calculate-sheet","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

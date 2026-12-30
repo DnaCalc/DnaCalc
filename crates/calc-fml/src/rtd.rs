@@ -184,6 +184,10 @@ pub struct RtdFunction;
 pub(crate) use calc_func::RTD_PROVIDER;
 
 impl calc_func::UserFunction for RtdFunction {
+    fn always_beyond_arguments(&self) -> Option<calc_func::BeyondArguments> {
+        Some(calc_func::BeyondArguments::LiveData)
+    }
+
     fn call(&self, _: &[CalcValue]) -> Result<CalcValue, String> {
         Err("dc-snz.23: RTD reads through the evaluator's connector".into())
     }

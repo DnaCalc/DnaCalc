@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dep-recalc",
+  "shape": [
+    "dep"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "DB function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/db-function",
+    "statement": "DB uses a fixed declining balance and takes the number of months in the first year. Test a rounded salvage input."
+  },
+  "description": "Calculate the rounded input, the two methods and the error readers in stages. Reverse the order on recovery.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 7,
+          "B1": "=ROUND(A1*1E307*2,-308)",
+          "C1": "=DB(100,B1,5,1)",
+          "C2": "=VDB(100,1,B1,0,1)",
+          "D1": "=IFERROR(C1,42)",
+          "D2": "=ERROR.TYPE(C2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",8],
+    ["calculate-range","Grid!B1"],
+    ["calculate-range","Grid!C1:C2"],
+    ["calculate-range","Grid!D1:D2"],
+    ["set","Grid!A1",7],
+    ["calculate-range","Grid!D1:D2"],
+    ["calculate-range","Grid!C1:C2"],
+    ["calculate-range","Grid!B1"],
+    ["calculate-sheet","Grid"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

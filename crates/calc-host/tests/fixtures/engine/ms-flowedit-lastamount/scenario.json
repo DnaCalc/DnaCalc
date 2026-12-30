@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-flowedit-lastamount",
+  "shape": [
+    "flowedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "XIRR function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/xirr-function",
+    "statement": "XIRR pairs amounts with dates. A date before the starting date gives #NUM!"
+  },
+  "description": "Keep the feedback in the last date and change its paired amount.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": -100,
+          "A2": 110,
+          "A3": 0,
+          "B1": 43500,
+          "B2": 43865,
+          "B3": "=44230+INT(IFERROR(XIRR(A1:A3,B1:B3),7))",
+          "D1": "=B3",
+          "D5": "=B3"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.001
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A3","=NA()"],
+    ["calculate"],
+    ["set","Grid!A3",0],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

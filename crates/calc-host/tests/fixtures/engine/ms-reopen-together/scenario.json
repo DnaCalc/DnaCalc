@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-reopen-together",
+  "shape": [
+    "reopen"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Floating-point arithmetic in Excel",
+    "url": "https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result",
+    "statement": "Excel has finite binary precision and a lower limit for normal numbers. Compare values on reopening with fresh calculations."
+  },
+  "description": "Include both spills and their readers in the same range calculation after reading the saved zero.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1022,
+          "B1": "={1;1.5;2}*2^-A1-2^-A1",
+          "C1": "=B1#*2^1022",
+          "D1": "=B2*2^1022",
+          "D2": "=INDEX(B1#,2)*2^1022",
+          "D3": "=COUNTIF(B1#,0)",
+          "E1": "=SEQUENCE(1+4*D1)",
+          "F1": "=ROWS(E1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["calculate-range","Grid!C1:F3"],
+    ["calculate-range","Grid!B1:F3"],
+    ["calculate-range","Grid!C1:F3"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["set","Grid!A1",1022],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

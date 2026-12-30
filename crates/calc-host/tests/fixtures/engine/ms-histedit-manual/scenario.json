@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-histedit-manual",
+  "shape": [
+    "histedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "FREQUENCY function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/frequency-function",
+    "statement": "FREQUENCY groups values by intervals and returns an additional count above the highest interval. Test which values and intervals participate after edits."
+  },
+  "description": "Calculate readers before and after the anchor in manual mode. Restore a zero and calculate them together.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": -1,
+          "A2": 0,
+          "A3": 2,
+          "B1": 1,
+          "D1": "=FREQUENCY(A1:A3,IFERROR(B1,0))",
+          "F1": "=ROWS(D1#)",
+          "F2": "=SUM(D1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!B1",null],
+    ["calculate-range","Grid!F1:F2"],
+    ["calculate-range","Grid!D1"],
+    ["calculate-range","Grid!F1:F2"],
+    ["calculate"],
+    ["set","Grid!B1",0],
+    ["calculate-range","Grid!D1:F2"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

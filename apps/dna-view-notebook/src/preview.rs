@@ -93,7 +93,7 @@ pub(super) fn line(state: State, text: Signal<String>, at: Signal<Option<Key>>) 
 /// The question for the whole of a formula, `None` for a value.
 pub(super) fn formula(text: &str, at: Key) -> Option<query::EvaluateDraftPart> {
     let len = text.strip_prefix('=').map(|text| text.encode_utf16().count()).filter(|len| *len > 0)?;
-    Some(query::EvaluateDraftPart { at, formula: text.into(), start: 1, len })
+    Some(query::EvaluateDraftPart { at, formula: text.into(), start: 1, len, calls: false })
 }
 
 #[cfg(test)]

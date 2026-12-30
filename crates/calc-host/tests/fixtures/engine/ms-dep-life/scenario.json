@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dep-life",
+  "shape": [
+    "dep"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "VDB function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/vdb-function",
+    "statement": "VDB supports partial periods and an optional switch to straight line. Compare the recorded amounts as the inputs change."
+  },
+  "description": "Use a rounded lifetime in VDB. Extend an empty interval and shift the start.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 7,
+          "A2": 0,
+          "A3": 0,
+          "B1": "=ROUND(A1*1E307*2,-308)",
+          "C1": "=VDB(100,1,B1,A2,A3)",
+          "C2": "=VDB(100,1,B1,A2,A3,2,TRUE)",
+          "D1": "=ERROR.TYPE(C1)",
+          "D2": "=IFERROR(C2,42)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",8],
+    ["set","Grid!A3",1],
+    ["set","Grid!A2",1],
+    ["set","Grid!A3",2],
+    ["set","Grid!A1",7],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

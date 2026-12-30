@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rankcut-replace",
+  "shape": [
+    "rankcut"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "AGGREGATE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/aggregate-function",
+    "statement": "Functions 14 through 19 take an array and an additional argument for a rank, percentile or quartile. Test how a reference in that position responds to edits and calculation."
+  },
+  "description": "Replace a constant rank or sample with an equal formula, then change back.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 5,
+          "A3": 8,
+          "B2": 1,
+          "B3": 2,
+          "F1": "=COUNT(D2:D4)",
+          "F2": "=IFERROR(D4,-1)",
+          "F3": "=IFERROR(D3,-1)"
+        },
+        "arrays": [
+          [
+            "D2:D4",
+            "=AGGREGATE(14,7,A1:A3,B2:B3)"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!B3","=1+1"],
+    ["calculate-full"],
+    ["set","Grid!B3",2],
+    ["calculate-rebuild"],
+    ["formula","Grid!A2","=2+3"],
+    ["calculate-full"],
+    ["set","Grid!A2",5],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

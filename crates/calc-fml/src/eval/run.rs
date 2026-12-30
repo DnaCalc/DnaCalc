@@ -686,7 +686,7 @@ fn evaluate_slice(
     if cursor.base.is_none()
         && let Some(effects) = services.user_function_effects.as_deref_mut()
     {
-        *effects = super::UserFunctionEffects::default();
+        *effects = super::UserFunctionEffects { watching: effects.watching, withheld: effects.withheld, asked: effects.asked, ..Default::default() };
     }
     if !matches!(
         services.request.policy,
@@ -1092,10 +1092,38 @@ impl Run<'_, '_> {
         pending: &mut Option<Box<PendingUserCall>>,
         quantum: usize,
     ) -> Result<bool, EvalFault> {
+        let withheld = self.user_function_effects.as_ref().is_some_and(|effects| effects.withheld);
+        let known = |function: &dyn calc_func::UserFunction| function.always_beyond_arguments()
+            .or_else(|| (withheld && !function.uses_only_arguments()).then_some(calc_func::BeyondArguments::NotCalled));
+        if let Some(effects) = self.user_function_effects.as_ref()
+            && let Some(what) = binding.and_then(|handle| known(&**self.functions?.resolve(handle)?))
+            && effects.ends(&what)
+        {
+            self.user_function_effects.as_deref_mut().unwrap().beyond.get_or_insert_with(|| (name.into(), what));
+        } else {
+            let done = self.call_user_function(name, binding, argc, site, pending, quantum);
+            if !self.user_function_effects.as_ref().is_some_and(|effects| effects.beyond.as_ref().is_some_and(|(_, what)| effects.ends(what))) {
+                return done;
+            }
+        }
+        // IFERROR and the like would turn an error into a value. A fault ends the formula.
+        Err(not_modelled_by("fast-calc of a function that does more than work on its arguments", "dc-h25d7"))
+    }
+
+    fn call_user_function(
+        &mut self,
+        name: &str,
+        binding: Option<crate::CallableHandle>,
+        argc: usize,
+        site: usize,
+        pending: &mut Option<Box<PendingUserCall>>,
+        quantum: usize,
+    ) -> Result<bool, EvalFault> {
         if self.read_policy == crate::ReadPolicy::DiagnosticSnapshot
+            && !self.user_function_effects.as_ref().is_some_and(|effects| effects.asked)
             && !binding
                 .and_then(|handle| self.functions?.resolve(handle))
-                .is_some_and(|function| function.allows_trials())
+                .is_some_and(|function| function.uses_only_arguments())
         {
             return Err(not_modelled_by(
                 "a diagnostic snapshot calling a user function without an effect-free capability",
@@ -1183,6 +1211,7 @@ impl Run<'_, '_> {
                 .copied()
                 .collect();
             let mut context = UserCallContext {
+                name,
                 provisional_arguments: &provisional_arguments,
                 cached,
                 reevaluation,
@@ -1231,6 +1260,7 @@ impl Run<'_, '_> {
                     let result = match other {
                         Ok(None) => {
                             let mut context = UserCallContext {
+                name,
                                 provisional_arguments: &provisional_arguments,
                                 cached,
                                 reevaluation,
@@ -1271,6 +1301,7 @@ impl Run<'_, '_> {
             return Ok(false);
         }
         let mut context = UserCallContext {
+                name,
             provisional_arguments: &call.provisional_arguments,
             callable: call.callable,
             async_result: call
@@ -1303,6 +1334,9 @@ impl Run<'_, '_> {
                     ));
                 }
                 call.external = Some((request, None));
+                if let Some(effects) = self.user_function_effects.as_deref_mut() {
+                    effects.beyond.get_or_insert_with(|| (name.into(), calc_func::BeyondArguments::Later));
+                }
                 Ok(false)
             }
             result => {
@@ -7991,6 +8025,8 @@ mod tests {
 }
 
 struct UserCallContext<'b, 'a, 'r> {
+    /// The function as the formula writes it.
+    name: &'b str,
     callable: crate::CallableHandle,
     provisional_arguments: &'b [GridArea],
     reevaluation: Option<calc_func::UserReevaluationReason>,
@@ -8002,6 +8038,23 @@ struct UserCallContext<'b, 'a, 'r> {
 }
 
 impl UserCallContext<'_, '_, '_> {
+    /// Notes what the function does beside working on its arguments. The first is kept.
+    fn beyond(&mut self, what: calc_func::BeyondArguments) {
+        if let Some(effects) = self.run.user_function_effects.as_deref_mut() {
+            effects.beyond.get_or_insert_with(|| (self.name.into(), what));
+        }
+    }
+
+    /// Notes a read of cells that are not among the arguments.
+    fn read_beyond(&mut self, reference: &ReferenceLike) {
+        let given = |read: &GridArea| {
+            self.provisional_arguments.iter().any(|argument| argument.contains(read.first()) && argument.contains(read.last()))
+        };
+        if let Some(area) = reference.areas().iter().find(|read| !given(read)) {
+            self.beyond(calc_func::BeyondArguments::Cells(*area));
+        }
+    }
+
     /// The status 64 read (answer 13 B.5): a valid reference whose producer is admitted in this
     /// command but not yet calculated is `Pending`. The read requests the unwind, records the
     /// cell for the call's return and stores no fault, so the formula is evaluated again after
@@ -8034,11 +8087,16 @@ impl UserCallContext<'_, '_, '_> {
 }
 
 impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
-    fn user_view(&self) -> Option<calc_func::UserView> {
+    fn asks_workbook(&mut self) {
+        self.beyond(calc_func::BeyondArguments::Workbook);
+    }
+    fn user_view(&mut self) -> Option<calc_func::UserView> {
+        self.beyond(calc_func::BeyondArguments::Workbook);
         self.run.user_view.cloned()
     }
     fn information(&mut self, function: i32, operands: &[CalcValue], home: Option<calc_func::value::SheetId>) -> Result<CalcValue, (i32, String)> {
         use calc_func::HostFacts;
+        self.beyond(calc_func::BeyondArguments::Workbook);
         /// The C API's statuses "failed" and "a cell is not calculated yet".
         const FAILED: i32 = 32;
         const UNCALCED: i32 = 64;
@@ -8070,6 +8128,7 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
         topic: &calc_func::TopicKey,
         lease: calc_func::RtdLease,
     ) -> Result<Option<calc_func::RtdEntry>, String> {
+        self.beyond(calc_func::BeyondArguments::LiveData);
         let Some(inputs) = self.run.external_inputs else {
             return Err(self.refuse_by("RTD input without an admitted input view", "dc-hsa5.4"));
         };
@@ -8095,6 +8154,7 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
         declared: bool,
     ) -> Result<calc_func::RtdTopicRead, String> {
         use crate::rtd::RtdReadError;
+        self.beyond(calc_func::BeyondArguments::LiveData);
         let caller = self.caller();
         let Some(caller) = caller else {
             return Err(self.refuse_by("RTD read without a worksheet caller", "dc-snz.23"));
@@ -8282,6 +8342,9 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
             effects.volatility = super::UdfVolatility::Set(volatile);
             effects.volatility_from_name = false;
         }
+        if volatile {
+            self.beyond(calc_func::BeyondArguments::Volatile);
+        }
     }
 
     fn refuse(&mut self, reason: &'static str) -> String {
@@ -8327,6 +8390,7 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
                 .values_of(reference)
                 .map(calc_func::ReferenceRead::Value);
         }
+        self.read_beyond(reference);
         self.read_uncalced(reference)
     }
     fn read_argument(
@@ -8341,6 +8405,7 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
         self.read_uncalced(reference)
     }
     fn values_of(&mut self, reference: &ReferenceLike) -> Result<CalcValue, String> {
+        self.read_beyond(reference);
         match (if self.cached {
             self.run.observation_reader.unwrap_or(self.run.reader)
         } else {

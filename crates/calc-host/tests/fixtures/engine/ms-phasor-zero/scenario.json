@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-phasor-zero",
+  "shape": [
+    "phasor"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "How to correct a #CALC! error",
+    "url": "https://support.microsoft.com/en-us/excel/how-to-correct-a-calc-error",
+    "statement": "An empty or nested array can produce a calculation error. Compare which error reaches complex arithmetic and its dependents."
+  },
+  "description": "Request zero rows inside IMSUM and then restore one and two rows.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B1": "=IMSUM(SEQUENCE(A1))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",0],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"],
+    ["set","Grid!A1",1],
+    ["set","Grid!A1",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-distedit-percentile",
+  "shape": [
+    "distedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "AGGREGATE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/aggregate-function",
+    "statement": "AGGREGATE offers ranked selections and options that ignore errors. Test a selection that includes its own cell under iterative calculation."
+  },
+  "description": "Change an inclusive percentile to an error, then restore the fraction.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A3": 7,
+          "B1": 0.5,
+          "A4": "=AGGREGATE(16,6,A3:A4,B1)",
+          "D1": "=A4"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.001
+    ]
+  },
+  "steps": [
+    ["formula","Grid!B1","=NA()"],
+    ["calculate"],
+    ["set","Grid!B1",0.5],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

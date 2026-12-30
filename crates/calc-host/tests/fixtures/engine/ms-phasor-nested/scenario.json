@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-phasor-nested",
+  "shape": [
+    "phasor"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "How to correct a #CALC! error",
+    "url": "https://support.microsoft.com/en-us/excel/how-to-correct-a-calc-error",
+    "statement": "An empty or nested array can produce a calculation error. Compare which error reaches complex arithmetic and its dependents."
+  },
+  "description": "Ask MAP for one value and then a nested array. Compare source and aggregate errors.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B1": "=MAP({1;2},LAMBDA(x,SEQUENCE(A1)))",
+          "C1": "=IMSUM(B1#)",
+          "C2": "=IMPRODUCT(B1#)",
+          "D1": "=IMREAL(B1)",
+          "D2": "=SUM(B1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",2],
+    ["calculate"],
+    ["set","Grid!A1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

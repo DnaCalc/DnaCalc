@@ -4,6 +4,21 @@ The reviewer's findings are on branch `codex/findings`, in `docs/reviews/codex/`
 
 Excel here is 16.0.20729 for Windows.
 
+## Where the findings stand, 29 December 2026, 20:00 SAST
+
+Work pauses here. The engine workbooks that still differ are in [STATEMENTS.md](../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md#where-the-differences-stand), under "Open".
+
+| State | Findings |
+|---|---|
+| Repaired on master, with tests | array-ratios, button, entry-formula, entry-relative, equation-repeat, growth-check, named-span, paste-header, reverse-table, sheet-case, subtotal-space, visibility, wave-limit, whole-reentry |
+| Repair written on branch `claude/reviewer-findings-second-batch`: compiled, its tests not run yet, not on master | recovery-retry, replace-blanks, undo-linked-total, board-header, scenario-clear, scenario-fifth, paused-recording, sumif-copy, filter-tilde, moved-fixed, find-after, moved-clock, board-filter, board-month, feedback-direction, whatif-label, copy-layers, label-literal, whole-binding, shape-sort, undefined-response |
+| Answered on that branch, no change | form-caption |
+| Waiting for Excel | excel-questions/paste-workbooks.md, asked as engine-statements/excel-21 |
+| Not looked at yet | none up to `f43b50b84` of codex/findings |
+| CalcVBA | byref-array-index and member-arguments are repaired; none open |
+
+To go on: merge master into the branch, run its tests (table_entries, ordinary_macros, round_trip, recovery, workbook-cases and the unit tests of the three views), replay the engine workbooks, then one full check and one push. In undo-linked-total the linked workbook's own Undo steps are not covered. The reviewer's `board.sh`, `scenarios.sh` and `map.sh` show whether the views' repairs hold.
+
 ## excel-questions/span-wrappers.md
 
 Asked of Excel with North, Mid and South B2 at 3, 7 and 11. The workbook is [spanwrap-functions](../../crates/calc-host/tests/fixtures/engine/spanwrap-functions/scenario.json).

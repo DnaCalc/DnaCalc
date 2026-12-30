@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-histedit-two",
+  "shape": [
+    "histedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "FREQUENCY function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/frequency-function",
+    "statement": "FREQUENCY groups values by intervals and returns an additional count above the highest interval. Test which values and intervals participate after edits."
+  },
+  "description": "Give IFERROR a second input cell. Clear one bin and then both, then restore numeric bounds.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": -1,
+          "A2": 0,
+          "A3": 2,
+          "B1": 1,
+          "B2": 3,
+          "D1": "=FREQUENCY(A1:A3,IFERROR(B1:B2,0))",
+          "F1": "=ROWS(D1#)",
+          "F2": "=SUM(D1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",null],
+    ["set","Grid!B2",null],
+    ["calculate"],
+    ["calculate-full"],
+    ["formula","Grid!B1","=\"\""],
+    ["set","Grid!B1",0],
+    ["set","Grid!B2",3],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

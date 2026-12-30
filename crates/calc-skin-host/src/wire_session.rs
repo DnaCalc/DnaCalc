@@ -92,6 +92,14 @@ impl WireSession {
         Self::from_host(SkinHost::new(session))
     }
 
+    /// The same workbook for a page that takes the place of this one's, which is gone.
+    #[must_use]
+    pub fn for_next_page(self) -> Self {
+        let Self { host, port } = self;
+        drop(port);
+        Self::from_host(host)
+    }
+
     /// Connects a primary Classic-origin user port to `host` with the model clock enabled.
     pub fn from_host(host: SkinHost) -> Self {
         host.enable_model_clock();

@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dep-fraction",
+  "shape": [
+    "dep"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "DDB function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/ddb-function",
+    "statement": "DDB calculates a charge for one period using a specified factor. Test the last few charges at the lower numeric limit."
+  },
+  "description": "Move a fractional period past five, through the first disagreement and back.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 5,
+          "B1": "=DDB(2^-1022,0,8,A1,4)",
+          "C1": "=DDB(2^-1022,0,8,A1,4)*2^1022"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",{"bits":"4014000000000001"}],
+    ["set","Grid!A1",{"bits":"4014000000000002"}],
+    ["set","Grid!A1",{"bits":"4014000000000003"}],
+    ["set","Grid!A1",{"bits":"4014000000000004"}],
+    ["set","Grid!A1",{"bits":"4014000000000005"}],
+    ["set","Grid!A1",5.0001],
+    ["set","Grid!A1",5.5],
+    ["set","Grid!A1",6],
+    ["set","Grid!A1",5],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

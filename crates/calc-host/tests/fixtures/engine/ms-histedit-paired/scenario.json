@@ -1,0 +1,56 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-histedit-paired",
+  "shape": [
+    "histedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "CORREL function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/correl-function",
+    "statement": "CORREL ignores empty cells within arrays and returns an error when there are no usable pairs. Compare how paired statistics handle one cleared cell."
+  },
+  "description": "Clear one value in paired statistics, with single and unequal input sizes. Compare the error chosen by each reader.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 0,
+          "B1": 1,
+          "D1": "=PROB(IFERROR(B1,1),1,0)",
+          "D2": "=PROB(0,IFERROR(B1,1),0)",
+          "D3": "=PROB(IFERROR(B1,1),A1:A2,0)",
+          "D4": "=PROB(IFERROR(B1,1),1/0,0)",
+          "D5": "=PROB(NA(),IFERROR(B1,1),0)",
+          "D6": "=CORREL(IFERROR(B1,1),1)",
+          "D7": "=CORREL(IFERROR(B1,1),A1:A2)",
+          "E1": "=COVARIANCE.P(IFERROR(B1,1),1)",
+          "E2": "=COVARIANCE.S(1,IFERROR(B1,1))",
+          "E3": "=SLOPE(IFERROR(B1,1),1)",
+          "E4": "=INTERCEPT(1,IFERROR(B1,1))",
+          "E5": "=FORECAST.LINEAR(0,IFERROR(B1,1),1)",
+          "E6": "=PEARSON(IFERROR(B1,1),1)",
+          "E7": "=RSQ(1,IFERROR(B1,1))",
+          "F1": "=STEYX(1,IFERROR(B1,1))",
+          "F2": "=SUMX2MY2(IFERROR(B1,1),1)",
+          "F3": "=SUMXMY2(1,IFERROR(B1,1))",
+          "F4": "=SUMX2PY2(IFERROR(B1,1),1)",
+          "F5": "=T.TEST(IFERROR(B1,1),1,1,1)",
+          "F6": "=F.TEST(IFERROR(B1,1),1)",
+          "F7": "=CHISQ.TEST(IFERROR(B1,1),1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",null],
+    ["calculate-full"],
+    ["formula","Grid!B1","=\"\""],
+    ["set","Grid!B1",0],
+    ["set","Grid!B1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

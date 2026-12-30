@@ -31,6 +31,7 @@ pub struct FormulaInspection<'a> {
     context: DetachedEvaluationContext<'a>,
     functions: &'a calc_fml::CallableTable,
     at: CellKey,
+    calls: bool,
 }
 
 impl<'a> FormulaInspection<'a> {
@@ -43,7 +44,14 @@ impl<'a> FormulaInspection<'a> {
     ) -> Result<Self, NotModeled> {
         let context =
             DetachedEvaluationContext::new(state, inputs, DetachedReadPolicy::DisplayedValues)?;
-        Ok(Self { context, functions, at })
+        Ok(Self { context, functions, at, calls: false })
+    }
+
+    /// With calls of macros and add-in functions, for a person who types a formula and wants to see what it gives, as
+    /// Excel's Function Arguments calls them.
+    pub fn with_calls(mut self) -> Self {
+        self.calls = true;
+        self
     }
 
     /// The cell's result as the sheet holds it, the whole array of a formula that fills several cells.
@@ -146,6 +154,7 @@ impl<'a> FormulaInspection<'a> {
                 observer: whole.then_some(&mut recorder as &mut dyn calc_fml::EvaluationObserver),
                 placed: whole,
                 functions: Some(self.functions),
+                asked: self.calls,
                 lotus: inputs
                     .sheets()
                     .iter()

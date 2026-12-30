@@ -1,0 +1,60 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fitedit-worklong",
+  "shape": [
+    "fitedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "FORECAST.ETS function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/forecast-ets-function",
+    "statement": "FORECAST.ETS supports automatic or explicit seasonality and can fill missing observations in a time series."
+  },
+  "description": "Extend the monthly history through February and compare both completion modes.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 45016,
+          "A2": 45044,
+          "A3": 45077,
+          "A4": 45107,
+          "A5": 45138,
+          "A6": 45169,
+          "A7": 45198,
+          "A8": 45230,
+          "A9": 45260,
+          "A10": 45289,
+          "A11": 45322,
+          "A12": 45351,
+          "B1": 1,
+          "B2": 2,
+          "B3": 3,
+          "B4": 4,
+          "B5": 5,
+          "B6": 6,
+          "B7": 7,
+          "B8": 8,
+          "B9": 9,
+          "B10": 10,
+          "B11": 11,
+          "B12": 12,
+          "C1": 45396,
+          "C2": 1,
+          "E1": "=FORECAST.ETS(C1,B1:B12,A1:A12,0,C2)",
+          "E2": "=FORECAST.ETS.STAT(B1:B12,A1:A12,8,0,C2)",
+          "E3": "=FORECAST.ETS.CONFINT(C1,B1:B12,A1:A12,0.95,0,C2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A4",null],
+    ["set","Grid!C2",0],
+    ["set","Grid!C2",1],
+    ["set","Grid!A4",45107],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

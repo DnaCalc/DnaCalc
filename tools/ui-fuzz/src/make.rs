@@ -472,6 +472,7 @@ impl Maker<'_> {
                 formula: "=A1+1".into(),
                 start: 1,
                 len: 4,
+                calls: true,
             },
             5 => WorkbookQuery::PrintPreview { sheet },
             6 => WorkbookQuery::Statistics { sheet },
