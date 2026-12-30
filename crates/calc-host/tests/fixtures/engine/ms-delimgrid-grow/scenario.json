@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-delimgrid-grow",
+  "shape": [
+    "delimgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/expand-function",
+    "section": "EXPAND function",
+    "statement": "The optional padding value defaults to #N/A. Compare a trailing comma with an explicit blank-cell reference."
+  },
+  "description": "Use a trailing comma while expanding a single number. Compare the total, retained rows after ignoring blanks and a blank-cell reference.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 1,
+          "B1": "=SUM(EXPAND(A1,A2,1,))",
+          "C1": "=ROWS(TOCOL(EXPAND(A1,A2,1,),1))",
+          "D1": "=SUM(EXPAND(A1,A2,1,Z1))",
+          "E1": "=ROWS(TOCOL(EXPAND(A1,A2,1,Z1),1))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",3],
+    ["set","Grid!A1",7],
+    ["set","Grid!A2",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

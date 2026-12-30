@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **1332 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1432 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 1332 or select a group](#run-from-the-repository-root).
+[Run all 1432 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,266 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### A missing delimiter can return a function
+
+**Excel can still call the fallback from TEXTBEFORE. DNA Calc has already turned it into `#CALC!`.** Enter `a:b` in A1. Change it to `none` in the [smallest type check](ms-delimgrid-kind/scenario.json). The result of `=TYPE(TEXTBEFORE(A1,":",1,0,0,LAMBDA(n,n)))` changes from 2 to 128 in Excel and from 2 to 16 in DNA Calc.
+
+The [call test](ms-delimgrid-call/scenario.json) shows why the distinction matters. With the delimiter missing and 2 in A2, the following formula gives 5 in Excel. Change A2 to 5 and Excel gives 8. DNA Calc gives `#CALC!` both times.
+
+```excel
+=LET(fn,TEXTBEFORE(A1,":",1,0,0,LAMBDA(n,n+A2)),fn(3))
+```
+
+Microsoft describes the fallback in [TEXTBEFORE](https://support.microsoft.com/en-us/excel/functions/textbefore-function) and [TEXTAFTER](https://support.microsoft.com/en-us/excel/functions/textafter-function). It also documents [what happens when an uncalled LAMBDA reaches a cell](https://support.microsoft.com/en-us/excel/functions/lambda-function). We tested the intermediate value because [DNA Calc's fallback handling](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/text_format.rs#L510-L522) already produces an error for a function. [TYPE](https://support.microsoft.com/en-us/excel/functions/type-function) identifies 128 as compound data and 16 as an error. The call itself establishes that Excel preserved a function.
+
+#### What gets recalculated?
+
+- [TEXTAFTER](ms-delimgrid-result/scenario.json) gives `#CALC!` in the worksheet cell in both engines. TYPE sees 16 when it reads that cell. When TYPE reads the expression directly it sees 128 in Excel and 16 in DNA Calc. The same distinction reaches IFERROR and ARRAYTOTEXT.
+- [Use a workbook name](ms-delimgrid-defined/scenario.json) and change addition to multiplication while the delimiter is absent. Excel goes from 8 to 15. [Choose between a number and a function](ms-delimgrid-switch/scenario.json) to change the type without touching the source string. An [ordinary numeric fallback](ms-delimgrid-number/scenario.json) and [the same function supplied through IFNA](ms-delimgrid-ifna/scenario.json) are controls.
+- [Manual mode](ms-delimgrid-manual/scenario.json) separates the calculation of the function from the cell that adds 10 to its result. [Use the result to size a sequence](ms-delimgrid-growth/scenario.json) and a value in the third row obstructs Excel's spill. Clear the cell after the amount changes and Excel spills nine rows totaling 45. DNA Calc stays at one row with a value of 1.
+
+#### What fills the short row?
+
+[TEXTSPLIT](https://support.microsoft.com/en-us/excel/functions/textsplit-function) uses `#N/A` by default to fill short rows. The [implementation of pad_with](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/text_format.rs#L594-L627) suggested comparing the value inside an expression with the value written to the grid.
+
+- [Give TEXTSPLIT a function as padding](ms-delimgrid-padcall/scenario.json). Shorten the second row from `c:d` to `c`. In Excel, INDEX can pass the function at row 2, column 2 to LET, where it still adds 2 to 3. DNA Calc returns `#CALC!`. Compare [the spill and the intermediate result](ms-delimgrid-padgrid/scenario.json). Excel shows `λ` in strict array text before the spill. The worksheet cell itself gives `#CALC!`. The quoting of `#CALC!` in strict text is a separate, previously observed difference. [EXPAND with the same function](ms-delimgrid-expand/scenario.json) is a control.
+- [Clear the padding cell](ms-delimgrid-blank/scenario.json). Excel counts zero numbers and ISBLANK sees a blank. DNA Calc counts one number and ISBLANK sees a value. Writing 0 restores agreement. [AVERAGE, MEDIAN and CONCAT](ms-delimgrid-readers/scenario.json) give `#DIV/0!`, `#NUM!` and `abc` in Excel against 0, 0 and `abc0` in DNA Calc. [Compare WRAPROWS and EXPAND](ms-delimgrid-wrap/scenario.json) with the same input. The [overlapping delimiter example](ms-delimgrid-overlap/scenario.json) extends [Exceljet's comma and comma-space example](https://exceljet.net/videos/textsplit-with-multiple-delimiters).
+- [TOCOL](https://support.microsoft.com/en-us/excel/functions/tocol-function) can [ignore blanks](ms-delimgrid-tocol/scenario.json). Applied directly to the split it leaves three entries in Excel and four in DNA Calc. Applied to the spill, it sees the zero already written at the bottom right.
+- [Omitting the argument](ms-delimgrid-omitted/scenario.json), ending with a comma, and supplying empty text or 0 are four distinct inputs. With a trailing comma, [SUM of the split](ms-delimgrid-reduce/scenario.json) gives `#N/A` in Excel and 0 in DNA Calc when padding is needed. Compare [EXPAND inside SUM and TOCOL](ms-delimgrid-grow/scenario.json).
+- [Change the consumer](ms-delimgrid-nested/scenario.json) and the same empty argument gives another result. SUMPRODUCT and SUM over just the lower right cell both give 0 in both engines, while SUM over the entire split differs.
+- [Use a union as WRAPROWS padding](ms-delimgrid-union/scenario.json) or [sum a wrapped column in LET](ms-delimgrid-unionlet/scenario.json). The first refusal is at open. Excel counts four entries after ignoring blanks and three after ignoring errors. The LET version of the wrapped sum still triggers an `AreaAsValue` refusal even when all four entries fit and Excel gives 10. The direct sum matches.
+
+#### Which delimiter survives implicit intersection?
+
+The [Formula and Formula2 guide](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) explains the two entry methods. The Excel driver uses `Range.Formula` for `type` and `Range.Formula2` for `formula`. We read back Formula2 and observe the delimiter actually used. The entry method is part of the test.
+
+- [Conditional delimiters](ms-delimgrid-condition/scenario.json) start with `x:y-z` and a choice between two separators. On entry through Formula, Excel places `@` before IF and uses the hyphen. It gives `x:y`. DNA Calc accepts both separators and gives `x`. Choosing just the colon or re-entering through Formula2 makes the extracted text agree.
+- [CHOOSE](ms-delimgrid-choose/scenario.json) selects a suffix. [Reverse the delimiters in a name](ms-delimgrid-named/scenario.json) without editing the input. [TEXTSPLIT](ms-delimgrid-column/scenario.json) compares a single answer with a horizontal spill. [Use the delimiters for rows](ms-delimgrid-matrix/scenario.json) to check the other axis. With [a range for padding](ms-delimgrid-padtype/scenario.json), Excel returns the first field on Formula entry while DNA Calc gives `#VALUE!`.
+- [Fill down](ms-delimgrid-rows/scenario.json) next to two delimiter cells and past the end. Excel gives `x:y`, `x` and `#VALUE!` in consecutive rows. DNA Calc gives `x` in all three. [An explicit @](ms-delimgrid-direct/scenario.json) controls where the intersection happens. [Refer to the same delimiters as a spill](ms-delimgrid-spillref/scenario.json) to compare them with a direct range and a calculated array. [Manual calculation](ms-delimgrid-hold/scenario.json) tests which length a dependent reads before and after calculating the extraction.
+- [A literal array](ms-delimgrid-literal/scenario.json) gives the same extracted text in both engines at open. Only DNA Calc shows an extra `@` before TEXTBEFORE. LEN of the formula text is 25 in Excel and 26 in DNA Calc. The saved workbook stores the literal version as an ordinary formula and the range version as an array formula. Compare [the same list in a range](ms-delimgrid-range/scenario.json) and [a nested call](ms-delimgrid-wrapper/scenario.json).
+
+Across 36 workbooks, 29 showed mismatched results, two had refusals and five matched throughout. All 17 refused readings came from the two union cases. There were also 65 differences in formula text and 13 in spill cells. Counts include repeated readings at different steps. Constants and sheet lists agreed.
+
+Replay this group with the following command.
+
+```powershell
+cargo xtask scenario --case ms-delimgrid-blank --case ms-delimgrid-call --case ms-delimgrid-choose --case ms-delimgrid-column --case ms-delimgrid-condition --case ms-delimgrid-defined --case ms-delimgrid-direct --case ms-delimgrid-expand --case ms-delimgrid-grow --case ms-delimgrid-growth --case ms-delimgrid-hold --case ms-delimgrid-ifna --case ms-delimgrid-kind --case ms-delimgrid-literal --case ms-delimgrid-manual --case ms-delimgrid-matrix --case ms-delimgrid-named --case ms-delimgrid-nested --case ms-delimgrid-number --case ms-delimgrid-omitted --case ms-delimgrid-overlap --case ms-delimgrid-padcall --case ms-delimgrid-padgrid --case ms-delimgrid-padtype --case ms-delimgrid-range --case ms-delimgrid-readers --case ms-delimgrid-reduce --case ms-delimgrid-result --case ms-delimgrid-rows --case ms-delimgrid-spillref --case ms-delimgrid-switch --case ms-delimgrid-tocol --case ms-delimgrid-union --case ms-delimgrid-unionlet --case ms-delimgrid-wrap --case ms-delimgrid-wrapper --out target/delimgrid
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `727c33869171` were compared across 36 workbooks and 244 states. Of 832 formula readings, 602 matched and 213 differed. DNA Calc refused 17 readings. A fresh Excel session reproduced all 244 states in 36 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / TEXTSPLIT function](https://support.microsoft.com/en-us/excel/functions/textsplit-function) | [ms-delimgrid-blank](ms-delimgrid-blank/scenario.json) | Clear the padding cell, enter zero, then restore equal row widths and the original pad. | 9 | 0 |
+| [Microsoft / TEXTBEFORE function](https://support.microsoft.com/en-us/excel/functions/textbefore-function) | [ms-delimgrid-call](ms-delimgrid-call/scenario.json) | Use the missing delimiter to select an addition function. Apply it and then change the referenced amount. | 6 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-delimgrid-choose](ms-delimgrid-choose/scenario.json) | Enter CHOOSE as a delimiter array. Observe the suffix and the length after the separator order changes. | 7 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-delimgrid-column](ms-delimgrid-column/scenario.json) | Enter a split with a conditional column delimiter through Formula. Compare it with a Formula2 entry and obstruct the third column. | 10 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-delimgrid-condition](ms-delimgrid-condition/scenario.json) | Enter an IF that returns two delimiters through Formula, switch to a single delimiter and back, then enter it through Formula2. | 8 | 0 |
+| [Microsoft / TEXTAFTER function](https://support.microsoft.com/en-us/excel/functions/textafter-function) | [ms-delimgrid-defined](ms-delimgrid-defined/scenario.json) | Use a workbook name for the function returned by TEXTAFTER. Change the function while the delimiter is absent. | 6 | 0 |
+| [Microsoft / Implicit intersection operator](https://support.microsoft.com/en-us/excel/implicit-intersection-operator) | [ms-delimgrid-direct](ms-delimgrid-direct/scenario.json) | Give the first and second formulas an explicit @ on the delimiter range and edit the source. | 0 | 0 |
+| [Microsoft / EXPAND function](https://support.microsoft.com/en-us/excel/functions/expand-function) | [ms-delimgrid-expand](ms-delimgrid-expand/scenario.json) | Use EXPAND to add the same function at the lower right. Apply it and edit a referenced input. | 0 | 0 |
+| [Microsoft / EXPAND function](https://support.microsoft.com/en-us/excel/functions/expand-function) | [ms-delimgrid-grow](ms-delimgrid-grow/scenario.json) | Use a trailing comma while expanding a single number. Compare the total, retained rows after ignoring blanks and a blank-cell reference. | 4 | 0 |
+| [Microsoft / TEXTBEFORE function](https://support.microsoft.com/en-us/excel/functions/textbefore-function) | [ms-delimgrid-growth](ms-delimgrid-growth/scenario.json) | Let the returned function determine the size of a sequence. Obstruct the third row, clear it and restore the delimiter. | 10 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-delimgrid-hold](ms-delimgrid-hold/scenario.json) | Enter a two-cell delimiter in manual mode. Change the text, calculate its length before the extraction, then switch entry methods. | 13 | 0 |
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-delimgrid-ifna](ms-delimgrid-ifna/scenario.json) | Move the same fallback out of TEXTBEFORE into IFNA, then change the amount used in the function. | 0 | 0 |
+| [Microsoft / TEXTBEFORE function](https://support.microsoft.com/en-us/excel/functions/textbefore-function) | [ms-delimgrid-kind](ms-delimgrid-kind/scenario.json) | Remove the delimiter, inspect the type of the fallback and then put the delimiter back. | 1 | 0 |
+| [Microsoft / FORMULATEXT function](https://support.microsoft.com/en-us/excel/functions/formulatext-function) | [ms-delimgrid-literal](ms-delimgrid-literal/scenario.json) | Use two literal delimiters, read the formula text and length, then enter the same expression through Formula2. | 12 | 0 |
+| [Microsoft / TEXTBEFORE function](https://support.microsoft.com/en-us/excel/functions/textbefore-function) | [ms-delimgrid-manual](ms-delimgrid-manual/scenario.json) | Calculate a dependent before the extraction in manual mode. Change the function input and calculate the sheet, then restore the delimiter. | 9 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-delimgrid-matrix](ms-delimgrid-matrix/scenario.json) | Enter a split using the two-cell range for rows. Compare Formula with Formula2 entry on the same cell. | 3 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-delimgrid-named](ms-delimgrid-named/scenario.json) | Enter a named delimiter array and then reverse its elements without changing the source text. | 5 | 0 |
+| [Microsoft / TEXTSPLIT function](https://support.microsoft.com/en-us/excel/functions/textsplit-function) | [ms-delimgrid-nested](ms-delimgrid-nested/scenario.json) | Compare SUM with SUMPRODUCT, IFERROR and an indexed padding value while the last argument is empty. | 8 | 0 |
+| [Microsoft / TEXTBEFORE function](https://support.microsoft.com/en-us/excel/functions/textbefore-function) | [ms-delimgrid-number](ms-delimgrid-number/scenario.json) | Use an ordinary number as the fallback. Check the returned value and its type. | 0 | 0 |
+| [Microsoft / TEXTSPLIT function](https://support.microsoft.com/en-us/excel/functions/textsplit-function) | [ms-delimgrid-omitted](ms-delimgrid-omitted/scenario.json) | Compare a trailing comma in the padding slot with an omitted argument and an explicit empty string. | 4 | 0 |
+| [Exceljet / TEXTSPLIT with multiple delimiters](https://exceljet.net/videos/textsplit-with-multiple-delimiters) | [ms-delimgrid-overlap](ms-delimgrid-overlap/scenario.json) | Split on a comma or a comma with a space and pad shorter rows from a cell. Compare the internal array with the resulting spill. | 3 | 0 |
+| [Microsoft / LAMBDA function](https://support.microsoft.com/en-us/excel/functions/lambda-function) | [ms-delimgrid-padcall](ms-delimgrid-padcall/scenario.json) | Make one row shorter than the other. Apply the function in the new padding position, then fill that position with text. | 6 | 0 |
+| [Microsoft / LAMBDA function](https://support.microsoft.com/en-us/excel/functions/lambda-function) | [ms-delimgrid-padgrid](ms-delimgrid-padgrid/scenario.json) | Compare a lambda passed through INDEX with the same value read from the resulting spill. | 12 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-delimgrid-padtype](ms-delimgrid-padtype/scenario.json) | Pass a two-cell range as padding. Enter through Formula, change a pad, then enter the same expression through Formula2. | 6 | 0 |
+| [Microsoft / FORMULATEXT function](https://support.microsoft.com/en-us/excel/functions/formulatext-function) | [ms-delimgrid-range](ms-delimgrid-range/scenario.json) | Use the same two delimiters in worksheet cells and repeat the edits. | 0 | 0 |
+| [Microsoft / TEXTSPLIT function](https://support.microsoft.com/en-us/excel/functions/textsplit-function) | [ms-delimgrid-readers](ms-delimgrid-readers/scenario.json) | Clear a numeric pad. Compare AVERAGE, MEDIAN and CONCAT inside the expression with their results on the spill. | 3 | 0 |
+| [Microsoft / TEXTSPLIT function](https://support.microsoft.com/en-us/excel/functions/textsplit-function) | [ms-delimgrid-reduce](ms-delimgrid-reduce/scenario.json) | Leave the last slot empty and remove the need for padding by editing the input. Compare SUM with COUNT and explicit zero. | 8 | 0 |
+| [Microsoft / TEXTAFTER function](https://support.microsoft.com/en-us/excel/functions/textafter-function) | [ms-delimgrid-result](ms-delimgrid-result/scenario.json) | Compare the same missing delimiter at the grid, inside TYPE, inside IFERROR and in strict array text. | 6 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-delimgrid-rows](ms-delimgrid-rows/scenario.json) | Enter the range on its first row, fill across the second row and one beyond it. Change the second delimiter and inspect both ends. | 31 | 0 |
+| [Microsoft / Implicit intersection operator](https://support.microsoft.com/en-us/excel/implicit-intersection-operator) | [ms-delimgrid-spillref](ms-delimgrid-spillref/scenario.json) | Compare the two-cell reference with a spill reference and a computed list that give the same delimiters. | 6 | 0 |
+| [Microsoft / TEXTBEFORE function](https://support.microsoft.com/en-us/excel/functions/textbefore-function) | [ms-delimgrid-switch](ms-delimgrid-switch/scenario.json) | Select a function or a number as the fallback without changing the text. Apply only a value with type 128. | 4 | 0 |
+| [Microsoft / TOCOL function](https://support.microsoft.com/en-us/excel/functions/tocol-function) | [ms-delimgrid-tocol](ms-delimgrid-tocol/scenario.json) | Remove blanks before and after spilling a ragged split. Edit the padding cell and obstruct the second row. | 7 | 0 |
+| [Microsoft / WRAPROWS function](https://support.microsoft.com/en-us/excel/functions/wraprows-function) | [ms-delimgrid-union](ms-delimgrid-union/scenario.json) | Wrap three items in pairs using a union as the pad. Compare direct INDEX with TOCOL and vary the width so the final row is full. | 0 | 12 |
+| [Microsoft / WRAPCOLS function](https://support.microsoft.com/en-us/excel/functions/wrapcols-function) | [ms-delimgrid-unionlet](ms-delimgrid-unionlet/scenario.json) | Compare a wrapped column directly and inside LET. Change the input length to add or remove padding. | 0 | 5 |
+| [Microsoft / WRAPROWS function](https://support.microsoft.com/en-us/excel/functions/wraprows-function) | [ms-delimgrid-wrap](ms-delimgrid-wrap/scenario.json) | Use one blank cell to pad both a wrapped vector and a split, and compare the new cell in each array. | 1 | 0 |
+| [Microsoft / FORMULATEXT function](https://support.microsoft.com/en-us/excel/functions/formulatext-function) | [ms-delimgrid-wrapper](ms-delimgrid-wrapper/scenario.json) | Compare a nested extraction inside LEN and SUM, and an extraction with an explicit @. | 5 | 0 |
+
+### A sheet name at both ends of a range changes what survives deletion
+
+**Delete the first of two rows. Excel can give either 3 or `#REF!` for what looked like the same sum. DNA Calc gives 3 in both cases.** Put 2 and 3 in A2 and A3 on a sheet called Data Set. Delete row 2 on that sheet.
+
+| Formula before deletion | Excel after deletion | DNA Calc after deletion |
+|---|---|---|
+| [One sheet name](ms-shiftends-once/scenario.json) `=SUM('Data Set'!A2:A3)` | 3 | 3 |
+| [Two sheet names](ms-shiftends-double/scenario.json) `=SUM('Data Set'!A2:'Data Set'!A3)` | `#REF!` | 3 |
+
+Microsoft describes [how a range can survive deletion](https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error) and [how the colon joins references](https://support.microsoft.com/en-us/excel/using-calculation-operators-in-excel-formulas). We varied how the endpoints are written. Unlike the earlier [formula text example](ms-reftext-copy/scenario.json), these workbooks use a sheet name containing a space so the two engines agree on the quotes at open.
+
+#### Does the deleted cell have to be an endpoint?
+
+- Excel changes the second formula to `=SUM('Data Set'!#REF!:'Data Set'!A2)`. DNA Calc keeps a one-cell range. Changing the survivor to 11 changes only the DNA Calc result. Reinserting a row leaves the error in place. Re-entering the original formula restores agreement.
+- [Remove the middle](ms-shiftends-inside/scenario.json) and both forms agree. [Remove the far end](ms-shiftends-last/scenario.json) and Excel loses the explicit endpoint. Parenthesizing that endpoint makes both engines report `#REF!`. Both still read the second row through INDEX. [Delete a column](ms-shiftends-corner/scenario.json) to see the same distinction with fixed corners of a rectangle.
+- [Remove both ends](ms-shiftends-gone/scenario.json) and both engines return a reference error, but FORMULATEXT shows two broken references in Excel and one in DNA Calc. [Reverse the endpoints](ms-shiftends-reverse/scenario.json) and insert a row between them. The totals agree while Excel preserves the order of the two addresses and DNA Calc puts the upper one first.
+- [Defined names](ms-shiftends-name/scenario.json) carry the difference into SUM and ROWS. [Enter the formula live](ms-shiftends-typed/scenario.json) to compare a union and parentheses. The union keeps the error in Excel even after reinserting the row. [Manual calculation](ms-shiftends-manual/scenario.json) separates the change of formula text from the calculation of the totals and their readers. Calculating the readers first shows the broken address while the total still holds 5.
+
+#### Shift just one cell
+
+[Delete A2 and shift left](ms-shiftends-partial/scenario.json). With two sheet names Excel loses the endpoint even though a replacement appears immediately at A2. [Insert at A2 and shift down](ms-shiftends-shift/scenario.json) in a two-column rectangle. Excel starts at A3 and excludes the untouched B2 as well. When B2 changes from 7 to 17, Excel stays at 29 and DNA Calc goes from 36 to 46. Reversing the shift restores agreement.
+
+#### Move an endpoint instead
+
+- [Move A2 to B2](ms-shiftends-widen/scenario.json). Excel now reads the rectangle from B2 to A4 when the sheet is named twice. Writing 11 to B3 takes that sum to 21. DNA Calc still reads a single column and gives 8.
+- [Move the endpoint across sheets](ms-shiftends-split/scenario.json). Excel returns `#VALUE!` when the endpoints are on different sheets. [Overwrite the last endpoint](ms-shiftends-onto/scenario.json) with a cell from inside the same range to get `#REF!` instead.
+
+#### A deletion can make a range larger at the worksheet boundary
+
+[Excel's grid](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits) ends at row 1,048,576 and column XFD. The [range transformation in DNA Calc](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/reference/transform.rs#L425-L460) treats a whole axis specially. We tested areas that cover only part of it, down to a single cell.
+
+- [Start with `=ROWS(A1048576:A1048576)`](ms-shiftends-floor/scenario.json) and delete row 2. Excel returns **2**. The first address moves up and the second stays on the last row. DNA Calc moves both addresses up and returns **1**. [Start one row higher](ms-shiftends-near/scenario.json) and the engines agree.
+- [Put 5 in the last cell](ms-shiftends-live/scenario.json). After the deletion both sums still give 5. COUNTBLANK and INDEX already see the extra space in Excel. Enter 13 at the bottom. Excel gives 18 and DNA Calc gives 5. A direct reference to the old cell follows the 5 in both engines.
+- [Delete two rows and then one more](ms-shiftends-repeat/scenario.json) to compare a one-cell area with a whole row, a whole column and a range ending at row 65,536. [Delete two columns](ms-shiftends-width/scenario.json) and the one-cell area at XFD becomes three columns wide in Excel. [Insert then delete](ms-shiftends-clip/scenario.json) to make an ordinary range touch the boundary temporarily. Re-entering the formula removes the difference.
+- Compare [the first](ms-shiftends-head/scenario.json), [the last](ms-shiftends-tail/scenario.json) and [both](ms-shiftends-erase/scenario.json) of the bottom two rows. When the whole area is deleted both engines lose it. [A name and fixed references](ms-shiftends-fixed/scenario.json) test whether the boundary depends on dollar signs.
+- [Name the sheet twice](ms-shiftends-separate/scenario.json) on a range ending in the last row, then delete an earlier row. In Excel both individual endpoints move up together. The same area with a single sheet name gains a row. This pairs the two findings in one workbook.
+
+#### When the extra row becomes visible
+
+Microsoft describes how [spilled arrays grow and encounter obstructions](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior). Here the observation cells are on a different worksheet from the edit.
+
+- [Two deletions](ms-shiftends-spill/scenario.json) grow the Excel result from one cell to two and then three. Each new cell first shows zero. Filling the bottom of the source with 13 and then 23 takes the Excel sum from 5 to 18 to 41. DNA Calc keeps one cell and a sum of 5. [Delete only the cell above the last value](ms-shiftends-spillcell/scenario.json) to see growth without deleting a whole row.
+- [Write into the second output cell](ms-shiftends-spillblock/scenario.json). Excel reports `#SPILL!` where DNA Calc still gives 5. Clear the obstruction and Excel shows the two cells again.
+- [In manual mode](ms-shiftends-spillmanual/scenario.json), calculating only the readers leaves the size at one. Calculating the anchor puts zero in A2 in Excel. The next calculation of the readers reveals a height of two. [Edit the source first](ms-shiftends-spillhold/scenario.json) and both anchors eventually show 17, even with the different heights.
+
+Of 31 workbooks, 27 show differences. The other four agree throughout. The replay also found 209 differences in formula text and 31 in spill cells. Counts include repeated observations at different steps. Constants and worksheet lists matched, and DNA Calc refused no operations.
+
+Replay the group with the following command.
+
+```powershell
+cargo xtask scenario --case ms-shiftends-clip --case ms-shiftends-corner --case ms-shiftends-double --case ms-shiftends-erase --case ms-shiftends-fixed --case ms-shiftends-floor --case ms-shiftends-gone --case ms-shiftends-head --case ms-shiftends-inside --case ms-shiftends-last --case ms-shiftends-live --case ms-shiftends-manual --case ms-shiftends-name --case ms-shiftends-near --case ms-shiftends-once --case ms-shiftends-onto --case ms-shiftends-partial --case ms-shiftends-repeat --case ms-shiftends-reverse --case ms-shiftends-separate --case ms-shiftends-shift --case ms-shiftends-spill --case ms-shiftends-spillblock --case ms-shiftends-spillcell --case ms-shiftends-spillhold --case ms-shiftends-spillmanual --case ms-shiftends-split --case ms-shiftends-tail --case ms-shiftends-typed --case ms-shiftends-widen --case ms-shiftends-width --out target/shiftends
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `727c33869171` were compared across 31 workbooks and 202 states. Of 673 formula readings, 396 matched and 277 differed. A fresh Excel session reproduced all 202 states in 31 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / SUM function](https://support.microsoft.com/en-us/excel/functions/sum-function) | [ms-shiftends-clip](ms-shiftends-clip/scenario.json) | Insert a row that pushes the lower end to the bottom of the grid, then remove that row. Compare an area ending one row earlier. | 2 | 0 |
+| [How to correct a #REF! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error) | [ms-shiftends-corner](ms-shiftends-corner/scenario.json) | Delete the last column of a rectangle with absolute endpoints. Check the width and the first and last surviving values. | 10 | 0 |
+| [How to correct a #REF! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error) | [ms-shiftends-double](ms-shiftends-double/scenario.json) | Delete the first of two cells. Use the sheet name on both ends, refill the gap, then re-enter the formula. | 4 | 0 |
+| [Microsoft / Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits) | [ms-shiftends-erase](ms-shiftends-erase/scenario.json) | Delete the last two rows in full. Compare a range wholly removed with a replacement value at the same address. | 0 | 0 |
+| [Microsoft / Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits) | [ms-shiftends-fixed](ms-shiftends-fixed/scenario.json) | Compare a named range with mixed and fixed endpoints after deleting a row inside the range. | 12 | 0 |
+| [Microsoft / Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits) | [ms-shiftends-floor](ms-shiftends-floor/scenario.json) | Delete row 2 with a one-cell range at the bottom of the sheet. | 3 | 0 |
+| [How to correct a #REF! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error) | [ms-shiftends-gone](ms-shiftends-gone/scenario.json) | Delete both endpoints together and inspect the formula text before and after inserting replacement rows. | 5 | 0 |
+| [Microsoft / Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits) | [ms-shiftends-head](ms-shiftends-head/scenario.json) | Delete the first of the last two rows. Refill the last cell and edit the surviving value. | 18 | 0 |
+| [Microsoft / SUM function](https://support.microsoft.com/en-us/excel/functions/sum-function) | [ms-shiftends-inside](ms-shiftends-inside/scenario.json) | Delete the middle row and insert it again. Change both an interior value and an endpoint. | 0 | 0 |
+| [How to correct a #REF! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error) | [ms-shiftends-last](ms-shiftends-last/scenario.json) | Delete the last cell of the range. Compare an explicit endpoint with an endpoint supplied by INDEX. | 4 | 0 |
+| [Microsoft / Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits) | [ms-shiftends-live](ms-shiftends-live/scenario.json) | Compare a one-cell area with a plain address. Delete row 2, write the new last cell and edit the old value in its new location. | 10 | 0 |
+| [How to correct a #REF! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error) | [ms-shiftends-manual](ms-shiftends-manual/scenario.json) | In manual mode calculate the readers, the two totals and the readers again, then change the remaining value. | 21 | 0 |
+| [How to correct a #REF! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error) | [ms-shiftends-name](ms-shiftends-name/scenario.json) | Delete the first row of two absolute named ranges, then give the first name a new definition. | 4 | 0 |
+| [Microsoft / Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits) | [ms-shiftends-near](ms-shiftends-near/scenario.json) | Move the same one-cell range one row away from the edge. | 0 | 0 |
+| [How to correct a #REF! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error) | [ms-shiftends-once](ms-shiftends-once/scenario.json) | Repeat the deletion with the sheet name only on the first cell. | 0 | 0 |
+| [Microsoft / Range operator](https://support.microsoft.com/en-us/excel/using-calculation-operators-in-excel-formulas) | [ms-shiftends-onto](ms-shiftends-onto/scenario.json) | Cut an interior cell onto the final endpoint. Change each location after the cut. | 10 | 0 |
+| [How to correct a #REF! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error) | [ms-shiftends-partial](ms-shiftends-partial/scenario.json) | Delete only A2 and shift cells left. Compare the replacement at the corner with the remaining area. | 4 | 0 |
+| [Microsoft / Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits) | [ms-shiftends-repeat](ms-shiftends-repeat/scenario.json) | Delete two rows together and then one more. Compare the sizes of a one-cell area, a row range and a whole column. | 6 | 0 |
+| [Microsoft / Range operator](https://support.microsoft.com/en-us/excel/using-calculation-operators-in-excel-formulas) | [ms-shiftends-reverse](ms-shiftends-reverse/scenario.json) | Insert inside a range written from the bottom up. Read the formula text, write the new cell and remove the inserted row. | 5 | 0 |
+| [Microsoft / Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits) | [ms-shiftends-separate](ms-shiftends-separate/scenario.json) | Write the sheet name on both ends of the last two cells, then delete an earlier row and enter a new last value. | 7 | 0 |
+| [Microsoft / SUM function](https://support.microsoft.com/en-us/excel/functions/sum-function) | [ms-shiftends-shift](ms-shiftends-shift/scenario.json) | Insert a single cell at the top left and shift down. Edit the untouched cell next to it, then reverse the shift. | 2 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-shiftends-spill](ms-shiftends-spill/scenario.json) | Delete a row before the last cell and enter a new value at the bottom. Read the height, sum and new child. | 23 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-shiftends-spillblock](ms-shiftends-spillblock/scenario.json) | After the range grows, block the second output cell, clear it and write the last source value. | 20 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-shiftends-spillcell](ms-shiftends-spillcell/scenario.json) | Delete the cell above the last one, shifting the last value up. Write a new last value. | 15 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-shiftends-spillhold](ms-shiftends-spillhold/scenario.json) | Change the bottom value with calculation held. Delete the row just above it and recalculate in stages. | 13 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-shiftends-spillmanual](ms-shiftends-spillmanual/scenario.json) | Delete a row in manual mode. Calculate the readers first, then the anchor and then the readers again. | 23 | 0 |
+| [Microsoft / Range operator](https://support.microsoft.com/en-us/excel/using-calculation-operators-in-excel-formulas) | [ms-shiftends-split](ms-shiftends-split/scenario.json) | Move the first cell to the sheet with the formula and back. Inspect the error and the remaining total. | 7 | 0 |
+| [Microsoft / Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits) | [ms-shiftends-tail](ms-shiftends-tail/scenario.json) | Delete just the last row. Refill it, then edit the row above. | 14 | 0 |
+| [How to correct a #REF! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error) | [ms-shiftends-typed](ms-shiftends-typed/scenario.json) | Enter the repeated sheet name in a running workbook. Compare a union with a parenthesized endpoint, then retype after a deletion. | 9 | 0 |
+| [Microsoft / Range operator](https://support.microsoft.com/en-us/excel/using-calculation-operators-in-excel-formulas) | [ms-shiftends-widen](ms-shiftends-widen/scenario.json) | Move an endpoint sideways into the next column. Write a value in the rectangle between the new endpoints. | 12 | 0 |
+| [Microsoft / COLUMNS function](https://support.microsoft.com/en-us/excel/functions/columns-function) | [ms-shiftends-width](ms-shiftends-width/scenario.json) | Delete two columns to the left of XFD. Check the new width and write into both vacant columns. | 14 | 0 |
+
+### Which cells a formula reads after a cut
+
+**Cut A1 onto A2 in a two-cell sum. Excel changes the sum to `SUM(A2:A2)`. DNA Calc changes it to `SUM(A1:A1)`.** Start with 2 and 3. Immediately after the move Excel gives 2 and DNA Calc gives 0. Enter 11 in the empty A1. Excel still gives 2 and DNA Calc gives 11. The disagreement survives full calculation and rebuild.
+
+A [Microsoft Community report by rpr-nospam](https://techcommunity.microsoft.com/discussions/excelgeneral/in-excel-cut-and-paste-may-change-the-cell-range-set-in-a-formula/4465923) describes Excel shrinking an absolute four-cell sum after one end moves inside it. We also tested what happens at the other edge, when only the destination intersects the sum and when the move extends a range. Microsoft documents [Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut), [Copy](https://learn.microsoft.com/en-us/office/vba/api/excel.range.copy) and [FillDown](https://learn.microsoft.com/en-us/office/vba/api/excel.range.filldown). The [reference transformation in DNA Calc](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/reference/transform.rs#L1297-L1332) suggested varying source and destination separately. All comparisons below are from our own workbooks.
+
+#### Which end survives?
+
+- [Down](ms-recalcmap-down/scenario.json) reproduces the two-cell example above. [Up](ms-recalcmap-up/scenario.json) reverses which address each engine keeps. [Copy](ms-recalcmap-copy/scenario.json) and [fill](ms-recalcmap-fill/scenario.json) agree throughout.
+- [Horizontal](ms-recalcmap-horizontal/scenario.json) moves A1 to C1. The total initially agrees even though the reference has already changed. COLUMNS and FORMULATEXT expose the difference before we refill A1. [Moving between interior cells](ms-recalcmap-interior/scenario.json) agrees throughout. [Move the first cell out and back](ms-recalcmap-return/scenario.json) in a three-row sum. Excel restores A1:A3 while DNA Calc ends up with A2:A3. Re-entering the original formula restores agreement.
+- [Extend](ms-recalcmap-extend/scenario.json) moves A2 one row below A1:A2. Excel expands the formula to A1:A3. DNA Calc keeps A1:A2. [Leave a gap](ms-recalcmap-gap/scenario.json) and Excel includes the intervening value in A3, giving 10 against 2. [Moving the entire pair](ms-recalcmap-whole/scenario.json) preserves agreement.
+- [Overwrite](ms-recalcmap-overwrite/scenario.json) starts outside the reference. Excel still sums A1:A2 for 13. DNA Calc drops the destination from the sum and returns 2. Both still read the same value from A2 directly. [Across sheets](ms-recalcmap-across/scenario.json) puts the new value in the first position. [Remote](ms-recalcmap-remote/scenario.json) shows the same move read from two sheets.
+
+#### Partial and overlapping blocks
+
+- [Move two rows](ms-recalcmap-block/scenario.json) into rows 3 and 4. For an original A1:A3, Excel reads A3:A4 and DNA Calc reads A1:A2. [Slide two rows up by one](ms-recalcmap-overlap/scenario.json) and Excel keeps A1:A1 for the original A1:A2 while DNA Calc reports `#REF!`.
+- [Move an entire top edge](ms-recalcmap-edge/scenario.json), [overwrite a corner](ms-recalcmap-corner/scenario.json) or [slide a square diagonally](ms-recalcmap-diagonal/scenario.json). These cases compare references of different widths and heights against the same move. For example, after the diagonal move Excel reduces A2:C3 to B3:C3 while DNA Calc uses A2:A3.
+
+#### Effects on calculation
+
+- [Name](ms-recalcmap-name/scenario.json) compares an absolute named range with a direct reference and INDIRECT. Only Excel shortens the named range to three rows. Resetting its definition restores agreement for the name, leaving the direct sums different. INDIRECT agrees throughout. [Union](ms-recalcmap-union/scenario.json) checks overlapping areas and the first value returned by INDEX.
+- [Criteria](ms-recalcmap-criteria/scenario.json) shows two consequences in SUMIF. Moving the first value changes which row the criterion pairs with. With the moved range as the sum range, changing A5 from 11 to 31 takes Excel from 25 to 45. DNA Calc stays at 14. A5 was outside the original four rows.
+- A [range spill and a sorted copy](ms-recalcmap-spill/scenario.json) give three rows in Excel and four in DNA Calc. [Move an endpoint outward](ms-recalcmap-spillgrow/scenario.json) and Excel spills three rows against two. [Manual calculation](ms-recalcmap-manual/scenario.json) exposes the sequence. Both sums hold 5 after the cut. Calculating the readers first exposes different formula text. Calculating the sum gives 2 versus 0. The reader that multiplies it by 10 still holds 50 until calculated again.
+
+#### What recalculates when the input values stay the same
+
+Charles Williams describes [dependencies across sheets](https://www.decisionmodels.com/calcsecretsd.htm) and [actions that trigger recalculation](https://www.decisionmodels.com/calcsecretsi.htm). These cases reuse the [saved error observation](ms-numtxt-cached/scenario.json). All use a local formula literal and require no connection. In Excel the saved value of `=#GETTING_DATA` opens as `#N/A` while its saved ERROR.TYPE reader can still hold 8. DNA Calc gives `#GETTING_DATA` and 8. The opening difference was already known. Inspect the changes after the operation. An Excel reader can change to 7 if it reads the saved error, or the source can change to `#GETTING_DATA` on calculation.
+
+- [Copy 1 over 1](ms-recalcmap-samecopy/scenario.json) and Excel changes the destination reader to 7. The source reader stays at 8 until we copy the source onto itself. [Fill down](ms-recalcmap-samefill/scenario.json) changes the two destination readers to 7 while the first stays at 8. [Cross-sheet copy](ms-recalcmap-samecross/scenario.json) produces the destination effect on both sheets. DNA Calc keeps all three sets of readers at 8.
+- [Assign a name](ms-recalcmap-samename/scenario.json) first to its original address and then to another cell holding 1. Only the second operation changes the name reader to 7. The direct readers stay at 8. [Move a tab and then rename it](ms-recalcmap-tabs/scenario.json) as a control. Both sheets retain the opening error and reader values through ordinary and sheet calculation. Full calculation restores agreement in these cases.
+
+#### Why the positions of name references matter
+
+Put `=PickHere` in B1 and A2. Redirect the name from J1 to J2. Both cells contain 1. The formulas in A1 and B2 have no reference to that name.
+
+- With [error literals in A1 and B2](ms-recalcmap-namediagonal/scenario.json), both change from `#N/A` to `#GETTING_DATA` in Excel on the name change. [Leave B2 empty](ms-recalcmap-namecorner/scenario.json) and A1 still changes. [Replace A2 with =1](ms-recalcmap-nameconstant/scenario.json) and both literals keep their saved values through ordinary calculation.
+- With [ERROR.TYPE readers in A1 and B2](ms-recalcmap-namereaders/scenario.json), Excel changes both results from 8 to 7 while F1, the error they read, stays at `#N/A`. DNA Calc keeps both at 8. Full calculation restores agreement. The contrast isolates an effect of layout without assuming how Excel selects cells to calculate.
+
+Across the group, 29 workbooks show differences and four match throughout. The replay also found 192 differences in formula text and 27 in spill cells. These counts include repeated observations across steps. There were no refusals. Constants and sheet lists agreed throughout.
+
+Replay this group with the following command.
+
+```powershell
+cargo xtask scenario --case ms-recalcmap-across --case ms-recalcmap-block --case ms-recalcmap-copy --case ms-recalcmap-corner --case ms-recalcmap-criteria --case ms-recalcmap-diagonal --case ms-recalcmap-down --case ms-recalcmap-edge --case ms-recalcmap-extend --case ms-recalcmap-fill --case ms-recalcmap-gap --case ms-recalcmap-horizontal --case ms-recalcmap-interior --case ms-recalcmap-manual --case ms-recalcmap-name --case ms-recalcmap-nameconstant --case ms-recalcmap-namecorner --case ms-recalcmap-namediagonal --case ms-recalcmap-namereaders --case ms-recalcmap-overlap --case ms-recalcmap-overwrite --case ms-recalcmap-remote --case ms-recalcmap-return --case ms-recalcmap-samecopy --case ms-recalcmap-samecross --case ms-recalcmap-samefill --case ms-recalcmap-samename --case ms-recalcmap-spill --case ms-recalcmap-spillgrow --case ms-recalcmap-tabs --case ms-recalcmap-union --case ms-recalcmap-up --case ms-recalcmap-whole --out target/recalcmap
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `727c33869171` were compared across 33 workbooks and 206 states. Of 755 formula readings, 395 matched and 360 differed. A fresh Excel session reproduced all 206 states in 33 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-across](ms-recalcmap-across/scenario.json) | Move a cell into the first position of a sum on another sheet. Check totals on both sheets. | 10 | 0 |
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-block](ms-recalcmap-block/scenario.json) | Move two rows together. Compare totals that include the destination partly and completely. | 14 | 0 |
+| [Microsoft / Range.Copy](https://learn.microsoft.com/en-us/office/vba/api/excel.range.copy) | [ms-recalcmap-copy](ms-recalcmap-copy/scenario.json) | Copy the same first value over the second, leaving the original in place. | 0 | 0 |
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-corner](ms-recalcmap-corner/scenario.json) | Overwrite a corner and the end of a column with the same diagonal move. | 5 | 0 |
+| [rpr-nospam / Moving a cell within a sum](https://techcommunity.microsoft.com/discussions/excelgeneral/in-excel-cut-and-paste-may-change-the-cell-range-set-in-a-formula/4465923) | [ms-recalcmap-criteria](ms-recalcmap-criteria/scenario.json) | Move the first number over the second, once as a criterion and once as a value to sum. Edit the cell just past the original sum range. | 16 | 0 |
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-diagonal](ms-recalcmap-diagonal/scenario.json) | Move a square diagonally into a partly overlapping square. Observe a corner and a full edge. | 10 | 0 |
+| [rpr-nospam / Moving a cell within a sum](https://techcommunity.microsoft.com/discussions/excelgeneral/in-excel-cut-and-paste-may-change-the-cell-range-set-in-a-formula/4465923) | [ms-recalcmap-down](ms-recalcmap-down/scenario.json) | Move the first of two values over the second. Refill the vacated cell, then change the destination. | 5 | 0 |
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-edge](ms-recalcmap-edge/scenario.json) | Move a complete top edge down one row. Compare a narrower reference and the full rectangle. | 9 | 0 |
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-extend](ms-recalcmap-extend/scenario.json) | Move the bottom cell one row down. Change the newly covered cell and the hole. | 10 | 0 |
+| [Microsoft / Range.FillDown](https://learn.microsoft.com/en-us/office/vba/api/excel.range.filldown) | [ms-recalcmap-fill](ms-recalcmap-fill/scenario.json) | Fill the first value down to the second and repeat the input edits. | 0 | 0 |
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-gap](ms-recalcmap-gap/scenario.json) | Leave a gap between the moved endpoint and its original range. | 10 | 0 |
+| [rpr-nospam / Moving a cell within a sum](https://techcommunity.microsoft.com/discussions/excelgeneral/in-excel-cut-and-paste-may-change-the-cell-range-set-in-a-formula/4465923) | [ms-recalcmap-horizontal](ms-recalcmap-horizontal/scenario.json) | Move the first value into the middle of a fully absolute four-cell sum, then refill the first cell. | 14 | 0 |
+| [rpr-nospam / Moving a cell within a sum](https://techcommunity.microsoft.com/discussions/excelgeneral/in-excel-cut-and-paste-may-change-the-cell-range-set-in-a-formula/4465923) | [ms-recalcmap-interior](ms-recalcmap-interior/scenario.json) | Move between the two interior cells, leaving both endpoints in place. | 0 | 0 |
+| [Microsoft / Excel Recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-recalcmap-manual](ms-recalcmap-manual/scenario.json) | Cut in manual mode. Calculate the reader, source and reader separately, then recalculate the sheet. | 27 | 0 |
+| [Charles Williams / Adding, changing or deleting defined names](https://www.decisionmodels.com/calcsecretsi.htm) | [ms-recalcmap-name](ms-recalcmap-name/scenario.json) | Compare a named range, direct reference and text address. Change the vacated cell, then redefine the name. | 8 | 0 |
+| [Charles Williams / Adding, changing or deleting defined names](https://www.decisionmodels.com/calcsecretsi.htm) | [ms-recalcmap-nameconstant](ms-recalcmap-nameconstant/scenario.json) | Replace one of the two name references with a formula returning the same number. | 6 | 0 |
+| [Charles Williams / Adding, changing or deleting defined names](https://www.decisionmodels.com/calcsecretsi.htm) | [ms-recalcmap-namecorner](ms-recalcmap-namecorner/scenario.json) | Keep two references to a changed name and a single error literal in the corner between them. | 1 | 0 |
+| [Charles Williams / Adding, changing or deleting defined names](https://www.decisionmodels.com/calcsecretsi.htm) | [ms-recalcmap-namediagonal](ms-recalcmap-namediagonal/scenario.json) | Redirect a name used on opposite corners of a square. Observe two independent error literals at the other corners. | 2 | 0 |
+| [Charles Williams / Adding, changing or deleting defined names](https://www.decisionmodels.com/calcsecretsi.htm) | [ms-recalcmap-namereaders](ms-recalcmap-namereaders/scenario.json) | Place two readers in the opposite corners from the name references. Check the error source separately. | 7 | 0 |
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-overlap](ms-recalcmap-overlap/scenario.json) | Slide two cells up by one. Compare a partially covered range with the whole source. | 15 | 0 |
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-overwrite](ms-recalcmap-overwrite/scenario.json) | Bring an unrelated cell into the last row of a sum and edit both locations. | 5 | 0 |
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-remote](ms-recalcmap-remote/scenario.json) | Observe a cut on Grid from both worksheets. Change the target and then the source. | 10 | 0 |
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-return](ms-recalcmap-return/scenario.json) | Move an endpoint away and back. Compare the round trip with re-entering the original formula. | 5 | 0 |
+| [Microsoft / Range.Copy](https://learn.microsoft.com/en-us/office/vba/api/excel.range.copy) | [ms-recalcmap-samecopy](ms-recalcmap-samecopy/scenario.json) | Copy 1 over 1, then copy the source onto itself. Compare a third cell left alone. | 20 | 0 |
+| [Microsoft / Range.Copy](https://learn.microsoft.com/en-us/office/vba/api/excel.range.copy) | [ms-recalcmap-samecross](ms-recalcmap-samecross/scenario.json) | Copy 1 between sheets. Compare observers of each end on both sheets, then reverse the direction. | 24 | 0 |
+| [Microsoft / Range.FillDown](https://learn.microsoft.com/en-us/office/vba/api/excel.range.filldown) | [ms-recalcmap-samefill](ms-recalcmap-samefill/scenario.json) | Fill three equal values from the top. Compare the first row with the remaining rows. | 20 | 0 |
+| [Charles Williams / Adding, changing or deleting defined names](https://www.decisionmodels.com/calcsecretsi.htm) | [ms-recalcmap-samename](ms-recalcmap-samename/scenario.json) | Repeat the name definition, redirect it to an equal cell and then change the new input. | 16 | 0 |
+| [rpr-nospam / Moving a cell within a sum](https://techcommunity.microsoft.com/discussions/excelgeneral/in-excel-cut-and-paste-may-change-the-cell-range-set-in-a-formula/4465923) | [ms-recalcmap-spill](ms-recalcmap-spill/scenario.json) | Track a range and a sorted copy. Compare spill height and the last item after the move. | 29 | 0 |
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-spillgrow](ms-recalcmap-spillgrow/scenario.json) | Move one endpoint out of the original pair and into the next row. Observe the resulting spill and its total. | 12 | 0 |
+| [Charles Williams / Renaming worksheets and changing worksheet position](https://www.decisionmodels.com/calcsecretsi.htm) | [ms-recalcmap-tabs](ms-recalcmap-tabs/scenario.json) | Move a worksheet and then rename it. Measure both sides of the cross-sheet references. | 30 | 0 |
+| [rpr-nospam / Moving a cell within a sum](https://techcommunity.microsoft.com/discussions/excelgeneral/in-excel-cut-and-paste-may-change-the-cell-range-set-in-a-formula/4465923) | [ms-recalcmap-union](ms-recalcmap-union/scenario.json) | Compare two overlapping areas as separate arguments and as a union. Inspect the first surviving cell with INDEX. | 15 | 0 |
+| [rpr-nospam / Moving a cell within a sum](https://techcommunity.microsoft.com/discussions/excelgeneral/in-excel-cut-and-paste-may-change-the-cell-range-set-in-a-formula/4465923) | [ms-recalcmap-up](ms-recalcmap-up/scenario.json) | Reverse the move and check which endpoint now controls the total. | 5 | 0 |
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-whole](ms-recalcmap-whole/scenario.json) | Move the entire reference into a new column and refill the vacated cells. | 0 | 0 |
 
 ### Strict text, empty cells and saved error values
 
@@ -3148,7 +3408,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 1332 cases against saved Excel readings.
+# Replay all 1432 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.

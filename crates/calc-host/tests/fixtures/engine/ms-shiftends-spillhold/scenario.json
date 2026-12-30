@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-shiftends-spillhold",
+  "shape": [
+    "shiftends"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Dynamic array formulas and spilled array behavior",
+    "url": "https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior",
+    "statement": "An array can change the number of cells it fills and can be blocked by content. Test a spill whose source reaches the last row."
+  },
+  "description": "Change the bottom value with calculation held. Delete the row just above it and recalculate in stages.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "='Data Set'!A1048576:A1048576",
+          "B1": "=ROWS(A1#)",
+          "C1": "=SUM(A1#)",
+          "D1": "=ISBLANK(A2)"
+        }
+      },
+      {
+        "name": "Data Set",
+        "cells": {
+          "A1048575": 2,
+          "A1048576": 5
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Data Set!A1048576",17],
+    ["delete-rows","Data Set",1048575,1],
+    ["calculate-range","Grid!A1"],
+    ["calculate-sheet","Grid"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

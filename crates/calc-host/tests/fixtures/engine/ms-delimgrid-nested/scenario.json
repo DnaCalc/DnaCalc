@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-delimgrid-nested",
+  "shape": [
+    "delimgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/textsplit-function",
+    "section": "TEXTSPLIT function",
+    "statement": "TEXTSPLIT pads shorter rows. Test what a formula using that array can see before and after it spills to the grid."
+  },
+  "description": "Compare SUM with SUMPRODUCT, IFERROR and an indexed padding value while the last argument is empty.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a:b;c",
+          "D1": "=SUM(TEXTSPLIT(A1,\":\",\";\",0,0,))",
+          "D2": "=SUMPRODUCT(TEXTSPLIT(A1,\":\",\";\",0,0,))",
+          "D3": "=SUM(IFERROR(TEXTSPLIT(A1,\":\",\";\",0,0,),71))",
+          "D4": "=SUM(INDEX(TEXTSPLIT(A1,\":\",\";\",0,0,),2,2))",
+          "E1": "=IFERROR(D1,71)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1","a:b;c:d"],
+    ["set","Grid!A1","a:b;c"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

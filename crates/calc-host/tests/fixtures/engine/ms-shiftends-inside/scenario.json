@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-shiftends-inside",
+  "shape": [
+    "shiftends"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "SUM function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/sum-function",
+    "statement": "SUM can adjust a range when rows or columns are inserted or deleted within it. Compare the boundaries after reversing the edit."
+  },
+  "description": "Delete the middle row and insert it again. Change both an interior value and an endpoint.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SUM('Data Set'!A2:'Data Set'!A4)",
+          "B1": "=SUM('Data Set'!A2:A4)"
+        }
+      },
+      {
+        "name": "Data Set",
+        "cells": {
+          "A2": 2,
+          "A3": 3,
+          "A4": 5
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["delete-rows","Data Set",3,1],
+    ["insert-rows","Data Set",3,1],
+    ["set","Data Set!A3",11],
+    ["set","Data Set!A2",13],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

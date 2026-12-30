@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-delimgrid-ifna",
+  "shape": [
+    "delimgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/ifna-function",
+    "section": "IFNA function",
+    "statement": "IFNA supplies a fallback for a missing value. Compare the same fallback passed directly to TEXTBEFORE."
+  },
+  "description": "Move the same fallback out of TEXTBEFORE into IFNA, then change the amount used in the function.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a:b",
+          "A2": 2,
+          "B1": "=LET(fn,IFNA(TEXTBEFORE(A1,\":\"),LAMBDA(n,n+A2)),fn(3))",
+          "B2": "=IFERROR(B1,71)",
+          "C1": "=TYPE(IFNA(TEXTBEFORE(A1,\":\"),LAMBDA(n,n+A2)))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1","none"],
+    ["set","Grid!A2",5],
+    ["set","Grid!A1","a:b"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

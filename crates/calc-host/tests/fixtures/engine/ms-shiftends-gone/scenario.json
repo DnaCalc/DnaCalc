@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-shiftends-gone",
+  "shape": [
+    "shiftends"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "How to correct a #REF! error",
+    "url": "https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error",
+    "statement": "A range can survive deletion where an individual reference becomes invalid. Compare a single sheet name with a sheet name on each endpoint."
+  },
+  "description": "Delete both endpoints together and inspect the formula text before and after inserting replacement rows.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SUM('Data Set'!A2:'Data Set'!A3)",
+          "B1": "=SUM('Data Set'!A2:A3)",
+          "C1": "=FORMULATEXT(A1)",
+          "D1": "=FORMULATEXT(B1)"
+        }
+      },
+      {
+        "name": "Data Set",
+        "cells": {
+          "A2": 2,
+          "A3": 3
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["delete-rows","Data Set",2,2],
+    ["insert-rows","Data Set",2,2],
+    ["set","Data Set!A2",11],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

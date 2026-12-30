@@ -1,0 +1,33 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-recalcmap-fill",
+  "shape": [
+    "recalcmap"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.FillDown",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.filldown",
+    "statement": "FillDown copies the top row through the range. Compare readers of the source and destination cells."
+  },
+  "description": "Fill the first value down to the second and repeat the input edits.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "C1": "=SUM(A1:A2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["fill-down","Grid!A1:A2"],
+    ["set","Grid!A1",11],
+    ["set","Grid!A2",13],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

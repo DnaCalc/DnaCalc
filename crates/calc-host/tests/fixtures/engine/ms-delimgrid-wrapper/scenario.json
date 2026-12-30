@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-delimgrid-wrapper",
+  "shape": [
+    "delimgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/formulatext-function",
+    "section": "FORMULATEXT function",
+    "statement": "FORMULATEXT returns the formula bar text. Check what happens to a delimiter list in a saved workbook."
+  },
+  "description": "Compare a nested extraction inside LEN and SUM, and an extraction with an explicit @.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "x:y-z",
+          "D1": "=LEN(TEXTAFTER(A1,{\"-\",\":\"}))",
+          "E1": "=SUM(LEN(TEXTAFTER(A1,{\"-\",\":\"})))",
+          "F1": "=@TEXTAFTER(A1,{\"-\",\":\"})",
+          "D2": "=FORMULATEXT(D1)",
+          "E2": "=FORMULATEXT(E1)",
+          "F2": "=FORMULATEXT(F1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1","up-down:right"],
+    ["set","Grid!A1","no match"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

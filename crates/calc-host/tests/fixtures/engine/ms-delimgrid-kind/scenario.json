@@ -1,0 +1,31 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-delimgrid-kind",
+  "shape": [
+    "delimgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/textbefore-function",
+    "section": "TEXTBEFORE function",
+    "statement": "The last argument supplies the value when a delimiter is absent. Test whether that value can be called before it reaches a worksheet cell."
+  },
+  "description": "Remove the delimiter, inspect the type of the fallback and then put the delimiter back.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a:b",
+          "B1": "=TYPE(TEXTBEFORE(A1,\":\",1,0,0,LAMBDA(n,n)))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1","none"],
+    ["set","Grid!A1","a:b"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
