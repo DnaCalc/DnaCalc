@@ -1,0 +1,7 @@
+A1 = "<x price='5' qty='2'/>"
+=FILTERXML(A1,"//x/@*")
+=INDEX(FILTERXML(A1,"//x/@*"),1)
+=FILTERXML(A1,"//x/@price | //x/@qty")
+=FILTERXML(A1,"//x/@price")
+=FILTERXML(A1,"//x/@qty")
+=FILTERXML("<x a='1' b='2'/>","//@*")
