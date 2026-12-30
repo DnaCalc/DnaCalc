@@ -161,7 +161,7 @@ pub fn headers(area: Area, cells: &[WorkbookCell]) -> Vec<String> {
     let Area(first, last) = area;
     (first.3..=last.3)
         .map(|column| {
-            cells.iter().find(|cell| (cell.at.2, cell.at.3) == (first.2, column))
+            cells.iter().find(|cell| cell.at == Key(first.0, first.1, first.2, column))
                 .map_or_else(|| column_letters(column), |cell| cell.text.clone())
         })
         .collect()
