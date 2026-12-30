@@ -96,6 +96,33 @@ impl CellFace {
         if pixels.is_finite() { pixels.clamp(1., 2_000.) } else { 15. }
     }
 
+    /// The whole pixels a character takes on Excel's screen at 100%, where a column is fitted. `normal_digit` is the
+    /// column's digit for a cell in the workbook's Normal font. `outline` gives the width of the letter that is drawn,
+    /// which is asked for only where no measure of Excel's is known.
+    pub fn screen_advance(&self, character: char, plain: bool, normal_digit: Option<f64>, outline: impl FnOnce() -> Option<f64>) -> f64 {
+        let pixels = self.pixels(1.);
+        if character.is_ascii_digit()
+            && let Some(digit) = normal_digit.or_else(|| self.digit(pixels))
+        {
+            return digit;
+        }
+        let aptos = self.name.eq_ignore_ascii_case("aptos narrow");
+        if (aptos || self.name.eq_ignore_ascii_case("calibri")) && pixels == 15. {
+            let known = u8::try_from(character).ok().filter(|_| plain && aptos);
+            if let Some(known) = known.and_then(crate::normal_label_advance) {
+                return f64::from(known);
+            }
+            // The hinted letters that are wider than their outlines.
+            match character {
+                'i' | 'l' => return 4.,
+                'e' => return 8.,
+                _ => {}
+            }
+        }
+        // A character that no font here has is drawn as a square.
+        outline().unwrap_or(pixels).round()
+    }
+
     /// The height in pixels at 100% of a row that holds one line of it, and the step between wrapped lines.
     pub fn line(&self) -> f64 {
         let shape = self.shape();
