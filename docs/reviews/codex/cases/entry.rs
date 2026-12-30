@@ -1718,3 +1718,59 @@ fn array_link_price() {
     });
     assert_eq!(results, [[Some(146f64.to_bits()); 2]; 3]);
 }
+
+#[test]
+fn copied_bird_count() {
+    use calc_host::SkinIntent;
+    let totals = ["Nests", "Birds"].map(|tab| {
+        let (host, sheet) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut commit = edits(&host, &port);
+        let mut change = |op| commit(vec![Change::Model(op)]).unwrap();
+        let key = |s: Sheet, row, col| Key(s.0, s.1, row, col);
+        let put = |at, text: &str| ModelChange::Enter { at, text: text.into(), over: false };
+        let tab_at = |i: usize| host.with_session(SelectionCause::Open, |b| Sheet::of(b.host().sheets()[i].id()));
+        change(ModelChange::InsertWorksheetAfter { after: sheet });
+        let other = tab_at(1);
+        change(ModelChange::RenameSheet { sheet: other, name: tab.into() });
+        change(put(key(other, 1, 1), "100"));
+        change(put(key(sheet, 1, 1), "Count"));
+        change(put(key(sheet, 2, 1), "7"));
+        change(ModelChange::CreateTable {
+            selected: Area(key(sheet, 1, 1), key(sheet, 2, 1)), headers: true, style: None, name: Some("Birds".into()),
+        });
+        change(put(key(sheet, 1, 3), &format!("=SUM(Birds[Count])+{tab}!A1")));
+        change(put(key(sheet, 2, 3), "=SUM(Birds[Count])"));
+        change(ModelChange::CopySheet { sheet, before: None });
+
+        let read = |b: &HostSession, count: f64, original: f64| {
+            let cell = |i: usize, row| CellKey::new(b.host().sheets()[i].id(), row, 3).unwrap();
+            assert_eq!(calculated(b, cell(0, 1)), original);
+            assert_eq!(calculated(b, cell(2, 2)), count);
+            let total = calculated(b, cell(2, 1));
+            println!("{tab}: original {original}, copy count {count}, {:?} gives {total}", b.host().shown_formula(cell(2, 1)));
+            total.to_bits()
+        };
+        let live = |count| host.with_session(SelectionCause::Open, |b| read(b, count, 107.));
+        assert_eq!(live(7.), 107f64.to_bits());
+        change(put(key(tab_at(2), 2, 1), "29"));
+        let edited = live(29.);
+        port.run(Operation::Undo).unwrap();
+        while host.advance() {}
+        assert_eq!(live(7.), 107f64.to_bits());
+        port.run(Operation::Redo).unwrap();
+        while host.advance() {}
+        let redone = live(29.);
+
+        let mut bytes = Vec::new();
+        host.with_session(SelectionCause::Open, |b| b.save_copy(&Default::default(), &mut bytes).unwrap());
+        let mut opened = HostSession::open(Arc::new(MemorySource::new(bytes)), &Default::default(), Default::default()).unwrap();
+        assert!(opened.dispatch(SkinIntent::Rebuild).accepted());
+        while opened.has_pending_calculation() { opened.advance_calculation(); }
+        let reopened = read(&opened, 29., 107.);
+        let source = CellKey::new(opened.host().sheets()[0].id(), 2, 1).unwrap();
+        enter(&mut opened, source, "41");
+        [edited, redone, reopened, read(&opened, 29., 141.)]
+    });
+    assert_eq!(totals, [[129f64.to_bits(); 4]; 2]);
+}

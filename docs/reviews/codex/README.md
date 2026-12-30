@@ -38,6 +38,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Undo restores a sale but leaves it out of another workbook's total](undo-linked-total.md), saving 20 instead of 51 | DNA Calc 851ef0fbf |
 | Open | [Copying a due date in PowerShell moves it forward 1,462 days](table-date.md) in a workbook using the 1904 calendar | DNA Calc 588c3093f |
 | Open | [A copied worksheet totals the archive instead of the current sales](copied-revenue.md) through a workbook name and reopens with 71 instead of 48 | DNA Calc 0354694cb |
+| Open | [A copied worksheet still counts the original table](copied-bird-count.md) when another tab shares its name, reopening with 107 instead of 129 | DNA Calc 09ef96409 |
 | Open | [Writing Formula2 back doubles three prices instead of one](offset-price.md) with OFFSET, saving 110 instead of 38 | DNA Calc c5ae92db9 |
 | Open | [Re-entering an INDEX total changes 24 to 76](index-total.md) when the zero that selects the range is in a cell | DNA Calc c5ae92db9 |
 | Open | [A space in a sheet name drops both sales from a named total](quoted-sales.md), saving 0 instead of 46 with IFERROR | DNA Calc 487f6c21b |
