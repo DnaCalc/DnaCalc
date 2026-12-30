@@ -171,6 +171,25 @@ End With
 r = r & "/" & Range("K1").Value & Range("L1").Value & Range("M1").Value
 # every area of one range meets every area of the next | $B$2,$D$2:$D$3 $A$2:$B$2,$D$2:$E$2,$D$5:$E$5
 r = Application.Intersect(Range("A1:B2,D1:E5"), Range("B2:D3")).Address & " " & Application.Intersect(Range("A1:B2,D1:E5"), Range("A2:E2,A5:E5")).Address
+# XLOOKUP with a range of keys stays one amount when its formula is written back | 13 13 13 13 0 | 13 13 13 13 0 | 13 13 13 13 0 =XLOOKUP(@A1:A2,A1:A2,B1:B2) =@XLOOKUP(A2,A1:A2,B1:C2)
+Dim s, k, n
+Set s = Worksheets("Data"): s.Range("A1:J8").Clear
+s.Range("A1:C1").Value2 = Array(2, 11, 5): s.Range("A2:C2").Value2 = Array(3, 13, 7)
+s.Range("E2").Formula = "=XLOOKUP(A2,A1:A2,B1:B2)"
+s.Range("F2").Formula2 = "=XLOOKUP(@A1:A2,A1:A2,B1:B2)"
+s.Range("G2").Formula = "=XLOOKUP(A1:A2,A1:A2,B1:B2)"
+s.Range("B4").Formula = "=XLOOKUP(A2,A1:A2,B1:C2)"
+For n = 1 To 3
+ For Each k In Array("E2", "F2", "G2", "B4")
+  r = r & s.Range(k).Text & " "
+  s.Range(k).Offset(3).Formula = "=FORMULATEXT(" & k & ")"
+ Next
+ r = r & Application.WorksheetFunction.CountA(s.Range("E3:G3"), s.Range("C4")) & IIf(n < 3, " | ", "")
+ For Each k In Array("E2", "F2", "G2", "B4")
+  If n = 1 Then s.Range(k).Formula2 = s.Range(k).Offset(3).Value2 Else s.Range(k).Formula2 = s.Range(k).Formula2
+ Next
+Next
+r = r & " " & s.Range("G2").Formula2 & " " & s.Range("B4").Formula2
 # the table of any of the cells | Table1/False
 Range("F1").Value = "h": Range("G1").Value = "k": ActiveSheet.ListObjects.Add xlSrcRange, Range("F1:G3"), , xlYes
 r = Range("F1:G2").ListObject.Name & "/" & (Range("E1:G2").ListObject Is Nothing)

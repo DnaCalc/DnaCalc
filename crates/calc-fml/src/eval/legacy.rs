@@ -789,6 +789,28 @@ pub(super) fn apply_readback_edits(
 mod tests {
     use super::*;
 
+    /// Several keys leave one row or column of what XLOOKUP returns: one cell of a range that is as wide as the keys.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn xlookup_gives_one_cell_or_a_line_as_its_ranges_lie() {
+        let shown = |text: &str| explicit_legacy_intersections(text, |_| None);
+        for (text, expected) in [
+            ("XLOOKUP(A2,A1:A2,B1:B2)", "XLOOKUP(A2,A1:A2,B1:B2)"),
+            ("XLOOKUP(A1:A2,A1:A2,B1:B2)", "XLOOKUP(@A1:A2,A1:A2,B1:B2)"),
+            ("XLOOKUP(A1:A2,$A$1:$A$2,Data!B1:B2,0)*2", "XLOOKUP(@A1:A2,$A$1:$A$2,Data!B1:B2,0)*2"),
+            ("XLOOKUP(A1:B1,A1:B1,A2:B2)", "XLOOKUP(@A1:B1,A1:B1,A2:B2)"),
+            ("XLOOKUP(A1:A2,A1:A2,B1:C2)", "@XLOOKUP(@A1:A2,A1:A2,B1:C2)"),
+            ("XLOOKUP(A1:B1,A1:B1,A2:B3)", "@XLOOKUP(@A1:B1,A1:B1,A2:B3)"),
+            ("SUM(XLOOKUP(A2,A1:A2,B1:C2))", "SUM(XLOOKUP(A2,A1:A2,B1:C2))"),
+        ] {
+            assert_eq!(shown(text).as_deref(), Some(expected), "{text}");
+        }
+        // One key gives the whole of either direction, and a computed range has no direction here.
+        for text in ["XLOOKUP(A2,A1,B1:B2)", "XLOOKUP(A2,A1:A2*1,B1:B2)", "XLOOKUP(A2,A1:B2,C1:D2)"] {
+            assert_eq!(shown(text), None, "{text}");
+        }
+    }
+
     /// See [`Readback::call`]: a range where a ToolPak function takes one value is not intersected.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
