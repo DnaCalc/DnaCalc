@@ -1576,3 +1576,57 @@ fn missed_subtotal() {
     }
     assert!(wrong.is_empty(), "subscriber disagrees with a fresh read: repeated={wrong:?}");
 }
+
+#[test]
+fn named_price() {
+    use calc_host::{SheetChange, SkinIntent, WorkbookCommand};
+
+    let results = [(false, None), (false, Some("Per unit")), (true, None)].map(|(west_first, comment)| {
+        let [sales, summary] = linked_windows();
+        run(&sales, SkinIntent::EnterCell { at: linked_cell(&sales, 0, 1, 1), text: "43".into() });
+        run(&sales, SkinIntent::Command(WorkbookCommand::Sheet {
+            sheet: None, change: SheetChange::Add { name: "West".into() },
+        }));
+        run(&sales, SkinIntent::EnterCell { at: linked_cell(&sales, 1, 1, 1), text: "53".into() });
+        settle(&summary);
+        {
+            let host = summary.host();
+            let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+            let mut commit = edits(host, &port);
+            let sheet = Sheet::of(linked_cell(&summary, 0, 1, 1).sheet());
+            let cell = |column, text: &str| Change::Model(ModelChange::Enter {
+                at: Key(sheet.0, sheet.1, 1, column), text: text.into(), over: true,
+            });
+            let west = || cell(2, "=[sales.xlsx]West!A1+1");
+            let mut apply = |change| {
+                commit(vec![change]).unwrap();
+                settle(&summary);
+            };
+            if west_first { apply(west()); }
+            apply(Change::Model(ModelChange::Name {
+                scope: NameScope::Workbook,
+                change: NameChange::Define {
+                    name: "CurrentPrice".into(), formula: "=[sales.xlsx]Sheet1!$A$1".into(), comment: comment.map(String::from),
+                },
+            }));
+            apply(cell(1, "=CurrentPrice*3"));
+            if !west_first { apply(west()); }
+        }
+        run(&summary, SkinIntent::Rebuild);
+        let mut file = Vec::new();
+        summary.host().with_session(SelectionCause::Open, |s| s.save(&Default::default(), &mut file).unwrap());
+        drop(summary);
+        drop(sales);
+        let mut saved = HostSession::open_named(
+            Arc::new(MemorySource::new(file)), &Default::default(), Default::default(), "summary.xlsx",
+        ).unwrap();
+        assert!(saved.dispatch(SkinIntent::Rebuild).accepted());
+        while saved.has_pending_calculation() { saved.advance_calculation(); }
+        let [order, west] = [1, 2].map(|column| CellKey::new(saved.host().sheets()[0].id(), 1, column).unwrap());
+        assert_eq!(saved.host().shown_formula(order).as_deref(), Some("=CurrentPrice*3"));
+        let amounts = [order, west].map(|at| calculated(&saved, at));
+        println!("West first={west_first}, comment={comment:?}: {amounts:?}");
+        amounts.map(f64::to_bits)
+    });
+    assert_eq!(results, [[129f64.to_bits(), 54f64.to_bits()]; 3]);
+}

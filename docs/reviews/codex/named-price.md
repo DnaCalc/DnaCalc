@@ -1,0 +1,33 @@
+# A comment on a price name changes a reopened order from 129 to 0
+
+**Open · 2026-12-30 · DNA Calc**
+
+Define `CurrentPrice` in the order workbook to read 43 from the open price list. Add the comment `Per unit` when creating the name. **The first XLSX omits 43.** Open the order without the price list and recalculate: three units cost 0. Without the comment the same order costs 129. Entering the second link first also loses 43, even without a comment.
+
+## Change only the comment or the order of entry
+
+1. In `sales.xlsx` put 43 in Sheet1!A1 and 53 in West!A1. Keep it open.
+2. In a new `summary.xlsx` define the workbook name `CurrentPrice` as `=[sales.xlsx]Sheet1!$A$1`. Enter `=CurrentPrice*3` in A1 and `=[sales.xlsx]West!A1+1` in B1.
+3. Rebuild, save the summary once and close both workbooks. Open the summary alone and rebuild. Start again for each row below.
+
+| First entry | Comment on CurrentPrice | A1 | B1 |
+|---|---|---:|---:|
+| Name | None | 129 | 54 |
+| Name | Per unit | **0** | 54 |
+| B1 | None | **0** | 54 |
+
+**Expected: 129 and 54 in all three files.** The name belongs to the summary and refers to a cell, not to a name in another workbook. [DNA Calc's link rule](../../architecture/OBJECT_MODEL.md#L984-L999) follows an open source and saves the cells that formulas read. Neither the comment nor B1 changes which cell A1 reads. Unlike the [loss after a move](saved-link-price.md), neither price has ever moved.
+
+## Check what was calculated and what the file contains
+
+```sh
+CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3 bash docs/reviews/codex/cases/entry.sh named_price target/review-named-price
+```
+
+The [case](cases/entry.rs#L1580-L1632) uses the Classic workbook port, checks the reopened formula and compares both [calculated numbers](cases/entry.rs#L714-L720) by bits. The assertion failed with the three pairs above on clean isolated master `56909d80981e241045f79a959738f1271cc5b022`, Linux x86-64, Rust 1.94.1, default settings, automatic calculation. No random inputs or Excel run.
+
+In a further 192 trials on `1f5844236` (same product code), **32 first files recalculated to zero** instead of 129 or, after changing 43 to 71, 213. Half were ordinary saves and half recovery copies. Workbook and sheet names failed equally often. In all 32 the live rebuild reported `MissingInput`, the saved formula had no result, and `xl/externalLinks/externalLink1.xml` had no price for Sheet1. The zero came from recalculating the reopened file. A second copy without edits gave the right amount in all 32.
+
+The other 144 correct first files included all 64 direct references. The remaining 16 used a commented name with no second link. They refused calculation even after reopening (`dc-ylr`), a different outcome from a calculated zero. A second reference to the same sheet worked. Editing the source before saving helped when B1 came first.
+
+**Hypothesis:** the [name writer](../../../crates/calc-host/src/names.rs#L277-L292) uses `RestoreNames` for a comment. The [link reader](../../../crates/calc-host/src/linked_books.rs#L236-L271) handles `SetName` but skips `RestoreNames`. With B1 already present, the [name formula](../../../crates/calc-host/src/names.rs#L117-L165) can already use `[1]` instead of `[sales.xlsx]`. The [file lookup](../../../crates/calc-fml/src/array_form.rs#L293-L300) skips numbered links. Check adding names to existing links and restoring them with Redo. I found no matching report in either tracker or review.
