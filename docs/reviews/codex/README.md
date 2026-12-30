@@ -123,6 +123,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 ## Waiting for Excel
 
+- [Does Skip Blanks keep the invoice note and internal link?](excel-questions/skip-note.md)
 - [Does a blank source cell let someone type zero into a list?](excel-questions/list-blank.md)
 - [Removing subtotals when an original sale has a formula beginning with SUBTOTAL](excel-questions/remove-subtotal.md)
 - [Pasting into another workbook after changing the copied cells](excel-questions/paste-workbooks.md)
