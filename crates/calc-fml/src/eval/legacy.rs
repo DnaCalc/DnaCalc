@@ -364,8 +364,9 @@ pub(super) fn indirect_spill_anchor(expression: &SyntaxNode) -> Option<bool> {
 struct Readback<F> {
     indirect: bool,
     name_is_range: F,
-    /// The LET variables in scope, the innermost last, and what each holds.
-    variables: Vec<(String, Shape)>,
+    /// The LET variables in scope, the innermost last, what each holds, and whether that is sure to select one row
+    /// or column of INDEX.
+    variables: Vec<(String, Shape, bool)>,
     intersections: Vec<usize>,
 }
 
@@ -393,8 +394,8 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
                 let name = node.text();
                 if name.eq_ignore_ascii_case("TRUE") || name.eq_ignore_ascii_case("FALSE") {
                     Shape::Scalar
-                } else if let Some((_, held)) =
-                    self.variables.iter().rev().find(|(variable, _)| variable.eq_ignore_ascii_case(&name))
+                } else if let Some((_, held, _)) =
+                    self.variables.iter().rev().find(|(variable, ..)| variable.eq_ignore_ascii_case(&name))
                 {
                     *held
                 } else {
@@ -471,9 +472,28 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
         }
         for pair in pairs.chunks_exact(2) {
             let held = self.visit(pair[1], place, Admission::Lift, depth + 1)?;
-            self.variables.push((pair[0].text().trim().to_owned(), held));
+            let one = self.selects_one(pair[1]);
+            self.variables.push((pair[0].text().trim().to_owned(), held, one));
         }
         self.visit(result, place, Admission::Lift, depth + 1)
+    }
+
+    /// Whether the one value `node` gives is sure to be a row or column of its own for INDEX: a number of at least 1,
+    /// what MATCH gives, or a LET variable that holds one of these.
+    fn selects_one(&self, node: &SyntaxNode) -> bool {
+        match node.kind() {
+            SyntaxKind::GroupingExpr => node.child_nodes().next().is_some_and(|inner| self.selects_one(inner)),
+            SyntaxKind::NumberLiteralExpr => {
+                calc_func::number_literal(node.text().trim()).is_some_and(|number| number >= 1.0)
+            }
+            SyntaxKind::IdentifierExpr => {
+                let name = node.text();
+                self.variables.iter().rev().find(|(variable, ..)| variable.eq_ignore_ascii_case(&name)).is_some_and(|held| held.2)
+            }
+            SyntaxKind::CallExpr => matches!(node.children(), [SyntaxChild::Token(name), SyntaxChild::Node(_)]
+                if calc_catalogue::file_shape_rule(&name.text().to_ascii_uppercase()) == calc_catalogue::FileShapeRule::GivesPosition),
+            _ => false,
+        }
     }
 
     /// A call of an add-in's or a VBA function can give an array, and takes its own arguments whole:
@@ -588,20 +608,30 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             {
                 return Some(Shape::Array);
             }
-            let selectors = args.get(1..)?;
-            let numbers = selectors
-                .iter()
-                .map(|arg| arg.text().parse::<f64>().ok())
-                .collect::<Option<Vec<_>>>();
-            let numbers = match numbers {
-                Some(numbers) => numbers,
-                None if self.indirect => return None,
-                None => return Some(Shape::Untold),
-            };
-            if self.indirect && numbers.iter().any(|n| *n < 1.0) {
-                return None;
+            if self.indirect {
+                let numbers = args
+                    .get(1..)?
+                    .iter()
+                    .map(|arg| arg.text().parse::<f64>().ok())
+                    .collect::<Option<Vec<_>>>()?;
+                if numbers.iter().any(|n| *n < 1.0) {
+                    return None;
+                }
+                return Some(Shape::Scalar);
             }
-            return Some(Shape::reference(numbers.contains(&0.0)));
+            // Only a number of at least 1 and MATCH are sure to select one row or column, as for the form a file
+            // stores (see `array_form`). `=INDEX(B:B,MATCH("k3",A:A,0))/7` shows no `@`, and
+            // `=@INDEX(A1:C3,INDEX(A1:C3,1,2),1)` and `=@INDEX(A1:A4,0)` do (Excel 16.0, capture dc_l10u).
+            let selectors = 1..args.len().min(3);
+            let one = |at: usize| shapes[at] == Shape::Scalar && self.selects_one(args[at]);
+            if selectors.clone().all(one) {
+                return Some(Shape::Scalar);
+            }
+            if selectors.clone().any(|at| shapes[at] == Shape::Array) {
+                return Some(Shape::Untold);
+            }
+            let areas = matches!(args[0].kind(), SyntaxKind::UnionExpr | SyntaxKind::IntersectionExpr | SyntaxKind::GroupingExpr);
+            return Some(if shapes[0] == Shape::Untold && areas { Shape::Range } else { shapes[0] });
         }
         if self.indirect {
             let array = file_form.base(args.len())? || shapes.iter().enumerate().any(|(i, shape)| {
