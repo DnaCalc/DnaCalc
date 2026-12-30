@@ -135,6 +135,22 @@ Range("A1").Style = "Good": r = Range("A1").Style.Name
 Range("A1").Locked = False: Range("A1").FormulaHidden = True: r = Range("A1").Locked & "/" & Range("A1").FormulaHidden
 # range_copyfromarray | 4
 Dim a(1 To 2, 1 To 2): a(2, 2) = 4: Range("A1").Resize(UBound(a, 1), UBound(a, 2)).Value = a: r = Range("B2").Value
+# Validation.Value takes a blank as 0 without Ignore blank | w0 w-1 d0 d<1 w=0 w<>5 L<4 | w1 d>0 w<>0 L>2 list | ok
+Dim s, c, k, good, bad, before
+Set s = ThisWorkbook.Worksheets("Data")
+k = Array("w0", 1, 1, "0", "100", "w1", 1, 1, "1", "100", "w-1", 1, 1, "-1", "1", "d0", 2, 1, "0", "0.5", "d>0", 2, 5, "0", "", "d<1", 2, 6, "1", "", "w=0", 1, 3, "0", "", "w<>0", 1, 4, "0", "", "w<>5", 1, 4, "5", "", "L<4", 6, 6, "4", "", "L>2", 6, 5, "2", "", "list", 3, 1, "0,1", "")
+before = "ok"
+For c = 0 To UBound(k) Step 5
+ s.Range("A1").Clear
+ With s.Range("A1").Validation
+  .Delete
+  If k(c + 4) = "" Then .Add k(c + 1), 1, k(c + 2), k(c + 3) Else .Add k(c + 1), 1, k(c + 2), k(c + 3), k(c + 4)
+  If Not .Value Then before = before & " " & k(c)
+  .IgnoreBlank = False
+  If .Value Then good = good & k(c) & " " Else bad = bad & " " & k(c)
+ End With
+Next
+r = good & "|" & bad & " | " & before
 # range_union_multi | 2/$A$1,$C$3
 Dim u As Range: Set u = Union(Range("A1"), Range("C3")): r = u.Areas.Count & "/" & u.Address
 # range_foreach | 6
