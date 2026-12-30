@@ -149,6 +149,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 - [Pasting into another workbook after changing the copied cells](excel-questions/paste-workbooks.md)
 - [Right-dragging a trend from two numbers below 98 or 99 blank rows](excel-questions/trend-menu.md)
 - [Does a hidden Total Row follow a moved input?](excel-questions/hidden-total.md)
+- [Does filtering for the first hour include the day's last half second?](excel-questions/midnight-filter.md)
 
 ## Answered by Excel
 

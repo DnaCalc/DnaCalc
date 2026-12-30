@@ -1820,3 +1820,71 @@ fn pasted_bird_column() {
     });
     assert_eq!(totals, [[[120.; 2]; 2]; 2]);
 }
+
+// The last assertion is a prediction pending Excel. See ../excel-questions/midnight-filter.md.
+#[test]
+fn midnight_filter() {
+    use calc_skin::query::Query;
+
+    let results = ["46022.999994", "46022.999997"].map(|late| {
+        let (host, sheet) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let mut commit = edits(&host, &port);
+        let mut change = |op| commit(vec![Change::Model(op)]).unwrap();
+        for (r, c, text) in [
+            (1, 1, "Seen"), (1, 2, "Count"), (2, 1, "46022"), (2, 2, "1"),
+            (3, 1, "46022.5"), (3, 2, "2"), (4, 1, late), (4, 2, "7"),
+            (1, 4, "=SUBTOTAL(109,B2:B4)"),
+        ] {
+            change(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        }
+        change(ModelChange::FormatCells {
+            areas: vec![Area(at(2, 1), at(4, 1))],
+            format: Box::new(CellFormatting {
+                number_format: Some("yyyy-mm-dd hh:mm:ss.000".into()), ..Default::default()
+            }),
+        });
+        change(ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(4, 2)) });
+        let list = query::ColumnEntries { at: at(1, 1), use_validation: true };
+        let menu = query::ColumnEntries::decode(port.ask(list.request(), BUDGET).unwrap()).unwrap().body.filter.unwrap();
+        let values: Vec<_> = menu.values.iter().zip(&menu.dates)
+            .filter(|(_, date)| date.starts_with(&[2025, 12, 31, 0]))
+            .map(|(item, _)| item.0.clone()).collect();
+        assert_eq!(values.len(), 1);
+        let read = |h: &SkinHost| {
+            let (sheet, total) = h.with_session(SelectionCause::Open, |book| {
+                let id = book.host().sheets()[0].id();
+                (Sheet::of(id), calculated(book, CellKey::new(id, 1, 4).unwrap()))
+            });
+            let p = h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+            let rows = query::Geometry::decode(p.ask(query::Geometry { sheet }.request(), BUDGET).unwrap()).unwrap().body.rows;
+            (rows.into_iter().filter(|row| row.2).map(|row| row.0).collect::<Vec<_>>(), total)
+        };
+        let all = read(&host);
+        assert_eq!(all, (vec![], 10.));
+        change(ModelChange::SetColumnFilter { at: at(1, 1), values, blank: false, clear: false });
+        let filtered = read(&host);
+        port.run(Operation::Undo).unwrap();
+        while host.advance() {}
+        assert_eq!(read(&host), all);
+        port.run(Operation::Redo).unwrap();
+        while host.advance() {}
+        assert_eq!(read(&host), filtered);
+
+        let mut bytes = Vec::new();
+        host.with_session(SelectionCause::Open, |book| book.save_copy(&Default::default(), &mut bytes).unwrap());
+        let mut book = HostSession::open(Arc::new(MemorySource::new(bytes)), &Default::default(), Default::default()).unwrap();
+        assert!(book.dispatch(calc_host::SkinIntent::Rebuild).accepted());
+        while book.has_pending_calculation() { book.advance_calculation(); }
+        let id = Sheet::of(book.host().sheets()[0].id());
+        let reopened = SkinHost::new(book);
+        assert_eq!(read(&reopened), filtered);
+        let p = reopened.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        edits(&reopened, &p)(vec![Change::Model(ModelChange::ReapplyFilter { at: Key(id.0, id.1, 1, 1) })]).unwrap();
+        assert_eq!(read(&reopened), filtered);
+        println!("A4={late}, hours {:?}, hidden rows and subtotal {filtered:?}", menu.dates);
+        filtered
+    });
+    assert_eq!(results, [(vec![3, 4], 1.), (vec![3, 4], 1.)]);
+}
