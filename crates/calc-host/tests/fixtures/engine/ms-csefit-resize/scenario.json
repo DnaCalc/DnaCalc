@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-csefit-resize",
+  "shape": [
+    "csefit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Spilled range operator",
+    "url": "https://support.microsoft.com/en-us/excel/spilled-range-operator",
+    "statement": "A spill reference follows a dynamic array as it changes size. Probe what the operator reads from a fixed array and its copies."
+  },
+  "description": "Make the result smaller and larger than the fixed output. Compare the written area with the spill reference.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "B1": 2,
+          "G1": "=ROWS(D1#)",
+          "G2": "=SUM(D1#)",
+          "H1": "=COUNT(D1:D3)",
+          "H2": "=SUM(D1:D3)"
+        },
+        "arrays": [
+          [
+            "D1:D3",
+            "=SEQUENCE(B1)"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",1],
+    ["set","Grid!B1",4],
+    ["set","Grid!B1",3],
+    ["clear","Grid!D1:D3"],
+    ["formula","Grid!D1","=SEQUENCE(B1)"],
+    ["set","Grid!B1",4],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
