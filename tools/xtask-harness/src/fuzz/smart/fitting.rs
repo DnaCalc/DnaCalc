@@ -508,6 +508,31 @@ fn paired(rng: &mut Rng) -> [Value; 2] {
     })
 }
 
+/// A small import with two or three separators used in rotation. Keep a
+/// blank cell among the fields so ignoring gaps changes which separator
+/// goes before the next one.
+fn join_records(out: &mut [Value], rng: &mut Rng) {
+    let &(first, second) = rng.pick(&[(", ", "; "), (" | ", " / "), ("-", ":"), ("=", ",")]);
+    let mut separators = vec![first, second];
+    if rng.chance(0.3) {
+        separators.push(" · ");
+    }
+    out[0] = if rng.chance(0.5) {
+        json!([separators])
+    } else {
+        json!({"range": separators.iter().map(|s| [s]).collect::<Vec<_>>()})
+    };
+    out[1] = json!(rng.chance(0.5));
+    let mut cells = Vec::new();
+    for _ in 0..2 + rng.gen_range(4) {
+        let label = rng.pick(&["North", "East", "A-101", "007"]);
+        let item = rng.pick(&["Open", "Box", "East", "XL"]);
+        cells.push([json!(label), json!(item), hex_f64(whole(rng, 0, 50))]);
+    }
+    cells[0][1] = Value::Null;
+    out[2] = json!({"range": cells});
+}
+
 /// A part of `text`, by whole characters.
 fn part(text: &str, rng: &mut Rng) -> String {
     let letters: Vec<char> = text.chars().collect();
@@ -570,6 +595,10 @@ pub fn fit(spec: &MergedSpec, out: &mut [Value], rng: &mut Rng) {
     ) && rng.chance(0.4) {
         let [left, right] = paired(rng);
         (out[0], out[1]) = (left, right);
+        return;
+    }
+    if function == "TEXTJOIN" && rng.chance(0.5) {
+        join_records(out, rng);
         return;
     }
     if let (Some(0), Some(1), Some(2)) = (named("database"), named("field"), named("criteria")) {
@@ -1093,6 +1122,33 @@ mod tests {
             }
             assert_eq!(reached, [true, true], "{function}");
         }
+    }
+
+    #[test]
+    fn join_uses_multiple_separators_and_skips_gaps() {
+        use crate::fuzz::smart::excel;
+        let cases = everyday_cases("TEXTJOIN", 29);
+        let settings = excel::usual_settings();
+        let mut tried = [false; 2];
+        for mut case in cases {
+            let Some(ignore) = case.args[1].as_bool() else { continue };
+            let Some(separators) = super::rows(&case.args[0]) else { continue };
+            let markers: Vec<_> = separators.iter().flatten().filter_map(|v| v.as_str()).collect();
+            if markers.len() < 2 || markers[0] == markers[1] {
+                continue;
+            }
+            let original = case.clone();
+            case.args[1] = (!ignore).into();
+            let answers = excel::ours(&[original, case], &settings);
+            let text = |i: usize| answers[i]["value"].as_str().unwrap_or_default();
+            if text(0) != text(1) && [0, 1].iter().all(|&i| text(i).starts_with("text:") && markers.iter().all(|s| text(i).contains(*s))) {
+                tried[usize::from(ignore)] = true;
+            }
+            if tried == [true, true] {
+                break;
+            }
+        }
+        assert_eq!(tried, [true, true]);
     }
 
     /// Before the arguments were fitted to each other, nine in ten of these calls only gave an error.
