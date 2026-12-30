@@ -1,0 +1,12 @@
+# TYPE of a stacked pair, saved in ordinary and array form | 64:64:=TYPE(VSTACK(B1,2)):=TYPE(VSTACK(B1,2)):19:19
+Dim s As Worksheet, f As String
+Set s = Worksheets("Data")
+s.Range("B1").Value2 = 1
+s.Range("L1").Formula = "=TYPE(VSTACK(B1,2))"
+s.Range("L2").Formula2 = "=TYPE(VSTACK(B1,2))"
+f = ThisWorkbook.Path & "\stack.xlsm": ThisWorkbook.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data")
+s.Range("M1").Formula2 = "=LEN(FORMULATEXT(L1))"
+s.Range("M2").Formula2 = "=LEN(FORMULATEXT(L2))"
+Application.CalculateFullRebuild
+r = s.Range("L1").Value2 & ":" & s.Range("L2").Value2 & ":" & s.Range("L1").Formula2 & ":" & s.Range("L2").Formula2 & ":" & s.Range("M1").Value2 & ":" & s.Range("M2").Value2
