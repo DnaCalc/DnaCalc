@@ -2739,15 +2739,28 @@ pub fn prepare_sort_rows(
     prepare_sort_rows_moving(host, area, keys, header, revision, options).map(|(edits, _)| edits)
 }
 
+/// [`prepare_sort_rows`], and where the formulas of its edits come from.
+pub fn prepare_sort_rows_from(
+    host: &HostState,
+    area: GridArea,
+    keys: &[SortKey],
+    header: bool,
+    revision: u64,
+    options: &SortOptions,
+) -> Result<(Vec<CellEdit>, crate::ShownFrom), String> {
+    prepare_sort_rows_moving(host, area, keys, header, revision, options).map(|(edits, rows)| (edits, crate::ShownFrom::moved(area, rows)))
+}
+
 /// Put the rows that show the same fill, font color or icon as `at` above the others. A single selected cell stands
-/// for its table's rows, its filter's or its current region; returns the edits and the sorted range.
+/// for its table's rows, its filter's or its current region; returns the edits, where their formulas come from and the
+/// sorted range.
 pub fn prepare_sort_on_top(
     host: &HostState,
     selected: GridArea,
     at: CellKey,
     kind: MarkKind,
     revision: u64,
-) -> Result<(Vec<CellEdit>, GridArea), String> {
+) -> Result<(Vec<CellEdit>, crate::ShownFrom, GridArea), String> {
     let definitions = host.model().definitions();
     let (area, header) = if selected.cell_count() > 1 {
         (selected, false)
@@ -2783,7 +2796,7 @@ pub fn prepare_sort_on_top(
         descending: false,
     }];
     let options = SortOptions::default();
-    let (edits, _) = sort_rows(
+    let (edits, rows) = sort_rows(
         host,
         area,
         &keys,
@@ -2792,7 +2805,7 @@ pub fn prepare_sort_on_top(
         &options,
         RowOrder::MarkFirst(at, kind),
     )?;
-    Ok((edits, area))
+    Ok((edits, crate::ShownFrom::moved(area, rows), area))
 }
 
 /// Whether the first row of a region looks like its header: only text, over a column that holds something else or
@@ -2856,12 +2869,12 @@ pub(crate) fn prepare_sort_again(
     host: &HostState,
     table: &calc_doc_model::Table,
     filtered: &BTreeSet<u32>,
-) -> Result<Vec<CellEdit>, String> {
+) -> Result<Option<(Vec<CellEdit>, crate::ShownFrom)>, String> {
     let (from, to) = (table.area.first(), table.area.last());
     let top = from.row() + table.header_rows;
     let bottom = to.row() - table.totals_rows;
     if table.sorted.is_empty() || top >= bottom {
-        return Ok(Vec::new());
+        return Ok(None);
     }
     let keys: Vec<SortKey> = table
         .sorted
@@ -2871,7 +2884,8 @@ pub(crate) fn prepare_sort_again(
     let corner = |row, column| CellKey::new(from.sheet(), row, column).map_err(|e| e.to_string());
     let body = GridArea::new(corner(top, from.column())?, corner(bottom, to.column())?).map_err(|e| e.to_string())?;
     let order = RowOrder::Refiltered(&table.part, filtered);
-    sort_rows(host, body, &keys, false, host.revision().get(), &SortOptions::default(), order).map(|(edits, _)| edits)
+    sort_rows(host, body, &keys, false, host.revision().get(), &SortOptions::default(), order)
+        .map(|(edits, rows)| Some((edits, crate::ShownFrom::moved(body, rows))))
 }
 
 /// The part of `area` that a sort can change where it holds whole columns or rows: the rows and columns past the last used

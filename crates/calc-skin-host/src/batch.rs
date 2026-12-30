@@ -6,7 +6,7 @@ use calc_host::{
     PasteCellOptions, PasteMode, PasteOptionsRefusal, PasteSource, SeriesRefusal, SeriesStep, SortKey, SortOptions, EntryRoute, TypedEntry,
     prepare_column_visibility, prepare_fill_handle, prepare_fill_handle_choice, prepare_filter_toggle, prepare_paste,
     prepare_paste_column_widths,
-    prepare_numeric_series, prepare_paste_oriented, prepare_row_visibility, prepare_sort_rows,
+    prepare_numeric_series, prepare_paste_oriented, prepare_row_visibility, prepare_sort_rows_from,
     search::entry_text,
 };
 use calc_skin::grid::{Area, Key, Sheet};
@@ -215,6 +215,8 @@ pub(crate) struct Prepared {
     pub unconfirmed: bool,
     /// The cells that a paste on one worksheet writes over.
     pub pasted: Option<GridArea>,
+    /// Where the formulas of [`PreparedChange::Edits`] are copied, filled or sorted from.
+    pub shown_from: Vec<calc_host::ShownFrom>,
 }
 
 /// The sheet a page's tab command names. A very hidden sheet has no tab: only a macro reaches it.
@@ -851,6 +853,7 @@ fn prepare_grouped(
     let before = state.session().host().model().clone();
     let mut edits = Vec::new();
     let mut moves = Vec::new();
+    let mut shown_from = Vec::new();
     let mut preview = Preview {
         base, writes: Vec::new(), properties: Vec::new(), effects: Vec::new(),
         presentation: Vec::new(), warnings: Vec::new(), refusal: None,
@@ -882,6 +885,7 @@ fn prepare_grouped(
             PreparedChange::Paste(_, moved) => moves.push(moved),
             PreparedChange::Moves(_) => unreachable!("one sheet's plan"),
         }
+        shown_from.extend(next.shown_from);
         written.extend(next.preview.writes.iter().map(|write| write.at));
         preview.properties.extend(next.preview.properties);
         for warning in next.preview.warnings {
@@ -893,7 +897,7 @@ fn prepare_grouped(
     }
     preview.writes = crate::proposal::write_diffs(&before, &after, written.into_iter().filter_map(Key::cell));
     let change = if moves.is_empty() { PreparedChange::Edits(edits) } else { PreparedChange::Moves(moves) };
-    Ok(Prepared { change, preview, after, show: None, selection: None, copied: None, unconfirmed: false, pasted: None })
+    Ok(Prepared { change, preview, after, show: None, selection: None, copied: None, unconfirmed: false, pasted: None, shown_from })
 }
 
 /// The rectangle that holds `area` and `at`.
@@ -945,6 +949,7 @@ fn prepare_one(
     let mut warnings = Vec::new();
     let mut paste_plan = None;
     let mut pasted: Option<GridArea> = None;
+    let mut shown_from = Vec::new();
     let mut checked_copy = false;
     let mut names = Vec::new();
     let mut scenario_changes = Vec::new();
@@ -1677,6 +1682,7 @@ fn prepare_one(
                     if !ranges_with_metadata.contains(&target) {
                         ranges_with_metadata.push(target);
                     }
+                    shown_from.extend(plan.shown_from());
                     let pasted = plan.into_edits(host).map_err(excel)?;
                     // Format Painter brings the source's lock too (docs/research/protection-2026-12-22).
                     let painted = matches!(contents, PasteContents::Special { part: PastePart::Painted, .. });
@@ -1789,6 +1795,7 @@ fn prepare_one(
                     if !ranges_with_metadata.contains(&target) {
                         ranges_with_metadata.push(target);
                     }
+                    shown_from.extend(plan.shown_from());
                     edits.extend(plan.into_edits(host).map_err(excel)?);
                 }
                 ModelChange::ExtendFill { from, to, .. } | ModelChange::ExtendFillWithChoice { from, to, .. } => {
@@ -1813,6 +1820,7 @@ fn prepare_one(
                     if !ranges_with_metadata.contains(&to) {
                         ranges_with_metadata.push(to);
                     }
+                    shown_from.extend(plan.shown_from());
                     edits.extend(plan.into_edits(host).map_err(|reason| Refusal::Excel { reason })?);
                 }
                 ModelChange::FillSeries { selected, options, lists } => {
@@ -2426,12 +2434,13 @@ fn prepare_one(
                     let at = cell(*at)?;
                     // The Data tab's Clear and Reapply stay grey even where "Use AutoFilter" is ticked (commands.tsv).
                     may_filter(state.session().host(), at, true)?;
-                    let prepare = match change {
-                        ModelChange::ClearFilter { .. } => calc_host::prepare_filter_clear,
-                        _ => calc_host::prepare_filter_reapply,
-                    };
-                    edits.extend(prepare(state.session().host(), at)
-                        .map_err(|reason| Refusal::Excel { reason })?);
+                    let held = state.session(); let host = held.host();
+                    let (filtered, from) = match change {
+                        ModelChange::ClearFilter { .. } => calc_host::prepare_filter_clear(host, at).map(|edits| (edits, None)),
+                        _ => calc_host::prepare_filter_reapply_from(host, at),
+                    }.map_err(|reason| Refusal::Excel { reason })?;
+                    edits.extend(filtered);
+                    shown_from.extend(from);
                     filter_sheets.insert(at.sheet());
                 }
                 ModelChange::FilterByCell { at, by } => {
@@ -3164,10 +3173,11 @@ fn prepare_one(
                         CellFilter::Font => calc_host::MarkKind::Font,
                         CellFilter::Icon => calc_host::MarkKind::Icon,
                     };
-                    let (sorted, area) =
+                    let (sorted, from, area) =
                         calc_host::prepare_sort_on_top(host, selected, at, by, base.model.0)
                             .map_err(|reason| Refusal::Excel { reason })?;
                     edits.extend(sorted);
+                    shown_from.push(from);
                     areas.push(area);
                     if !ranges_with_metadata.contains(&area) {
                         ranges_with_metadata.push(area);
@@ -3196,8 +3206,10 @@ fn prepare_one(
                         })
                     }).collect::<Result<Vec<_>, _>>()?;
                     let options = SortOptions { case_sensitive: *case_sensitive, custom_orders: orders.clone(), ..SortOptions::default() };
-                    edits.extend(prepare_sort_rows(host, selected, &keys, *header, base.model.0, &options)
-                        .map_err(|reason| Refusal::Excel { reason })?);
+                    let (sorted, from) = prepare_sort_rows_from(host, selected, &keys, *header, base.model.0, &options)
+                        .map_err(|reason| Refusal::Excel { reason })?;
+                    edits.extend(sorted);
+                    shown_from.push(from);
                     areas.push(selected);
                     if !ranges_with_metadata.contains(&selected) {
                         ranges_with_metadata.push(selected);
@@ -3644,7 +3656,7 @@ fn prepare_one(
         }
         None => PreparedChange::Edits(edits),
     };
-    Ok(Prepared { change, preview, after, show, selection, copied: sheet_copy, unconfirmed, pasted })
+    Ok(Prepared { change, preview, after, show, selection, copied: sheet_copy, unconfirmed, pasted, shown_from })
 }
 
 fn prepare_entry(session: &HostSession, at: CellKey, text: &str) -> Result<Vec<CellEdit>, Refusal> {

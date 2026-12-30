@@ -632,6 +632,11 @@ impl CopySnapshot {
             .get(self.area().sheet(), axis, index)
     }
 
+    /// Whether `host` still holds in the copied cells what was copied.
+    pub(crate) fn holds_copied(&self, host: &HostState) -> bool {
+        self.is_of(host) && host.model.cells(self.area()).into_iter().flatten().eq(self.model.cells(self.area()).into_iter().flatten())
+    }
+
     /// Return the bounds of the worksheet cells captured in this snapshot.
     pub fn area(&self) -> GridArea {
         self.shape.bounds
@@ -1540,6 +1545,47 @@ fn show_value_of_source(
         host.engine.result(source)
     {
         held.push((at, result.clone()));
+    }
+}
+
+/// Where the formulas of a prepared edit come from. Under Manual calculation they show the values of those cells until
+/// they are calculated (dc-brv78).
+#[derive(Clone, Debug)]
+pub struct ShownFrom(Source);
+
+#[derive(Clone, Debug)]
+enum Source {
+    Copied { copied: Copied, target: GridArea },
+    Moved { area: GridArea, rows: BTreeMap<u32, u32> },
+}
+
+impl ShownFrom {
+    /// `copied` is pasted or filled into `target`.
+    pub(crate) fn copied(copied: Copied, target: GridArea) -> Self {
+        Self(Source::Copied { copied, target })
+    }
+
+    /// A sort moves the rows of `area`: the source row to the target row.
+    pub(crate) fn moved(area: GridArea, rows: BTreeMap<u32, u32>) -> Self {
+        Self(Source::Moved { area, rows })
+    }
+
+    /// The values for the formulas in `edits`, which are not made yet.
+    pub(crate) fn values(
+        &self,
+        host: &HostState,
+        edits: &[CellEdit],
+    ) -> (Vec<(CellKey, calc_engine::FormulaResult)>, Vec<calc_engine::Spill>) {
+        match &self.0 {
+            Source::Copied { copied, target } => {
+                // What the edits write beside the target comes from elsewhere.
+                let (mut held, mut spills) = copied.shown(host, edits);
+                held.retain(|(at, _)| target.contains(*at));
+                spills.retain(|spill| target.contains(spill.anchor()));
+                (held, spills)
+            }
+            Source::Moved { area, rows } => (shown_values_of_moved_rows(host, *area, rows, edits), Vec::new()),
+        }
     }
 }
 

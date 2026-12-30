@@ -319,6 +319,11 @@ fn criterion_text(host: &HostState, at: CellKey, value: &crate::value::CalcValue
 /// Prepares Reapply for the table that holds `at`, or else for the worksheet's AutoFilter. A table sorts the rows that
 /// stay visible once more, as it was sorted last.
 pub fn prepare_filter_reapply(host: &HostState, at: CellKey) -> Result<Vec<CellEdit>, String> {
+    prepare_filter_reapply_from(host, at).map(|(edits, _)| edits)
+}
+
+/// [`prepare_filter_reapply`], and where the formulas of the rows it sorts come from.
+pub fn prepare_filter_reapply_from(host: &HostState, at: CellKey) -> Result<(Vec<CellEdit>, Option<crate::ShownFrom>), String> {
     let mut edits = prepare_filter_at(host, at, FilterChange::Reapply, "reapply")?;
     let tables = host.model().definitions().tables();
     let Some((table, filter)) = tables
@@ -326,7 +331,7 @@ pub fn prepare_filter_reapply(host: &HostState, at: CellKey) -> Result<Vec<CellE
         .filter(|table| table.area.contains(at))
         .find_map(|table| Some((table, table.filter.as_ref()?)))
     else {
-        return Ok(edits);
+        return Ok((edits, None));
     };
     let filtered = edits
         .iter()
@@ -337,11 +342,11 @@ pub fn prepare_filter_reapply(host: &HostState, at: CellKey) -> Result<Vec<CellE
         .unwrap_or(filter)
         .filtered_rows
         .clone();
-    let mut sorted = crate::actions::prepare_sort_again(host, table, &filtered)?;
+    let Some((mut sorted, from)) = crate::actions::prepare_sort_again(host, table, &filtered)? else { return Ok((edits, None)) };
     // The sort leaves the tables' definitions as they are, but for a sort it remembers, which stays the same here.
     sorted.retain(|edit| !matches!(edit, CellEdit::Tables(_)));
     edits.extend(sorted);
-    Ok(edits)
+    Ok((edits, Some(from)))
 }
 
 /// Prepares Clear for the table that holds `at`, or else for the worksheet's AutoFilter: the criteria go, the

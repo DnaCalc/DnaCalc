@@ -536,6 +536,8 @@ fn carried_view_part(
 
 enum SkinHistory {
     Single(calc_session_types::HistoryEntry),
+    /// One entry whose formulas come from other cells.
+    From { entry: calc_session_types::HistoryEntry, sources: Vec<crate::ShownFrom> },
     /// One entry whose edits show `sheet`, a sheet they insert or unhide, with these cells selected or those
     /// it last had.
     Showing {
@@ -557,7 +559,7 @@ enum SkinHistory {
 impl SkinHistory {
     fn single(self) -> Option<calc_session_types::HistoryEntry> {
         match self {
-            Self::Single(entry) | Self::Showing { entry, .. } | Self::Moves { entry, .. } => Some(entry),
+            Self::Single(entry) | Self::From { entry, .. } | Self::Showing { entry, .. } | Self::Moves { entry, .. } => Some(entry),
             Self::Group { .. } => None,
         }
     }
@@ -2094,6 +2096,17 @@ impl HostSession {
         )
     }
 
+    /// [`Self::dispatch_skin_edit`] for edits whose formulas are copied, filled or sorted from `sources`: under Manual
+    /// calculation they show the values of those cells.
+    pub fn dispatch_skin_edit_from(
+        &mut self,
+        edits: Vec<CellEdit>,
+        sources: Vec<crate::ShownFrom>,
+        entry: calc_session_types::HistoryEntry,
+    ) -> IntentReceipt {
+        self.dispatch_with_history(CommandIngress::UserInterface, SkinIntent::Edit { edits }, Some(SkinHistory::From { entry, sources }))
+    }
+
     /// Let the table beside `entered` take in the rows or columns of those cells, which held nothing before they were
     /// typed or pasted (Excel's table AutoExpansion). It is a step of its own in the history after the typing, told by `entry`.
     pub fn dispatch_table_growth(
@@ -2673,6 +2686,14 @@ impl HostSession {
                     let edits = self.authored_edits(edits);
                     let anchors = self.spills_entered_into(&edits);
                     let results = self.data_table_results(&edits);
+                    let (mut held, mut spills) = (Vec::new(), Vec::new());
+                    if let Some(SkinHistory::From { sources, .. }) = &history && self.host.calc_mode() == CalcMode::Manual {
+                        for source in sources {
+                            let (values, areas) = source.values(&self.host, &edits);
+                            held.extend(values);
+                            spills.extend(areas);
+                        }
+                    }
                     let shown = history.as_ref().and_then(|history| {
                         if let SkinHistory::Showing { sheet, selection, .. } = history {
                             // A chart sheet that these edits insert is not in the workbook yet.
@@ -2707,6 +2728,7 @@ impl HostSession {
                         &mut receipt,
                     );
                     if done.is_ok() {
+                        self.hold_shown(held, spills, &mut receipt);
                         self.show_zeros(results, &mut receipt);
                         self.collapse_spills(anchors, &mut receipt);
                     }
