@@ -1,0 +1,54 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lastrows-one",
+  "shape": [
+    "lastrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "OFFSET function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/offset-function",
+    "statement": "OFFSET returns a reference to one cell or a rectangle. Pass multiple offsets and test which references reach the range, intersection and union operators."
+  },
+  "description": "Use a single offset and observe the name beside its inline definition.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "A2": 1,
+          "B1": 10,
+          "B2": 20,
+          "B3": 40,
+          "B4": 80,
+          "C1": 1,
+          "C2": 0,
+          "E1": "=SUM(PartsHere)",
+          "E2": "=SUM(B1:PartsHere)",
+          "E3": "=SUM(PartsHere:B4)",
+          "E4": "=SUM(PartsHere B2:B3)",
+          "E5": "=SUM((PartsHere,B4))",
+          "E6": "=ISREF(PartsHere)",
+          "E7": "=ROWS(PartsHere)",
+          "E8": "=SUM(ROW(PartsHere))",
+          "E9": "=SUM(SUBTOTAL(109,PartsHere))",
+          "E10": "=SUM(B1:OFFSET($B$1,0,0,2))"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "PartsHere",
+        "refers_to": "=OFFSET(Grid!$B$1,0,0,2)"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",11],
+    ["set","Grid!B2",22],
+    ["set","Grid!B3",44],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

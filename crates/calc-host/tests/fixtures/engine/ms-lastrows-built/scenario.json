@@ -1,0 +1,52 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lastrows-built",
+  "shape": [
+    "lastrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "FILTER function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/filter-function",
+    "statement": "FILTER with no matching rows and no fallback produces #CALC!. Test how this error is handled inside a range endpoint."
+  },
+  "description": "Pass B2 as the fallback argument of FILTER itself.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 1,
+          "B1": 10,
+          "B2": 20,
+          "B3": 30,
+          "F1": "=ISREF(TipHere)",
+          "F2": "=SUM(B1:TipHere)",
+          "F3": "=SUM(TipHere)",
+          "F4": "=ISREF(FILTER($B$1:$B$2,$A$1:$A$2,$B$2))",
+          "F5": "=SUM(FILTER($B$1:$B$2,$A$1:$A$2,$B$2))",
+          "F6": "=IFERROR(SUM(ROW(TipHere)),-1)",
+          "F7": "=SUBTOTAL(109,TipHere)",
+          "F8": "=IFERROR(CELL(\"address\",TipHere),\"-\")",
+          "F9": "=COUNT(TipHere)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "TipHere",
+        "refers_to": "=FILTER(Grid!$B$1:$B$2,Grid!$A$1:$A$2,Grid!$B$2)"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",0],
+    ["set","Grid!A2",0],
+    ["set","Grid!B2",25],
+    ["calculate"],
+    ["set","Grid!A1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

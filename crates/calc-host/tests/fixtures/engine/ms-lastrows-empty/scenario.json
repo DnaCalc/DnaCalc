@@ -1,0 +1,56 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lastrows-empty",
+  "shape": [
+    "lastrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "INDEX function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/index-function",
+    "statement": "INDEX can return a value or a reference. Check error selection when the result is supplied as one or both ends of a range."
+  },
+  "description": "Use IF to switch from an ordinary two-cell range to a FILTER with no records. Switch back after calculation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 1,
+          "B1": 10,
+          "B2": 20,
+          "C1": 1,
+          "H1": "=INDEX(PointsHere,1)",
+          "H2": "=INDEX(PointsHere,ROWS(PointsHere))",
+          "H3": "=SUM(B1:INDEX(PointsHere,1))",
+          "H4": "=SUM(INDEX(PointsHere,1):B2)",
+          "H5": "=SUM(INDEX(PointsHere,1):INDEX(PointsHere,ROWS(PointsHere)))",
+          "H6": "=SUM(INDEX(PointsHere,1):INDEX(PointsHere,1))",
+          "H7": "=SUM(B1:INDEX(PointsHere,ROWS(PointsHere)))",
+          "H8": "=ISREF(INDEX(PointsHere,1))",
+          "H9": "=ROW(INDEX(PointsHere,1))",
+          "H10": "=ROWS(B1:INDEX(PointsHere,1))",
+          "H11": "=SUM(INDEX(PointsHere,1) B1)",
+          "H12": "=SUM((B1,INDEX(PointsHere,1)))",
+          "H13": "=SUM(B1:PointsHere)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "PointsHere",
+        "refers_to": "=IF(Grid!$C$1,Grid!$B$1:$B$2,FILTER(Grid!$B$1:$B$2,Grid!$A$1:$A$2))"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",0],
+    ["set","Grid!A2",0],
+    ["set","Grid!C1",0],
+    ["calculate"],
+    ["set","Grid!C1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

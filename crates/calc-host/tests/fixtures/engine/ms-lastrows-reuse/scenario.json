@@ -1,0 +1,54 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lastrows-reuse",
+  "shape": [
+    "lastrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "INDEX function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/index-function",
+    "statement": "INDEX can return a value or a reference. Check error selection when the result is supplied as one or both ends of a range."
+  },
+  "description": "Take the first FILTER result through another INDEX before selecting a row.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "B1": 10,
+          "B2": 20,
+          "C1": 1,
+          "C2": 0,
+          "F1": "=SUM(B1:TipHere)",
+          "F2": "=SUM(TipHere)",
+          "F3": "=ISREF(TipHere)",
+          "F4": "=SUM(B1:INDEX($B$1:$B$2,INDEX(FILTER($A$1,$C$1),1)))",
+          "F5": "=SUM(INDEX($B$1:$B$2,INDEX(FILTER($A$1,$C$1),1)))",
+          "F6": "=ISREF(INDEX($B$1:$B$2,INDEX(FILTER($A$1,$C$1),1)))",
+          "F7": "=ROWS(B1:TipHere)",
+          "F8": "=IFERROR(ERROR.TYPE(F1),0)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "TipHere",
+        "refers_to": "=INDEX(Grid!$B$1:$B$2,INDEX(FILTER(Grid!$A$1,Grid!$C$1),1))"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C1",0],
+    ["set","Grid!C1",1],
+    ["set","Grid!A1",2],
+    ["set","Grid!A1",3],
+    ["set","Grid!A1",0],
+    ["set","Grid!A1",-1],
+    ["set","Grid!A1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

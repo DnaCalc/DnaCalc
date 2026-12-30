@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lastrows-computed",
+  "shape": [
+    "lastrows"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Reading past the end of a LOOKUP result vector",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/lookup.rs#L1946-L1972",
+    "statement": "The implementation reads past the end of short result references and says the extra cell is recorded as an input. Test which edits actually recalculate the lookup."
+  },
+  "description": "Recalculate a formula supplying the third result and then edit a declared result cell.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "B1": 10,
+          "B2": 20,
+          "B3": "=C3",
+          "C3": 30,
+          "F1": "=LOOKUP(3,{1;2;3},B1:B2)",
+          "F2": "=F1+1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C3",33],
+    ["calculate"],
+    ["calculate-range","Grid!B3"],
+    ["calculate"],
+    ["set","Grid!B1",11],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
