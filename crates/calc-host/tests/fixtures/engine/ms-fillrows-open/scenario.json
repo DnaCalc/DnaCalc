@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fillrows-open",
+  "shape": [
+    "fillrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Dynamic array formulas and spilled array behavior",
+    "url": "https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior",
+    "statement": "A spill can resize or be blocked by an occupied cell. Test which cells receive anchors or spill values when a filtered range is filled."
+  },
+  "description": "Fill every row and grow the top spill with an intervening formula present. Shrink the top spill and clear the intervening formula.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "B1": "units",
+          "B2": 2,
+          "B3": 3,
+          "B4": 4,
+          "C1": "items",
+          "C2": "=SEQUENCE(B2-1,1,9)",
+          "I1": "=SUM(C2:C6)",
+          "I2": "=IFERROR(SUM(C2#),-1)",
+          "I3": "=ISFORMULA(C3)",
+          "I4": "=ISBLANK(C3)",
+          "I5": "=IFERROR(SUM(C4#),-1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["fill-down","Grid!C2:C4"],
+    ["set","Grid!B2",3],
+    ["set","Grid!B2",2],
+    ["clear","Grid!C3"],
+    ["set","Grid!B2",3],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

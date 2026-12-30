@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **1580 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1614 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 1580 or select a group](#run-from-the-repository-root).
+[Run all 1614 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,91 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### Which cells supply a filtered fill
+
+**With only one visible row, Excel can read from above the selected range and overwrite its first cell.** A hidden source, a hidden destination and a hidden spill child give different results.
+
+[GridCraft issue 1101](https://github.com/storytold/gridcraft/issues/1101) reported that pasting replaced values between visible rows. [The associated change](https://github.com/storytold/gridcraft/pull/1175) also mentions Fill. [J Clark](https://stackoverflow.com/questions/36893933/excel-vba-filldown-not-working-when-sheet-has-an-autofilter-applied-row-cont) describes losing the intended source row after filtering. [Daniel Wullschleger](https://stackoverflow.com/questions/78482312/why-does-filldown-of-excel-vba-use-contents-of-the-cell-above-when-being-called?noredirect=1) reports that filling a single cell uses the cell above. We tested where these behaviours meet.
+
+Every fill below requests multiple physical rows for [FillDown](https://learn.microsoft.com/en-us/office/vba/api/excel.range.filldown) or multiple columns for [FillRight](https://learn.microsoft.com/en-us/office/vba/api/excel.range.fillright). The [Excel driver](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/tools/excel-session/scenario-job.ps1#L270-L271) calls those methods directly. The [DNA Calc scenario adapter](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/tools/workbook-cases/src/scenario.rs#L1822-L1854) sends a Copy from the first row or column over the remainder. The results compare these two paths. They do not establish how a selection dragged in either application's UI behaves.
+
+**The source changes with the visible rows**
+
+- [Header](ms-fillrows-header/scenario.json) requests C2:C6 and leaves only C2 visible. Excel replaces 17 in C2 with the text `line` from C1 at step 2. DNA Calc keeps C2 and fills the other four rows with 17. With only [the middle row](ms-fillrows-middle/scenario.json) visible, Excel uses the hidden cell immediately above it, so C4 becomes 33 versus 17.
+- [Above](ms-fillrows-above/scenario.json) fills C3:C5. Only C3 is visible. Excel rebases the formula above it to `=B3+1`, replacing `=B3+2`, which DNA Calc keeps. Changing B3 to 3 gives 4 versus 5. With only [the bottom row](ms-fillrows-bottom/scenario.json) visible, Excel uses the formula from C4 to get `=B5+4`. With [both ends visible](ms-fillrows-ends/scenario.json), it uses C3 and gets `=B5+2`, as DNA Calc does. C4 itself still differs.
+- With [two separated rows](ms-fillrows-two/scenario.json), Excel copies the first visible value, 33, into C5. DNA Calc uses 17. [Start](ms-fillrows-start/scenario.json) leaves a contiguous pair visible, with the same change of source. [Reject every row](ms-fillrows-none/scenario.json) and both engines use all the rows.
+
+**Hidden destinations and dependencies**
+
+- [Gap](ms-fillrows-gap/scenario.json) filters out row 3. Excel leaves 33 there at step 2 and writes `=B4*10` below it. DNA Calc also writes `=B3*10` in the gap. Editing B3 to 7 takes C3 to 70 only in DNA Calc. Removing the filter reveals the difference in SUBTOTAL(109). Another fill restores agreement. [Hide](ms-fillrows-hide/scenario.json) manually hides the same row and both engines write the formula.
+- [Reapply](ms-fillrows-reapply/scenario.json) changes the rejected key to a match. Excel still skips the row until the filter is reapplied. [Equal](ms-fillrows-equal/scenario.json) keeps the original destination at 200 in both engines on FillRight. ISFORMULA distinguishes them immediately. Editing B3 after removing the filter leaves 200 in Excel versus 700 in DNA Calc. [Across](ms-fillrows-across/scenario.json) puts a blank on the left of the skipped row. Excel keeps 99 in D3 until the next unfiltered fill. DNA Calc clears D3 on the first fill.
+
+**Matching formula text can hide a different cached value**
+
+- [Cache](ms-fillrows-cache/scenario.json) starts with the same relative formula in every row. At step 5 the filtered C3 keeps its old 20 in Excel. DNA Calc copies the source cache of 10 even though the text still reads `=B3*10`. Refreshing just the readers gives 40 versus 30 for the column sum. Application calculation restores agreement. [Removing the filter from the experiment](ms-fillrows-refresh/scenario.json) also restores agreement.
+- [Dirty](ms-fillrows-dirty/scenario.json) refreshes only C2 before filling two columns. Excel copies 70 and the stale 11 into row 4 and leaves C3:D3 empty. At step 6 the column totals are 140 and 22 versus 210 and 33 in DNA Calc. [Side](ms-fillrows-side/scenario.json) fills right over matching formulas. At step 5 D3 holds 200 versus 20. Calculating just the totals gives 250 versus 70 for SUM, then application calculation restores agreement.
+
+**Spill anchors and spill children**
+
+- [Block](ms-fillrows-block/scenario.json) leaves space for the top spill to grow. Excel gives 39 on filling, then 49 when the top array expands into the filtered row. DNA Calc puts an anchor in the gap, producing `#SPILL!` before and after expansion. Both engines agree after shrinking the top array, clearing C3 and growing it again. [Filling without a filter](ms-fillrows-open/scenario.json) produces the same obstructions in both engines.
+- [Retain](ms-fillrows-retain/scenario.json) starts a second spill on the filtered row. Excel leaves three values totalling 93 there while DNA Calc replaces them with two totalling 21. [Children](ms-fillrows-children/scenario.json) fills right from a vertical array. In both engines the new anchors spill into the filtered row.
+
+**The effective filter reaches past the requested rectangle**
+
+[A report on Stack Overflow](https://stackoverflow.com/questions/76410245/vba-autofilter-filtering-out-rows-outside-of-set-range) describes AutoFilter excluding rows below the supplied range. The [Excel driver](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/tools/excel-session/scenario-job.ps1#L229-L234) passes the range directly to AutoFilter. The [DNA Calc adapter](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/tools/workbook-cases/src/scenario/edits.rs#L364-L383) passes its area to EnableColumn. The following measurements use formulas and filled values. The driver does not record the actual AutoFilter address.
+
+- [One more record](ms-fillrows-remote-min/scenario.json) asks for A1:B3. Rows 2 through 4 contain keys x, y, y and amounts 1, 2, 4. At step 1, Excel's subtotal of B2:B4 gives 1 versus 5. But the subtotal of B4 alone still gives 4 in both engines. Reapplying the same criterion takes that second Excel result to 0. [A matching last record](ms-fillrows-remote-hit/scenario.json) gives 9 versus 13 for B2:B5. Reapplying takes Excel’s subtotal of B4:B5 from 12 to 8. [Specifying only the header](ms-fillrows-remote-header/scenario.json) leaves the subtotal at 15 until reapplication, then Excel gives 1 and DNA Calc gives 15.
+- [A blank separator](ms-fillrows-remote-gap/scenario.json) leaves the last 8 visible in both engines. Putting 5 in [C4](ms-fillrows-remote-near/scenario.json) gives 1 versus 9 on filtering. Move just that 5 to [D4](ms-fillrows-remote-far/scenario.json) and both give 9. [Adding a key after filtering](ms-fillrows-remote-late/scenario.json) first separates the totals on reapplication.
+- [Reader scope](ms-fillrows-remote-read/scenario.json) places 4 and 8 below the list. After filtering, the direct `SUBTOTAL(109,B4:B5)` in Excel still gives 12. Add `+0*B2` or use OFFSET for the same range and Excel gives 0 immediately. Ordinary, sheet and range calculation leave the direct result at 12. Full calculation takes it to 0. DNA Calc keeps 12. In [manual mode](ms-fillrows-remote-manual/scenario.json), calculating F1:M1 at step 3 already gives 0 in Excel. [Explicitly including both records](ms-fillrows-remote-explicit/scenario.json) restores agreement throughout.
+- [Outside key](ms-fillrows-outer/scenario.json) specifies A2:B5 and requests a key found only in A6. The subtotal in F2 gives 90 versus 240. Excel fills just C6 and D6, both with 50. DNA Calc writes 30 into C4:C8 and D3:D8. [Below the list](ms-fillrows-outside/scenario.json) selects only rejected rows, so both engines fill all three rows even though F2 gave 110 versus 320 after filtering. [An active criterion that accepts everything](ms-fillrows-active/scenario.json) still allows a subsequent manual hide to exclude a row from both fills in Excel. C7 and D7 retain 70 and 7 versus 30 in both cells in DNA Calc.
+
+Across 34 workbooks, 26 differed and eight matched throughout. There were no refusals. In addition to the formula results below, 112 constant readings, 32 formula texts and four spill readings differed. Counts include repeated observations across steps.
+
+Replay the group with the following command.
+
+```powershell
+cargo xtask scenario --case ms-fillrows-above --case ms-fillrows-across --case ms-fillrows-active --case ms-fillrows-block --case ms-fillrows-bottom --case ms-fillrows-cache --case ms-fillrows-children --case ms-fillrows-dirty --case ms-fillrows-ends --case ms-fillrows-equal --case ms-fillrows-gap --case ms-fillrows-header --case ms-fillrows-hide --case ms-fillrows-middle --case ms-fillrows-none --case ms-fillrows-open --case ms-fillrows-outer --case ms-fillrows-outside --case ms-fillrows-reapply --case ms-fillrows-refresh --case ms-fillrows-remote-explicit --case ms-fillrows-remote-far --case ms-fillrows-remote-gap --case ms-fillrows-remote-header --case ms-fillrows-remote-hit --case ms-fillrows-remote-late --case ms-fillrows-remote-manual --case ms-fillrows-remote-min --case ms-fillrows-remote-near --case ms-fillrows-remote-read --case ms-fillrows-retain --case ms-fillrows-side --case ms-fillrows-start --case ms-fillrows-two --out target/fillrows
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `727c33869171` were compared across 34 workbooks and 293 states. Of 2,076 formula readings, 1,647 matched and 429 differed. A fresh Excel session reproduced all 293 states in 34 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Daniel Wullschleger / FillDown with a one-cell range](https://stackoverflow.com/questions/78482312/why-does-filldown-of-excel-vba-use-contents-of-the-cell-above-when-being-called?noredirect=1) | [ms-fillrows-above](ms-fillrows-above/scenario.json) | Use a formula above the selection and leave only the top row visible. Change its new input. | 40 | 0 |
+| [Microsoft / Range.FillRight](https://learn.microsoft.com/en-us/office/vba/api/excel.range.fillright) | [ms-fillrows-across](ms-fillrows-across/scenario.json) | Fill right from a column containing a blank in the rejected row. Remove the filter and repeat. | 5 | 0 |
+| [DNA Calc / Fill operation in the scenario adapter](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/tools/workbook-cases/src/scenario.rs#L1822-L1854) | [ms-fillrows-active](ms-fillrows-active/scenario.json) | Accept every key, hide row 7 by hand and fill down and right over it while the filter remains active. | 24 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-fillrows-block](ms-fillrows-block/scenario.json) | Skip a potential spill anchor, then grow the top spill into the skipped row. Remove the filter, shrink the spill and clear the middle cell. | 18 | 0 |
+| [Daniel Wullschleger / FillDown with a one-cell range](https://stackoverflow.com/questions/78482312/why-does-filldown-of-excel-vba-use-contents-of-the-cell-above-when-being-called?noredirect=1) | [ms-fillrows-bottom](ms-fillrows-bottom/scenario.json) | Leave the final row visible and identify which relative formula Excel copies into it. | 30 | 0 |
+| [Microsoft / Range.Calculate](https://learn.microsoft.com/en-us/office/vba/api/excel.range.calculate) | [ms-fillrows-cache](ms-fillrows-cache/scenario.json) | Filter out a row whose formula already matches the fill. Compare cached values after two fills with a range calculation between them. | 22 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-fillrows-children](ms-fillrows-children/scenario.json) | Fill right from a vertical spill and check whether the new spills also occupy the filtered row. | 0 | 0 |
+| [Microsoft / Range.Calculate](https://learn.microsoft.com/en-us/office/vba/api/excel.range.calculate) | [ms-fillrows-dirty](ms-fillrows-dirty/scenario.json) | Refresh the top of one column in a pair, then fill the other column with its old cached value. Calculate readers and then the sheet. | 35 | 0 |
+| [Exceljet / Fill down from cell above](https://exceljet.net/shortcuts/fill-down-from-cell-above) | [ms-fillrows-ends](ms-fillrows-ends/scenario.json) | Leave two visible rows and check whether the final row still uses its immediate predecessor. | 18 | 0 |
+| [Microsoft / Range.FillRight](https://learn.microsoft.com/en-us/office/vba/api/excel.range.fillright) | [ms-fillrows-equal](ms-fillrows-equal/scenario.json) | Fill right through a filtered row whose destination already equals the formula result. Change its input after removing the filter. | 11 | 0 |
+| [GridCraft / Filtered edits and Fill](https://github.com/storytold/gridcraft/pull/1175) | [ms-fillrows-gap](ms-fillrows-gap/scenario.json) | Filter out the middle destination and edit its input. Remove the filter and fill again. | 10 | 0 |
+| [Daniel Wullschleger / FillDown with a one-cell range](https://stackoverflow.com/questions/78482312/why-does-filldown-of-excel-vba-use-contents-of-the-cell-above-when-being-called?noredirect=1) | [ms-fillrows-header](ms-fillrows-header/scenario.json) | Leave only the first row visible. Check whether the header above the selected rectangle replaces its value. | 16 | 0 |
+| [GridCraft / Filtered edits and Fill](https://github.com/storytold/gridcraft/pull/1175) | [ms-fillrows-hide](ms-fillrows-hide/scenario.json) | Hide the middle row manually, then perform the same fill and input edit. | 0 | 0 |
+| [Daniel Wullschleger / FillDown with a one-cell range](https://stackoverflow.com/questions/78482312/why-does-filldown-of-excel-vba-use-contents-of-the-cell-above-when-being-called?noredirect=1) | [ms-fillrows-middle](ms-fillrows-middle/scenario.json) | Leave only row 4 visible and distinguish the cell just above it from the first cell in the rectangle. | 12 | 0 |
+| [J Clark / FillDown with a hidden source row](https://stackoverflow.com/questions/36893933/excel-vba-filldown-not-working-when-sheet-has-an-autofilter-applied-row-cont) | [ms-fillrows-none](ms-fillrows-none/scenario.json) | Reject every row of the same fill rectangle. | 0 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-fillrows-open](ms-fillrows-open/scenario.json) | Fill every row and grow the top spill with an intervening formula present. Shrink the top spill and clear the intervening formula. | 0 | 0 |
+| [halma562 / AutoFilter outside the set range](https://stackoverflow.com/questions/76410245/vba-autofilter-filtering-out-rows-outside-of-set-range) | [ms-fillrows-outer](ms-fillrows-outer/scenario.json) | Request a key found only below A2:B5. Fill down and right over all the data, including the extra rows. | 30 | 0 |
+| [halma562 / AutoFilter outside the set range](https://stackoverflow.com/questions/76410245/vba-autofilter-filtering-out-rows-outside-of-set-range) | [ms-fillrows-outside](ms-fillrows-outside/scenario.json) | Fill only rows below A2:B5, with every one of those rows rejected by the criterion. | 6 | 0 |
+| [Microsoft / AutoFilter.ApplyFilter](https://learn.microsoft.com/en-us/office/vba/api/excel.autofilter.applyfilter) | [ms-fillrows-reapply](ms-fillrows-reapply/scenario.json) | Change the rejected key, fill before and after reapplying the criterion, then edit the previously skipped input. | 7 | 0 |
+| [Microsoft / Range.Calculate](https://learn.microsoft.com/en-us/office/vba/api/excel.range.calculate) | [ms-fillrows-refresh](ms-fillrows-refresh/scenario.json) | Run the same fill on all rows. Compare cached values after two fills with a range calculation between them. | 0 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-fillrows-remote-explicit](ms-fillrows-remote-explicit/scenario.json) | Extend the requested filter itself to the final record. Repeat the same reader calculations. | 0 | 0 |
+| [Microsoft / Range.CurrentRegion](https://learn.microsoft.com/en-us/office/vba/api/excel.range.currentregion) | [ms-fillrows-remote-far](ms-fillrows-remote-far/scenario.json) | Move the lone number from C4 to D4. Leave the same two data blocks in place. | 0 | 0 |
+| [Microsoft / Range.CurrentRegion](https://learn.microsoft.com/en-us/office/vba/api/excel.range.currentregion) | [ms-fillrows-remote-gap](ms-fillrows-remote-gap/scenario.json) | Leave a completely blank row before the last record. | 0 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-fillrows-remote-header](ms-fillrows-remote-header/scenario.json) | Request only the header, calculate, then reapply the same criterion and recalculate. | 10 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-fillrows-remote-hit](ms-fillrows-remote-hit/scenario.json) | Let just the final record below the stated end of the list match the criterion. | 12 | 0 |
+| [halma562 / AutoFilter outside the set range](https://stackoverflow.com/questions/76410245/vba-autofilter-filtering-out-rows-outside-of-set-range) | [ms-fillrows-remote-late](ms-fillrows-remote-late/scenario.json) | Add a key to a blank separator row after filtering, reapply, then switch the filter off and on again. | 8 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-fillrows-remote-manual](ms-fillrows-remote-manual/scenario.json) | Hold calculation through filtering. Request just the readers before reapplying and clearing. | 32 | 0 |
+| [halma562 / AutoFilter outside the set range](https://stackoverflow.com/questions/76410245/vba-autofilter-filtering-out-rows-outside-of-set-range) | [ms-fillrows-remote-min](ms-fillrows-remote-min/scenario.json) | Filter A1:B3 above one more record. Compare a subtotal crossing the boundary with a subtotal of just the last value. | 6 | 0 |
+| [Microsoft / Range.CurrentRegion](https://learn.microsoft.com/en-us/office/vba/api/excel.range.currentregion) | [ms-fillrows-remote-near](ms-fillrows-remote-near/scenario.json) | Put a lone number in C4, diagonally adjacent to B3 and B5. Leave both cells in A4:B4 blank. | 12 | 0 |
+| [Microsoft / SUBTOTAL function](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-fillrows-remote-read](ms-fillrows-remote-read/scenario.json) | Calculate the worksheet, then a range containing direct, indirect and dependent readers of the same two rows. | 24 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-fillrows-retain](ms-fillrows-retain/scenario.json) | Fill down across a rejected row containing an existing three-cell spill. Inspect both the anchor and its children. | 8 | 0 |
+| [Microsoft / Range.FillRight](https://learn.microsoft.com/en-us/office/vba/api/excel.range.fillright) | [ms-fillrows-side](ms-fillrows-side/scenario.json) | Fill right over matching formulas in manual mode. Calculate only the total before refreshing all formulas. | 3 | 0 |
+| [J Clark / FillDown with a hidden source row](https://stackoverflow.com/questions/36893933/excel-vba-filldown-not-working-when-sheet-has-an-autofilter-applied-row-cont) | [ms-fillrows-start](ms-fillrows-start/scenario.json) | Reject the first row and check which cell supplies the next visible row. | 18 | 0 |
+| [J Clark / FillDown with a hidden source row](https://stackoverflow.com/questions/36893933/excel-vba-filldown-not-working-when-sheet-has-an-autofilter-applied-row-cont) | [ms-fillrows-two](ms-fillrows-two/scenario.json) | Select two separated rows after rejecting the first. Compare the first visible value with the hidden intervening value. | 12 | 0 |
 
 ### When Rate is both a range name and a function
 
@@ -3829,7 +3914,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 1580 cases against saved Excel readings.
+# Replay all 1614 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.

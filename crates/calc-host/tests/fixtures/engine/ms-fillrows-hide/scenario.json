@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fillrows-hide",
+  "shape": [
+    "fillrows"
+  ],
+  "source": {
+    "author": "GridCraft",
+    "section": "Filtered edits and Fill",
+    "url": "https://github.com/storytold/gridcraft/pull/1175",
+    "statement": "The GridCraft change includes skipping filtered rows on fill. Compare Excel and DNA Calc after excluding one row or manually hiding the same row."
+  },
+  "description": "Hide the middle row manually, then perform the same fill and input edit.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": "units",
+          "C1": "price",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "C3": 33,
+          "C4": 44,
+          "A1": "key",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "C2": "=B2*10",
+          "F1": "=SUM(C2:C4)",
+          "F2": "=SUBTOTAL(109,C2:C4)",
+          "F3": "=ISFORMULA(C3)",
+          "F4": "=IFERROR(FORMULATEXT(C4),\"plain\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",3,1],
+    ["fill-down","Grid!C2:C4"],
+    ["set","Grid!B3",7],
+    ["show-rows","Grid",3,1],
+    ["fill-down","Grid!C2:C4"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
