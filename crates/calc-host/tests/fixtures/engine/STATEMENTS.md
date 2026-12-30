@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **1332 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1365 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 1332 or select a group](#run-from-the-repository-root).
+[Run all 1365 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,90 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### Which cells a formula reads after a cut
+
+**Cut A1 onto A2 in a two-cell sum. Excel changes the sum to `SUM(A2:A2)`. DNA Calc changes it to `SUM(A1:A1)`.** Start with 2 and 3. Immediately after the move Excel gives 2 and DNA Calc gives 0. Enter 11 in the empty A1. Excel still gives 2 and DNA Calc gives 11. The disagreement survives full calculation and rebuild.
+
+A [Microsoft Community report by rpr-nospam](https://techcommunity.microsoft.com/discussions/excelgeneral/in-excel-cut-and-paste-may-change-the-cell-range-set-in-a-formula/4465923) describes Excel shrinking an absolute four-cell sum after one end moves inside it. We also tested what happens at the other edge, when only the destination intersects the sum and when the move extends a range. Microsoft documents [Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut), [Copy](https://learn.microsoft.com/en-us/office/vba/api/excel.range.copy) and [FillDown](https://learn.microsoft.com/en-us/office/vba/api/excel.range.filldown). The [reference transformation in DNA Calc](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/reference/transform.rs#L1297-L1332) suggested varying source and destination separately. All comparisons below are from our own workbooks.
+
+#### Which end survives?
+
+- [Down](ms-recalcmap-down/scenario.json) reproduces the two-cell example above. [Up](ms-recalcmap-up/scenario.json) reverses which address each engine keeps. [Copy](ms-recalcmap-copy/scenario.json) and [fill](ms-recalcmap-fill/scenario.json) agree throughout.
+- [Horizontal](ms-recalcmap-horizontal/scenario.json) moves A1 to C1. The total initially agrees even though the reference has already changed. COLUMNS and FORMULATEXT expose the difference before we refill A1. [Moving between interior cells](ms-recalcmap-interior/scenario.json) agrees throughout. [Move the first cell out and back](ms-recalcmap-return/scenario.json) in a three-row sum. Excel restores A1:A3 while DNA Calc ends up with A2:A3. Re-entering the original formula restores agreement.
+- [Extend](ms-recalcmap-extend/scenario.json) moves A2 one row below A1:A2. Excel expands the formula to A1:A3. DNA Calc keeps A1:A2. [Leave a gap](ms-recalcmap-gap/scenario.json) and Excel includes the intervening value in A3, giving 10 against 2. [Moving the entire pair](ms-recalcmap-whole/scenario.json) preserves agreement.
+- [Overwrite](ms-recalcmap-overwrite/scenario.json) starts outside the reference. Excel still sums A1:A2 for 13. DNA Calc drops the destination from the sum and returns 2. Both still read the same value from A2 directly. [Across sheets](ms-recalcmap-across/scenario.json) puts the new value in the first position. [Remote](ms-recalcmap-remote/scenario.json) shows the same move read from two sheets.
+
+#### Partial and overlapping blocks
+
+- [Move two rows](ms-recalcmap-block/scenario.json) into rows 3 and 4. For an original A1:A3, Excel reads A3:A4 and DNA Calc reads A1:A2. [Slide two rows up by one](ms-recalcmap-overlap/scenario.json) and Excel keeps A1:A1 for the original A1:A2 while DNA Calc reports `#REF!`.
+- [Move an entire top edge](ms-recalcmap-edge/scenario.json), [overwrite a corner](ms-recalcmap-corner/scenario.json) or [slide a square diagonally](ms-recalcmap-diagonal/scenario.json). These cases compare references of different widths and heights against the same move. For example, after the diagonal move Excel reduces A2:C3 to B3:C3 while DNA Calc uses A2:A3.
+
+#### Effects on calculation
+
+- [Name](ms-recalcmap-name/scenario.json) compares an absolute named range with a direct reference and INDIRECT. Only Excel shortens the named range to three rows. Resetting its definition restores agreement for the name, leaving the direct sums different. INDIRECT agrees throughout. [Union](ms-recalcmap-union/scenario.json) checks overlapping areas and the first value returned by INDEX.
+- [Criteria](ms-recalcmap-criteria/scenario.json) shows two consequences in SUMIF. Moving the first value changes which row the criterion pairs with. With the moved range as the sum range, changing A5 from 11 to 31 takes Excel from 25 to 45. DNA Calc stays at 14. A5 was outside the original four rows.
+- A [range spill and a sorted copy](ms-recalcmap-spill/scenario.json) give three rows in Excel and four in DNA Calc. [Move an endpoint outward](ms-recalcmap-spillgrow/scenario.json) and Excel spills three rows against two. [Manual calculation](ms-recalcmap-manual/scenario.json) exposes the sequence. Both sums hold 5 after the cut. Calculating the readers first exposes different formula text. Calculating the sum gives 2 versus 0. The reader that multiplies it by 10 still holds 50 until calculated again.
+
+#### What recalculates when the input values stay the same
+
+Charles Williams describes [dependencies across sheets](https://www.decisionmodels.com/calcsecretsd.htm) and [actions that trigger recalculation](https://www.decisionmodels.com/calcsecretsi.htm). These cases reuse the [saved error observation](ms-numtxt-cached/scenario.json). All use a local formula literal and require no connection. In Excel the saved value of `=#GETTING_DATA` opens as `#N/A` while its saved ERROR.TYPE reader can still hold 8. DNA Calc gives `#GETTING_DATA` and 8. The opening difference was already known. Inspect the changes after the operation. An Excel reader can change to 7 if it reads the saved error, or the source can change to `#GETTING_DATA` on calculation.
+
+- [Copy 1 over 1](ms-recalcmap-samecopy/scenario.json) and Excel changes the destination reader to 7. The source reader stays at 8 until we copy the source onto itself. [Fill down](ms-recalcmap-samefill/scenario.json) changes the two destination readers to 7 while the first stays at 8. [Cross-sheet copy](ms-recalcmap-samecross/scenario.json) produces the destination effect on both sheets. DNA Calc keeps all three sets of readers at 8.
+- [Assign a name](ms-recalcmap-samename/scenario.json) first to its original address and then to another cell holding 1. Only the second operation changes the name reader to 7. The direct readers stay at 8. [Move a tab and then rename it](ms-recalcmap-tabs/scenario.json) as a control. Both sheets retain the opening error and reader values through ordinary and sheet calculation. Full calculation restores agreement in these cases.
+
+#### Why the positions of name references matter
+
+Put `=PickHere` in B1 and A2. Redirect the name from J1 to J2. Both cells contain 1. The formulas in A1 and B2 have no reference to that name.
+
+- With [error literals in A1 and B2](ms-recalcmap-namediagonal/scenario.json), both change from `#N/A` to `#GETTING_DATA` in Excel on the name change. [Leave B2 empty](ms-recalcmap-namecorner/scenario.json) and A1 still changes. [Replace A2 with =1](ms-recalcmap-nameconstant/scenario.json) and both literals keep their saved values through ordinary calculation.
+- With [ERROR.TYPE readers in A1 and B2](ms-recalcmap-namereaders/scenario.json), Excel changes both results from 8 to 7 while F1, the error they read, stays at `#N/A`. DNA Calc keeps both at 8. Full calculation restores agreement. The contrast isolates an effect of layout without assuming how Excel selects cells to calculate.
+
+Across the group, 29 workbooks show differences and four match throughout. The replay also found 192 differences in formula text and 27 in spill cells. These counts include repeated observations across steps. There were no refusals. Constants and sheet lists agreed throughout.
+
+Replay this group with the following command.
+
+```powershell
+cargo xtask scenario --case ms-recalcmap-across --case ms-recalcmap-block --case ms-recalcmap-copy --case ms-recalcmap-corner --case ms-recalcmap-criteria --case ms-recalcmap-diagonal --case ms-recalcmap-down --case ms-recalcmap-edge --case ms-recalcmap-extend --case ms-recalcmap-fill --case ms-recalcmap-gap --case ms-recalcmap-horizontal --case ms-recalcmap-interior --case ms-recalcmap-manual --case ms-recalcmap-name --case ms-recalcmap-nameconstant --case ms-recalcmap-namecorner --case ms-recalcmap-namediagonal --case ms-recalcmap-namereaders --case ms-recalcmap-overlap --case ms-recalcmap-overwrite --case ms-recalcmap-remote --case ms-recalcmap-return --case ms-recalcmap-samecopy --case ms-recalcmap-samecross --case ms-recalcmap-samefill --case ms-recalcmap-samename --case ms-recalcmap-spill --case ms-recalcmap-spillgrow --case ms-recalcmap-tabs --case ms-recalcmap-union --case ms-recalcmap-up --case ms-recalcmap-whole --out target/recalcmap
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `727c33869171` were compared across 33 workbooks and 206 states. Of 755 formula readings, 395 matched and 360 differed. A fresh Excel session reproduced all 206 states in 33 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-across](ms-recalcmap-across/scenario.json) | Move a cell into the first position of a sum on another sheet. Check totals on both sheets. | 10 | 0 |
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-block](ms-recalcmap-block/scenario.json) | Move two rows together. Compare totals that include the destination partly and completely. | 14 | 0 |
+| [Microsoft / Range.Copy](https://learn.microsoft.com/en-us/office/vba/api/excel.range.copy) | [ms-recalcmap-copy](ms-recalcmap-copy/scenario.json) | Copy the same first value over the second, leaving the original in place. | 0 | 0 |
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-corner](ms-recalcmap-corner/scenario.json) | Overwrite a corner and the end of a column with the same diagonal move. | 5 | 0 |
+| [rpr-nospam / Moving a cell within a sum](https://techcommunity.microsoft.com/discussions/excelgeneral/in-excel-cut-and-paste-may-change-the-cell-range-set-in-a-formula/4465923) | [ms-recalcmap-criteria](ms-recalcmap-criteria/scenario.json) | Move the first number over the second, once as a criterion and once as a value to sum. Edit the cell just past the original sum range. | 16 | 0 |
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-diagonal](ms-recalcmap-diagonal/scenario.json) | Move a square diagonally into a partly overlapping square. Observe a corner and a full edge. | 10 | 0 |
+| [rpr-nospam / Moving a cell within a sum](https://techcommunity.microsoft.com/discussions/excelgeneral/in-excel-cut-and-paste-may-change-the-cell-range-set-in-a-formula/4465923) | [ms-recalcmap-down](ms-recalcmap-down/scenario.json) | Move the first of two values over the second. Refill the vacated cell, then change the destination. | 5 | 0 |
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-edge](ms-recalcmap-edge/scenario.json) | Move a complete top edge down one row. Compare a narrower reference and the full rectangle. | 9 | 0 |
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-extend](ms-recalcmap-extend/scenario.json) | Move the bottom cell one row down. Change the newly covered cell and the hole. | 10 | 0 |
+| [Microsoft / Range.FillDown](https://learn.microsoft.com/en-us/office/vba/api/excel.range.filldown) | [ms-recalcmap-fill](ms-recalcmap-fill/scenario.json) | Fill the first value down to the second and repeat the input edits. | 0 | 0 |
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-gap](ms-recalcmap-gap/scenario.json) | Leave a gap between the moved endpoint and its original range. | 10 | 0 |
+| [rpr-nospam / Moving a cell within a sum](https://techcommunity.microsoft.com/discussions/excelgeneral/in-excel-cut-and-paste-may-change-the-cell-range-set-in-a-formula/4465923) | [ms-recalcmap-horizontal](ms-recalcmap-horizontal/scenario.json) | Move the first value into the middle of a fully absolute four-cell sum, then refill the first cell. | 14 | 0 |
+| [rpr-nospam / Moving a cell within a sum](https://techcommunity.microsoft.com/discussions/excelgeneral/in-excel-cut-and-paste-may-change-the-cell-range-set-in-a-formula/4465923) | [ms-recalcmap-interior](ms-recalcmap-interior/scenario.json) | Move between the two interior cells, leaving both endpoints in place. | 0 | 0 |
+| [Microsoft / Excel Recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-recalcmap-manual](ms-recalcmap-manual/scenario.json) | Cut in manual mode. Calculate the reader, source and reader separately, then recalculate the sheet. | 27 | 0 |
+| [Charles Williams / Adding, changing or deleting defined names](https://www.decisionmodels.com/calcsecretsi.htm) | [ms-recalcmap-name](ms-recalcmap-name/scenario.json) | Compare a named range, direct reference and text address. Change the vacated cell, then redefine the name. | 8 | 0 |
+| [Charles Williams / Adding, changing or deleting defined names](https://www.decisionmodels.com/calcsecretsi.htm) | [ms-recalcmap-nameconstant](ms-recalcmap-nameconstant/scenario.json) | Replace one of the two name references with a formula returning the same number. | 6 | 0 |
+| [Charles Williams / Adding, changing or deleting defined names](https://www.decisionmodels.com/calcsecretsi.htm) | [ms-recalcmap-namecorner](ms-recalcmap-namecorner/scenario.json) | Keep two references to a changed name and a single error literal in the corner between them. | 1 | 0 |
+| [Charles Williams / Adding, changing or deleting defined names](https://www.decisionmodels.com/calcsecretsi.htm) | [ms-recalcmap-namediagonal](ms-recalcmap-namediagonal/scenario.json) | Redirect a name used on opposite corners of a square. Observe two independent error literals at the other corners. | 2 | 0 |
+| [Charles Williams / Adding, changing or deleting defined names](https://www.decisionmodels.com/calcsecretsi.htm) | [ms-recalcmap-namereaders](ms-recalcmap-namereaders/scenario.json) | Place two readers in the opposite corners from the name references. Check the error source separately. | 7 | 0 |
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-overlap](ms-recalcmap-overlap/scenario.json) | Slide two cells up by one. Compare a partially covered range with the whole source. | 15 | 0 |
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-overwrite](ms-recalcmap-overwrite/scenario.json) | Bring an unrelated cell into the last row of a sum and edit both locations. | 5 | 0 |
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-remote](ms-recalcmap-remote/scenario.json) | Observe a cut on Grid from both worksheets. Change the target and then the source. | 10 | 0 |
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-return](ms-recalcmap-return/scenario.json) | Move an endpoint away and back. Compare the round trip with re-entering the original formula. | 5 | 0 |
+| [Microsoft / Range.Copy](https://learn.microsoft.com/en-us/office/vba/api/excel.range.copy) | [ms-recalcmap-samecopy](ms-recalcmap-samecopy/scenario.json) | Copy 1 over 1, then copy the source onto itself. Compare a third cell left alone. | 20 | 0 |
+| [Microsoft / Range.Copy](https://learn.microsoft.com/en-us/office/vba/api/excel.range.copy) | [ms-recalcmap-samecross](ms-recalcmap-samecross/scenario.json) | Copy 1 between sheets. Compare observers of each end on both sheets, then reverse the direction. | 24 | 0 |
+| [Microsoft / Range.FillDown](https://learn.microsoft.com/en-us/office/vba/api/excel.range.filldown) | [ms-recalcmap-samefill](ms-recalcmap-samefill/scenario.json) | Fill three equal values from the top. Compare the first row with the remaining rows. | 20 | 0 |
+| [Charles Williams / Adding, changing or deleting defined names](https://www.decisionmodels.com/calcsecretsi.htm) | [ms-recalcmap-samename](ms-recalcmap-samename/scenario.json) | Repeat the name definition, redirect it to an equal cell and then change the new input. | 16 | 0 |
+| [rpr-nospam / Moving a cell within a sum](https://techcommunity.microsoft.com/discussions/excelgeneral/in-excel-cut-and-paste-may-change-the-cell-range-set-in-a-formula/4465923) | [ms-recalcmap-spill](ms-recalcmap-spill/scenario.json) | Track a range and a sorted copy. Compare spill height and the last item after the move. | 29 | 0 |
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-spillgrow](ms-recalcmap-spillgrow/scenario.json) | Move one endpoint out of the original pair and into the next row. Observe the resulting spill and its total. | 12 | 0 |
+| [Charles Williams / Renaming worksheets and changing worksheet position](https://www.decisionmodels.com/calcsecretsi.htm) | [ms-recalcmap-tabs](ms-recalcmap-tabs/scenario.json) | Move a worksheet and then rename it. Measure both sides of the cross-sheet references. | 30 | 0 |
+| [rpr-nospam / Moving a cell within a sum](https://techcommunity.microsoft.com/discussions/excelgeneral/in-excel-cut-and-paste-may-change-the-cell-range-set-in-a-formula/4465923) | [ms-recalcmap-union](ms-recalcmap-union/scenario.json) | Compare two overlapping areas as separate arguments and as a union. Inspect the first surviving cell with INDEX. | 15 | 0 |
+| [rpr-nospam / Moving a cell within a sum](https://techcommunity.microsoft.com/discussions/excelgeneral/in-excel-cut-and-paste-may-change-the-cell-range-set-in-a-formula/4465923) | [ms-recalcmap-up](ms-recalcmap-up/scenario.json) | Reverse the move and check which endpoint now controls the total. | 5 | 0 |
+| [Microsoft / Range.Cut](https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut) | [ms-recalcmap-whole](ms-recalcmap-whole/scenario.json) | Move the entire reference into a new column and refill the vacated cells. | 0 | 0 |
 
 ### Strict text, empty cells and saved error values
 
@@ -3148,7 +3232,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 1332 cases against saved Excel readings.
+# Replay all 1365 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.

@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-recalcmap-criteria",
+  "shape": [
+    "recalcmap"
+  ],
+  "source": {
+    "author": "rpr-nospam",
+    "section": "Moving a cell within a sum",
+    "url": "https://techcommunity.microsoft.com/discussions/excelgeneral/in-excel-cut-and-paste-may-change-the-cell-range-set-in-a-formula/4465923",
+    "statement": "The report describes an endpoint moving inside a four-cell sum and dropping out of its original position in the reference. Test which cells the formula reads after a move."
+  },
+  "description": "Move the first number over the second, once as a criterion and once as a value to sum. Edit the cell just past the original sum range.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": 5,
+          "A4": 7,
+          "A5": 11,
+          "B1": 13,
+          "B2": 17,
+          "B3": 19,
+          "B4": 23,
+          "D1": "=SUMIF(A1:A4,\">0\",B1:B4)",
+          "D2": "=SUMIF(B1:B4,\">0\",A1:A4)",
+          "D3": "=COUNTIF(A1:A4,\">0\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["cut","Grid!A1","Grid!A2"],
+    ["set","Grid!A5",31],
+    ["set","Grid!A1",37],
+    ["set","Grid!B1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

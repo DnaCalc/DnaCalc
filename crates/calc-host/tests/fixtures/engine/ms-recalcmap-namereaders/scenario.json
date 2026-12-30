@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-recalcmap-namereaders",
+  "shape": [
+    "recalcmap"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "section": "Adding, changing or deleting defined names",
+    "url": "https://www.decisionmodels.com/calcsecretsi.htm",
+    "statement": "Changing a name definition can trigger recalculation. Compare the effect of a repeated definition with a change of address."
+  },
+  "description": "Place two readers in the opposite corners from the name references. Check the error source separately.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "J1": 1,
+          "J2": 1,
+          "A1": "=ERROR.TYPE(F1)",
+          "A2": "=PickHere",
+          "B1": "=PickHere",
+          "B2": "=ERROR.TYPE(F1)",
+          "F1": "=#GETTING_DATA"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "PickHere",
+        "refers_to": "=Grid!$J$1"
+      }
+    ]
+  },
+  "steps": [
+    ["name","PickHere","=Grid!$J$2"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-recalcmap-copy",
+  "shape": [
+    "recalcmap"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.Copy",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.copy",
+    "statement": "Copy writes the source range to a destination. Test what changes in references and their dependents."
+  },
+  "description": "Copy the same first value over the second, leaving the original in place.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "C1": "=SUM(A1:A2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["copy","Grid!A1","Grid!A2"],
+    ["set","Grid!A1",11],
+    ["set","Grid!A2",13],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

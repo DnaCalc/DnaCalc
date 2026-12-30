@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-recalcmap-overwrite",
+  "shape": [
+    "recalcmap"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.Cut",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut",
+    "statement": "Cut moves a range to a specified destination. Test how formulas spanning only part of the source or destination change."
+  },
+  "description": "Bring an unrelated cell into the last row of a sum and edit both locations.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "B1": 11,
+          "C1": "=SUM(A1:A2)",
+          "C2": "=SUM(A1:A1)",
+          "C3": "=A2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["cut","Grid!B1","Grid!A2"],
+    ["set","Grid!B1",13],
+    ["set","Grid!A2",17],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-recalcmap-diagonal",
+  "shape": [
+    "recalcmap"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.Cut",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut",
+    "statement": "Cut moves a range to a specified destination. Test how formulas spanning only part of the source or destination change."
+  },
+  "description": "Move a square diagonally into a partly overlapping square. Observe a corner and a full edge.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": 5,
+          "B1": 7,
+          "B2": 11,
+          "B3": 13,
+          "C1": 17,
+          "C2": 19,
+          "C3": 23,
+          "D1": "=SUM(A2:C3)",
+          "D2": "=SUM(B1:B3)",
+          "D3": "=SUM(A1:C3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["cut","Grid!A1:B2","Grid!B2"],
+    ["set","Grid!C3",29],
+    ["set","Grid!B1",31],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

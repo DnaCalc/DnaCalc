@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-recalcmap-spill",
+  "shape": [
+    "recalcmap"
+  ],
+  "source": {
+    "author": "rpr-nospam",
+    "section": "Moving a cell within a sum",
+    "url": "https://techcommunity.microsoft.com/discussions/excelgeneral/in-excel-cut-and-paste-may-change-the-cell-range-set-in-a-formula/4465923",
+    "statement": "The report describes an endpoint moving inside a four-cell sum and dropping out of its original position in the reference. Test which cells the formula reads after a move."
+  },
+  "description": "Track a range and a sorted copy. Compare spill height and the last item after the move.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": 5,
+          "A4": 7,
+          "C1": "=A1:A4",
+          "D1": "=SORT(A1:A4)",
+          "E1": "=ROWS(C1#)",
+          "E2": "=ROWS(D1#)",
+          "E3": "=ISBLANK(C4)",
+          "E4": "=SUM(C1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["cut","Grid!A1","Grid!A2"],
+    ["set","Grid!A1",11],
+    ["set","Grid!A2",13],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
