@@ -14,3 +14,16 @@ f = ThisWorkbook.Path & "\ceiling.xlsm": ThisWorkbook.SaveCopyAs f
 Set s = Workbooks.Open(f).Worksheets("Data")
 Set v = s.Range("A1").Validation
 r = r & "/" & s.Range("C1").Value2 & ":" & v.Formula1 & ":" & v.Formula2 & ":" & v.Value
+# raise only the minimum, then specify both bounds | 0:50:70:False/50:70:False
+Dim v, code As Long
+ThisWorkbook.Worksheets("Data").Range("A1").Value2 = 40
+Set v = ThisWorkbook.Worksheets("Data").Range("A1").Validation
+v.Add xlValidateWholeNumber, xlValidAlertStop, xlBetween, 5, 70
+On Error Resume Next
+Err.Clear
+v.Modify xlValidateWholeNumber, xlValidAlertStop, xlBetween, 50
+code = Err.Number
+On Error GoTo 0
+r = code & ":" & v.Formula1 & ":" & v.Formula2 & ":" & v.Value
+v.Modify xlValidateWholeNumber, xlValidAlertStop, xlBetween, 50, 70
+r = r & "/" & v.Formula1 & ":" & v.Formula2 & ":" & v.Value

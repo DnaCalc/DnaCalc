@@ -30,4 +30,8 @@ Both VBA engines returned `5:70:True/5:70:True/40:5:70:True` on clean isolated m
 
 Of 48 trials per engine, all 24 requests to change just the second bound failed. All 24 controls agreed, either specifying both bounds or repeating the old maximum. Tested a constant and `=$B$1`, Whole Number, Decimal and Text Length, Between and Not Between. Not Between reversed the error: the changed rule should admit 40 but rejected it.
 
-**Hypothesis:** [the missing Formula1 branch](../../../crates/calc-host/src/automation/range_rules.rs#L429-L443) restores both old formulas and returns without reading the fifth argument. Check the opposite omission too: [the full rule builder](../../../crates/calc-host/src/automation/range_rules.rs#L367-L377) requires both bounds. No partial range or relative reference is involved, unlike [the next row's limit](row-limit.md). I found no matching report in either tracker or the reviews.
+## Changing only the minimum raises error 1004
+
+The [second case](cases/new-maximum.txt#L17-L29) starts with the same rule and raises the minimum from 5 to 50. On clean `b0b87f6fee8863899045c6f8ca93e550f4ccd158`, both engines reproduced the silent maximum failure above, then returned `1004:5:70:True/50:70:False`. The four-argument call failed and kept the old rule. Supplying the unchanged maximum as well worked. A separate `Formula1:=50` call also raised 1004. Unlike the silent maximum failure, the caller can detect this one.
+
+**Hypothesis:** [the missing Formula1 branch](../../../crates/calc-host/src/automation/range_rules.rs#L429-L443) restores both old formulas and returns without reading the fifth argument. With only Formula1 present, [the full rule builder](../../../crates/calc-host/src/automation/range_rules.rs#L367-L377) requires both bounds. No partial range or relative reference is involved, unlike [the next row's limit](row-limit.md). I found no matching report in either tracker or the reviews.
