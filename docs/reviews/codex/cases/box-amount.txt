@@ -1,0 +1,34 @@
+# link before inserting | Data!$A$2:42:84:84/Data!$A$2:42:84:84
+Dim s, b, t, f
+Set s = ThisWorkbook.Worksheets("Data")
+s.Range("A1").Value2 = 42: s.Range("A2").Value2 = 93
+Set t = s.TextBoxes.Add(180, 90, 80, 20)
+f = ThisWorkbook.Path & "\start.xlsm": ThisWorkbook.SaveCopyAs f
+Set b = Workbooks.Open(f): Set s = b.Worksheets("Data"): Set t = s.TextBoxes(1)
+t.Formula = "=Data!$A$1"
+s.Rows(1).Insert
+s.Range("B1").Formula = "=A2*2"
+s.Range("C1").Value2 = CLng(t.Text) * 2
+Application.CalculateFullRebuild
+r = Trim(t.Formula) & ":" & t.Text & ":" & s.Range("B1").Value2 & ":" & s.Range("C1").Value2
+f = ThisWorkbook.Path & "\before.xlsm": b.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data"): Set t = s.TextBoxes(1)
+Application.CalculateFullRebuild
+r = r & "/" & Trim(t.Formula) & ":" & t.Text & ":" & s.Range("B1").Value2 & ":" & s.Range("C1").Value2
+# link after inserting | Data!$A$2:42:84:84/Data!$A$2:42:84:84
+Dim s, b, t, f
+Set s = ThisWorkbook.Worksheets("Data")
+s.Range("A1").Value2 = 42: s.Range("A2").Value2 = 93
+Set t = s.TextBoxes.Add(180, 90, 80, 20)
+f = ThisWorkbook.Path & "\start.xlsm": ThisWorkbook.SaveCopyAs f
+Set b = Workbooks.Open(f): Set s = b.Worksheets("Data"): Set t = s.TextBoxes(1)
+s.Rows(1).Insert
+t.Formula = "=Data!$A$2"
+s.Range("B1").Formula = "=A2*2"
+s.Range("C1").Value2 = CLng(t.Text) * 2
+Application.CalculateFullRebuild
+r = Trim(t.Formula) & ":" & t.Text & ":" & s.Range("B1").Value2 & ":" & s.Range("C1").Value2
+f = ThisWorkbook.Path & "\after.xlsm": b.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data"): Set t = s.TextBoxes(1)
+Application.CalculateFullRebuild
+r = r & "/" & Trim(t.Formula) & ":" & t.Text & ":" & s.Range("B1").Value2 & ":" & s.Range("C1").Value2
