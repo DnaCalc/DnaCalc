@@ -1615,6 +1615,42 @@ impl HostState {
         std::borrow::Cow::Owned(chart)
     }
 
+    /// The chart `now`, changed from [`Self::current_chart`] of `held`, as the model holds it: the formulas of a chart of
+    /// the file name the rows and columns of the file, and what shows or saves them moves them again.
+    pub(crate) fn stored_chart(
+        &self, sheet: SheetId, held: &calc_doc_model::Chart, mut now: calc_doc_model::Chart,
+    ) -> Result<calc_doc_model::Chart, String> {
+        if held.made || self.axis_edits.is_empty() {
+            return Ok(now);
+        }
+        let known: Vec<_> = held.formulas().map(|stored| (self.reference_since(0, stored, sheet), stored)).collect();
+        for (place, formula) in now.formulas_mut().enumerate() {
+            let same = known.get(place).into_iter().chain(&known).find(|(current, _)| current == formula);
+            *formula = match same {
+                Some((_, stored)) => (*stored).clone(),
+                None => self.reference_in_file(formula, sheet)?,
+            };
+        }
+        Ok(now)
+    }
+
+    /// The reference that [`Self::current_chart`] reads as `formula`. A cell inserted since the file was opened has none.
+    pub(crate) fn reference_in_file(&self, formula: &str, sheet: SheetId) -> Result<String, String> {
+        use calc_doc_model::{FormulaRewriter, NameScope, StructuralChange};
+        let mut stored = formula.to_owned();
+        for edit in self.axis_edits.iter().rev() {
+            let back = StructuralChange::Axis(crate::history::inverse_axis(edit));
+            if let Some(next) = calc_engine::ReferenceRewriter.name(self.model(), &stored, NameScope::Sheet(sheet), &back) {
+                stored = next;
+            }
+        }
+        if self.reference_since(0, &stored, sheet) == formula {
+            Ok(stored)
+        } else {
+            Err("Save and reopen before a chart of the file shows cells inserted since it was opened (dc-zjsg)".into())
+        }
+    }
+
     /// A reference the file wrote on `sheet`, rewritten through the session's row and column inserts and deletes.
     pub(crate) fn current_reference(&self, formula: &str, sheet: SheetId) -> String {
         self.moved_reference(self.loaded.model(), formula, sheet, 0)
@@ -5112,7 +5148,7 @@ pub(crate) fn prepare_legend(
 
 /// Series colour editing uses the retained DrawingML writer; an empty colour restores inheritance.
 #[allow(clippy::too_many_arguments)]
-/// A series' data labels (dc-oxh8w.18): the retained writer saves `c:dLbls`.
+/// A series' data labels (dc-oxh8w.18): the retained writer saves `c:dLbls`. The cells that `labels` name are those of now.
 pub(crate) fn prepare_series_labels(
     host: &HostState,
     sheet: SheetId,
@@ -5128,7 +5164,8 @@ pub(crate) fn prepare_series_labels(
         .iter_mut()
         .find(|c| c.part == part)
         .ok_or("The chart is unavailable")?;
-    let plot = chart
+    let mut changed = host.current_chart(sheet, chart).into_owned();
+    let plot = changed
         .plots
         .get_mut(plot as usize)
         .ok_or("The plot is unavailable")?;
@@ -5150,6 +5187,7 @@ pub(crate) fn prepare_series_labels(
     series.show_values = labels.as_ref().map(|_| false);
     series.value_labels_source_linked = false;
     series.labels = labels;
+    *chart = host.stored_chart(sheet, chart, changed)?;
     host.loaded()
         .check_chart_properties(sheet, chart)
         .map_err(|e| e.to_string())?;

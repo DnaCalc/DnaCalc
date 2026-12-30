@@ -1911,6 +1911,7 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
             }
             let formula = chart::one_cell(host, sheet, text.trim())?;
             let shown = host.linked_title(sheet, Some(&formula)).unwrap_or_default();
+            let formula = if held.made { formula } else { host.reference_in_file(&formula, sheet)? };
             if let ChartPiece::AxisTitle(id) = piece {
                 return with_axis(*id, &|axis| (axis.title, axis.title_formula) = (Some(shown.clone()), Some(formula.clone())));
             }
@@ -2231,12 +2232,14 @@ impl HostSession {
         design(host, sheet, held, change)
     }
 
-    /// Plan the chart `chart` in place of the one with its part, checked as the saver writes it.
+    /// Plan the chart `chart`, with its formulas as they read now, in place of the one with its part, checked as the
+    /// saver writes it.
     pub(crate) fn prepare_changed_chart(&self, sheet: SheetId, chart: Chart) -> Result<Vec<CellEdit>, String> {
         let host = self.host();
         chart::prepare_properties(host, sheet, host.revision().get(), &chart.part, None, false, None)?;
         let part = chart.part.clone();
-        replaced(host, sheet, &part, chart)
+        let held = host.model().definitions().charts(sheet).iter().find(|held| held.part == part).ok_or("The chart no longer exists.")?;
+        replaced(host, sheet, &part, host.stored_chart(sheet, held, chart)?)
     }
 
     /// Plan a change to selected charts, pictures and shapes, all of them or none.

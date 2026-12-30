@@ -275,8 +275,10 @@ impl WorkbookAutomation {
     ) -> Reply {
         let (part, (_, sheet, _)) = (Self::chart_token(target)?, Self::report_key(target)?);
         self.drawing_edits(call, |session| {
-            let mut chart = session.host().model().definitions().charts(sheet).iter().find(|chart| chart.part == part).cloned()
+            let host = session.host();
+            let held = host.model().definitions().charts(sheet).iter().find(|chart| chart.part == part)
                 .ok_or_else(|| AutoError::excel(424, "Object required"))?;
+            let mut chart = host.current_chart(sheet, held).into_owned();
             change(&mut chart)?;
             crate::chart::forget_removed(&mut chart);
             session.prepare_changed_chart(sheet, chart)
