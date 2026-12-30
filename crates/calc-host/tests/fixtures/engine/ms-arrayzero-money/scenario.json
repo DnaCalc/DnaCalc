@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-arrayzero-money",
+  "shape": [
+    "arrayzero"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Floating-point arithmetic, Example when a value reaches zero",
+    "url": "https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result",
+    "statement": "Excel may compensate when addition or subtraction yields a result close to zero. Test which elements receive this adjustment when the formula returns multiple results."
+  },
+  "description": "Compare two payment balances to zero using a spilled subtraction, inline arithmetic and direct scalar formulas. Filter the nonzero rows.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0.1,
+          "A2": 0.2,
+          "A3": 0.3,
+          "B1": "=A1+A2",
+          "B2": "=A3",
+          "C1": "=A3",
+          "C2": "=A1+A2",
+          "D1": "=B1:B2-C1:C2",
+          "E1": "=B1-C1",
+          "E2": "=B2-C2",
+          "G1": "=FILTER({1;2},D1#<>0,\"clear\")",
+          "H1": "=FILTER({1;2},(B1:B2-C1:C2)<>0,\"clear\")",
+          "I1": "=COUNTIF(D1#,0)",
+          "I2": "=SUMPRODUCT(ABS(D1#))",
+          "I3": "=SUM(D1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",0.25],
+    ["set","Grid!A2",0.25],
+    ["set","Grid!A3",0.5],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

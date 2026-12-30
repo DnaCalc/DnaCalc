@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-arrayzero-name",
+  "shape": [
+    "arrayzero"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Named expressions at 727c33869",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/compile.rs#L2422-L2425",
+    "statement": "The compiler treats a final addition or subtraction in a defined name separately from the operation that consumes the name. Compare a name returning a vector with the same calculation inline."
+  },
+  "description": "Read a named subtraction inside SUM and compare it with the same expression written inline. Grow and shrink the name.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": 1,
+          "B1": "=2^52",
+          "B2": "=B1+1",
+          "B3": "=B1+2",
+          "D1": "=DeltaList",
+          "F1": "=SUM(DeltaList)",
+          "F2": "=SUM(TAKE(B2:B3,A2)-B1)",
+          "F3": "=SUM(D1#)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "DeltaList",
+        "refers_to": "=TAKE(Grid!$B$2:$B$3,Grid!$A$2)-Grid!$B$1"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",2],
+    ["set","Grid!A2",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

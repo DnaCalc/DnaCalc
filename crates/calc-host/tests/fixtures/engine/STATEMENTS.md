@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **1450 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1465 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 1450 or select a group](#run-from-the-repository-root).
+[Run all 1465 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,54 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### Final subtraction in multi-cell arrays
+
+[Microsoft](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) describes Excel compensating for results very close to zero. A [Microsoft Q&A reply](https://learn.microsoft.com/en-us/answers/questions/5039407/ms-excel-2013-a-b-true-or-false) points out that parentheses can change a scalar result. The [DNA Calc evaluator](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/run.rs#L4198-L4235) checks for a number or an array with one element. That suggested changing the size of the result while leaving the first subtraction alone.
+
+**One row versus two**
+
+* In [height](ms-arrayzero-height/scenario.json), B1 is `2^52`. Both engines initially return zero for `=SEQUENCE(A2,1,B1+1)-B1`. Set A2 to 2 at step 1. Excel gives two zeros, DNA Calc gives 1 and 2. The scalar control stays zero. Shrink back to one row and the results agree again. All three input integers are exactly representable.
+* In [parentheses](ms-arrayzero-parentheses/scenario.json), summing the spill gives 0 versus 3 on open. Putting the subtraction inside SUM gives 3 in both engines. Parentheses around the subtraction or a final `-0` also preserve 1 and 2 in both. [Fixed arrays](ms-arrayzero-fixed/scenario.json) reproduce the difference without a dynamic spill.
+* [Threshold](ms-arrayzero-threshold/scenario.json) starts four units below and above `2^52`. With the column on the left, D1 is -4 in both engines but D2 is 0 in Excel and 4 in DNA Calc. With the scalar on the left, Excel returns two zeros. At eight units both engines retain the differences. [Matrix](ms-arrayzero-matrix/scenario.json) tests addition with opposite signs and both operand orders.
+
+**Where the subtraction happens**
+
+* [Hexadecimal identifiers](ms-arrayzero-hex/scenario.json) round trip through BASE and DECIMAL exactly. Subtracting the common starting value gives 0 and 0 versus 1 and 2, both inline and from the decoded spill. The discrepancy is downstream of conversion. [Logical values](ms-arrayzero-logical/scenario.json) give 0 versus 2^-52 on open. An error-handled reciprocal gives 0 versus 2^52.
+* In [name](ms-arrayzero-name/scenario.json), growing the named expression to two rows at step 1 gives 0 versus 3 through `SUM(DeltaList)`. The inline version gives 3 in both engines. A [LAMBDA returning an array](ms-arrayzero-lambda/scenario.json) gives the same split on open. MAP evaluates one row at a time and gives two zeros in both. The parenthesized LAMBDA body and LET both retain 1 and 2.
+* In [entry](ms-arrayzero-entry/scenario.json), D2 opens at 0 versus 1. Classic Formula at step 1 gives `=@B2:B3-B1` and zero in both. Formula2 at step 2 restores the two-row difference. In [mixed](ms-arrayzero-mixed/scenario.json), D1 is `#N/A` in both engines but D2 and the error-aware sum give 0 versus 2.
+* [Manual calculation](ms-arrayzero-scope/scenario.json) starts with a single result. Growing it and calculating only D2 leaves both books in agreement. Calculating D1 at step 4 gives the first difference. At step 5 COUNTIF finds two zeros versus none. The dependent sequence has three cells versus one and sums to 6 versus 1. Sheet calculation with an obstruction at step 8 restores agreement. Clearing it and calculating at step 10 brings the difference back. Returning to one row and calculating at step 12 resolves it.
+
+**Effects on later decisions**
+
+* [Payments](ms-arrayzero-money/scenario.json) open with the same total of zero. Excel gives two zero balances. DNA Calc keeps opposite residuals of magnitude 2^-54. FILTER on the spill gives `clear` versus rows 1 and 2. Filtering on the inline subtraction returns both rows in both engines.
+* [Hours](ms-arrayzero-hours/scenario.json) uses noon minus seven hours against a five-hour balance. D1 opens at 0 versus -2^-55 days and the first row reads `ok` versus `early`. In [serial dates](ms-arrayzero-serial/scenario.json) only the second timestamp moves by one binary64 step. Both D1 values are zero. D2 gives 0 versus -2^-37, MOD gives 0 versus nearly a day and SUMIF gives 90584 versus 45292.
+
+The comparison recorded 57 differing spill cells. A differing child can mark its formula as mismatched even when the top-left values agree. All formula texts agreed. Replay the group with the following command.
+
+```powershell
+cargo xtask scenario --case ms-arrayzero-entry --case ms-arrayzero-fixed --case ms-arrayzero-height --case ms-arrayzero-hex --case ms-arrayzero-hours --case ms-arrayzero-lambda --case ms-arrayzero-logical --case ms-arrayzero-matrix --case ms-arrayzero-mixed --case ms-arrayzero-money --case ms-arrayzero-name --case ms-arrayzero-parentheses --case ms-arrayzero-scope --case ms-arrayzero-serial --case ms-arrayzero-threshold --out target/arrayzero
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `727c33869171` were compared across 15 workbooks and 91 states. Of 817 formula readings, 693 matched and 124 differed. A fresh Excel session reproduced all 91 states in 15 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-arrayzero-entry](ms-arrayzero-entry/scenario.json) | Enter the same subtraction in the first input row through Formula, then Formula2. Check whether it spills and read the stored expression. | 4 | 0 |
+| [Microsoft / Floating-point arithmetic, Example when a value reaches zero](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) | [ms-arrayzero-fixed](ms-arrayzero-fixed/scenario.json) | Compare a fixed legacy array, a dynamic spill, a bracketed fixed array and a single-cell calculation. | 20 | 0 |
+| [DNA Calc / Near-zero check and one_number at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/run.rs#L4198-L4235) | [ms-arrayzero-height](ms-arrayzero-height/scenario.json) | Grow a sequence from one to two rows while keeping the first operands unchanged. Compare the same scalar subtraction. | 2 | 0 |
+| [Microsoft / DECIMAL function, precision](https://support.microsoft.com/en-us/excel/functions/decimal-function) | [ms-arrayzero-hex](ms-arrayzero-hex/scenario.json) | Round trip two exact integers through hexadecimal text. Compare subtraction inside the conversion formula with subtraction of its spilled values. | 6 | 0 |
+| [Microsoft Q&A / Time arithmetics, subtracting times](https://learn.microsoft.com/en-us/answers/questions/4856240/time-arithmetics-subtracting-times) | [ms-arrayzero-hours](ms-arrayzero-hours/scenario.json) | Test a five-hour balance in opposite directions, read its sign and count rows flagged as early. Switch to an exact half day split. | 3 | 0 |
+| [DNA Calc / Near-zero check and one_number at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/run.rs#L4198-L4235) | [ms-arrayzero-lambda](ms-arrayzero-lambda/scenario.json) | Pass the whole range to one LAMBDA and the individual values to MAP. Compare a bracketed body and LET. | 8 | 0 |
+| [Microsoft / Floating-point arithmetic, Example when a value reaches zero](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) | [ms-arrayzero-logical](ms-arrayzero-logical/scenario.json) | Subtract a column of logical results from a number one step above one. Compare scalar subtraction and an inverse. | 4 | 0 |
+| [DNA Calc / adjust_final_sum at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/lib.rs#L159-L177) | [ms-arrayzero-matrix](ms-arrayzero-matrix/scenario.json) | Add a row of negative operands to a column of positive operands. Compare opposite operand orders across both dimensions. | 3 | 0 |
+| [Microsoft / Floating-point arithmetic, Example when a value reaches zero](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) | [ms-arrayzero-mixed](ms-arrayzero-mixed/scenario.json) | Keep an error in the first row while a small difference in the second row changes. Compare the surviving child and the error-aware total. | 15 | 0 |
+| [Microsoft / Floating-point arithmetic, Example when a value reaches zero](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) | [ms-arrayzero-money](ms-arrayzero-money/scenario.json) | Compare two payment balances to zero using a spilled subtraction, inline arithmetic and direct scalar formulas. Filter the nonzero rows. | 4 | 0 |
+| [DNA Calc / Named expressions at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/compile.rs#L2422-L2425) | [ms-arrayzero-name](ms-arrayzero-name/scenario.json) | Read a named subtraction inside SUM and compare it with the same expression written inline. Grow and shrink the name. | 3 | 0 |
+| [Microsoft Q&A / MS Excel 2013, A=B, true or false?](https://learn.microsoft.com/en-us/answers/questions/5039407/ms-excel-2013-a-b-true-or-false) | [ms-arrayzero-parentheses](ms-arrayzero-parentheses/scenario.json) | Compare a final subtraction, the same subtraction in parentheses and an extra subtraction of zero. Sum the spill and the inline expression. | 8 | 0 |
+| [DNA Calc / Near-zero check and one_number at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/run.rs#L4198-L4235) | [ms-arrayzero-scope](ms-arrayzero-scope/scenario.json) | Grow the result in manual mode. Calculate the future child, then the anchor and finally its readers. Block, reopen and shrink it. | 25 | 0 |
+| [Microsoft / Floating-point arithmetic, Example when a value reaches zero](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result) | [ms-arrayzero-serial](ms-arrayzero-serial/scenario.json) | Perturb just the second timestamp by one representable step. Read the fraction of a day and a conditional sum while the anchor stays zero. | 8 | 0 |
+| [DNA Calc / adjust_final_sum at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/lib.rs#L159-L177) | [ms-arrayzero-threshold](ms-arrayzero-threshold/scenario.json) | Move four units below and above a power of two, then exchange the operands. Check each result in a scalar cell. | 11 | 0 |
 
 ### Regex replacements, error text and nested arrays
 
@@ -3462,7 +3510,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 1450 cases against saved Excel readings.
+# Replay all 1465 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.
