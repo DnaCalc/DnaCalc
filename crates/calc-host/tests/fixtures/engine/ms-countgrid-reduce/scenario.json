@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-countgrid-reduce",
+  "shape": [
+    "countgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "MAP function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/map-function",
+    "statement": "MAP applies a LAMBDA to each input value. Test the resulting array and the same calculation on individual cells."
+  },
+  "description": "Compare a direct blank, an identity MAP, and returning the result from a LAMBDA. Increase the array size.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": 4,
+          "B1": 2,
+          "D1": "=LCM(6,MAP(TAKE(A1:A2,B1),LAMBDA(t,t)))",
+          "D2": "=LCM(6,MAP(TAKE(A1:A2,B1),LAMBDA(t,t+0)))",
+          "D3": "=LCM(6,LAMBDA(t,t)(A1))",
+          "D4": "=LCM(6,BYROW(TAKE(A1:A2,B1),LAMBDA(t,t)))",
+          "D5": "=LCM(6,MAKEARRAY(B1,1,LAMBDA(i,j,INDEX(A1:A2,i))))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",1],
+    ["set","Grid!A1",0],
+    ["set","Grid!A1",null],
+    ["set","Grid!B1",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

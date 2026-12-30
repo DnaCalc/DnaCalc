@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-countgrid-last",
+  "shape": [
+    "countgrid"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "MULTINOMIAL denominator order at 727c33869",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/ported/multinomial.rs#L5-L30",
+    "statement": "The implementation subtracts logarithms in reverse item order and rejects a total above 170. Move an overflow among the counts and test the finite groups separately."
+  },
+  "description": "Put the overflow first. Compare counts of three and four and the values immediately around the switch at 29.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "A2": 3,
+          "B1": "=ROUND(A1*8E307,-308)",
+          "D1": "=MULTINOMIAL(B1,A2)",
+          "D2": "=MULTINOMIAL(0,A2)",
+          "D3": "=MULTINOMIAL(A2)",
+          "D4": "=IFERROR(D1,42)",
+          "D5": "=MULTINOMIAL(A2,B1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",2],
+    ["set","Grid!A2",4],
+    ["set","Grid!A2",28],
+    ["set","Grid!A2",29],
+    ["set","Grid!A2",30],
+    ["set","Grid!A1",-2],
+    ["set","Grid!A1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

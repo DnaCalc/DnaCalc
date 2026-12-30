@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-countgrid-mixed",
+  "shape": [
+    "countgrid"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "MULTINOMIAL count checks at 727c33869",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/math.rs#L290-L320",
+    "statement": "The reader rejects nonfinite counts before calling the kernel. Check both signs, errors and argument order in Excel."
+  },
+  "description": "Use the overflow with its own negation in one argument list, then compare two references and a single negative input.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "B1": "=ROUND(A1*8E307,-308)",
+          "D1": "=MULTINOMIAL(2,B1,-B1)",
+          "D2": "=MULTINOMIAL(2,-B1,B1)",
+          "D3": "=MULTINOMIAL(2,B1,B1)",
+          "D4": "=MULTINOMIAL(2,B1,NA())",
+          "D5": "=MULTINOMIAL(2,B1,-1)",
+          "D6": "=MULTINOMIAL(2,B1,TRUE)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",2],
+    ["set","Grid!A1",-2],
+    ["set","Grid!A1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

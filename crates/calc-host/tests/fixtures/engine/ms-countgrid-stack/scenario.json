@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-countgrid-stack",
+  "shape": [
+    "countgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "VSTACK function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/vstack-function",
+    "statement": "VSTACK joins arrays vertically. Compare one blank entry with two entries and with a result read back from a worksheet cell."
+  },
+  "description": "Compare one empty item with two, then compare an inline call with its result in B1 and its spill reference.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "A2": 2,
+          "B1": "=VSTACK(A1)",
+          "D1": "=GCD(VSTACK(A1))",
+          "D2": "=LCM(VSTACK(A1))",
+          "D3": "=GCD(VSTACK(A1,A2))",
+          "D4": "=LCM(6,VSTACK(A1,A2))",
+          "D5": "=LCM(6,VSTACK(A1))",
+          "E1": "=GCD(B1)",
+          "E2": "=LCM(6,B1#)",
+          "E3": "=MULTINOMIAL(VSTACK(A1))",
+          "E4": "=GCD(TRANSPOSE(A1))",
+          "E5": "=LCM(6,HSTACK(A1))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",null],
+    ["set","Grid!A2",null],
+    ["set","Grid!A1",0],
+    ["set","Grid!A1",4],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

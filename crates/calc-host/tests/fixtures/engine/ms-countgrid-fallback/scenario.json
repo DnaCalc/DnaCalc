@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-countgrid-fallback",
+  "shape": [
+    "countgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "IFERROR function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/iferror-function",
+    "statement": "Microsoft describes an empty cell passed to IFERROR as an empty string. Test the returned value as an argument to a second function."
+  },
+  "description": "Compare a cleared primary argument with an error handled by IFERROR. Contrast a direct call with stacking its result.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "D1": "=LCM(6,IFERROR(A1,0))",
+          "D2": "=LCM(6,VSTACK(IFERROR(A1,0)))",
+          "D3": "=LCM(6,IFERROR(A1+0,0))",
+          "D4": "=LCM(6,IF(TRUE,A1,0))",
+          "D5": "=LCM(6,IFNA(A1,0))",
+          "E1": "=GCD(IFERROR(A1,0))",
+          "E2": "=ISBLANK(IFERROR(A1,0))",
+          "E3": "=IFERROR(MULTINOMIAL(VSTACK(IFERROR(A1,0))),17)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",null],
+    ["formula","Grid!A1","=\"\""],
+    ["formula","Grid!A1","=NA()"],
+    ["formula","Grid!A1","=1/0"],
+    ["set","Grid!A1",0],
+    ["set","Grid!A1",4],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

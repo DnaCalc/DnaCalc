@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **1483 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1504 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 1483 or select a group](#run-from-the-repository-root).
+[Run all 1504 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,74 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### When a blank changes the multiple and overflow changes the count
+
+**A reference, an empty array element and zero**
+
+[Exceljet](https://exceljet.net/articles/why-some-excel-functions-wont-spill) shows how unary plus makes Excel evaluate a range before passing it to a function. We tried it with a single blank. In the [GCD and LCM reader](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/math.rs#L522-L563), DNA Calc counts an empty item as zero when there is more than one cell. The experiments below distinguish the size of an input from how a formula obtained it.
+
+* [Unary plus](ms-countgrid-plus/scenario.json) starts with 4. Clear A1 at step 1. Both engines give 6 for `LCM(6,A1)` and 0 for `LCM(6,A1+0)`. With `LCM(6,+A1)`, Excel gives 0 and DNA Calc gives 6. With `GCD(+A1)` Excel gives 0 and DNA Calc gives `#VALUE!`. Both report that `+A1` is blank and is no longer a reference. Empty text and numeric zero restore agreement.
+* In [stack](ms-countgrid-stack/scenario.json) the same edit changes the result for a single stacked item. Putting two items in the stack or reading the result through B1 or B1# restores agreement. [Boundary](ms-countgrid-limit/scenario.json) shows what the skipped blank can cost. At step 1 Excel returns zero while DNA Calc returns exactly `2^53`. At step 2 DNA Calc gives `#NUM!` instead. When one operand itself exceeds `2^53`, both give `#NUM!` even with an explicit zero.
+* [INDEX](ms-countgrid-index/scenario.json) selects the cleared A1 at step 1. The row number `1` gives a reference and both multiples are 6. With `{1}` the multiples are 0 versus 6. [TAKE](ms-countgrid-take/scenario.json) narrows a range and a stack to one row at step 1. Only the stack gives the split in TAKE. Selecting the last row or both rows restores agreement.
+* [FILTER](ms-countgrid-filter/scenario.json) starts with two qualifying rows. At step 1 the blank is the only remaining item. Excel returns zero and DNA Calc returns 6 for the multiple. A separate FILTER result read through E1# gives zero in both. At step 2 no row qualifies and both engines take the explicit zero fallback. In [UNIQUE](ms-countgrid-unique/scenario.json) the single-cell SORT already differs on open. UNIQUE collapses two blanks into one at step 1. Sorting the two blanks keeps both and restores agreement. [MAP](ms-countgrid-reduce/scenario.json) tests a one-row identity function against explicit addition of zero.
+* [Manual calculation](ms-countgrid-manual/scenario.json) clears A1 and calculates the readers first. The difference starts when B1 is calculated at step 4. Excel returns zero for `LCM(6,TOCOL(A1))` while DNA Calc returns 6. Recalculating the sequence and then its sum produces -1 versus 3 at step 6. The separate TOCOL cell and its reader agree after sheet calculation. Entering zero and calculating restores agreement.
+
+**A blank passed through another function**
+
+* [The unary plus test with VSTACK](ms-countgrid-wrap/scenario.json) starts with 4 above 3. Clearing A1 at step 1 turns `VSTACK(+A1,3)` into a single `#VALUE!` in Excel. DNA Calc still spills zero and 3. The sum with an error fallback is 17 versus 3, and MULTINOMIAL gives `#VALUE!` versus 1. Removing the plus or using `A1+0` restores agreement in LCM.
+* Microsoft describes empty inputs to [IFERROR](https://support.microsoft.com/en-us/excel/functions/iferror-function) and [IFNA](https://support.microsoft.com/en-us/excel/functions/ifna-function). In [fallback](ms-countgrid-fallback/scenario.json) step 1, Excel gives zero for `LCM(6,IFERROR(A1,0))` and `#VALUE!` when VSTACK wraps that IFERROR. DNA Calc gives 6 in both. [Alternate](ms-countgrid-alternate/scenario.json) clears the selected IFNA fallback. At step 1 a direct SUM returns zero in both. Putting TAKE, TOCOL or MAP between the calls gives `#VALUE!` versus zero. SORT and explicit addition of zero agree.
+
+**When MULTINOMIAL returns zero**
+
+[Microsoft](https://support.microsoft.com/en-us/excel/functions/multinomial-function) describes a ratio of factorials. [Excelversity](https://excelversity.com/functions/multinomial/) illustrates it with repeated letters. The ordinary counts we tried agreed, including the example with LEVEL. We then tested how the [numeric checks](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/math.rs#L290-L320) and [order of the counts](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/ported/multinomial.rs#L5-L30) affect results after a calculation exceeds the numeric range.
+
+In the examples below, Z denotes the result of `ROUND(A1*8E307,-308)` after setting A1 to 2. Excel records the bits `7ff1ccf385ebc8a0` for this overflow. Each test produces it by calculation after opening.
+
+* [Inline](ms-countgrid-inline/scenario.json) needs no cell holding Z. At step 1 Excel returns numeric zero for `MULTINOMIAL(2,ROUND(A1*8E307,-308))` where DNA Calc returns `#NUM!`. IFERROR returns 0 versus 42. A large finite count, SQRT of -1, ordinary multiplication overflow and the opposite sign all give `#NUM!` in both engines.
+* [First count](ms-countgrid-first/scenario.json) shows the first difference at step 1 for `MULTINOMIAL(1,2,Z)`. With only one count before Z, 1.9 still yields `#NUM!` in both. At step 3, changing it to 2 gives zero versus `#NUM!`. The difference persists at 170 and disappears at 171.
+* [Last count](ms-countgrid-last/scenario.json) also starts with a difference at step 1 when Z comes last. With Z first, Excel returns `#NUM!` at 3, then zero at 4. At 28, 29 and 30 the results are zero, `#NUM!` and zero. DNA Calc gives `#NUM!` throughout.
+* The [survey](ms-countgrid-survey/scenario.json) checks every integer k from 0 to 170. At step 1 Excel returns zero for `MULTINOMIAL(Z,k)` in precisely the 80 rows where the recorded binary64 value of `MULTINOMIAL(k)` is below 1. With Z last, Excel gives zero for all 169 counts from 2 through 170. DNA Calc gives `#NUM!` in both orders. The one-group results agree bit for bit.
+* [Split](ms-countgrid-split/scenario.json) gives zero versus `#NUM!` for `2,Z,169` and `2,Z,170` at step 1. Both give `#NUM!` for `2,169,Z` and `2,Z,171`. In [order](ms-countgrid-order/scenario.json), A2:B3 contains 2 and Z above 3 and 4. At step 1 the rectangle gives `#NUM!` in both. Transposing it gives zero in Excel and `#NUM!` in DNA Calc, as does supplying the two columns separately.
+* [Held results](ms-countgrid-held/scenario.json) isolates the first difference at step 5 when C1 recalculates. Recalculating the fallback at step 6 produces zero versus 42. After sheet calculation at step 7 the dependent sequence sums to 1 versus 6. Adding zero to Z or multiplying it by one before passing it to MULTINOMIAL restores agreement. A real worksheet error also restores agreement at step 9.
+
+**Refusals**
+
+In [sign](ms-countgrid-sign/scenario.json) step 1, Excel returns zero for `MULTINOMIAL(2,-B1)` with B1 holding Z. DNA Calc refuses the call. Moving the negation to its own cell makes DNA Calc return `#NUM!` while Excel still gives zero. Applying the sign before ROUND gives `#NUM!` in both. [Mixed](ms-countgrid-mixed/scenario.json) passes both B1 and -B1 in either order. Both calls are refused at steps 1 and 2. Six readings were refused directly (`FunctionId(100.40)`) and two IFERROR readings lacked an input. Setting A1 back to zero restores agreement.
+
+The comparison separately counted 262 differing spill cells, including 249 in the survey. A spill difference can mark a formula as mismatched even if both anchor values agree. All formula texts agreed.
+
+Replay the group with the following command.
+
+```powershell
+cargo xtask scenario --case ms-countgrid-alternate --case ms-countgrid-fallback --case ms-countgrid-filter --case ms-countgrid-first --case ms-countgrid-held --case ms-countgrid-index --case ms-countgrid-inline --case ms-countgrid-last --case ms-countgrid-limit --case ms-countgrid-manual --case ms-countgrid-mixed --case ms-countgrid-order --case ms-countgrid-plus --case ms-countgrid-reduce --case ms-countgrid-sign --case ms-countgrid-split --case ms-countgrid-stack --case ms-countgrid-survey --case ms-countgrid-take --case ms-countgrid-unique --case ms-countgrid-wrap --out target/countgrid
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `727c33869171` were compared across 21 workbooks and 167 states. Of 1,376 formula readings, 1,204 matched and 164 differed. DNA Calc refused 8 readings. A fresh Excel session reproduced all 167 states in 21 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-countgrid-alternate](ms-countgrid-alternate/scenario.json) | Select an empty fallback with IFNA and compare passing it through TAKE, TOCOL, MAP or SORT before summing. | 7 | 0 |
+| [Microsoft / IFERROR function](https://support.microsoft.com/en-us/excel/functions/iferror-function) | [ms-countgrid-fallback](ms-countgrid-fallback/scenario.json) | Compare a cleared primary argument with an error handled by IFERROR. Contrast a direct call with stacking its result. | 5 | 0 |
+| [Microsoft / FILTER function](https://support.microsoft.com/en-us/excel/functions/filter-function) | [ms-countgrid-filter](ms-countgrid-filter/scenario.json) | Keep one blank row in a filtered schedule. Change the second flag, then compare an empty result and an explicit zero fallback. | 4 | 0 |
+| [Microsoft / MULTINOMIAL function](https://support.microsoft.com/en-us/excel/functions/multinomial-function) | [ms-countgrid-first](ms-countgrid-first/scenario.json) | Move a count from one to two, through a fraction and up to the factorial limit. Reverse the arguments. | 12 | 0 |
+| [DNA Calc / MULTINOMIAL count checks at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/math.rs#L290-L320) | [ms-countgrid-held](ms-countgrid-held/scenario.json) | Recalculate a rounded count, MULTINOMIAL and the fallback separately. Compare an overflow with addition of zero and a real worksheet error. | 15 | 0 |
+| [Microsoft / INDEX function](https://support.microsoft.com/en-us/excel/functions/index-function) | [ms-countgrid-index](ms-countgrid-index/scenario.json) | Use 1 and {1} to select the same blank cell. Compare INDEX before and after making an array. | 2 | 0 |
+| [Microsoft / ROUND function](https://support.microsoft.com/en-us/excel/functions/round-function) | [ms-countgrid-inline](ms-countgrid-inline/scenario.json) | Round a finite count beyond the numeric range inside MULTINOMIAL. Compare a real error, the opposite sign and an ordinary large number. | 4 | 0 |
+| [DNA Calc / MULTINOMIAL denominator order at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/ported/multinomial.rs#L5-L30) | [ms-countgrid-last](ms-countgrid-last/scenario.json) | Put the overflow first. Compare counts of three and four and the values immediately around the switch at 29. | 11 | 0 |
+| [DNA Calc / Empty cells in GCD and LCM at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/math.rs#L522-L563) | [ms-countgrid-limit](ms-countgrid-limit/scenario.json) | Let a blank determine whether a large LCM produces zero, a number at the binary64 integer boundary or an error. | 4 | 0 |
+| [Microsoft / TOCOL function](https://support.microsoft.com/en-us/excel/functions/tocol-function) | [ms-countgrid-manual](ms-countgrid-manual/scenario.json) | Clear a count in manual mode. Calculate the dependent sequence, its precedent and its readers separately. Restore zero and repeat. | 19 | 0 |
+| [DNA Calc / MULTINOMIAL count checks at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/math.rs#L290-L320) | [ms-countgrid-mixed](ms-countgrid-mixed/scenario.json) | Use the overflow with its own negation in one argument list, then compare two references and a single negative input. | 1 | 4 |
+| [DNA Calc / MULTINOMIAL denominator order at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/ported/multinomial.rs#L5-L30) | [ms-countgrid-order](ms-countgrid-order/scenario.json) | Switch the order inside ranges and stacks. Compare a row scan with a column scan when the overflow moves across two finite counts. | 29 | 0 |
+| [Dave Bruns / Why some Excel functions won’t spill](https://exceljet.net/articles/why-some-excel-functions-wont-spill) | [ms-countgrid-plus](ms-countgrid-plus/scenario.json) | Clear the sole count. Compare a direct reference, a unary plus, double negation and addition of zero. | 3 | 0 |
+| [Microsoft / MAP function](https://support.microsoft.com/en-us/excel/functions/map-function) | [ms-countgrid-reduce](ms-countgrid-reduce/scenario.json) | Compare a direct blank, an identity MAP, and returning the result from a LAMBDA. Increase the array size. | 6 | 0 |
+| [DNA Calc / MULTINOMIAL count checks at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/math.rs#L290-L320) | [ms-countgrid-sign](ms-countgrid-sign/scenario.json) | Negate the count before or after rounding. Compare ABS and a stored negation. Change the sign of the input and recover. | 6 | 4 |
+| [DNA Calc / MULTINOMIAL denominator order at 727c33869](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/ported/multinomial.rs#L5-L30) | [ms-countgrid-split](ms-countgrid-split/scenario.json) | Move the overflow between group counts. Vary the two partial totals across 170 and compare equal totals in a different order. | 5 | 0 |
+| [Microsoft / VSTACK function](https://support.microsoft.com/en-us/excel/functions/vstack-function) | [ms-countgrid-stack](ms-countgrid-stack/scenario.json) | Compare one empty item with two, then compare an inline call with its result in B1 and its spill reference. | 8 | 0 |
+| [Microsoft / MAP function](https://support.microsoft.com/en-us/excel/functions/map-function) | [ms-countgrid-survey](ms-countgrid-survey/scenario.json) | Compare the one-group result for every integer from zero through 170 with the corresponding results after overflow, in both argument orders. | 5 | 0 |
+| [Microsoft / TAKE function](https://support.microsoft.com/en-us/excel/functions/take-function) | [ms-countgrid-take](ms-countgrid-take/scenario.json) | Take one row from a reference and from a stack. Grow both to two rows and select the last row alone. | 2 | 0 |
+| [Microsoft / UNIQUE function](https://support.microsoft.com/en-us/excel/functions/unique-function) | [ms-countgrid-unique](ms-countgrid-unique/scenario.json) | Collapse two empty cells to one with UNIQUE. Compare SORT and explicitly converting blanks to zero. | 8 | 0 |
+| [Dave Bruns / Why some Excel functions won’t spill](https://exceljet.net/articles/why-some-excel-functions-wont-spill) | [ms-countgrid-wrap](ms-countgrid-wrap/scenario.json) | Stack a blank after applying unary plus. Test whether a second item survives and whether SUM can read it. | 8 | 0 |
 
 ### Missing digit counts and tiny remainders
 
@@ -3564,7 +3632,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 1483 cases against saved Excel readings.
+# Replay all 1504 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.
