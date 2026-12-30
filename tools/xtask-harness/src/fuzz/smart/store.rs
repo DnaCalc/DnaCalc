@@ -10,6 +10,7 @@ use crate::cell_ask::set_case;
 use crate::cell_context::FORMAT;
 use serde_json::{Map, Value, json};
 use smart_fuzz::{Arms, Finding};
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -38,6 +39,18 @@ pub struct Record {
     /// Whether people type such numbers.
     pub ordinary: bool,
     pub found: String,
+}
+
+/// Raw counts from a visit. Unlike the weights in arms.tsv these never fade.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Way {
+    /// All attempts, including failed sheets, cuts and confirmations.
+    pub attempts: usize,
+    /// The returned rows counted in Visit::asked.
+    pub asked: usize,
+    pub gained: usize,
+    /// A shared sheet's time is divided equally among its rows.
+    pub excel_seconds: f64,
 }
 
 /// One visit of a function.
@@ -70,6 +83,15 @@ pub struct Visit {
     /// What makes the function hard ([`super::traits`]).
     #[serde(default)]
     pub traits: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ways: BTreeMap<String, Way>,
+}
+
+impl Visit {
+    pub fn way(&mut self, arm: &str) -> &mut Way {
+        let name = arm.split('/').next().unwrap_or(arm);
+        self.ways.entry(name.to_owned()).or_default()
+    }
 }
 
 pub struct Store {

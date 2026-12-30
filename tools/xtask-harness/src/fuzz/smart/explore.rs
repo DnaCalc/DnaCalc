@@ -75,14 +75,14 @@ pub fn look(case: &Case, context: &WitnessInvocation) -> Seen {
     Seen { answer, behaviours, seconds }
 }
 
-/// Whether an answer spills over more cells than are read back from Excel (64 rows) or worth its time.
+/// Whether an answer spills over more cells than are read back from Excel (64 rows or columns) or worth its time.
 fn too_large(answer: &str) -> bool {
     let size = |rest: &str| -> Option<(usize, usize)> {
         let (rows, rest) = rest.split_once(",\"columns\":")?;
         Some((rows.parse().ok()?, rest.split_once(',')?.0.parse().ok()?))
     };
     let shape = answer.strip_prefix("array:{\"array\":{\"rows\":").and_then(size);
-    shape.is_some_and(|(rows, columns)| rows > 64 || rows * columns > 2000)
+    shape.is_some_and(|(rows, columns)| rows > 64 || columns > 64 || rows * columns > 2000)
 }
 
 /// A case to ask, with the arm that made it.
@@ -182,6 +182,12 @@ impl<'a> Explorer<'a> {
                 let left_out = value.is_null() && case.typed >> i & 1 == 1;
                 left_out || !arg.is_reference_only() || value.get("range").is_some() || value.is_null() && arg.optional
             })
+    }
+
+    // The everyday sample, neighbours of differences and both sides of
+    // a border can be chosen even if they never entered the waiting list.
+    fn fits(&self, case: &Case) -> bool {
+        self.sound(case) && !too_large(&look(case, self.context).answer)
     }
 
     /// Runs a case and queues it when it shows something new; how much it showed.
@@ -326,7 +332,7 @@ impl<'a> Explorer<'a> {
             }
             new += self.run(case.clone(), arm);
             // The two sides are asked even when their routes are known: the border itself is what is new.
-            if self.waiting.back().is_none_or(|last| last.case != case) && self.sound(&case) {
+            if self.waiting.back().is_none_or(|last| last.case != case) && self.fits(&case) {
                 self.waiting.push_back(Candidate { case, arm: arm.to_owned(), new: 1, marks: 0, seconds: 0.0 });
             }
         }
@@ -352,8 +358,8 @@ impl<'a> Explorer<'a> {
             }
             let arm = &ways[fresh.len() % ways.len()];
             if let Some(case) = self.made(arm, None)
-                && self.sound(&case)
                 && !self.asked.contains(&case.key())
+                && self.fits(&case)
             {
                 fresh.push(Candidate { case, arm: arm.clone(), new: 0, marks: 0, seconds: 0.0 });
             }
@@ -388,7 +394,7 @@ impl<'a> Explorer<'a> {
                 break;
             }
             if let Some(made) = self.maker.make(&arm, Some(case), &mut self.rng)
-                && self.sound(&made)
+                && self.fits(&made)
                 && self.asked.insert(made.key())
             {
                 out.push(Candidate { case: made, arm: arm.clone(), new: 0, marks: 0, seconds: 0.0 });
@@ -407,7 +413,31 @@ mod tests {
         let of = |rows: usize, columns: usize| too_large(&format!(r#"array:{{"array":{{"rows":{rows},"columns":{columns},"cells":[]}}}}"#));
         assert!(!of(64, 20));
         assert!(of(65, 1));
+        assert!(!of(1, 64));
+        assert!(of(1, 65));
         assert!(of(1, 16384));
         assert!(!too_large("0x3ff0000000000000"));
+    }
+
+    #[test]
+    fn a_row_and_a_column_at_the_readback_limit() {
+        use super::*;
+        use crate::fuzz::domain::DomainSpec;
+        use crate::fuzz::smart::excel;
+        use serde_json::json;
+
+        let context = excel::invocation(&excel::usual_settings());
+        for function in ["TOROW", "TOCOL"] {
+            let spec = DomainSpec::for_function(function).unwrap();
+            let taught = super::super::make::Taught::new();
+            let maker = Maker { spec: &spec, designed: &[], constants: Vec::new(), taught: &taught };
+            let explorer = Explorer::new(maker, &context, 3);
+            for (rows, cols) in [(8, 8), (13, 5)] {
+                let arg = json!({"range": vec![vec![hex_f64(1.0); cols]; rows]});
+                let case = Case { function: function.into(), args: vec![arg], typed: 0, edge: false };
+                assert!(explorer.sound(&case));
+                assert_eq!(explorer.fits(&case), rows * cols == 64, "{function} {rows}x{cols}");
+            }
+        }
     }
 }

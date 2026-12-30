@@ -8,7 +8,7 @@ use super::make::{Maker, Taught};
 use super::shrink::Simpler;
 use super::store::{Kept, Record, Store, Visit, shape, sort_of};
 use crate::cell_never::never;
-use crate::cell_service::Failure;
+use crate::cell_service::{Failure, Reading};
 use crate::fuzz::domain::DomainSpec;
 use crate::fuzz::known::{WeekStart, week_start};
 use serde_json::{Value, json};
@@ -179,12 +179,31 @@ impl Visitor<'_, '_> {
         }
     }
 
+    fn charge(&mut self, arm: &str, seconds: f64) {
+        let way = self.visit.way(arm);
+        way.attempts += 1;
+        way.excel_seconds += seconds;
+    }
+
+    fn alone(&mut self, arm: &str, cells: &serde_json::Map<String, Value>, formula: &str) -> Result<Reading, Failure> {
+        let before = self.excel.spent();
+        let answer = self.excel.alone(cells, formula);
+        self.charge(arm, self.excel.spent() - before);
+        answer
+    }
+
     fn ask_part(&mut self, part: &[Candidate], out: &mut Vec<Answered>) {
         if self.stop.is_some() || part.is_empty() {
             return;
         }
         let cases: Vec<Case> = part.iter().map(|c| c.case.clone()).collect();
-        match self.excel.sheet(&cases) {
+        let before = self.excel.spent();
+        let reply = self.excel.sheet(&cases);
+        let share = (self.excel.spent() - before) / part.len() as f64;
+        for candidate in part {
+            self.charge(&candidate.arm, share);
+        }
+        match reply {
             Ok(answers) => {
                 let ours = ours(&cases, self.excel.settings());
                 self.visit.asked += part.len();
@@ -252,7 +271,7 @@ impl Visitor<'_, '_> {
     fn ask_alone(&mut self, cases: Vec<Candidate>, out: &mut Vec<Answered>) {
         for candidate in cases {
             let Ok((cells, formula)) = candidate.case.alone() else { continue };
-            let property = match self.excel.alone(&cells, &formula) {
+            let property = match self.alone(&candidate.arm, &cells, &formula) {
                 Ok(reading) => {
                     let ours = ours_alone(&cells, &formula, self.excel.settings());
                     self.visit.asked += 1;
@@ -261,7 +280,7 @@ impl Visitor<'_, '_> {
                 }
                 Err(Failure::Deadline(_)) => {
                     let again = candidate.case.alone_at(7);
-                    if !self.excel.quick() || !again.is_ok_and(|(cells, formula)| matches!(self.excel.alone(&cells, &formula), Err(Failure::Deadline(_)))) {
+                    if !self.excel.quick() || !again.is_ok_and(|(cells, formula)| matches!(self.alone(&candidate.arm, &cells, &formula), Err(Failure::Deadline(_)))) {
                         self.stop = Some(Stop::Service(Failure::Timeout));
                         return;
                     }
@@ -380,7 +399,11 @@ impl Visitor<'_, '_> {
         let mut worth: BTreeMap<String, Observation> = BTreeMap::new();
         let share = seconds / answered.len().max(1) as f64;
         for answer in answered {
-            let entry = worth.entry(answer.candidate.arm.clone()).or_default();
+            let arm = &answer.candidate.arm;
+            if !arm.starts_with("kept/") {
+                self.visit.way(arm).asked += 1;
+            }
+            let entry = worth.entry(arm.clone()).or_default();
             entry.cases += 1;
             entry.seconds += share;
             let Ok(excel) = &answer.excel else {
@@ -392,7 +415,12 @@ impl Visitor<'_, '_> {
                 Verdict::Same => {
                     self.visit.agreed += 1;
                     let case = &answer.candidate.case;
-                    if self.explorer.settle(case) > 0 {
+                    let gained = self.explorer.settle(case);
+                    if gained > 0 {
+                        // Suspects precede the visit's baseline, like recalled answers.
+                        if arm != "suspect" {
+                            self.visit.way(arm).gained += gained;
+                        }
                         let settings = name_of(self.excel.settings());
                         self.kept.push(Kept { case: case.clone(), excel: excel.clone(), settings });
                     }
@@ -454,7 +482,7 @@ impl Visitor<'_, '_> {
         // The simple case alone, and the case it came from when the simple one agrees after all.
         for case in [shrinker.into_best(), answered.candidate.case.clone()] {
             let Ok((cells, formula)) = case.alone() else { continue };
-            let reading = match self.excel.alone(&cells, &formula) {
+            let reading = match self.alone(&answered.candidate.arm, &cells, &formula) {
                 Ok(reading) => reading,
                 Err(why) if why.of_the_service() => {
                     self.stop.get_or_insert(Stop::Service(why));
@@ -573,7 +601,7 @@ pub fn visit(setting: &Setting, excel: &mut dyn Excel, arms: &mut Arms) -> (Visi
             told += 1;
             // What Excel says is worth knowing, unless the question or the service forbids asking.
             let free = visitor.stop.is_none() && held_back(&candidate.case).is_none();
-            let reading = if free { visitor.excel.alone(&cells, &formula).ok() } else { None };
+            let reading = if free { visitor.alone(&candidate.arm, &cells, &formula).ok() } else { None };
             let (property, answer) = match reading {
                 Some(reading) => ("same answer as Excel", reading.answer),
                 None => ("our code gives an answer", json!({"value": "none", "spill": null})),
@@ -706,6 +734,28 @@ mod tests {
     }
 
     #[test]
+    fn a_visit_counts_questions_and_gains_by_way_without_charging_replay() {
+        let store = a_store("ways");
+        let mut excel = Pretend::new(|n| n.first().is_some_and(|x| *x > 1000.0), |_| false);
+        for seed in [1, 2] {
+            let before = excel.alone;
+            let (visit, stop) = go("ROUND", &store, &mut excel, seed);
+            assert!(stop.is_none());
+            let ways = || visit.ways.values();
+            assert!(visit.ways.contains_key("ordinary"));
+            assert!(!visit.ways.contains_key("kept"));
+            assert_eq!(ways().map(|w| w.asked).sum::<usize>(), visit.asked);
+            assert_eq!(ways().map(|w| w.gained).sum::<usize>(), visit.gained.unwrap());
+            assert_eq!(ways().map(|w| w.attempts).sum::<usize>(), visit.asked + visit.cuts + excel.alone - before);
+            assert!((ways().map(|w| w.excel_seconds).sum::<f64>() - visit.excel_seconds).abs() < 1e-9);
+        }
+        let mut old = serde_json::to_value(&store.visits()[0]).unwrap();
+        old.as_object_mut().unwrap().remove("ways");
+        assert!(serde_json::from_value::<Visit>(old).unwrap().ways.is_empty());
+        std::fs::remove_dir_all(&store.folder).unwrap();
+    }
+
+    #[test]
     fn a_difference_is_found_made_simple_recorded_once_and_what_agrees_is_settled() {
         let store = a_store("difference");
         let mut excel = Pretend::new(|n| n.first().is_some_and(|x| *x > 1000.0), |_| false);
@@ -767,6 +817,8 @@ mod tests {
         let (visit, stop) = go("SQRT", &store, &mut excel, 1);
         assert!(matches!(stop, Some(Stop::Service(Failure::Timeout))), "{visit:?}");
         assert!(store.findings().is_empty() && excel.misses == 1);
+        assert!(visit.ways.values().any(|way| way.attempts > 0 && way.excel_seconds > 0.0));
+        assert!(visit.ways.values().all(|way| way.asked == 0 && way.gained == 0));
         std::fs::remove_dir_all(&store.folder).unwrap();
     }
 
@@ -779,12 +831,17 @@ mod tests {
         assert!(stop.is_none(), "{visit:?}");
         assert!(visit.asked > 48 && visit.agreed == visit.asked && visit.settled > 0, "{visit:?}");
         assert_eq!((excel.misses, excel.alone), (1, 0));
+        assert!(visit.ways.values().map(|way| way.attempts).sum::<usize>() > visit.asked);
+        assert_eq!(visit.ways.values().map(|way| way.asked).sum::<usize>(), visit.asked);
 
         // The cases of an earlier run's late sheet are asked as others are.
         let cases: Vec<Case> = store.kept("ROUND").into_iter().map(|kept| kept.case).cycle().take(40).collect();
         store.suspect("ROUND", &cases).unwrap();
         let (visit, stop) = go("ROUND", &store, &mut excel, 2);
         assert!(stop.is_none() && visit.asked >= 40 && excel.misses == 1, "{visit:?}");
+        assert_eq!(visit.ways["suspect"].asked, 40);
+        assert_eq!(visit.ways["suspect"].gained, 0);
+        assert_eq!(visit.ways.values().map(|way| way.gained).sum::<usize>(), visit.gained.unwrap());
         assert!(store.suspected().is_empty() && store.findings().is_empty());
         std::fs::remove_dir_all(&store.folder).unwrap();
     }

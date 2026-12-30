@@ -78,6 +78,10 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    source file or family) forward in the queue and gives them its values. The queue also counts use, changed code, time since
    the last visit, behaviour not yet settled, and what a second of Excel's time gave in the function's last three visits,
    drawn towards that of functions with the same traits. One visit in four goes to the function that has waited longest.
+   The service reads at most 64 rows and 64 columns of a spill. The fuzzer checks both dimensions
+   of the local result, including for the everyday sample and neighbours of a difference. Excel
+   can spill a different size. A spill it cannot return still counts as unread.
+
 5. **Excel is asked sheets of up to 128 cases** (32 after a deadline missed within the hour, 16 after a second), behind all
    other work, and never a case with a record of stopping it (`cell_never.rs`, `fuzz/known.rs`). When a sheet misses its
    deadline an easy question shows whether the machine is under load; then no case is blamed and the run waits.
@@ -106,6 +110,13 @@ A folder, `~/function-fuzzer` unless given:
 | `published.jsonl` | The findings already kept as tests |
 | `PAUSE` | Put there by anyone: nothing is asked while it is there, and a run ends |
 
+The `ways` in each new visit give the counts by generator. `asked` counts returned questions before
+simplification and `gained` counts the behaviours newly settled by those answers. `attempts` includes
+failed requests, reductions and confirmations. Each row gets an equal share of a shared sheet's
+Excel time. Service checks count only towards the visit total. Read the arm on each finding to
+identify its generator. Several records can have the same cause.
+
+The weights in `arms.tsv` include local work and fade with time. Use the visits to measure a run.
 Matching answers are not stored beyond the kept cases: asking again is cheaper.
 
 `cargo xtask fuzz smart recheck` judges all findings with the present code, without Excel, and lists those still open.

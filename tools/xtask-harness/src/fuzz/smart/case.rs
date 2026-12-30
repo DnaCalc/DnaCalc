@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 /// The rows a probe on a sheet of many has to itself: its arguments' and those its answer may spill over.
-/// The service reads back at most 64 rows of a spill.
+/// The service reads back at most 64 rows and 64 columns of a spill.
 pub const BAND: usize = 70;
 
 const LAST_COLUMN: u32 = 16_384;
