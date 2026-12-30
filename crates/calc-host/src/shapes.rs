@@ -490,7 +490,7 @@ impl CopiedShape {
 
     /// The object of that identity to copy. One DNA Calc only keeps as the file stores it has no copy.
     pub(crate) fn take(host: &HostState, sheet: SheetId, id: u32) -> Result<Self, String> {
-        let shapes = Frame::new(host, sheet).current(host, host.shapes(sheet));
+        let shapes = Frame::new(host, sheet).current(host, sheet);
         let shape = shapes.iter().find(|shape| shape.id == id).ok_or_else(|| refusal("The shape no longer exists"))?;
         if shape.kept.is_some() || contains_kept(shape) {
             return Err(refusal("Ink, SmartArt, an OLE or an ActiveX object cannot be copied yet"));
@@ -592,7 +592,7 @@ pub(crate) fn macro_of_book(name: &mut Option<String>, book: Option<&str>) {
 
 /// The objects of `sheet` for a copy of the whole sheet: each keeps its name, its place and its number.
 pub(crate) fn for_sheet_copy(host: &HostState, sheet: SheetId) -> Result<Vec<Shape>, String> {
-    let mut shapes = Frame::new(host, sheet).current(host, host.shapes(sheet));
+    let mut shapes = Frame::new(host, sheet).current(host, sheet);
     for shape in &mut shapes {
         // What the file has of an ActiveX control goes apart ([`crate::SheetCopy`]).
         let control = shape.kept.as_deref() == Some("ActiveX control");
@@ -1933,7 +1933,7 @@ pub(crate) fn prepare(
     // The file's own top-level objects, by identity (a deleted one's identity is never issued again, so one is
     // stored while it is at the top level with its kind): a stored one's rectangle is its anchor's.
     let originals = &Stored::of(host, sheet);
-    let shapes = changed(host, sheet, frame.current(host, host.shapes(sheet)), originals, host.next_drawing_id(sheet), change)?;
+    let shapes = changed(host, sheet, frame.current(host, sheet), originals, host.next_drawing_id(sheet), change)?;
     finish(host, sheet, &frame, originals, shapes)
 }
 
@@ -2235,7 +2235,7 @@ pub(crate) fn changed(
             }
             without_equations(shape)?;
             // A text of its own takes the place of a cell's.
-            shape.text_link = None;
+            (shape.text_link, shape.text_link_now) = (None, false);
             // Excel (Q8): a carriage return or CR LF starts a paragraph; a bare line feed stays in
             // its paragraph.
             let normalized = text.replace("\r\n", "\r");
@@ -2251,7 +2251,7 @@ pub(crate) fn changed(
                 return Err(refusal("Only a shape or text box holds text"));
             }
             without_equations(shape)?;
-            shape.text_link = None;
+            (shape.text_link, shape.text_link_now) = (None, false);
             shape.text = paragraphs.iter().any(|text| !text.is_empty()).then_some(paragraphs);
             shape.body = *body;
         }
@@ -2262,6 +2262,7 @@ pub(crate) fn changed(
             }
             without_equations(shape)?;
             // What the cell shows now is kept in the file, as a reader without the cells has it.
+            shape.text_link_now = link.is_some();
             shape.text_link = link;
             let shown = host.shown_shape(sheet, shape).text.clone();
             shape.text = shown;
@@ -2890,12 +2891,14 @@ impl Frame {
 
     /// The objects as they are now: anchors moved, and a shape of this session (not the file's) has its transform
     /// from where its anchor puts it.
-    fn current(&self, host: &HostState, shapes: &[Shape]) -> Vec<Shape> {
-        let mut shapes = shapes.to_vec();
+    fn current(&self, host: &HostState, sheet: SheetId) -> Vec<Shape> {
+        let mut shapes = host.shapes(sheet).to_vec();
+        if !host.axis_edits.is_empty() {
+            shapes.iter_mut().for_each(|shape| links_now(host, sheet, shape));
+        }
         if self.0.is_empty() {
             return shapes;
         }
-        let sheet = self.0[0].sheet();
         let stored = Stored::of(host, sheet);
         for s in &mut shapes {
             if !s.made && let Some(anchor) = self.map_anchor(&s.anchor, s.edit_as.as_deref(), false) {
@@ -2944,6 +2947,23 @@ impl Frame {
                 .ok_or_else(|| refusal("Save and reopen before placing a shape in rows or columns inserted since the file was opened"))?;
         }
         Ok(now)
+    }
+}
+
+/// Has the shape and those in it name the cells they show where those are now, so that a copy, or a group it goes into,
+/// does. What holds an object that the save keeps as it is stays.
+fn links_now(host: &HostState, sheet: SheetId, shape: &mut Shape) {
+    if !shape.shows_a_cell() || shape.kept.is_some() || contains_kept(shape) {
+        return;
+    }
+    if let Some(link) = host.shape_text_link(sheet, shape) {
+        (shape.text_link, shape.text_link_now) = (Some(link), true);
+    }
+    let made = shape.made;
+    for child in &mut shape.children {
+        let own = std::mem::replace(&mut child.made, made);
+        links_now(host, sheet, child);
+        child.made = own;
     }
 }
 
@@ -3092,7 +3112,7 @@ pub(crate) fn kept_sizes(host: &HostState, sheet: SheetId, edits: &[CellEdit]) -
         (kept != *anchor).then_some(kept)
     };
     let frame = Frame::new(host, sheet);
-    let mut shapes = frame.current(host, host.shapes(sheet));
+    let mut shapes = frame.current(host, sheet);
     let mut any = false;
     for s in &mut shapes {
         // A kept object stays as the file stores it (its save refuses an edit).

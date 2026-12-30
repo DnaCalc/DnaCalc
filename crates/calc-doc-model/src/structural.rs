@@ -671,13 +671,14 @@ impl ModelRoot {
         // this session moves here (dc-nje6x).
         for (sheet, shapes) in definitions.all_shapes() {
             let mut shapes = shapes.to_vec();
-            for shape in shapes.iter_mut().filter(|shape| shape.made) {
-                for text in shape.text_links_mut() {
+            for shape in &mut shapes {
+                for text in shape.current_text_links_mut() {
                     if let Some(moved) = rewriter.name(self, text, NameScope::Sheet(sheet), &change) {
                         *text = moved;
                     }
                 }
-                if sheet == edit.sheet()
+                if shape.made
+                    && sheet == edit.sheet()
                     && let Some(anchor) = moved_anchor(edit, &shape.anchor, shape.edit_as.as_deref())
                 {
                     shape.anchor = anchor;

@@ -1097,7 +1097,8 @@ pub(crate) fn add_with(
             Some(_) => {
                 let stored = distinct(super::super::strings::read_part(package, &drawing)?);
                 let edited = super::stored::edit_with_charts(&stored, edits, &chart_map, &deleted, &names)?;
-                let body = moved_part(edited, &drawing, source, structural)?;
+                let moved = crate::xml::XmlPart::new(drawing.clone(), moved_part(edited, &drawing, source, structural)?, crate::xml::XmlLimits::default());
+                let body = super::stored::with_current_links(&moved, edits)?;
                 xml = xml.with_bytes(body);
             }
             None => {

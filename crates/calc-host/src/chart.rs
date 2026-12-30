@@ -1345,7 +1345,7 @@ impl HostState {
     /// The cell whose text a shape shows, as `=Sheet1!$A$1`, where it stands now.
     pub(crate) fn shape_text_link(&self, sheet: SheetId, shape: &calc_doc_model::Shape) -> Option<String> {
         let link = shape.text_link.as_ref()?;
-        let still = shape.made || self.axis_edits.is_empty();
+        let still = shape.made || shape.text_link_now || self.axis_edits.is_empty();
         Some(if still { link.clone() } else { self.moved_reference(self.model(), link, sheet, 0) })
     }
 
