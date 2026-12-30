@@ -28008,6 +28008,43 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // S came when the menu had just got the keyboard, before the E that had waited for it, and sorted the rows. The keys
+    // after a submenu's went to the sheet.
+    Case {
+        name: "Classic keeps a key behind those that wait for a filter's menu",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Region\u{e007}West\u{e007}North\u{e007}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A3]", "North")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e009}\u{e008}l\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=A1]", "data-filter-header", "true")),
+            Action::Wait(Check::Js("a key arrives as the menu gets the keyboard", r#"(() => {
+                window.dnaPress = (key, more = {}) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more }));
+                window.dnaQuick = (first, later) => {
+                    const { port1, port2 } = new MessageChannel();
+                    port1.onmessage = () => {
+                        if (document.activeElement.closest('#dna-column-entry-list')) dnaPress(later);
+                        else port2.postMessage(0);
+                    };
+                    dnaPress('ArrowDown', { altKey: true });
+                    first.forEach(key => dnaPress(key));
+                    if (later) port2.postMessage(0);
+                };
+                dnaQuick(['e'], 's');
+                return true;
+            })()"#)),
+            Action::Wait(Check::Js("the search has the letter", "document.activeElement.closest('#dna-column-entry-list') && document.activeElement.value === 's'")),
+            Action::Wait(Check::Js("Enter applies the search", "(dnaPress('Enter'), true)")),
+            Action::WaitWorkbook(Check::Js("the row with North is hidden", "!document.querySelector('[data-cell=A3]')?.getBoundingClientRect().height")),
+            Action::Wait(Check::Text("[data-cell=A2]", "West")),
+            Action::Wait(Check::Js("many keys go to a submenu", "(dnaQuick(['f', ...Array(30).fill('ArrowDown')]), true)")),
+            // Four times around the seven entries, and two further.
+            Action::Wait(Check::Js("the third entry of the submenu has the keyboard", "document.activeElement.closest('[data-depth=\"1\"]') && document.activeElement.innerText === 'Begins With…'")),
+            Action::Wait(Check::Value("name-box", "A1")),
+        ],
+        checks: &[Check::Text("[data-cell=A1]", "Region"), Check::Text("[data-cell=A2]", "West"), Check::Absent("[data-dnacalc=refusal]")],
+    },
     // The parts of a chart: chosen by clicks, written in, taken away, and its cells outlined on the sheet.
     Case {
         name: "Classic chooses, deletes and writes in the parts of a chart",
