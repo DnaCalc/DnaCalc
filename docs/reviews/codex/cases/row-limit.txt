@@ -1,0 +1,19 @@
+# restating row two's maximum | =B2:False/=B2:False/=B1:True/=B3:True/0:=B2:False
+Dim s, f, v
+Set s = ThisWorkbook.Worksheets("Data")
+s.Range("A1:A3").Value2 = 40
+s.Range("B1").Value2 = 60: s.Range("B2").Value2 = 17: s.Range("B3").Value2 = 90
+s.Range("A1:A3").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlLessEqual, "=B1"
+Application.CalculateFullRebuild
+Set v = s.Range("A2").Validation
+r = v.Formula1 & ":" & v.Value
+v.Modify xlValidateWholeNumber, xlValidAlertStop, xlLessEqual, v.Formula1
+Application.CalculateFullRebuild
+r = r & "/" & v.Formula1 & ":" & v.Value
+r = r & "/" & s.Range("A1").Validation.Formula1 & ":" & s.Range("A1").Validation.Value
+r = r & "/" & s.Range("A3").Validation.Formula1 & ":" & s.Range("A3").Validation.Value
+s.Range("C2").Value2 = 0
+If v.Value Then s.Range("C2").Value2 = s.Range("A2").Value2
+f = ThisWorkbook.Path & "\limits.xlsm": ThisWorkbook.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data")
+r = r & "/" & s.Range("C2").Value2 & ":" & s.Range("A2").Validation.Formula1 & ":" & s.Range("A2").Validation.Value
