@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **1123 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1151 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 1123 or select a group](#run-from-the-repository-root).
+[Run all 1151 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,78 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### What reaches a formula when it selects a 3-D reference
+
+[Microsoft's 3-D reference guide](https://support.microsoft.com/en-us/excel/create-a-3-d-reference-to-the-same-cell-range-on-multiple-worksheets) describes the same address across worksheets and how moving tabs changes membership. [Exceljet](https://exceljet.net/formulas/combine-data-in-multiple-worksheets) shows how to combine data from several tabs with VSTACK. [Microsoft's CHOOSE examples](https://support.microsoft.com/en-us/excel/functions/choose-function) include returning ranges. We tested what happens when a reference to several tabs passes through a branch, a local variable or a workbook name. The [compiler's treatment of LAMBDA and LET](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/compile.rs#L1850-L1867) and [handling of names](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/compile.rs#L2541-L2599) suggested further comparisons. The outcomes below are our own Excel readings.
+
+**Selecting sheets through a branch**
+
+* In [select](ms-inorder-select/scenario.json), North!A1 is 1 and East!A1 is 2. Both engines open with zero for `=SUM(IF(North!B1,North:East!A1,0))`. At step 1 set North!B1 to 1. Excel returns 3 and DNA Calc returns `#REF!`. After changing East!A1 to 5, Excel returns 6 and DNA Calc still gives `#REF!`. Switching off restores agreement. [SUM without IF](ms-inorder-direct/scenario.json) and [IF with an ordinary two-cell range](ms-inorder-single/scenario.json) agree.
+* [Branches](ms-inorder-branches/scenario.json) separates the true and false arguments. With the span in the false argument, the sum on open is 3 in Excel and `#VALUE!` in DNA Calc. Selecting it through CHOOSE at step 1 gives the same split. When the true argument is selected, Excel's SHEETS returns 2 even though ISREF returns FALSE. COUNT returns 2 in Excel and 0 in DNA Calc.
+* [Error handling](ms-inorder-recover/scenario.json) shows the same 3 versus `#VALUE!` at step 1 for the fallback in IFERROR and IFNA. Put the span first instead and both engines give 17 for IFERROR and `#REF!` for IFNA. [IFS](ms-inorder-tests/scenario.json) differs even when the test is false. Excel takes the default 0 on open and DNA Calc gives `#VALUE!`. When true both give `#VALUE!`. SWITCH agrees in both states.
+* [Consumers](ms-inorder-consumers/scenario.json) shows why the caller matters. At step 1 the selected result alone gives Excel `#VALUE!`, inside SUM it gives 3 and adding zero gives `#VALUE!`. DNA Calc returns `#REF!` for all three. The [driver](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/tools/excel-session/scenario-job.ps1#L215-L222) writes Formula for `type` and Formula2 for `formula`. At step 2 Excel shows a leading `@` and returns `#REF!` for the standalone result. DNA Calc shows no `@`, so LEN of the formula text is 30 in Excel and 29 in DNA Calc. Writing Formula2 restores its original error.
+
+**Which expression supplies the cells**
+
+* [LET](ms-inorder-let/scenario.json) binding the span to t gives 3 in Excel and `#REF!` in DNA Calc whether SUM runs inside LET or outside it. Using the span as the final LET expression instead gives 3 and `#VALUE!`. Both can sum the span directly in the body.
+* In [LAMBDA](ms-inorder-lambda/scenario.json) passing the span to a parameter for SUM gives 3 and `#VALUE!` on open. Passing the workbook name for the same cells gives 3 and `#REF!`. Summing the literal reference in the body agrees. [Redefining Parts](ms-inorder-defined/scenario.json) to select the span using IF affects SUM, SHEETS and VSTACK at step 2. Restoring the plain definition brings all three back into agreement.
+
+**Sheet order, spill size and calculation scope**
+
+* [Orders](ms-inorder-orders/scenario.json) selects all four sheets at step 1. Moving East after West at step 2 changes Excel's CONCAT from 1248 to 1428 and its NPV from about 11.03135 to 11.18161 (binary64 `4026100d2619a219` to `40265cfc6a612eb3`). DNA Calc gives `#REF!` through IF. Without IF both engines follow the new order and the count stays at four. The [move step](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/tools/excel-session/scenario-job.ps1#L247-L254) actually moves the tab in each direction.
+* In [manual mode](ms-inorder-manual/scenario.json) the input changes at step 2. Calculating A1 at step 3 spills four numbers in Excel and gives `#REF!` in DNA Calc. Only at step 4 do the readers update. Excel reports four rows and sum 15. After the move, calculating Grid at step 6 gives `1/4/2/8` in Excel. Turning off the branch and calculating restores agreement. In [shrink](ms-inorder-shrink/scenario.json) the selected list differs at step 1. Deleting East at step 2 reduces it to North alone and restores agreement even with the branch still selected.
+* [Compact](ms-inorder-compact/scenario.json) opens with a blank sheet and an error between the two endpoints. TOCOL with ignore mode 3 through LET yields 1, 2 and 7 in Excel and `#REF!` in DNA Calc. A direct TOCOL agrees as both interior sheets receive values and trade places. Replacing the LET formula with the direct call restores agreement.
+
+**When an endpoint needs quotes**
+
+* [Opened](ms-inorder-opened/scenario.json) starts with Parts defined as `='One End:East'!$A$1`. Both sum the literal span to 3. Through Parts, Excel gives 3 for SUM, 2 for SHEETS and two rows for VSTACK. DNA Calc gives `#REF!` for each. Renaming One End to North at step 2 restores agreement. Restoring the space brings the errors back.
+* [Apostrophe](ms-inorder-apostrophe/scenario.json) reproduces the failure at step 1 on the last tab. A [simple rename](ms-inorder-simple/scenario.json) agrees. In [interior](ms-inorder-interior/scenario.json) the name and its alias work when an interior tab gets a space. Renaming an endpoint at step 3 changes the named sums to 24 and `#REF!`. In [manualquote](ms-inorder-manualquote/scenario.json) the first difference appears when calculating just A1 at step 3.
+* [Rewrite](ms-inorder-rewrite/scenario.json) isolates the address spelling. At step 1 SUM through Parts gives 3 and `#REF!`. At step 2 keep the quoted tabs and use `$A$1:$A$1` for the same cell. The sum, sheet count and spill agree. Switching back to `$A$1` at step 4 gives 11 and `#REF!`. Steps 5 and 6 repeat the switch. The [explicit range control](ms-inorder-double/scenario.json) agrees throughout.
+
+**An extra pair of parentheses changes what North means**
+
+* [Extra](ms-inorder-extra/scenario.json) opens with `=SUM((North:East!A1))` in the Excel Formula2 reading. The saved worksheet XML contains `SUM((North:'East'!A1))`. DNA Calc initially keeps those quotes. Both values are `#NAME?`. Writing the Excel spelling back via Formula2 at step 1 leaves Excel at `#NAME?` and changes DNA Calc to `#REF!`. At step 3, with the last tab renamed Far Side, FORMULATEXT shows `North:'Far Side'!A1` in Excel and `'North:Far Side'!A1` in DNA Calc. Removing the extra parentheses restores agreement. [Normal](ms-inorder-normal/scenario.json) uses standard syntax throughout.
+* [Entered](ms-inorder-entered/scenario.json) defines the workbook name North as East!A2 at step 2, after re-entry. Excel sums East!A1:A2 to 22 and then 10 when A2 changes. DNA Calc stays at `#REF!`. The ordinary span still sums to 3. [Saved](ms-inorder-saved/scenario.json) defines North before re-entry. Both compute 22 and then 10 until the formula is re-entered at step 3.
+* [Different sheets](ms-inorder-different/scenario.json) first points the name at North!A2. At step 2 Excel gives `#VALUE!` and DNA Calc gives `#REF!`. Point the name back to East!A2 and Excel gets 22. In [retitle](ms-inorder-retitle/scenario.json) changing the first tab name leaves the token North in Excel's grouped expression while the ordinary span follows the rename. After re-entry, at step 5, DNA Calc changes North to First in both expressions. In [namegroup](ms-inorder-namegroup/scenario.json) adding parentheses to the definition of Parts itself at step 1 gives `#NAME?` and `#REF!`. Restoring the ungrouped definition restores agreement.
+
+
+```powershell
+cargo xtask scenario --case ms-inorder-apostrophe --case ms-inorder-branches --case ms-inorder-compact --case ms-inorder-consumers --case ms-inorder-defined --case ms-inorder-different --case ms-inorder-direct --case ms-inorder-double --case ms-inorder-entered --case ms-inorder-extra --case ms-inorder-interior --case ms-inorder-lambda --case ms-inorder-let --case ms-inorder-manual --case ms-inorder-manualquote --case ms-inorder-namegroup --case ms-inorder-normal --case ms-inorder-opened --case ms-inorder-orders --case ms-inorder-recover --case ms-inorder-retitle --case ms-inorder-rewrite --case ms-inorder-saved --case ms-inorder-select --case ms-inorder-shrink --case ms-inorder-simple --case ms-inorder-single --case ms-inorder-tests --out target/three-d-branches
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `727c33869171` were compared across 28 workbooks and 207 states. Of 868 formula readings, 654 matched and 214 differed. A fresh Excel session reproduced all 207 states in 28 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / SHEETS function](https://support.microsoft.com/en-us/excel/functions/sheets-function) | [ms-inorder-apostrophe](ms-inorder-apostrophe/scenario.json) | Give the last endpoint an apostrophe. Change its value and restore the tab name. | 16 | 0 |
+| [Microsoft / IF function](https://support.microsoft.com/en-us/excel/functions/if-function) | [ms-inorder-branches](ms-inorder-branches/scenario.json) | Select the same cells in opposite branches and by index. Count the selected sheets. | 13 | 0 |
+| [Microsoft / TOCOL function](https://support.microsoft.com/en-us/excel/functions/tocol-function) | [ms-inorder-compact](ms-inorder-compact/scenario.json) | Flatten a rectangle through a LET variable. Ignore blank and error cells on interior sheets. | 12 | 0 |
+| [Microsoft / IF function](https://support.microsoft.com/en-us/excel/functions/if-function) | [ms-inorder-consumers](ms-inorder-consumers/scenario.json) | Use the selected span directly, in arithmetic and through SUM. Change how the formula is entered. | 10 | 0 |
+| [Microsoft / SHEETS function](https://support.microsoft.com/en-us/excel/functions/sheets-function) | [ms-inorder-defined](ms-inorder-defined/scenario.json) | Redefine the workbook name as an IF result. Change the inputs and restore the direct reference. | 12 | 0 |
+| [Microsoft / 3-D references](https://support.microsoft.com/en-us/excel/create-a-3-d-reference-to-the-same-cell-range-on-multiple-worksheets) | [ms-inorder-different](ms-inorder-different/scenario.json) | Point North at the other sheet before re-entry and then point it back to East. | 6 | 0 |
+| [Microsoft / 3-D references](https://support.microsoft.com/en-us/excel/create-a-3-d-reference-to-the-same-cell-range-on-multiple-worksheets) | [ms-inorder-direct](ms-inorder-direct/scenario.json) | Sum the same span without IF and repeat the edits. | 0 | 0 |
+| [Microsoft / 3-D references](https://support.microsoft.com/en-us/excel/create-a-3-d-reference-to-the-same-cell-range-on-multiple-worksheets) | [ms-inorder-double](ms-inorder-double/scenario.json) | Keep the explicit one-cell range throughout the endpoint rename. | 0 | 0 |
+| [Microsoft / 3-D references](https://support.microsoft.com/en-us/excel/create-a-3-d-reference-to-the-same-cell-range-on-multiple-worksheets) | [ms-inorder-entered](ms-inorder-entered/scenario.json) | Re-enter the grouped expression before defining North as a cell on East. Change the named cell and delete the name. | 8 | 0 |
+| [Microsoft / 3-D references](https://support.microsoft.com/en-us/excel/create-a-3-d-reference-to-the-same-cell-range-on-multiple-worksheets) | [ms-inorder-extra](ms-inorder-extra/scenario.json) | Re-enter the same sum with an extra pair of parentheses and rename the last tab. | 5 | 0 |
+| [Microsoft / SHEETS function](https://support.microsoft.com/en-us/excel/functions/sheets-function) | [ms-inorder-interior](ms-inorder-interior/scenario.json) | Rename an interior tab and then the first tab. Compare a name and its alias through an interior move. | 6 | 0 |
+| [Microsoft / LAMBDA function](https://support.microsoft.com/en-us/excel/functions/lambda-function) | [ms-inorder-lambda](ms-inorder-lambda/scenario.json) | Pass the span to a LAMBDA, refer to it directly inside the body and pass the same cells via a name. | 12 | 0 |
+| [Microsoft / LET function](https://support.microsoft.com/en-us/excel/functions/let-function) | [ms-inorder-let](ms-inorder-let/scenario.json) | Move SUM inside and outside LET and compare a direct span with a local variable. | 12 | 0 |
+| [Microsoft / VSTACK function](https://support.microsoft.com/en-us/excel/functions/vstack-function) | [ms-inorder-manual](ms-inorder-manual/scenario.json) | Calculate a selected four-sheet list, then its readers. Move an interior sheet before sheet calculation. | 17 | 0 |
+| [Microsoft / SHEETS function](https://support.microsoft.com/en-us/excel/functions/sheets-function) | [ms-inorder-manualquote](ms-inorder-manualquote/scenario.json) | Rename the first endpoint in manual mode. Calculate one cell, then the entire sheet. | 9 | 0 |
+| [Microsoft / SHEETS function](https://support.microsoft.com/en-us/excel/functions/sheets-function) | [ms-inorder-namegroup](ms-inorder-namegroup/scenario.json) | After opening, enclose the span in parentheses in the name definition. Restore the definition. | 20 | 0 |
+| [Microsoft / 3-D references](https://support.microsoft.com/en-us/excel/create-a-3-d-reference-to-the-same-cell-range-on-multiple-worksheets) | [ms-inorder-normal](ms-inorder-normal/scenario.json) | Repeat the entry and tab changes with standard SUM syntax. | 0 | 0 |
+| [Microsoft / SHEETS function](https://support.microsoft.com/en-us/excel/functions/sheets-function) | [ms-inorder-opened](ms-inorder-opened/scenario.json) | Open a named span with a space in its first tab name. Remove and restore the space by renaming the tab. | 15 | 0 |
+| [Microsoft / NPV function](https://support.microsoft.com/en-us/excel/functions/npv-function) | [ms-inorder-orders](ms-inorder-orders/scenario.json) | Swap two interior tabs. Read the order and discounted value with and without IF. | 8 | 0 |
+| [Microsoft / IFERROR function](https://support.microsoft.com/en-us/excel/functions/iferror-function) | [ms-inorder-recover](ms-inorder-recover/scenario.json) | Pass a span as the fallback for an error or as the expression being checked. | 4 | 0 |
+| [Microsoft / 3-D references](https://support.microsoft.com/en-us/excel/create-a-3-d-reference-to-the-same-cell-range-on-multiple-worksheets) | [ms-inorder-retitle](ms-inorder-retitle/scenario.json) | Rename the first tab before and after re-entry. Compare the grouped formula with the ordinary span. | 7 | 0 |
+| [Microsoft / SHEETS function](https://support.microsoft.com/en-us/excel/functions/sheets-function) | [ms-inorder-rewrite](ms-inorder-rewrite/scenario.json) | Rewrite a quoted single address as an explicit range with identical start and end cells. Toggle between the two definitions. | 9 | 0 |
+| [Microsoft / 3-D references](https://support.microsoft.com/en-us/excel/create-a-3-d-reference-to-the-same-cell-range-on-multiple-worksheets) | [ms-inorder-saved](ms-inorder-saved/scenario.json) | Define North first. Edit the named cell and re-enter the same formula. | 5 | 0 |
+| [Microsoft / IF function](https://support.microsoft.com/en-us/excel/functions/if-function) | [ms-inorder-select](ms-inorder-select/scenario.json) | Select the two-sheet reference, change its last value and switch back. | 2 | 0 |
+| [Microsoft / IF function](https://support.microsoft.com/en-us/excel/functions/if-function) | [ms-inorder-shrink](ms-inorder-shrink/scenario.json) | Remove one endpoint of a selected two-sheet list and change the remaining input. | 2 | 0 |
+| [Microsoft / SHEETS function](https://support.microsoft.com/en-us/excel/functions/sheets-function) | [ms-inorder-simple](ms-inorder-simple/scenario.json) | Change the first tab name to another simple word. Edit the same cell and restore the name. | 0 | 0 |
+| [Microsoft / IF function](https://support.microsoft.com/en-us/excel/functions/if-function) | [ms-inorder-single](ms-inorder-single/scenario.json) | Select an ordinary two-cell range through IF. | 0 | 0 |
+| [Microsoft / IFS function](https://support.microsoft.com/en-us/excel/functions/ifs-function) | [ms-inorder-tests](ms-inorder-tests/scenario.json) | Compare an unused IFS result with the default in SWITCH. Turn the first test on and off. | 4 | 0 |
 
 ### When a temperature prefix changes the spill size
 
@@ -2679,7 +2751,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 1123 cases against saved Excel readings.
+# Replay all 1151 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.

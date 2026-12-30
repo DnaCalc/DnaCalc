@@ -1,0 +1,35 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"ms-inorder-tests",
+ "scenario_sha256":"9108573161c578d5f44d93c7d7fbcc816eb03da550b9e33efd3bd1dbed40dfbd","book_sha256":"5b6b5db16cdba24b2e46266fc2d772cb037086e89b696a0e763965a7d574ef9e",
+ "environment":{"excel_version":"16.0","excel_build":"20729","excel_file_version":"16.0.20729.20116","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"statements","time":"2026-12-30T04:34:52Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"A1":"n:0000000000000000","B1":"n:0000000000000000"},"formulas":{"A1":"=SUM(IFS(North!B1,North:East!A1,TRUE,0))","B1":"=SUM(SWITCH(North!B1,1,North:East!A1,0))"},"spills":{}},
+   {"name":"North","cells":{"A1":"n:3ff0000000000000","B1":"n:0000000000000000"},"formulas":{},"spills":{}},
+   {"name":"East","cells":{"A1":"n:4000000000000000"},"formulas":{},"spills":{}}],
+   "counts":{"cells":5,"formulas":2,"spills":0},"digest":"974e21409b56f3cb492bded927d39817ccef5f99a3d88f4e2783e3797876d71c"},
+  {"step":1,"op":["set","North!B1",1],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"A1":"e:2015","B1":"e:2015"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"North","cells":{"B1":"n:3ff0000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"East","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":5,"formulas":2,"spills":0},"digest":"80c3301077c630ccb5a7cdf40992a0b9ea3cb75a1ed16cf4a8fc01b16b7d906f"},
+  {"step":2,"op":["set","East!A1",5],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"North","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"East","cells":{"A1":"n:4014000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":5,"formulas":2,"spills":0},"digest":"cd547a69d2ec017d9f80fbd4e4db46f8282a8dc2010527dfe6ee4ea83d27ea55"},
+  {"step":3,"op":["set","North!B1",0],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"A1":"n:0000000000000000","B1":"n:0000000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"North","cells":{"B1":"n:0000000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"East","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":5,"formulas":2,"spills":0},"digest":"d7ef1885047516c7e52d89b0eddfd51c9d0cc7b46360a3044e3455540c45f441"},
+  {"step":4,"op":"calculate-full","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"North","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"East","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":5,"formulas":2,"spills":0},"digest":"d7ef1885047516c7e52d89b0eddfd51c9d0cc7b46360a3044e3455540c45f441"},
+  {"step":5,"op":"calculate-rebuild","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"North","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"East","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":5,"formulas":2,"spills":0},"digest":"d7ef1885047516c7e52d89b0eddfd51c9d0cc7b46360a3044e3455540c45f441"}
+ ]}

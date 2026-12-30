@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-inorder-let",
+  "shape": [
+    "inorder"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "LET function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/let-function",
+    "statement": "LET assigns local names to calculation results. Compare binding a span with using it in the final expression."
+  },
+  "description": "Move SUM inside and outside LET and compare a direct span with a local variable.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=LET(t,North:East!A1,SUM(t))",
+          "A2": "=SUM(LET(t,North:East!A1,t))",
+          "A3": "=SUM(LET(t,1,North:East!A1))",
+          "B1": "=LET(t,1,SUM(North:East!A1))"
+        }
+      },
+      {
+        "name": "North",
+        "cells": {
+          "A1": 1
+        }
+      },
+      {
+        "name": "East",
+        "cells": {
+          "A1": 2
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","East!A1",5],
+    ["formula","Grid!A1","=SUM(North:East!A1)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
