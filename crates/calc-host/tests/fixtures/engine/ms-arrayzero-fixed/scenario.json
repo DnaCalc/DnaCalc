@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-arrayzero-fixed",
+  "shape": [
+    "arrayzero"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Floating-point arithmetic, Example when a value reaches zero",
+    "url": "https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result",
+    "statement": "Excel may compensate when addition or subtraction yields a result close to zero. Test which elements receive this adjustment when the formula returns multiple results."
+  },
+  "description": "Compare a fixed legacy array, a dynamic spill, a bracketed fixed array and a single-cell calculation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 52,
+          "B1": "=2^A1",
+          "B2": "=B1+1",
+          "B3": "=B1+2",
+          "D1": "=B2:B3-B1",
+          "H1": "=B2-B1",
+          "H2": "=SUM(D1#)",
+          "H3": "=SUM(E1:E2)",
+          "H4": "=SUM(F1:F2)"
+        },
+        "arrays": [
+          [
+            "E1:E2",
+            "=B2:B3-B1"
+          ],
+          [
+            "F1:F2",
+            "=(B2:B3-B1)"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",49],
+    ["set","Grid!A1",52],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-matchgrid-number",
+  "shape": [
+    "matchgrid"
+  ],
+  "source": {
+    "author": "PCRE2 project",
+    "section": "pcre2api, Creating a new string with substitutions",
+    "url": "https://pcre.org/current/doc/html/pcre2api.html",
+    "statement": "PCRE2 extended replacement text accepts a group number or name in Python-style angle brackets after backslash g. Test which forms Excel and DNA Calc actually accept."
+  },
+  "description": "Replace one capture with the same group using three spellings. Remove the match and restore it.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a2",
+          "D1": "=REGEXREPLACE(A1,\"(a)2\",\"\\g<1>\")",
+          "D2": "=REGEXREPLACE(A1,\"(a)2\",\"$1\")",
+          "D3": "=REGEXREPLACE(A1,\"(a)2\",\"\\1\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1","a"],
+    ["set","Grid!A1","a2"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

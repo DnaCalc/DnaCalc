@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-matchgrid-trap",
+  "shape": [
+    "matchgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Translating between Range.Formula and Range.Formula2",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2",
+    "statement": "Excel translates between implicit intersection and array evaluation when reading, writing and saving formulas. Compare the saved expression with fresh entry through both interfaces."
+  },
+  "description": "Compare IFNA and IFERROR on the same horizontal spill without any error in it. Read the width inside and outside the spill columns.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B2": "=SEQUENCE(1,A1)",
+          "C5": "=COLUMNS(IFNA(B2#,9))",
+          "H3": "=COLUMNS(IFNA(B2#,9))",
+          "H4": "=COLUMNS(IFERROR(B2#,9))",
+          "H5": "=COLUMNS(B2#)",
+          "H6": "=FORMULATEXT(H3)",
+          "H7": "=COLUMNS(IFNA(SEQUENCE(1,A1),9))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["set","Grid!A1",3],
+    ["formula","Grid!H3","=COLUMNS(IFNA(B2#,9))"],
+    ["type","Grid!H3","=COLUMNS(IFNA(B2#,9))"],
+    ["formula","Grid!H3","=COLUMNS(IFNA(B2#,9))"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-arrayzero-matrix",
+  "shape": [
+    "arrayzero"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "adjust_final_sum at 727c33869",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/lib.rs#L159-L177",
+    "statement": "The scalar rule compares the binary exponent of the left operand with that of the result. Try the same comparison in a spill and exchange the operands."
+  },
+  "description": "Add a row of negative operands to a column of positive operands. Compare opposite operand orders across both dimensions.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "B1": "=2^52",
+          "B2": "=B1-A1",
+          "B3": "=B1+A1",
+          "C1": "=-B1",
+          "D1": "=-B1-8",
+          "F1": "=B2:B3+C1:D1",
+          "I1": "=C1:D1+B2:B3",
+          "L1": "=B2+C1",
+          "L2": "=C1+B2",
+          "L3": "=SUM(F1#)",
+          "L4": "=SUM(I1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",8],
+    ["set","Grid!A1",16],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

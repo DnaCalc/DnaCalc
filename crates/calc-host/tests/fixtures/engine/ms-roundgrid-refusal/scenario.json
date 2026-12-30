@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-roundgrid-refusal",
+  "shape": [
+    "roundgrid"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "MOD with a subnormal dividend at 727c33869",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/rounding.rs#L772-L804",
+    "statement": "This implementation handles opposite signs by adjusting a small dividend by the divisor. Test a result immediately below the smallest normal magnitude."
+  },
+  "description": "Keep the second dividend an exact multiple. Compare separate evaluation with the same row inside the spill and a fallback.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": 1,
+          "A1": "=2^(-1022)",
+          "A3": "=A1-A1*(1+A2)",
+          "A4": "=A1*2",
+          "D1": "=MOD(A3:A4,A1)",
+          "E1": "=IFERROR(MOD(A3:A4,A1),77)",
+          "G1": "=MOD(A4,A1)",
+          "G2": "=D2",
+          "G3": "=IFERROR(D1,71)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",0.5],
+    ["set","Grid!A2",0.0625],
+    ["set","Grid!A2",0.03125],
+    ["set","Grid!A2",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

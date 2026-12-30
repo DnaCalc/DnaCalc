@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-roundgrid-fallback",
+  "shape": [
+    "roundgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "IFNA function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/ifna-function",
+    "statement": "IFNA supplies a fallback specifically for #N/A. Check whether it fires for the last item in an array of rounded values."
+  },
+  "description": "Compare inline and spilled values in IFNA and IFERROR. Trace a missing digit count into a sum.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1.25,
+          "A2": 2.75,
+          "B1": 0,
+          "B2": 1,
+          "A3": "=\"x\"",
+          "D1": "=ROUNDUP(A1:A3,B1:B2)",
+          "E1": "=IFNA(ROUNDUP(A1:A3,B1:B2),42)",
+          "F1": "=IFERROR(ROUNDUP(A1:A3,B1:B2),42)",
+          "G1": "=SUM(IFNA(D1#,42))",
+          "G2": "=SUM(IFERROR(D1#,42))",
+          "G3": "=SUM(E1#)",
+          "G4": "=SUM(F1#)",
+          "G5": "=SUM(--ISNA(D1#))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["clear","Grid!A3"],
+    ["formula","Grid!A3","=\"\""],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

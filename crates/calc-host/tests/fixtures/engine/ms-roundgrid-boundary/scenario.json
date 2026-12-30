@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-roundgrid-boundary",
+  "shape": [
+    "roundgrid"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "MOD with a subnormal dividend at 727c33869",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/rounding.rs#L772-L804",
+    "statement": "This implementation handles opposite signs by adjusting a small dividend by the divisor. Test a result immediately below the smallest normal magnitude."
+  },
+  "description": "Walk the divisor through the point where the adjusted remainder first reaches the smallest normal number. Compare error handling one step to either side.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": 1,
+          "A1": "=2^(-1022)",
+          "A3": "=A1-A1*(1+A2)",
+          "B1": "=A1",
+          "C1": "=MOD(A3,B1)",
+          "D1": "=IFERROR(C1,77)",
+          "D2": "=ERROR.TYPE(C1)",
+          "D3": "=IFERROR(C1*2^1022,-1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",0.5],
+    ["formula","Grid!B1","=A1*1.5"],
+    ["formula","Grid!B1","=A1*(1.5-2^(-52))"],
+    ["formula","Grid!B1","=A1*(1.5+2^(-52))"],
+    ["formula","Grid!B1","=A1*2"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
