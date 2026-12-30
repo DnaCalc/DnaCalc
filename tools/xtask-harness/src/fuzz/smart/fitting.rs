@@ -408,6 +408,11 @@ fn part(text: &str, rng: &mut Rng) -> String {
     letters.iter().skip(from).take(1 + rng.gen_range(3)).collect()
 }
 
+/// These functions select rows or columns of a table.
+pub(super) fn selects_axis(function: &str) -> bool {
+    matches!(function, "INDEX" | "TAKE" | "DROP" | "CHOOSECOLS" | "CHOOSEROWS")
+}
+
 /// Puts right what does not fit together in the arguments of an everyday call. One call in ten stays as drawn.
 pub fn fit(spec: &MergedSpec, out: &mut [Value], rng: &mut Rng) {
     if rng.chance(0.1) {
@@ -457,6 +462,36 @@ pub fn fit(spec: &MergedSpec, out: &mut [Value], rng: &mut Rng) {
     // A row or column the table has.
     if let Some(table) = out.first().filter(|arg| arg.get("range").is_some()).and_then(rows).or_else(|| out.get(1).and_then(rows)) {
         let (height, width) = (table.len() as i64, table.first().map_or(1, Vec::len) as i64);
+        // In a real table INDEX can return a whole row or column. A negative
+        // position selects from the other end in the newer array functions.
+        if selects_axis(function) && height > 1 && width > 1 && given >= 3 && rng.chance(0.7) {
+            let mut position = |n| whole(rng, 1, n) * if rng.chance(0.5) { 1.0 } else { -1.0 };
+            match function {
+                "INDEX" => {
+                    out[1] = hex_f64(whole(rng, 1, height));
+                    out[2] = hex_f64(whole(rng, 1, width));
+                    out[1 + rng.gen_range(2)] = hex_f64(0.0);
+                    if let Some(area) = out.get_mut(3) {
+                        *area = hex_f64(1.0);
+                    }
+                    return;
+                }
+                "TAKE" | "DROP" => {
+                    out[1] = hex_f64(position(height - 1));
+                    out[2] = hex_f64(position(width - 1));
+                    return;
+                }
+                "CHOOSECOLS" | "CHOOSEROWS" => {
+                    let n = if function == "CHOOSECOLS" { width } else { height };
+                    for arg in &mut out[1..] {
+                        *arg = hex_f64(position(n));
+                    }
+                    return;
+                }
+                _ => {}
+            }
+        }
+
         for (arg, value) in spec.args.iter().zip(out.iter_mut()).filter(|(arg, _)| arg.kind == HintArgKind::Integer) {
             let name = arg.name.to_ascii_lowercase();
             let most = match name.as_str() {
@@ -791,6 +826,46 @@ mod tests {
             }
             assert!(escaped, "{function} missed literal wildcard characters");
             assert!(function == "MATCH" || reverse, "{function} did not distinguish the two records");
+        }
+    }
+
+    #[test]
+    fn a_table_can_be_read_at_both_ends_or_by_whole_rows_and_columns() {
+        use crate::fuzz::smart::excel;
+        for function in ["INDEX", "TAKE", "DROP", "CHOOSECOLS", "CHOOSEROWS"] {
+            let cases: Vec<_> = everyday_cases(function, 71)
+                .into_iter()
+                .filter(|c| c.args.len() >= 3 && c.args[0]["range"].as_array().is_some_and(|rows| rows.len() <= 10))
+                .take(16)
+                .collect();
+            let answers = excel::ours(&cases, &excel::usual_settings());
+            let mut reached = [false; 2];
+            for (case, answer) in cases.iter().zip(&answers) {
+                let Some(input) = case.args[0]["range"].as_array() else { continue };
+                let Some(spill) = answer["spill"].as_array() else { continue };
+                let (h, w) = (input.len(), input[0].as_array().unwrap().len());
+                if h < 2 || w < 2 {
+                    continue;
+                }
+                let (r, c) = (spill.len(), spill[0].as_array().unwrap().len());
+                let positions: Vec<_> = case.args[1..].iter().filter_map(super::number).collect();
+                match function {
+                    "INDEX" => {
+                        reached[0] |= r == h && c == 1;
+                        reached[1] |= c == w && r == 1;
+                    }
+                    "TAKE" | "DROP" if r < h && c < w && positions.len() == 2 => {
+                        reached[0] |= positions[0] < 0.0;
+                        reached[1] |= positions[1] < 0.0;
+                    }
+                    "CHOOSECOLS" | "CHOOSEROWS" => {
+                        reached[0] |= positions.iter().any(|&n| n < 0.0);
+                        reached[1] |= positions.iter().any(|&n| n > 0.0);
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(reached, [true, true], "{function}");
         }
     }
 

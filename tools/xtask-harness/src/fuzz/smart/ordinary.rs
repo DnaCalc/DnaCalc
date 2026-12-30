@@ -318,7 +318,8 @@ pub fn arguments(spec: &MergedSpec, rng: &mut Rng) -> Vec<Value> {
     let rows = *rng.pick(&[2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 24, 30]);
     // Give a lookup a price or quantity to return besides the keys themselves.
     let lookup = matches!(spec.function.as_str(), "VLOOKUP" | "HLOOKUP");
-    let width = if rng.chance(if lookup { 0.8 } else { 0.35 }) { 2 + rng.gen_range(3) } else { 1 };
+    let selection = fitting::selects_axis(&spec.function);
+    let width = if rng.chance(if lookup || selection { 0.8 } else { 0.35 }) { 2 + rng.gen_range(3) } else { 1 };
     let mix = rng.gen_range(7);
     let along = if lookup { spec.function == "HLOOKUP" } else { rows <= 20 && rng.chance(0.2) };
     let table = Table { rows, mix, width, along };
