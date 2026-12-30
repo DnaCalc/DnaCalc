@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-arrayzero-mixed",
+  "shape": [
+    "arrayzero"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Floating-point arithmetic, Example when a value reaches zero",
+    "url": "https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result",
+    "statement": "Excel may compensate when addition or subtraction yields a result close to zero. Test which elements receive this adjustment when the formula returns multiple results."
+  },
+  "description": "Keep an error in the first row while a small difference in the second row changes. Compare the surviving child and the error-aware total.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 52,
+          "B1": "=2^A1",
+          "B2": "=NA()",
+          "B3": "=B1+2",
+          "D1": "=B2:B3-B1",
+          "E1": "=(B2:B3-B1)",
+          "G1": "=ERROR.TYPE(D1)",
+          "G2": "=D2",
+          "G3": "=SUM(IFERROR(D1#,0))",
+          "G4": "=B3-B1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",49],
+    ["set","Grid!A1",52],
+    ["formula","Grid!B2","=B1"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

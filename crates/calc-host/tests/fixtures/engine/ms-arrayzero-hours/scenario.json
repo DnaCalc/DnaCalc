@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-arrayzero-hours",
+  "shape": [
+    "arrayzero"
+  ],
+  "source": {
+    "author": "Microsoft Q&A",
+    "section": "Time arithmetics, subtracting times",
+    "url": "https://learn.microsoft.com/en-us/answers/questions/4856240/time-arithmetics-subtracting-times",
+    "statement": "A reader reports a difference when subtracting elapsed times and adding a final zero term. Check a vector of time balances and the signs a later formula observes."
+  },
+  "description": "Test a five-hour balance in opposite directions, read its sign and count rows flagged as early. Switch to an exact half day split.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 7,
+          "A2": 5,
+          "B1": "=TIME(12,0,0)-TIME(A1,0,0)",
+          "B2": "=A2/24",
+          "C1": "=TIME(A2,0,0)",
+          "C2": "=B1",
+          "D1": "=B1:B2-C1:C2",
+          "E1": "=IF(D1#<0,\"early\",\"ok\")",
+          "G1": "=B1-C1",
+          "G2": "=B2-C2",
+          "G3": "=COUNTIF(E1#,\"early\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",6],
+    ["set","Grid!A2",6],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
