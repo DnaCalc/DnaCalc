@@ -59,6 +59,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [A sales chart reopens labelled Costs](chart-label.md) when the title or axis is linked after inserting a row on another sheet | DNA Calc c9239e7d0 |
 | Open | [A sales chart loses both region names](series-pair.md) in the legend and all four column labels when the region comes from a second cell | DNA Calc 2bba8acff |
 | Open | [A macro copies Chart Title from a chart headed Revenue](title-reader.md) when the file has the link but no saved copy of the heading | DNA Calc 2bba8acff |
+| Open | [A macro drops kg from a label that still shows 12 kg](label-units.md) after only the source cells change format | DNA Calc 2bba8acff |
 | Open | [Deleting a blank row turns a falling sparkline into a rise](sparkline-sales.md) when the data is on a newly added sheet | DNA Calc 487f6c21b |
 | Open | [A monthly Board total splits by time of day](board-month.md) into two January lanes with partial totals | DNA Calc 851ef0fbf |
 | Open | [A pie groups exactly 25% with the amounts below 25%](pie-quarter.md) and shows 291 instead of 97 under Other | DNA Calc 2c1d3a83c |

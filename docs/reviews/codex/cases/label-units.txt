@@ -1,0 +1,29 @@
+# linked labels follow the cells | True:12 kg:12 kg/True:12:12
+Dim c As Chart, s As Series, w As Worksheet
+Set w = Worksheets("Data")
+w.Range("A1:B1").Value2 = Array("Month", "Weight")
+w.Range("A2:B2").Value2 = Array("Jan", 12): w.Range("A3:B3").Value2 = Array("Feb", 37)
+w.Range("B2:B3").NumberFormat = "0"" kg"""
+Set c = w.ChartObjects.Add(100, 50, 450, 225).Chart
+c.SetSourceData w.Range("A1:B3"), xlColumns: c.ChartType = xlColumnClustered
+Set s = c.SeriesCollection(1): s.HasDataLabels = True
+r = s.DataLabels.NumberFormatLinked & ":" & s.Points(1).DataLabel.Text & ":" & s.Points(1).DataLabel.Caption
+w.Range("B2:B3").NumberFormat = "General": Application.CalculateFullRebuild
+r = r & "/" & s.DataLabels.NumberFormatLinked & ":" & s.Points(1).DataLabel.Text & ":" & s.Points(1).DataLabel.Caption
+# labels keep their own unit when the cells stop showing it | False:12 kg:12 kg/False:12 kg:12 kg/12 kg:Weight 12 kg
+Dim c As Chart, s As Series, w As Worksheet, f As String
+Set w = Worksheets("Data")
+w.Range("A1:B1").Value2 = Array("Month", "Weight")
+w.Range("A2:B2").Value2 = Array("Jan", 12): w.Range("A3:B3").Value2 = Array("Feb", 37)
+w.Range("B2:B3").NumberFormat = "0"" kg"""
+Set c = w.ChartObjects.Add(100, 50, 450, 225).Chart
+c.SetSourceData w.Range("A1:B3"), xlColumns: c.ChartType = xlColumnClustered
+Set s = c.SeriesCollection(1): s.HasDataLabels = True: s.DataLabels.NumberFormat = "0"" kg"""
+r = s.DataLabels.NumberFormatLinked & ":" & s.Points(1).DataLabel.Text & ":" & s.Points(1).DataLabel.Caption
+w.Range("B2:B3").NumberFormat = "General": Application.CalculateFullRebuild
+r = r & "/" & s.DataLabels.NumberFormatLinked & ":" & s.Points(1).DataLabel.Text & ":" & s.Points(1).DataLabel.Caption
+w.Range("D1").NumberFormat = "@": w.Range("D1").Value2 = "Weight " & s.Points(1).DataLabel.Text
+f = ThisWorkbook.Path & "\weights.xlsm": ThisWorkbook.SaveCopyAs f
+Set w = Workbooks.Open(f).Worksheets("Data"): Application.CalculateFullRebuild
+Set s = w.ChartObjects(1).Chart.SeriesCollection(1)
+r = r & "/" & s.Points(1).DataLabel.Text & ":" & w.Range("D1").Value2
