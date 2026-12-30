@@ -15,6 +15,24 @@ Dim wb, w, k: Set w = Worksheets("Data"): Set wb = Workbooks.Add: wb.Worksheets(
 w.Range("A1").Formula = "=[other.xlsx]Sheet1!A1": w.Range("A2").Formula = "=SUM([other.xlsx]Sheet1!A1:A3)*2": ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\copy.xlsm": wb.Close False: Set k = Workbooks.Open(ThisWorkbook.Path & "\copy.xlsm"): r = k.Worksheets("Data").Range("A1").Value & "/" & k.Worksheets("Data").Range("A2").Value
 Set wb = Workbooks.Open(ThisWorkbook.Path & "\other.xlsx"): wb.Worksheets(1).Range("A1").Value = 7: r = r & "/" & k.Worksheets("Data").Range("A1").Value & "/" & k.Worksheets("Data").Range("A1").FormulaR1C1 & "/" & k.LinkSources(1)(1): k.Worksheets("Data").Range("B1").Formula = "=[linked.xlsx]Main!A1": k.SaveCopyAs ThisWorkbook.Path & "\copy2.xlsm": k.Close False: wb.Close False
 Set k = Workbooks.Open(ThisWorkbook.Path & "\copy2.xlsm"): r = r & "/" & UBound(k.LinkSources(1)): k.Close False
+# l_through_open_books | 33 11/63 21/123 41/9/123/True False 3/303 63 True
+Dim b(1 To 4), i, p: p = ThisWorkbook.Path & "\chain": Application.DisplayAlerts = False
+For i = 1 To 4: Set b(i) = Workbooks.Add(xlWBATWorksheet): b(i).Worksheets(1).Name = "S": b(i).SaveAs p & i & ".xlsx", 51: Next
+b(1).Worksheets(1).Range("A1").Value = 5: b(2).Worksheets(1).Range("A1").Formula = "=[chain1.xlsx]S!A1*2": b(3).Worksheets(1).Range("A1").Formula = "=[chain2.xlsx]S!A1+1": b(4).Worksheets(1).Range("A1").Formula = "=[chain3.xlsx]S!A1*3"
+r = b(4).Worksheets(1).Range("A1").Value & " " & b(3).Worksheets(1).Range("A1").Value: b(1).Worksheets(1).Range("A1").Value = 10
+r = r & "/" & b(4).Worksheets(1).Range("A1").Value & " " & b(3).Worksheets(1).Range("A1").Value
+For i = 1 To 4: b(i).Close True: Next
+' The last of the chain is opened first.
+For i = 4 To 1 Step -1: Set b(i) = Workbooks.Open(p & i & ".xlsx", 0): Next
+b(1).Worksheets(1).Range("A1").Value = 20: r = r & "/" & b(4).Worksheets(1).Range("A1").Value & " " & b(3).Worksheets(1).Range("A1").Value
+' Two that read each other, and the chain goes on through them.
+b(1).Worksheets(1).Range("B1").Formula = "=[chain2.xlsx]S!B1+2": b(2).Worksheets(1).Range("B1").Value = 7: r = r & "/" & b(1).Worksheets(1).Range("B1").Value
+b(4).BreakLink b(3).FullName, xlLinkTypeExcelLinks: b(1).Worksheets(1).Range("A1").Value = 1
+r = r & "/" & b(4).Worksheets(1).Range("A1").Value & "/" & b(3).Worksheets(1).Range("A1").HasFormula & " " & b(4).Worksheets(1).Range("A1").HasFormula & " " & b(3).Worksheets(1).Range("A1").Value
+' What is broken holds the last value.
+b(4).Worksheets(1).Range("A1").Formula = "=[chain3.xlsx]S!A1*3": b(1).Worksheets(1).Range("A1").Value = 50: b(4).BreakLink b(3).FullName, xlLinkTypeExcelLinks
+r = r & "/" & b(4).Worksheets(1).Range("A1").Value: b(1).Worksheets(1).Range("A1").Value = 10: b(4).Worksheets(1).Range("A2").Formula = "=[chain3.xlsx]S!A1*3"
+r = r & " " & b(4).Worksheets(1).Range("A2").Value & " " & (b(4).Worksheets(1).Range("A1").Value = 303): For i = 1 To 4: b(i).Close False: Kill p & i & ".xlsx": Next
 # l_new_closed_book | 3/4/Error 2023/#REF!
 Dim wb, p: p = ThisWorkbook.Path & "\shut.xlsx": Application.DisplayAlerts = False: Set wb = Workbooks.Add: wb.Worksheets(1).Range("A1").Value = 3: wb.Worksheets(1).Range("A2").Formula = "=A1+1": wb.SaveAs p: wb.Close False
 Range("A1").Formula = "='" & ThisWorkbook.Path & "\[shut.xlsx]Sheet1'!A1": Range("A2").Formula = "='" & ThisWorkbook.Path & "\[shut.xlsx]Sheet1'!A2": Range("A3").Formula = "=[nothere.xlsx]Sheet1!A1": r = Range("A1").Value & "/" & Range("A2").Value & "/" & CStr(Range("A3").Value) & "/" & Range("A3").Text
