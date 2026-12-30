@@ -297,8 +297,11 @@ function Export-DnaTable {
                 $cells[($r + 1), $c] = if ($null -eq $one -or $one -is [IConvertible] -and $one -isnot [enum]) { $one } else { "$one" }
             }
         }
-        # The table fills the cells from Address to this one.
-        $last = $dna.Formula("=ADDRESS(ROW($Address)+$($rows.Count),COLUMN($Address)+$($heads.Count - 1),4)").Value
+        # The table fills the cells from the first one of Address to this one. A name or a sheet means what it does in this workbook.
+        $first = (New-DnaApplication $Workbook).Range($Address).Cells.Item(1, 1)
+        $sheet = if ($Address -notmatch '^\$?[a-z]{1,3}\$?[0-9]+(:|$)') { "'$($first.Worksheet.Name.Replace("'", "''"))'!" }
+        $last = $first.Offset($rows.Count, $heads.Count - 1).Address($false, $false)
+        $Address = $sheet + $first.Address($false, $false)
         $Workbook.set_Item("${Address}:$last", $cells)
         $area = (New-DnaApplication $Workbook).Range("${Address}:$last")
         for ($c = 0; $c -lt $heads.Count; $c++) {
