@@ -4359,3 +4359,42 @@ fn dw5_dc_zjsg_14__one_cell_and_absolute_chart_anchors_rewrite_on_save() {
         "how the frame follows the cells is patched into the drawing"
     );
 }
+
+/// Undo and Redo of a renamed and of a deleted sheet take the links of controls and the data of sparklines along
+/// (reused-tab of the reviewer's findings).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn links_to_a_sheet_come_back_with_undo() {
+    use calc_host::{CellEdit, SheetChange};
+    let mut book = open(calc_host::blank_package());
+    let sheet = book.host().sheets()[0].id();
+    command(&mut book, |_| WorkbookCommand::Sheet { sheet: None, change: SheetChange::Add { name: "Sales".into() } });
+    let sales = book.host().sheets()[1].id();
+    enter(&mut book, sales, "A2", "30");
+    enter(&mut book, sales, "B2", "20");
+    let other = open(include_bytes!("../../calc-doc/tests/fixtures/drawing/form-controls.xlsx").to_vec());
+    let control = other.host().form_controls(other.host().sheets()[0].id()).into_iter().find(|view| view.control.name == "List Box 5").unwrap().control;
+    let control = calc_doc_model::FormControl { link: Some("Sales!$A$2".into()), range: Some("Sales!$A$2:$B$2".into()), ..control };
+    let line = calc_doc_model::Sparkline { data: "Sales!A2:B2".into(), cell: "D1".into() };
+    let group = calc_doc_model::SparklineGroup { date_axis: true, dates: Some("Sales!A2:B2".into()), sparklines: vec![line], ..Default::default() };
+    let edits = vec![CellEdit::Controls { sheet, controls: vec![control] }, CellEdit::Sparklines { sheet, groups: vec![group] }];
+    let receipt = book.dispatch(SkinIntent::Edit { edits });
+    assert!(receipt.accepted(), "{:?}", receipt.error);
+    let held = |book: &HostSession| {
+        let definitions = book.host().model().definitions();
+        let (control, group) = (&definitions.controls(sheet)[0], &definitions.sparklines(sheet)[0]);
+        [control.link.clone().unwrap(), control.range.clone().unwrap(), group.sparklines[0].data.clone(), group.dates.clone().unwrap()]
+    };
+    let on = |name: &str| [format!("{name}!$A$2"), format!("{name}!$A$2:$B$2"), format!("{name}!A2:B2"), format!("{name}!A2:B2")];
+    command(&mut book, |_| WorkbookCommand::Sheet { sheet: Some(sales), change: SheetChange::Rename { name: "Archive".into() } });
+    assert_eq!(held(&book), on("Archive"));
+    command(&mut book, |_| WorkbookCommand::Sheet { sheet: Some(sales), change: SheetChange::Remove });
+    let lost = held(&book);
+    assert!(lost.iter().all(|text| !text.contains("Archive") && text.contains("#REF!")), "{lost:?}");
+    for (intent, expected) in [
+        (SkinIntent::Undo, on("Archive")), (SkinIntent::Undo, on("Sales")), (SkinIntent::Redo, on("Archive")), (SkinIntent::Redo, lost),
+    ] {
+        assert!(book.dispatch(intent).accepted());
+        assert_eq!(held(&book), expected);
+    }
+}
