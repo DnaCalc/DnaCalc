@@ -11,6 +11,7 @@ description = "The package for CalcFml: the Excel formula language, reference bi
 portability = "portable"
 
 [dependencies]
+libm = "0.2"
 calc-catalogue = { path = "../calc-catalogue" }
 calc-syntax = { path = "../calc-syntax" }
 calc-func = { path = "../calc-func" }

@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-cpdays-one",
+  "shape": [
+    "cpdays"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "PRICE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/price-function",
+    "statement": "PRICE returns a price per 100 of face value. Test how the calculation changes at the limit of a finite double."
+  },
+  "description": "Use a single annual coupon and compare price with both duration measures.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=DATE(2024,2,29)",
+          "A2": "=DATE(2025,2,28)",
+          "B1": 0.05,
+          "B2": 0.06,
+          "B3": 1,
+          "B4": 0,
+          "D1": "=PRICE(A1,A2,B1,B2,100,B3,B4)",
+          "D2": "=DURATION(A1,A2,B1,B2,B3,B4)",
+          "D3": "=MDURATION(A1,A2,B1,B2,B3,B4)",
+          "E1": "=IFERROR(D1>1E300,FALSE)",
+          "F1": "=COUPNUM(A1,A2,B3,B4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",{"bits":"7f847ae147ae1479"}],
+    ["set","Grid!B1",{"bits":"7f847ae147ae147a"}],
+    ["set","Grid!B1",{"bits":"7f847ae147ae147b"}],
+    ["set","Grid!B1",0.05],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

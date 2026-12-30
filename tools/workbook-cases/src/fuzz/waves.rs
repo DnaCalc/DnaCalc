@@ -11,9 +11,6 @@ use calc_host::{ScheduleRecord, ScheduleStep};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-/// The engine's limit for a workbook with up to 30 spills (`wave_limit`), as the fuzzer's are.
-const MAX_WAVES: u32 = 32;
-
 pub(crate) struct Judged {
     /// Steps compared with the model.
     pub steps: usize,
@@ -35,6 +32,8 @@ struct Model {
     evaluated: BTreeSet<u32>,
     rewave: BTreeSet<u32>,
     waves: u32,
+    /// The engine's limit of them for the workbook (`wave_limit`).
+    most: u32,
     /// The formulas each wave had to calculate again, by the waves before it.
     roots: BTreeMap<u32, BTreeSet<u32>>,
     /// Waves were left out just now.
@@ -57,8 +56,8 @@ pub(crate) fn follow(records: &[ScheduleRecord]) -> Judged {
     };
     let mut model = None;
     for (at, record) in records.iter().enumerate() {
-        if record.step == ScheduleStep::Begin {
-            model = Some(Model::default());
+        if let ScheduleStep::Begin(most) = record.step {
+            model = Some(Model { most, ..Model::default() });
         }
         let Some(held) = &mut model else { continue };
         if record.outside.is_some() {
@@ -85,8 +84,8 @@ pub(crate) fn follow(records: &[ScheduleRecord]) -> Judged {
 /// The model numbers the formulas in the order they are taken and orders every wave by those numbers, so a
 /// recalculation whose waves order two formulas differently, or that takes a step not in the model, has none.
 pub(crate) fn traces(records: &[ScheduleRecord], most: usize) -> Vec<(String, String)> {
-    let starts = records.split(|record| record.step == ScheduleStep::Begin);
-    let begins = records.iter().filter(|r| r.step == ScheduleStep::Begin);
+    let starts = records.split(|record| matches!(record.step, ScheduleStep::Begin(_)));
+    let begins = records.iter().filter(|r| matches!(r.step, ScheduleStep::Begin(_)));
     begins
         .zip(starts.skip(1))
         .filter_map(|(begin, rest)| trace(begin, rest, most))
@@ -173,10 +172,11 @@ fn trace(begin: &ScheduleRecord, rest: &[ScheduleRecord], most: usize) -> Option
             .collect::<Vec<_>>()
             .join(", ")
     };
+    let ScheduleStep::Begin(most_waves) = begin.step else { return None };
     let (nodes, dirty) = (set(order.len()), set(begin.left.len()));
     let config = format!(
         "SPECIFICATION Spec\nCONSTANTS\n  Nodes = {{{nodes}}}\n  Dirty = {{{dirty}}}\n  Anchors = {{{nodes}}}\n  \
-         MaxWaves = {MAX_WAVES}\n  MaxYields = 0\n  WakeWaiters = TRUE\n  ClearWaitOnWake = TRUE\n  \
+         MaxWaves = {most_waves}\n  MaxYields = 0\n  WakeWaiters = TRUE\n  ClearWaitOnWake = TRUE\n  \
          RequeueOnYield = TRUE\n  CapWaves = TRUE\n  UnwaitMembers = TRUE\nINVARIANTS\n  WaitTablesAgree\n  \
          OncePerWave\n  ReadyIsClean\n  NothingLost\n  KeptOnlyBehindACycle\n  WavesBounded\n"
     );
@@ -193,7 +193,7 @@ impl Model {
         let between = self.current.is_none() && self.owed.is_empty();
         let skipped = std::mem::take(&mut self.skipped);
         match &record.step {
-            Begin => self.order(&record.left)?,
+            Begin(_) => self.order(&record.left)?,
             Take(node) => {
                 rule(
                     between && !self.done,
@@ -297,7 +297,7 @@ impl Model {
                 let roots = std::mem::take(&mut self.rewave);
                 self.roots.insert(self.waves, roots.clone());
                 self.waves += 1;
-                rule(self.waves <= MAX_WAVES, "more waves than the limit")?;
+                rule(self.waves <= self.most, "more waves than the limit")?;
                 self.evaluated.retain(|node| !record.left.contains(node));
                 self.order(&record.left)?;
                 rule(
@@ -314,14 +314,14 @@ impl Model {
                     "waves left out that are no rounds of the ones before",
                 )?;
                 self.waves += waves;
-                rule(self.waves <= MAX_WAVES, "more waves than the limit")?;
+                rule(self.waves <= self.most, "more waves than the limit")?;
                 self.skipped = true;
             }
             Refuse(roots) => {
                 self.owed = roots.iter().copied().collect();
                 self.wave_ends(between)?;
                 rule(
-                    self.waves >= MAX_WAVES,
+                    self.waves >= self.most,
                     "formulas refused before the limit of waves",
                 )?;
                 self.waves += 1;
@@ -508,7 +508,7 @@ mod tests {
         }));
         assert_eq!(follow(&records).verdict, Ok(()));
         let most = records
-            .split(|record| record.step == ScheduleStep::Begin)
+            .split(|record| matches!(record.step, ScheduleStep::Begin(_)))
             .map(|steps| {
                 steps
                     .iter()
@@ -525,7 +525,7 @@ mod tests {
         let mut unseen = Vec::new();
         for at in 0..records.len() {
             // Without a start the rest of a recalculation is not judged.
-            if records[at].step == ScheduleStep::Begin || records[at].step == ScheduleStep::Spent {
+            if matches!(records[at].step, ScheduleStep::Begin(_)) || records[at].step == ScheduleStep::Spent {
                 continue;
             }
             let mut without = records.clone();

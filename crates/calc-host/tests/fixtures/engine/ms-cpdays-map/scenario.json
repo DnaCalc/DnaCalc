@@ -1,0 +1,51 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-cpdays-map",
+  "shape": [
+    "cpdays"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "PRICE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/price-function",
+    "statement": "PRICE returns a price per 100 of face value. Test how the calculation changes at the limit of a finite double."
+  },
+  "description": "Spill the four functions over six powers. Replace individual exponents and shorten the schedule.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=DATE(2024,2,29)",
+          "A2": "=DATE(2026,8,31)",
+          "B2": 0.06,
+          "B3": 2,
+          "B4": 0,
+          "C1": 1014,
+          "C2": 1015,
+          "C3": 1016,
+          "C4": 1017,
+          "C5": 1018,
+          "C6": 1019,
+          "D1": "=MAP(C1:C6,LAMBDA(k,PRICE(A1,A2,2^k,B2,100,B3,B4)))",
+          "E1": "=MAP(C1:C6,LAMBDA(k,ODDFPRICE(A1,A2,DATE(2023,10,31),DATE(2024,8,31),2^k,B2,100,B3,B4)))",
+          "F1": "=MAP(C1:C6,LAMBDA(k,DURATION(A1,A2,2^k,B2,B3,B4)))",
+          "G1": "=MAP(C1:C6,LAMBDA(k,MDURATION(A1,A2,2^k,B2,B3,B4)))",
+          "I1": "=COUNT(D1#)",
+          "I2": "=COUNT(E1#)",
+          "I3": "=COUNT(F1#)",
+          "I4": "=COUNT(G1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C2",1014],
+    ["set","Grid!C3",1014],
+    ["set","Grid!C6",1014],
+    ["formula","Grid!A2","=DATE(2024,8,31)"],
+    ["set","Grid!C5",1014],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

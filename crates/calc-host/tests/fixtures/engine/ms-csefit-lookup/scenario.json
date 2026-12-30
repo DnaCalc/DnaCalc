@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-csefit-lookup",
+  "shape": [
+    "csefit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Dynamic arrays and legacy CSE formulas",
+    "url": "https://support.microsoft.com/en-us/excel/dynamic-array-formulas-vs-legacy-cse-array-formulas",
+    "statement": "Legacy array formulas have a fixed output area. Microsoft describes truncation when it is too small and #N/A when it is too large. Test the result as the source changes."
+  },
+  "description": "Change the key order for XLOOKUP. Compare a legacy result with its dynamic counterpart.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 4,
+          "C1": 1,
+          "C2": 2,
+          "C3": 3,
+          "H1": "=SUM(XLOOKUP({1;2;3},C1:C3,A1:A3))"
+        },
+        "arrays": [
+          [
+            "E1:E3",
+            "=SUM(XLOOKUP({1;2;3},C1:C3,A1:A3))"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C2",3],
+    ["set","Grid!C3",2],
+    ["set","Grid!A2",10],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

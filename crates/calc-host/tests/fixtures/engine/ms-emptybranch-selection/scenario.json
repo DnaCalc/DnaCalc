@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-emptybranch-selection",
+  "shape": [
+    "emptybranch"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "IFNA function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/ifna-function",
+    "statement": "Microsoft describes an empty input or fallback cell as empty text. Compare the selected value inside a formula and after it reaches a worksheet cell."
+  },
+  "description": "Use IF to select the range or input explicitly. Compare the spill shape and the count with direct readers.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B3": 8,
+          "H1": "=IF(ISNA(A1),B1:B3,A1)",
+          "F1": "=ROWS(IF(ISNA(A1),B1:B3,A1))",
+          "F2": "=COLUMNS(IF(ISNA(A1),B1:B3,A1))",
+          "F3": "=COUNT(IF(ISNA(A1),B1:B3,A1))",
+          "F4": "=COUNTA(IF(ISNA(A1),B1:B3,A1))",
+          "F5": "=SUM(IF(ISNA(A1),B1:B3,A1))",
+          "F6": "=ISREF(IF(ISNA(A1),B1:B3,A1))",
+          "F7": "=SUM(--ISBLANK(IF(ISNA(A1),B1:B3,A1)))",
+          "F8": "=SUM(--ISNUMBER(IF(ISNA(A1),B1:B3,A1)))",
+          "F9": "=COUNT(H1#)",
+          "F10": "=SUM(--ISBLANK(H1#))",
+          "F11": "=ROWS(H1#)",
+          "F12": "=COLUMNS(H1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A1","=NA()"],
+    ["type","Grid!B1","0"],
+    ["formula","Grid!B1","=\"\""],
+    ["clear","Grid!B1"],
+    ["formula","Grid!A1","=1/0"],
+    ["type","Grid!A1","2"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

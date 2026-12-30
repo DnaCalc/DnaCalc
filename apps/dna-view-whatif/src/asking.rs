@@ -1,7 +1,9 @@
 //! Asks the engine what results would show, one question at a time: while a mark is dragged the newest question waits
 //! for the answer before it, and those in between are never asked.
 
+use crate::calls::Calling;
 use crate::model::Shown;
+use crate::state::State;
 use calc_skin::grid::Key;
 use calc_skin::{Budget, MOST_TRIALS, RawValue, Refusal, query};
 use dna_kit::Session;
@@ -58,21 +60,27 @@ pub(crate) fn follow<T: Clone + PartialEq + Send + Sync + 'static>(session: Sess
     // Counts up when an answer came for a question that is not the newest any more.
     let again = RwSignal::new(0_u32);
     // Another workbook, another value in it and another calculation each make every answer old.
-    let cut = Memo::new(move |_| session.stamp().map(|stamp| (stamp.workbook, stamp.model, stamp.calc)));
+    let state = session.local::<State>();
+    let cut = Memo::new(move |_| (session.stamp().map(|stamp| (stamp.workbook, stamp.model, stamp.calc)), state.calling.get() == Calling::On));
     let asked = StoredValue::new(None);
     Effect::new(move |_| {
         again.track();
         let (cut, want) = (cut.get(), want.get());
         let Some(ask) = want.clone() else { return };
+        if state.calling.get() == Calling::Suspended && state.calls.with(|calls| !calls.is_empty()) {
+            return;
+        }
         if busy.get_value() || asked.with_value(|asked| *asked == Some((cut, want.clone()))) {
             return;
         }
         busy.set_value(true);
+        state.trying.set(Some((0, ask.states.len())));
         asked.set_value(Some((cut, want)));
-        next(session, ask, Vec::new(), move |answer| {
+        next(session, ask, cut.1, Vec::new(), move |answer| {
             if busy.try_set_value(false).is_some() {
                 return;
             }
+            state.trying.set(None);
             match answer {
                 Ok(told) => { tried.refused.set(None); tried.told.set(Some(Arc::new(told))); }
                 Err(reason) => tried.refused.set(Some(reason)),
@@ -84,17 +92,18 @@ pub(crate) fn follow<T: Clone + PartialEq + Send + Sync + 'static>(session: Sess
 }
 
 /// Asks for the states that have no answer yet, in as many turns as it takes.
-fn next<T: 'static>(session: Session, ask: Ask<T>, mut states: Vec<Vec<Shown>>, done: impl FnOnce(Result<Told<T>, String>) + 'static) {
+fn next<T: 'static>(session: Session, ask: Ask<T>, calls: bool, mut states: Vec<Vec<Shown>>, done: impl FnOnce(Result<Told<T>, String>) + 'static) {
     if states.len() == ask.states.len() || ask.results.is_empty() {
         return done(Ok(Told { about: ask.about, results: ask.results, states }));
     }
     let turn = (MOST_TRIALS / ask.results.len()).max(1);
     let part = ask.states.iter().skip(states.len()).take(turn).cloned().collect();
-    let query = query::TrialsOf { states: part, results: ask.results.clone() };
+    let query = query::TrialsOf { states: part, results: ask.results.clone(), calls };
     session.ask_once_with_budget(query, BUDGET, move |answer| match answer {
         Ok(answer) if !answer.body.is_empty() => {
             states.extend(answer.body.iter().map(|state| state.iter().map(Shown::of).collect()));
-            next(session, ask, states, done);
+            session.local::<State>().trying.set(Some((states.len(), ask.states.len())));
+            next(session, ask, calls, states, done);
         }
         Ok(_) => done(Err("The engine had no time for it. Choose fewer inputs or results.".into())),
         Err(Refusal::OverBudget { .. }) => done(Err("This workbook takes too long to try so many values. Choose fewer inputs or results.".into())),

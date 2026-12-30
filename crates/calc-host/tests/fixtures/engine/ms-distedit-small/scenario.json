@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-distedit-small",
+  "shape": [
+    "distedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "AGGREGATE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/aggregate-function",
+    "statement": "AGGREGATE function number 15 selects SMALL. Compare SMALL directly with the same input range."
+  },
+  "description": "Use SMALL directly with the same range calculation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A3": 7,
+          "B1": 2,
+          "A4": "=SMALL(A3:A4,B1)",
+          "D1": "=A4",
+          "D4": "=A4",
+          "D5": "=A4"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.001
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!B1","bad"],
+    ["calculate-range","Grid!A4"],
+    ["calculate-range","Grid!D1:D5"],
+    ["calculate"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

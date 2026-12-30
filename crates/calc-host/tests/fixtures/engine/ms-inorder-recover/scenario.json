@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-inorder-recover",
+  "shape": [
+    "inorder"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "IFERROR function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/iferror-function",
+    "statement": "IFERROR supplies a fallback on error. Test a reference across sheets as the fallback and as the expression being checked."
+  },
+  "description": "Pass a span as the fallback for an error or as the expression being checked.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SUM(IFERROR(IF(North!B1,NA(),0),North:East!A1))",
+          "A2": "=SUM(IFNA(IF(North!B1,NA(),0),North:East!A1))",
+          "B1": "=SUM(IFERROR(North:East!A1,17))",
+          "B2": "=SUM(IFNA(North:East!A1,17))"
+        }
+      },
+      {
+        "name": "North",
+        "cells": {
+          "A1": 1,
+          "B1": 0
+        }
+      },
+      {
+        "name": "East",
+        "cells": {
+          "A1": 2
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","North!B1",1],
+    ["set","East!A1",5],
+    ["set","North!B1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

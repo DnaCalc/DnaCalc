@@ -1602,7 +1602,7 @@ impl WorkbookAutomation {
             self.guard_area(session, GridArea::cell(changing))?;
             let result = session.goal_seek(target, changing, goal);
             self.context_changed(session);
-            result.map(AutoValue::Bool)
+            result.map(|(found, _)| AutoValue::Bool(found))
         })
     }
 
@@ -2137,7 +2137,7 @@ impl WorkbookAutomation {
             Ok(AutoValue::text(&sheet_name(meta, sheet)?))
         })
     }
-    fn active_sheet(&self, access: &Access<'_>, meta: &BookView) -> Reply {
+    fn active_sheet(&self, access: &mut Access<'_>, meta: &BookView) -> Reply {
         let sheet = match access {
             Access::Invocation(context) => context.user_view().map(|v| v.active_sheet),
             Access::Session(session, _) => session.active_chart()
@@ -2457,6 +2457,33 @@ impl WorkbookAutomation {
     }
 }
 
+/// Whether a worksheet function that uses this member still works on its arguments: it finds places, calls functions, or
+/// reads the values of cells, which the read itself tells apart ([`calc_func::BeyondArguments::Cells`]).
+fn works_on_arguments(call: &Call<'_>) -> bool {
+    if call.member.invoke != InvokeKind::Get && call.member.invoke != InvokeKind::Method {
+        return false;
+    }
+    let member = call.member.name.as_str();
+    match Descriptor::get().ty(call.interface).name.trim_start_matches('_') {
+        "WorksheetFunction" | "Areas" => true,
+        "Application" => matches!(
+            member,
+            "Application" | "Caller" | "Cells" | "Intersect" | "Name" | "Parent" | "Range" | "Run" | "ThisCell" | "ThisWorkbook"
+                | "Union" | "Version" | "Volatile" | "WorksheetFunction"
+        ),
+        "Range" => matches!(
+            member,
+            "_Default" | "_NewEnum" | "Address" | "AddressLocal" | "Application" | "Areas" | "Cells" | "Column" | "Columns"
+                | "Count" | "CountLarge" | "EntireColumn" | "EntireRow" | "Item" | "Offset" | "Parent" | "Range" | "Resize"
+                | "Row" | "Rows" | "Value" | "Value2" | "Worksheet"
+        ),
+        "Worksheet" => matches!(member, "Application" | "Cells" | "Columns" | "Name" | "Parent" | "Range" | "Rows"),
+        "Workbook" => matches!(member, "Application" | "Name" | "Sheets" | "Worksheets"),
+        "Worksheets" | "Sheets" => matches!(member, "_Default" | "Item"),
+        _ => false,
+    }
+}
+
 impl ObjectModel for WorkbookAutomation {
     fn application(&self) -> ObjectRef {
         self.fallback.application()
@@ -2488,6 +2515,12 @@ impl ObjectModel for WorkbookAutomation {
         let extended = form_design::as_extender(target, call);
         let call = extended.as_ref().or(newest.as_ref()).unwrap_or(call);
         self.policy.check(call)?;
+        let _ = self.host.with_invocation(&mut |context| {
+            if !works_on_arguments(call) {
+                context.asks_workbook();
+            }
+            Ok(AutoValue::Empty)
+        });
         // Also where another workbook, with a level of its own, answers.
         let code = matches!(target.key, ObjectKey::BookPart { part: calc_object_model::BookPart::Code(_), .. });
         if code || matches!(call.member.name.as_str(), "VBProject" | "VBE") && call.member.invoke == InvokeKind::Get {
@@ -3540,6 +3573,10 @@ impl calc_func::CellReader for SessionCells<'_> {
             }
         }
         left_out.hidden_rows.extend(host.engine.rows_hidden_by_default(host.model(), area));
+        if host.model().definitions().hidden_rows_count_as_filtered(area.sheet()) {
+            left_out.filtered_rows.append(&mut left_out.hidden_rows);
+            left_out.filtered_rows.sort_unstable();
+        }
         Some(left_out)
     }
 }

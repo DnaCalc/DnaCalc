@@ -528,9 +528,10 @@ pub struct BeforePaste {
 
 fn carried_view_part(
     part: &calc_doc_model::ViewPart,
+    sheets: &[calc_doc_model::SheetEntry],
     change: &calc_fml::reference::StructuralEdit,
 ) -> Option<calc_doc_model::ViewPart> {
-    part.mapped(|area, spill| if spill { change.cell(area.first()).map(GridArea::cell) } else { change.area(area) })
+    part.mapped(sheets, |area, spill| if spill { change.cell(area.first()).map(GridArea::cell) } else { change.area(area) })
 }
 
 enum SkinHistory {
@@ -2469,6 +2470,35 @@ impl HostSession {
                     }
                     command => command,
                 };
+                let filter_again = match &command {
+                    crate::WorkbookCommand::AutoFilter { sheet, .. } => self.host.model.definitions().auto_filter(*sheet),
+                    crate::WorkbookCommand::TableFilter { part, .. } => {
+                        let mut tables = self.host.model.definitions().tables().iter();
+                        tables.find(|table| table.part == *part).and_then(|table| table.filter.as_ref())
+                    }
+                    _ => None,
+                };
+                let filter_again = filter_again.filter(|filter| !filter.arrows_alone()).map(|filter| filter.area);
+                let filter_gone = match &command {
+                    crate::WorkbookCommand::AutoFilter { sheet, change: crate::FilterChange::Remove, .. } => {
+                        let filter = self.host.model.definitions().auto_filter(*sheet);
+                        filter.filter(|filter| !filter.columns.is_empty()).map(|_| *sheet)
+                    }
+                    _ => None,
+                };
+                let rows_hidden = match &command {
+                    crate::WorkbookCommand::AxisFormat { sheet, rows: true, first, count, hidden: Some(true), .. } => {
+                        let last = first.saturating_add(count.saturating_sub(1));
+                        let corners = (CellKey::new(*sheet, *first, 1), CellKey::new(*sheet, last, crate::value::MAX_COLUMNS));
+                        if let (Ok(top), Ok(bottom)) = corners { GridArea::new(top, bottom).ok() } else { None }
+                    }
+                    _ => None,
+                };
+                let filters = matches!(&command, crate::WorkbookCommand::AutoFilter { .. } | crate::WorkbookCommand::TableFilter { .. });
+                if let crate::WorkbookCommand::AutoFilter { sheet, .. } | crate::WorkbookCommand::TableFilter { sheet, .. } = &command {
+                    let used = self.host.extent_used(*sheet, false, false);
+                    self.host.engine.filter_reaches(used.map(|used| (*sheet, used.last().column())));
+                }
                 let prepared = match &command {
                     crate::WorkbookCommand::SortRowsWithOptions {
                         area,
@@ -2487,11 +2517,17 @@ impl HostSession {
                     }
                     _ => crate::actions::prepare(&self.host, &mut self.sheet_keys, command),
                 };
-                prepared
+                if let (Ok(_), Some(rows)) = (&prepared, rows_hidden) {
+                    self.host.engine.rows_hidden_again(&self.host.model, rows);
+                }
+                let outcome = prepared
                     .map_err(IntentError::Workbook)
                     .and_then(|edits| {
                         if edits.is_empty() {
                             if calculates_again {
+                                if let Some(list) = filter_again {
+                                    self.host.engine.filter_applied_again(&self.host.model, list);
+                                }
                                 self.calculate_again(&mut receipt);
                             }
                             return Ok(());
@@ -2506,6 +2542,9 @@ impl HostSession {
                         if resized {
                             entered.extend(self.formulas_entered(&edits));
                         }
+                        if filter_gone.is_some() && self.host.calc_mode() != CalcMode::Manual {
+                            self.host.engine.filter_goes(filter_gone);
+                        }
                         let done = self.edit_with_history(
                             edits,
                             coordinates,
@@ -2513,6 +2552,9 @@ impl HostSession {
                             history.and_then(SkinHistory::single),
                             &mut receipt,
                         );
+                        if filter_gone.is_some() && self.host.work.is_none() {
+                            self.host.engine.filter_goes(None);
+                        }
                         if done.is_ok() {
                             if calculates_twice {
                                 self.calculate_again(&mut receipt);
@@ -2522,7 +2564,11 @@ impl HostSession {
                             self.collapse_spills(entered, &mut receipt);
                         }
                         done
-                    })
+                    });
+                if filters {
+                    self.host.engine.filter_reaches(None);
+                }
+                outcome
             }
             SkinIntent::EnterCell { at, text }
                 if crate::pivot::prepare_rename_item(&self.host, at, &text).is_some() =>
@@ -2748,6 +2794,13 @@ impl HostSession {
                     &mut receipt,
                 ),
             },
+            // Under automatic calculation Worksheet.Calculate leaves the formulas that are up to date as they are too
+            // (Excel 16.0.20729, engine case ms-filterscope-sheet).
+            SkinIntent::Calculate { scope: scope @ calc_engine::CalcScope::Sheet(_), selection: calc_engine::EvalSelection::ForceAll }
+                if self.host.calc_mode() != CalcMode::Manual =>
+            {
+                self.request_calculation(scope, calc_engine::EvalSelection::DirtyAndVolatile, false, &mut receipt)
+            }
             SkinIntent::Calculate { scope, selection } => {
                 self.request_calculation(scope, selection, false, &mut receipt)
             }
@@ -2969,129 +3022,6 @@ impl HostSession {
         Ok(())
     }
 
-    /// GoalSeek writes trial values through the normal workbook transaction. Only the final
-    /// input belongs to the undo step, and Calculate handlers see the completed search.
-    pub(crate) fn goal_seek(
-        &mut self,
-        target: CellKey,
-        changing: CellKey,
-        goal: f64,
-    ) -> Result<bool, calc_object_model::AutoError> {
-        use calc_object_model::AutoError;
-
-        let invalid = || AutoError::excel(1004, "Reference isn't valid.");
-        let host = &self.host;
-        let model = host.model.clone();
-        if !matches!(model.cell(target), Some(CellInput::Formula(_)))
-            || model.definitions().unloaded(changing).is_some()
-            || host.spill_owner(changing).is_some()
-        {
-            return Err(invalid());
-        }
-        let start = match model.cell(changing) {
-            Some(CellInput::Number(number)) => number.get(),
-            None => 0.0,
-            _ => return Err(invalid()),
-        };
-        let settings = model.definitions().iteration();
-        let selection = self.selection();
-        let refused =
-            |why: String| AutoError::not_modelled(format!("Range.GoalSeek: {why}"), "dc-xki2a");
-        self.with_deferred_calculation_events(|session| {
-            let mut first = true;
-            let result = crate::goal_seek::search(
-                start,
-                goal,
-                settings.max_change(),
-                settings.max_iterations().max(100),
-                |trial| {
-                    if !first {
-                        let number = calc_doc_model::FiniteNumber::new(trial).ok_or_else(|| {
-                            refused("trial exceeds the finite number range".into())
-                        })?;
-                        let input = CellInput::Number(number);
-                        if session.host.model.cell(changing) != Some(&input) {
-                            let base = session.host.revision();
-                            dispatch_slice(
-                                &mut session.host,
-                                base,
-                                &[CellEdit::Set {
-                                    at: changing,
-                                    input,
-                                }],
-                            )
-                            .map_err(|why| refused(why.to_string()))?;
-                        }
-                    }
-                    first = false;
-                    calculate_full(&mut session.host);
-                    loop {
-                        let (progress, _) = session.advance(WorkBudget::UNLIMITED, &mut Unobserved);
-                        match progress {
-                            HostProgress::Failed(why) => return Err(refused(why.to_string())),
-                            HostProgress::Waiting { .. } | HostProgress::Cancelled => {
-                                return Err(refused("the trial calculation did not finish".into()));
-                            }
-                            _ if !session.has_pending_calculation() => break,
-                            _ => {}
-                        }
-                    }
-                    let projection = project(
-                        &session.host,
-                        &ProjectionRequest {
-                            cells: vec![target],
-                        },
-                    )
-                    .map_err(|why| refused(why.to_string()))?;
-                    match projection.cells()[0].value() {
-                        ProjectedValue::Calculated { value, calculation }
-                            if !calculation.reads_external_links()
-                                && !calculation.held_by_circular_rule() =>
-                        {
-                            Ok(value.as_number())
-                        }
-                        _ => Err(refused("the target has no current calculated value".into())),
-                    }
-                },
-            );
-            let revision = session.host.revision();
-            if revision != model.revision() {
-                let input = session
-                    .host
-                    .model
-                    .cell(changing)
-                    .cloned()
-                    .expect("a trial writes a number");
-                let forward = vec![CellEdit::Set {
-                    at: changing,
-                    input,
-                }];
-                session.history.record(Step {
-                    skin: None,
-                    inverse: inverse(&model, &Way::of(&session.host), &forward),
-                    forward,
-                    coordinates: Vec::new(),
-                    imported: None,
-                    before: selection.clone().into(),
-                    after: selection.into(),
-                    taken: Default::default(),
-                    lost: Vec::new(),
-                    rounded: false,
-                });
-                session.deliver_changes(DeltaCause::Committed { revision }, false);
-            }
-            match result {
-                Ok(Some(success)) => Ok(success),
-                Ok(None) => Err(AutoError::excel(1004, "Reference isn't valid.")),
-                Err(cause) if revision != model.revision() => Err(AutoError::AfterCommit {
-                    revision: revision.get(),
-                    cause: Box::new(cause),
-                }),
-                Err(error) => Err(error),
-            }
-        })
-    }
-
     /// Interpret one raw cell entry using the session's locale, number format and validation.
     /// The result can be combined with other edits in one transaction.
     pub fn prepare_cell_entry(
@@ -3221,7 +3151,7 @@ impl HostSession {
     /// `part` after `command`, whose edits [`Self::prepare_workbook_command`] gives: what stands on cells that the
     /// command moves goes along. `None` when nothing moves.
     pub fn carried_view_part(&self, part: &calc_doc_model::ViewPart, command: &crate::WorkbookCommand) -> Option<calc_doc_model::ViewPart> {
-        carried_view_part(part, &self.command_coordinates(command)?)
+        carried_view_part(part, self.host.model().sheets(), &self.command_coordinates(command)?)
     }
 
     /// Plan a workbook command as the edits of one transaction, without changing the workbook.
@@ -3286,39 +3216,6 @@ impl HostSession {
         unique: bool,
     ) -> Result<Vec<CellEdit>, String> {
         crate::automation::advanced_filter::prepare(self, list, criteria, to, unique)
-    }
-
-    /// Plan Data > Goal Seek: the number for `changing` with which the formula in `target` gives `goal`, a number as a
-    /// person types it. The search runs on a copy of the workbook, so nothing changes until the edit is committed, and
-    /// nothing at all when no such number was found.
-    pub fn prepare_goal_seek(&self, target: CellKey, goal: &str, changing: CellKey) -> Result<Vec<CellEdit>, String> {
-        let goal = match interpret_entry_in(goal, Some(&self.host.entry_environment())) {
-            Ok(Some(CellInput::Number(goal))) => goal.get(),
-            _ => return Err("Enter a number for the value to reach.".into()),
-        };
-        if !matches!(self.host.model.cell(target), Some(CellInput::Formula(_))) {
-            return Err("Cell must contain a formula.".into());
-        }
-        if !matches!(self.host.model.cell(changing), None | Some(CellInput::Number(_))) {
-            return Err("Cell must contain a value.".into());
-        }
-        let mut trial = self.for_staged_edits(self.host.model.clone());
-        match trial.goal_seek(target, changing, goal) {
-            Ok(true) => {}
-            Ok(false) => {
-                let cell = crate::chart::cell_a1(target);
-                return Err(format!("Goal Seeking with Cell {cell} may not have found a solution."));
-            }
-            Err(calc_object_model::AutoError::Excel { description, .. }) => return Err(description),
-            Err(calc_object_model::AutoError::NotModelled { what, .. }) => return Err(what),
-            Err(error) => return Err(format!("{error:?}")),
-        }
-        Ok(match trial.host.model.cell(changing) {
-            Some(input) if self.host.model.cell(changing) != Some(input) => {
-                vec![CellEdit::Set { at: changing, input: input.clone() }]
-            }
-            _ => Vec::new(),
-        })
     }
 
     /// Plan a worksheet insertion without assigning its identity or changing the workbook.
@@ -4149,8 +4046,11 @@ impl HostSession {
         edits: Vec<CellEdit>,
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
+        // A heading entered with them can rename a table's column, which writes other formulas anew; these are entered.
+        let entered = self.formulas_entered(&edits);
         let edits = self.authored_edits(edits);
         let mut anchors = self.spills_entered_into(&edits);
+        anchors.extend(entered);
         anchors.extend(self.formulas_entered(&edits));
         anchors.sort();
         anchors.dedup();
@@ -4164,40 +4064,64 @@ impl HostSession {
     /// manual-range-ops). The cells of the formulas `edits` enter then; none in the other modes, where the
     /// recalculation after the edit has them.
     fn formulas_entered(&self, edits: &[CellEdit]) -> Vec<CellKey> {
-        self.formulas_entered_as(edits, self.renames(edits))
+        self.formulas_entered_in(&self.host.model, edits)
     }
 
-    fn formulas_entered_as(&self, edits: &[CellEdit], follows: bool) -> Vec<CellKey> {
-        if self.host.calc_mode() != CalcMode::Manual || follows {
+    /// [`Self::formulas_entered`] for `edits` of `model`, which those of the same command before them made.
+    fn formulas_entered_in(&self, model: &calc_doc_model::ModelRoot, edits: &[CellEdit]) -> Vec<CellKey> {
+        if self.host.calc_mode() != CalcMode::Manual {
             return Vec::new();
         }
+        let renamed = Self::renamed(model, edits);
+        // A formula that reads what is renamed only follows it.
+        let follows = |at: &CellKey| match model.cell(*at) {
+            Some(CellInput::Formula(held)) if !renamed.is_empty() => {
+                let held = held.text().to_string_lossy().replace('\'', "").to_lowercase();
+                renamed.iter().any(|name| held.contains(name.as_str()))
+            }
+            _ => false,
+        };
         let entered = edits.iter().filter_map(|edit| match edit {
-            CellEdit::Set { at, input: calc_doc_model::CellInput::Formula(_) } => Some(*at),
+            CellEdit::Set { at, input: CellInput::Formula(_) } => Some(*at),
             CellEdit::SetArray { array, .. } => Some(array.area().first()),
             _ => None,
         });
-        entered.collect()
+        entered.filter(|at| !follows(at)).collect()
     }
 
-    /// Whether `edits`, not made yet, give a name, a table or a table's column another name, which the formulas they
-    /// write then only follow.
-    fn renames(&self, edits: &[CellEdit]) -> bool {
-        let held = self.host.model.definitions().tables();
-        edits.iter().any(|edit| match edit {
-            CellEdit::RestoreNames(_) => true,
-            // A name defined for formulas that have it already: those only keep their text.
-            CellEdit::SetName { .. } => edits.iter().any(|edit| {
-                matches!(edit, CellEdit::Set { input: CellInput::Formula(formula), .. } if formula.has_settled_names())
-            }),
-            CellEdit::Tables(tables) => tables.iter().any(|new| {
-                held.iter().any(|old| {
-                    old.part == new.part
-                        && old.area == new.area
-                        && (old.columns != new.columns || old.display_name != new.display_name)
-                })
-            }),
-            _ => false,
-        })
+    /// What `edits`, not made in `model` yet, give another name, as formulas may spell it, in lower case and without
+    /// apostrophes: a table or a table's column, and the empty text, which every formula has, for a defined name.
+    /// The formulas they write then only follow. Empty when they rename nothing.
+    fn renamed(model: &calc_doc_model::ModelRoot, edits: &[CellEdit]) -> Vec<String> {
+        let held = model.definitions().tables();
+        let spelled = |name: &str| name.replace('\'', "").to_lowercase();
+        let mut renamed = Vec::new();
+        for edit in edits {
+            match edit {
+                CellEdit::RestoreNames(_) => renamed.push(String::new()),
+                // A name defined for formulas that have it already: those only keep their text.
+                CellEdit::SetName { .. } => {
+                    let settled = edits.iter().any(|edit| {
+                        matches!(edit, CellEdit::Set { input: CellInput::Formula(formula), .. } if formula.has_settled_names())
+                    });
+                    renamed.extend(settled.then(String::new));
+                }
+                CellEdit::Tables(tables) => {
+                    for (new, old) in tables.iter().filter_map(|new| {
+                        Some((new, held.iter().find(|old| old.part == new.part && old.area == new.area)?))
+                    }) {
+                        if old.display_name != new.display_name {
+                            renamed.push(spelled(&old.display_name));
+                        }
+                        if old.columns != new.columns {
+                            renamed.extend(old.columns.iter().filter(|name| !new.columns.contains(name)).map(|name| spelled(name)));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        renamed
     }
 
     /// The anchors of the spills that still show over a merged area or a cell with content of its own, which an edit
@@ -4339,6 +4263,8 @@ impl HostSession {
         let mut steps = Vec::new();
         let mut moves = Vec::new();
         let mut selection = None;
+        // A unit that renames a table's column writes the formulas that follow it; those of the others are entered.
+        let mut entered = Vec::new();
         // Each unit's Undo restores the selection the unit before it left, not the group's first.
         let mut running = self.shown();
         for unit in units {
@@ -4347,6 +4273,7 @@ impl HostSession {
             let inverse = inverse(&model, &Way::of(&self.host), &edits)
                 .map_err(IntentError::Irreversible)?;
             let model_before = model.clone();
+            entered.extend(self.formulas_entered_in(&model, &edits));
             // A new sheet that begins the group is staged as the commit adds it, so the units after it fill it.
             let mut rest = edits.as_slice();
             if let [insert @ CellEdit::Sheet(
@@ -4397,7 +4324,7 @@ impl HostSession {
         let blocked = self.spills_entered_into(&all);
         self.commit_moves(&all, &moves, None, receipt)?;
         if self.host.calc_mode() == CalcMode::Manual {
-            self.unshown.extend(self.formulas_entered(&all));
+            self.unshown.extend(entered);
             self.replacing.extend(blocked);
         }
         if let Some(selection) = selection {
@@ -4568,10 +4495,9 @@ impl HostSession {
             }));
         }
         let taken = crate::history::shown_where(&self.host.engine, &self.host.model, &edits, &[]);
-        let renames = self.renames(&edits);
-        // Beside a new name: the formulas in cells that held none, so they did not follow it.
-        let mut anew = self.formulas_entered_as(&edits, false);
-        anew.retain(|at| renames && !matches!(self.host.model.cell(*at), Some(calc_doc_model::CellInput::Formula(_))));
+        let renames = !Self::renamed(&self.host.model, &edits).is_empty();
+        // Beside a new name: the formulas that did not follow it.
+        let anew = if renames { self.formulas_entered(&edits) } else { Vec::new() };
         let laid_out = if coordinates.is_empty() { crate::pivot::laid_out(&self.host, &edits) } else { Vec::new() };
         let earlier = (!laid_out.is_empty()).then(|| self.before_paste());
         self.commit_moves(&edits, &coordinates, None, receipt)?;
@@ -4580,6 +4506,9 @@ impl HostSession {
             // a table or its column, calculates nothing (Excel 16.0.20625, dc-v3ikr.57).
             let moved = (renames || !coordinates.is_empty())
                 && self.host.engine.hold_moved(&taken, &|at| {
+                    if anew.contains(&at) {
+                        return None;
+                    }
                     coordinates.iter().try_fold(at, |at, change| {
                         // What stood where a cut arrives is gone, its spill too.
                         change.cell(at).filter(|_| !change.overwrites(at))
@@ -4654,7 +4583,7 @@ impl HostSession {
         coordinates: Option<&calc_fml::reference::StructuralEdit>,
     ) {
         if let Some(change) = coordinates
-            && let Some(view_part) = carried_view_part(self.host.model().view_part(), change)
+            && let Some(view_part) = carried_view_part(self.host.model().view_part(), self.host.model().sheets(), change)
         {
             edits.push(CellEdit::View(Arc::new(view_part)));
         }

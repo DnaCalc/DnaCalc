@@ -124,18 +124,15 @@ impl RowAbove {
         (at.row() > like.row() && self.0.contains(like)).then_some(like)
     }
 
-    /// Whether the table's rules let the entries in. They are judged together, as the row they make.
-    fn check(&self, host: &calc_host::HostState, after: &calc_doc_model::ModelRoot, edits: &[CellEdit]) -> Result<(), Refusal> {
-        let governed = |at: CellKey| after.definitions().validations(at.sheet()).iter().flat_map(|rule| &rule.areas)
-            .any(|&(top, left, bottom, right)| (top..=bottom).contains(&at.row()) && (left..=right).contains(&at.column()));
+    /// Whether the table's rules let the entries in. They are judged where they go, in the workbook with the new row, and
+    /// together, as the row they make: a limit `=C2` of the row above is `=C3` for them.
+    fn check(&self, host: &calc_host::HostState, after: &Arc<calc_doc_model::ModelRoot>, edits: &[CellEdit]) -> Result<(), Refusal> {
         let entries: BTreeMap<_, _> = edits.iter().filter_map(|edit| match edit {
-            CellEdit::Set { at, input } if !matches!(input, CellInput::Formula(_)) => Some((self.like(*at)?, (*at, input))),
+            CellEdit::Set { at, input } => self.like(*at).map(|_| (*at, Some(input))),
             _ => None,
         }).collect();
-        let asked: Vec<_> = entries.iter().map(|(like, (_, input))| (*like, Some(*input))).collect();
-        let refused = host.check_entries(&asked, &[]).into_iter()
-            .map(|(like, failure)| (entries[&like].0, failure))
-            .find(|(at, failure)| failure.style == calc_host::ErrorStyle::Stop && governed(*at));
+        let entries: Vec<_> = entries.into_iter().collect();
+        let refused = host.check_entries_in(after, &entries).into_iter().find(|(_, failure)| failure.style == calc_host::ErrorStyle::Stop);
         match refused {
             Some((at, failure)) => Err(Refusal::Validation { target: source_area(GridArea::cell(at)), reason: failure.to_string() }),
             None => Ok(()),
@@ -907,43 +904,11 @@ fn around(area: GridArea, at: CellKey) -> Option<GridArea> {
     GridArea::new(first, last).ok()
 }
 
-/// `part` after `command` moved cells: what a view stands on goes along, and so does the address that a page keeps
-/// beside it, so a field under a table still shows its cell when the table gets a row.
+/// `part` after `command` moved cells: what a view stands on goes along.
 fn carry_view_part(state: &State, part: &mut calc_doc_model::ViewPart, command: &calc_host::WorkbookCommand) {
-    let Some(mut next) = state.session().carried_view_part(part, command) else { return };
-    let book = crate::query::address_book(state);
-    let source = |anchor: &ViewAnchor| anchor.area().filter(|_| !anchor.spill).map(source_area);
-    let moved: BTreeMap<String, (SourceRef, String)> = part.anchors().filter_map(|old| {
-        let (from, to) = (source(old)?, source(next.anchor(old.id)?)?);
-        let id = serde_json::to_value(AnchorId(old.id.0)).ok()?.as_str()?.to_owned();
-        (from != to).then(|| to.display(&book)).flatten().map(|to| (id, (from, to)))
-    }).collect();
-    fn follow(value: &mut serde_json::Value, moved: &BTreeMap<String, (SourceRef, String)>, book: &AddressBook) -> bool {
-        match value {
-            serde_json::Value::Array(items) => items.iter_mut().fold(false, |any, item| follow(item, moved, book) | any),
-            serde_json::Value::Object(fields) => {
-                let to = fields.get("anchor").and_then(|id| moved.get(id.as_str()?))
-                    .filter(|(from, _)| fields.get("address").and_then(|address| address.as_str())
-                        .is_some_and(|address| SourceRef::parse(address, Notation::A1, book).ok().as_ref() == Some(from)))
-                    .map(|(_, to)| to.clone());
-                if let Some(to) = to {
-                    fields.insert("address".into(), to.into());
-                    return true;
-                }
-                fields.values_mut().fold(false, |any, item| follow(item, moved, book) | any)
-            }
-            _ => false,
-        }
+    if let Some(next) = state.session().carried_view_part(part, command) {
+        *part = next;
     }
-    let documents: Vec<_> = next.documents().filter_map(|document| {
-        let mut body = serde_json::from_str(&document.body).ok()?;
-        let body = follow(&mut body, &moved, &book).then(|| encode_document(&body).ok()).flatten()?;
-        Some(calc_doc_model::ViewDocument { body, ..document.clone() })
-    }).collect();
-    for document in documents {
-        next = next.with_document(document);
-    }
-    *part = next;
 }
 
 /// `member`: one sheet's part of a group's change, whose shape [`prepare_grouped`] has checked.
@@ -2274,7 +2239,7 @@ fn prepare_one(
                     }
                     let (target, changing) = (cell(*target)?, cell(*changing)?);
                     rules(&state.session(), changing)?;
-                    let prepared = state.session().prepare_goal_seek(target, goal, changing)
+                    let (prepared, _) = state.session_mut().prepare_goal_seek(target, goal, changing)
                         .map_err(|reason| Refusal::Excel { reason })?;
                     edits.extend(prepared);
                     areas.push(GridArea::cell(changing));

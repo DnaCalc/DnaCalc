@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rankcut-hidedata",
+  "shape": [
+    "rankcut"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "AGGREGATE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/aggregate-function",
+    "statement": "Functions 14 through 19 take an array and an additional argument for a rank, percentile or quartile. Test how a reference in that position responds to edits and calculation."
+  },
+  "description": "Hide a sample row entirely outside the ranks and output. Repeat after full calculation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Key",
+          "B1": "Data",
+          "A2": "x",
+          "A3": "x",
+          "A4": "y",
+          "B2": 2,
+          "B3": 5,
+          "B4": 8,
+          "C7": 1,
+          "C8": 2,
+          "H1": "=COUNT(E7:E9)",
+          "H2": "=SUM(IFERROR(E7:E9,0))"
+        },
+        "arrays": [
+          [
+            "E7:E9",
+            "=AGGREGATE(14,7,B2:B4,C7:C8)"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",4,1],
+    ["calculate-full"],
+    ["hide-rows","Grid",4,1],
+    ["calculate-full"],
+    ["show-rows","Grid",4,1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

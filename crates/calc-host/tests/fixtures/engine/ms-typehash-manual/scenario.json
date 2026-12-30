@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-typehash-manual",
+  "shape": [
+    "typehash"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "TYPE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/type-function",
+    "statement": "TYPE returns 64 for an array. Test what reaches TYPE after reopening and entering a formula with a reference to a spill."
+  },
+  "description": "Re-enter TYPE in manual mode and calculate the dependent sequence and sum separately. Switch entry method to recover.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B2": "=SEQUENCE(A1)",
+          "H3": "=0",
+          "J1": "=FORMULATEXT(H3)",
+          "J2": "=IF(H3=64,ROWS(B2#),1)",
+          "L1": "=SEQUENCE(J2)",
+          "M1": "=SUM(L1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!H3","=TYPE(B2#)"],
+    ["calc-mode","manual"],
+    ["type","Grid!H3","=TYPE(B2#)"],
+    ["calculate-range","Grid!J1:M4"],
+    ["calculate"],
+    ["set","Grid!A1",1],
+    ["calculate"],
+    ["set","Grid!A1",3],
+    ["calculate"],
+    ["formula","Grid!H3","=TYPE(B2#)"],
+    ["calculate-range","Grid!J1:M4"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

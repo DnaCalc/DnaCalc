@@ -1764,6 +1764,8 @@ pub(crate) struct WorkbookReader<'a> {
     /// ISFORMULA is FALSE, FORMULATEXT #N/A, and SUBTOTAL counts a subtotal that stood there (Excel 16.0.20729,
     /// engine cases ms-trialinput-* and cw-trialinput-*).
     pub(crate) tried: Option<&'a BTreeMap<CellKey, CalcValue>>,
+    /// The values of `tried` count as entered: the sheet's cells and its last row take them in (fast-calc).
+    pub(crate) entered: bool,
 }
 
 /// What reading a cell leaves beside its value, each as it was before a read that an index makes.
@@ -1797,6 +1799,7 @@ impl<'a> WorkbookReader<'a> {
             iterative: None,
             lines: None,
             tried: None,
+            entered: false,
         }
     }
 
@@ -2792,7 +2795,14 @@ impl ReferenceReader for WorkbookReader<'_> {
             CellKey::new(sheet, last_row, calc_value::MAX_COLUMNS).ok()?,
         )
         .ok()?;
-        Some(self.view.inputs.cells(area)?.next().is_some())
+        let mut cells = self.view.inputs.cells(area)?;
+        let Some(tried) = self.tried.filter(|_| self.entered) else {
+            return Some(cells.next().is_some());
+        };
+        Some(
+            tried.iter().any(|(at, value)| area.contains(*at) && !value.is_empty())
+                || cells.any(|(at, _)| !tried.contains_key(&at)),
+        )
     }
 
     fn read_cell(
@@ -3117,6 +3127,11 @@ impl ReferenceReader for WorkbookReader<'_> {
             rows.retain(|row| !definitions.axis_layouts().lists_row(area.sheet(), *row));
             exclusions.hidden_rows.extend(rows);
         }
+        let filtering = definitions.hidden_rows_count_as_filtered(area.sheet()) || view.state.filter_left == Some((area.sheet(), true));
+        if !exclusions.hidden_rows.is_empty() && filtering {
+            exclusions.filtered_rows.append(&mut exclusions.hidden_rows);
+            exclusions.filtered_rows.sort_unstable();
+        }
         Some(exclusions)
     }
 
@@ -3358,20 +3373,8 @@ impl HostFacts for WorkbookReader<'_> {
     }
 
     fn sheet_named(&mut self, name: &str) -> Option<SheetId> {
-        let wanted: Vec<u16> = name.encode_utf16().collect();
-        let fold = |units: &[u16]| -> Vec<u16> {
-            units
-                .iter()
-                .map(|&u| u8::try_from(u).map_or(u, |b| u16::from(b.to_ascii_uppercase())))
-                .collect()
-        };
-        let wanted = fold(&wanted);
-        self.view
-            .inputs
-            .sheets()
-            .iter()
-            .find(|entry| fold(entry.name().text().utf16_code_units()) == wanted)
-            .map(|entry| entry.id())
+        // As a reference in a formula finds it: `=SHEET("MÄRZ")` is the sheet März.
+        SnapshotCatalog::new(self.view.inputs).sheet_named(name)
     }
 
     fn sheet_name(&mut self, sheet: SheetId) -> Option<String> {
@@ -3399,10 +3402,17 @@ impl HostFacts for WorkbookReader<'_> {
     /// The last row of `sheet` that holds an input, an array formula's or a spill's cell, an
     /// unloaded cell or a pivot table, or that the host's formatting reaches; 0 when none does.
     fn last_used_row(&mut self, sheet: SheetId) -> Option<u32> {
-        let mut last = 0;
+        let tried = self.tried.filter(|_| self.entered);
+        let cleared = |row, column| {
+            tried.is_some_and(|tried| {
+                CellKey::new(sheet, row, column).is_ok_and(|at| tried.get(&at).is_some_and(CalcValue::is_empty))
+            })
+        };
+        let filled = tried.into_iter().flatten().filter(|(at, value)| at.sheet() == sheet && !value.is_empty());
+        let mut last = filled.map(|(at, _)| at.row()).max().unwrap_or(0);
         for page in self.view.inputs.pages(sheet)? {
             if page.last_row() > last
-                && let Some((row, _, _)) = page.iter().last()
+                && let Some((row, _, _)) = page.iter().filter(|(row, column, _)| !cleared(*row, *column)).last()
             {
                 last = last.max(row);
             }

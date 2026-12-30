@@ -1,0 +1,52 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-inorder-double",
+  "shape": [
+    "inorder"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "3-D references",
+    "url": "https://support.microsoft.com/en-us/excel/create-a-3-d-reference-to-the-same-cell-range-on-multiple-worksheets",
+    "statement": "A 3-D reference reads the same address across sheets. Test the order of those inputs when sheets move within the span."
+  },
+  "description": "Keep the explicit one-cell range throughout the endpoint rename.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SUM(Parts)",
+          "B1": "=SHEETS(Parts)",
+          "C1": "=VSTACK(Parts)",
+          "D1": "=SUM(North:East!A1)"
+        }
+      },
+      {
+        "name": "North",
+        "cells": {
+          "A1": 1
+        }
+      },
+      {
+        "name": "East",
+        "cells": {
+          "A1": 2
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Parts",
+        "refers_to": "=North:East!$A$1:$A$1"
+      }
+    ]
+  },
+  "steps": [
+    ["rename-sheet","North","One End"],
+    ["set","One End!A1",9],
+    ["rename-sheet","One End","North"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

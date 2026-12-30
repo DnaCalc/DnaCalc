@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-histedit-data",
+  "shape": [
+    "histedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "FREQUENCY function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/frequency-function",
+    "statement": "FREQUENCY groups values by intervals and returns an additional count above the highest interval. Test which values and intervals participate after edits."
+  },
+  "description": "Clear the data cell inside IFERROR. Compare a direct reference, COUNT and a separately calculated copy of the same expression.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": 1,
+          "D1": "=FREQUENCY(IFERROR(B1,0),0)",
+          "E1": "=FREQUENCY(B1,0)",
+          "F1": "=IFERROR(B1,0)",
+          "G1": "=FREQUENCY(F1,0)",
+          "H1": "=COUNT(IFERROR(B1,0))",
+          "H2": "=ISBLANK(IFERROR(B1,0))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",null],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"],
+    ["formula","Grid!B1","=\"\""],
+    ["set","Grid!B1",0],
+    ["formula","Grid!B1","=NA()"],
+    ["set","Grid!B1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rankcut-entry",
+  "shape": [
+    "rankcut"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Formula and Formula2",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2",
+    "statement": "Formula and Formula2 use different evaluation rules. Test whether changing only the entry method affects a referenced rank."
+  },
+  "description": "Use Formula and Formula2 for the same expression and type it again to restore the original behaviour.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 5,
+          "A3": 8,
+          "B2": 1,
+          "B3": 2,
+          "F1": "=IFERROR(D1,-1)",
+          "F3": "=IFERROR(D3,-1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!D1","=AGGREGATE(14,6,A1:A3+0,B2:B3)"],
+    ["type","Grid!D3","=AGGREGATE(14,6,A1:A3+0,B2:B3)"],
+    ["set","Grid!B3",3],
+    ["formula","Grid!D1","=AGGREGATE(14,6,A1:A3+0,B2:B3)"],
+    ["formula","Grid!D3","=AGGREGATE(14,6,A1:A3+0,B2:B3)"],
+    ["set","Grid!B2",2],
+    ["type","Grid!D3","=AGGREGATE(14,6,A1:A3+0,B2:B3)"],
+    ["type","Grid!D1","=AGGREGATE(14,6,A1:A3+0,B2:B3)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

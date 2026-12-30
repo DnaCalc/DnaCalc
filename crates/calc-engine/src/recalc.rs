@@ -1648,6 +1648,11 @@ fn begin_with_scope(
             inputs: inputs.revision(),
         });
     }
+    // The calculation after the one that switching a filter off started no longer sees that filter.
+    state.filter_left = match state.filter_left {
+        Some((sheet, false)) => Some((sheet, true)),
+        _ => None,
+    };
     if state.name_templates_dirty {
         state
             .templates
@@ -2295,7 +2300,7 @@ fn begin_with_scope(
             });
         }
         #[cfg(feature = "schedule-trace")]
-        schedule_trace::record(&work, || ScheduleStep::Begin);
+        schedule_trace::record(&work, || ScheduleStep::Begin(wave_limit(state)));
         work
     })
 }
@@ -9295,6 +9300,9 @@ fn read_certificate(
     {
         reads.udf_volatility = Some(local.effects.volatility());
     }
+    if let Some((function, what)) = local.effects.beyond_arguments() {
+        reads.beyond_arguments = Some((function.into(), what));
+    }
     let names = match state.bindings.get(&node) {
         Some(Binding::Placed(instance, _)) => instance.plan().name_bindings().to_vec(),
         _ => state.index.name_bindings(node).to_vec(),
@@ -9655,6 +9663,7 @@ fn unchanged(
     ) {
         return pending_read(state, shared, node, stamp).map(|on| Attempt::Waits { on, cell: live_anchor(state, on) });
     }
+    let read_before = state.subtotal_cells.contains(&live_anchor(state, node)).then_some(&stamp.reads);
     let mut stamp = stamp.clone();
     stamp.reads.cells = stamp.reads.cells.again(state, shared.progress, Some(shared.requirements))?;
     for read in &mut stamp.reads.dependencies {
@@ -9665,6 +9674,12 @@ fn unchanged(
             Some(shared.requirements),
             node,
         );
+    }
+    // SUBTOTAL also follows from the filter of the moment, which no proof holds: where a formula it read is
+    // calculated, it is too, though that gave the same (Excel 16.0.20729, engine cases cw-filterband-chain and
+    // cw-filtervolatile-selected).
+    if read_before.is_some_and(|before| before.cells != stamp.reads.cells || before.dependencies != stamp.reads.dependencies) {
+        return None;
     }
     stamp.certified = Some(facts.of(state, shared));
     stamp.required = requirement.required;
@@ -9709,7 +9724,9 @@ fn last_cells(state: &EngineState, shared: &EvalShared<'_>, node: NodeId, area: 
 ///
 /// The array is evaluated with something else in the cells not known yet, several times: a cell that comes out the
 /// same every time does not depend on them, and is known. This goes on until all cells are known or no cell is
-/// added. On a circle the cells keep what they show; a formula just entered shows what one pass over zeros gives.
+/// added. When what came out then differs with all cells in place, a cell did not show that it reads another: the
+/// quotient `ROUND(A3/B2,0)` is 0 for every large divisor. Then all begins again with small numbers and with those
+/// cells too. On a circle the cells keep what they show; a formula just entered shows what one pass over zeros gives.
 /// With iteration on, a circle takes one more pass.
 fn cell_by_cell(
     state: &EngineState,
@@ -9739,94 +9756,105 @@ fn cell_by_cell(
         local.own_cells = Some(own);
         evaluate_unstamped(state, inputs, shared, local, node, None, functions, observer)
     };
-    let unlike = [
-        CalcValue::error(calc_value::WorksheetErrorCode::GettingData),
-        CalcValue::number(1_073_741_827.625),
-        CalcValue::number(-1_073_741_831.375),
+    let always = |value: CalcValue| -> Box<dyn Fn(usize) -> CalcValue> { Box::new(move |_| value.clone()) };
+    let mut tried = vec![
+        always(CalcValue::error(calc_value::WorksheetErrorCode::GettingData)),
+        always(CalcValue::number(1_073_741_827.625)),
+        always(CalcValue::number(-1_073_741_831.375)),
     ];
-    let mut known: Vec<Option<CalcValue>> = vec![None; usize::try_from(count).expect("a count under the limit")];
     let mut work = 0;
     loop {
-        let mut found: Option<Vec<Option<CalcValue>>> = None;
-        for other in &unlike {
-            let own = spill::cells_of(area, |index| known[index].clone().unwrap_or_else(|| other.clone()));
-            let done = match evaluate(local, own, &mut crate::read::Unobserved)? {
-                Attempt::Done(done) => done,
-                Attempt::Waits { on, .. } if on == node => return refused(local),
-                attempt => {
-                    // Another formula comes first; then this starts again.
-                    local.activation = None;
-                    return Ok(attempt);
+        let mut known: Vec<Option<CalcValue>> = vec![None; usize::try_from(count).expect("a count under the limit")];
+        loop {
+            let mut found: Option<Vec<Option<CalcValue>>> = None;
+            for other in &tried {
+                let own = spill::cells_of(area, |index| known[index].clone().unwrap_or_else(|| other(index)));
+                let done = match evaluate(local, own, &mut crate::read::Unobserved)? {
+                    Attempt::Done(done) => done,
+                    Attempt::Waits { on, .. } if on == node => return refused(local),
+                    attempt => {
+                        // Another formula comes first; then this starts again.
+                        local.activation = None;
+                        return Ok(attempt);
+                    }
+                };
+                let Some(filled) = &done.spill else { return Ok(Attempt::Done(done)) };
+                let cells = filled.values().iter_row_major();
+                found = Some(match found {
+                    None => cells.map(|value| Some(value.clone())).collect(),
+                    Some(found) => found.into_iter().zip(cells).map(|(one, value)| one.filter(|one| one == value)).collect(),
+                });
+            }
+            let found = found.expect("at least three evaluations");
+            let more = known.iter().zip(&found).any(|(known, found)| known.is_none() && found.is_some());
+            for (known, found) in known.iter_mut().zip(found) {
+                if known.is_none() {
+                    *known = found;
                 }
-            };
-            let Some(filled) = &done.spill else { return Ok(Attempt::Done(done)) };
-            let cells = filled.values().iter_row_major();
-            found = Some(match found {
-                None => cells.map(|value| Some(value.clone())).collect(),
-                Some(found) => found.into_iter().zip(cells).map(|(one, value)| one.filter(|one| one == value)).collect(),
-            });
-        }
-        let found = found.expect("three evaluations");
-        let more = known.iter().zip(&found).any(|(known, found)| known.is_none() && found.is_some());
-        for (known, found) in known.iter_mut().zip(found) {
-            if known.is_none() {
-                *known = found;
+            }
+            work += count * tried.len() as u64 / 3;
+            if !more || known.iter().all(Option::is_some) {
+                break;
+            }
+            if work > WORK_LIMIT / 8 {
+                return refused(local);
             }
         }
-        work += count;
-        if !more || known.iter().all(Option::is_some) {
-            break;
-        }
-        if work > WORK_LIMIT / 8 {
-            return refused(local);
-        }
-    }
-    let circle = known.iter().any(Option::is_none);
-    if circle && shared.kept.is_none() {
-        if shared.iterates.is_some_and(|sweep| sweep.contains(node)) {
-            return evaluate(local, last_cells(state, shared, node, area), observer);
-        }
-        local.activation = None;
-        return Ok(Attempt::Waits { on: node, cell: at });
-    }
-    if circle && !state.entered.contains(&node) {
-        let held = match state.result(at) {
-            Some(FormulaResult::Calculated { value, .. }) => state.spills.get(at).map(|spill| (value.clone(), spill)),
-            Some(FormulaResult::FileCached(cache)) => {
-                state.cached_arrays.get(at).map(|spill| (cache.value().to_value(), spill))
+        let circle = known.iter().any(Option::is_none);
+        if circle && shared.kept.is_none() {
+            if shared.iterates.is_some_and(|sweep| sweep.contains(node)) {
+                return evaluate(local, last_cells(state, shared, node, area), observer);
             }
-            _ => None,
-        };
-        if let Some((value, spill)) = held.filter(|(_, spill)| spill.area() == area) {
             local.activation = None;
-            return Ok(Attempt::EvaluatedHold(Done {
-                result: FormulaResult::Calculated {
-                    value,
-                    calculation: shared.calculation.clone().with_evaluated_hold(),
-                },
-                spill: Some(spill.clone()),
-                blocked: None,
-                dynamic: spill::beside_anchor(area).map(Prerequisite::Area).collect(),
-            }));
+            return Ok(Attempt::Waits { on: node, cell: at });
         }
-    }
-    let own = spill::cells_of(area, |index| known[index].clone().unwrap_or_else(|| CalcValue::number(0.0)));
-    let attempt = evaluate(local, own, observer)?;
-    let Attempt::Done(mut done) = attempt else {
-        local.activation = None;
-        return Ok(attempt);
-    };
-    if circle {
-        if let FormulaResult::Calculated { calculation, .. } = &mut done.result {
-            *calculation = calculation.clone().with_evaluated_hold();
+        if circle && !state.entered.contains(&node) {
+            let held = match state.result(at) {
+                Some(FormulaResult::Calculated { value, .. }) => state.spills.get(at).map(|spill| (value.clone(), spill)),
+                Some(FormulaResult::FileCached(cache)) => {
+                    state.cached_arrays.get(at).map(|spill| (cache.value().to_value(), spill))
+                }
+                _ => None,
+            };
+            if let Some((value, spill)) = held.filter(|(_, spill)| spill.area() == area) {
+                local.activation = None;
+                return Ok(Attempt::EvaluatedHold(Done {
+                    result: FormulaResult::Calculated {
+                        value,
+                        calculation: shared.calculation.clone().with_evaluated_hold(),
+                    },
+                    spill: Some(spill.clone()),
+                    blocked: None,
+                    dynamic: spill::beside_anchor(area).map(Prerequisite::Area).collect(),
+                }));
+            }
         }
-        return Ok(Attempt::EvaluatedHold(done));
+        let own = spill::cells_of(area, |index| known[index].clone().unwrap_or_else(|| CalcValue::number(0.0)));
+        let attempt = evaluate(local, own, observer)?;
+        let Attempt::Done(mut done) = attempt else {
+            local.activation = None;
+            return Ok(attempt);
+        };
+        if circle {
+            if let FormulaResult::Calculated { calculation, .. } = &mut done.result {
+                *calculation = calculation.clone().with_evaluated_hold();
+            }
+            return Ok(Attempt::EvaluatedHold(done));
+        }
+        // What came out the same whatever the other cells held must still come out with all of them in place.
+        if done.spill.as_ref().is_some_and(|spill| spill.values().iter_row_major().ne(known.iter().flatten())) {
+            const MOST_TRIED: usize = 64;
+            if tried.len() > MOST_TRIED || work > WORK_LIMIT / 8 {
+                return refused(local);
+            }
+            if tried.len() == 3 {
+                tried.extend([always(CalcValue::number(1.0)), always(CalcValue::number(-0.375))]);
+            }
+            tried.push(Box::new(move |index| known[index].clone().expect("every cell was known")));
+            continue;
+        }
+        return Ok(Attempt::Done(done));
     }
-    // What came out the same whatever the other cells held must still come out with all of them in place.
-    if done.spill.as_ref().is_some_and(|spill| spill.values().iter_row_major().ne(known.iter().flatten())) {
-        return refused(local);
-    }
-    Ok(Attempt::Done(done))
 }
 
 fn evaluate_unstamped(

@@ -199,7 +199,10 @@ pub use format::{
 pub use format_edges::{EdgeChange, EdgeLine, EdgeWeight, EdgesPatch, decompose as decompose_edge};
 pub use model_clock::{ClockBalance, ModelClock, ModelClockTick};
 pub use name_calculation::{NameCalculation, NameCalculationProgress, NameCalculationResult};
-pub use calc_engine::{FormulaInspection, InspectionRefusal, TrialRefusal};
+pub use calc_engine::{
+    Change, Domain, FastCalc, FormulaInspection, Input, InspectionRefusal, Obstacle, Point, Slope, SlopeSources, Source, Survey, Work,
+};
+pub use calc_fml::{Warning, Why};
 pub use names::{inspection_reason, NameDiagnosticEvaluation, NameEdit, NameTogether, NameInvocationView, lambda_parameters};
 pub mod chart;
 mod chart_design;
@@ -255,6 +258,7 @@ mod font_measures;
 pub use font_measures::{CALIBRI_WIDTHS, row_points};
 mod text_reach;
 mod goal_seek;
+pub use goal_seek::{slower_goal_seek, SearchReport, Way as SearchWay};
 mod query;
 mod history;
 mod project;

@@ -787,3 +787,38 @@ fn a_worksheet_goes_with_its_names_and_its_document_in_one_step() {
     two.changes.push(Change::Model(ModelChange::Enter { at, text: "8".into(), over: false }));
     assert!(matches!(page.port.commit(two), Err(Refusal::Invalid { .. })));
 }
+
+/// A name goes in the command that hides or shows its worksheet, and one Undo takes both back
+/// (docs/reviews/codex/visibility.md).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_name_goes_with_the_worksheet_that_is_hidden_and_one_undo_brings_both_back() {
+    let page = Page::open(package());
+    let away = page.sheet("Away");
+    let name = |change| ModelChange::Name { scope: NameScope::Workbook, change };
+    page.port.commit(page.batch(name(NameChange::Define { name: "Flights".into(), formula: "=Away!$A$1".into(), comment: None }))).unwrap();
+    let holds = || {
+        let names = query::Inventory { kinds: vec![InventoryKind::NamedRanges] };
+        (query::Inventory::decode(page.port.ask(names.request(), BUDGET).unwrap()).unwrap().body.len(), page.tabs())
+    };
+    // Away is hidden in the file.
+    let hidden = holds();
+    for hide in [false, true] {
+        if hide {
+            page.port.commit(page.batch(ModelChange::SetSheetHidden { sheet: away, hidden: false })).unwrap();
+        }
+        let before = holds();
+        let mut batch = page.batch(ModelChange::SetSheetHidden { sheet: away, hidden: hide });
+        batch.changes.insert(0, Change::Model(name(NameChange::Remove { name: "Flights".into() })));
+        page.port.commit(batch).unwrap();
+        let after = holds();
+        assert_eq!(after.0, 0);
+        page.port.run(Operation::Undo).unwrap();
+        assert_eq!(holds(), before);
+        page.port.run(Operation::Redo).unwrap();
+        assert_eq!(holds(), after);
+        page.port.run(Operation::Undo).unwrap();
+    }
+    page.port.run(Operation::Undo).unwrap();
+    assert_eq!(holds(), hidden);
+}

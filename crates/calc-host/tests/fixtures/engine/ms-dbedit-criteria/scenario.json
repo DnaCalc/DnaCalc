@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dbedit-criteria",
+  "shape": [
+    "dbedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "DCOUNT function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/dcount-function",
+    "statement": "DCOUNT counts matching records if the field is omitted and numeric entries when a field is specified."
+  },
+  "description": "Count only blank keys using a formula criterion.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Key",
+          "B1": "Value",
+          "A2": 1,
+          "A3": 2,
+          "E1": "Select",
+          "E2": "=ISBLANK(A2)",
+          "H2": "=SEQUENCE(J1)",
+          "J1": 2,
+          "K1": "=DCOUNT(A1:B20,,E1:E2)+H2*0"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!J1",7],
+    ["calculate"],
+    ["set","Grid!J1",7],
+    ["calculate-full"],
+    ["set","Grid!J1",3],
+    ["set","Grid!J1",3],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

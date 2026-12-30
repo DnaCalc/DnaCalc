@@ -1,0 +1,51 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-inorder-lambda",
+  "shape": [
+    "inorder"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "LAMBDA function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/lambda-function",
+    "statement": "LAMBDA can take a parameter in a custom calculation. Compare passing several sheets as one argument with referencing them in the body."
+  },
+  "description": "Pass the span to a LAMBDA, refer to it directly inside the body and pass the same cells via a name.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=LAMBDA(t,SUM(t))(North:East!A1)",
+          "A2": "=LAMBDA(t,SUM(North:East!A1))(1)",
+          "A3": "=LAMBDA(t,SUM(t))(Parts)",
+          "A4": "=SUM(LAMBDA(t,t)(North:East!A1))"
+        }
+      },
+      {
+        "name": "North",
+        "cells": {
+          "A1": 1
+        }
+      },
+      {
+        "name": "East",
+        "cells": {
+          "A1": 2
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Parts",
+        "refers_to": "=North:East!$A$1"
+      }
+    ]
+  },
+  "steps": [
+    ["set","East!A1",5],
+    ["formula","Grid!A1","=SUM(North:East!A1)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

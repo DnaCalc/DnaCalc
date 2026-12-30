@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-typehash-positions",
+  "shape": [
+    "typehash"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "TYPE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/type-function",
+    "statement": "TYPE returns 64 for an array. Test what reaches TYPE after reopening and entering a formula with a reference to a spill."
+  },
+  "description": "Place TYPE beside and below a vertical spill, then change numbers to text, logical values, a row and a matrix.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B2": "=SEQUENCE(A1)",
+          "H3": "=TYPE(B2#)",
+          "H7": "=TYPE(B2#)",
+          "C7": "=TYPE(B2#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!B2","=SEQUENCE(A1)&\"x\""],
+    ["formula","Grid!B2","=SEQUENCE(A1)>1"],
+    ["formula","Grid!B2","=SEQUENCE(1,A1)"],
+    ["formula","Grid!B2","=SEQUENCE(A1,2)"],
+    ["set","Grid!A1",1],
+    ["formula","Grid!B2","=SEQUENCE(A1)"],
+    ["set","Grid!A1",3],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

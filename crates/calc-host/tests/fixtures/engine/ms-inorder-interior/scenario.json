@@ -1,0 +1,71 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-inorder-interior",
+  "shape": [
+    "inorder"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "SHEETS function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/sheets-function",
+    "statement": "SHEETS counts sheets in a reference, including a named 3-D reference. Compare how workbook names and literal references respond to edits."
+  },
+  "description": "Rename an interior tab and then the first tab. Compare a name and its alias through an interior move.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SUM(Parts)",
+          "A2": "=SUM(AliasData)",
+          "B1": "=SUM(North:South!A1)",
+          "C1": "=VSTACK(AliasData)"
+        }
+      },
+      {
+        "name": "North",
+        "cells": {
+          "A1": 1
+        }
+      },
+      {
+        "name": "East",
+        "cells": {
+          "A1": 2
+        }
+      },
+      {
+        "name": "West",
+        "cells": {
+          "A1": 4
+        }
+      },
+      {
+        "name": "South",
+        "cells": {
+          "A1": 8
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Parts",
+        "refers_to": "=North:South!$A$1"
+      },
+      {
+        "name": "AliasData",
+        "refers_to": "=Parts"
+      }
+    ]
+  },
+  "steps": [
+    ["rename-sheet","East","One End"],
+    ["set","One End!A1",11],
+    ["rename-sheet","North","Start Tab"],
+    ["move-sheet","One End",4],
+    ["rename-sheet","Start Tab","North"],
+    ["rename-sheet","One End","East"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

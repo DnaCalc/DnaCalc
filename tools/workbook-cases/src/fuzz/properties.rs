@@ -1049,7 +1049,16 @@ impl Checker<'_> {
             if entered(step, &states[k - 1]).is_some_and(|cells| !cells.is_empty()) {
                 fixed.extend(facts.tables.iter().map(|table| table.area));
             }
-            let (judged, wrong) = miswritten(step, &before, &after, &fixed);
+            let grown: Vec<_> = facts.tables.iter().filter_map(|table| {
+                let now = states[k].facts.tables.iter().find(|now| now.name == table.name && now.area.first == table.area.first)?;
+                let data = |table: &TableFacts| Area {
+                    first: (table.area.first.0 + table.headers, table.area.first.1),
+                    last: (table.area.last.0 - table.totals, table.area.last.1),
+                    ..table.area
+                };
+                (data(now).last.0 > data(table).last.0).then(|| (data(table), data(now).last.0))
+            }).collect();
+            let (judged, wrong) = miswritten(step, &before, &after, &fixed, &grown);
             self.out.compared += judged;
             if let Some((kind, detail)) = wrong {
                 return Err(Failure {

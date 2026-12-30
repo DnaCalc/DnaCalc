@@ -209,7 +209,7 @@ mod tests {
 
     #[test]
     fn a_result_that_turns_is_told_by_its_reach() {
-        let point = |input: f64, result: f64| (input, Shown { number: Some(input), text: input.to_string() }, Shown { number: Some(result), text: result.to_string() });
+        let point = |input: f64, result: f64| (input, Shown { number: Some(input), text: input.to_string(), why: None }, Shown { number: Some(result), text: result.to_string(), why: None });
         assert_eq!(moved(&Curve(vec![point(1.0, 5.0), point(2.0, 3.0)])).unwrap(), "from 5 to 3");
         assert_eq!(moved(&Curve(vec![point(1.0, 5.0), point(2.0, 9.0), point(3.0, 4.0)])).unwrap(), "between 4 and 9");
     }

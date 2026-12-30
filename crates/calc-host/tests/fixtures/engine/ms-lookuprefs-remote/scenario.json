@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lookuprefs-remote",
+  "shape": [
+    "lookuprefs"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "CELL function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/cell-function",
+    "statement": "The address option of CELL returns the first cell reference as text. Compare a rectangle with a union on the same or a different sheet."
+  },
+  "description": "Replace the range with a union of the same two cells, then restore the range.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B2": 2,
+          "B3": 3,
+          "F1": "=CELL(\"address\",Data!B2:B3)"
+        }
+      },
+      {
+        "name": "Data",
+        "cells": {
+          "B2": 2,
+          "B3": 3
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!F1","=CELL(\"address\",(Data!B2,Data!B3))"],
+    ["calculate"],
+    ["calculate-full"],
+    ["type","Grid!F1","=CELL(\"address\",Data!B2:B3)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

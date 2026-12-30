@@ -507,6 +507,10 @@ pub(crate) fn lifted(arguments: &[CalcValue]) -> (ArrayShape, Vec<Vec<CalcValue>
 }
 
 impl UserFunction for FetchFunction {
+    fn always_beyond_arguments(&self) -> Option<crate::BeyondArguments> {
+        Some(crate::BeyondArguments::LiveData)
+    }
+
     fn allows_concurrent_async(&self) -> bool {
         true
     }

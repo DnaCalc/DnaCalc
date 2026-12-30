@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-emptybranch-positions",
+  "shape": [
+    "emptybranch"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "IFNA function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/ifna-function",
+    "statement": "Microsoft describes an empty input or fallback cell as empty text. Compare the selected value inside a formula and after it reaches a worksheet cell."
+  },
+  "description": "Place identical ROWS formulas alongside the fallback and beyond its last row. Clear the middle cell and fill it again.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B3": 8,
+          "B1": 1,
+          "B2": 2,
+          "F1": "=ROWS(IFNA(A1,B1:B3))",
+          "F2": "=ROWS(IFNA(A1,B1:B3))",
+          "F3": "=ROWS(IFNA(A1,B1:B3))",
+          "F4": "=ROWS(IFNA(A1,B1:B3))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A1","=NA()"],
+    ["clear","Grid!B2"],
+    ["type","Grid!B2","5"],
+    ["calculate-full"],
+    ["type","Grid!A1","2"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

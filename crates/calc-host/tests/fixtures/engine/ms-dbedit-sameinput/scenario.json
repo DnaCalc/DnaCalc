@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dbedit-sameinput",
+  "shape": [
+    "dbedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "TYPE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/type-function",
+    "statement": "TYPE returns 1 for a number and 16 for an error. Compare a saved reader with one entered after reopening."
+  },
+  "description": "Write 8 over the existing 8 in the rounding input, then cross the overflow boundary and return.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Key",
+          "A2": "Ax",
+          "A3": "Z",
+          "C1": "Value",
+          "C3": 10,
+          "F1": "Key",
+          "F2": "Z",
+          "B2": 8,
+          "C2": "=ROUND(B2*1E307*2,-308)",
+          "D1": "=TYPE(C2)",
+          "D2": "=ISNUMBER(C2)",
+          "D3": "=IFERROR(C2,42)",
+          "G1": "=DCOUNT(A1:C3,3,F1:F2)",
+          "G2": "=DGET(A1:C3,3,F1:F2)",
+          "G3": "=DSUM(A1:C3,3,F1:F2)",
+          "G4": "=TYPE(G2)",
+          "G5": "=IFERROR(G2,42)",
+          "B1": "Input"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!F2","Ax"],
+    ["set","Grid!B2",8],
+    ["set","Grid!B2",7],
+    ["set","Grid!B2",8],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-inorder-tests",
+  "shape": [
+    "inorder"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "IFS function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/ifs-function",
+    "statement": "IFS returns the value for the first true condition. Test whether an unused result referring to several sheets affects the selected value."
+  },
+  "description": "Compare an unused IFS result with the default in SWITCH. Turn the first test on and off.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SUM(IFS(North!B1,North:East!A1,TRUE,0))",
+          "B1": "=SUM(SWITCH(North!B1,1,North:East!A1,0))"
+        }
+      },
+      {
+        "name": "North",
+        "cells": {
+          "A1": 1,
+          "B1": 0
+        }
+      },
+      {
+        "name": "East",
+        "cells": {
+          "A1": 2
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","North!B1",1],
+    ["set","East!A1",5],
+    ["set","North!B1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-flowedit-width",
+  "shape": [
+    "flowedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "XIRR function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/xirr-function",
+    "statement": "XIRR starts an iterative search with an optional guess. Compare the result and residual after changing inputs."
+  },
+  "description": "Move the guess one binary64 step to either side and return to the middle.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": -1,
+          "A2": 1,
+          "B1": 43500,
+          "B2": 43865,
+          "D1": 0,
+          "C1": "=1E-8/(1-1E-8)+D1*2^-79",
+          "E1": "=XIRR(A1:A2,B1:B2,C1)",
+          "F1": "=E1/C1",
+          "G1": "=IRR(A1:A2,C1)",
+          "H1": "=NPV(E1,A1:A2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!D1",-1],
+    ["set","Grid!D1",1],
+    ["set","Grid!D1",0],
+    ["set","Grid!A2",1.1],
+    ["set","Grid!A2",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

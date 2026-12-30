@@ -1,0 +1,23 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "description": "A range over every row shows without its ends.",
+  "shape": [
+    "reviewed"
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {}
+      }
+    ]
+  },
+  "steps": [
+    [
+      "formula",
+      "Grid!C3",
+      "=ROWS($A$1:$A$1048576)"
+    ]
+  ],
+  "case": "reviewed-whole-reentry"
+}

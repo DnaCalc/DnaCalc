@@ -1322,9 +1322,9 @@ impl SpreadsheetContext for ContextBridge<'_> {
     }
     fn active_range(&self, address: &str) -> Result<Range, runtime::ContextError> {
         let sheet = {
-            let context = self
+            let mut context = self
                 .context
-                .try_borrow()
+                .try_borrow_mut()
                 .map_err(|_| "reentrant active sheet read")?;
             match context.user_view() {
                 Some(view) => view.active_sheet,
@@ -1352,7 +1352,7 @@ impl SpreadsheetContext for ContextBridge<'_> {
     fn selection(&self) -> Result<Range, runtime::ContextError> {
         let view = self
             .context
-            .try_borrow()
+            .try_borrow_mut()
             .map_err(|_| "reentrant selection read")?
             .user_view();
         match view {

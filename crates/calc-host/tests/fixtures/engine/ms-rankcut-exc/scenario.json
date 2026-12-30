@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rankcut-exc",
+  "shape": [
+    "rankcut"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "AGGREGATE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/aggregate-function",
+    "statement": "Function numbers 16 and 18 select inclusive and exclusive percentiles. Compare a range of percentiles under incremental and full calculation."
+  },
+  "description": "Use exclusive percentiles with the same ranks and calculation sequence.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 5,
+          "A3": 8,
+          "B2": 0.25,
+          "B3": 0.75,
+          "F1": "=COUNT(D2:D4)",
+          "F2": "=IFERROR(D4,-1)",
+          "F3": "=IFERROR(D3,-1)"
+        },
+        "arrays": [
+          [
+            "D2:D4",
+            "=AGGREGATE(18,6,A1:A3,B2:B3)"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B3",0.75],
+    ["calculate"],
+    ["calculate-range","Grid!D2:D4"],
+    ["calculate-full"],
+    ["set","Grid!C1",7],
+    ["set","Grid!A2",4],
+    ["calculate-rebuild"],
+    ["set","Grid!B3",0.5],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

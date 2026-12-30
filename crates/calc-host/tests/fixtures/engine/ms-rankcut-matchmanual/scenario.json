@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rankcut-matchmanual",
+  "shape": [
+    "rankcut"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "MATCH function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/match-function",
+    "statement": "MATCH accepts an exact or approximate match type. Test a two-cell mode reference with and without array evaluation."
+  },
+  "description": "Refresh the match cells and their readers after mode changes in manual calculation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 5,
+          "A3": 8,
+          "B2": 1,
+          "B3": 0,
+          "C1": 6,
+          "D1": "=MATCH(C1,A1:A3+0,B2:B3)",
+          "F3": "=MATCH(C1,A1:A3+0,B2:B3)",
+          "H1": "=IFERROR(D1,-1)",
+          "H2": "=IFERROR(F3,-1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!B2",0],
+    ["calculate-range","Grid!D1:F3"],
+    ["calculate-range","Grid!H1:H2"],
+    ["set","Grid!B3",1],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

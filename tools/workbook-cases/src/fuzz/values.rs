@@ -152,4 +152,32 @@ mod tests {
         assert!(first.lines().filter(|line| line.contains("/saved\t")).count() > 30, "{first}");
         assert_eq!(first, show());
     }
+
+    /// What the reviewer of docs/reviews/codex found wrong, by the last value of each cell: the wrong ones agreed with one
+    /// another, so no property of the fuzzer shows them.
+    #[test]
+    fn what_a_reviewer_found_shows_the_right_values() {
+        super::super::quiet_panics();
+        let number = |n: f64| format!("n:{:016x}", n.to_bits());
+        for (text, wanted) in [
+            (include_str!("../../cases/reviewed-array-ratios.json"), &[("Grid!B2", 5.0), ("Grid!B3", 4.0), ("Grid!E1", 9.0)][..]),
+            (include_str!("../../cases/reviewed-named-span.json"), &[
+                ("Grid!A1", 4.0), ("Grid!A2", 34.0), ("Grid!A3", 2.0), ("Grid!B1", 4.0), ("Grid!B2", 34.0), ("Grid!C1", 2.0),
+            ]),
+            (include_str!("../../cases/reviewed-sheet-case.json"), &[("März!A1", 1.0), ("März!A2", 1.0), ("März!A3", 1.0)]),
+            (include_str!("../../cases/reviewed-subtotal-space.json"), &[("S!A3", 2.0)]),
+            (include_str!("../../cases/reviewed-growth.json"), &[("S!D1", 3.0)]),
+        ] {
+            let document = serde_json::from_str(text).expect("a case is JSON");
+            let case = super::Case::read(&document).expect("a case");
+            let mut out = Vec::new();
+            super::write("case", &case, &mut out).expect("a buffer takes everything");
+            let out = String::from_utf8(out).expect("text");
+            for (place, value) in wanted {
+                let place = format!("/{}\t", super::plain(place));
+                let last = out.lines().rfind(|line| line.contains(&place));
+                assert!(last.is_some_and(|line| line.contains(&format!("\t{} calculated", number(*value)))), "{place} {value}: {last:?}\n{out}");
+            }
+        }
+    }
 }

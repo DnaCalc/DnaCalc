@@ -306,7 +306,10 @@ pub(crate) fn misread(
                     )),
                 );
             }
-            if text != stored && !(dynamic != array.is_some()) {
+            // A range over every row or column shows without its ends, which the formula keeps (Excel 16.0.20729, engine
+            // cases wholelines-*). What it reads is compared where the text is entered again.
+            let whole = |text: &str| calc_fml::reference::whole_lines(&format!("={text}")).unwrap_or_else(|| format!("={text}"));
+            if whole(&text) != whole(&stored) && !(dynamic != array.is_some()) {
                 return (
                     judged,
                     Some((

@@ -124,7 +124,7 @@ fn act(session: Session, state: State, reading: Reading, beside: bool) -> impl I
                                                         on:change=move |event| told(session, of_case(session, state, reading, &name, at, &now.get_untracked(), &event_target_value(&event))) /></td>
                                                 }.into_any()
                                             }
-                                            _ => view! { <td class:changed=move || changed.get()>{move || shown.get().text}</td> }.into_any(),
+                                            _ => view! { <td class:changed=move || changed.get() title=move || shown.get().why>{move || shown.get().text}</td> }.into_any(),
                                         }
                                     }).collect_view()}
                                     {tried(session, state, drawn, row, at, label, now)}
@@ -139,7 +139,7 @@ fn act(session: Session, state: State, reading: Reading, beside: bool) -> impl I
                                 {columns.iter().cloned().chain([Which::Trial]).map(|which| {
                                     let shown = Memo::new(move |_| line(&which).and_then(|line| line.results.get(row).cloned()).unwrap_or_default());
                                     let changed = Memo::new(move |_| line(&Which::Now).is_some_and(|line| line.results.get(row).is_some_and(|now| now != &shown.get())));
-                                    view! { <td class:changed=move || changed.get()>{move || shown.get().text}</td> }
+                                    view! { <td class:changed=move || changed.get() title=move || shown.get().why>{move || shown.get().text}</td> }
                                 }).collect_view()}
                             </tr>
                         }).collect_view()}

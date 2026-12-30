@@ -28,16 +28,18 @@ pub(crate) struct Input {
 pub(crate) struct Shown {
     pub number: Option<f64>,
     pub text: String,
+    /// Why it has no value, where the engine can't tell one.
+    pub why: Option<String>,
 }
 
 impl Shown {
     pub(crate) fn of(answer: &TrialAnswer) -> Self {
         match answer {
             TrialAnswer::Shows { value: RawValue::Number { bits }, text } => {
-                Self { number: Some(f64::from_bits(*bits)).filter(|number| number.is_finite()), text: text.trim().to_owned() }
+                Self { number: Some(f64::from_bits(*bits)).filter(|number| number.is_finite()), text: text.trim().to_owned(), why: None }
             }
-            TrialAnswer::Shows { text, .. } => Self { number: None, text: text.clone() },
-            TrialAnswer::Withheld { .. } => Self { number: None, text: "?".into() },
+            TrialAnswer::Shows { text, .. } => Self { number: None, text: text.clone(), why: None },
+            TrialAnswer::Withheld { reason } => Self { number: None, text: "?".into(), why: Some(reason.clone()) },
         }
     }
 }
@@ -314,7 +316,7 @@ mod tests {
     }
 
     fn curve(of: impl Fn(f64) -> Option<f64>, values: &[f64]) -> Curve {
-        Curve(values.iter().map(|value| (*value, Shown::default(), Shown { number: of(*value), text: String::new() })).collect())
+        Curve(values.iter().map(|value| (*value, Shown::default(), Shown { number: of(*value), ..Shown::default() })).collect())
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

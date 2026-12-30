@@ -514,3 +514,52 @@ fn dc_o1yy3__every_open_workbook_that_changed_comes_back() {
     let offered = "Unsaved edits recovered in 2 workbooks (4 committed changes, 1 held draft)";
     assert_eq!(recovery::offer(third.session).as_deref(), Some(offered));
 }
+
+/// Native-only: two windows on the real workbook service. Two DNA Calcs, or a file that was opened again after a crash, can
+/// have a workbook of the same name.
+#[test]
+#[allow(non_snake_case)]
+fn dc_iqu0m__steps_never_go_to_an_empty_workbook_when_their_file_is_open_in_another_window() {
+    let store = Rc::new(MemoryStore::default());
+    let author = Page::open();
+    enter(&author, 1, 1, "40");
+    let file = saved(&author);
+    drop(author);
+    let lost = started(&store);
+    lost.session.open("Sales.xlsx".into(), file.clone());
+    lost.settle();
+    enter(&lost, 2, 1, "mine");
+    drop(lost);
+
+    let on = |host| Page::on(host, |_| {}, dna_kit::arrange::Startup::default());
+    let blank = std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package()));
+    let blank = calc_host::HostSession::open(blank, &calc_host::OpenPolicy::default(), calc_host::HostOptions::default());
+    let host = calc_skin_host::SkinHost::new(blank.unwrap());
+    host.keep_to_own_window(&Default::default());
+    let first = on(host);
+    first.settle();
+    first.session.open("Sales.xlsx".into(), file);
+    first.settle();
+    let empty = first.host.make_empty_beside().unwrap();
+    let second = on(first.host.beside(empty).unwrap());
+    recovery::attach(second.session, store);
+    second.settle();
+
+    second.session.command(recovery::RESTORE).unwrap();
+    second.settle();
+    let outcome = || dna_shell::workbook::probe(second.session)["recovery"]["outcome"].as_str().unwrap().to_owned();
+    assert_eq!(
+        outcome(),
+        "Restored 0 of 1 recorded steps, then stopped: another workbook with the name Sales.xlsx is open. Close it, then choose Restore again"
+    );
+    assert_eq!((second.shown(second.at(2, 1)), first.shown(first.at(2, 1))), (String::new(), String::new()));
+    assert!(recovery::offer(second.session).is_some(), "the changes are still offered");
+
+    first.host.close_with_window().unwrap();
+    drop(first);
+    second.session.command(recovery::RESTORE).unwrap();
+    second.settle();
+    assert_eq!(outcome(), "Restored 1 committed change and 0 held drafts.");
+    assert_eq!((second.shown(second.at(1, 1)), second.shown(second.at(2, 1))), ("40".into(), "mine".into()));
+    assert_eq!(recovery::offer(second.session), None);
+}

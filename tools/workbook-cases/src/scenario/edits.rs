@@ -259,8 +259,8 @@ pub(crate) fn history(session: &HostSession) -> calc_session_types::HistoryEntry
     }
 }
 
-/// `>1`, `<=2`, `<>a` or `=3` as a custom filter criterion.
-fn criterion(condition: &str) -> Result<FilterCriteria, String> {
+/// `>1`, `<=2`, `<>a`, `=3` or `a*` as a custom filter criterion; one without a sign asks for equality, as in Excel.
+fn criterion(condition: &str) -> FilterCriteria {
     use FilterOperator::{Equal, Greater, GreaterEqual, Less, LessEqual, NotEqual};
     let signs = [
         ("<>", NotEqual),
@@ -273,15 +273,15 @@ fn criterion(condition: &str) -> Result<FilterCriteria, String> {
     let (operator, value) = signs
         .iter()
         .find_map(|(sign, operator)| Some((*operator, condition.strip_prefix(sign)?)))
-        .ok_or_else(|| format!("filter: {condition:?} is no condition"))?;
+        .unwrap_or((Equal, condition));
     let predicates = vec![FilterPredicate {
         operator,
         value: value.to_owned(),
     }];
-    Ok(FilterCriteria::Custom {
+    FilterCriteria::Custom {
         and: false,
         predicates,
-    })
+    }
 }
 
 fn table_of(session: &HostSession, table: &str) -> Result<Table, String> {
@@ -370,7 +370,7 @@ pub(super) fn apply(
             let change = FilterChange::EnableColumn {
                 area,
                 column: area.first().column() + column.saturating_sub(1),
-                criteria: Some(criterion(condition)?),
+                criteria: Some(criterion(condition)),
             };
             let sheet = area.sheet();
             // In a table it is the table's own filter.
