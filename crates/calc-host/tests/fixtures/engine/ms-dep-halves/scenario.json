@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dep-halves",
+  "shape": [
+    "dep"
+  ],
+  "source": {
+    "author": "ExcelFinancialFunctions",
+    "section": "Compatibility, VDB",
+    "url": "https://fsprojects.github.io/ExcelFinancialFunctions/compatibility.html",
+    "statement": "The project reports that splitting the first year in half can change the Excel total when switching is allowed. Compare both engines with and without the switch."
+  },
+  "description": "Compare one year with two half years at ordinary scale. Toggle the switch and vary the split.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0.5,
+          "A2": 0,
+          "B1": "=VDB(100,10,13,0,1,1,A2)",
+          "B2": "=VDB(100,10,13,0,A1,1,A2)",
+          "B3": "=VDB(100,10,13,A1,1,1,A2)",
+          "C1": "=B1=B2+B3",
+          "C2": "=B2+B3",
+          "D1": "=DDB(100,10,13,A1,1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",1],
+    ["set","Grid!A1",0.25],
+    ["set","Grid!A2",0],
+    ["set","Grid!A1",0.5],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
