@@ -94,5 +94,51 @@ fn menu_price() {
     assert_eq!(replace_cut(true, false, price()), expected);
     assert_eq!(replace_cut(true, true, price()), expected);
 }
+
+#[test]
+fn spent_cut() {
+    let check = |as_table| {
+        let (source, dest) = price_windows();
+        let held = Rc::new(RefCell::new(None));
+        let write = held.clone();
+        system_clipboard::attach(source.session, Bridge {
+            write: Rc::new(move |output, done| {
+                write.replace(Some(output));
+                done(true);
+            }),
+            read: None,
+        });
+        select(&source, (1, 1), (1, 1));
+        assert!(source.press("Ctrl+X", Focus::Stage));
+        let cut = held.take().unwrap();
+        assert_eq!(cut.text, "17\r\n");
+        assert_eq!(cut.rows, [["17"]]);
+        dest.settle();
+        assert!(dest.session.copy_mark().is_some_and(|mark| mark.elsewhere && mark.cut));
+        let send = |row| {
+            select(&dest, (row, 2), (row, 2));
+            if as_table {
+                assert!(!dest.press("Ctrl+V", Focus::Stage));
+                assert!(system_clipboard::paste_event(dest.session, Input::Table {
+                    rows: cut.rows.clone(), styles: Default::default(), copy: Some(cut.id),
+                }));
+                dest.settle();
+            } else {
+                paste(&dest, &cut.text);
+            }
+        };
+        send(1);
+        assert!(dest.session.copy_mark().is_none());
+        assert_eq!(source.shown(source.at(1, 1)), "");
+        assert_eq!(dest.shown(dest.at(1, 2)), "17");
+        assert_eq!(dest.shown(dest.at(4, 2)), "57");
+        send(2); // Same clipboard, no intervening Copy.
+        println!("table={as_table}, second Paste: {:?}", dest.session.last_refusal());
+        saved_prices(&source, &dest)
+    };
+    let expected = (["", "29", "17", "40", "57"].map(String::from), Some("=8*5".to_owned()));
+    assert_eq!(check(true), expected);
+    assert_eq!(check(false), expected);
+}
 RS
 run_case window "${CASE:-old_cut}"
