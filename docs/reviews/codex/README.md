@@ -121,6 +121,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [The save check stops at a required zero](saved-zero.md) before comparing the recalculated result in 13 recorded cases | DNA Calc ad16559e5 |
 | Open | [The fuzzer compares a calculated number with a blank or zero](display-twin.md) and reports a data bar fault in eight recorded cases | DNA Calc 0534775be, ad16559e5 |
 | Open | [The formula checker rejects a calculated IFERROR result](overflow-reader.md) that agrees bit for bit with Excel after full calculation | DNA Calc 0534775be |
+| Open | [The formula checker rejects the correct branch of IF](tiny-if.md) when a tiny positive condition counts as FALSE | DNA Calc df2690466 |
 | Repaired [7b845bb04][batch] | [The workbook fuzzer flags a correct table expansion](growth-check.md) as a broken reference | DNA Calc 0737b2069 |
 | Repaired [7b845bb04][batch] | [The fuzzer rejects a fixed whole column](whole-reentry.md) because its displayed formula uses the recorded shorthand | DNA Calc d62ca0311 |
 | Repaired [7b845bb04][batch] | [The fuzzer rejects a valid 33rd recalculation wave](wave-limit.md) even though the spill chain finishes correctly | DNA Calc 96f49e65d |

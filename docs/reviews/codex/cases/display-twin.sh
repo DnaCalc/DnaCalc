@@ -9,9 +9,20 @@ case "$property" in
     displays) cases=(finite ordinary cached) ;;
     explained) cases=(finite ordinary fullfirst) ;;
     save|loaded|tiny-bars) cases=(1021 1022) ;;
-    *) echo "usage: $0 [displays|explained|save|loaded|tiny-bars]" >&2; exit 2 ;;
+    tiny-if) cases=(at below inline) ;;
+    *) echo "usage: $0 [displays|explained|save|loaded|tiny-bars|tiny-if]" >&2; exit 2 ;;
 esac
 for case in "${cases[@]}"; do
+    if [[ $property == tiny-if ]]; then
+        jq --arg variant "$case" '
+            (if $variant == "at" then "1.0625" else "(1.0625-2^-52)" end) as $factor
+            | ($factor + "*2^-1022-2^-1022") as $test
+            | {format,case:$variant,workbook:{sheets:[.workbook.sheets[0] | {name,cells:
+                (if $variant == "inline" then {C3:(.cells.C3|sub("B1";$test))}
+                 else {B1:("="+$test),C3:.cells.C3} end)}]},steps:[]}' \
+            "$fixtures/ms-dep-threshold/scenario.json" > "$out/$case.json"
+        continue
+    fi
     if [[ $case == 1021 || $case == 1022 ]]; then
         jq --arg exponent "$case" --arg property "$property" '
             {format,case:(.case+"-"+$exponent),workbook:{sheets:[.workbook.sheets[0] | {name,cells:{B1:(.cells.B1|gsub("1022";$exponent))}}]},steps:[]}
@@ -32,6 +43,7 @@ if [[ $property == explained ]]; then
     cases+=(direct)
     jq '.states[1] | {op, cells:.sheets[0].cells}' "$fixtures/ms-dbedit-fullfirst/excel.json"
 fi
+if [[ $property == tiny-if ]]; then property=explained; fi
 
 cargo build --locked -p workbook-cases --bin workbook-fuzz --target-dir "${CARGO_TARGET_DIR:-target}" \
     --config 'profile.dev.package."*".opt-level=0'
