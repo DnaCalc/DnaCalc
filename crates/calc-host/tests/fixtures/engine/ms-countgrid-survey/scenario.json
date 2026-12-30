@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-countgrid-survey",
+  "shape": [
+    "countgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "MAP function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/map-function",
+    "statement": "MAP applies a LAMBDA to each input value. Test the resulting array and the same calculation on individual cells."
+  },
+  "description": "Compare the one-group result for every integer from zero through 170 with the corresponding results after overflow, in both argument orders.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "B1": "=ROUND(A1*8E307,-308)",
+          "C1": "=SEQUENCE(171,1,0)",
+          "D1": "=MAP(C1#,LAMBDA(q,MULTINOMIAL(q)))",
+          "E1": "=MAP(C1#,LAMBDA(q,MULTINOMIAL(B1,q)))",
+          "F1": "=MAP(C1#,LAMBDA(q,MULTINOMIAL(q,B1)))",
+          "G1": "=COUNT(E1#)",
+          "G2": "=COUNT(F1#)",
+          "G3": "=SUM(IFERROR(E1#,1))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",2],
+    ["set","Grid!A1",-2],
+    ["set","Grid!A1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

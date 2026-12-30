@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-countgrid-first",
+  "shape": [
+    "countgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "MULTINOMIAL function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/multinomial-function",
+    "statement": "MULTINOMIAL divides the factorial of the total by the product of the individual factorials. Test which results can enter a subsequent calculation when a count overflows."
+  },
+  "description": "Move a count from one to two, through a fraction and up to the factorial limit. Reverse the arguments.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "A2": 1,
+          "B1": "=ROUND(A1*8E307,-308)",
+          "D1": "=MULTINOMIAL(A2,B1)",
+          "D2": "=MULTINOMIAL(B1,A2)",
+          "D3": "=MULTINOMIAL(A2,0)",
+          "D4": "=MULTINOMIAL(1,1,B1)",
+          "D5": "=MULTINOMIAL(1,2,B1)",
+          "D6": "=IFERROR(D1,42)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",2],
+    ["set","Grid!A2",1.9],
+    ["set","Grid!A2",2],
+    ["set","Grid!A2",170],
+    ["set","Grid!A2",171],
+    ["set","Grid!A2",2],
+    ["set","Grid!A1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
