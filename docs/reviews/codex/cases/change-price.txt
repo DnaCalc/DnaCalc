@@ -1,0 +1,17 @@
+# changing the old price no longer affects the order | 34/86/new.xlsx/86/new.xlsx/86/new.xlsx/86
+Dim a, b, orders, f, total
+Set a = Workbooks.Add(xlWBATWorksheet): a.Worksheets(1).Range("A1").Value2 = 17
+a.SaveAs ThisWorkbook.Path & "\old.xlsx", xlOpenXMLWorkbook
+Set b = Workbooks.Add(xlWBATWorksheet): b.Worksheets(1).Range("A1").Value2 = 43
+b.SaveAs ThisWorkbook.Path & "\new.xlsx", xlOpenXMLWorkbook
+Set orders = Workbooks.Add(xlWBATWorksheet): Set total = orders.Worksheets(1).Range("A1")
+total.Formula = "=[old.xlsx]Sheet1!A1*2": r = total.Value2
+orders.ChangeLink orders.LinkSources(1)(1), b.FullName, xlExcelLinks
+r = r & "/" & total.Value2 & "/" & Right(orders.LinkSources(1)(1), 8)
+a.Worksheets(1).Range("A1").Value2 = 7
+r = r & "/" & total.Value2 & "/" & Right(orders.LinkSources(1)(1), 8)
+Application.CalculateFullRebuild: r = r & "/" & total.Value2
+f = ThisWorkbook.Path & "\orders.xlsx": orders.SaveAs f, xlOpenXMLWorkbook
+orders.Close False: a.Close False: b.Close False
+Set orders = Workbooks.Open(f, 0): Application.CalculateFullRebuild
+r = r & "/" & Right(orders.LinkSources(1)(1), 8) & "/" & orders.Worksheets(1).Range("A1").Value2
