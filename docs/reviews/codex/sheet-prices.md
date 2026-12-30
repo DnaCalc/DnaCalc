@@ -32,6 +32,27 @@ Sheet2 and Sheet1 had internal numbers 1 and 0 when created and 0 and 1 after re
 
 I tried two and three tabs, every active tab, and both plain text and the page's own tagged table. In 20 grouped copies with just one workbook reopened, all 20 reversed the prices. With three tabs the middle price stayed in place. The other 20 grouped copies and all 80 single-source controls were correct. All 40 attempts to paste a group onto one sheet were refused without a change. I checked the saved results and, for accepted pastes, Undo, Redo and reopening again. The 80 trials with a fresh destination used the Classic build from `df2690466` (only fixtures changed through `0da35b027`), the 80 with a reopened destination used `9a3bc227c`.
 
-**Hypothesis:** the [receiving window takes over the copy](../../../crates/calc-skin-host/src/lib.rs#L2366-L2382) and [keeps the original snapshots](../../../crates/calc-host/src/runtime/feed.rs#L258-L266). The [group check](../../../crates/calc-skin-host/src/batch.rs#L752-L774) checks the number of sheets, then [Paste selects the snapshot by sheet ID](../../../crates/calc-skin-host/src/batch.rs#L1586-L1602). The [runtime contract](../../../crates/calc-host/src/runtime/feed.rs#L95-L101) says those IDs repeat between workbooks. Check nonadjacent groups and Paste Values too.
+**Hypothesis:** the [receiving window takes over the copy](../../../crates/calc-skin-host/src/lib.rs#L2366-L2382) and [keeps the original snapshots](../../../crates/calc-host/src/runtime/feed.rs#L258-L266). The [group check](../../../crates/calc-skin-host/src/batch.rs#L752-L774) checks the number of sheets, then [Paste selects the snapshot by sheet ID](../../../crates/calc-skin-host/src/batch.rs#L1586-L1602). The [runtime contract](../../../crates/calc-host/src/runtime/feed.rs#L95-L101) says those IDs repeat between workbooks.
 
 I found no prior report of the reversal in either tracker or review index. dc-971p.74 covers same-group copies. dc-mlgfi mentions a refusal for cutting several sheets across workbooks. This case uses one Copy and no Cut.
+
+## Equal prices hide the wrong links
+
+With Paste Link the orders can look right until a price changes. In both workbooks insert two sheets with Shift+F11, giving Sheet3, Sheet2, Sheet1 in that order. In Prices.xlsx put 17 in A1 on all three sheets and reopen it. In a new workbook put `=A1*2`, `=A1*3` and `=A1*4` in B1 on the respective sheets and `=5+6` in Sheet2!A1.
+
+Group only Sheet3 and Sheet1 in each workbook, with Sheet3 active. Copy A1 from Prices.xlsx and use Paste Link at A1 in the other window. The orders show 34, 33 and 68. Ungroup the source and change **only Sheet3!A1 to 73**. Save and reopen both files.
+
+| Reopened before Paste Link | Sheet3 order | Sheet2 order | Sheet1 order |
+|---|---:|---:|---:|
+| Both workbooks | 146 | 33 | 68 |
+| Prices.xlsx only | **34** | 33 | **292** |
+
+In the second row Sheet3!A1 already read `=[Prices.xlsx]Sheet1!$A$1` before the edit, and Sheet1!A1 read `=[Prices.xlsx]Sheet3!$A$1`. The [existing link test](../../../crates/calc-skin-host/tests/macro_feed.rs#L2703-L2710) checks that changing the copied cell updates its linked result. Here it updates the other order. The saved formulas and totals matched the live ones in both rows. The reopened totals alone do not demonstrate recalculation: the [default policy for links from a file](../../../crates/calc-host/src/linked_books.rs#L448-L454) declined an update in a separate trial after reopening.
+
+```sh
+CASE=sheet_links CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3 bash docs/reviews/codex/cases/old-cut.sh
+```
+
+The [linked case](cases/old-cut.sh#L307-L398) failed on isolated master `5af6e43007ba5f7f3a4c3191bd163c1e0278ba97` with the settings above. The original case also still failed. All 23 existing clipboard tests passed.
+
+In 160 trials with three or four tabs, 32 grouped copies selected the outer tabs with just one workbook reopened. All 16 Paste Link trials swapped the links, including eight with equal prices. Paste Values swapped all eight distinct pairs. The eight equal pairs were indistinguishable. With other nonadjacent pairs, 32 attempts were refused without changing the workbook. The 64 grouped copies with both or neither workbook reopened and all 32 single-sheet controls agreed. The unselected sheets stayed intact. For all 128 accepted pastes I checked Undo and Redo of the paste and the price change, and reopened XLSX copies before and after the edit.

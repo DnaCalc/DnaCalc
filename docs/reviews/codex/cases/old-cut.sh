@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drive Classic windows on the same application, then reopen each file separately.
+# Drive Classic windows on the same application and reopen saved copies.
 source "$(dirname "$0")/shell-case.sh"
 sed "s@^mod page;@#[path = \"$tests/page/mod.rs\"] mod page;@" "$tests/system_clipboard.rs" >"$out/window.rs"
 cat >>"$out/window.rs" <<'RS'
@@ -19,16 +19,16 @@ fn price_windows() -> (Page, Page) {
     (source, dest)
 }
 
-fn reopen(page: &Page) -> Page {
+fn open_copy(page: &Page, saved: &Page, name: &str) {
     let mut bytes = Vec::new();
     page.host.with_session(calc_skin::SelectionCause::Open, |book| {
         book.save_copy(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
     });
-    let saved = Page::open();
-    saved.session.open("Prices.xlsx".into(), bytes);
+
+    saved.session.open(name.into(), bytes);
     saved.settle();
+    assert_eq!(saved.host.file().unwrap().name, name);
     assert_eq!(saved.session.stamp().unwrap().model.0, 0);
-    saved
 }
 
 fn saved_prices(source: &Page, dest: &Page) -> ([String; 5], Option<String>) {
@@ -295,6 +295,105 @@ fn sheet_prices() {
         assert_eq!(read(&reopen(&dest)), live);
         assert_eq!(read(source), [["17", ""], ["29", ""]]);
         assert_eq!(live, [["17", "34"], ["29", "87"]]);
+    }
+}
+
+fn reopen(page: &Page) -> Page {
+    let saved = Page::open();
+    open_copy(page, &saved, "Prices.xlsx");
+    saved
+}
+
+#[test]
+fn sheet_links() {
+    use calc_skin::grid::{Key, Sheet};
+    let tabs = |p: &Page| {
+        let sheets = p.session.summary().unwrap().sheets;
+        assert_eq!(sheets.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Sheet3", "Sheet2", "Sheet1"]);
+        [sheets[0].sheet, sheets[1].sheet, sheets[2].sheet]
+    };
+    let at = |s: Sheet, col| Key(s.0, s.1, 1, col);
+    let activate = |p: &Page| {
+        p.host.runtime().activate_workbook(p.host.shown_workbook().unwrap());
+        p.settle();
+        assert_eq!(p.host.runtime().active_workbook(), p.host.shown_workbook());
+    };
+    let orders = |source: &Page| {
+        source.host.keep_to_own_window(&Default::default());
+        let other = source.host.make_empty_beside().unwrap();
+        let p = Page::on(source.host.beside(other).unwrap(), dna_view_classic::install, Default::default());
+        activate(&p);
+        clipboard(&p);
+        p
+    };
+    let put = |p: &Page, cell, text: &str| {
+        p.session.select_cell(cell);
+        p.settle();
+        p.session.begin_edit(cell, Some(text.into()));
+        p.session.commit_edit();
+        p.settle();
+        assert_eq!(p.session.last_refusal(), None);
+    };
+    let group = |p: &Page| {
+        activate(p);
+        let [first, _, last] = tabs(p);
+        p.session.select_cell(at(first, 1));
+        p.settle();
+        p.session.group_worksheets(vec![first, last]);
+        p.settle();
+        assert_eq!(p.session.selection().unwrap().grouped, [first, last]);
+        assert_eq!(p.session.active(), Some(at(first, 1)));
+    };
+    let totals = |p: &Page| tabs(p).map(|s| p.shown(at(s, 2)));
+    let formulas = |p: &Page| {
+        let sheets = tabs(p);
+        p.host.read_session(|book| sheets.map(|s| book.host().shown_formula(at(s, 1).cell().unwrap()).unwrap())).unwrap()
+    };
+    for both_reopened in [true, false] {
+        let original = Page::open();
+        for _ in 0..2 { assert!(original.press("Shift+F11", Focus::Stage)); }
+        for s in tabs(&original) { put(&original, at(s, 1), "17"); }
+        let source = reopen(&original);
+        let dest = orders(&source);
+        let prepare = |p: &Page| {
+            for _ in 0..2 { assert!(p.press("Shift+F11", Focus::Stage)); }
+            for (i, s) in tabs(p).into_iter().enumerate() { put(p, at(s, 2), &format!("=A1*{}", i + 2)); }
+            put(p, at(tabs(p)[1], 1), "=5+6");
+        };
+        if both_reopened {
+            let blank = Page::open();
+            prepare(&blank);
+            open_copy(&blank, &dest, "Orders.xlsx");
+        } else {
+            prepare(&dest);
+        }
+        assert_eq!(totals(&dest), ["0", "33", "0"]);
+        let held = clipboard(&source);
+        group(&source);
+        assert!(source.press("Ctrl+C", Focus::Stage));
+        assert_eq!(held.take().unwrap(), "17\r\n");
+        group(&dest);
+        assert!(dest.session.copy_mark().is_some_and(|m| m.elsewhere));
+        dest.session.command("classic.paste-link").unwrap();
+        dest.settle();
+        assert_eq!(totals(&dest), ["34", "33", "68"]);
+        let links = formulas(&dest);
+        activate(&source);
+        source.session.group_worksheets(vec![]);
+        source.settle();
+        put(&source, at(tabs(&source)[0], 1), "73");
+        assert_eq!(tabs(&source).map(|s| source.shown(at(s, 1))), ["73", "17", "17"]);
+        let live = totals(&dest);
+        let prices = reopen(&source);
+        let back = orders(&prices);
+        open_copy(&dest, &back, "Orders.xlsx");
+        prices.settle();
+        back.settle();
+        assert_eq!(formulas(&back), links);
+        assert_eq!(totals(&back), live);
+        println!("both reopened before Paste Link={both_reopened}: {links:?}, live and saved: {live:?}");
+        assert_eq!(live, ["146", "33", "68"]);
+        assert_eq!(links, ["=[Prices.xlsx]Sheet3!$A$1", "=5+6", "=[Prices.xlsx]Sheet1!$A$1"]);
     }
 }
 RS
