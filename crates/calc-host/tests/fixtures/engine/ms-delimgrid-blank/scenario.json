@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-delimgrid-blank",
+  "shape": [
+    "delimgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/textsplit-function",
+    "section": "TEXTSPLIT function",
+    "statement": "TEXTSPLIT pads shorter rows. Test what a formula using that array can see before and after it spills to the grid."
+  },
+  "description": "Clear the padding cell, enter zero, then restore equal row widths and the original pad.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a:b;c",
+          "B1": 7,
+          "D1": "=ARRAYTOTEXT(TEXTSPLIT(A1,\":\",\";\",0,0,B1),1)",
+          "D2": "=COUNT(TEXTSPLIT(A1,\":\",\";\",0,0,B1))",
+          "D3": "=ISBLANK(INDEX(TEXTSPLIT(A1,\":\",\";\",0,0,B1),2,2))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["clear","Grid!B1"],
+    ["set","Grid!B1",0],
+    ["clear","Grid!B1"],
+    ["set","Grid!A1","a:b;c:d"],
+    ["set","Grid!A1","a:b;c"],
+    ["set","Grid!B1",7],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

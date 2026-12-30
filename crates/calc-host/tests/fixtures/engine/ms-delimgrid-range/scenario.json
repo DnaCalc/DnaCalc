@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-delimgrid-range",
+  "shape": [
+    "delimgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/formulatext-function",
+    "section": "FORMULATEXT function",
+    "statement": "FORMULATEXT returns the formula bar text. Check what happens to a delimiter list in a saved workbook."
+  },
+  "description": "Use the same two delimiters in worksheet cells and repeat the edits.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "x:y-z",
+          "B1": "-",
+          "B2": ":",
+          "D1": "=TEXTBEFORE(A1,B1:B2)",
+          "D2": "=FORMULATEXT(D1)",
+          "D3": "=LEN(D2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1","p-q:r"],
+    ["formula","Grid!D1","=TEXTBEFORE(A1,B1:B2)"],
+    ["set","Grid!A1","x:y-z"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

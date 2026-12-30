@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-delimgrid-union",
+  "shape": [
+    "delimgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/wraprows-function",
+    "section": "WRAPROWS function",
+    "statement": "WRAPROWS pads a short final row. Test the padding value directly and as input to a second function."
+  },
+  "description": "Wrap three items in pairs using a union as the pad. Compare direct INDEX with TOCOL and vary the width so the final row is full.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B1": 5,
+          "B2": 7,
+          "C1": "=TYPE(INDEX(WRAPROWS({1,2,3},A1,(B1,B2)),2,2))",
+          "D1": "=ROWS(TOCOL(WRAPROWS({1,2,3},A1,(B1,B2)),1))",
+          "E1": "=ROWS(TOCOL(WRAPROWS({1,2,3},A1,(B1,B2)),2))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",3],
+    ["set","Grid!B1",11],
+    ["set","Grid!A1",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

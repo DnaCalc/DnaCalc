@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-delimgrid-hold",
+  "shape": [
+    "delimgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2",
+    "section": "Range.Formula and Formula2",
+    "statement": "Formula uses implicit intersection. Formula2 supports array evaluation. Compare the selected delimiter and where the @ appears."
+  },
+  "description": "Enter a two-cell delimiter in manual mode. Change the text, calculate its length before the extraction, then switch entry methods.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "x:y-z",
+          "B1": "-",
+          "B2": ":",
+          "D1": "=TEXTBEFORE(A1,$B$1:$B$2)",
+          "E1": "=LEN(D1)",
+          "E2": "=FORMULATEXT(D1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["type","Grid!D1","=TEXTBEFORE(A1,$B$1:$B$2)"],
+    ["set","Grid!A1","up:down-last"],
+    ["calculate-range","Grid!E1:E2"],
+    ["calculate-range","Grid!D1"],
+    ["calculate-range","Grid!E1:E2"],
+    ["formula","Grid!D1","=TEXTBEFORE(A1,$B$1:$B$2)"],
+    ["calculate-sheet","Grid"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

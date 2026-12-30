@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-delimgrid-rows",
+  "shape": [
+    "delimgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2",
+    "section": "Range.Formula and Formula2",
+    "statement": "Formula uses implicit intersection. Formula2 supports array evaluation. Compare the selected delimiter and where the @ appears."
+  },
+  "description": "Enter the range on its first row, fill across the second row and one beyond it. Change the second delimiter and inspect both ends.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "x:y-z",
+          "B1": "-",
+          "B2": ":",
+          "G1": "=FORMULATEXT(D1)",
+          "G2": "=FORMULATEXT(D2)",
+          "G3": "=FORMULATEXT(D3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!D1","=TEXTBEFORE($A$1,$B$1:$B$2)"],
+    ["fill-down","Grid!D1:D3"],
+    ["set","Grid!A1","x-y:z"],
+    ["set","Grid!B2","?"],
+    ["set","Grid!A1","x?y-z"],
+    ["formula","Grid!D1","=TEXTBEFORE(A1,$B$1:$B$2)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

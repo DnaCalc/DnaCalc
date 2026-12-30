@@ -1,0 +1,34 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-delimgrid-switch",
+  "shape": [
+    "delimgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/textbefore-function",
+    "section": "TEXTBEFORE function",
+    "statement": "The last argument supplies the value when a delimiter is absent. Test whether that value can be called before it reaches a worksheet cell."
+  },
+  "description": "Select a function or a number as the fallback without changing the text. Apply only a value with type 128.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "none",
+          "A2": 5,
+          "B1": "=LET(fn,TEXTBEFORE(A1,\":\",1,0,0,IF(A2>3,7,LAMBDA(n,n+A2))),IF(TYPE(fn)=128,fn(3),0))",
+          "B2": "=TYPE(TEXTBEFORE(A1,\":\",1,0,0,IF(A2>3,7,LAMBDA(n,n+A2))))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",2],
+    ["set","Grid!A2",1],
+    ["set","Grid!A2",5],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

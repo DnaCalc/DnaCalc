@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **1396 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1432 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 1396 or select a group](#run-from-the-repository-root).
+[Run all 1432 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,93 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### A missing delimiter can return a function
+
+**Excel can still call the fallback from TEXTBEFORE. DNA Calc has already turned it into `#CALC!`.** Enter `a:b` in A1. Change it to `none` in the [smallest type check](ms-delimgrid-kind/scenario.json). The result of `=TYPE(TEXTBEFORE(A1,":",1,0,0,LAMBDA(n,n)))` changes from 2 to 128 in Excel and from 2 to 16 in DNA Calc.
+
+The [call test](ms-delimgrid-call/scenario.json) shows why the distinction matters. With the delimiter missing and 2 in A2, the following formula gives 5 in Excel. Change A2 to 5 and Excel gives 8. DNA Calc gives `#CALC!` both times.
+
+```excel
+=LET(fn,TEXTBEFORE(A1,":",1,0,0,LAMBDA(n,n+A2)),fn(3))
+```
+
+Microsoft describes the fallback in [TEXTBEFORE](https://support.microsoft.com/en-us/excel/functions/textbefore-function) and [TEXTAFTER](https://support.microsoft.com/en-us/excel/functions/textafter-function). It also documents [what happens when an uncalled LAMBDA reaches a cell](https://support.microsoft.com/en-us/excel/functions/lambda-function). We tested the intermediate value because [DNA Calc's fallback handling](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/text_format.rs#L510-L522) already produces an error for a function. [TYPE](https://support.microsoft.com/en-us/excel/functions/type-function) identifies 128 as compound data and 16 as an error. The call itself establishes that Excel preserved a function.
+
+#### What gets recalculated?
+
+- [TEXTAFTER](ms-delimgrid-result/scenario.json) gives `#CALC!` in the worksheet cell in both engines. TYPE sees 16 when it reads that cell. When TYPE reads the expression directly it sees 128 in Excel and 16 in DNA Calc. The same distinction reaches IFERROR and ARRAYTOTEXT.
+- [Use a workbook name](ms-delimgrid-defined/scenario.json) and change addition to multiplication while the delimiter is absent. Excel goes from 8 to 15. [Choose between a number and a function](ms-delimgrid-switch/scenario.json) to change the type without touching the source string. An [ordinary numeric fallback](ms-delimgrid-number/scenario.json) and [the same function supplied through IFNA](ms-delimgrid-ifna/scenario.json) are controls.
+- [Manual mode](ms-delimgrid-manual/scenario.json) separates the calculation of the function from the cell that adds 10 to its result. [Use the result to size a sequence](ms-delimgrid-growth/scenario.json) and a value in the third row obstructs Excel's spill. Clear the cell after the amount changes and Excel spills nine rows totaling 45. DNA Calc stays at one row with a value of 1.
+
+#### What fills the short row?
+
+[TEXTSPLIT](https://support.microsoft.com/en-us/excel/functions/textsplit-function) uses `#N/A` by default to fill short rows. The [implementation of pad_with](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/text_format.rs#L594-L627) suggested comparing the value inside an expression with the value written to the grid.
+
+- [Give TEXTSPLIT a function as padding](ms-delimgrid-padcall/scenario.json). Shorten the second row from `c:d` to `c`. In Excel, INDEX can pass the function at row 2, column 2 to LET, where it still adds 2 to 3. DNA Calc returns `#CALC!`. Compare [the spill and the intermediate result](ms-delimgrid-padgrid/scenario.json). Excel shows `λ` in strict array text before the spill. The worksheet cell itself gives `#CALC!`. The quoting of `#CALC!` in strict text is a separate, previously observed difference. [EXPAND with the same function](ms-delimgrid-expand/scenario.json) is a control.
+- [Clear the padding cell](ms-delimgrid-blank/scenario.json). Excel counts zero numbers and ISBLANK sees a blank. DNA Calc counts one number and ISBLANK sees a value. Writing 0 restores agreement. [AVERAGE, MEDIAN and CONCAT](ms-delimgrid-readers/scenario.json) give `#DIV/0!`, `#NUM!` and `abc` in Excel against 0, 0 and `abc0` in DNA Calc. [Compare WRAPROWS and EXPAND](ms-delimgrid-wrap/scenario.json) with the same input. The [overlapping delimiter example](ms-delimgrid-overlap/scenario.json) extends [Exceljet's comma and comma-space example](https://exceljet.net/videos/textsplit-with-multiple-delimiters).
+- [TOCOL](https://support.microsoft.com/en-us/excel/functions/tocol-function) can [ignore blanks](ms-delimgrid-tocol/scenario.json). Applied directly to the split it leaves three entries in Excel and four in DNA Calc. Applied to the spill, it sees the zero already written at the bottom right.
+- [Omitting the argument](ms-delimgrid-omitted/scenario.json), ending with a comma, and supplying empty text or 0 are four distinct inputs. With a trailing comma, [SUM of the split](ms-delimgrid-reduce/scenario.json) gives `#N/A` in Excel and 0 in DNA Calc when padding is needed. Compare [EXPAND inside SUM and TOCOL](ms-delimgrid-grow/scenario.json).
+- [Change the consumer](ms-delimgrid-nested/scenario.json) and the same empty argument gives another result. SUMPRODUCT and SUM over just the lower right cell both give 0 in both engines, while SUM over the entire split differs.
+- [Use a union as WRAPROWS padding](ms-delimgrid-union/scenario.json) or [sum a wrapped column in LET](ms-delimgrid-unionlet/scenario.json). The first refusal is at open. Excel counts four entries after ignoring blanks and three after ignoring errors. The LET version of the wrapped sum still triggers an `AreaAsValue` refusal even when all four entries fit and Excel gives 10. The direct sum matches.
+
+#### Which delimiter survives implicit intersection?
+
+The [Formula and Formula2 guide](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) explains the two entry methods. The Excel driver uses `Range.Formula` for `type` and `Range.Formula2` for `formula`. We read back Formula2 and observe the delimiter actually used. The entry method is part of the test.
+
+- [Conditional delimiters](ms-delimgrid-condition/scenario.json) start with `x:y-z` and a choice between two separators. On entry through Formula, Excel places `@` before IF and uses the hyphen. It gives `x:y`. DNA Calc accepts both separators and gives `x`. Choosing just the colon or re-entering through Formula2 makes the extracted text agree.
+- [CHOOSE](ms-delimgrid-choose/scenario.json) selects a suffix. [Reverse the delimiters in a name](ms-delimgrid-named/scenario.json) without editing the input. [TEXTSPLIT](ms-delimgrid-column/scenario.json) compares a single answer with a horizontal spill. [Use the delimiters for rows](ms-delimgrid-matrix/scenario.json) to check the other axis. With [a range for padding](ms-delimgrid-padtype/scenario.json), Excel returns the first field on Formula entry while DNA Calc gives `#VALUE!`.
+- [Fill down](ms-delimgrid-rows/scenario.json) next to two delimiter cells and past the end. Excel gives `x:y`, `x` and `#VALUE!` in consecutive rows. DNA Calc gives `x` in all three. [An explicit @](ms-delimgrid-direct/scenario.json) controls where the intersection happens. [Refer to the same delimiters as a spill](ms-delimgrid-spillref/scenario.json) to compare them with a direct range and a calculated array. [Manual calculation](ms-delimgrid-hold/scenario.json) tests which length a dependent reads before and after calculating the extraction.
+- [A literal array](ms-delimgrid-literal/scenario.json) gives the same extracted text in both engines at open. Only DNA Calc shows an extra `@` before TEXTBEFORE. LEN of the formula text is 25 in Excel and 26 in DNA Calc. The saved workbook stores the literal version as an ordinary formula and the range version as an array formula. Compare [the same list in a range](ms-delimgrid-range/scenario.json) and [a nested call](ms-delimgrid-wrapper/scenario.json).
+
+Across 36 workbooks, 29 showed mismatched results, two had refusals and five matched throughout. All 17 refused readings came from the two union cases. There were also 65 differences in formula text and 13 in spill cells. Counts include repeated readings at different steps. Constants and sheet lists agreed.
+
+Replay this group with the following command.
+
+```powershell
+cargo xtask scenario --case ms-delimgrid-blank --case ms-delimgrid-call --case ms-delimgrid-choose --case ms-delimgrid-column --case ms-delimgrid-condition --case ms-delimgrid-defined --case ms-delimgrid-direct --case ms-delimgrid-expand --case ms-delimgrid-grow --case ms-delimgrid-growth --case ms-delimgrid-hold --case ms-delimgrid-ifna --case ms-delimgrid-kind --case ms-delimgrid-literal --case ms-delimgrid-manual --case ms-delimgrid-matrix --case ms-delimgrid-named --case ms-delimgrid-nested --case ms-delimgrid-number --case ms-delimgrid-omitted --case ms-delimgrid-overlap --case ms-delimgrid-padcall --case ms-delimgrid-padgrid --case ms-delimgrid-padtype --case ms-delimgrid-range --case ms-delimgrid-readers --case ms-delimgrid-reduce --case ms-delimgrid-result --case ms-delimgrid-rows --case ms-delimgrid-spillref --case ms-delimgrid-switch --case ms-delimgrid-tocol --case ms-delimgrid-union --case ms-delimgrid-unionlet --case ms-delimgrid-wrap --case ms-delimgrid-wrapper --out target/delimgrid
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `727c33869171` were compared across 36 workbooks and 244 states. Of 832 formula readings, 602 matched and 213 differed. DNA Calc refused 17 readings. A fresh Excel session reproduced all 244 states in 36 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / TEXTSPLIT function](https://support.microsoft.com/en-us/excel/functions/textsplit-function) | [ms-delimgrid-blank](ms-delimgrid-blank/scenario.json) | Clear the padding cell, enter zero, then restore equal row widths and the original pad. | 9 | 0 |
+| [Microsoft / TEXTBEFORE function](https://support.microsoft.com/en-us/excel/functions/textbefore-function) | [ms-delimgrid-call](ms-delimgrid-call/scenario.json) | Use the missing delimiter to select an addition function. Apply it and then change the referenced amount. | 6 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-delimgrid-choose](ms-delimgrid-choose/scenario.json) | Enter CHOOSE as a delimiter array. Observe the suffix and the length after the separator order changes. | 7 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-delimgrid-column](ms-delimgrid-column/scenario.json) | Enter a split with a conditional column delimiter through Formula. Compare it with a Formula2 entry and obstruct the third column. | 10 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-delimgrid-condition](ms-delimgrid-condition/scenario.json) | Enter an IF that returns two delimiters through Formula, switch to a single delimiter and back, then enter it through Formula2. | 8 | 0 |
+| [Microsoft / TEXTAFTER function](https://support.microsoft.com/en-us/excel/functions/textafter-function) | [ms-delimgrid-defined](ms-delimgrid-defined/scenario.json) | Use a workbook name for the function returned by TEXTAFTER. Change the function while the delimiter is absent. | 6 | 0 |
+| [Microsoft / Implicit intersection operator](https://support.microsoft.com/en-us/excel/implicit-intersection-operator) | [ms-delimgrid-direct](ms-delimgrid-direct/scenario.json) | Give the first and second formulas an explicit @ on the delimiter range and edit the source. | 0 | 0 |
+| [Microsoft / EXPAND function](https://support.microsoft.com/en-us/excel/functions/expand-function) | [ms-delimgrid-expand](ms-delimgrid-expand/scenario.json) | Use EXPAND to add the same function at the lower right. Apply it and edit a referenced input. | 0 | 0 |
+| [Microsoft / EXPAND function](https://support.microsoft.com/en-us/excel/functions/expand-function) | [ms-delimgrid-grow](ms-delimgrid-grow/scenario.json) | Use a trailing comma while expanding a single number. Compare the total, retained rows after ignoring blanks and a blank-cell reference. | 4 | 0 |
+| [Microsoft / TEXTBEFORE function](https://support.microsoft.com/en-us/excel/functions/textbefore-function) | [ms-delimgrid-growth](ms-delimgrid-growth/scenario.json) | Let the returned function determine the size of a sequence. Obstruct the third row, clear it and restore the delimiter. | 10 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-delimgrid-hold](ms-delimgrid-hold/scenario.json) | Enter a two-cell delimiter in manual mode. Change the text, calculate its length before the extraction, then switch entry methods. | 13 | 0 |
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-delimgrid-ifna](ms-delimgrid-ifna/scenario.json) | Move the same fallback out of TEXTBEFORE into IFNA, then change the amount used in the function. | 0 | 0 |
+| [Microsoft / TEXTBEFORE function](https://support.microsoft.com/en-us/excel/functions/textbefore-function) | [ms-delimgrid-kind](ms-delimgrid-kind/scenario.json) | Remove the delimiter, inspect the type of the fallback and then put the delimiter back. | 1 | 0 |
+| [Microsoft / FORMULATEXT function](https://support.microsoft.com/en-us/excel/functions/formulatext-function) | [ms-delimgrid-literal](ms-delimgrid-literal/scenario.json) | Use two literal delimiters, read the formula text and length, then enter the same expression through Formula2. | 12 | 0 |
+| [Microsoft / TEXTBEFORE function](https://support.microsoft.com/en-us/excel/functions/textbefore-function) | [ms-delimgrid-manual](ms-delimgrid-manual/scenario.json) | Calculate a dependent before the extraction in manual mode. Change the function input and calculate the sheet, then restore the delimiter. | 9 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-delimgrid-matrix](ms-delimgrid-matrix/scenario.json) | Enter a split using the two-cell range for rows. Compare Formula with Formula2 entry on the same cell. | 3 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-delimgrid-named](ms-delimgrid-named/scenario.json) | Enter a named delimiter array and then reverse its elements without changing the source text. | 5 | 0 |
+| [Microsoft / TEXTSPLIT function](https://support.microsoft.com/en-us/excel/functions/textsplit-function) | [ms-delimgrid-nested](ms-delimgrid-nested/scenario.json) | Compare SUM with SUMPRODUCT, IFERROR and an indexed padding value while the last argument is empty. | 8 | 0 |
+| [Microsoft / TEXTBEFORE function](https://support.microsoft.com/en-us/excel/functions/textbefore-function) | [ms-delimgrid-number](ms-delimgrid-number/scenario.json) | Use an ordinary number as the fallback. Check the returned value and its type. | 0 | 0 |
+| [Microsoft / TEXTSPLIT function](https://support.microsoft.com/en-us/excel/functions/textsplit-function) | [ms-delimgrid-omitted](ms-delimgrid-omitted/scenario.json) | Compare a trailing comma in the padding slot with an omitted argument and an explicit empty string. | 4 | 0 |
+| [Exceljet / TEXTSPLIT with multiple delimiters](https://exceljet.net/videos/textsplit-with-multiple-delimiters) | [ms-delimgrid-overlap](ms-delimgrid-overlap/scenario.json) | Split on a comma or a comma with a space and pad shorter rows from a cell. Compare the internal array with the resulting spill. | 3 | 0 |
+| [Microsoft / LAMBDA function](https://support.microsoft.com/en-us/excel/functions/lambda-function) | [ms-delimgrid-padcall](ms-delimgrid-padcall/scenario.json) | Make one row shorter than the other. Apply the function in the new padding position, then fill that position with text. | 6 | 0 |
+| [Microsoft / LAMBDA function](https://support.microsoft.com/en-us/excel/functions/lambda-function) | [ms-delimgrid-padgrid](ms-delimgrid-padgrid/scenario.json) | Compare a lambda passed through INDEX with the same value read from the resulting spill. | 12 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-delimgrid-padtype](ms-delimgrid-padtype/scenario.json) | Pass a two-cell range as padding. Enter through Formula, change a pad, then enter the same expression through Formula2. | 6 | 0 |
+| [Microsoft / FORMULATEXT function](https://support.microsoft.com/en-us/excel/functions/formulatext-function) | [ms-delimgrid-range](ms-delimgrid-range/scenario.json) | Use the same two delimiters in worksheet cells and repeat the edits. | 0 | 0 |
+| [Microsoft / TEXTSPLIT function](https://support.microsoft.com/en-us/excel/functions/textsplit-function) | [ms-delimgrid-readers](ms-delimgrid-readers/scenario.json) | Clear a numeric pad. Compare AVERAGE, MEDIAN and CONCAT inside the expression with their results on the spill. | 3 | 0 |
+| [Microsoft / TEXTSPLIT function](https://support.microsoft.com/en-us/excel/functions/textsplit-function) | [ms-delimgrid-reduce](ms-delimgrid-reduce/scenario.json) | Leave the last slot empty and remove the need for padding by editing the input. Compare SUM with COUNT and explicit zero. | 8 | 0 |
+| [Microsoft / TEXTAFTER function](https://support.microsoft.com/en-us/excel/functions/textafter-function) | [ms-delimgrid-result](ms-delimgrid-result/scenario.json) | Compare the same missing delimiter at the grid, inside TYPE, inside IFERROR and in strict array text. | 6 | 0 |
+| [Microsoft / Range.Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-delimgrid-rows](ms-delimgrid-rows/scenario.json) | Enter the range on its first row, fill across the second row and one beyond it. Change the second delimiter and inspect both ends. | 31 | 0 |
+| [Microsoft / Implicit intersection operator](https://support.microsoft.com/en-us/excel/implicit-intersection-operator) | [ms-delimgrid-spillref](ms-delimgrid-spillref/scenario.json) | Compare the two-cell reference with a spill reference and a computed list that give the same delimiters. | 6 | 0 |
+| [Microsoft / TEXTBEFORE function](https://support.microsoft.com/en-us/excel/functions/textbefore-function) | [ms-delimgrid-switch](ms-delimgrid-switch/scenario.json) | Select a function or a number as the fallback without changing the text. Apply only a value with type 128. | 4 | 0 |
+| [Microsoft / TOCOL function](https://support.microsoft.com/en-us/excel/functions/tocol-function) | [ms-delimgrid-tocol](ms-delimgrid-tocol/scenario.json) | Remove blanks before and after spilling a ragged split. Edit the padding cell and obstruct the second row. | 7 | 0 |
+| [Microsoft / WRAPROWS function](https://support.microsoft.com/en-us/excel/functions/wraprows-function) | [ms-delimgrid-union](ms-delimgrid-union/scenario.json) | Wrap three items in pairs using a union as the pad. Compare direct INDEX with TOCOL and vary the width so the final row is full. | 0 | 12 |
+| [Microsoft / WRAPCOLS function](https://support.microsoft.com/en-us/excel/functions/wrapcols-function) | [ms-delimgrid-unionlet](ms-delimgrid-unionlet/scenario.json) | Compare a wrapped column directly and inside LET. Change the input length to add or remove padding. | 0 | 5 |
+| [Microsoft / WRAPROWS function](https://support.microsoft.com/en-us/excel/functions/wraprows-function) | [ms-delimgrid-wrap](ms-delimgrid-wrap/scenario.json) | Use one blank cell to pad both a wrapped vector and a split, and compare the new cell in each array. | 1 | 0 |
+| [Microsoft / FORMULATEXT function](https://support.microsoft.com/en-us/excel/functions/formulatext-function) | [ms-delimgrid-wrapper](ms-delimgrid-wrapper/scenario.json) | Compare a nested extraction inside LEN and SUM, and an extraction with an explicit @. | 5 | 0 |
 
 ### A sheet name at both ends of a range changes what survives deletion
 
@@ -3321,7 +3408,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 1396 cases against saved Excel readings.
+# Replay all 1432 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.
