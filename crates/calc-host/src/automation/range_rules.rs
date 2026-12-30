@@ -321,16 +321,17 @@ impl WorkbookAutomation {
             }
             let areas: Vec<_> = range.areas().iter().map(tuple).collect();
             let mut rule = rules[index].clone();
-            let whole = rule.areas == areas;
-            change(session, &mut rule)?;
-            if whole {
+            if rule.areas == areas {
+                change(session, &mut rule)?;
                 let mut rules = rules.to_vec();
                 rules[index] = rule;
                 return Ok(vec![CellEdit::Validations { sheet, rules }]);
             }
             let from = CellKey::new(sheet, rule.areas[0].0, rule.areas[0].1).map_err(|_| refused())?;
             rule.areas = areas;
+            // The formulas it keeps, before the change: those that the macro gives count from the range's first cell already.
             rebase(session.host(), &mut rule, from, range.areas()[0].first())?;
+            change(session, &mut rule)?;
             let rule = calc_doc::copied_validation_source(&rule)
                 .map_err(|_| AutoError::not_modelled("Changing part of this validation rule of the file", RANGES))?;
             validation_beside(session.host(), range, rule, call)
