@@ -303,10 +303,31 @@ fn with_aggregate(function: &str, rng: &mut Rng) -> Vec<Value> {
     }
 }
 
+/// A quantity between two price breaks. LOOKUP reads either one table
+/// or separate vectors, which can run in different directions.
+fn quantity_discounts(rng: &mut Rng) -> Vec<Value> {
+    let n = rng.gen_i64_inclusive(4, 10);
+    let step = *rng.pick(&[5, 10, 20, 50, 100]);
+    let at = rng.gen_i64_inclusive(0, n - 2);
+    let quantity = whole(rng, at * step + 1, (at + 1) * step - 1);
+    let price = rng.gen_i64_inclusive(20, 500);
+    let breaks = (0..n).map(|i| hex_f64((i * step) as f64)).collect();
+    let prices = (0..n).map(|i| hex_f64((price - i) as f64)).collect();
+    let along = rng.chance(0.5);
+    if rng.chance(0.5) {
+        vec![quantity, records(vec![breaks, prices], along)]
+    } else {
+        vec![quantity, records(vec![breaks], along), records(vec![prices], rng.chance(0.5))]
+    }
+}
+
 /// The arguments of an everyday call.
 pub fn arguments(spec: &MergedSpec, rng: &mut Rng) -> Vec<Value> {
     if super::named::position(&spec.function).is_some() {
         return if spec.function == "GROUPBY" { super::groupby::arguments(rng) } else { with_aggregate(&spec.function, rng) };
+    }
+    if spec.function == "LOOKUP" && rng.chance(0.45) {
+        return quantity_discounts(rng);
     }
     if matches!(spec.function.as_str(), "MATCH" | "XMATCH" | "XLOOKUP") && rng.chance(0.4) {
         return fitting::repeated_key(&spec.function, rng);

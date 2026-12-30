@@ -1151,6 +1151,39 @@ mod tests {
         assert_eq!(tried, [true, true]);
     }
 
+    #[test]
+    fn lookup_reads_prices_between_breaks_in_both_table_directions() {
+        use crate::fuzz::smart::excel;
+        let cases = everyday_cases("LOOKUP", 23);
+        let mut reached = [false; 4];
+        let answers = excel::ours(&cases[..48], &excel::usual_settings());
+        for (case, answer) in cases.iter().zip(&answers) {
+            let Some(key) = super::number(&case.args[0]) else { continue };
+            let Some(grid) = super::rows(&case.args[1]) else { continue };
+            let horizontal = grid[0].len() > grid.len();
+            let (keys, prices, form) = if let Some(result) = case.args.get(2) {
+                let Some(prices) = super::rows(result) else { continue };
+                let form = if grid.len() == prices.len() { 2 } else { 3 };
+                (grid.concat(), prices.concat(), form)
+            } else if grid.len().min(grid[0].len()) < 2 {
+                continue;
+            } else if horizontal {
+                (grid[0].clone(), grid.last().unwrap().clone(), 0)
+            } else {
+                let column = |col: usize| grid.iter().map(|row| row[col].clone()).collect::<Vec<_>>();
+                (column(0), column(grid[0].len() - 1), 1)
+            };
+            let limits: Vec<_> = keys.iter().filter_map(super::number).collect();
+            if limits.len() == keys.len() && limits.len() == prices.len() && limits.is_sorted()
+                && let Some(i) = limits.windows(2).position(|p| p[0] < key && key < p[1])
+                && prices[i] != prices[i + 1] && super::number(&prices[i]).is_some()
+            {
+                reached[form] |= answer["value"] == prices[i];
+            }
+        }
+        assert_eq!(reached, [true; 4]);
+    }
+
     /// Before the arguments were fitted to each other, nine in ten of these calls only gave an error.
     #[test]
     fn months_begin_where_the_calendar_has_them() {
