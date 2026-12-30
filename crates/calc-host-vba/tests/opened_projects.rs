@@ -558,6 +558,71 @@ fn a_macro_opens_a_workbook_with_its_macros_off() {
 }
 
 /// `Application.Run` hands objects from one workbook to another and back, as add-ins give out theirs.
+/// A title that shows a cell, in a file without the text it last saw there: a macro reads the cell, as the chart shows it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_macro_reads_a_linked_title_without_a_saved_text() {
+    use calc_host_vba::{ModuleSource, ModuleTarget, Outcome, Placement, ProcedureResult};
+    use support::{RawEntry, build_zip, parse_zip, d1::part_text};
+    const CHARTS: &[u8] = include_bytes!("../../calc-host/tests/fixtures/dc_6yw/charts.xlsx");
+    const PART: &str = "xl/charts/chart1.xml";
+    let source = r#"
+Public Function Titles() As String
+    Dim c As Chart: Set c = Worksheets(1).ChartObjects(1).Chart
+    With c.ChartTitle
+        Titles = .Formula & "|" & .Text & "|" & .Caption & "|" & .Characters.Text & "|" & .Characters.Count & "|" & .Characters(1, 2).Text & "|" & .Format.TextFrame2.TextRange.Text
+    End With
+End Function
+Public Function Styled() As String
+    Dim c As Chart: Set c = Worksheets(1).ChartObjects(1).Chart
+    c.ChartTitle.Font.Bold = True
+    Styled = c.HasTitle & "|" & c.ChartTitle.Text
+End Function
+"#;
+    let xml = part_text(CHARTS, PART);
+    let (start, end) = (xml.find("<c:tx>").unwrap(), xml.find("</c:tx>").unwrap() + "</c:tx>".len());
+    for cache in ["", r#"<c:strCache><c:ptCount val="0"/></c:strCache>"#] {
+        let linked = format!("{}<c:tx><c:strRef><c:f>Data!$H$1</c:f>{cache}</c:strRef></c:tx>{}", &xml[..start], &xml[end..]);
+        let zip = parse_zip(CHARTS);
+        let entries: Vec<_> = zip.entries.iter().map(|entry| {
+            let payload = entry.payload(CHARTS);
+            match (entry.name == PART, entry.method) {
+                (true, _) => RawEntry::stored(&entry.name, linked.as_bytes()),
+                (_, 0) => RawEntry::stored(&entry.name, payload),
+                _ => RawEntry::deflated(&entry.name, payload, entry.size, entry.crc32),
+            }
+        }).collect();
+        for backend in backends() {
+            let mut bytes = build_zip(&entries);
+            for heading in ["Sales", "Revenue"] {
+                let mut book = HostSession::open(
+                    Arc::new(MemorySource::new(bytes).named("Sales.xlsx")), &OpenPolicy::default(), HostOptions::default(),
+                ).unwrap();
+                let runtime = calc_host::automation::HostRuntime::new();
+                let placement = Placement::new_book_in(&runtime);
+                let module = ModuleSource { name: "Report".into(), source: source.into(), target: ModuleTarget::Standard };
+                let project = calc_host_vba::prepare(&placement, book.host(), "Sales.xlsx", &[module], 100_000, Some(backend)).unwrap();
+                project.clone().install(&mut book);
+                let at = calc_host::value::CellKey::new(book.host().sheets()[0].id(), 1, 8).unwrap();
+                assert!(book.dispatch(SkinIntent::EnterCell { at, text: heading.into() }).accepted());
+                assert_eq!(book.host().charts(at.sheet()).0[0].title.as_deref(), Some(heading));
+                let mut run = |name: &str| project.run_procedure(&mut book, name, &[]).outcome;
+                let text = |text: String| Outcome::Success(ProcedureResult::Text(text));
+                let start = &heading[..2];
+                let count = heading.len();
+                assert_eq!(
+                    run("Report.Titles"),
+                    text(format!("=Data!$H$1|{heading}|{heading}|{heading}|{count}|{start}|{heading}")),
+                    "{backend:?}",
+                );
+                assert_eq!(run("Report.Styled"), text(format!("True|{heading}")), "{backend:?}");
+                bytes = Vec::new();
+                book.save_copy(&Default::default(), &mut bytes).unwrap();
+            }
+        }
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn a_macro_works_with_objects_of_another_workbook() {
