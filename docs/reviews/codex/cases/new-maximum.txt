@@ -1,0 +1,16 @@
+# reduce the maximum only | 5:70:True/5:17:False/0:5:17:False
+Dim s, f, v
+Set s = ThisWorkbook.Worksheets("Data")
+s.Range("A1").Value2 = 40
+Set v = s.Range("A1").Validation
+v.Add xlValidateWholeNumber, xlValidAlertStop, xlBetween, 5, 70
+r = v.Formula1 & ":" & v.Formula2 & ":" & v.Value
+v.Modify xlValidateWholeNumber, xlValidAlertStop, xlBetween, , 17
+Application.CalculateFullRebuild
+r = r & "/" & v.Formula1 & ":" & v.Formula2 & ":" & v.Value
+s.Range("C1").Value2 = 0
+If v.Value Then s.Range("C1").Value2 = s.Range("A1").Value2
+f = ThisWorkbook.Path & "\ceiling.xlsm": ThisWorkbook.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data")
+Set v = s.Range("A1").Validation
+r = r & "/" & s.Range("C1").Value2 & ":" & v.Formula1 & ":" & v.Formula2 & ":" & v.Value
