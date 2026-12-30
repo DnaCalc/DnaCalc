@@ -312,6 +312,31 @@ fn xml(rng: &mut Rng) -> [Value; 2] {
     [list.into(), path.into()]
 }
 
+/// Put holidays near the dates people are counting, in both directions.
+fn holidays(function: &str, out: &mut [Value], rng: &mut Rng) {
+    let Some(start) = number(&out[0]).map(f64::trunc) else { return };
+    let span = whole(rng, 1, 31);
+    let sign = if rng.chance(0.3) { -1.0 } else { 1.0 };
+    let days = sign * span;
+    out[1] = hex_f64(if function.starts_with("NETWORK") { start + days } else { days });
+    let intl = function.ends_with(".INTL");
+    if intl && out.len() > 2 {
+        out[2] = if rng.chance(0.5) {
+            let first = if rng.chance(0.5) { 1 } else { 11 };
+            hex_f64(whole(rng, first, first + 6))
+        } else {
+            // At least one working day.
+            format!("{:07b}", rng.gen_range(127)).into()
+        };
+    }
+    if let Some(list) = out.get_mut(if intl { 3 } else { 2 }) {
+        let day = |offset: f64| hex_f64(start + sign * offset);
+        let holiday = whole(rng, 1, span as i64);
+        let second = if rng.chance(0.3) { holiday } else { holiday + 1.0 };
+        *list = json!({"range": [[day(holiday)], [day(second)], [day(0.0)], [day(span)]]});
+    }
+}
+
 /// A part of `text`, by whole characters.
 fn part(text: &str, rng: &mut Rng) -> String {
     let letters: Vec<char> = text.chars().collect();
@@ -341,6 +366,10 @@ pub fn fit(spec: &MergedSpec, out: &mut [Value], rng: &mut Rng) {
     if function == "FILTERXML" {
         let [list, path] = xml(rng);
         (out[0], out[1]) = (list, path);
+        return;
+    }
+    if matches!(function, "NETWORKDAYS" | "NETWORKDAYS.INTL" | "WORKDAY" | "WORKDAY.INTL") && rng.chance(0.75) {
+        holidays(function, out, rng);
         return;
     }
     if let (Some(0), Some(1), Some(2)) = (named("database"), named("field"), named("criteria")) {
@@ -604,6 +633,32 @@ mod tests {
             assert!(answers.iter().any(|answer| answer["value"].as_str().is_some_and(|s| s.starts_with(kind))));
         }
         assert!(answers.iter().any(|a| a["spill"].is_null() && a["value"].as_str().is_some_and(|s| s.starts_with("0x"))));
+    }
+
+    #[test]
+    fn everyday_holidays_change_working_days_in_both_directions() {
+        use crate::fuzz::smart::excel;
+        for function in ["WORKDAY", "NETWORKDAYS", "WORKDAY.INTL", "NETWORKDAYS.INTL"] {
+            let cases = everyday_cases(function, 23);
+            let with = excel::ours(&cases, &excel::usual_settings());
+            let mut plain = cases.clone();
+            let count = if function.ends_with(".INTL") { 4 } else { 3 };
+            for case in &mut plain {
+                case.args.truncate(count - 1);
+            }
+            let without = excel::ours(&plain, &excel::usual_settings());
+            let mut changed = [0; 2];
+            for ((case, answer), other) in cases.iter().zip(with).zip(without) {
+                if case.args.len() == count
+                    && case.args[count - 1].get("range").is_some()
+                    && let (Some(a), Some(b)) = (super::number(&answer["value"]), super::number(&other["value"]))
+                    && a != b
+                {
+                    changed[usize::from(a > b)] += 1;
+                }
+            }
+            assert!(changed.iter().all(|&n| n > 0), "{function}: {changed:?}");
+        }
     }
 
     /// Before the arguments were fitted to each other, nine in ten of these calls only gave an error.
