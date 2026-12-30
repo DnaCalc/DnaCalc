@@ -56,6 +56,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Repaired [7b845bb04][batch] | [Growing a table drops an amount from an imported sum](reverse-table.md) when the range endpoints are reversed | DNA Calc 0737b2069 |
 | Open | [A macro changes 25 kg to 227kg instead of 27 kg](shape-position.md) using a text box's own character positions after a pictogram | DNA Calc 278a68fb4 |
 | Repaired [7b845bb04][batch] | [A SUBTOTAL entered under a table can switch columns](subtotal-space.md) and silently sum the wrong amounts | DNA Calc 846a73c0e |
+| Open | [Classic sends a hidden amount to another program](visible-total.md) so the receiving total is 49 instead of 9 | DNA Calc ddf86ae38 |
 | Open | [Copying a SUMIF total into an excluded row gives zero](sumif-copy.md) until Calculate, even in automatic mode | DNA Calc 8016095dc |
 | Open | [Classic saves the previous sort column](saved-sort-column.md) when the rows already happen to be in the new order | DNA Calc 2bba8acff |
 | Open | [Reapply leaves 30 above 20 in a table sorted smallest first](reapply-sales.md) even though the saved sort column is right | DNA Calc 2bba8acff |
