@@ -7314,6 +7314,36 @@ mod ui29_chart_tests {
         assert!(chart_svg(&chart, 680., 440.).contains(">later<"));
     }
 
+    /// Every kind of chart draws the fill and the outline of its plot, once and behind its marks. A pie's plot is the
+    /// square around it.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn every_plot_shows_its_fill_and_outline() {
+        for kind in ["column", "scatter", "pie", "doughnut", "pie-of-pie", "bar-of-pie", "radar", "waterfall", "funnel", "histogram", "box-whisker", "treemap", "sunburst"] {
+            let (made, second) = kind.split_once("-of-").map_or((kind, None), |(second, _)| ("pie", Some(second == "bar")));
+            let book = newer_chart(made, if matches!(kind, "column" | "scatter" | "doughnut" | "radar") { 3 } else { 2 }, false);
+            let sheet = book.host().sheets()[0].id();
+            let mut chart = book.host().charts(sheet).0.remove(0);
+            let areas = |chart: &ChartView| -> Vec<(usize, String)> {
+                chart_svg(chart, 480., 288.).match_indices("<rect data-dnacalc=\"chart-plot-area\"").map(|(at, _)| at)
+                    .map(|at| (at, chart_svg(chart, 480., 288.)[at..].split('>').next().unwrap().to_owned())).collect()
+            };
+            chart.plots[0].second = second.map(|bar| calc_host::chart::SecondPlot { bar, points: vec![4, 5], size: 0.75, gap: 1., lines: false, line: Default::default() });
+            chart.plot_paint = Default::default();
+            assert!(areas(&chart).is_empty(), "{kind}");
+            (chart.plot_paint.fill, chart.plot_paint.line) = (Some("1254EA".into()), Some("CA13DA".into()));
+            let drawn = areas(&chart);
+            assert_eq!(drawn.len(), 1, "{kind}");
+            let (at, tag) = &drawn[0];
+            assert!(tag.contains("fill=\"#1254EA\"") && tag.contains("stroke=\"#CA13DA\""), "{kind}: {tag}");
+            let svg = chart_svg(&chart, 480., 288.);
+            assert!(svg[..*at].find("chart-mark").is_none() && svg[*at..].contains("chart-mark"), "{kind}");
+            if matches!(kind, "pie" | "doughnut") {
+                assert!((attribute(tag, "width") - attribute(tag, "height")).abs() < 0.11, "{tag}");
+            }
+        }
+    }
+
     /// Finding 20: categories in reverse order run from the right, their series with them, and the value axis stands there.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
