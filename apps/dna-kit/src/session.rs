@@ -569,6 +569,14 @@ impl Session {
     /// A menu or list over the worksheet opens, and `selector` finds it. The keys wait until it has the keyboard and
     /// go to it as long as it does. `open` says whether it is still wanted.
     pub fn menu_opens(self, selector: &'static str, open: impl Fn() -> bool + 'static) {
+        if cfg!(target_arch = "wasm32") {
+            self.inner().type_ahead.menu.set(Some(selector));
+            self.keys_wait(move || !open() || focused_in(selector).is_some());
+        }
+    }
+
+    /// The keys that wait go on waiting until the page is `ready` for them, but no longer than a second.
+    pub fn keys_wait(self, ready: impl Fn() -> bool + 'static) {
         fn look(frames: u32, there: impl Fn() -> bool + 'static, done: impl FnOnce(()) + 'static) {
             if frames == 0 || there() {
                 done(());
@@ -577,8 +585,7 @@ impl Session {
             }
         }
         if cfg!(target_arch = "wasm32") {
-            self.inner().type_ahead.menu.set(Some(selector));
-            look(60, move || !open() || focused_in(selector).is_some(), self.before_next_input(|()| ()));
+            look(60, ready, self.before_next_input(|()| ()));
         }
     }
 
@@ -3415,6 +3422,19 @@ impl Session {
         input.excel_keys().into_iter().find(|key| taken.contains(key))
     }
 
+    /// A menu that has the keyboard gets the keys that waited for it a moment later. A new key comes after those: `true`
+    /// when it waits too, and then neither the menu nor the browser may act on it now.
+    pub fn menu_key_waits(self, input: &KeyInput) -> bool {
+        let inner = self.inner();
+        let waits = !inner.type_ahead.replaying.get() && !inner.type_ahead.pending.borrow().is_empty()
+            && inner.type_ahead.menu.get().and_then(focused_in).is_some()
+            && !matches!(input.key.as_str(), "Alt" | "Control" | "Meta" | "Shift" | "AltGraph" | "CapsLock");
+        if waits {
+            inner.type_ahead.pending.borrow_mut().push_back(AfterEntry::Key(input.clone()));
+        }
+        waits
+    }
+
     /// Resolve a key from a view's named keyboard component through the shared map.
     pub fn key_in_component(self, input: &KeyInput, focus: Focus, component: Option<&str>) -> bool {
         let inner = self.inner();
@@ -3425,12 +3445,7 @@ impl Session {
         if component.is_none() && matches!(focus, Focus::Stage | Focus::Editor) && crate::dialog::opening_takes(self, input) {
             return true;
         }
-        // A menu that has the keyboard gets the keys that waited for it a moment later. A new key comes after those.
-        if component.is_some() && !inner.type_ahead.replaying.get() && !inner.type_ahead.pending.borrow().is_empty()
-            && inner.type_ahead.menu.get().and_then(focused_in).is_some()
-            && !matches!(input.key.as_str(), "Alt" | "Control" | "Meta" | "Shift" | "AltGraph" | "CapsLock")
-        {
-            inner.type_ahead.pending.borrow_mut().push_back(AfterEntry::Key(input.clone()));
+        if component.is_some() && self.menu_key_waits(input) {
             return true;
         }
         let mut context = self.context();

@@ -243,7 +243,8 @@ fn open_for(session: Session, stamp: Stamp, (at, from): (Key, Key), (x, y): (i32
 /// Keys that come before the list has the keyboard are the list's.
 fn list_takes_keys(session: Session) {
     let list = session.mounted::<Picker>().list;
-    session.menu_opens("#dna-column-entry-list", move || list.try_with_untracked(Option::is_some) == Some(true));
+    // The submenus of a filter's menu stand beside it, with the same name.
+    session.menu_opens("[data-dnacalc=column-entry-list]", move || list.try_with_untracked(Option::is_some) == Some(true));
 }
 
 /// Show the items of `field`, or of the arrow's first field.
@@ -662,6 +663,7 @@ fn pivot_list(
         <div id=PICKER_ID class="dna-worksheet-menu dna-filter-menu"
             role="dialog" aria-label=format!("Filter {name}") tabindex="0" data-depth="0"
             data-dnacalc=COMPONENT data-dna-key-component=FILTER_COMPONENT
+            on:keydown:capture=move |event| super::filter_menu::in_order(session, &event)
             on:keydown=move |event| super::filter_menu::on_key(session, &event)
             style:left=format!("{}px", x.max(0)) style:top=format!("{}px", y.max(0))
             style:translate=super::filter_menu::inside(x.max(0), y.max(0))>
