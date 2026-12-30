@@ -155,9 +155,12 @@ pub(crate) fn read_then_paste(session: Session) -> bool {
 pub(crate) const UNREAD_ARG: &str = "system_unread";
 
 /// Whether the clipboard's text is the text the workbook wrote there: line ends and the last line
-/// end can differ by platform.
+/// end can differ by platform. Any other line end at the end is a blank row.
 pub(crate) fn same_text(written: &str, read: &str) -> bool {
-    let plain = |text: &str| text.replace("\r\n", "\n").replace('\r', "\n").trim_end_matches('\n').to_owned();
+    let plain = |text: &str| {
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        text.strip_suffix('\n').map(str::to_owned).unwrap_or(text)
+    };
     plain(written) == plain(read)
 }
 
@@ -445,6 +448,10 @@ mod tests {
         assert!(same_text("1\t2\r\n3\t4\r\n", "1\t2\n3\t4"));
         assert!(same_text("x\r\n", "x"));
         assert!(!same_text("1\t2\r\n", "1\t3\r\n"));
+        assert!(same_text("7\r\n\r\n", "7\n\n"));
+        assert!(!same_text("7\r\n\r\n", "7"));
+        assert!(!same_text("7\r\n\r\n", "7\r\n"));
+        assert!(!same_text("7\r\n", "7\r\n\r\n"));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
