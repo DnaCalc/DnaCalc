@@ -122,9 +122,25 @@ pub(crate) fn books(list: &[&str], from: usize, out: &mut impl Write) -> std::io
     out.flush()
 }
 
-/// The names under which the values of the cases at `paths` are written.
+/// The names under which the values of the cases at `paths` are written: that of the file, and that of its folder for a
+/// `scenario.json`, as the engine's cases have it. Two cases of one name are refused, since their values could not be told apart.
 pub(crate) fn names(paths: &[String]) -> Result<Vec<String>, String> {
-    Ok(paths.iter().map(|path| std::path::Path::new(path).file_stem().unwrap_or_default().to_string_lossy().into_owned()).collect())
+    let mut known = std::collections::BTreeMap::new();
+    paths
+        .iter()
+        .map(|text| {
+            let path = std::path::Path::new(text);
+            let folder = path.parent().and_then(std::path::Path::file_name).filter(|_| path.file_name().is_some_and(|name| name == "scenario.json"));
+            let name = folder.or(path.file_stem()).unwrap_or_default().to_string_lossy().into_owned();
+            if name.strip_prefix("made-").is_some_and(|number| number.parse::<u64>().is_ok()) {
+                return Err(format!("{text}: {name} is the name of a case that is made here"));
+            }
+            match known.insert(name.clone(), text) {
+                Some(other) => Err(format!("{other} and {text} are both named {name}")),
+                None => Ok(name),
+            }
+        })
+        .collect()
 }
 
 /// The `kept` cases, then `count` made ones. Each is made from the seed and its number alone.

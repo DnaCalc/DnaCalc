@@ -584,9 +584,17 @@ struct Left {
     broken: Vec<String>,
 }
 
+/// The lines of a file by their keys. A key that comes again is numbered, so that no line is lost.
 fn table(path: &Path) -> Result<BTreeMap<String, String>, String> {
     let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(text.lines().filter_map(|line| line.rsplit_once('\t')).map(|(k, v)| (k.to_owned(), v.to_owned())).collect())
+    let (mut lines, mut seen) = (BTreeMap::new(), BTreeMap::<&str, usize>::new());
+    for (key, value) in text.lines().filter_map(|line| line.rsplit_once('\t')) {
+        let times = seen.entry(key).or_default();
+        *times += 1;
+        let key = if *times == 1 { key.to_owned() } else { format!("{key} ({times})") };
+        lines.insert(key, value.to_owned());
+    }
+    Ok(lines)
 }
 
 fn read(dir: &Path) -> Result<BTreeMap<String, Left>, String> {
