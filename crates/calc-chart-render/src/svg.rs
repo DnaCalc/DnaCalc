@@ -6853,6 +6853,22 @@ mod ui29_chart_tests {
         assert_eq!(lines((0., 40.), true), Vec::<String>::new(), "on its own column");
     }
 
+    /// A slice whose label only stands elsewhere shows its share in the number format of the series' labels.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_moved_label_of_a_slice_keeps_the_format_of_the_shares() {
+        let mut chart = small_chart();
+        chart.plots[0].kind = ChartKind::Pie;
+        let series = &mut chart.plots[0].series[0];
+        series.values = vec![Some(1.), Some(3.)];
+        series.formatted_values.clear();
+        let own = calc_host::ChartLabels { percent: true, position: Some("ctr".into()), ..Default::default() };
+        let all = calc_host::ChartLabels { percent: true, number_format: Some(("0.0%".into(), false)), points: vec![(0, own)], ..Default::default() };
+        series.labels = Some(all);
+        let svg = chart_svg(&chart, 640., 360.);
+        assert!(svg.contains(">25.0%<") && svg.contains(">75.0%<"), "{svg}");
+    }
+
     /// Beside the pie stand the slices of its second plot, and the pie has one slice for them at its right.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
