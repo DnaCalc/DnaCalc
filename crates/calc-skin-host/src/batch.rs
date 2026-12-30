@@ -2424,6 +2424,12 @@ fn prepare_one(
                 ModelChange::ReapplyFilter { at } | ModelChange::ClearFilter { at } => {
                     require_current_model(request, base.model)?;
                     let at = cell(*at)?;
+                    if matches!(change, ModelChange::ReapplyFilter { .. }) {
+                        // Reapply sorts the rows of a table again.
+                        let held = state.session();
+                        let sorted = held.host().model().definitions().tables().iter().filter(|table| table.area.contains(at) && !table.sorted.is_empty());
+                        areas.extend(sorted.map(|table| table.area));
+                    }
                     // The Data tab's Clear and Reapply stay grey even where "Use AutoFilter" is ticked (commands.tsv).
                     may_filter(state.session().host(), at, true)?;
                     let prepare = match change {
