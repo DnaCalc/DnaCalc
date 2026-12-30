@@ -237,3 +237,91 @@ fn a_command_the_group_cannot_repeat_changes_no_sheet() {
     assert_eq!(group.page.session.stamp().unwrap().model, model);
     assert!(matches!(group.page.session.last_refusal(), Some(Refusal::NotModelled { .. } | Refusal::Excel { .. })));
 }
+
+/// Native-only: cells copied from grouped sheets go to the same tabs of another workbook. A sheet's number is its workbook's
+/// own and changes when the file is opened again, so it cannot say which tab is meant (sheet-prices of the reviewer's
+/// findings).
+#[test]
+fn a_group_pastes_onto_the_same_tabs_of_another_workbook_whichever_was_reopened() {
+    let tabs = |page: &Page| -> [Sheet; 3] {
+        let sheets = page.session.summary().unwrap().sheets;
+        assert_eq!(sheets.iter().map(|sheet| sheet.name.as_str()).collect::<Vec<_>>(), ["Sheet3", "Sheet2", "Sheet1"]);
+        [0, 1, 2].map(|tab| sheets[tab].sheet)
+    };
+    let three_tabs = |page: &Page, column, texts: [&str; 3]| {
+        assert!(page.press("Shift+F11", Focus::Stage));
+        assert!(page.press("Shift+F11", Focus::Stage));
+        for (sheet, text) in tabs(page).into_iter().zip(texts) {
+            page.session.select_cell(at(sheet, 1, column));
+            page.settle();
+            page.session.begin_edit(at(sheet, 1, column), Some(text.into()));
+            page.session.commit_edit();
+            page.settle();
+        }
+    };
+    // The workbook of `page` as a file, opened in `to`.
+    let reopen = |page: &Page, to: &Page, name: &str| {
+        let mut bytes = Vec::new();
+        page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+            book.save_copy(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        });
+        to.session.open(name.into(), bytes);
+        to.settle();
+    };
+    let group = |page: &Page, picked: [usize; 2], active: usize| {
+        page.host.runtime().activate_workbook(page.host.shown_workbook().unwrap());
+        page.settle();
+        let sheets = tabs(page);
+        page.session.select_cell(at(sheets[active], 1, 1));
+        page.settle();
+        page.session.group_worksheets(picked.map(|tab| sheets[tab]).to_vec());
+        page.settle();
+        assert_eq!(page.session.selection().unwrap().grouped.len(), 2);
+    };
+    for (source_reopened, dest_reopened) in [(false, false), (true, false), (false, true), (true, true)] {
+        for active in [0, 2] {
+            for command in ["classic.paste-all", "classic.paste-values", "classic.paste-link"] {
+                let case = format!("reopened {source_reopened} {dest_reopened}, tab {active}, {command}");
+                let made = Page::open();
+                three_tabs(&made, 1, ["17", "19", "29"]);
+                let source = Page::open();
+                if source_reopened {
+                    reopen(&made, &source, "Prices.xlsx");
+                } else {
+                    three_tabs(&source, 1, ["17", "19", "29"]);
+                }
+                source.host.keep_to_own_window(&Default::default());
+                let other = source.host.make_empty_beside().unwrap();
+                let dest = Page::on(source.host.beside(other).unwrap(), dna_view_classic::install, Default::default());
+                if dest_reopened {
+                    let orders = Page::open();
+                    three_tabs(&orders, 2, ["=A1*2", "=A1*3", "=A1*4"]);
+                    reopen(&orders, &dest, "Orders.xlsx");
+                } else {
+                    three_tabs(&dest, 2, ["=A1*2", "=A1*3", "=A1*4"]);
+                }
+                let shown = |column| tabs(&dest).map(|sheet| dest.shown(at(sheet, 1, column)));
+                group(&source, [0, 2], active);
+                assert!(source.press("Ctrl+c", Focus::Stage));
+                source.settle();
+
+                // Other tabs than those copied from are refused, as within one workbook.
+                group(&dest, [0, 1], 0);
+                let model = dest.session.stamp().unwrap().model;
+                dest.session.command(command).unwrap();
+                dest.settle();
+                assert_eq!(dest.session.stamp().unwrap().model, model, "{case}");
+                assert_eq!(shown(1), ["", "", ""], "{case}");
+
+                group(&dest, [0, 2], active);
+                dest.session.command(command).unwrap();
+                dest.settle();
+                assert_eq!(shown(1), ["17", "", "29"], "{case}: {:?}", dest.session.last_refusal());
+                assert_eq!(shown(2), ["34", "0", "116"], "{case}");
+                assert!(dest.press("Ctrl+z", Focus::Stage));
+                dest.settle();
+                assert_eq!(shown(1), ["", "", ""], "{case}");
+            }
+        }
+    }
+}
