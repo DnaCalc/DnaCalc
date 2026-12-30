@@ -1110,6 +1110,18 @@ fn region(
         .map(|c| (c, 0))
         .collect::<Vec<_>>();
     let slots = merged::slots(&doc.geometry.merges, &rows, &cols);
+    // The plan has the columns that text needs at the printer, where they are wider than here: the last one lets the end
+    // of a text out.
+    let mut run = cols.clone();
+    if doc.text_ends && doc.plan.pages.iter().flat_map(|page| &page.regions).all(|region| region.area.1.3 <= last.3) {
+        run.extend((last.3 + 1..=super::object_drag::COLUMNS).filter(|&column| layout.width(column) > 0.).take(3).map(|column| (column, 0)));
+    }
+    // The width of the empty cells after a cell over which its text is centered too, on this page and the next ones.
+    let beyond = |cell: &WorkbookCell| if cell.alignment.horizontal != H::CenterAcrossSelection { 0. } else {
+        (cell.at.3 + 1..).map_while(|column| cells.get(&Key(cell.at.0, cell.at.1, cell.at.2, column)).filter(|next| {
+            next.alignment.horizontal == H::CenterAcrossSelection && next.input.is_empty() && matches!(next.shown.value, RawValue::Blank)
+        }).map(|_| layout.width(column))).sum()
+    };
     let headings = doc.settings.flag("printOptions", "headings", false);
     let grid = doc.settings.print_gridlines();
     let errors = current_errors(&doc.settings);
@@ -1194,15 +1206,21 @@ fn region(
                 }
                 c.text.clone()
             }).unwrap_or_default();
-            let across = if horizontal == H::CenterAcrossSelection && piece.is_none() && !text.is_empty() {
-                alignment::across_width(key, &cols, cells, &slots, |c| layout.width(c))
-            } else { 0. };
+            let across = cell.filter(|_| piece.is_none() && !text.is_empty()).map_or(0., &beyond);
             let text_value = cell.is_some_and(|c| !c.wrap_text && matches!(c.shown.value, RawValue::Text(_)));
             let normal = doc.geometry.normal_face.as_ref();
             let em = alignment::em(face.or(normal), 1.);
             let turned = align.rotation != 0 && !text.is_empty();
             let overflow = (text_value && !align.shrink && !turned).then(|| {
-                alignment::overflow(key, &text, horizontal, piece.is_some(), em, &cols, cells, &slots, |c| layout.width(c))
+                let align = if horizontal == H::CenterAcrossSelection {
+                    // Within its cells on this page it is centered as before.
+                    let here = alignment::across_width(key, &cols, cells, &slots, |c| layout.width(c));
+                    if piece.is_some() || here == across && alignment::widest(&text, em) <= layout.width(col) + across - 9. {
+                        return None;
+                    }
+                    H::Center
+                } else { horizontal };
+                alignment::overflow(key, &text, align, piece.is_some(), em, across, &run, cells, &slots, |c| layout.width(c))
             }).flatten();
             let overflows = overflow.as_ref().is_some_and(|room| room.left + room.right > 0.);
             let number = cell.is_some_and(|c| matches!(c.shown.value, RawValue::Number { .. }));
@@ -1210,7 +1228,8 @@ fn region(
             let classes = [
                 alignment::horizontal_class(horizontal),alignment::vertical_class(align.vertical),
                 if across > 0. || overflows {"dna-extend-across "} else {""},
-                if turned {alignment::turned_class(key, align, piece.is_some(), cells)} else {""},
+                // It is kept within its room by a box of its own.
+                if !turned {""} else if piece.is_some() || align.rotation == calc_skin::CellAlignment::STACKED {"dna-turned "} else {"dna-turned dna-turned-over "},
                 if number || (text_value && figures) {"dna-number "} else {""},
                 if font.bold {"dna-font-bold "} else {""},if font.italic {"dna-font-italic "} else {""},
                 if font.underline.is_some() {"dna-font-underline "} else {""}, if font.strikethrough {"dna-font-strike"} else {""},
@@ -1224,8 +1243,11 @@ fn region(
             let pieces = cell.filter(|c| !c.pieces.is_empty() && !text.is_empty())
                 .map(|c| super::text_pieces::view(&c.pieces, normal, 1., c.display_fill().is_some(), false));
             let entry = if turned {
-                alignment::turned_text(pieces.unwrap_or_else(|| text.into_any()), align, false, None)
-            } else if across > 0. {
+                let written = alignment::turned_text(pieces.unwrap_or_else(|| text.into_any()), align, false, None);
+                if piece.is_none() && align.rotation != calc_skin::CellAlignment::STACKED {
+                    alignment::turned_within(written, alignment::beside(key, &run, cells, &slots, |c| layout.width(c)), layout.width(col))
+                } else { written }
+            } else if across > 0. && overflow.is_none() {
                 alignment::across_text(text, pieces, general, across, false, None)
             } else if pieces.is_none() && !text.is_empty() && (general.is_some() || horizontal==H::Fill || shrink) {
                 crate::fitting::fitted(text,general,horizontal==H::Fill,shrink,false,None)
@@ -1233,7 +1255,7 @@ fn region(
                 let height = (row..=piece.map_or(row,|p|p.last.0)).map(|r|layout.height(r)).sum::<f64>();
                 view! {<span class="dna-wrapped-text" style:max-height=px(height-1.)>{pieces.map_or_else(|| text.into_any(), super::text_pieces::flowing)}</span>}.into_any()
             } else if let Some(room) = &overflow {
-                alignment::overflow_text(pieces.unwrap_or_else(|| text.into_any()), room, horizontal, layout.width(col), false, None)
+                alignment::overflow_text(pieces.unwrap_or_else(|| text.into_any()), room, if horizontal == H::CenterAcrossSelection { H::Center } else { horizontal }, layout.width(col), across, false, None)
             } else { pieces.unwrap_or_else(|| text.into_any()) };
             // Keep the full merge width for fitting and centering. The
             // fragment clips the text to its own page.
@@ -1242,14 +1264,15 @@ fn region(
                     style:margin-left=px(left) style:margin-right=px(right)>{entry}</span>}.into_any()
             } else { entry };
             // Text that began on an earlier page goes on over this page's first empty cells.
-            let incoming = alignment::landing(key, &cols, cells, &slots, |c| layout.width(c)).and_then(|landing| {
+            let incoming = alignment::landing(key, &run, cells, &slots, |c| layout.width(c)).and_then(|landing| {
                 let source = alignment::printed_before(key, cells, |c| layout.width(c) == 0.
                     || doc.plan.pages.iter().flat_map(|p| &p.regions).any(|r| merged::overlaps(r.area, {
                         let at = Key(key.0, key.1, row, c);
                         super::Area(at, at)
                     })))?;
+                let beyond = if source.alignment.rotation == 0 { beyond(source) } else { 0. };
                 alignment::incoming(source, &landing, &doc.geometry.merges, normal, 1., layout.height(row),
-                    horizontal == H::Left, source.font_color.map(rgb), |c| layout.width(c))
+                    horizontal == H::Left, source.font_color.map(rgb), beyond, |c| layout.width(c))
             });
             let style = CssText::of([
                 ("--dna-cell-indent", indent),

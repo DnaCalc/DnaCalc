@@ -392,7 +392,7 @@ impl Sheet<'_> {
         let text = matches!(cell.shown.value, RawValue::Text(_)) && !cell.wrap_text && !cell.alignment.shrink && cell.alignment.rotation == 0;
         let face = cell.face.as_deref().or(self.normal);
         text.then(|| alignment::overflow(cell.at, &cell.text, alignment::horizontal(cell.alignment.horizontal, Some(&cell.shown.value)),
-            merged, alignment::em(face, self.scale()), self.segments, cells, &content.slots, width)).flatten()
+            merged, alignment::em(face, self.scale()), 0., self.segments, cells, &content.slots, width)).flatten()
     }
 
     /// How far turned text may reach past its cell's left and right edges: a rising line to the right, a falling one to the left.
@@ -419,7 +419,7 @@ impl Sheet<'_> {
     /// Text that starts before the first cell of a pane or of the drawn columns.
     fn incoming(&self, list: &mut List, source: &WorkbookCell, landing: &alignment::Landing, at: Bounds) -> Option<()> {
         let font = self.measured(source)?;
-        let reach = alignment::reaching(source, landing, self.merges, f64::from(font.font.pixels), &|column| f64::from(self.width(column)))?;
+        let reach = alignment::reaching(source, landing, self.merges, f64::from(font.font.pixels), 0., &|column| f64::from(self.width(column)))?;
         let wide = self.text_width(&font.font, &source.text)?;
         let own = self.width(source.at.3);
         let start = at.0 - reach.distance as i32;
