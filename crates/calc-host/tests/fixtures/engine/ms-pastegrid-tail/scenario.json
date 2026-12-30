@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-pastegrid-tail",
+  "shape": [
+    "pastegrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Copy visible cells only",
+    "url": "https://support.microsoft.com/en-us/excel/copy-visible-cells-only",
+    "statement": "The desktop guidance describes copying hidden cells by default and pasting into consecutive cells, even through hidden rows. Test which rows participate in the automated operation."
+  },
+  "description": "Paste values over a formula, edit its input, remove the filter and paste again.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "B1": "n",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "D1": 10,
+          "K1": "=SUM(F8:F10)",
+          "K2": "=SUBTOTAL(109,B2:B4)",
+          "K3": "=SUBTOTAL(9,B2:B4)",
+          "F10": "=D1*2",
+          "K4": "=ISFORMULA(F10)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:B4",1,"x"],
+    ["paste-values","Grid!B2:B4","Grid!F8"],
+    ["set","Grid!D1",20],
+    ["filter-off","Grid"],
+    ["paste-values","Grid!B2:B4","Grid!F8"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

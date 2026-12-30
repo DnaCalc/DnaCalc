@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-pastegrid-bits",
+  "shape": [
+    "pastegrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.Copy",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.copy",
+    "statement": "A destination argument sends the copy directly to a range, while omitting it uses the clipboard. Inspect the destination after direct copy with a filter active."
+  },
+  "description": "Copy a formula one ULP above one and the least normal positive binary64 value across a gap. Read the constants and their formula status.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "B1": "Qty",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "C1": "result",
+          "C2": "=1+2^-52",
+          "C3": "=0.25",
+          "C4": "=2^-1022",
+          "K1": "=ISFORMULA(F8)",
+          "K2": "=(F8-1)*2^52",
+          "K3": "=F9=2^-1022",
+          "K4": "=F9+0"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:C4",1,"x"],
+    ["copy","Grid!C2:C4","Grid!F8"],
+    ["filter-off","Grid"],
+    ["copy","Grid!C2:C4","Grid!F8"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

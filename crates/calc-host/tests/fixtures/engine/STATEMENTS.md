@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **1532 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1557 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 1532 or select a group](#run-from-the-repository-root).
+[Run all 1557 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,68 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### What survives a filtered copy
+
+[Microsoft's desktop instructions](https://support.microsoft.com/en-us/excel/copy-visible-cells-only) describe hidden cells being copied by default and consecutive placement at the destination. [ASAP Utilities](https://www.asap-utilities.com/blog/problem-with-copying-filtered-data-in-excel-2007-workaround/) reported that selecting a header or the entire list before filtering affected copying in Excel 2007. We fixed the list range and varied the **rows inside the copied rectangle** and the transfer method. The observations below apply to the recorded Windows build.
+
+The Excel driver calls [Range.Copy with a destination](https://learn.microsoft.com/en-us/office/vba/api/excel.range.copy) for `copy`. For the other two operations it copies to the clipboard, then calls [PasteSpecial](https://learn.microsoft.com/en-us/office/vba/api/excel.range.pastespecial) with [Values or transposed All](https://learn.microsoft.com/en-us/office/vba/api/excel.xlpastetype), without skipping blanks. No operation requests visible cells explicitly. DNA Calc's [scenario adapter](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/tools/workbook-cases/src/scenario/edits.rs#L430-L450) takes a snapshot for those two pastes. Each test uses a single starting cell for the destination.
+
+**Which rows get written**
+
+- [Tail](ms-pastegrid-tail/scenario.json) filters the middle of 1, 2, 4. At step 2 Excel writes 1 and 4. The formula already in F10 survives and changes from 20 to 40 on the next edit. DNA Calc writes all three numbers, replacing that formula with 4. Removing the filter leaves the difference in place. Pasting again clears it. [Hiding row 3 by hand](ms-pastegrid-hide/scenario.json) copies all three in both engines.
+- [Reapply](ms-pastegrid-reapply/scenario.json) changes the rejected key to a match. At step 3 Excel still omits the row, giving 5 versus 7. After reapplying, both pastes give 7. [Show](ms-pastegrid-show/scenario.json) shows the rejected row without changing the key. Both paste all three. After reapplying, Excel overwrites just the first two, leaving 1, 4, 4 and a sum of 9 at step 5 versus 7 in DNA Calc. [Target](ms-pastegrid-target/scenario.json) pastes **into** a filtered destination. Both write 7 into the hidden F3 and report 21 for SUM and 14 for SUBTOTAL(109) before the filter is removed.
+- [Distant](ms-pastegrid-distant/scenario.json) filters A1:B4 and manually hides row 7. Even D6:D8, entirely outside that list, transfers at step 3 as 6 and 8 in Excel versus 6, 7 and 8 in DNA Calc. [Accept](ms-pastegrid-accept/scenario.json) reproduces this with a criterion accepting every key. Showing row 7 or removing the filter before pasting again restores the three values.
+- [Blank](ms-pastegrid-blank/scenario.json) distinguishes the empty string in the first row from a real blank in the last. At step 2 in Excel that blank clears F9 and the adjacent error reaches G9. DNA Calc writes the middle row there instead.
+
+**Which formulas stay live**
+
+- [Split](ms-pastegrid-split/scenario.json) copies two separated pairs. At step 2 Excel writes constants, so editing F8 to 7 leaves G8 at 11. DNA Calc retains `=F8+10` and G8 becomes 17. [Equal](ms-pastegrid-equal/scenario.json) keeps the first two output pairs identical in value and catches the difference using ISFORMULA before any edit. [Bits](ms-pastegrid-bits/scenario.json) keeps the exact first value `3ff0000000000001` on both sides. The next cell gets the smallest positive normal binary64 value in Excel versus 0.25 in DNA Calc.
+- [Block](ms-pastegrid-block/scenario.json) leaves two adjacent rows visible. Excel keeps live formulas in that pair. G8 now follows F8 from 22 to 27, while DNA Calc copies the first source row and goes from 11 to 17. [Empty](ms-pastegrid-empty/scenario.json) rejects every row, yet both engines copy all three pairs with formulas. [Column](ms-pastegrid-column/scenario.json) copies a formula without its input. Even after E8 changes to 500 the Excel constant in F8 stays 11, while DNA Calc updates 110 to 510. [Hidden](ms-pastegrid-hidden/scenario.json) copies only the rejected cell and both engines rebase its reference to E8.
+- [Axis](ms-pastegrid-axis/scenario.json) uses transposed All across the same gap. Excel keeps the formulas and puts `=G8+40` in G9 where DNA Calc puts `=G8+20`. [Running](ms-pastegrid-running/scenario.json) shows a dependency **outside** the pasted area. At step 2 Excel gives G9 the formula `=SUM($E8:G8)` and DNA Calc gives it `=SUM($F8:G8)`. Setting E8 from 100 to 200 moves only the Excel result, from 105 to 205. After unfiltering and pasting again both give 3.
+- In manual mode, refresh C2 alone and leave C4 stale. The transfers first differ at step 6. [Values](ms-pastegrid-partial-values/scenario.json), [direct Copy](ms-pastegrid-partial-copy/scenario.json) and [transpose](ms-pastegrid-partial-transpose/scenario.json) all transfer 70 and the cached 40 in Excel. Calculating only the readers at step 7 gives 126 versus 148. After application calculation the Excel total stays 126 for values and direct Copy, but rises to 176 for transpose because the pasted formula now reads 9. DNA Calc stays at 148 for values and rises to 198 for both formula transfers.
+
+**Spill anchors and children**
+
+[Direct Copy](ms-pastegrid-split-spill/scenario.json) of a filtered SEQUENCE transfers 10 and 12 as constants in Excel. DNA Calc creates a second live three-row spill totalling 33. Copying the [anchor alone](ms-pastegrid-anchor/scenario.json) gives that full spill in both. [Values from the children](ms-pastegrid-children/scenario.json) gives 12 versus 23 for the destination sum. [Transposing the children](ms-pastegrid-child-axis/scenario.json) leaves the destination empty in both. [Transposing the whole spill](ms-pastegrid-rotate/scenario.json) creates a vertical 3 by 1 spill in Excel. DNA Calc [refuses this operation](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-host/src/copy.rs#L714-L746) at step 2. All 28 refused readings follow from that one edit.
+
+Across the group, 18 workbooks diverged, six controls matched and one operation was refused. The replay also flags 119 constant readings, 12 formula texts and eight spill cell readings. These counts include repeated observations of the same cells.
+
+Replay the group with the following command.
+
+```powershell
+cargo xtask scenario --case ms-pastegrid-accept --case ms-pastegrid-anchor --case ms-pastegrid-axis --case ms-pastegrid-bits --case ms-pastegrid-blank --case ms-pastegrid-block --case ms-pastegrid-child-axis --case ms-pastegrid-children --case ms-pastegrid-column --case ms-pastegrid-distant --case ms-pastegrid-empty --case ms-pastegrid-equal --case ms-pastegrid-hidden --case ms-pastegrid-hide --case ms-pastegrid-partial-copy --case ms-pastegrid-partial-transpose --case ms-pastegrid-partial-values --case ms-pastegrid-reapply --case ms-pastegrid-rotate --case ms-pastegrid-running --case ms-pastegrid-show --case ms-pastegrid-split --case ms-pastegrid-split-spill --case ms-pastegrid-tail --case ms-pastegrid-target --out target/pastegrid
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `727c33869171` were compared across 25 workbooks and 205 states. Of 1,508 formula readings, 1,218 matched and 262 differed. DNA Calc refused 28 readings. A fresh Excel session reproduced all 205 states in 25 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [ASAP Utilities / Problem with copying filtered data in Excel 2007](https://www.asap-utilities.com/blog/problem-with-copying-filtered-data-in-excel-2007-workaround/) | [ms-pastegrid-accept](ms-pastegrid-accept/scenario.json) | Accept every key before manually hiding row 7 below the list. Repeat with the filter off. | 2 | 0 |
+| [Microsoft / Range.Copy](https://learn.microsoft.com/en-us/office/vba/api/excel.range.copy) | [ms-pastegrid-anchor](ms-pastegrid-anchor/scenario.json) | Copy the anchor alone with one child filtered out. | 0 | 0 |
+| [Microsoft / Transpose data](https://support.microsoft.com/en-us/excel/transpose-rotate-data-from-rows-to-columns-or-vice-versa) | [ms-pastegrid-axis](ms-pastegrid-axis/scenario.json) | Transpose two visible runs and test which row supplied the second formula by changing its new input. | 15 | 0 |
+| [Microsoft / Range.Copy](https://learn.microsoft.com/en-us/office/vba/api/excel.range.copy) | [ms-pastegrid-bits](ms-pastegrid-bits/scenario.json) | Copy a formula one ULP above one and the least normal positive binary64 value across a gap. Read the constants and their formula status. | 12 | 0 |
+| [Microsoft / Range.PasteSpecial](https://learn.microsoft.com/en-us/office/vba/api/excel.range.pastespecial) | [ms-pastegrid-blank](ms-pastegrid-blank/scenario.json) | Paste an empty string, a genuinely blank cell and an error into occupied cells. Test which row clears the target. | 4 | 0 |
+| [Microsoft / Range.Copy](https://learn.microsoft.com/en-us/office/vba/api/excel.range.copy) | [ms-pastegrid-block](ms-pastegrid-block/scenario.json) | Keep the same two-row output length but copy one contiguous run. Edit its first input. | 18 | 0 |
+| [DNA Calc / CopySnapshot transpose checks at 727c338](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-host/src/copy.rs#L714-L746) | [ms-pastegrid-child-axis](ms-pastegrid-child-axis/scenario.json) | Transpose only the children of the same filtered spill. | 0 | 0 |
+| [Microsoft / Range.PasteSpecial](https://learn.microsoft.com/en-us/office/vba/api/excel.range.pastespecial) | [ms-pastegrid-children](ms-pastegrid-children/scenario.json) | Paste values from the two children when the first one is filtered out. | 4 | 0 |
+| [Microsoft / Range.Copy](https://learn.microsoft.com/en-us/office/vba/api/excel.range.copy) | [ms-pastegrid-column](ms-pastegrid-column/scenario.json) | Copy one column with a gap, change the cell to its left, then copy a contiguous visible pair. | 32 | 0 |
+| [ASAP Utilities / Problem with copying filtered data in Excel 2007](https://www.asap-utilities.com/blog/problem-with-copying-filtered-data-in-excel-2007-workaround/) | [ms-pastegrid-distant](ms-pastegrid-distant/scenario.json) | Filter A1:B4, hide row 7 below the list, paste D6:D8 and repeat after showing row 7. | 2 | 0 |
+| [Microsoft / Range.Copy](https://learn.microsoft.com/en-us/office/vba/api/excel.range.copy) | [ms-pastegrid-empty](ms-pastegrid-empty/scenario.json) | Reject every row and check whether Copy still transfers the formulas. | 0 | 0 |
+| [Microsoft / Range.Copy](https://learn.microsoft.com/en-us/office/vba/api/excel.range.copy) | [ms-pastegrid-equal](ms-pastegrid-equal/scenario.json) | Keep the first two pasted pairs numerically identical and check formula identity, then edit the destination. | 28 | 0 |
+| [Microsoft / Copy visible cells only](https://support.microsoft.com/en-us/excel/copy-visible-cells-only) | [ms-pastegrid-hidden](ms-pastegrid-hidden/scenario.json) | Copy just the formula in the rejected row and edit its relocated input. | 0 | 0 |
+| [Microsoft / Copy visible cells only](https://support.microsoft.com/en-us/excel/copy-visible-cells-only) | [ms-pastegrid-hide](ms-pastegrid-hide/scenario.json) | Hide the middle row by hand and paste all three values over a formula. | 0 | 0 |
+| [DNA Calc / Scenario paste path at 727c338](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/tools/workbook-cases/src/scenario/edits.rs#L430-L450) | [ms-pastegrid-partial-copy](ms-pastegrid-partial-copy/scenario.json) | Copy directly after refreshing only C2. Calculate the readers separately before recalculating the workbook. | 39 | 0 |
+| [DNA Calc / Scenario paste path at 727c338](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/tools/workbook-cases/src/scenario/edits.rs#L430-L450) | [ms-pastegrid-partial-transpose](ms-pastegrid-partial-transpose/scenario.json) | Transpose after refreshing only C2. Calculate the readers separately before recalculating the workbook. | 20 | 0 |
+| [DNA Calc / Scenario paste path at 727c338](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/tools/workbook-cases/src/scenario/edits.rs#L430-L450) | [ms-pastegrid-partial-values](ms-pastegrid-partial-values/scenario.json) | Paste values after refreshing only C2. Calculate the readers separately before recalculating the workbook. | 12 | 0 |
+| [Microsoft / AutoFilter.ApplyFilter](https://learn.microsoft.com/en-us/office/vba/api/excel.autofilter.applyfilter) | [ms-pastegrid-reapply](ms-pastegrid-reapply/scenario.json) | Change a rejected key, paste before and after applying the same criterion again. | 2 | 0 |
+| [DNA Calc / CopySnapshot transpose checks at 727c338](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-host/src/copy.rs#L714-L746) | [ms-pastegrid-rotate](ms-pastegrid-rotate/scenario.json) | Transpose a spill with a gap and measure the resulting dimensions. | 0 | 28 |
+| [Microsoft / Transpose data](https://support.microsoft.com/en-us/excel/transpose-rotate-data-from-rows-to-columns-or-vice-versa) | [ms-pastegrid-running](ms-pastegrid-running/scenario.json) | Transpose a running total across a gap. Change the value just left of the output to detect which fixed endpoint was used. | 15 | 0 |
+| [Microsoft / AutoFilter.ApplyFilter](https://learn.microsoft.com/en-us/office/vba/api/excel.autofilter.applyfilter) | [ms-pastegrid-show](ms-pastegrid-show/scenario.json) | Show a rejected row before the first paste and reapply the filter before the second. | 4 | 0 |
+| [Microsoft / Range.Copy](https://learn.microsoft.com/en-us/office/vba/api/excel.range.copy) | [ms-pastegrid-split](ms-pastegrid-split/scenario.json) | Copy two visible runs, edit the first pasted input and check whether its neighbour still depends on it. | 20 | 0 |
+| [Microsoft / Range.Copy](https://learn.microsoft.com/en-us/office/vba/api/excel.range.copy) | [ms-pastegrid-split-spill](ms-pastegrid-split-spill/scenario.json) | Copy a filtered spill and test for a second live anchor. | 24 | 0 |
+| [Microsoft / Copy visible cells only](https://support.microsoft.com/en-us/excel/copy-visible-cells-only) | [ms-pastegrid-tail](ms-pastegrid-tail/scenario.json) | Paste values over a formula, edit its input, remove the filter and paste again. | 9 | 0 |
+| [Microsoft / Copy visible cells only](https://support.microsoft.com/en-us/excel/copy-visible-cells-only) | [ms-pastegrid-target](ms-pastegrid-target/scenario.json) | Paste consecutive values down through an excluded row and total the destination before and after removing the filter. | 0 | 0 |
 
 ### Reading a spill while its edges move
 
@@ -3706,7 +3768,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 1532 cases against saved Excel readings.
+# Replay all 1557 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.

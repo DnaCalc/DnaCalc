@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-pastegrid-child-axis",
+  "shape": [
+    "pastegrid"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "CopySnapshot transpose checks at 727c338",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-host/src/copy.rs#L714-L746",
+    "statement": "Implementation hypothesis. The transpose check tests whether a multi-cell spill anchor is included. Compare that boundary with Excel when a child row is filtered out."
+  },
+  "description": "Transpose only the children of the same filtered spill.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "B1": "Qty",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "C1": "result",
+          "C2": "=SEQUENCE(3,1,10)",
+          "L1": "=SUM(F7:H9)",
+          "L2": "=ISFORMULA(F7)",
+          "L3": "=IFERROR(ROWS(F7#),-1)",
+          "L4": "=IFERROR(COLUMNS(F7#),-1)",
+          "L5": "=IFERROR(FORMULATEXT(F7),\"plain\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:C4",1,"x"],
+    ["paste-transposed","Grid!C3:C4","Grid!F7"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

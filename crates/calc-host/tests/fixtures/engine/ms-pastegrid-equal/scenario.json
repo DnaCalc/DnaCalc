@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-pastegrid-equal",
+  "shape": [
+    "pastegrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.Copy",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.copy",
+    "statement": "A destination argument sends the copy directly to a range, while omitting it uses the clipboard. Inspect the destination after direct copy with a filter active."
+  },
+  "description": "Keep the first two pasted pairs numerically identical and check formula identity, then edit the destination.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "B1": "n",
+          "B2": 1,
+          "B3": 1,
+          "B4": 1,
+          "C1": "result",
+          "C2": "=B2+10",
+          "C3": "=B3+10",
+          "C4": "=B4+10",
+          "K1": "=ISFORMULA(G8)",
+          "K2": "=G8+G9",
+          "K3": "=G8-F8"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:C4",1,"x"],
+    ["copy","Grid!B2:C4","Grid!F8"],
+    ["set","Grid!F8",7],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
