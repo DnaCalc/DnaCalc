@@ -302,12 +302,10 @@ impl Book {
         self.session.try_borrow_mut().map_err(|_| bad("the workbook is calculating"))
     }
 
+    /// The cells of an address. One that names no sheet is on the active sheet, the same one as for `Application.Range`.
     fn area(&self, session: &HostSession, address: &str) -> Done<GridArea> {
         let host = session.host();
-        let sheet = host
-            .loaded()
-            .active_sheet()
-            .or_else(|| host.sheets().first().map(|sheet| sheet.id()));
+        let sheet = WorkbookAutomation::session_active_sheet(session);
         let at =
             CellKey::new(sheet.ok_or_else(|| bad("the workbook has no sheet"))?, 1, 1).expect("A1");
         match host.resolve_reference_text(at, address) {
