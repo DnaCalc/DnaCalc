@@ -1,0 +1,42 @@
+# link chart title last | =Results!$A$2:Sales/Sales/Revenue/Revenue
+Dim s, b, c, f, y, t, a
+Set s = ThisWorkbook.Worksheets("Data")
+ThisWorkbook.Worksheets("Results").Range("A1:A2").Value = Application.Transpose(Array("Sales", "Costs"))
+s.Range("A1:B1").Value = Array("Item", "Amount")
+s.Range("A2:B2").Value = Array("East", 12): s.Range("A3:B3").Value = Array("West", 37)
+Set c = s.ChartObjects.Add(180, 90, 260, 160).Chart
+c.SetSourceData s.Range("A1:B3"), xlColumns: c.ChartType = xlColumnClustered
+c.HasTitle = True: c.Axes(xlValue).HasTitle = True
+f = ThisWorkbook.Path & "\start.xlsm": ThisWorkbook.SaveCopyAs f
+Set b = Workbooks.Open(f): Set y = b.Worksheets("Results")
+Set c = b.Worksheets("Data").ChartObjects(1).Chart
+Set t = c.ChartTitle: Set a = c.Axes(xlValue).AxisTitle
+a.Formula = "=Results!$A$1"
+y.Rows(1).Insert
+t.Formula = "=Results!$A$2"
+r = t.Formula & ":" & t.Text & "/" & a.Text
+y.Range("A2").Value2 = "Revenue": Application.CalculateFullRebuild
+f = ThisWorkbook.Path & "\title.xlsm": b.SaveCopyAs f
+Set c = Workbooks.Open(f).Worksheets("Data").ChartObjects(1).Chart
+r = r & "/" & c.ChartTitle.Text & "/" & c.Axes(xlValue).AxisTitle.Text
+# link axis title last | =Results!$A$2:Sales/Sales/Revenue/Revenue
+Dim s, b, c, f, y, t, a
+Set s = ThisWorkbook.Worksheets("Data")
+ThisWorkbook.Worksheets("Results").Range("A1:A2").Value = Application.Transpose(Array("Sales", "Costs"))
+s.Range("A1:B1").Value = Array("Item", "Amount")
+s.Range("A2:B2").Value = Array("East", 12): s.Range("A3:B3").Value = Array("West", 37)
+Set c = s.ChartObjects.Add(180, 90, 260, 160).Chart
+c.SetSourceData s.Range("A1:B3"), xlColumns: c.ChartType = xlColumnClustered
+c.HasTitle = True: c.Axes(xlValue).HasTitle = True
+f = ThisWorkbook.Path & "\start.xlsm": ThisWorkbook.SaveCopyAs f
+Set b = Workbooks.Open(f): Set y = b.Worksheets("Results")
+Set c = b.Worksheets("Data").ChartObjects(1).Chart
+Set t = c.ChartTitle: Set a = c.Axes(xlValue).AxisTitle
+t.Formula = "=Results!$A$1"
+y.Rows(1).Insert
+a.Formula = "=Results!$A$2"
+r = a.Formula & ":" & t.Text & "/" & a.Text
+y.Range("A2").Value2 = "Revenue": Application.CalculateFullRebuild
+f = ThisWorkbook.Path & "\axis.xlsm": b.SaveCopyAs f
+Set c = Workbooks.Open(f).Worksheets("Data").ChartObjects(1).Chart
+r = r & "/" & c.ChartTitle.Text & "/" & c.Axes(xlValue).AxisTitle.Text
