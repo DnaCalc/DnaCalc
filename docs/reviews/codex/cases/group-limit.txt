@@ -1,0 +1,24 @@
+# payment within copied limit | True:True:True/True:True:True/False:False:False/False:False:0
+Dim s, b, fc, f, original, limit
+Set s = ThisWorkbook.Worksheets("Data"): Set original = ThisWorkbook.Worksheets("Results").Range("C5")
+original.Value2 = 50: s.Range("A1").Value2 = 40
+s.Range("B1").Formula = "=A1<=Results!$C$5"
+s.Range("A1").Validation.Add xlValidateCustom, xlValidAlertStop, , "=A1<=Results!$C$5"
+Set fc = s.Range("A1").FormatConditions.Add(xlExpression, , "=A1<=Results!$C$5"): fc.Interior.Color = 65280
+Set b = Workbooks.Add(xlWBATWorksheet)
+ThisWorkbook.Worksheets(Array("Data", "Results")).Copy After:=b.Worksheets(1)
+Set s = b.Worksheets("Data"): Set limit = b.Worksheets("Results").Range("C5")
+Application.CalculateFullRebuild
+r = s.Range("B1").Value2 & ":" & s.Range("A1").Validation.Value & ":" & (s.Range("A1").DisplayFormat.Interior.Color = 65280) & "/"
+original.Value2 = 15
+Application.CalculateFullRebuild
+r = r & s.Range("B1").Value2 & ":" & s.Range("A1").Validation.Value & ":" & (s.Range("A1").DisplayFormat.Interior.Color = 65280) & "/"
+original.Value2 = 50: limit.Value2 = 15
+Application.CalculateFullRebuild
+r = r & s.Range("B1").Value2 & ":" & s.Range("A1").Validation.Value & ":" & (s.Range("A1").DisplayFormat.Interior.Color = 65280) & "/"
+s.Range("C1").Value2 = 0
+If s.Range("A1").Validation.Value Then s.Range("C1").Value2 = s.Range("A1").Value2
+f = ThisWorkbook.Path & "\payment.xlsx": b.SaveCopyAs f
+Set b = Workbooks.Open(f): Set s = b.Worksheets("Data")
+Application.CalculateFullRebuild
+r = r & s.Range("B1").Value2 & ":" & s.Range("A1").Validation.Value & ":" & s.Range("C1").Value2
