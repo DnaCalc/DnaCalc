@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-cpdays-discount",
+  "shape": [
+    "cpdays"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "PRICE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/price-function",
+    "statement": "PRICE returns a price per 100 of face value. Test how the calculation changes at the limit of a finite double."
+  },
+  "description": "Increase the discount rate until one engine gives a finite price, then restore it.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=DATE(2024,2,29)",
+          "A2": "=DATE(2026,8,31)",
+          "B1": "=2^B5",
+          "B2": 0.06,
+          "B3": 2,
+          "B4": 0,
+          "B5": 1018,
+          "D1": "=PRICE(A1,A2,B1,B2,100,B3,B4)",
+          "E1": "=IFERROR(SIGN(D1),9)",
+          "F1": "=COUPNUM(A1,A2,B3,B4)",
+          "G1": "=COUPDAYBS(A1,A2,B3,B4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B2",1],
+    ["set","Grid!B2",2],
+    ["set","Grid!B2",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

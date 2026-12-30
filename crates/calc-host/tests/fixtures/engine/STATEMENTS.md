@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **1249 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1275 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 1249 or select a group](#run-from-the-repository-root).
+[Run all 1275 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,69 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### Coupon boundaries at the limits of binary64
+
+**One bit in a coupon rate can change a price from about 8.73 × 10^307 to 97.09 in Excel.** DNA Calc retains a very large price. Other schedules give a number in one engine and `#NUM!` in the other, in both directions. These are synthetic arithmetic stress tests with extremely large but finite inputs. The [ordinary-rate control](ms-cpdays-ordinary/scenario.json) agrees through the date changes.
+
+[Exceljet](https://exceljet.net/functions/coupdays-function) explains how the containing period affects COUPDAYS. Microsoft documents [coupon counting](https://support.microsoft.com/en-us/excel/functions/coupnum-function), [PRICE per 100 face value](https://support.microsoft.com/en-us/excel/functions/price-function), [odd first periods](https://support.microsoft.com/en-us/excel/functions/oddfprice-function) and [duration as a weighted average](https://support.microsoft.com/en-us/excel/functions/duration-function). These sources describe the inputs and ordinary formulas. The limits below are measured. The initial sweeps also covered the [February warning in YEARFRAC](https://support.microsoft.com/en-us/excel/functions/yearfrac-function) and leap-year boundaries. We found no new difference in the day counts tested.
+
+#### Price and the number of coupons
+
+- [One remaining payment](ms-cpdays-edge/scenario.json) settles on 29 February 2024 and matures on 31 August. The yield is 0.06, frequency 2 and basis 0. At step 2 both engines agree at rate bits `7f847ae147ae147a`. At step 3 the next representable rate `7f847ae147ae147b` gives price bits `405845979c95204f` versus `7fdf1165e7254814`. At step 6 PRICE agrees again but DURATION and MDURATION diverge. Compare [quarterly](ms-cpdays-quarter/scenario.json), [annual](ms-cpdays-one/scenario.json) and [a settlement between coupon dates](ms-cpdays-offdate/scenario.json).
+- [Five payments](ms-cpdays-edgefive/scenario.json) produce a PRICE mismatch at step 6. Excel gives `#NUM!` while DNA reports about 86.26. [Moving settlement](ms-cpdays-accrued/scenario.json) two days later gives a negative finite price in DNA. [Switching maturities](ms-cpdays-swap/scenario.json) toggles which calculation differs without editing the rate.
+- At zero yield, [five payments](ms-cpdays-sum/scenario.json) give a price of 100 in Excel versus `#NUM!` in DNA at step 3. [Two payments](ms-cpdays-sumtwo/scenario.json) agree at their corresponding boundary. [Changing maturity one coupon at a time](ms-cpdays-redemption/scenario.json) shows that at six payments Excel returns exactly the zero-coupon price (about 83.7484), while DNA returns `#NUM!`. Going back to five restores agreement.
+- Changing settlement from 28 February to [leap day](ms-cpdays-leap/scenario.json) reduces COUPNUM from six to five. The engines go from about −3.47 × 10^307 in Excel and `#NUM!` in DNA to agreement near 1.61 × 10^308. [Annual payments](ms-cpdays-annual/scenario.json) also give a negative price in Excel and an error in DNA. Quarterly payments agree in that test.
+- In [the yield sweep](ms-cpdays-yield/scenario.json), a yield of 0.5 gives about 32.768 in Excel and `#NUM!` in DNA. At [a higher coupon and a yield of 2](ms-cpdays-discount/scenario.json), Excel gives `#NUM!` and DNA returns about 1.36 × 10^308.
+
+#### Duration and irregular first periods
+
+- [Five payments at zero yield](ms-cpdays-weighted/scenario.json) use adjacent rates near the largest finite double divided by 750. At rate bits `7f55d867c3ece2a4` both engines return 1.5. One step higher (`7f55d867c3ece2a5`), Excel gives about 4.17 × 10^−306 and DNA reports `#NUM!`. Compare [six payments](ms-cpdays-weightedsix/scenario.json), [powers of two](ms-cpdays-duration/scenario.json), [annual payments](ms-cpdays-durationannual/scenario.json) and [moving settlement](ms-cpdays-durationdate/scenario.json). [Literal and cell arguments](ms-cpdays-literal/scenario.json) reproduce the effect.
+- With an [odd first period](ms-cpdays-odd/scenario.json) and a rate of `2^1016`, Excel opens with a negative finite price versus `#NUM!` in DNA. Moving to 1 March restores agreement and returning to 29 February recreates the difference. [A decimal rate](ms-cpdays-odddecimal/scenario.json) also produces a positive finite price versus an error. [Changing the first coupon](ms-cpdays-oddterms/scenario.json) tests the schedule separately.
+
+#### Calculation and spill results
+
+- [Manual mode](ms-cpdays-manual/scenario.json) calculates D1:D4 before refreshing the rate in B1. Both engines still read the old rate. After B1 and D1:D4 are calculated separately, the duration difference reaches the dependent comparison on its next calculation. Returning to the original rate and automatic calculation restores agreement.
+- [MAP](ms-cpdays-map/scenario.json) runs the formulas over six exponents. The first values agree, but later elements differ. For example, COUNT(F1#) opens at 2 in Excel and 1 in DNA. The comparison counts the affected arrays at their anchors and separately records eight differing spill child readings. Counts include repeated observations and dependent formulas.
+
+The [single and multiple payment paths](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/ported/bond_core_family.rs#L357-L395), [duration sums](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/ported/bond_core_family.rs#L925-L977) and [odd first price](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/ported/odd_bond_family.rs#L457-L517) suggested these comparisons. The measurements do not establish which intermediate operation causes each difference.
+
+Replay this group with the following command.
+
+```powershell
+cargo xtask scenario --case ms-cpdays-accrued --case ms-cpdays-annual --case ms-cpdays-discount --case ms-cpdays-duration --case ms-cpdays-durationannual --case ms-cpdays-durationdate --case ms-cpdays-edge --case ms-cpdays-edgefive --case ms-cpdays-leap --case ms-cpdays-literal --case ms-cpdays-manual --case ms-cpdays-map --case ms-cpdays-odd --case ms-cpdays-odddecimal --case ms-cpdays-oddterms --case ms-cpdays-offdate --case ms-cpdays-one --case ms-cpdays-ordinary --case ms-cpdays-quarter --case ms-cpdays-redemption --case ms-cpdays-sum --case ms-cpdays-sumtwo --case ms-cpdays-swap --case ms-cpdays-weighted --case ms-cpdays-weightedsix --case ms-cpdays-yield --out target/cpdays
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `727c33869171` were compared across 26 workbooks and 214 states. Of 1,575 formula readings, 1,408 matched and 167 differed. A fresh Excel session reproduced all 214 states in 26 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / PRICE function](https://support.microsoft.com/en-us/excel/functions/price-function) | [ms-cpdays-accrued](ms-cpdays-accrued/scenario.json) | Settle two days after the coupon date. Compare the price and the elapsed coupon days. | 2 | 0 |
+| [Microsoft / PRICE function](https://support.microsoft.com/en-us/excel/functions/price-function) | [ms-cpdays-annual](ms-cpdays-annual/scenario.json) | Compare annual and semiannual coupons around the leap day. | 2 | 0 |
+| [Microsoft / PRICE function](https://support.microsoft.com/en-us/excel/functions/price-function) | [ms-cpdays-discount](ms-cpdays-discount/scenario.json) | Increase the discount rate until one engine gives a finite price, then restore it. | 2 | 0 |
+| [Microsoft / DURATION function](https://support.microsoft.com/en-us/excel/functions/duration-function) | [ms-cpdays-duration](ms-cpdays-duration/scenario.json) | Increase and restore the coupon exponent. Compare duration, modified duration and a small-value test. | 6 | 0 |
+| [Microsoft / DURATION function](https://support.microsoft.com/en-us/excel/functions/duration-function) | [ms-cpdays-durationannual](ms-cpdays-durationannual/scenario.json) | Compare annual and semiannual duration with the same exponent. | 2 | 0 |
+| [Microsoft / DURATION function](https://support.microsoft.com/en-us/excel/functions/duration-function) | [ms-cpdays-durationdate](ms-cpdays-durationdate/scenario.json) | Move settlement to the eve of a coupon, then onto it. Return to the start. | 15 | 0 |
+| [Microsoft / PRICE function](https://support.microsoft.com/en-us/excel/functions/price-function) | [ms-cpdays-edge](ms-cpdays-edge/scenario.json) | Pass adjacent binary64 values around two rate thresholds, with a single semiannual coupon. | 8 | 0 |
+| [Microsoft / PRICE function](https://support.microsoft.com/en-us/excel/functions/price-function) | [ms-cpdays-edgefive](ms-cpdays-edgefive/scenario.json) | Repeat the semiannual threshold test with five coupons remaining. | 1 | 0 |
+| [Microsoft / COUPNUM function](https://support.microsoft.com/en-us/excel/functions/coupnum-function) | [ms-cpdays-leap](ms-cpdays-leap/scenario.json) | Cross the leap-day coupon and move back. Compare the price and the number of remaining coupons. | 2 | 0 |
+| [Microsoft / DURATION function](https://support.microsoft.com/en-us/excel/functions/duration-function) | [ms-cpdays-literal](ms-cpdays-literal/scenario.json) | Compare a rate supplied inline with the same power read through a cell. | 24 | 0 |
+| [Microsoft / PRICE function](https://support.microsoft.com/en-us/excel/functions/price-function) | [ms-cpdays-manual](ms-cpdays-manual/scenario.json) | Calculate the results before the rate, then the rate, results and readers separately. Follow with workbook and sheet calculation. | 14 | 0 |
+| [Microsoft / PRICE function](https://support.microsoft.com/en-us/excel/functions/price-function) | [ms-cpdays-map](ms-cpdays-map/scenario.json) | Spill the four functions over six powers. Replace individual exponents and shorten the schedule. | 15 | 0 |
+| [Microsoft / ODDFPRICE function](https://support.microsoft.com/en-us/excel/functions/oddfprice-function) | [ms-cpdays-odd](ms-cpdays-odd/scenario.json) | Move settlement from the leap day to March and back with an irregular first period. | 8 | 0 |
+| [Microsoft / ODDFPRICE function](https://support.microsoft.com/en-us/excel/functions/oddfprice-function) | [ms-cpdays-odddecimal](ms-cpdays-odddecimal/scenario.json) | Use a decimal coupon rate. Compare regular and odd first periods across the same threshold. | 3 | 0 |
+| [Microsoft / ODDFPRICE function](https://support.microsoft.com/en-us/excel/functions/oddfprice-function) | [ms-cpdays-oddterms](ms-cpdays-oddterms/scenario.json) | Change the first coupon date and compare interest periods of different lengths. | 10 | 0 |
+| [Microsoft / PRICE function](https://support.microsoft.com/en-us/excel/functions/price-function) | [ms-cpdays-offdate](ms-cpdays-offdate/scenario.json) | Keep one coupon and move settlement between dates. Check whether the accrued fraction changes the result. | 6 | 0 |
+| [Microsoft / PRICE function](https://support.microsoft.com/en-us/excel/functions/price-function) | [ms-cpdays-one](ms-cpdays-one/scenario.json) | Use a single annual coupon and compare price with both duration measures. | 2 | 0 |
+| [Microsoft / COUPNUM function](https://support.microsoft.com/en-us/excel/functions/coupnum-function) | [ms-cpdays-ordinary](ms-cpdays-ordinary/scenario.json) | Use an ordinary coupon and repeat month-end and coupon-count changes. | 0 | 0 |
+| [Microsoft / PRICE function](https://support.microsoft.com/en-us/excel/functions/price-function) | [ms-cpdays-quarter](ms-cpdays-quarter/scenario.json) | Repeat with a single quarterly coupon. Include the quarter scale. | 14 | 0 |
+| [Microsoft / COUPNUM function](https://support.microsoft.com/en-us/excel/functions/coupnum-function) | [ms-cpdays-redemption](ms-cpdays-redemption/scenario.json) | Increase maturity by one coupon at a time. Compare with the price at a zero coupon rate. | 3 | 0 |
+| [Microsoft / PRICE function](https://support.microsoft.com/en-us/excel/functions/price-function) | [ms-cpdays-sum](ms-cpdays-sum/scenario.json) | Move the coupon rate by one bit around the maximum divided by 250 with five payments. | 2 | 0 |
+| [Microsoft / PRICE function](https://support.microsoft.com/en-us/excel/functions/price-function) | [ms-cpdays-sumtwo](ms-cpdays-sumtwo/scenario.json) | Use the corresponding boundary for two payments. Check the price and comparison. | 0 | 0 |
+| [Microsoft / COUPNUM function](https://support.microsoft.com/en-us/excel/functions/coupnum-function) | [ms-cpdays-swap](ms-cpdays-swap/scenario.json) | Keep the rate fixed and move between one and two remaining coupons. | 10 | 0 |
+| [Microsoft / DURATION function](https://support.microsoft.com/en-us/excel/functions/duration-function) | [ms-cpdays-weighted](ms-cpdays-weighted/scenario.json) | Test adjacent rates near the largest double divided by 750 with five payments. | 6 | 0 |
+| [Microsoft / DURATION function](https://support.microsoft.com/en-us/excel/functions/duration-function) | [ms-cpdays-weightedsix](ms-cpdays-weightedsix/scenario.json) | Add a payment and move through the corresponding weighted sum boundary one bit at a time. | 6 | 0 |
+| [Microsoft / PRICE function](https://support.microsoft.com/en-us/excel/functions/price-function) | [ms-cpdays-yield](ms-cpdays-yield/scenario.json) | Vary the discount rate with a fixed sample of five coupons. | 4 | 0 |
 
 ### When the same rank or match mode selects a different result
 
@@ -2939,7 +3002,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 1249 cases against saved Excel readings.
+# Replay all 1275 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.

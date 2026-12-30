@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-cpdays-weightedsix",
+  "shape": [
+    "cpdays"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "DURATION function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/duration-function",
+    "statement": "DURATION is a weighted average of cash flow times. Test both duration measures near the limits of the weighted sum."
+  },
+  "description": "Add a payment and move through the corresponding weighted sum boundary one bit at a time.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=DATE(2024,2,29)",
+          "A2": "=DATE(2027,2,28)",
+          "B1": 0.05,
+          "B2": 0,
+          "B3": 2,
+          "B4": 0,
+          "D1": "=DURATION(A1,A2,B1,B2,B3,B4)",
+          "D2": "=MDURATION(A1,A2,B1,B2,B3,B4)",
+          "D3": "=IFERROR(D1<1E-300,FALSE)",
+          "D4": "=COUPNUM(A1,A2,B3,B4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",{"bits":"7f4f3526859b8cea"}],
+    ["set","Grid!B1",{"bits":"7f4f3526859b8ceb"}],
+    ["set","Grid!B1",{"bits":"7f4f3526859b8cec"}],
+    ["set","Grid!B1",{"bits":"7f4f3526859b8ced"}],
+    ["set","Grid!B1",{"bits":"7f4f3526859b8cee"}],
+    ["set","Grid!B1",0.05],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

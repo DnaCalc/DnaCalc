@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-cpdays-oddterms",
+  "shape": [
+    "cpdays"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "ODDFPRICE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/oddfprice-function",
+    "statement": "ODDFPRICE handles a short or long first coupon period. Test the numeric result when the coupon is very large."
+  },
+  "description": "Change the first coupon date and compare interest periods of different lengths.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=DATE(2024,2,29)",
+          "A2": "=DATE(2026,8,31)",
+          "B1": "=2^B5",
+          "B2": 0.06,
+          "B3": 2,
+          "B4": 0,
+          "B5": 1016,
+          "C1": "=DATE(2024,8,31)",
+          "D1": "=ODDFPRICE(A1,A2,DATE(2023,10,31),C1,B1,B2,100,B3,B4)",
+          "E1": "=IFERROR(SIGN(D1),9)",
+          "F1": "=COUPNUM(A1,A2,B3,B4)",
+          "G1": "=COUPDAYBS(A1,A2,B3,B4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!C1","=DATE(2024,3,1)"],
+    ["formula","Grid!C1","=DATE(2025,2,28)"],
+    ["formula","Grid!C1","=DATE(2025,8,31)"],
+    ["formula","Grid!C1","=DATE(2024,8,31)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
