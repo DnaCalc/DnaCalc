@@ -113,10 +113,16 @@ struct Pointed {
 }
 
 impl Pointed {
+    /// Whether the next pick takes the place of this one: nothing was typed since, and no other text is selected.
+    fn goes_on(&self, field: &str, text: &str, caret: Option<(u32, u32)>) -> bool {
+        let place = self.place();
+        self.field == field && self.written == text && caret.is_none_or(|(from, to)| from == to || place.0 <= from && to <= place.1)
+    }
+
     /// A pick into `text`, whose selection is `caret` in UTF-16 units. A pick after another without typing between them
-    /// takes its place.
+    /// takes its place, unless the person has selected something else for it to replace.
     fn begin(last: Option<Self>, field: &str, picks: Picks, text: &str, caret: Option<(u32, u32)>) -> Self {
-        if let Some(last) = last.filter(|last| last.field == field && last.written == text) {
+        if let Some(last) = last.filter(|last| last.goes_on(field, text, caret)) {
             return last;
         }
         let around = caret.and_then(|(from, to)| {
@@ -127,13 +133,15 @@ impl Pointed {
         // A formula that is a single reference gets another one, and one with more in it takes it at the caret.
         let single = text.trim_start_matches('=').chars().all(|letter| letter.is_alphanumeric() || "$:!'. _,".contains(letter));
         let open = |before: &str| before.trim_end().ends_with(['=', '+', '-', '*', '/', '^', '&', '<', '>', '(', ',', ';', ':', '{']);
+        // Right after the equal sign only selected text gives way, and the rest of the formula stays.
+        let selects = caret.is_some_and(|(from, to)| from < to);
         let fits = |before: &str| {
             if picks == Picks::Argument {
                 return !text.trim().is_empty() && (open(before) || !single);
             }
             // After a comma another one is asked for. The RefEdit of a workbook's form takes the pick alone, as in Excel.
             picks != Picks::Sheet && before.trim_end().ends_with(',')
-                || matches!(picks, Picks::Formula | Picks::Chart) && text.starts_with('=') && !before.is_empty() && before != "=" && (open(before) || !single)
+                || matches!(picks, Picks::Formula | Picks::Chart) && text.starts_with('=') && !before.is_empty() && (before != "=" && (open(before) || !single) || selects && !single)
         };
         let (before, after) = around.filter(|(before, _)| fits(before)).unwrap_or_else(|| {
             let sign = if matches!(picks, Picks::Reference | Picks::Formula | Picks::Chart) { "=" } else { "" };
@@ -507,13 +515,14 @@ pub(crate) fn start(session: Session, taker: Taker) -> PickKeys {
             }
             "F4" => {
                 let text = taker.with_value(|taker| (taker.text)(&field));
-                // All of what was just picked changes, and in typed text the address at the caret.
-                let picked = pointed.with_value(|last| last.as_ref().filter(|last| last.field == field && Some(&last.written) == text.as_ref()).map(Pointed::place));
-                let caret = picked.or_else(|| taker.with_value(|taker| (taker.caret)()));
+                // All of what was just picked changes, and in typed or selected text the address at the caret.
+                let caret = taker.with_value(|taker| (taker.caret)());
+                let picked = pointed.with_value(|last| last.as_ref().filter(|last| text.as_ref().is_some_and(|text| last.goes_on(&field, text, caret))).map(Pointed::place));
+                let caret = picked.or(caret);
                 let turned = text.zip(caret).and_then(|(text, (from, to))| other_anchors(&text, from as usize, to as usize));
                 if let Some((text, end)) = turned {
                     // The next pick still takes its place.
-                    pointed.update_value(|last| if let Some(last) = last.as_mut().filter(|last| last.field == field) { last.written.clone_from(&text) });
+                    pointed.update_value(|last| if let Some(last) = last.as_mut().filter(|_| picked.is_some()) { last.written.clone_from(&text) });
                     taker.with_value(|taker| (taker.put)(&field, text, end));
                 }
                 true
@@ -522,9 +531,9 @@ pub(crate) fn start(session: Session, taker: Taker) -> PickKeys {
                 if editing {
                     return false;
                 }
-                // It goes on from the last pick while nothing was typed, or else from the active cell.
-                let text = taker.with_value(|taker| (taker.text)(&field));
-                let goes_on = pointed.with_value(|last| last.as_ref().is_some_and(|last| last.field == field && Some(&last.written) == text.as_ref()));
+                // It goes on from the last pick while nothing was typed or selected, or else from the active cell.
+                let (text, caret) = taker.with_value(|taker| ((taker.text)(&field), (taker.caret)()));
+                let goes_on = pointed.with_value(|last| last.as_ref().zip(text.as_ref()).is_some_and(|(last, text)| last.goes_on(&field, text, caret)));
                 let own = untrack(|| session.active()).map(|at| (at.2, at.3));
                 let from = anchor.get_value().map(|spot| (spot.0, spot.1)).filter(|_| goes_on).or(own);
                 let Some(from) = from else { return false };
