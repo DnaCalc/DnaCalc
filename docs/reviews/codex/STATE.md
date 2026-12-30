@@ -1,12 +1,12 @@
 # Independent review checkpoint
 
-Updated 2026-12-30 17:32 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
+Updated 2026-12-30 17:52 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
 
 Use only codex/findings in both repositories. No production edits. Only cases, scripts, generators and reports, all under docs/reviews/codex. Merge origin/master regularly. Fetch both roughly every 30 minutes, giving new commits priority. Push each finding with `git push origin HEAD:refs/heads/codex/findings`. Never push master. Use this file as the combined checkpoint after each round.
 
 ## Resume here
 
-Fetched both repositories 2026-12-30 at 16:49 and 17:19 UTC. Reviewed the new DNA Calc recordings below. Neither master changed on the second fetch. Next scheduled fetch 17:49. Last regular report Dec 30 at 13:52, next due at 17:52 with news. Last [look back](METHOD.md) Dec 30 at 00:02, next Dec 31 or after six active testing hours without a finding since 17:27, whichever comes first. **135 proven: 120 open, 15 repaired, none rejected.** [Five waiting for Excel](README.md#waiting-for-excel). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
+Fetched both repositories 2026-12-30 at 17:49 UTC. Reviewed one DNA Calc commit. CalcVBA did not change. Next scheduled fetch 18:19. Last regular report Dec 30 at 17:52, next due at 21:52 with news. Last [look back](METHOD.md) Dec 30 at 00:02, next Dec 31 or after six active testing hours without a finding since 17:27, whichever comes first. **135 proven: 120 open, 15 repaired, none rejected.** [Five waiting for Excel](README.md#waiting-for-excel). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
 
 - DNA Calc f892b84e0 (17:21–17:27). Can a macro rely on an empty link list before approving an order? [LinkSources hid a live supplier](hidden-price.md) after clearing the direct reference. The macro approved 155 and the named price then raised the order to 365. Both VBA engines on clean master saved both amounts. The link reappeared on reopening. In 64 more orders, eight approved 155 and all 56 controls kept zero. Checked both name scopes, Save As and Save Copy As, stored numbers by bits, the formula, name, path and input. The saved path and link macro tests passed. One new finding.
 
@@ -406,7 +406,7 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in eac
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | f892b84e054faeac5a4a4eb4696c398e02beb184 | f892b84e0 | 1014 | 0 |
+| DnaCalc | 09ef964092a49686e6350d52587d5b7d400c2697 | 09ef96409 | 1015 | 0 |
 | CalcVBA | 5d7083fb84148762dcb0fcd52b08416243b6150e | 5d7083fb8 | 53 | 0 |
 
 ## Work and proof
@@ -426,6 +426,8 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 ### DnaCalc
 
 329 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only` within the queue at this tip. These are mechanical checks. Both parents are separate work. Kept the earlier 311 results and checked the 18 newcomers separately because fetching an older blob for the full repeat failed.
+
+- 09ef96409 — Replayed all 28 [spill resize recordings](../../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md#reading-a-spill-while-its-edges-move) with the tool from 2bba8acff. Verified 56 hashes, 273 states and operations with arguments, and 1,692 unchanged earlier summaries. All 28 summaries reproduced. Of 1,583 formula readings, 1,344 matched (84.90% as printed, including 180 held) and 239 failed: 225 mismatches and 14 refusals. Of 820 spill readings, 50 differed. All 1,583 formula texts, 275 constants and 273 sheet lists agreed. The checker made 11,585 comparisons with 200 left out and 34,541 more with 1,287 left out in 54 automatic and Manual histories through Calculate, Undo, Redo, full calculation and rebuild. It could not take `readers` or its two variants. For [path](../../../crates/calc-host/tests/fixtures/engine/ms-spillturn-path/scenario.json) the `loaded` check caught a [debug assertion](../../../crates/calc-engine/src/contract.rs#L1909) on C1, true versus false, although the recorded steps agreed with Excel. No wrong application result established. Leave that check open.
 
 - f892b84e0 — Replayed all 21 [GCD, LCM and MULTINOMIAL recordings](../../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md#when-a-blank-changes-the-multiple-and-overflow-changes-the-count) with the tool from 2bba8acff. Verified 42 hashes, 167 steps including opens, their arguments and 1,671 unchanged earlier summaries. All new summaries reproduced. Of 1,376 formula readings, 1,204 matched (87.50%, including 80 held) and 172 failed: 164 mismatches and eight refusals. Of 4,117 spill readings, 262 differed. All 1,376 formula texts, 230 constants and 167 sheet lists agreed. The checker made 8,498 comparisons with 19 left out and 31,724 more with 40 left out in 42 automatic and Manual histories through Calculate, Undo, Redo, full calculation and rebuild. Six warnings repeated the [overflow reader](overflow-reader.md) and 12 compared [a rounding overflow with its #NUM! cache](../../../crates/calc-host/src/save.rs#L199-L208). No new finding from the recordings.
 
