@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-delimgrid-tocol",
+  "shape": [
+    "delimgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/tocol-function",
+    "section": "TOCOL function",
+    "statement": "An ignore argument of 1 removes blanks. Check whether it removes padding before and after a spill."
+  },
+  "description": "Remove blanks before and after spilling a ragged split. Edit the padding cell and obstruct the second row.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a:b;c",
+          "B1": 7,
+          "D1": "=TEXTSPLIT(A1,\":\",\";\",0,0,B1)",
+          "G1": "=ROWS(TOCOL(TEXTSPLIT(A1,\":\",\";\",0,0,B1),1))",
+          "G2": "=ROWS(TOCOL(D1#,1))",
+          "H1": "=ARRAYTOTEXT(TOCOL(TEXTSPLIT(A1,\":\",\";\",0,0,B1),1),1)",
+          "H2": "=ARRAYTOTEXT(TOCOL(D1#,1),1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["clear","Grid!B1"],
+    ["set","Grid!E2",11],
+    ["clear","Grid!E2"],
+    ["set","Grid!B1",7],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

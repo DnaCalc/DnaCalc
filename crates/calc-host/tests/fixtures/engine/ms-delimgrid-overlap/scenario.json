@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-delimgrid-overlap",
+  "shape": [
+    "delimgrid"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/videos/textsplit-with-multiple-delimiters",
+    "section": "TEXTSPLIT with multiple delimiters",
+    "statement": "The example uses a comma and a comma followed by a space. Test this overlap with a blank padding cell and a changing source."
+  },
+  "description": "Split on a comma or a comma with a space and pad shorter rows from a cell. Compare the internal array with the resulting spill.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a, b;c",
+          "B1": 7,
+          "D1": "=TEXTSPLIT(A1,{\",\",\", \"},\";\",0,0,B1)",
+          "G1": "=ARRAYTOTEXT(TEXTSPLIT(A1,{\",\",\", \"},\";\",0,0,B1),1)",
+          "G2": "=ARRAYTOTEXT(D1#,1)",
+          "G3": "=ISBLANK(E2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["clear","Grid!B1"],
+    ["set","Grid!A1","a,b;c"],
+    ["set","Grid!A1","a, b;c,d"],
+    ["set","Grid!A1","a, b;c"],
+    ["set","Grid!B1",7],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

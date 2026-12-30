@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-delimgrid-padcall",
+  "shape": [
+    "delimgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/lambda-function",
+    "section": "LAMBDA function",
+    "statement": "An uncalled lambda in a cell gives a calculation error. Check whether padding can carry a callable value inside an array."
+  },
+  "description": "Make one row shorter than the other. Apply the function in the new padding position, then fill that position with text.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a:b;c:d",
+          "A2": 2,
+          "C1": "=LET(fn,INDEX(TEXTSPLIT(A1,\":\",\";\",0,0,LAMBDA(n,n+A2)),2,2),fn(3))",
+          "C2": "=TYPE(INDEX(TEXTSPLIT(A1,\":\",\";\",0,0,LAMBDA(n,n+A2)),2,2))",
+          "C3": "=ISERROR(INDEX(TEXTSPLIT(A1,\":\",\";\",0,0,LAMBDA(n,n+A2)),2,2))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1","a:b;c"],
+    ["set","Grid!A2",5],
+    ["set","Grid!A1","a:b;c:d"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

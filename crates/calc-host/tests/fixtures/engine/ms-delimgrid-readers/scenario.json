@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-delimgrid-readers",
+  "shape": [
+    "delimgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/textsplit-function",
+    "section": "TEXTSPLIT function",
+    "statement": "TEXTSPLIT pads shorter rows. Test what a formula using that array can see before and after it spills to the grid."
+  },
+  "description": "Clear a numeric pad. Compare AVERAGE, MEDIAN and CONCAT inside the expression with their results on the spill.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a:b;c",
+          "B1": 7,
+          "D1": "=TEXTSPLIT(A1,\":\",\";\",0,0,B1)",
+          "F1": "=AVERAGE(TEXTSPLIT(A1,\":\",\";\",0,0,B1))",
+          "F2": "=MEDIAN(TEXTSPLIT(A1,\":\",\";\",0,0,B1))",
+          "F3": "=CONCAT(TEXTSPLIT(A1,\":\",\";\",0,0,B1))",
+          "G1": "=AVERAGE(D1#)",
+          "G2": "=MEDIAN(D1#)",
+          "G3": "=CONCAT(D1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["clear","Grid!B1"],
+    ["set","Grid!B1",0],
+    ["set","Grid!B1",7],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

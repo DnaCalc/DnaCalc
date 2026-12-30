@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-delimgrid-condition",
+  "shape": [
+    "delimgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2",
+    "section": "Range.Formula and Formula2",
+    "statement": "Formula uses implicit intersection. Formula2 supports array evaluation. Compare the selected delimiter and where the @ appears."
+  },
+  "description": "Enter an IF that returns two delimiters through Formula, switch to a single delimiter and back, then enter it through Formula2.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "x:y-z",
+          "A2": 1,
+          "D1": "=TEXTBEFORE(A1,IF(A2,{\"-\",\":\"},\":\"))",
+          "D2": "=FORMULATEXT(D1)",
+          "D3": "=LEN(D2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!D1","=TEXTBEFORE(A1,IF(A2,{\"-\",\":\"},\":\"))"],
+    ["set","Grid!A2",0],
+    ["set","Grid!A2",1],
+    ["formula","Grid!D1","=TEXTBEFORE(A1,IF(A2,{\"-\",\":\"},\":\"))"],
+    ["set","Grid!A1","x-y:z"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

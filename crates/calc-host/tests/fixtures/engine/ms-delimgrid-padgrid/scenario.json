@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-delimgrid-padgrid",
+  "shape": [
+    "delimgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/lambda-function",
+    "section": "LAMBDA function",
+    "statement": "An uncalled lambda in a cell gives a calculation error. Check whether padding can carry a callable value inside an array."
+  },
+  "description": "Compare a lambda passed through INDEX with the same value read from the resulting spill.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a:b;c",
+          "A2": 2,
+          "C1": "=TEXTSPLIT(A1,\":\",\";\",0,0,LAMBDA(n,n+A2))",
+          "F1": "=TYPE(INDEX(TEXTSPLIT(A1,\":\",\";\",0,0,LAMBDA(n,n+A2)),2,2))",
+          "F2": "=TYPE(D2)",
+          "F3": "=ARRAYTOTEXT(TEXTSPLIT(A1,\":\",\";\",0,0,LAMBDA(n,n+A2)),1)",
+          "F4": "=ARRAYTOTEXT(C1#,1)",
+          "F5": "=ISERROR(D2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1","a:b;c:d"],
+    ["set","Grid!A1","a:b;c"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
