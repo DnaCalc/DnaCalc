@@ -273,15 +273,15 @@ impl Taping<'_, '_, '_> {
             return false;
         }
         self.linear &= found.linear;
-        for (from, slope) in found.cells {
-            self.write(Entry { to: at, from, slope, stepped: false, doubtful: found.doubtful, warning: found.warning });
+        for ((from, slope), reaches) in found.cells.into_iter().zip(found.reach) {
+            self.write(Entry { to: at, from, slope, stepped: false, doubtful: found.doubtful, warning: found.warning }, reaches);
         }
         true
     }
 
     fn by_sum(&mut self, at: CellKey, instance: &FormulaInstance) -> bool {
         let Some((of, areas)) = instance.whole_sum() else { return false };
-        let mut slope = 1.0;
+        let (mut slope, mut reaches) = (1.0, true);
         if of == SumOf::Mean {
             let count = self.numbers_in(areas[0]);
             if count == 0 {
@@ -305,12 +305,13 @@ impl Taping<'_, '_, '_> {
                         }
                         let other = cell(&areas[1 - place]);
                         self.linear &= !self.moves(other);
+                        reaches = self.moves(other);
                         self.number(other).unwrap_or(0.0)
                     }
                     SumOf::Cells | SumOf::Mean => slope,
                 };
                 let warning = number.is_none().then_some(Warning::Branch);
-                self.write(Entry { to: at, from, slope: if number.is_some() { slope } else { 0.0 }, stepped: false, doubtful: false, warning });
+                self.write(Entry { to: at, from, slope: if number.is_some() { slope } else { 0.0 }, stepped: false, doubtful: false, warning }, reaches);
             }
         }
         true
@@ -411,9 +412,7 @@ impl Taping<'_, '_, '_> {
                     let curved = (30.0..=300.0).contains(&(apart / *gap));
                     if apart <= AGREE * right.abs().max(left.abs()) || curved {
                         let slope = if curved { *before } else { slope };
-                        if slope != 0.0 || warning.is_some() {
-                            self.tape.push(Entry { to: *cell, from, slope, stepped: true, doubtful: false, warning });
-                        }
+                        self.tape.push(Entry { to: *cell, from, slope, stepped: true, doubtful: false, warning });
                         return false;
                     }
                     (*gap, *before) = (apart, slope);
@@ -424,8 +423,10 @@ impl Taping<'_, '_, '_> {
         }
     }
 
-    fn write(&mut self, entry: Entry) {
-        if entry.slope != 0.0 || entry.doubtful || entry.warning.is_some() {
+    /// Writes how a cell answers to one that it reads. A slope of zero is written too where a jump of that cell
+    /// `reaches` this one, as in a product whose other factor is zero and moves: so what is doubtful there comes along.
+    fn write(&mut self, entry: Entry, reaches: bool) {
+        if reaches || entry.slope != 0.0 || entry.doubtful || entry.warning.is_some() {
             self.tape.push(entry);
         }
     }
