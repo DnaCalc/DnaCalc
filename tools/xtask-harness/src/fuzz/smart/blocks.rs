@@ -90,7 +90,14 @@ pub fn arguments(spec: &MergedSpec, kind: &str, rng: &mut Rng) -> Vec<Value> {
     let mut out = ordinary::arguments(spec, rng);
     let height = *rng.pick(&[1, 2, 3, 5, 8, 13, 24, 40, 60]);
     let mut first: Option<Vec<Value>> = None;
-    for (arg, value) in spec.args.iter().zip(out.iter_mut()).filter(|(arg, _)| holds_cells(arg)) {
+    // MAP repeats one parameter for further arrays and the final function.
+    // Give its actual ranges a common height and leave the function alone.
+    let map = spec.function == "MAP";
+    for (arg, value) in spec.args.iter().zip(out.iter_mut()) {
+        let range = if map { value.get("range").is_some() } else { holds_cells(arg) };
+        if !range {
+            continue;
+        }
         // A series with runs or gaps becomes the top row of HLOOKUP.
         let horizontal = spec.function == "HLOOKUP";
         let axis = if horizontal { &value["range"] } else { &value["range"][0] };
@@ -110,6 +117,9 @@ pub fn arguments(spec: &MergedSpec, kind: &str, rng: &mut Rng) -> Vec<Value> {
         } else {
             json!({"range": (0..height).map(|r| columns.iter().map(|c| &c[r]).collect::<Vec<_>>()).collect::<Vec<_>>()})
         };
+    }
+    if map {
+        return out;
     }
     let Some(first) = first else { return out };
     for (arg, value) in spec.args.iter().zip(out.iter_mut()).filter(|(arg, _)| !holds_cells(arg)) {
@@ -173,6 +183,40 @@ mod tests {
             }
             assert!(later >= 10, "ordered {ordered}: only {later} lookups after the first key");
         }
+    }
+
+    #[test]
+    fn map_pairs_ranges_and_still_tests_unequal_lengths() {
+        use crate::fuzz::smart::{excel, named};
+        let hints = crate::fuzz::hints::load_default_hints().unwrap();
+        let spec = DomainSpec::for_function_with_hints("MAP", &hints).unwrap();
+        let mut rng = Rng::from_seed(37);
+        let mut pairs = Vec::new();
+        let mut unequal = 0;
+        for kind in KINDS.iter().cycle().take(100) {
+            let args = arguments(&spec.merged, kind, &mut rng);
+            let shape = |a: &Value| {
+                let grid = rows(a).unwrap();
+                (grid.len(), grid[0].len())
+            };
+            let equal = shape(&args[0]) == shape(&args[1]);
+            let case = Case { function: "MAP".to_owned(), args, typed: 0, edge: false };
+            if named::operand(&case).is_ok() && equal {
+                pairs.push(case);
+            }
+            let ordinary = ordinary::arguments(&spec.merged, &mut rng);
+            unequal += usize::from(shape(&ordinary[0]) != shape(&ordinary[1]));
+        }
+        assert!(unequal > 0);
+        assert!(pairs.len() >= 30, "only {} matching pairs", pairs.len());
+        pairs.sort_by_key(Case::size);
+        let results = excel::ours(&pairs[..24], &excel::usual_settings());
+        let numeric = results.iter().filter(|r| {
+            r["spill"].as_array().is_some_and(|grid| {
+                grid.iter().flat_map(|row| row.as_array().unwrap()).all(|cell| parse_hex_bits(cell).is_some())
+            })
+        }).count();
+        assert!(numeric >= 10, "only {numeric} fully numeric spills");
     }
 
     #[test]
