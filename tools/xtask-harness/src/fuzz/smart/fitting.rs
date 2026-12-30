@@ -401,6 +401,26 @@ pub(super) fn repeated_key(function: &str, rng: &mut Rng) -> Vec<Value> {
     args
 }
 
+/// A run of ranks, like the top three sales or a summary of quartiles.
+/// Some requests include an endpoint that only part of the family accepts.
+fn ranks(function: &str, rng: &mut Rng) -> [Value; 2] {
+    let n = 9 + rng.gen_range(10);
+    let sales: Vec<_> = (0..n).map(|_| [hex_f64(whole(rng, 1, 200))]).collect();
+    let ends = rng.chance(0.3);
+    let positions = match function {
+        "LARGE" | "SMALL" if ends => [1.0, n as f64, (n + 1) as f64],
+        "LARGE" | "SMALL" => [1.0, 2.0, 3.0],
+        _ if function.starts_with("QUARTILE") && ends => [0.0, 2.0, 4.0],
+        _ if function.starts_with("QUARTILE") => [1.0, 2.0, 3.0],
+        _ if ends => [0.0, 0.5, 1.0],
+        _ => [0.25, 0.5, 0.75],
+    };
+    let picks = positions.map(hex_f64);
+    let grid = if rng.chance(0.5) { json!([picks]) } else { json!(picks.map(|p| [p])) };
+    let selectors = if rng.chance(0.5) { json!({"range": grid}) } else { grid };
+    [json!({"range": sales}), selectors]
+}
+
 /// A part of `text`, by whole characters.
 fn part(text: &str, rng: &mut Rng) -> String {
     let letters: Vec<char> = text.chars().collect();
@@ -443,6 +463,14 @@ pub fn fit(spec: &MergedSpec, out: &mut [Value], rng: &mut Rng) {
     }
     if matches!(function, "TRIMRANGE" | "TOCOL" | "TOROW") && rng.chance(0.65) {
         import_table(function == "TRIMRANGE", out, rng);
+        return;
+    }
+    if matches!(
+        function,
+        "LARGE" | "SMALL" | "QUARTILE" | "QUARTILE.INC" | "QUARTILE.EXC" | "PERCENTILE" | "PERCENTILE.INC" | "PERCENTILE.EXC"
+    ) && rng.chance(0.35) {
+        let [data, choices] = ranks(function, rng);
+        (out[0], out[1]) = (data, choices);
         return;
     }
     if let (Some(0), Some(1), Some(2)) = (named("database"), named("field"), named("criteria")) {
@@ -866,6 +894,27 @@ mod tests {
                 }
             }
             assert_eq!(reached, [true, true], "{function}");
+        }
+    }
+
+    #[test]
+    fn a_list_of_ranks_returns_values_across_and_down() {
+        use crate::fuzz::smart::excel;
+        for function in ["LARGE", "SMALL", "QUARTILE.EXC", "PERCENTILE.INC"] {
+            let cases = everyday_cases(function, 17);
+            let lists: Vec<_> = cases.into_iter().filter(|c| super::rows(&c.args[1]).is_some()).collect();
+            let answers = excel::ours(&lists, &excel::usual_settings());
+            let mut directions = [false; 2];
+            for answer in answers {
+                if let Some(spill) = answer["spill"].as_array()
+                    && spill.iter().flat_map(|r| r.as_array().unwrap()).all(|v| super::number(v).is_some())
+                {
+                    let (r, c) = (spill.len(), spill[0].as_array().unwrap().len());
+                    directions[0] |= r == 1 && c == 3;
+                    directions[1] |= r == 3 && c == 1;
+                }
+            }
+            assert_eq!(directions, [true, true], "{function}");
         }
     }
 
