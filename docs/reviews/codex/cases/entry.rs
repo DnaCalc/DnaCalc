@@ -651,7 +651,8 @@ fn added_link_sheet() {
         }));
         enter(source, 1, 1, "29");
     };
-    for early in [true, false] {
+    let expected = [34f64, 87., 121.].map(f64::to_bits);
+    let results = [(true, false), (true, true), (false, false)].map(|(early, swap)| {
         let [source, summary] = linked_windows();
         enter(&source, 0, 1, "17");
         if early { add_rates(&source); }
@@ -664,8 +665,16 @@ fn added_link_sheet() {
         settle(&summary);
         enter(&summary, 0, 2, "=[sales.xlsx]Rates!A1*3");
         enter(&summary, 0, 3, "=A1+B1");
+        if swap {
+            for (index, name) in [(0, "Temp"), (1, "Sheet1"), (0, "Rates")] {
+                run(&source, SkinIntent::Command(WorkbookCommand::Sheet {
+                    sheet: Some(linked_cell(&source, index, 1, 1).sheet()),
+                    change: SheetChange::Rename { name: name.into() },
+                }));
+                settle(&summary);
+            }
+        }
         run(&summary, SkinIntent::Rebuild);
-        let expected = [34f64, 87., 121.].map(f64::to_bits);
         let cells = [1, 2, 3].map(|c| linked_cell(&summary, 0, 1, c));
         assert_eq!(summary.host().read_session(|s| cells.map(|k| calculated(s, k).to_bits())).unwrap(), expected);
         let file = save(&summary);
@@ -676,18 +685,22 @@ fn added_link_sheet() {
             Arc::new(MemorySource::new(file)), &Default::default(), Default::default(), "summary.xlsx",
         ).unwrap();
         let cells = [1, 2, 3].map(|c| CellKey::new(saved.host().sheets()[0].id(), 1, c).unwrap());
-        assert_eq!(saved.host().shown_formula(cells[1]).as_deref(), Some("=[sales.xlsx]Rates!A1*3"));
+        let sheets = if swap { ["Rates", "Sheet1"] } else { ["Sheet1", "Rates"] };
+        for (i, name) in sheets.iter().enumerate() {
+            assert_eq!(saved.host().shown_formula(cells[i]).unwrap(), format!("=[sales.xlsx]{name}!A1*{}", i + 2));
+        }
         assert!(saved.dispatch(SkinIntent::Rebuild).accepted());
         while saved.has_pending_calculation() { saved.advance_calculation(); }
         let page = calc_host::project(saved.host(), &ProjectionRequest { cells: cells.to_vec() }).unwrap();
-        let numbers = page.cells().iter().map(|cell| match cell.value() {
+        let numbers = [0, 1, 2].map(|i| match page.cells()[i].value() {
             ProjectedValue::Calculated { value, .. } => value.as_number(),
             ProjectedValue::NotModeled { refusal, .. } => { println!("{refusal:?}"); None }
             other => panic!("expected a calculated value, got {other:?}"),
-        }).collect::<Vec<_>>();
-        println!("Rates before first link={early}, summary alone: {numbers:?}");
-        assert_eq!(numbers.into_iter().map(|n| n.map(f64::to_bits)).collect::<Vec<_>>(), expected.map(Some));
-    }
+        });
+        println!("Rates before first link={early}, names exchanged={swap}, summary alone: {numbers:?}");
+        numbers.map(|n| n.map(f64::to_bits))
+    });
+    assert_eq!(results, [expected.map(Some); 3]);
 }
 
 fn enter(book: &mut HostSession, at: CellKey, text: &str) {
