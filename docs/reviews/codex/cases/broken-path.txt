@@ -1,0 +1,12 @@
+# break the only link | 34/True/34/True
+Dim a, orders, f, cell
+Set a = Workbooks.Add(xlWBATWorksheet): a.Worksheets(1).Range("A1").Value2 = 17
+a.SaveAs ThisWorkbook.Path & "\prices.xlsx", xlOpenXMLWorkbook
+Set orders = Workbooks.Add(xlWBATWorksheet): Set cell = orders.Worksheets(1).Range("A1")
+cell.Formula = "=[prices.xlsx]Sheet1!A1*2"
+orders.BreakLink orders.LinkSources(1)(1), xlLinkTypeExcelLinks
+r = cell.Value2 & "/" & IsEmpty(orders.LinkSources(1))
+f = ThisWorkbook.Path & "\orders.xlsx": orders.SaveAs f, xlOpenXMLWorkbook
+orders.Close False: a.Close False
+Set orders = Workbooks.Open(f, 0)
+r = r & "/" & orders.Worksheets(1).Range("A1").Value2 & "/" & IsEmpty(orders.LinkSources(1))
