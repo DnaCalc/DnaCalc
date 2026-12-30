@@ -254,3 +254,32 @@ Range("A2").Validation.Add xlValidateInputOnly: Range("A2").Validation.InputMess
 r = Range("A2").Validation.Type & "/" & Range("A2").Validation.InputMessage
 Range("A2:C3").Validation.Delete: Range("A3:C3").Validation.Add xlValidateInputOnly: Range("A3:C3").Validation.InputTitle = "t"
 Range("A2:A3").Validation.Delete: Range("B3:C3").Validation.InputTitle = "u": r = r & "/" & Range("B3").Validation.InputTitle
+# The rule of some of its cells keeps its limits when a macro sets them again | =B1 =C1 True;=B2 =C2 False;=B3 =C3 True;=B4 =C4 False;=B1 =C1 True;=B2 =C2 False;=B3 =C3 True;=B4 =C4 False;
+Dim s As Worksheet, v, i, round, b As Workbook, f
+Set s = ThisWorkbook.Worksheets("Data"): s.Cells.Clear
+s.Range("A1:A4").Value2 = 40: s.Range("B1:B4").Value2 = 1: s.Range("C1").Value2 = 60: s.Range("C2").Value2 = 17: s.Range("C3").Value2 = 90: s.Range("C4").Value2 = 20
+s.Range("A1:A4").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlBetween, "=B1", "=C1"
+For Each v In Array("A2", "A1", "A3:A4", "A4")
+With s.Range(v).Validation: .Modify .Type, .AlertStyle, .Operator, .Formula1, .Formula2: End With
+Next
+For round = 1 To 2
+For i = 1 To 4
+With s.Cells(i, 1).Validation: r = r & .Formula1 & " " & .Formula2 & " " & .Value & ";": End With
+Next
+If round = 1 Then f = ThisWorkbook.Path & "\limits.xlsm": ThisWorkbook.SaveCopyAs f: Set b = Workbooks.Open(f): Set s = b.Worksheets("Data")
+Next
+# The rule of some of its cells takes a new limit as written and keeps the old one with a new message | =$F$1+B3/=B2 Look 1 False/=B1/=B4/=A5 =B5/=D2 =D3
+Dim s As Worksheet
+Set s = ThisWorkbook.Worksheets("Data"): s.Cells.Clear
+s.Range("A2").Value2 = 40: s.Range("B2").Value2 = 17
+s.Range("A1:A4").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlLessEqual, "=B1"
+s.Range("A3").Validation.Modify xlValidateWholeNumber, xlValidAlertStop, xlLessEqual, "=$F$1+B3"
+s.Range("A2").Validation.InputMessage = "Look": s.Range("A2").Validation.Modify , , xlGreater: s.Range("A2").Validation.Modify , , xlLessEqual
+r = s.Range("A3").Validation.Formula1 & "/" & s.Range("A2").Validation.Formula1 & " " & s.Range("A2").Validation.InputMessage & " " & s.Range("A2").Validation.AlertStyle & " " & s.Range("A2").Validation.Value
+r = r & "/" & s.Range("A1").Validation.Formula1 & "/" & s.Range("A4").Validation.Formula1
+s.Range("A6:C6").Validation.Add xlValidateCustom, xlValidAlertStop, , "=A5>0"
+s.Range("B6").Validation.Modify xlValidateList, xlValidAlertStop, , "=B5"
+r = r & "/" & Replace(s.Range("A6").Validation.Formula1, ">0", "") & " " & s.Range("B6").Validation.Formula1
+s.Range("E1:E3").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlLessEqual, "=D1"
+With s.Range("E2:E3").Validation: .Modify xlValidateWholeNumber, xlValidAlertStop, xlGreater, .Formula1: End With
+r = r & "/" & s.Range("E2").Validation.Formula1 & " " & s.Range("E3").Validation.Formula1
