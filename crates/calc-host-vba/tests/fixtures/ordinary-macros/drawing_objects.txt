@@ -80,6 +80,20 @@ b.HorizontalAlignment = xlLeft
 With ActiveSheet.Shapes(1).TextFrame.Characters
   r = .Font.Name & "|" & .Font.Size & "|" & .Font.Bold & "|" & .Font.Color & "|" & .Font.ColorIndex & "|" & .Font.FontStyle & "|" & .Font.Underline & "|" & ActiveSheet.Shapes(1).TextFrame.HorizontalAlignment & "|" & .Text
 End With
+# a text range counts a pictogram the way its own Start and Length do | 4 2 25 25/27 kg/True True/True/27 False/kg 2
+Dim t, part, all, i, joined
+Set t = ActiveSheet.Shapes.AddTextbox(1, 20, 20, 200, 50).TextFrame2.TextRange
+t.Text = ChrW(&HD83D) & ChrW(&HDCC8) & " "
+Set part = t.InsertAfter("25"): t.InsertAfter " kg"
+r = part.Start & " " & part.Length & " " & t.Characters(part.Start, part.Length).Text & " " & t.Characters(4).Text & t.Characters.Item(5).Text
+t.Characters(part.Start, part.Length).Text = "27"
+r = r & "/" & Mid(t.Text, 4)
+Set all = t.Characters
+For i = 1 To all.Count: joined = joined & all.Item(i).Text: Next
+r = r & "/" & (all.Count = t.Length) & " " & (joined = t.Text) & "/" & (t.Characters(1, 2).Text = Left(t.Text, 2))
+t.Characters(4, 2).Font.Bold = True
+r = r & "/" & t.Runs(2).Text & " " & CBool(t.Characters(6, 3).Font.Bold)
+r = r & "/" & t.Characters(4, 5).Characters(4, 2).Text & " " & t.Characters(7, 2).Length
 # a combo box filled by a macro | 0 3|b|c|a,c|c|1
 Dim d As Object: Set d = ActiveSheet.DropDowns.Add(10, 10, 100, 20)
 r = d.ListCount
