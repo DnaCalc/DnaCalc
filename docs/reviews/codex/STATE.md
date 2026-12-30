@@ -1,12 +1,18 @@
 # Independent review checkpoint
 
-Updated 2026-12-30 11:38 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
+Updated 2026-12-30 12:03 UTC. Continue until asked to stop or unable to build or push with no independent work left. Begin by reading AGENTS.md in DnaCalc and CalcVBA, DnaCalc's workbook fuzzer design and its 2026-12-25 baseline response. Read METHOD.md here.
 
 Use only codex/findings in both repositories. No production edits. Only cases, scripts, generators and reports, all under docs/reviews/codex. Merge origin/master regularly. Fetch both roughly every 30 minutes, giving new commits priority. Push each finding with `git push origin HEAD:refs/heads/codex/findings`. Never push master. Use this file as the combined checkpoint after each round.
 
 ## Resume here
 
-Fetched both repositories 2026-12-30 at 11:19 and 11:36 UTC. Neither master changed. Next scheduled fetch 11:49. Last regular report Dec 30 at 09:52, next due at 13:52 with news. Last [look back](METHOD.md) Dec 30 at 00:02, next Dec 31 or after six active testing hours without a finding since 11:35, whichever comes first. **129 proven: 114 open, 15 repaired, none rejected.** [Five waiting for Excel](README.md#waiting-for-excel). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
+Fetched both repositories 2026-12-30 at 11:49 and 12:02 UTC. Reviewed and merged one DNA Calc commit. CalcVBA master did not change. Next scheduled fetch 12:19. Last regular report Dec 30 at 09:52, next due at 13:52 with news. Last [look back](METHOD.md) Dec 30 at 00:02, next Dec 31 or after six active testing hours without a finding since 11:35, whichever comes first. **129 proven: 114 open, 15 repaired, none rejected.** [Five waiting for Excel](README.md#waiting-for-excel). See the [local index](README.md) and [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md).
+
+- DNA Calc 1f5844236 (11:52–11:59). Can two existing sheets exchange names without changing their orders? [The saved link swapped prices](added-link-sheet.md) when the summary reopened alone. Reproduced on clean master. In 224 further XLSX files, the live and saved totals were right. Reopening and rebuilding reversed 32 pairs, refused 48 with missing names and gave the right totals in 144. In 128 of those files I typed a note without requesting a rebuild. All 32 reversals persisted in the saved worksheet, 109 instead of 121 or 187 instead of 173. All 96 controls worked. Checked the XML, ordinary and recovery copies, Undo, Redo, quoted names and a price edit. Three existing window tests passed. Extended the report without another count.
+
+- CalcVBA 5d7083fb8 (11:51–11:57). Does Resume read the new amounts after the handler exchanges two whole records? All 192 retries agreed with an explicit second call. With kept the first record fixed and changed an amount or the other argument's read in 144 triples. All 576 programs matched independent predictions on VM3 and JIT (seed 30123024, programs and results kept locally). Checked typed amounts, all three quantities, the handler's read, selector order, visits, 288 cases each of errors 6 and 13 and Err.Number after Resume.
+
+- Removed three superseded test executables and 470 compiler files from the older 92633d1ef build. Kept both newer builds, the two distinct comparison tools and all evidence. Reclaimed 2.36 GiB. All 25,250 retained checksums matched. Free space after cleanup: 14.15 GiB.
 
 - DNA Calc 8329dced3 (11:27–11:35). Can a reopened summary use a second price from a new sheet? [The link lost the sheet name](added-link-sheet.md) despite saving both prices. The summary could not recalculate 121 alone. Reproduced on clean master. Of 288 more files, 36 lacked the name and refused the new order and total, half ordinary saves and half recovery copies. All 252 controls worked. In 48 further trials, all 12 with a reopened summary and a later addition of Rates failed even when saving the source too. Checked the XML and rebuilt each file. All 18 existing external link tests passed. One finding.
 
@@ -306,7 +312,7 @@ Fetched both repositories 2026-12-30 at 11:19 and 11:36 UTC. Neither master chan
 
 ### Next work
 
-1. Rename a source sheet after reopening the summary, then give the old name to a different price. Check both links, the saved order of sheet names and values, and the recalculated total without the source. Separate a lost name from a price assigned to the wrong sheet. Keep Classic batches small. In CalcVBA compare Resume with an explicit retry after the handler swaps two records, using a With block as a control. Check both amounts and the neighbouring quantities as well as the selector calls. An IFERROR argument referring to B1 with `=IF(TRUE,#NAME?,0)` once left a browser waiting for preview. No cause or saved change established.
+1. Change a link's source to another workbook with the same sheet names in the opposite order. Compare with fresh links, before and after saving and reopening the summary alone. Check the price under each name and the saved formulas. Keep Classic batches small. In CalcVBA swap the record selected by With in the error handler, then compare Resume with an explicit retry using the same slot. Check the quantities as well as the amounts and selector calls. An IFERROR argument referring to B1 with `=IF(TRUE,#NAME?,0)` once left a browser waiting for preview. No cause or saved change established.
 2. The first 171 scenarios included 60 rejected data table edits. Reran those with the correct D1:E4 rectangle, plus patterns for sorting, displayed precision and names. All 114 corrected inputs ran. Another 36 name changes isolated differences on saving and reentering the @ prefix, overlapping open dc-v3ikr.68 and dc-hkebk. Do not count them as new faults. Trials with 480 results agreed with entry and forced calculation. Sixteen shared range scenarios gave 51,172 comparisons without a discrepancy.
 3. Verified 83 compressed and raw answer files from CalcFunc-Evidence against manifest.tsv. Applied 521,741 distinct numeric argument and answer tuples from 13 functions to the library, excluding errors, unsupported rows and non-normal inputs other than zero. At least one of the Intel or AMD models matched each numeric result. Every direct answer obtained matched the general route for its own mode. This does not select a CPU for a recording of unknown provenance. Check recorded errors next and separate processor-specific cases. That checkout is absent on this orb.
 
@@ -320,7 +326,7 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in eac
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | 8329dced3bab40bb999957d547e3484aab89471e | 8329dced3 | 1008 | 0 |
+| DnaCalc | 1f58442364ba29018e67f290ee02708e8a335cf1 | 1f5844236 | 1009 | 0 |
 | CalcVBA | 5d7083fb84148762dcb0fcd52b08416243b6150e | 5d7083fb8 | 53 | 0 |
 
 ## Work and proof
@@ -340,6 +346,8 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 ### DnaCalc
 
 329 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only` within the queue at this tip. These are mechanical checks. Both parents are separate work. Kept the earlier 311 results and checked the 18 newcomers separately because fetching an older blob for the full repeat failed.
+
+- 1f5844236: Replayed all 31 [deletion recordings](../../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md#a-sheet-name-at-both-ends-of-a-range-changes-what-survives-deletion) with the existing tool from 2bba8acff03a. Verified 62 hashes, operations and arguments, 202 states and 1,553 unchanged earlier summaries. All new summaries reproduced. Of 673 formula readings, 396 matched (58.84%, including 35 held), 277 differed and none were refused. All 453 constants and 202 sheet lists agreed. Found 209 formula text and 31 spill differences. The checker made 5,939 comparisons with 26 left out, plus 23,722 with 52 left out across 60 automatic and Manual variants with Calculate, Undo, Redo, full calculation and rebuild. It [excludes COUNTBLANK](../../../tools/workbook-cases/src/fuzz/case.rs#L54-L57), so it skipped ms-shiftends-live and both variants. Six originals and their 12 variants warned about repeated sheet names at deleted endpoints. The six predicted formulas matched the recordings after normalizing quotes and case. No new finding.
 
 - 8329dced3 — Documentation only. Verified that the Mac plan links to [issue 24](https://github.com/DnaCalc/DnaCalc/issues/24) and that it points contributors to the review index and the answers on master.
 
