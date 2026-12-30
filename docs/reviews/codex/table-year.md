@@ -32,7 +32,7 @@ Both the interpreter and JIT returned `87/True/219/False/11/51/True/11` instead 
 
 **The formula can also disappear immediately.** Replace `2026` with `1` in the case. Breaking the first link removes C2's formula too, leaving 87 even after changing B2 and reopening. With a different workbook linked in D1 first, breaking the second link spared heading `1` and removed the formula for heading `2` instead.
 
-**Hypothesis:** [the link scanner](../../../crates/calc-doc/src/book_settings.rs#L47-L77) treats the digits after the comma in `[[#This Row],[2026]]` as a workbook number. [BreakLink selects cells](../../../crates/calc-host/src/automation/book_settings.rs#L64-L77) and [replaces matching formulas with values](../../../crates/calc-host/src/automation/book_settings.rs#L328-L345). On save, [the same scanner reads the XML](../../../crates/calc-doc/src/save/book_settings.rs#L156-L169) and [larger numbers decrease by one](../../../crates/calc-doc/src/save/book_settings.rs#L107-L117). Check numeric headings in validation rules too.
+**Hypothesis:** [the link scanner](../../../crates/calc-doc/src/book_settings.rs#L47-L77) treats the digits after the comma in `[[#This Row],[2026]]` as a workbook number. [BreakLink selects cells](../../../crates/calc-host/src/automation/book_settings.rs#L64-L77) and [replaces matching formulas with values](../../../crates/calc-host/src/automation/book_settings.rs#L328-L345). On save, [the same scanner reads the XML](../../../crates/calc-doc/src/save/book_settings.rs#L156-L169) and [larger numbers decrease by one](../../../crates/calc-doc/src/save/book_settings.rs#L107-L117).
 
 I found no matching tracker or review case. The [scanner test](../../../crates/calc-doc/src/book_settings.rs#L110-L115) covers `Table1[2]` and `T[[2]]`. The [link test](../../../crates/calc-host/tests/automation.rs#L1925-L1959) checks renumbering a real second link. The [old path left in the file](broken-path.md) is separate: the wrong year also appears after reopening first.
 
@@ -49,6 +49,22 @@ Add a table row with 5 for 2025 and 41 for 2026. The new order should cost 41 ×
 
 The first save changed `ThisYear` in `xl/workbook.xml` to `Rates[[#Data],[2025]]`. The table's calculated column also changed to 2025, so the **new** row inherited the wrong year. Both changes survived the second save. Defining `ThisYear` as `=Rates[2026]` instead kept the named total at 342 but the new order still cost 15. The writer [scans both names and calculated columns](../../../crates/calc-doc/src/save/book_settings.rs#L33-L35).
 
-The same command runs both examples. Set `DNACALC_SAVED` to `equal.xlsx` for the first save of this example or `larger.xlsx` for the second. Both engines reproduced both examples on clean isolated master `073564bf387cde6b0e2d772daeb3bdb480598a6e` with the settings above.
+The same command runs all three examples. Set `DNACALC_SAVED` to `equal.xlsx` for the first save of this example or `larger.xlsx` for the second. Both engines reproduced all three on clean isolated master `073564bf387cde6b0e2d772daeb3bdb480598a6e` with the settings above.
 
 In 48 further comparisons on `40ddd1ca1` with unchanged product code, I varied the name's scope (workbook or sheet), equal and unequal prices, Save As and Save Copy As. Breaking either of two links changed all 32 new rows and all 16 names using `#Data`. The 16 shorter references kept the right column. Leaving both links alone worked in all 16 controls.
+
+## Validation approves a payment above the limit
+
+In the [third example](cases/table-year.txt#L45-L68), the 2025 limit is 73 and the 2026 limit is 17. Enter 40 in D3. Check `=D3<=SUM(Rates[2026])` in F1. Use `=D3<=SUM(Rates[[#Data],[2026]])` for both custom validation and a green fill on D3. Each reference covers the same single amount, 17. Only E1 uses the external workbook.
+
+Break the link in E1, rebuild, save and reopen. A macro copies 40 to H1 if `Validation.Value` is true and writes zero otherwise. Save again and read H1 from the file.
+
+| When | F1 | D3 valid | D3 green | Payment saved |
+|---|---|---|---|---:|
+| Before saving | False | False | No | |
+| Reopened after BreakLink | False | **True** | **Yes** | **40** |
+| Reopened after assigning E1 its value | False | False | No | 0 |
+
+Set `DNACALC_SAVED` to `limits.xlsx` or `payment.xlsx`. In both copies `xl/worksheets/sheet1.xml` still says 2026 in F1 but **2025** in `formula1` and `formula`. The [writer scans both rule elements](../../../crates/calc-doc/src/save/book_settings.rs#L33-L35). Swapping 17 and 73 made the macro withhold a valid payment. Using `Rates[2026]` in just one rule kept that rule correct while the other changed.
+
+Across 64 comparisons, the macro saved 40 instead of zero in eight files and zero instead of 40 in eight others. Eight more changed just the highlight. All 32 value-assignment controls worked. I varied each rule's spelling independently, reversed the limits, tried Save As and Save Copy As, and compared starting with `2026` against renaming `Current` and giving that old heading to a third column. The [existing rename test](../../../crates/calc-host/tests/round_trip.rs#L25452-L25493) and the link test above both passed.

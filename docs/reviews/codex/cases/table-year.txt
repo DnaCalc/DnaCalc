@@ -42,3 +42,27 @@ r = r & "/" & q.Range("C3").Value2 & "/" & q.Range("F1").Value2 & "/" & q.Range(
 f = ThisWorkbook.Path & "\larger.xlsx": orders.SaveAs f, xlOpenXMLWorkbook
 orders.Close False: Set orders = Workbooks.Open(f, 0): Set q = orders.Worksheets(1): Application.CalculateFullRebuild
 r = r & "/" & q.Range("C3").Value2 & "/" & q.Range("F1").Value2 & "/" & q.Range("G1").Value2
+# payment stays above the 2026 limit | False:False:False/False:False:False/0
+Dim source, orders, q, pay, fc, f
+Set source = Workbooks.Add(xlWBATWorksheet): source.Worksheets(1).Range("A1").Value2 = 11
+source.SaveAs ThisWorkbook.Path & "\other.xlsx", xlOpenXMLWorkbook
+Set orders = Workbooks.Add(xlWBATWorksheet): Set q = orders.Worksheets(1)
+q.Range("E1").Formula = "=[other.xlsx]Sheet1!A1"
+q.Range("A1").Value2 = "2025": q.Range("B1").Value2 = "2026"
+q.Range("A2").Value2 = 73: q.Range("B2").Value2 = 17
+q.ListObjects.Add(xlSrcRange, q.Range("A1:B2"), , xlYes).Name = "Rates"
+Set pay = q.Range("D3"): pay.Value2 = 40
+q.Range("F1").Formula = "=D3<=SUM(Rates[2026])"
+pay.Validation.Add xlValidateCustom, xlValidAlertStop, , "=D3<=SUM(Rates[[#Data],[2026]])"
+Set fc = pay.FormatConditions.Add(xlExpression, , "=D3<=SUM(Rates[[#Data],[2026]])"): fc.Interior.Color = 65280
+orders.BreakLink source.FullName, xlLinkTypeExcelLinks
+Application.CalculateFullRebuild
+r = q.Range("F1").Value2 & ":" & pay.Validation.Value & ":" & (pay.DisplayFormat.Interior.Color = 65280) & "/"
+f = ThisWorkbook.Path & "\limits.xlsx": orders.SaveAs f, xlOpenXMLWorkbook
+orders.Close False: source.Close False
+Set orders = Workbooks.Open(f, 0): Set q = orders.Worksheets(1): Set pay = q.Range("D3"): Application.CalculateFullRebuild
+r = r & q.Range("F1").Value2 & ":" & pay.Validation.Value & ":" & (pay.DisplayFormat.Interior.Color = 65280) & "/"
+q.Range("H1").Value2 = IIf(pay.Validation.Value, pay.Value2, 0)
+f = ThisWorkbook.Path & "\payment.xlsx": orders.SaveAs f, xlOpenXMLWorkbook
+orders.Close False: Set orders = Workbooks.Open(f, 0)
+r = r & orders.Worksheets(1).Range("H1").Value2
