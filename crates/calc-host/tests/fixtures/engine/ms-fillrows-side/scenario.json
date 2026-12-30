@@ -1,0 +1,54 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fillrows-side",
+  "shape": [
+    "fillrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.FillRight",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.fillright",
+    "statement": "FillRight copies the leftmost column across the specified range. Check participation of a filtered row and whether its destination remains live."
+  },
+  "description": "Fill right over matching formulas in manual mode. Calculate only the total before refreshing all formulas.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "B1": "units",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "C1": "items",
+          "D1": "cost",
+          "C2": "=B2*10",
+          "C3": "=B3*10",
+          "C4": "=B4*10",
+          "D2": "=C2*10",
+          "D3": "=C3*10",
+          "D4": "=C4*10",
+          "K1": "=SUM(D2:D4)",
+          "K2": "=SUBTOTAL(109,D2:D4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:D4",1,"x"],
+    ["calc-mode","manual"],
+    ["set","Grid!B2",7],
+    ["set","Grid!B3",9],
+    ["fill-right","Grid!C2:D4"],
+    ["calculate-range","Grid!K1:K2"],
+    ["calculate"],
+    ["filter-off","Grid"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

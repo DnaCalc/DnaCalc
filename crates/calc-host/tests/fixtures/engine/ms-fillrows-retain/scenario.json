@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fillrows-retain",
+  "shape": [
+    "fillrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Dynamic array formulas and spilled array behavior",
+    "url": "https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior",
+    "statement": "A spill can resize or be blocked by an occupied cell. Test which cells receive anchors or spill values when a filtered range is filled."
+  },
+  "description": "Fill down across a rejected row containing an existing three-cell spill. Inspect both the anchor and its children.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "B1": "units",
+          "B2": 2,
+          "B3": 3,
+          "B4": 4,
+          "C1": "items",
+          "C2": "=SEQUENCE(1,2,10)",
+          "C3": "=SEQUENCE(1,3,30)",
+          "I1": "=SUM(C2:E4)",
+          "I2": "=IFERROR(SUM(C3#),-1)",
+          "I3": "=ISBLANK(E3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:C4",1,"x"],
+    ["fill-down","Grid!C2:C4"],
+    ["filter-off","Grid"],
+    ["fill-down","Grid!C2:C4"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

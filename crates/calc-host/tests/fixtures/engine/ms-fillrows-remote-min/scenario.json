@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fillrows-remote-min",
+  "shape": [
+    "fillrows"
+  ],
+  "source": {
+    "author": "halma562",
+    "section": "AutoFilter outside the set range",
+    "url": "https://stackoverflow.com/questions/76410245/vba-autofilter-filtering-out-rows-outside-of-set-range",
+    "statement": "The author reported filtering rows below the supplied range. Probe the effective extent through formula results and edits on the same rows."
+  },
+  "description": "Filter A1:B3 above one more record. Compare a subtotal crossing the boundary with a subtotal of just the last value.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "A2": "x",
+          "A3": "y",
+          "B1": "n",
+          "B2": 1,
+          "B3": 2,
+          "A4": "y",
+          "B4": 4,
+          "F1": "=SUBTOTAL(109,B2:B4)",
+          "F2": "=SUBTOTAL(109,B4)",
+          "F3": "=SUBTOTAL(109,B2:B3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:B3",1,"x"],
+    ["calculate"],
+    ["filter-again","Grid"],
+    ["calculate"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

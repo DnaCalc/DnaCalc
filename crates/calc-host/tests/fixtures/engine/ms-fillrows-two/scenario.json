@@ -1,0 +1,52 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fillrows-two",
+  "shape": [
+    "fillrows"
+  ],
+  "source": {
+    "author": "J Clark",
+    "section": "FillDown with a hidden source row",
+    "url": "https://stackoverflow.com/questions/36893933/excel-vba-filldown-not-working-when-sheet-has-an-autofilter-applied-row-cont",
+    "statement": "The question reports a different fill source when AutoFilter hides the row holding the intended formula. Identify the source using distinct values."
+  },
+  "description": "Select two separated rows after rejecting the first. Compare the first visible value with the hidden intervening value.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": "n",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "B5": 8,
+          "B6": 16,
+          "C1": "line",
+          "C2": 17,
+          "C3": 33,
+          "C4": 44,
+          "C5": 55,
+          "C6": 66,
+          "A1": "key",
+          "A2": "y",
+          "A3": "x",
+          "A4": "y",
+          "A5": "x",
+          "A6": "y",
+          "F1": "=SUM(C2:C6)",
+          "F2": "=SUBTOTAL(109,C2:C6)",
+          "F3": "=ISTEXT(C2)",
+          "F4": "=C4+0"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:B6",1,"x"],
+    ["fill-down","Grid!C2:C6"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
