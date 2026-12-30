@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-spillturn-sheet",
+  "shape": [
+    "spillturn"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Worksheet and workbook calculation",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/excel-performance/excel-improving-calculation-performance",
+    "statement": "The guide distinguishes recalculating a sheet from recalculating a range. Test which subsequent calculation updates a reader after a resize."
+  },
+  "description": "Compare a sheet calculation with an application calculation after the spill grows into its own input.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "D3": "=SEQUENCE(A1,5-A1,10+IF(A1=2,0,E5))",
+          "G1": "=SUM(D3#)",
+          "G2": "=F4",
+          "G3": "=E5",
+          "G4": "=D3",
+          "G5": "=E4",
+          "G6": "=ROWS(D3#)",
+          "G7": "=D5",
+          "G8": "=D4"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",3],
+    ["calculate-sheet","Grid"],
+    ["calculate-range","Grid!G1:G8"],
+    ["set","Grid!A1",2],
+    ["calculate"],
+    ["set","Grid!A1",3],
+    ["calculate"],
+    ["set","Grid!A1",2],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

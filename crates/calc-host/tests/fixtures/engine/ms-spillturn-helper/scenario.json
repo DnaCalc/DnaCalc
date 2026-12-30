@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-spillturn-helper",
+  "shape": [
+    "spillturn"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Circular references",
+    "url": "https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel",
+    "statement": "A formula may depend on itself directly or indirectly. Grow a spill into a cell that supplies part of its own calculation."
+  },
+  "description": "Put the condition in the helper. Request one row to turn off the reference and then restore the second row.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B1": "=SEQUENCE(A1,1,10+C1)",
+          "C1": "=IF(A1=2,B2,0)",
+          "D1": "=SUM(B1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",2],
+    ["set","Grid!A1",1],
+    ["set","Grid!A1",2],
+    ["formula","Grid!C1","=B3"],
+    ["set","Grid!A1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

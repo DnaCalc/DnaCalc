@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-spillturn-dynamic",
+  "shape": [
+    "spillturn"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Circular references",
+    "url": "https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel",
+    "statement": "A formula may depend on itself directly or indirectly. Grow a spill into a cell that supplies part of its own calculation."
+  },
+  "description": "Place direct, INDIRECT and OFFSET references to the same relative corner in three separate arrays.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "D3": "=SEQUENCE(A1,5-A1,10+IF(A1=2,0,E5))",
+          "G1": "=E5",
+          "G2": "=ROWS(D3#)",
+          "J3": "=SEQUENCE(A1,5-A1,10+IF(A1=2,0,INDIRECT(\"K5\")))",
+          "M1": "=K5",
+          "M2": "=ROWS(J3#)",
+          "P3": "=SEQUENCE(A1,5-A1,10+IF(A1=2,0,OFFSET(P2,3,1)))",
+          "S1": "=Q5",
+          "S2": "=ROWS(P3#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",3],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"],
+    ["set","Grid!A1",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

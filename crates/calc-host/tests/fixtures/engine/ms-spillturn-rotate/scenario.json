@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-spillturn-rotate",
+  "shape": [
+    "spillturn"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Circular references",
+    "url": "https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel",
+    "statement": "A formula may depend on itself directly or indirectly. Grow a spill into a cell that supplies part of its own calculation."
+  },
+  "description": "Read a new corner through IF. Track the cells that disappear, those that stay in both shapes and the new bottom row.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "D3": "=SEQUENCE(A1,5-A1,10+IF(A1=2,0,E5))",
+          "G1": "=SUM(D3#)",
+          "G2": "=F4",
+          "G3": "=E5",
+          "G4": "=D3",
+          "G5": "=E4",
+          "G6": "=ROWS(D3#)",
+          "G7": "=D5",
+          "G8": "=D4"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",3],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"],
+    ["set","Grid!A1",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
