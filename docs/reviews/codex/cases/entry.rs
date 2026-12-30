@@ -598,11 +598,16 @@ fn moved_price() {
 
 #[test]
 fn saved_link_price() {
-    for extra in [true, false] {
+    let results = [(true, false), (true, true), (false, false), (false, true)].map(|(extra, recovery)| {
         let [source, summary] = price_on_rates(true, extra);
         let files = [1, 2].map(|_| {
-            let mut file = Vec::new();
-            summary.host().with_session(SelectionCause::Open, |s| s.save(&Default::default(), &mut file).unwrap());
+            let file = if recovery {
+                summary.host().copy_for_recovery().unwrap().2
+            } else {
+                let mut bytes = Vec::new();
+                summary.host().with_session(SelectionCause::Open, |s| s.save(&Default::default(), &mut bytes).unwrap());
+                bytes
+            };
             settle(&summary);
             file
         });
@@ -618,9 +623,10 @@ fn saved_link_price() {
             while saved.has_pending_calculation() { saved.advance_calculation(); }
             calculated(&saved, at)
         });
-        println!("Extra link={extra}, rebuilt with the saved inputs: {totals:?}");
-        assert_eq!(totals.map(f64::to_bits), [34f64.to_bits(); 2]);
-    }
+        println!("Extra link={extra}, recovery={recovery}, rebuilt with the saved inputs: {totals:?}");
+        totals.map(f64::to_bits)
+    });
+    assert_eq!(results, [[34f64.to_bits(); 2]; 4]);
 }
 
 fn enter(book: &mut HostSession, at: CellKey, text: &str) {
