@@ -1,7 +1,7 @@
 //! dc-r6wjb: what shows, and what is calculated, under Manual calculation, with iteration on, and when the mode
 //! changes: the findings of the review of 25 December 2026.
 use calc_doc_model::{IterationSettings, SheetEdit, SheetKey, SheetName};
-use calc_host::value::{CellKey, CoreRef, ExcelText, GridArea};
+use calc_host::value::{CalcValue, CellKey, CoreRef, ExcelText, GridArea};
 use calc_host::{
     CalcMode::{self, Automatic, AutomaticExceptTables, Manual},
     CalcScope, CellEdit, EvalSelection, HostOptions, HostSession, MemorySource, OpenPolicy, ProjectedValue,
@@ -351,6 +351,65 @@ fn an_entry_under_manual_calculation_is_compared_with_the_values_shown() {
     for (at, text, taken) in [(list, "2", false), (list, "10", true), (bound, "2", false), (bound, "10", true)] {
         let receipt = book.dispatch(SkinIntent::EnterCell { at, text: text.into() });
         assert_eq!(receipt.accepted(), taken, "{text}: {:?}", receipt.error);
+    }
+}
+
+/// The same before the first calculation of a workbook opened in Manual: its cells show the values that the file saved
+/// (manual-list of the reviewer's findings).
+#[test]
+fn an_entry_after_opening_in_manual_is_compared_with_the_saved_values() {
+    let mut book = blank();
+    enter(&mut book, &[("A1", "=1+1"), ("A2", "=A1*2"), ("A3", "=1/4")]);
+    let rules = [
+        ("E1", "list", "$A$1:$A$2"), ("E2", "list", "OFFSET($A$1,0,0,$A$1,1)"), ("E3", "whole", "$A$1"), ("E4", "decimal", "$A$1+0"),
+        ("E5", "date", "$A$1"), ("E6", "time", "$A$3"), ("E7", "textLength", "$A$1"), ("E8", "custom", "E8<=$A$1"),
+    ];
+    let sheet = key(&book, "A1").sheet();
+    let made = rules.map(|(at, kind, first)| {
+        let at = key(&book, at);
+        calc_doc_model::Validation {
+            kind: kind.into(),
+            operator: "lessThanOrEqual".into(),
+            error_style: "stop".into(),
+            formula1: Some(first.into()),
+            show_error: true,
+            areas: vec![(at.row(), at.column(), at.row(), at.column())],
+            authored_copy: false,
+            source: None,
+            allow_blank: true,
+            show_input: true,
+            in_cell_dropdown: true,
+            formula2: None,
+            error_title: None,
+            error: None,
+            prompt_title: None,
+            prompt: None,
+            ime_mode: None,
+        }
+    });
+    edit(&mut book, CellEdit::Validations { sheet, rules: made.to_vec() });
+    mode(&mut book, Manual);
+    go(&mut book, SkinIntent::SetCalculateBeforeSave(false));
+    let bytes = saved(&mut book);
+    for calculated in [false, true] {
+        let mut book = open(bytes.clone());
+        if calculated {
+            go(&mut book, SkinIntent::Recalculate);
+        }
+        for at in ["E1", "E2"] {
+            let list = book.host().validation_list(key(&book, at)).unwrap_or_default();
+            assert_eq!(list, [2.0, 4.0].map(CalcValue::number), "{at}, calculated: {calculated}");
+        }
+        for (at, wrong, right) in [
+            ("E1", "77", "4"), ("E2", "77", "4"), ("E3", "77", "2"), ("E4", "77", "1.5"), ("E5", "77", "2"), ("E6", "0.5", "0.25"),
+            ("E7", "abc", "ab"), ("E8", "77", "2"), ("E1", "=70+7", "=2+2"), ("E3", "=70+7", "=1+1"),
+        ] {
+            for (text, taken) in [(wrong, false), (right, true)] {
+                let at_cell = key(&book, at);
+                let receipt = book.dispatch(SkinIntent::EnterCell { at: at_cell, text: text.into() });
+                assert_eq!(receipt.accepted(), taken, "{at} {text}, calculated: {calculated}: {:?}", receipt.error);
+            }
+        }
     }
 }
 
