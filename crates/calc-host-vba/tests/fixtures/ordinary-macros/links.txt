@@ -27,3 +27,34 @@ Dim wb: Set wb = Workbooks.Add: wb.Worksheets(1).Range("A1").Value = 5: wb.Works
 Range("B1").Value = 4: Range("A1").Formula = "=[" & ThisWorkbook.Name & "]Data!B1": r = Range("A1").Value
 # l_other_kinds_of_links | 1/True/True/True
 Dim wb: Set wb = Workbooks.Open(ThisWorkbook.Path & "\linked.xlsx"): r = UBound(wb.LinkSources(xlLinkTypeExcelLinks)) & "/" & IsEmpty(wb.LinkSources(xlOLELinks)) & "/" & IsEmpty(wb.LinkSources(xlPublishers)) & "/" & IsEmpty(ThisWorkbook.LinkSources(2)): wb.Close False
+# l_changed_with_the_old_one_opened_first | 34/86/86/2000/100/=[newer.xlsx]Sheet1!A1*2/100/2000/newer.xlsx/kept.xlsx
+Dim a, b, k, orders, f, t, p, i: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
+Set a = Workbooks.Add(xlWBATWorksheet): a.SaveAs p & "old.xlsx": Set k = Workbooks.Add(xlWBATWorksheet): k.SaveAs p & "kept.xlsx": Set b = Workbooks.Add(xlWBATWorksheet): b.SaveAs p & "new.xlsx"
+a.Worksheets(1).Range("A1").Value2 = 17: b.Worksheets(1).Range("A1").Value2 = 43: k.Worksheets(1).Range("A1").Value2 = 1000
+Set orders = Workbooks.Add(xlWBATWorksheet): Set t = orders.Worksheets(1): t.Range("A1").Formula = "=[old.xlsx]Sheet1!A1*2": t.Range("A2").Formula = "=[kept.xlsx]Sheet1!A1": r = t.Range("A1").Value2
+orders.ChangeLink p & "old.xlsx", p & "new.xlsx", xlExcelLinks: r = r & "/" & t.Range("A1").Value2
+a.Worksheets(1).Range("A1").Value2 = 7: k.Worksheets(1).Range("A1").Value2 = 2000: r = r & "/" & t.Range("A1").Value2 & "/" & t.Range("A2").Value2: b.Worksheets(1).Range("A1").Value2 = 50: r = r & "/" & t.Range("A1").Value2
+b.SaveAs p & "newer.xlsx": r = r & "/" & t.Range("A1").Formula: orders.SaveAs p & "orders.xlsx": orders.Close False: a.Close False: b.Close False: k.Close False
+Set orders = Workbooks.Open(p & "orders.xlsx", 0): Application.CalculateFullRebuild: Set t = orders.Worksheets(1): r = r & "/" & t.Range("A1").Value2 & "/" & t.Range("A2").Value2
+For i = 1 To 2: r = r & "/" & Mid(orders.LinkSources(1)(i), InStrRev(orders.LinkSources(1)(i), "\") + 1): Next: orders.Close False
+# l_changed_with_the_new_one_opened_first | 34/86/86/2000/100/=[newer.xlsx]Sheet1!A1*2/100/2000/newer.xlsx/kept.xlsx
+Dim a, b, k, orders, f, t, p, i: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
+Set b = Workbooks.Add(xlWBATWorksheet): b.SaveAs p & "new.xlsx": Set k = Workbooks.Add(xlWBATWorksheet): k.SaveAs p & "kept.xlsx": Set a = Workbooks.Add(xlWBATWorksheet): a.SaveAs p & "old.xlsx"
+a.Worksheets(1).Range("A1").Value2 = 17: b.Worksheets(1).Range("A1").Value2 = 43: k.Worksheets(1).Range("A1").Value2 = 1000
+Set orders = Workbooks.Add(xlWBATWorksheet): Set t = orders.Worksheets(1): t.Range("A1").Formula = "=[old.xlsx]Sheet1!A1*2": t.Range("A2").Formula = "=[kept.xlsx]Sheet1!A1": r = t.Range("A1").Value2
+orders.ChangeLink p & "old.xlsx", p & "new.xlsx", xlExcelLinks: r = r & "/" & t.Range("A1").Value2
+a.Worksheets(1).Range("A1").Value2 = 7: k.Worksheets(1).Range("A1").Value2 = 2000: r = r & "/" & t.Range("A1").Value2 & "/" & t.Range("A2").Value2: b.Worksheets(1).Range("A1").Value2 = 50: r = r & "/" & t.Range("A1").Value2
+b.SaveAs p & "newer.xlsx": r = r & "/" & t.Range("A1").Formula: orders.SaveAs p & "orders.xlsx": orders.Close False: a.Close False: b.Close False: k.Close False
+Set orders = Workbooks.Open(p & "orders.xlsx", 0): Application.CalculateFullRebuild: Set t = orders.Worksheets(1): r = r & "/" & t.Range("A1").Value2 & "/" & t.Range("A2").Value2
+For i = 1 To 2: r = r & "/" & Mid(orders.LinkSources(1)(i), InStrRev(orders.LinkSources(1)(i), "\") + 1): Next: orders.Close False
+# l_changed_from_an_empty_cell | 0/86/86/100
+Dim a, b, orders, t, p: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
+Set a = Workbooks.Add(xlWBATWorksheet): a.SaveAs p & "old.xlsx": Set b = Workbooks.Add(xlWBATWorksheet): b.Worksheets(1).Range("A1").Value2 = 43: b.SaveAs p & "new.xlsx"
+Set orders = Workbooks.Add(xlWBATWorksheet): Set t = orders.Worksheets(1).Range("A1"): t.Formula = "=[old.xlsx]Sheet1!A1*2": r = t.Value2: orders.ChangeLink p & "old.xlsx", p & "new.xlsx": r = r & "/" & t.Value2
+a.Worksheets(1).Range("A1").Value2 = 7: r = r & "/" & t.Value2: b.Worksheets(1).Range("A1").Value2 = 50: r = r & "/" & t.Value2: orders.Close False: a.Close False: b.Close False
+# l_changed_when_only_the_old_one_is_open | 34/86/86/86/new.xlsx
+Dim a, b, orders, t, p: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
+Set a = Workbooks.Add(xlWBATWorksheet): a.Worksheets(1).Range("A1").Value2 = 17: a.SaveAs p & "old.xlsx": Set b = Workbooks.Add(xlWBATWorksheet): b.Worksheets(1).Range("A1").Value2 = 43: b.SaveAs p & "new.xlsx": b.Close False
+Set orders = Workbooks.Add(xlWBATWorksheet): Set t = orders.Worksheets(1).Range("A1"): t.Formula = "=[old.xlsx]Sheet1!A1*2": r = t.Value2: orders.ChangeLink p & "old.xlsx", p & "new.xlsx": r = r & "/" & t.Value2
+a.Worksheets(1).Range("A1").Value2 = 7: r = r & "/" & t.Value2: orders.SaveAs p & "orders.xlsx": orders.Close False: a.Close False: Set orders = Workbooks.Open(p & "orders.xlsx", 0): Application.CalculateFullRebuild
+r = r & "/" & orders.Worksheets(1).Range("A1").Value2 & "/" & Right(orders.LinkSources(1)(1), 8): orders.Close False
