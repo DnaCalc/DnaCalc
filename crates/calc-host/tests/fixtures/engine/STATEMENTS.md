@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **1300 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1332 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 1300 or select a group](#run-from-the-repository-root).
+[Run all 1332 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,88 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### Strict text, empty cells and saved error values
+
+**Two quotation marks change a lookup, a spill and whether a result fits in one cell.** A separate finding below uses a saved error to show which formulas recalculate when a filter leaves every row visible. We started with [NUMBERVALUE](https://support.microsoft.com/en-us/excel/functions/numbervalue-function) and [Exceljet's examples of decimal and group separators](https://exceljet.net/functions/numbervalue-function). We found no new reproducible numeric difference in the conversion probes with explicit separators, percentages and long decimals. Converting values back to text exposed the following distinctions.
+
+#### Which errors become quoted text?
+
+Microsoft documents the concise and strict forms of [VALUETOTEXT](https://support.microsoft.com/en-us/excel/functions/valuetotext-function) and [ARRAYTOTEXT](https://support.microsoft.com/en-us/excel/functions/arraytotext-function). Strict format quotes text. The error cases below are measurements. DNA Calc's [text conversion](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/text_format.rs#L634-L677) suggested comparing error values with text containing the same characters.
+
+- [Zero rows](ms-numtxt-zero/scenario.json) in `VALUETOTEXT(SEQUENCE(A1),1)` give the eight characters `"#CALC!"` in Excel at step 1. DNA Calc gives the six characters `#CALC!`. Both results are text. [Concise format](ms-numtxt-compact/scenario.json) agrees. Compare [FILTER with no matches](ms-numtxt-filter/scenario.json) and [a blocked sequence](ms-numtxt-blocked/scenario.json), where Excel also quotes `#SPILL!`.
+- [Six traditional errors](ms-numtxt-classic/scenario.json) stay unquoted in both engines. [A single error and an array containing it](ms-numtxt-inline/scenario.json) behave differently. At step 1 VSTACK receives the failed SEQUENCE directly in C1 and both engines return an error. In C2 it receives the same error through a cell, and Excel quotes it inside the list. [A row and its transpose](ms-numtxt-row/scenario.json) show what happens to the quotes when a second conversion escapes them.
+- In [keys](ms-numtxt-keys/scenario.json), an actual error and its text lookalike produce one distinct strict key in Excel and two in DNA Calc. [Manual calculation](ms-numtxt-manual/scenario.json) traces equality of the strict and concise strings through a dependent sequence and its sum. At step 8 the totals are 6 in Excel and 1 in DNA Calc.
+- At the [32,767-character limit](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits), [one more padding character](ms-numtxt-limit/scenario.json) changes the result type. With a zero-row sequence and padding of 32,755 characters, Excel gives `#CALC!` and DNA Calc reports a length of 32,766. The blocked sequence reaches that boundary one character earlier.
+
+#### A blank selected by an error handler
+
+[TrumpExcel](https://trumpexcel.com/excel-functions/arraytotext/) shows how blanks affect a list. Microsoft describes empty inputs in [IFERROR](https://support.microsoft.com/en-us/excel/functions/iferror-function) and [IFNA](https://support.microsoft.com/en-us/excel/functions/ifna-function).
+
+- [Clear A1](ms-numtxt-blank/scenario.json) in `ARRAYTOTEXT(IFERROR(A1,0),1)`. At step 1 Excel gives `#VALUE!` and DNA Calc gives the text `{}`. Concise mode gives the error versus empty text. Entering an empty string formula or zero restores agreement. Compare [a blank fallback](ms-numtxt-fallback/scenario.json) and [stacking the result beside 1](ms-numtxt-blankstack/scenario.json).
+- For a two-cell fallback, [another IF](ms-numtxt-branch/scenario.json) can change a blank position to zero in DNA Calc. Compare [building the fallback with VSTACK or SORT](ms-numtxt-arrayblank/scenario.json). Strict text distinguishes `{;7}` from `{0;7}`.
+
+#### When DNA Calc refuses the calculation
+
+These readings are separate from returned values. [VSTACK](https://support.microsoft.com/en-us/excel/functions/vstack-function) combines arrays vertically. We varied the selected array, the function around it and the reader. The [evaluation code](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/run.rs#L1941-L1954) names one refusal involving a legacy formula taking one value.
+
+- [The nested stack](ms-numtxt-wrapper/scenario.json) opens with `{1;2}` in Excel. DNA Calc refuses ARRAYTOTEXT around the stack. Reading the branch directly and spilling the stack separately both work. At zero rows IFERROR supplies 0 and the refusal clears. Both [using TRANSPOSE](ms-numtxt-transpose/scenario.json) and [binding the result in LET](ms-numtxt-bind/scenario.json) give matching controls.
+- [ROWS and SUMPRODUCT](ms-numtxt-consumers/scenario.json) also encounter the refusal where SUM succeeds. [Formula entry](ms-numtxt-entry/scenario.json) gives a refusal after both Formula2 and Formula entry while the fixed array agrees. [A literal array](ms-numtxt-constant/scenario.json) separates the effect from SEQUENCE. [Selecting a range](ms-numtxt-select/scenario.json) gives a distinct `AreaAsValue` refusal. Adding zero to the same range avoids it.
+
+#### Hiding and filtering can expose a saved error
+
+These examples use the **literal** `=#GETTING_DATA`. They involve no data connection, add-in or pending request. Microsoft assigns [ERROR.TYPE](https://support.microsoft.com/en-us/excel/functions/error-type-function) codes 7 to `#N/A` and 8 to `#GETTING_DATA`. [Excel recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) describes how an edit marks dependents for calculation. The literal lets us see which formulas use the saved value and which see the recalculated one.
+
+- In [cached](ms-numtxt-cached/scenario.json) the worksheet XML stores `#N/A` in B1 and 8 in C1. Excel opens with that pair. DNA Calc gives `#GETTING_DATA` and 8. At step 2 a new copy of `=ERROR.TYPE(B1)` returns 7 alongside 8 in Excel and 8 alongside 8 in DNA Calc. Re-entering the source restores agreement. [NA()](ms-numtxt-cachedna/scenario.json) agrees throughout.
+- [Calculate readers first](ms-numtxt-cachedorder/scenario.json) and Excel changes the error code to 7, selects the IFNA fallback and grows a dependent sequence to three rows with a sum of 6. DNA Calc keeps one row and 1. Refreshing the source alone leaves the downstream differences until the next two range calculations. [Calculate the source first](ms-numtxt-cachedsource/scenario.json) to avoid that growth.
+- In [same](ms-numtxt-same/scenario.json) rewriting 1 over 1 changes the reader that adds zero times that input. Repeating a different 1, the one used by the source, restores agreement.
+- [Hide row 2](ms-numtxt-hide/scenario.json) and compare B2 with B3. Both depend on unchanged numbers. At step 2 B2 changes from `#N/A` to `#GETTING_DATA` in Excel while B3 stays at `#N/A`. DNA Calc gives `#GETTING_DATA` for both throughout. The plain reader of B1 keeps 8 while both SUBTOTAL readers give 7 in Excel. [Filtering out a row](ms-numtxt-filtered/scenario.json) and [keeping every record](ms-numtxt-filterall/scenario.json) both refresh the sources that read the two records. The formula reading F8 outside the list keeps its saved error until row 8 is hidden.
+- [Hiding the literal's own row](ms-numtxt-anchor/scenario.json) refreshes its readers without refreshing the literal. Inserting an unused row below the data restores agreement at step 5. [A spill child](ms-numtxt-child/scenario.json) stays at `#N/A` in Excel after calculating B2 alone. Calculating the anchor B1 restores `#GETTING_DATA` at step 5 and recalculating the readers at step 6 restores agreement there.
+
+Counts include repeated observations and dependent formulas. The comparison flags affected arrays at their anchors and separately reports 30 differing spill child readings. No formula text or constant differences were recorded in this group. The ISO timestamp from an exploratory entry test was excluded because PowerShell converted it to a date before writing it to Excel.
+
+Replay this group with the following command.
+
+```powershell
+cargo xtask scenario --case ms-numtxt-anchor --case ms-numtxt-arrayblank --case ms-numtxt-bind --case ms-numtxt-blank --case ms-numtxt-blankstack --case ms-numtxt-blocked --case ms-numtxt-branch --case ms-numtxt-cached --case ms-numtxt-cachedna --case ms-numtxt-cachedorder --case ms-numtxt-cachedsource --case ms-numtxt-child --case ms-numtxt-classic --case ms-numtxt-compact --case ms-numtxt-constant --case ms-numtxt-consumers --case ms-numtxt-entry --case ms-numtxt-fallback --case ms-numtxt-filter --case ms-numtxt-filterall --case ms-numtxt-filtered --case ms-numtxt-hide --case ms-numtxt-inline --case ms-numtxt-keys --case ms-numtxt-limit --case ms-numtxt-manual --case ms-numtxt-row --case ms-numtxt-same --case ms-numtxt-select --case ms-numtxt-transpose --case ms-numtxt-wrapper --case ms-numtxt-zero --out target/numtxt
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `727c33869171` were compared across 32 workbooks and 249 states. Of 1,304 formula readings, 959 matched and 315 differed. DNA Calc refused 30 readings. A fresh Excel session reproduced all 249 states in 32 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / ERROR.TYPE function](https://support.microsoft.com/en-us/excel/functions/error.type-function) | [ms-numtxt-anchor](ms-numtxt-anchor/scenario.json) | Hide the row containing the error literal, then insert an unused row beyond the data. | 44 | 0 |
+| [Microsoft / IFERROR function](https://support.microsoft.com/en-us/excel/functions/iferror-function) | [ms-numtxt-arrayblank](ms-numtxt-arrayblank/scenario.json) | Clear one element in a fallback made with VSTACK or SORT. Compare a plain range and an explicit zero. | 2 | 0 |
+| [Microsoft / VSTACK function](https://support.microsoft.com/en-us/excel/functions/vstack-function) | [ms-numtxt-bind](ms-numtxt-bind/scenario.json) | Use LET to store a result before stacking it. Compare a literal array and a sequence. | 0 | 0 |
+| [Microsoft / IFERROR function](https://support.microsoft.com/en-us/excel/functions/iferror-function) | [ms-numtxt-blank](ms-numtxt-blank/scenario.json) | Clear a numeric cell under IFERROR. Compare both output formats, an empty string and zero. | 15 | 0 |
+| [TrumpExcel / ARRAYTOTEXT Function in Excel](https://trumpexcel.com/excel-functions/arraytotext/) | [ms-numtxt-blankstack](ms-numtxt-blankstack/scenario.json) | Put a cleared input under VSTACK beside a number. Contrast the direct input and IFERROR. | 5 | 0 |
+| [How to correct a #SPILL! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error) | [ms-numtxt-blocked](ms-numtxt-blocked/scenario.json) | Grow into an occupied cell, switch to zero rows, clear the obstacle and grow again. | 9 | 0 |
+| [Microsoft / IFERROR function](https://support.microsoft.com/en-us/excel/functions/iferror-function) | [ms-numtxt-branch](ms-numtxt-branch/scenario.json) | Pass a selected two-cell range through IF. Compare the same fallback passed directly to ARRAYTOTEXT. | 3 | 0 |
+| [Microsoft / ERROR.TYPE function](https://support.microsoft.com/en-us/excel/functions/error.type-function) | [ms-numtxt-cached](ms-numtxt-cached/scenario.json) | Open a local error literal, enter a copy of an existing reader, then re-enter the source. | 6 | 0 |
+| [Microsoft / ERROR.TYPE function](https://support.microsoft.com/en-us/excel/functions/error.type-function) | [ms-numtxt-cachedna](ms-numtxt-cachedna/scenario.json) | Open the same readers with an ordinary NA error and repeat formula entry. | 0 | 0 |
+| [Microsoft / Excel Recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-numtxt-cachedorder](ms-numtxt-cachedorder/scenario.json) | Refresh readers before a saved error. Track a fallback, text, sequence and total through both calculation passes. | 27 | 0 |
+| [Microsoft / Excel Recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-numtxt-cachedsource](ms-numtxt-cachedsource/scenario.json) | Calculate the source before its readers in manual mode. | 5 | 0 |
+| [Microsoft / ERROR.TYPE function](https://support.microsoft.com/en-us/excel/functions/error.type-function) | [ms-numtxt-child](ms-numtxt-child/scenario.json) | Place the error in a spill child. Hide the child row, then calculate the child and anchor separately. | 20 | 0 |
+| [Microsoft / ARRAYTOTEXT function](https://support.microsoft.com/en-us/excel/functions/arraytotext-function) | [ms-numtxt-classic](ms-numtxt-classic/scenario.json) | Switch from strict to concise text for six traditional errors, an empty sequence and a blocked sequence. | 6 | 0 |
+| [Microsoft / VALUETOTEXT function](https://support.microsoft.com/en-us/excel/functions/valuetotext-function) | [ms-numtxt-compact](ms-numtxt-compact/scenario.json) | Run the same sequence through concise VALUETOTEXT. | 0 | 0 |
+| [Microsoft / VSTACK function](https://support.microsoft.com/en-us/excel/functions/vstack-function) | [ms-numtxt-constant](ms-numtxt-constant/scenario.json) | Stack a literal array selected by IFNA, then replace it with a scalar and restore it as the fallback. | 0 | 4 |
+| [Microsoft / ROWS function](https://support.microsoft.com/en-us/excel/functions/rows-function) | [ms-numtxt-consumers](ms-numtxt-consumers/scenario.json) | Count rows and sum the same stack with SUMPRODUCT and SUM. Remove the error handler as a control. | 0 | 10 |
+| [Microsoft / Formula vs Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-numtxt-entry](ms-numtxt-entry/scenario.json) | Enter a formula in an empty cell. Compare both entry methods with a fixed array and remove the stack. | 0 | 7 |
+| [Microsoft / IFNA function](https://support.microsoft.com/en-us/excel/functions/ifna-function) | [ms-numtxt-fallback](ms-numtxt-fallback/scenario.json) | Clear the selected fallback in IFNA and IFERROR, then choose the other branch. | 4 | 0 |
+| [Microsoft / VALUETOTEXT function](https://support.microsoft.com/en-us/excel/functions/valuetotext-function) | [ms-numtxt-filter](ms-numtxt-filter/scenario.json) | Leave a filter with no rows. Compare a generated error, literal error text and an empty string. | 2 | 0 |
+| [Microsoft / ERROR.TYPE function](https://support.microsoft.com/en-us/excel/functions/error.type-function) | [ms-numtxt-filterall](ms-numtxt-filterall/scenario.json) | Apply a filter that keeps both records, reapply it and remove it. Then hide the outlying row. | 28 | 0 |
+| [Microsoft / ERROR.TYPE function](https://support.microsoft.com/en-us/excel/functions/error.type-function) | [ms-numtxt-filtered](ms-numtxt-filtered/scenario.json) | Hide one record by filtering. Compare an unchanged visible row and an input outside the filter. | 28 | 0 |
+| [Microsoft / ERROR.TYPE function](https://support.microsoft.com/en-us/excel/functions/error.type-function) | [ms-numtxt-hide](ms-numtxt-hide/scenario.json) | Show a visible row, hide it twice, then hide the outlying precedent. Compare direct and subtotal readers. | 38 | 0 |
+| [Microsoft / ARRAYTOTEXT function](https://support.microsoft.com/en-us/excel/functions/arraytotext-function) | [ms-numtxt-inline](ms-numtxt-inline/scenario.json) | Compare an error passed to VSTACK directly, through a cell and inside an array created by IF. | 2 | 0 |
+| [Microsoft / UNIQUE function](https://support.microsoft.com/en-us/excel/functions/unique-function) | [ms-numtxt-keys](ms-numtxt-keys/scenario.json) | Compare real errors with text lookalikes. Measure exact matches and distinct keys. | 12 | 0 |
+| [Microsoft / Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits) | [ms-numtxt-limit](ms-numtxt-limit/scenario.json) | Increase the padding by one character at a time with an empty or obstructed sequence. | 12 | 0 |
+| [Microsoft / Excel Recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-numtxt-manual](ms-numtxt-manual/scenario.json) | Refresh the source, text, equality, sequence and total separately. Repeat with a blocked source and recover. | 31 | 0 |
+| [Microsoft / VALUETOTEXT function](https://support.microsoft.com/en-us/excel/functions/valuetotext-function) | [ms-numtxt-row](ms-numtxt-row/scenario.json) | Put the error in the middle of a row. Compare the original range, its transpose and a second round of quoting. | 3 | 0 |
+| [Microsoft / Excel Recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-numtxt-same](ms-numtxt-same/scenario.json) | Rewrite one over one in an input to one reader, then change it in the formula that produces the error. | 9 | 0 |
+| [Microsoft / VSTACK function](https://support.microsoft.com/en-us/excel/functions/vstack-function) | [ms-numtxt-select](ms-numtxt-select/scenario.json) | Switch a fallback between a range and a scalar, and compare the selected range with arithmetic on it. | 0 | 4 |
+| [Microsoft / VSTACK function](https://support.microsoft.com/en-us/excel/functions/vstack-function) | [ms-numtxt-transpose](ms-numtxt-transpose/scenario.json) | Substitute TRANSPOSE for VSTACK, keeping the same sequence and error handler. | 0 | 0 |
+| [Microsoft / VSTACK function](https://support.microsoft.com/en-us/excel/functions/vstack-function) | [ms-numtxt-wrapper](ms-numtxt-wrapper/scenario.json) | Wrap the sequence in IFERROR before stacking it. Compare a direct text conversion and a standalone spill. | 0 | 5 |
+| [Microsoft / VALUETOTEXT function](https://support.microsoft.com/en-us/excel/functions/valuetotext-function) | [ms-numtxt-zero](ms-numtxt-zero/scenario.json) | Reduce a sequence to zero rows inside strict VALUETOTEXT and regrow it. | 4 | 0 |
 
 ### Depreciation at the limits of binary64
 
@@ -3066,7 +3148,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 1300 cases against saved Excel readings.
+# Replay all 1332 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.

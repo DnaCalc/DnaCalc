@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-numtxt-arrayblank",
+  "shape": [
+    "numtxt"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "IFERROR function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/iferror-function",
+    "statement": "IFERROR treats a blank argument as an empty string. Inspect what ARRAYTOTEXT receives after clearing a cell."
+  },
+  "description": "Clear one element in a fallback made with VSTACK or SORT. Compare a plain range and an explicit zero.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "A2": 7,
+          "C1": "=ARRAYTOTEXT(IFERROR(NA(),VSTACK(A1:A2)),1)",
+          "C2": "=ARRAYTOTEXT(IFERROR(NA(),SORT(A1:A2)),1)",
+          "C3": "=ARRAYTOTEXT(IFERROR(NA(),A1:A2),1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",null],
+    ["set","Grid!A1",0],
+    ["set","Grid!A1",4],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

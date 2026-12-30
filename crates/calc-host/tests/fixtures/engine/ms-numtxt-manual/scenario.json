@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-numtxt-manual",
+  "shape": [
+    "numtxt"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Excel Recalculation",
+    "url": "https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation",
+    "statement": "Range calculation can refresh a subset of the formulas. Check when an error reaches each reader and what restores agreement."
+  },
+  "description": "Refresh the source, text, equality, sequence and total separately. Repeat with a blocked source and recover.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": 7,
+          "B1": 1,
+          "A1": "=SEQUENCE(B1)",
+          "C1": "=VALUETOTEXT(A1,1)",
+          "C2": "=VALUETOTEXT(A1)",
+          "D1": "=EXACT(C1,C2)",
+          "D2": "=IF(D1,1,3)",
+          "E1": "=SEQUENCE(D2)",
+          "F1": "=SUM(E1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!B1",0],
+    ["calculate-range","Grid!C1:D2"],
+    ["calculate-range","Grid!A1"],
+    ["calculate-range","Grid!C1:C2"],
+    ["calculate-range","Grid!D1:D2"],
+    ["calculate-range","Grid!E1"],
+    ["calculate-range","Grid!F1"],
+    ["set","Grid!B1",2],
+    ["calculate-row-major","Grid!A1:F2"],
+    ["calculate"],
+    ["set","Grid!B1",1],
+    ["calculate-sheet","Grid"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

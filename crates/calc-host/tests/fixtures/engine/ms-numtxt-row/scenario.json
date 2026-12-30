@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-numtxt-row",
+  "shape": [
+    "numtxt"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "VALUETOTEXT function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/valuetotext-function",
+    "statement": "The strict format encloses text in quotation marks. Compare a dynamic error with the same characters stored as text."
+  },
+  "description": "Put the error in the middle of a row. Compare the original range, its transpose and a second round of quoting.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 12,
+          "B1": 1,
+          "C1": "=NA()",
+          "D1": "=ARRAYTOTEXT(A1:C1,1)",
+          "D2": "=ARRAYTOTEXT(TRANSPOSE(A1:C1),1)",
+          "D3": "=ARRAYTOTEXT(VALUETOTEXT(A1:C1,1),1)",
+          "D4": "=ARRAYTOTEXT(A1:C1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!B1","=SEQUENCE(0)"],
+    ["set","Grid!B1","#CALC!"],
+    ["formula","Grid!B1","=NA()"],
+    ["set","Grid!B1","#N/A"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
