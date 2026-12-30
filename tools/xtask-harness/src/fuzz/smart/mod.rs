@@ -20,6 +20,7 @@ mod excel;
 pub use excel::ours_alone;
 mod explore;
 mod fitting;
+mod groupby;
 mod make;
 mod ordinary;
 mod queue;
@@ -137,7 +138,11 @@ fn functions(hints: &super::hints::HintBank) -> Vec<String> {
             super::known::skip_reason(function).is_none()
                 && !crate::cell_ask::OUTSIDE.contains(&function.as_str())
                 && DomainSpec::for_function_with_hints(function, hints)
-                    .is_ok_and(|spec| spec.merged.sweep_static_skip_reason().is_none())
+                    .is_ok_and(|spec| match spec.merged.sweep_static_skip_reason().as_deref() {
+                        None => true,
+                        Some("requires-callable-lambda") => function == "GROUPBY",
+                        _ => false,
+                    })
         })
         .collect()
 }

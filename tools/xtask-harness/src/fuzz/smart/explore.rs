@@ -44,12 +44,15 @@ pub fn watch(limit: Duration) {
     });
 }
 
-/// Makes the call the direct way, without a sheet.
+/// Explore directly where possible. Calling a named aggregate requires a sheet.
 pub fn look(case: &Case, context: &WitnessInvocation) -> Seen {
     let started = Instant::now();
     at(Some((started, case.clone())));
     cover::clear();
-    let answer = catch_unwind(AssertUnwindSafe(|| evaluate_traced(&case.function, &case.args, context).0))
+    let answer = catch_unwind(AssertUnwindSafe(|| match case.function.as_str() {
+        "GROUPBY" => super::groupby::look(case, context),
+        _ => evaluate_traced(&case.function, &case.args, context).0,
+    }))
         .unwrap_or_else(|panic| {
             let text = panic.downcast_ref::<String>().map(String::as_str);
             format!("fault:PANIC {}", text.or_else(|| panic.downcast_ref::<&str>().copied()).unwrap_or(""))
@@ -170,6 +173,7 @@ impl<'a> Explorer<'a> {
         // A call that is never sent is not looked at either: VDB over 1E+16 periods keeps our own code busy too.
         !crate::fuzz::known::excel_hang_risk(&case.function, &case.args)
             && !crate::fuzz::known::asked_as_sets(&case.function, &case.args)
+            && (case.function != "GROUPBY" || super::groupby::aggregate(case).is_some())
             && validate_generated_args(&case.args, spec.min_arity, spec.max_arity, spec.groups).is_ok()
             && case.args.iter().zip(&spec.args).enumerate().all(|(i, (value, arg))| {
                 let left_out = value.is_null() && case.typed >> i & 1 == 1;

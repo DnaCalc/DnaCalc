@@ -276,6 +276,9 @@ fn single(arg: &GenericArgSpec, rng: &mut Rng) -> Value {
 
 /// The arguments of an everyday call.
 pub fn arguments(spec: &MergedSpec, rng: &mut Rng) -> Vec<Value> {
+    if spec.function == "GROUPBY" {
+        return super::groupby::arguments(rng);
+    }
     let count = match (spec.min_arity, spec.max_arity) {
         (low, high) if high > low && rng.chance(0.5) => {
             // Everyday calls leave most of what may be left out.
