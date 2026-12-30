@@ -232,7 +232,7 @@ say Linux today:
 
 | What | Where | What to do |
 |---|---|---|
-| `Declare` into native libraries | `crates/calc-vba/src/runtime/spreadsheet.rs`, the three `target_os = "linux"` | *Done: `foo.dll` in a workbook looks for `foo.dylib` and `libfoo.dylib`, and a call that takes `AddressOf` is still refused* |
+| `Declare` into native libraries | `crates/calc-vba/src/runtime/spreadsheet.rs`, the three `target_os = "linux"` | *Done: `foo.dll` in a workbook looks for `foo.dylib` and `libfoo.dylib`, and a function may take `AddressOf` where `mounts.toml` names it ([PORTABLE_EXECUTION.md](../design/PORTABLE_EXECUTION.md), 4.3)* |
 | Add-ins in C, built for the Mac | `crates/calc-xll-host/src/sys/unix.rs`; the `cfg`s in `apps/dnacalc/src/{application_addins,lib,mounts,cells}.rs` | The Mac has no `dl_iterate_phdr`: list loaded libraries with `_dyld_image_count` and `_dyld_get_image_name`, stack limits with `pthread_get_stackaddr_np`. *Done: the application and `dnacalc` load them* |
 | COM objects inside the process | `crates/calc-com-host/src/sysv.rs` (Intel's calling convention only) | Write the ARM one, or leave it refused; no add-in needs it yet |
 | VBA's compiler to machine code (JIT) | `default_backend` in `crates/calc-vba/src/lib.rs` | *Done: macros run on it on Apple's processors too. CalcVBA's own 194 tests of it pass there. The three places in `calcvba-jit/src/native.rs` that take "System V" to mean "not Windows" only serve the export of a project as a native library. A signed program needs an entitlement for it (step 7). The forms library is compiled when the first form opens, which takes 0.2 seconds: CalcVBA stores ready code for x86-64 only* |

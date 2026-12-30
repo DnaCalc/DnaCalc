@@ -2147,6 +2147,91 @@ End Function
     std::fs::remove_file(&planted).unwrap();
 }
 
+/// Native-only: a C library sorts an array in the order that a macro's procedure gives.
+#[cfg(any(all(target_os = "linux", target_arch = "x86_64"), target_os = "macos"))]
+#[test]
+fn a_native_library_calls_back_a_macro_where_the_person_allows_it() {
+    let folder = PathBuf::from(temp("native-callback"));
+    std::fs::create_dir_all(&folder).unwrap();
+    let library = folder.join(format!("libdnacalc_sort.{}", std::env::consts::DLL_EXTENSION));
+    let compile = std::process::Command::new(std::env::var_os("CC").unwrap_or_else(|| "cc".into()))
+        .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC"])
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/native_callback.c"))
+        .arg("-o")
+        .arg(&library)
+        .output()
+        .unwrap();
+    assert!(compile.status.success(), "{}", String::from_utf8_lossy(&compile.stderr));
+    let book = dialog_workbook(
+        "native-callback.xlsm",
+        r#"Private Declare PtrSafe Function SortItems Lib "dnacalc_sort.dll" (ByRef first As Long, ByVal count As Long, ByVal compare As LongPtr) As Long
+
+Private Function Largest(ByVal left As Long, ByVal right As Long) As Long
+    Largest = right - left
+End Function
+
+Public Function TrySort() As String
+    Dim items(1 To 4) As Long, asked As Long
+    items(1) = 3: items(2) = -7: items(3) = 12: items(4) = 5
+    On Error Resume Next
+    asked = SortItems(items(1), 4, AddressOf Largest)
+    TrySort = Err.Number & ":" & asked & ":" & items(1) & "," & items(2) & "," & items(3) & "," & items(4)
+End Function
+"#,
+    );
+    let mounts = temp("native-callback-mounts.toml");
+    let allowed = |callback: &str| {
+        let text = format!(
+            "native_library_dirs = ['native-callback']\n{callback}\n[[mount]]\nwindows = 'C:\\'\nhost = '{}'\n",
+            Path::new(&book).parent().unwrap().display(),
+        );
+        std::fs::write(&mounts, text).unwrap();
+    };
+    let run = |level| {
+        dnacalc(&["run", &book, "--macro", "Dialogs.TrySort", "--macro-level", level, "--mounts", &mounts, "--json"])
+    };
+    let contract = |function: &str, parameter: usize| {
+        format!(
+            "[[native_callback]]\nlibrary = 'native-callback/{}'\nfunction = '{function}'\nparameter = {parameter}",
+            library.file_name().unwrap().to_str().unwrap(),
+        )
+    };
+
+    allowed(&contract("SortItems", 3));
+    let (report, code, output) = run("unguarded");
+    assert_eq!(code, 0, "{output}");
+    assert_eq!(report["result"]["value"], "0:6:12,5,3,-7");
+    // The person's own file is read without --mounts and without Windows compatibility too.
+    let settings = PathBuf::from(temp("native-callback-settings"));
+    std::fs::create_dir_all(settings.join("dnacalc")).unwrap();
+    let text = format!(
+        "native_library_dirs = ['{0}']\n[[native_callback]]\nlibrary = '{1}'\nfunction = 'SortItems'\nparameter = 3\n",
+        folder.display(), library.display(),
+    );
+    std::fs::write(settings.join("dnacalc/mounts.toml"), text).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_dnacalc"))
+        .args(["run", &book, "--macro", "Dialogs.TrySort", "--macro-level", "unguarded", "--json"])
+        .env("XDG_CONFIG_HOME", &settings)
+        .output()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["result"]["value"], "0:6:12,5,3,-7", "{report}");
+    // Guarded calls no native library, whatever the file allows.
+    let (report, _, _) = run("guarded");
+    assert_eq!(report["result"]["value"], "53:0:3,-7,12,5", "{report}");
+    // Nothing named, another function or another parameter: the library is not called.
+    for other in [String::new(), contract("SortOthers", 3), contract("SortItems", 2)] {
+        allowed(&other);
+        let (report, code, output) = run("unguarded");
+        assert_eq!(code, 0, "{output}");
+        assert_eq!(report["result"]["value"], "5:0:3,-7,12,5", "{other}");
+    }
+    allowed(&contract("SortItems", 0));
+    let (report, code, _) = run("unguarded");
+    assert_eq!(code, 2, "{report}");
+    assert!(report["error"].as_str().unwrap().contains("counted from 1"), "{report}");
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "support/native_addin.rs"]
 mod native_addin;
