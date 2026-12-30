@@ -102,4 +102,36 @@ mod tests {
         assert_eq!(differences(left, left).0, 0);
         assert_eq!(differences(left, "before\tS!A1\tn:3ff0000000000001\n").0, 2);
     }
+
+    /// What a run that failed leaves is no answer, neither its first round's nor that of an earlier run in the folder.
+    #[test]
+    fn a_failed_run_is_never_the_same() {
+        let at = std::env::temp_dir().join(format!("model-drive-failed-{}", std::process::id()));
+        let text = |path: &Path| path.to_string_lossy().into_owned();
+        let compared = |left: &str, right: &str| main(&[text(&at.join(left)), text(&at.join(right)), "--markdown".into(), text(&at.join("report.md"))]);
+        let keep = |folder: &str, runs: &str| {
+            std::fs::create_dir_all(at.join(folder)).unwrap();
+            std::fs::write(at.join(folder).join("total.times.json"), format!("{{\"runs\": [{runs}]}}")).unwrap();
+            std::fs::write(at.join(folder).join("total.answers.tsv"), "after\tS!A1\tn:402e000000000000\n").unwrap();
+        };
+        let good = "{\"open_us\": 5.0}";
+        keep("good", good);
+        keep("again", &format!("{good}, {good}"));
+        keep("half", &format!("{good}, {{\"failed\": \"its answers differ\"}}"));
+        assert_eq!(compared("good", "again"), Ok(true));
+        assert_eq!(compared("good", "half"), Ok(false));
+        assert_eq!(compared("half", "half"), Ok(false));
+        assert!(std::fs::read_to_string(at.join("report.md")).unwrap().contains("| total | **failed** |"));
+
+        // The library is not there, so nothing is opened, and the answers of the earlier run go.
+        std::fs::write(at.join("total.drive.json"), r#"{"format": "dnacalc-drive/1", "case": "total", "workbook": "none.xlsx",
+            "each": [["read", "S!A1"]], "whole": ["S!A1"]}"#).unwrap();
+        keep("reused", good);
+        let run = [text(&at.join("total.drive.json")), "--route".into(), "lib".into(), "--library".into(), text(&at.join("none")),
+            "--out".into(), text(&at.join("reused"))];
+        assert_eq!(crate::run::main(&run), Ok(false));
+        assert!(!at.join("reused/total.answers.tsv").exists());
+        assert_eq!(compared("good", "reused"), Ok(false));
+        std::fs::remove_dir_all(&at).unwrap();
+    }
 }
