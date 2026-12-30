@@ -68,6 +68,10 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    amounts. SUM and SUMSQ get a number stored as text, whose contribution can depend on
    whether the function receives a value or a reference. TOROW and TOCOL ignore blanks so
    that changing one to zero can change the length of the result.
+   In the everyday sample, one draw in eight for these readers tries the same range
+   both directly and through a branch. Each takes a place in the sample and each
+   answer is compared with Excel independently. Both count towards `branch`.
+   A pair shares input values, but each question occupies its own rows on the sheet.
 
    Half of every round is everyday cases whatever they reach, because a wrong number can come from code that has
    been reached a thousand times. A sixth is what only the function's traits call new.

@@ -352,16 +352,32 @@ impl<'a> Explorer<'a> {
         let function = self.maker.spec.function.clone();
         let everyday = format!("ordinary/plain/{function}");
         let ways = if self.arms().contains(&format!("alive/plain/{function}")) { vec![everyday.clone(), format!("alive/plain/{function}"), everyday] } else { vec![everyday] };
+        // Compare some selected ranges with those very cells read directly.
+        // Both questions count towards the fresh sample.
+        let branch = format!("branch/range/{function}");
+        let pairs = super::blocks::reads_selected(&function);
         let mut fresh = Vec::new();
-        for _ in 0..count * 4 {
+        for attempt in 0..count * 4 {
             if fresh.len() >= count / 2 {
                 break;
             }
-            let arm = &ways[fresh.len() % ways.len()];
+            let pair = pairs && attempt % 8 == 0 && fresh.len() + 1 < count / 2;
+            let arm = if pair { &branch } else { &ways[fresh.len() % ways.len()] };
             if let Some(case) = self.made(arm, None)
                 && !self.asked.contains(&case.key())
                 && self.fits(&case)
             {
+                if pair {
+                    let mut direct = case.clone();
+                    for arg in &mut direct.args {
+                        if let Some(value) = arg.as_object_mut() {
+                            value.remove("via");
+                        }
+                    }
+                    if !self.asked.contains(&direct.key()) && self.fits(&direct) {
+                        fresh.push(Candidate { case: direct, arm: branch.clone(), new: 0, marks: 0, seconds: 0.0 });
+                    }
+                }
                 fresh.push(Candidate { case, arm: arm.clone(), new: 0, marks: 0, seconds: 0.0 });
             }
         }
@@ -440,5 +456,32 @@ mod tests {
                 assert_eq!(explorer.fits(&case), rows * cols == 64, "{function} {rows}x{cols}");
             }
         }
+    }
+
+    #[test]
+    fn the_everyday_sample_includes_the_same_table_with_and_without_a_selection() {
+        use super::*;
+        use crate::fuzz::domain::DomainSpec;
+        use crate::fuzz::smart::{excel, make::Taught};
+        let context = excel::invocation(&excel::usual_settings());
+        let spec = DomainSpec::for_function("AVERAGE").unwrap();
+        let taught = Taught::new();
+        let maker = Maker { spec: &spec, designed: &[], constants: Vec::new(), taught: &taught };
+        let mut explorer = Explorer::new(maker, &context, 53);
+        let sample = explorer.choose(128);
+        let mut paired = 0;
+        for entries in sample.windows(2) {
+            let (direct, selected) = (&entries[0], &entries[1]);
+            if direct.arm.starts_with("branch/") && !direct.case.has_branch() {
+                let (cells, formula) = direct.case.alone().unwrap();
+                let (other, wrapped) = selected.case.alone().unwrap();
+                assert!(selected.case.has_branch());
+                assert_eq!(cells, other);
+                assert_ne!(formula, wrapped);
+                paired += 1;
+            }
+        }
+        assert!(paired > 0);
+        assert!(sample.len() <= 64);
     }
 }
