@@ -4073,20 +4073,48 @@ impl HostSession {
             return Vec::new();
         }
         let renamed = Self::renamed(model, edits);
-        // A formula that reads what is renamed only follows it.
-        let follows = |at: &CellKey| match model.cell(*at) {
+        // A formula that reads what is renamed only follows it. Another formula in its place is entered.
+        let follows = |at: CellKey, now: &calc_doc_model::FormulaText| match model.cell(at) {
             Some(CellInput::Formula(held)) if !renamed.is_empty() => {
-                let held = held.text().to_string_lossy().replace('\'', "").to_lowercase();
-                renamed.iter().any(|name| held.contains(name.as_str()))
+                let held = held.text().to_string_lossy();
+                let spelled = held.replace('\'', "").to_lowercase();
+                renamed.iter().any(|name| spelled.contains(name.as_str()))
+                    && (renamed.iter().any(String::is_empty)
+                        || Self::after_table_renames(model, edits, at, &held)
+                            .is_none_or(|after| after.eq_ignore_ascii_case(&now.text().to_string_lossy())))
             }
             _ => false,
         };
         let entered = edits.iter().filter_map(|edit| match edit {
-            CellEdit::Set { at, input: CellInput::Formula(_) } => Some(*at),
-            CellEdit::SetArray { array, .. } => Some(array.area().first()),
+            CellEdit::Set { at, input: CellInput::Formula(now) } => Some((*at, now)),
+            CellEdit::SetArray { array, formula } => Some((array.area().first(), formula)),
             _ => None,
         });
-        entered.filter(|at| !follows(at)).collect()
+        entered.filter(|(at, now)| !follows(*at, now)).map(|(at, _)| at).collect()
+    }
+
+    /// The formula `held` of `at` after `edits`, not made in `model` yet, give tables and their columns other names.
+    /// `None` when it can't be told.
+    fn after_table_renames(model: &calc_doc_model::ModelRoot, edits: &[CellEdit], at: CellKey, held: &str) -> Option<String> {
+        use calc_fml::reference::{change_table_columns, rename_table};
+        let mut text = held.to_owned();
+        for new in edits.iter().filter_map(|edit| if let CellEdit::Tables(tables) = edit { Some(tables) } else { None }).flatten() {
+            let Some(old) = model.definitions().tables().iter().find(|old| old.part == new.part && old.area == new.area) else {
+                continue;
+            };
+            let now = |column: &str| {
+                let place = old.columns.iter().position(|name| calc_value::workbook_names_equal(name, column))?;
+                let name = new.columns.get(place).filter(|name| **name != old.columns[place])?;
+                Some(Some(name.clone()))
+            };
+            if let Some(next) = change_table_columns(&text, &old.display_name, old.area.contains(at), &now).ok()? {
+                text = next;
+            }
+            if old.display_name != new.display_name && let Some(next) = rename_table(&text, &old.display_name, &new.display_name).ok()? {
+                text = next;
+            }
+        }
+        Some(text)
     }
 
     /// What `edits`, not made in `model` yet, give another name, as formulas may spell it, in lower case and without
