@@ -113,5 +113,11 @@ mod tests {
         assert!(names_book("[1]!Rate*2", 1));
         assert!(!names_book("Table1[2]+T[[2]]&\"[2]Sheet1!A1\"&&quot;[2]&quot;", 2));
         assert!(!names_book("[21]Sheet1!A1", 2));
+        // The columns of a table in a longer reference, and one with an escaped bracket in its name.
+        for text in ["T[[#This Row],[2]]*3", "T[[1]:[2]]", "T[[#Headers],[#Data],[2]]", "T[ [2] ]", "T[[a']],[2]]", "T[[a&apos;]],[2]]", "T[[a'']:[2]]"] {
+            assert!(!names_book(text, 2), "{text}");
+            assert!(names_book(&format!("{text}+[2]Sheet1!A1"), 2), "{text}");
+        }
+        assert!(names_book("[rates.xlsx]Sheet1!A1+[2]Sheet1!A1", 2));
     }
 }
