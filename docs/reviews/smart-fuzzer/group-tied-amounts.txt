@@ -1,0 +1,15 @@
+A1 = "East"
+A2 = "West"
+A3 = "East"
+B1 = "Pen"
+B2 = "Pen"
+B3 = "Pad"
+C1 = 4
+C2 = 4
+C3 = 2
+=GROUPBY(A1:B3,C1:C3,SUM,0,0,-3,,1)
+=GROUPBY(A1:B3,C1:C3,SUM,0,0,3,,1)
+=GROUPBY(A1:B3,C1:C3,SUM,0,0,-3)
+=INDEX(GROUPBY(A1:B3,C1:C3,SUM,0,0,-3,,1),1,1)
+=GROUPBY(A1:B3,C1:C3,MAX,0,0,-3,,1)
+=GROUPBY(A1:B2,C1:C2,SUM,0,0,-3,,1)
