@@ -27,3 +27,63 @@ Dim wb: Set wb = Workbooks.Add: wb.Worksheets(1).Range("A1").Value = 5: wb.Works
 Range("B1").Value = 4: Range("A1").Formula = "=[" & ThisWorkbook.Name & "]Data!B1": r = Range("A1").Value
 # l_other_kinds_of_links | 1/True/True/True
 Dim wb: Set wb = Workbooks.Open(ThisWorkbook.Path & "\linked.xlsx"): r = UBound(wb.LinkSources(xlLinkTypeExcelLinks)) & "/" & IsEmpty(wb.LinkSources(xlOLELinks)) & "/" & IsEmpty(wb.LinkSources(xlPublishers)) & "/" & IsEmpty(ThisWorkbook.LinkSources(2)): wb.Close False
+# linked_price_cut_to_another_sheet | 34/34/34/34
+Dim s, k, t, p, i: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
+Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.Worksheets.Add(After:=s.Worksheets(1)).Name = "Rates": s.SaveAs p & "sales.xlsx"
+Set k = Workbooks.Add(xlWBATWorksheet): Set t = k.Worksheets(1): t.Range("A1").Formula = "=[sales.xlsx]Sheet1!A1*2": r = t.Range("A1").Value2
+s.Worksheets("Sheet1").Range("A1").Cut s.Worksheets("Rates").Range("D3"): r = r & "/" & t.Range("A1").Value2: If k.Path = "" Then k.SaveAs p & "summary.xlsx" Else k.Save
+k.SaveCopyAs p & "second.xlsx": k.Close False: s.Close False
+For i = 1 To 2: Set k = Workbooks.Open(p & Array("summary.xlsx", "second.xlsx")(i - 1), 0): Application.CalculateFullRebuild: r = r & "/" & k.Worksheets(1).Range("A1").Value2: k.Close False: Next
+# linked_price_moved_down | 34/34/34/34
+Dim s, k, t, p, i: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
+Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.Worksheets.Add(After:=s.Worksheets(1)).Name = "Rates": s.SaveAs p & "sales.xlsx"
+Set k = Workbooks.Add(xlWBATWorksheet): Set t = k.Worksheets(1): t.Range("A1").Formula = "=[sales.xlsx]Sheet1!A1*2": r = t.Range("A1").Value2
+s.Worksheets("Sheet1").Rows(1).Insert: r = r & "/" & t.Range("A1").Value2: If k.Path = "" Then k.SaveAs p & "summary.xlsx" Else k.Save
+k.SaveCopyAs p & "second.xlsx": k.Close False: s.Close False
+For i = 1 To 2: Set k = Workbooks.Open(p & Array("summary.xlsx", "second.xlsx")(i - 1), 0): Application.CalculateFullRebuild: r = r & "/" & k.Worksheets(1).Range("A1").Value2: k.Close False: Next
+# linked_price_cut_to_another_sheet_by_name | 34/34/34/34
+Dim s, k, t, p, i: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
+Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.Worksheets.Add(After:=s.Worksheets(1)).Name = "Rates": s.SaveAs p & "sales.xlsx"
+Set k = Workbooks.Add(xlWBATWorksheet): Set t = k.Worksheets(1): k.Names.Add "Price", "=[sales.xlsx]Sheet1!$A$1": t.Range("H1").Formula = "=[sales.xlsx]Sheet1!H1": t.Range("A1").Formula = "=Price*2": r = t.Range("A1").Value2
+s.Worksheets("Sheet1").Range("A1").Cut s.Worksheets("Rates").Range("D3"): r = r & "/" & t.Range("A1").Value2: If k.Path = "" Then k.SaveAs p & "summary.xlsx" Else k.Save
+k.SaveCopyAs p & "second.xlsx": k.Close False: s.Close False
+For i = 1 To 2: Set k = Workbooks.Open(p & Array("summary.xlsx", "second.xlsx")(i - 1), 0): Application.CalculateFullRebuild: r = r & "/" & k.Worksheets(1).Range("A1").Value2: k.Close False: Next
+# linked_price_moved_down_by_name | 34/34/34/34
+Dim s, k, t, p, i: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
+Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.Worksheets.Add(After:=s.Worksheets(1)).Name = "Rates": s.SaveAs p & "sales.xlsx"
+Set k = Workbooks.Add(xlWBATWorksheet): Set t = k.Worksheets(1): k.Names.Add "Price", "=[sales.xlsx]Sheet1!$A$1": t.Range("H1").Formula = "=[sales.xlsx]Sheet1!H1": t.Range("A1").Formula = "=Price*2": r = t.Range("A1").Value2
+s.Worksheets("Sheet1").Rows(1).Insert: r = r & "/" & t.Range("A1").Value2: If k.Path = "" Then k.SaveAs p & "summary.xlsx" Else k.Save
+k.SaveCopyAs p & "second.xlsx": k.Close False: s.Close False
+For i = 1 To 2: Set k = Workbooks.Open(p & Array("summary.xlsx", "second.xlsx")(i - 1), 0): Application.CalculateFullRebuild: r = r & "/" & k.Worksheets(1).Range("A1").Value2: k.Close False: Next
+# linked_price_cut_to_another_sheet_after_reopening | 34/34/34/34
+Dim s, k, t, p, i: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
+Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.Worksheets.Add(After:=s.Worksheets(1)).Name = "Rates": s.SaveAs p & "sales.xlsx"
+Set k = Workbooks.Add(xlWBATWorksheet): Set t = k.Worksheets(1): t.Range("A1").Formula = "=[sales.xlsx]Sheet1!A1*2": r = t.Range("A1").Value2
+k.SaveAs p & "summary.xlsx": k.Close False: s.Close True: Set s = Workbooks.Open(p & "sales.xlsx"): Set k = Workbooks.Open(p & "summary.xlsx"): Set t = k.Worksheets(1)
+s.Worksheets("Sheet1").Range("A1").Cut s.Worksheets("Rates").Range("D3"): r = r & "/" & t.Range("A1").Value2: If k.Path = "" Then k.SaveAs p & "summary.xlsx" Else k.Save
+k.SaveCopyAs p & "second.xlsx": k.Close False: s.Close False
+For i = 1 To 2: Set k = Workbooks.Open(p & Array("summary.xlsx", "second.xlsx")(i - 1), 0): Application.CalculateFullRebuild: r = r & "/" & k.Worksheets(1).Range("A1").Value2: k.Close False: Next
+# linked_price_moved_down_after_reopening | 34/34/34/34
+Dim s, k, t, p, i: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
+Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.Worksheets.Add(After:=s.Worksheets(1)).Name = "Rates": s.SaveAs p & "sales.xlsx"
+Set k = Workbooks.Add(xlWBATWorksheet): Set t = k.Worksheets(1): t.Range("A1").Formula = "=[sales.xlsx]Sheet1!A1*2": r = t.Range("A1").Value2
+k.SaveAs p & "summary.xlsx": k.Close False: s.Close True: Set s = Workbooks.Open(p & "sales.xlsx"): Set k = Workbooks.Open(p & "summary.xlsx"): Set t = k.Worksheets(1)
+s.Worksheets("Sheet1").Rows(1).Insert: r = r & "/" & t.Range("A1").Value2: If k.Path = "" Then k.SaveAs p & "summary.xlsx" Else k.Save
+k.SaveCopyAs p & "second.xlsx": k.Close False: s.Close False
+For i = 1 To 2: Set k = Workbooks.Open(p & Array("summary.xlsx", "second.xlsx")(i - 1), 0): Application.CalculateFullRebuild: r = r & "/" & k.Worksheets(1).Range("A1").Value2: k.Close False: Next
+# linked_price_cut_to_another_sheet_by_name_after_reopening | 34/34/34/34
+Dim s, k, t, p, i: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
+Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.Worksheets.Add(After:=s.Worksheets(1)).Name = "Rates": s.SaveAs p & "sales.xlsx"
+Set k = Workbooks.Add(xlWBATWorksheet): Set t = k.Worksheets(1): k.Names.Add "Price", "=[sales.xlsx]Sheet1!$A$1": t.Range("H1").Formula = "=[sales.xlsx]Sheet1!H1": t.Range("A1").Formula = "=Price*2": r = t.Range("A1").Value2
+k.SaveAs p & "summary.xlsx": k.Close False: s.Close True: Set s = Workbooks.Open(p & "sales.xlsx"): Set k = Workbooks.Open(p & "summary.xlsx"): Set t = k.Worksheets(1)
+s.Worksheets("Sheet1").Range("A1").Cut s.Worksheets("Rates").Range("D3"): r = r & "/" & t.Range("A1").Value2: If k.Path = "" Then k.SaveAs p & "summary.xlsx" Else k.Save
+k.SaveCopyAs p & "second.xlsx": k.Close False: s.Close False
+For i = 1 To 2: Set k = Workbooks.Open(p & Array("summary.xlsx", "second.xlsx")(i - 1), 0): Application.CalculateFullRebuild: r = r & "/" & k.Worksheets(1).Range("A1").Value2: k.Close False: Next
+# linked_price_moved_down_by_name_after_reopening | 34/34/34/34
+Dim s, k, t, p, i: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
+Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.Worksheets.Add(After:=s.Worksheets(1)).Name = "Rates": s.SaveAs p & "sales.xlsx"
+Set k = Workbooks.Add(xlWBATWorksheet): Set t = k.Worksheets(1): k.Names.Add "Price", "=[sales.xlsx]Sheet1!$A$1": t.Range("H1").Formula = "=[sales.xlsx]Sheet1!H1": t.Range("A1").Formula = "=Price*2": r = t.Range("A1").Value2
+k.SaveAs p & "summary.xlsx": k.Close False: s.Close True: Set s = Workbooks.Open(p & "sales.xlsx"): Set k = Workbooks.Open(p & "summary.xlsx"): Set t = k.Worksheets(1)
+s.Worksheets("Sheet1").Rows(1).Insert: r = r & "/" & t.Range("A1").Value2: If k.Path = "" Then k.SaveAs p & "summary.xlsx" Else k.Save
+k.SaveCopyAs p & "second.xlsx": k.Close False: s.Close False
+For i = 1 To 2: Set k = Workbooks.Open(p & Array("summary.xlsx", "second.xlsx")(i - 1), 0): Application.CalculateFullRebuild: r = r & "/" & k.Worksheets(1).Range("A1").Value2: k.Close False: Next
