@@ -67,11 +67,18 @@ pub(crate) struct Between<'a> {
     whole: Option<String>,
     /// The names that the copied worksheet has for itself there, because the workbook means something else by them.
     localised: RefCell<Vec<String>>,
+    /// The tables of the copied worksheet, each with the name of its copy.
+    tables: Vec<(String, String)>,
 }
 
 impl<'a> Between<'a> {
     pub(crate) fn new(to: &'a HostState, sheet: SheetId, source: &'a ModelRoot, source_name: &'a str, from: SheetId) -> Self {
-        Self { to, sheet, source, source_name, from, moving: None, names: RefCell::default(), bringing: RefCell::default(), whole: None, localised: RefCell::default() }
+        Self { to, sheet, source, source_name, from, moving: None, names: RefCell::default(), bringing: RefCell::default(), whole: None, localised: RefCell::default(), tables: Vec::new() }
+    }
+
+    pub(crate) fn tables(mut self, renamed: &[(String, String)]) -> Self {
+        self.tables = renamed.to_vec();
+        self
     }
 
     /// The whole worksheet is copied, and is called `name` there. Its own names and tables go with it, not with a formula.
@@ -212,6 +219,7 @@ impl<'a> Between<'a> {
             let formula = self.without_tables(formula, None).unwrap_or_else(|| formula.to_owned());
             let qualify = |written: &WrittenQualifier| self.qualified(written, of_sheet && self.moving.is_none());
             let formula = calc_engine::name_for_workbook(self.source, &formula, name.scope, self.moving.as_ref(), &qualify).unwrap_or(formula);
+            let formula = crate::sheet_copy::of_copied_tables(&formula, &self.tables).unwrap_or(formula);
             let scope = match held {
                 Some(held) if self.same_meaning(&held.definition().formula, &formula) => continue,
                 // The worksheet has it for itself.
