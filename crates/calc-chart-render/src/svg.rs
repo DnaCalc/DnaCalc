@@ -4631,8 +4631,8 @@ fn shown_value(series: &calc_host::chart::SeriesView, j: usize) -> Option<String
 /// The share of the point `j` of the whole: rounded to a percent, or in the number format of labels that say nothing of
 /// the value, which would have that format.
 fn shown_share(chart: &ChartView, series: &calc_host::chart::SeriesView, j: usize, share: f64) -> String {
-    let own = series.labels.as_ref().map(|all| all.points.iter().find(|(at, _)| *at as usize == j).map_or(all, |(_, own)| own));
-    own.filter(|labels| !labels.value).and_then(|labels| labels.number_format.as_ref()).filter(|(_, linked)| !linked)
+    let own = series.labels.as_ref().map(|all| (all, all.points.iter().find(|(at, _)| *at as usize == j).map_or(all, |(_, own)| own)));
+    own.filter(|(_, own)| !own.value).and_then(|(all, own)| own.number_format.as_ref().or(all.number_format.as_ref())).filter(|(_, linked)| !linked)
         .and_then(|(code, _)| calc_func::cell_text(&chart.format_profile, chart.date_system, &calc_value::CalcValue::number(share), code).ok())
         .unwrap_or_else(|| format!("{}%", (share * 100.0).round()))
 }
