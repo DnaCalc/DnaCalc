@@ -684,6 +684,21 @@ fn layout(host: &HostState, source: SheetId, added: SheetId, edits: &mut Vec<Cel
     }
 }
 
+/// Give the copy its ActiveX controls. Their cells are those of now: only the rows and columns that go in or out from now
+/// on move them.
+fn add_active_x(session: &mut crate::HostSession, copy: &SheetCopy) {
+    let edits = session.host().axis_edit_count();
+    for control in &copy.active_x {
+        let mut control = control.clone();
+        let [linked_cell, list_fill_range] = [&mut control.linked_cell, &mut control.list_fill_range]
+            .map(|cells| Some(std::mem::take(cells)).filter(|cells| !cells.is_empty()));
+        if linked_cell.is_some() || list_fill_range.is_some() {
+            session.set_active_x_place(copy.sheet, control.id, calc_doc::ActiveXPlace { linked_cell, list_fill_range, edits, ..Default::default() });
+        }
+        session.add_active_x(copy.sheet, control);
+    }
+}
+
 /// [`finish`] for a sheet of the workbook `from`.
 pub(crate) fn finish_from(session: &mut crate::HostSession, from: &HostState, copy: &SheetCopy) {
     let host = &mut session.host;
@@ -695,7 +710,7 @@ pub(crate) fn finish_from(session: &mut crate::HostSession, from: &HostState, co
         host.sheet_protection_saves.insert(copy.sheet, Some(protection.of_copy()));
     }
     host.take_edit_ranges(from, copy.source, copy.sheet);
-    copy.active_x.iter().for_each(|control| session.add_active_x(copy.sheet, control.clone()));
+    add_active_x(session, copy);
     session.remember_selection(copy.sheet, copy.selection.clone());
 }
 
@@ -711,7 +726,7 @@ pub(crate) fn finish(session: &mut crate::HostSession, copy: &SheetCopy) {
         host.sheet_protection_saves.insert(copy.sheet, Some(protection.of_copy()));
     }
     host.copy_edit_ranges(copy.source, copy.sheet);
-    copy.active_x.iter().for_each(|control| session.add_active_x(copy.sheet, control.clone()));
+    add_active_x(session, copy);
     // Excel leaves the sheet's custom properties behind.
     session.remember_selection(copy.sheet, copy.selection.clone());
 }
