@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **1365 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1396 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 1365 or select a group](#run-from-the-repository-root).
+[Run all 1396 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,95 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### A sheet name at both ends of a range changes what survives deletion
+
+**Delete the first of two rows. Excel can give either 3 or `#REF!` for what looked like the same sum. DNA Calc gives 3 in both cases.** Put 2 and 3 in A2 and A3 on a sheet called Data Set. Delete row 2 on that sheet.
+
+| Formula before deletion | Excel after deletion | DNA Calc after deletion |
+|---|---|---|
+| [One sheet name](ms-shiftends-once/scenario.json) `=SUM('Data Set'!A2:A3)` | 3 | 3 |
+| [Two sheet names](ms-shiftends-double/scenario.json) `=SUM('Data Set'!A2:'Data Set'!A3)` | `#REF!` | 3 |
+
+Microsoft describes [how a range can survive deletion](https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error) and [how the colon joins references](https://support.microsoft.com/en-us/excel/using-calculation-operators-in-excel-formulas). We varied how the endpoints are written. Unlike the earlier [formula text example](ms-reftext-copy/scenario.json), these workbooks use a sheet name containing a space so the two engines agree on the quotes at open.
+
+#### Does the deleted cell have to be an endpoint?
+
+- Excel changes the second formula to `=SUM('Data Set'!#REF!:'Data Set'!A2)`. DNA Calc keeps a one-cell range. Changing the survivor to 11 changes only the DNA Calc result. Reinserting a row leaves the error in place. Re-entering the original formula restores agreement.
+- [Remove the middle](ms-shiftends-inside/scenario.json) and both forms agree. [Remove the far end](ms-shiftends-last/scenario.json) and Excel loses the explicit endpoint. Parenthesizing that endpoint makes both engines report `#REF!`. Both still read the second row through INDEX. [Delete a column](ms-shiftends-corner/scenario.json) to see the same distinction with fixed corners of a rectangle.
+- [Remove both ends](ms-shiftends-gone/scenario.json) and both engines return a reference error, but FORMULATEXT shows two broken references in Excel and one in DNA Calc. [Reverse the endpoints](ms-shiftends-reverse/scenario.json) and insert a row between them. The totals agree while Excel preserves the order of the two addresses and DNA Calc puts the upper one first.
+- [Defined names](ms-shiftends-name/scenario.json) carry the difference into SUM and ROWS. [Enter the formula live](ms-shiftends-typed/scenario.json) to compare a union and parentheses. The union keeps the error in Excel even after reinserting the row. [Manual calculation](ms-shiftends-manual/scenario.json) separates the change of formula text from the calculation of the totals and their readers. Calculating the readers first shows the broken address while the total still holds 5.
+
+#### Shift just one cell
+
+[Delete A2 and shift left](ms-shiftends-partial/scenario.json). With two sheet names Excel loses the endpoint even though a replacement appears immediately at A2. [Insert at A2 and shift down](ms-shiftends-shift/scenario.json) in a two-column rectangle. Excel starts at A3 and excludes the untouched B2 as well. When B2 changes from 7 to 17, Excel stays at 29 and DNA Calc goes from 36 to 46. Reversing the shift restores agreement.
+
+#### Move an endpoint instead
+
+- [Move A2 to B2](ms-shiftends-widen/scenario.json). Excel now reads the rectangle from B2 to A4 when the sheet is named twice. Writing 11 to B3 takes that sum to 21. DNA Calc still reads a single column and gives 8.
+- [Move the endpoint across sheets](ms-shiftends-split/scenario.json). Excel returns `#VALUE!` when the endpoints are on different sheets. [Overwrite the last endpoint](ms-shiftends-onto/scenario.json) with a cell from inside the same range to get `#REF!` instead.
+
+#### A deletion can make a range larger at the worksheet boundary
+
+[Excel's grid](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits) ends at row 1,048,576 and column XFD. The [range transformation in DNA Calc](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/reference/transform.rs#L425-L460) treats a whole axis specially. We tested areas that cover only part of it, down to a single cell.
+
+- [Start with `=ROWS(A1048576:A1048576)`](ms-shiftends-floor/scenario.json) and delete row 2. Excel returns **2**. The first address moves up and the second stays on the last row. DNA Calc moves both addresses up and returns **1**. [Start one row higher](ms-shiftends-near/scenario.json) and the engines agree.
+- [Put 5 in the last cell](ms-shiftends-live/scenario.json). After the deletion both sums still give 5. COUNTBLANK and INDEX already see the extra space in Excel. Enter 13 at the bottom. Excel gives 18 and DNA Calc gives 5. A direct reference to the old cell follows the 5 in both engines.
+- [Delete two rows and then one more](ms-shiftends-repeat/scenario.json) to compare a one-cell area with a whole row, a whole column and a range ending at row 65,536. [Delete two columns](ms-shiftends-width/scenario.json) and the one-cell area at XFD becomes three columns wide in Excel. [Insert then delete](ms-shiftends-clip/scenario.json) to make an ordinary range touch the boundary temporarily. Re-entering the formula removes the difference.
+- Compare [the first](ms-shiftends-head/scenario.json), [the last](ms-shiftends-tail/scenario.json) and [both](ms-shiftends-erase/scenario.json) of the bottom two rows. When the whole area is deleted both engines lose it. [A name and fixed references](ms-shiftends-fixed/scenario.json) test whether the boundary depends on dollar signs.
+- [Name the sheet twice](ms-shiftends-separate/scenario.json) on a range ending in the last row, then delete an earlier row. In Excel both individual endpoints move up together. The same area with a single sheet name gains a row. This pairs the two findings in one workbook.
+
+#### When the extra row becomes visible
+
+Microsoft describes how [spilled arrays grow and encounter obstructions](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior). Here the observation cells are on a different worksheet from the edit.
+
+- [Two deletions](ms-shiftends-spill/scenario.json) grow the Excel result from one cell to two and then three. Each new cell first shows zero. Filling the bottom of the source with 13 and then 23 takes the Excel sum from 5 to 18 to 41. DNA Calc keeps one cell and a sum of 5. [Delete only the cell above the last value](ms-shiftends-spillcell/scenario.json) to see growth without deleting a whole row.
+- [Write into the second output cell](ms-shiftends-spillblock/scenario.json). Excel reports `#SPILL!` where DNA Calc still gives 5. Clear the obstruction and Excel shows the two cells again.
+- [In manual mode](ms-shiftends-spillmanual/scenario.json), calculating only the readers leaves the size at one. Calculating the anchor puts zero in A2 in Excel. The next calculation of the readers reveals a height of two. [Edit the source first](ms-shiftends-spillhold/scenario.json) and both anchors eventually show 17, even with the different heights.
+
+Of 31 workbooks, 27 show differences. The other four agree throughout. The replay also found 209 differences in formula text and 31 in spill cells. Counts include repeated observations at different steps. Constants and worksheet lists matched, and DNA Calc refused no operations.
+
+Replay the group with the following command.
+
+```powershell
+cargo xtask scenario --case ms-shiftends-clip --case ms-shiftends-corner --case ms-shiftends-double --case ms-shiftends-erase --case ms-shiftends-fixed --case ms-shiftends-floor --case ms-shiftends-gone --case ms-shiftends-head --case ms-shiftends-inside --case ms-shiftends-last --case ms-shiftends-live --case ms-shiftends-manual --case ms-shiftends-name --case ms-shiftends-near --case ms-shiftends-once --case ms-shiftends-onto --case ms-shiftends-partial --case ms-shiftends-repeat --case ms-shiftends-reverse --case ms-shiftends-separate --case ms-shiftends-shift --case ms-shiftends-spill --case ms-shiftends-spillblock --case ms-shiftends-spillcell --case ms-shiftends-spillhold --case ms-shiftends-spillmanual --case ms-shiftends-split --case ms-shiftends-tail --case ms-shiftends-typed --case ms-shiftends-widen --case ms-shiftends-width --out target/shiftends
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `727c33869171` were compared across 31 workbooks and 202 states. Of 673 formula readings, 396 matched and 277 differed. A fresh Excel session reproduced all 202 states in 31 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / SUM function](https://support.microsoft.com/en-us/excel/functions/sum-function) | [ms-shiftends-clip](ms-shiftends-clip/scenario.json) | Insert a row that pushes the lower end to the bottom of the grid, then remove that row. Compare an area ending one row earlier. | 2 | 0 |
+| [How to correct a #REF! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error) | [ms-shiftends-corner](ms-shiftends-corner/scenario.json) | Delete the last column of a rectangle with absolute endpoints. Check the width and the first and last surviving values. | 10 | 0 |
+| [How to correct a #REF! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error) | [ms-shiftends-double](ms-shiftends-double/scenario.json) | Delete the first of two cells. Use the sheet name on both ends, refill the gap, then re-enter the formula. | 4 | 0 |
+| [Microsoft / Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits) | [ms-shiftends-erase](ms-shiftends-erase/scenario.json) | Delete the last two rows in full. Compare a range wholly removed with a replacement value at the same address. | 0 | 0 |
+| [Microsoft / Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits) | [ms-shiftends-fixed](ms-shiftends-fixed/scenario.json) | Compare a named range with mixed and fixed endpoints after deleting a row inside the range. | 12 | 0 |
+| [Microsoft / Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits) | [ms-shiftends-floor](ms-shiftends-floor/scenario.json) | Delete row 2 with a one-cell range at the bottom of the sheet. | 3 | 0 |
+| [How to correct a #REF! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error) | [ms-shiftends-gone](ms-shiftends-gone/scenario.json) | Delete both endpoints together and inspect the formula text before and after inserting replacement rows. | 5 | 0 |
+| [Microsoft / Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits) | [ms-shiftends-head](ms-shiftends-head/scenario.json) | Delete the first of the last two rows. Refill the last cell and edit the surviving value. | 18 | 0 |
+| [Microsoft / SUM function](https://support.microsoft.com/en-us/excel/functions/sum-function) | [ms-shiftends-inside](ms-shiftends-inside/scenario.json) | Delete the middle row and insert it again. Change both an interior value and an endpoint. | 0 | 0 |
+| [How to correct a #REF! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error) | [ms-shiftends-last](ms-shiftends-last/scenario.json) | Delete the last cell of the range. Compare an explicit endpoint with an endpoint supplied by INDEX. | 4 | 0 |
+| [Microsoft / Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits) | [ms-shiftends-live](ms-shiftends-live/scenario.json) | Compare a one-cell area with a plain address. Delete row 2, write the new last cell and edit the old value in its new location. | 10 | 0 |
+| [How to correct a #REF! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error) | [ms-shiftends-manual](ms-shiftends-manual/scenario.json) | In manual mode calculate the readers, the two totals and the readers again, then change the remaining value. | 21 | 0 |
+| [How to correct a #REF! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error) | [ms-shiftends-name](ms-shiftends-name/scenario.json) | Delete the first row of two absolute named ranges, then give the first name a new definition. | 4 | 0 |
+| [Microsoft / Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits) | [ms-shiftends-near](ms-shiftends-near/scenario.json) | Move the same one-cell range one row away from the edge. | 0 | 0 |
+| [How to correct a #REF! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error) | [ms-shiftends-once](ms-shiftends-once/scenario.json) | Repeat the deletion with the sheet name only on the first cell. | 0 | 0 |
+| [Microsoft / Range operator](https://support.microsoft.com/en-us/excel/using-calculation-operators-in-excel-formulas) | [ms-shiftends-onto](ms-shiftends-onto/scenario.json) | Cut an interior cell onto the final endpoint. Change each location after the cut. | 10 | 0 |
+| [How to correct a #REF! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error) | [ms-shiftends-partial](ms-shiftends-partial/scenario.json) | Delete only A2 and shift cells left. Compare the replacement at the corner with the remaining area. | 4 | 0 |
+| [Microsoft / Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits) | [ms-shiftends-repeat](ms-shiftends-repeat/scenario.json) | Delete two rows together and then one more. Compare the sizes of a one-cell area, a row range and a whole column. | 6 | 0 |
+| [Microsoft / Range operator](https://support.microsoft.com/en-us/excel/using-calculation-operators-in-excel-formulas) | [ms-shiftends-reverse](ms-shiftends-reverse/scenario.json) | Insert inside a range written from the bottom up. Read the formula text, write the new cell and remove the inserted row. | 5 | 0 |
+| [Microsoft / Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits) | [ms-shiftends-separate](ms-shiftends-separate/scenario.json) | Write the sheet name on both ends of the last two cells, then delete an earlier row and enter a new last value. | 7 | 0 |
+| [Microsoft / SUM function](https://support.microsoft.com/en-us/excel/functions/sum-function) | [ms-shiftends-shift](ms-shiftends-shift/scenario.json) | Insert a single cell at the top left and shift down. Edit the untouched cell next to it, then reverse the shift. | 2 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-shiftends-spill](ms-shiftends-spill/scenario.json) | Delete a row before the last cell and enter a new value at the bottom. Read the height, sum and new child. | 23 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-shiftends-spillblock](ms-shiftends-spillblock/scenario.json) | After the range grows, block the second output cell, clear it and write the last source value. | 20 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-shiftends-spillcell](ms-shiftends-spillcell/scenario.json) | Delete the cell above the last one, shifting the last value up. Write a new last value. | 15 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-shiftends-spillhold](ms-shiftends-spillhold/scenario.json) | Change the bottom value with calculation held. Delete the row just above it and recalculate in stages. | 13 | 0 |
+| [Microsoft / Dynamic array formulas and spilled array behavior](https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior) | [ms-shiftends-spillmanual](ms-shiftends-spillmanual/scenario.json) | Delete a row in manual mode. Calculate the readers first, then the anchor and then the readers again. | 23 | 0 |
+| [Microsoft / Range operator](https://support.microsoft.com/en-us/excel/using-calculation-operators-in-excel-formulas) | [ms-shiftends-split](ms-shiftends-split/scenario.json) | Move the first cell to the sheet with the formula and back. Inspect the error and the remaining total. | 7 | 0 |
+| [Microsoft / Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits) | [ms-shiftends-tail](ms-shiftends-tail/scenario.json) | Delete just the last row. Refill it, then edit the row above. | 14 | 0 |
+| [How to correct a #REF! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error) | [ms-shiftends-typed](ms-shiftends-typed/scenario.json) | Enter the repeated sheet name in a running workbook. Compare a union with a parenthesized endpoint, then retype after a deletion. | 9 | 0 |
+| [Microsoft / Range operator](https://support.microsoft.com/en-us/excel/using-calculation-operators-in-excel-formulas) | [ms-shiftends-widen](ms-shiftends-widen/scenario.json) | Move an endpoint sideways into the next column. Write a value in the rectangle between the new endpoints. | 12 | 0 |
+| [Microsoft / COLUMNS function](https://support.microsoft.com/en-us/excel/functions/columns-function) | [ms-shiftends-width](ms-shiftends-width/scenario.json) | Delete two columns to the left of XFD. Check the new width and write into both vacant columns. | 14 | 0 |
 
 ### Which cells a formula reads after a cut
 
@@ -3232,7 +3321,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 1365 cases against saved Excel readings.
+# Replay all 1396 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.
