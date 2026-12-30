@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-numtxt-cachedsource",
+  "shape": [
+    "numtxt"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Excel Recalculation",
+    "url": "https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation",
+    "statement": "Range calculation can refresh a subset of the formulas. Check when an error reaches each reader and what restores agreement."
+  },
+  "description": "Calculate the source before its readers in manual mode.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": "=#GETTING_DATA",
+          "C1": "=ERROR.TYPE(B1)",
+          "C2": "=ISNA(B1)",
+          "C3": "=IFNA(B1,42)",
+          "C4": "=IFERROR(B1,43)",
+          "C5": "=VALUETOTEXT(B1,1)",
+          "D1": "=IF(C2,3,1)",
+          "E1": "=SEQUENCE(D1)",
+          "F1": "=SUM(E1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["calculate-range","Grid!B1"],
+    ["calculate-range","Grid!C1:C5"],
+    ["calculate-range","Grid!D1:F3"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

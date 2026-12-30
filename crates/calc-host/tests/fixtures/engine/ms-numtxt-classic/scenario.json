@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-numtxt-classic",
+  "shape": [
+    "numtxt"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "ARRAYTOTEXT function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/arraytotext-function",
+    "statement": "The strict format preserves the array layout and quotes text. Compare error values alone and inside arrays."
+  },
+  "description": "Switch from strict to concise text for six traditional errors, an empty sequence and a blocked sequence.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "H2": 3,
+          "A4": 1,
+          "A1": "=NA()",
+          "B1": "=1/0",
+          "C1": "=SQRT(-1)",
+          "D1": "=VALUE(\"bad\")",
+          "E1": "=INDIRECT(\"xx??\")",
+          "F1": "=M1 N1",
+          "G1": "=SEQUENCE(0)",
+          "H1": "=SEQUENCE(2)",
+          "A5": "=VALUETOTEXT(A1:H1,A4)",
+          "A6": "=ARRAYTOTEXT(A1:H1,A4)",
+          "A7": "=ERROR.TYPE(A1:H1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A4",0],
+    ["set","Grid!A4",1],
+    ["set","Grid!H2",null],
+    ["set","Grid!G1","#CALC!"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-numtxt-limit",
+  "shape": [
+    "numtxt"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Excel specifications and limits",
+    "url": "https://support.microsoft.com/en-us/excel/excel-specifications-and-limits",
+    "statement": "A cell can hold 32,767 characters. Test the boundary when strict text includes an error."
+  },
+  "description": "Increase the padding by one character at a time with an empty or obstructed sequence.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": 7,
+          "B1": 0,
+          "B2": 32754,
+          "A1": "=SEQUENCE(B1)",
+          "C1": "=LEN(ARRAYTOTEXT(HSTACK(REPT(\"a\",B2),A1),1))",
+          "C2": "=LEN(ARRAYTOTEXT(HSTACK(REPT(\"a\",B2),A1)))",
+          "D1": "=IFERROR(C1,0)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B2",32755],
+    ["set","Grid!B2",32756],
+    ["set","Grid!B2",32757],
+    ["set","Grid!B1",2],
+    ["set","Grid!B2",32756],
+    ["set","Grid!B2",32755],
+    ["set","Grid!B2",32754],
+    ["set","Grid!B2",32753],
+    ["set","Grid!B1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

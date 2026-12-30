@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-numtxt-hide",
+  "shape": [
+    "numtxt"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "ERROR.TYPE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/error.type-function",
+    "statement": "ERROR.TYPE gives 7 for #N/A and 8 for #GETTING_DATA. Compare a saved error literal with its recalculated value."
+  },
+  "description": "Show a visible row, hide it twice, then hide the outlying precedent. Compare direct and subtotal readers.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "N",
+          "A2": 2,
+          "A3": 4,
+          "F8": 8,
+          "B1": "=#GETTING_DATA",
+          "B2": "=IF(A2,#GETTING_DATA,0)",
+          "B3": "=IF(A3,#GETTING_DATA,0)",
+          "B4": "=IF(F8,#GETTING_DATA,0)",
+          "C1": "=ERROR.TYPE(B1)",
+          "C2": "=ERROR.TYPE(B1)+0*SUBTOTAL(9,A2:A3)",
+          "C3": "=ERROR.TYPE(B1)+0*SUBTOTAL(109,A2:A3)",
+          "C4": "=ERROR.TYPE(B1)+0*A2",
+          "C5": "=ERROR.TYPE(B1)+0*A3",
+          "C6": "=ERROR.TYPE(B1)+0*F8"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["show-rows","Grid",2,1],
+    ["hide-rows","Grid",2,1],
+    ["hide-rows","Grid",2,1],
+    ["hide-rows","Grid",8,1],
+    ["show-rows","Grid",2,1],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
