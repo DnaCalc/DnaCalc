@@ -502,6 +502,19 @@ fn a_linked_title_shows_its_cell() {
     }
 }
 
+/// A series named by several cells shows all their texts, as `Series.Name` gives them, also after saving.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_series_named_by_several_cells_shows_them_all() {
+    let file = with(CHARTS, CHART, "<c:f>Data!$B$1</c:f>", "<c:f>Data!$A$1:$B$1</c:f>");
+    let mut book = open(&file);
+    enter(&mut book, 1, 1, "Sales");
+    enter(&mut book, 1, 2, "West");
+    let shown = |book: &HostSession| chart(book, "chart1.xml").plots[0].series[0].name.clone();
+    assert_eq!(shown(&book), "Sales West");
+    assert_eq!(shown(&open(&saved(&mut book))), "Sales West");
+}
+
 /// Finding 21: a series named by a date shows it as its cell does.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

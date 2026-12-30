@@ -42,6 +42,14 @@ Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered, "A1:B6"): Set a = c.
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): Set a = c.Axes(xlValue): r = a.ScaleType: a.ScaleType = xlLogarithmic: r = r & "/" & a.ScaleType & "/" & a.LogBase: a.LogBase = 2: r = r & "/" & a.LogBase & "/" & Again().Axes(xlValue).LogBase: a.ScaleType = xlLinear: r = r & "/" & a.ScaleType
 # crossings | -4105/0/2/-4114/3/2/-4114/3/-4105
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): Set a = c.Axes(xlValue): Set b = c.Axes(xlCategory): r = a.Crosses & "/" & a.CrossesAt: b.Crosses = xlMaximum: a.CrossesAt = 3: r = r & "/" & b.Crosses & "/" & a.Crosses & "/" & a.CrossesAt: Set c = Again(): r = r & "/" & c.Axes(xlCategory).Crosses & "/" & c.Axes(xlValue).Crosses & "/" & c.Axes(xlValue).CrossesAt: a.Crosses = xlAxisCrossesAutomatic: r = r & "/" & a.Crosses
+# a series named by several cells | Sales West/Sales West/Linear (Sales West); Sales North/Sales North/Linear (Sales North); North/North/Linear (North); Sales North 2027/Sales North 2027/Linear (Sales North 2027)
+Dim c As Chart, s, w: Set c = Plot(xlColumnClustered): Set w = Worksheets("Data"): Set s = c.SeriesCollection(1)
+w.Range("K1").Value = "Sales": w.Range("L1").Value = "West": w.Range("K2").Value = "North": w.Range("K3").Value = 2027
+s.Name = "=Data!$K$1:$L$1": s.HasDataLabels = True: s.DataLabels.ShowSeriesName = True: s.DataLabels.ShowValue = False: s.Trendlines.Add
+r = s.Name & "/" & s.Points(1).DataLabel.Text & "/" & s.Trendlines(1).Name
+w.Range("L1").Value = "North": r = r & "; " & s.Name & "/" & s.Points(1).DataLabel.Text & "/" & s.Trendlines(1).Name
+w.Range("K1").ClearContents: r = r & "; " & s.Name & "/" & s.Points(1).DataLabel.Text & "/" & s.Trendlines(1).Name
+w.Range("K1").Value = "Sales": s.Name = "=Data!$K$1:$K$3": r = r & "; " & s.Name & "/" & s.Points(1).DataLabel.Text & "/" & s.Trendlines(1).Name
 # category_crossing | 0/2/5/True/False/False
 Dim c As Chart, a, b, t, v: Set c = Plot(xlLine): Set b = c.Axes(xlCategory): r = b.CrossesAt: b.CrossesAt = 2: r = r & "/" & b.CrossesAt: b.Crosses = xlMaximum: r = r & "/" & b.CrossesAt & "/" & b.AxisBetweenCategories: b.AxisBetweenCategories = False: r = r & "/" & b.AxisBetweenCategories & "/" & Again().Axes(xlCategory).AxisBetweenCategories
 # spacing | 1/1/True/2/3/False/2/3/True
