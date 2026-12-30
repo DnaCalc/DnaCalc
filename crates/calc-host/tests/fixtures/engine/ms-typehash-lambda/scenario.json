@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-typehash-lambda",
+  "shape": [
+    "typehash"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "LAMBDA function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/lambda-function",
+    "statement": "LAMBDA takes parameters and a calculation. Check what the calculation sees when passed a spill."
+  },
+  "description": "Pass the spill into a LAMBDA that calls TYPE. Compare where the intersection occurs.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B2": "=SEQUENCE(A1)",
+          "D2": "=SEQUENCE(A1,,2,2)",
+          "H3": "=LAMBDA(x,TYPE(x))(B2#)",
+          "J1": "=FORMULATEXT(H3)",
+          "J2": "=IFERROR(H3,999)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["type","Grid!H3","=LAMBDA(x,TYPE(x))(B2#)"],
+    ["set","Grid!A1",3],
+    ["set","Grid!A1",4],
+    ["set","Grid!A1",1],
+    ["formula","Grid!H3","=LAMBDA(x,TYPE(x))(B2#)"],
+    ["set","Grid!A1",3],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

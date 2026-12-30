@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **1083 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1110 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 1083 or select a group](#run-from-the-repository-root).
+[Run all 1110 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,71 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### How spill references change after reopening and formula entry
+
+Microsoft documents [TYPE's result codes](https://support.microsoft.com/en-us/excel/functions/type-function), [the # operator](https://support.microsoft.com/en-us/excel/spilled-range-operator) and [translation between Formula and Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2). [Exceljet's examples](https://exceljet.net/functions/type-function) show TYPE returning 64 for a range. [DNA Calc's formula readback](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/legacy.rs#L384-L415) treats a spill reference as a range. We tested when the two forms behave alike. In the [Excel driver](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/tools/excel-session/scenario-job.ps1#L215-L222), `type` writes Range.Formula and `formula` writes Range.Formula2. The Excel driver reads back Formula2. The results below come from our own workbooks.
+
+**A spill can turn into one value**
+
+* In [saved](ms-typehash-saved/scenario.json), B2 spills 1, 2 and 3. H3 holds `=TYPE(B2#)`. On opening, Excel reports 64 (`4050000000000000`) and DNA Calc reports 1 (`3ff0000000000000`) with `=TYPE(@B2#)`. The saved H3 expression contains ANCHORARRAY and no SINGLE. Ordinary calculation retains the split. Formula2 at step 2 restores agreement and Formula at step 3 brings the split back. With one source cell the numbers match but FORMULATEXT still differs.
+* [Position](ms-typehash-positions/scenario.json) changes DNA Calc's result to 16 outside the source rows, 2 for intersecting text and 4 for a logical value. Excel gives 64 throughout these multi-cell examples. The [rectangle](ms-typehash-rectangle/scenario.json), [explicit intersection](ms-typehash-explicit/scenario.json) and [SUMPRODUCT](ms-typehash-protect/scenario.json) controls agree.
+* [Copy](ms-typehash-copy/scenario.json) the absolute reference to H6 and the results there are 64 and 16. Fill H2:H6 at step 2 and the sums are 320 and 35. Writing H2 with Formula2 fixes just that row. Filling again restores the whole column.
+* In [blocked](ms-typehash-blocked/scenario.json) the text differs from step 1. Both return 16 while B4 obstructs the spill. Clearing B4 at step 3 produces three rows in L and a sum of 6 in Excel, one row and a sum of 1 in DNA Calc. Writing with Formula2 before clearing B4 restores agreement. In [manual mode](ms-typehash-manual/scenario.json) entering H3 with Formula changes its result at step 3 in DNA Calc. The dependent sums diverge only after calculating J1:M4 at step 4.
+* [SEQUENCE inside TYPE](ms-typehash-generated/scenario.json) opens with 64 in both. DNA Calc adds a leading `@`, changing the length of the formula from 19 to 20. In [indirect](ms-typehash-indirect/scenario.json) at step 1 Excel shows `=TYPE(@INDIRECT("B2#"))` and DNA Calc shows `=@TYPE(INDIRECT("B2#"))`. TYPE agrees here too. FORMULATEXT exposes the difference.
+
+**Where the intersection happens**
+
+* [Multiply](ms-typehash-multiply/scenario.json) two one-cell spills with `=SUM(B2#*D2#)` through Formula. At step 2 both return 2, but DNA Calc inserts `@` before each reference. Growing to three rows gives 28 in Excel and 8 in DNA Calc. [SUMPRODUCT](ms-typehash-multiplycontrol/scenario.json) agrees. The same growth at step 3 gives 5 and 6 for [a conditional sum](ms-typehash-condition/scenario.json). The [transposed sum](ms-typehash-transpose/scenario.json) already differs on open, 6 and 2.
+* In [fallback](ms-typehash-fallback/scenario.json) step 2, Excel shows `=@IFERROR(B2#,99)` and DNA Calc shows `=IFERROR(@B2#,99)`. After growth, H3 gets the first value in Excel (1) and the value in its own row in DNA Calc (2).
+* With [a LAMBDA parameter](ms-typehash-lambda/scenario.json), Excel shows `=@LAMBDA(x,TYPE(@x))(B2#)` after Formula entry at step 2. DNA Calc shows `=LAMBDA(x,TYPE(x))(B2#)`. After growth Excel gives 1 and DNA Calc gives 64. For [SUM(x+1)](ms-typehash-parameter/scenario.json) at step 2 the results are 3 and 9. [LET with TYPE](ms-typehash-binding/scenario.json) agrees.
+* **One refusal.** In [LET arithmetic](ms-typehash-let-ref/scenario.json) both show `=LET(x,B2#,SUM(@x+1))`. On growth at step 2 Excel returns 3 and DNA Calc refuses evaluation with `AreaAsValue`. Shrinking restores agreement. After Formula2 entry the spill can grow again. [LET with a plain sum](ms-typehash-let-sum/scenario.json) agrees throughout.
+
+**Identical formula text can hide a numerical difference**
+
+* Enter `=SUM(TAKE(B2:B4,3)+1)` in H3 through Formula in [take](ms-typehash-take/scenario.json). Both show the same formula at step 1. Excel returns 9 and DNA Calc returns 3. In H7 at step 2 Excel still gives 9 and DNA Calc gives `#VALUE!`. [DROP](ms-typehash-drop/scenario.json) gives 7 in Excel and the same two DNA Calc results. Changing B4 affects only Excel's sum. Changing B3 affects both. Formula2 entry in each row restores agreement. [Computing the input array](ms-typehash-take-array/scenario.json) and [taking one row](ms-typehash-take-one/scenario.json) also give matching results.
+
+**How INDIRECT resolves a name**
+
+* In [named](ms-typehash-named/scenario.json), SourceCells refers to `=Grid!$B$2#`. On open, both sum the name directly to 6. Through `INDIRECT("SourceCells")`, Excel gives 6, TRUE and 3 for SUM, ISREF and ROWS. DNA Calc gives `#REF!`, FALSE and `#REF!`. Both can use `INDIRECT("B2#")` or `INDIRECT("AnchorCell#")` where AnchorCell names B2.
+* [Redefine](ms-typehash-rebind/scenario.json) the name from B2:B4 to B2# at steps 1 and 5. The sum through INDIRECT changes from 6 to `#REF!` only in DNA Calc. Restoring the literal area restores agreement. With [parentheses](ms-typehash-parentheses/scenario.json) around the spill in the name definition, both give `#REF!` through INDIRECT and still sum the name directly to 6 on open.
+
+
+```powershell
+cargo xtask scenario --case ms-typehash-binding --case ms-typehash-blocked --case ms-typehash-condition --case ms-typehash-copy --case ms-typehash-drop --case ms-typehash-explicit --case ms-typehash-fallback --case ms-typehash-generated --case ms-typehash-indirect --case ms-typehash-lambda --case ms-typehash-let-ref --case ms-typehash-let-sum --case ms-typehash-manual --case ms-typehash-multiply --case ms-typehash-multiplycontrol --case ms-typehash-named --case ms-typehash-parameter --case ms-typehash-parentheses --case ms-typehash-positions --case ms-typehash-protect --case ms-typehash-rebind --case ms-typehash-rectangle --case ms-typehash-saved --case ms-typehash-take --case ms-typehash-take-array --case ms-typehash-take-one --case ms-typehash-transpose --out target/spill-intersection
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `727c33869171` were compared across 27 workbooks and 253 states. Of 1,268 formula readings, 1,020 matched and 247 differed. DNA Calc refused 1 readings. A fresh Excel session reproduced all 253 states in 27 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / LET function](https://support.microsoft.com/en-us/excel/functions/let-function) | [ms-typehash-binding](ms-typehash-binding/scenario.json) | Bind the spill locally with LET and pass it to TYPE. | 0 | 0 |
+| [Microsoft / TYPE function](https://support.microsoft.com/en-us/excel/functions/type-function) | [ms-typehash-blocked](ms-typehash-blocked/scenario.json) | Enter TYPE while the spill has one cell. Grow into a blocker, clear it and repeat after Formula2 entry. | 10 | 0 |
+| [Microsoft / Formula vs Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-typehash-condition](ms-typehash-condition/scenario.json) | Test a condition on the spill that also supplies the values to sum. | 8 | 0 |
+| [Microsoft / TYPE function](https://support.microsoft.com/en-us/excel/functions/type-function) | [ms-typehash-copy](ms-typehash-copy/scenario.json) | Copy an absolute spill reference below the source, fill the intervening rows and repeat after Formula2 entry. | 27 | 0 |
+| [Microsoft / DROP function](https://support.microsoft.com/en-us/excel/functions/drop-function) | [ms-typehash-drop](ms-typehash-drop/scenario.json) | Drop the first row. Change the excluded and included cells separately. | 10 | 0 |
+| [Microsoft / TYPE function](https://support.microsoft.com/en-us/excel/functions/type-function) | [ms-typehash-explicit](ms-typehash-explicit/scenario.json) | Explicitly intersect the spill inside TYPE. | 0 | 0 |
+| [Microsoft / Formula vs Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-typehash-fallback](ms-typehash-fallback/scenario.json) | Place IFERROR beside the second output row and compare which element reaches it. | 8 | 0 |
+| [Microsoft / TYPE function](https://support.microsoft.com/en-us/excel/functions/type-function) | [ms-typehash-generated](ms-typehash-generated/scenario.json) | Generate the array inside TYPE and compare both engines’ formula text and its length. | 14 | 0 |
+| [Microsoft / Formula vs Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-typehash-indirect](ms-typehash-indirect/scenario.json) | Read the same spill through INDIRECT. Check both the result and the placement of @. | 3 | 0 |
+| [Microsoft / LAMBDA function](https://support.microsoft.com/en-us/excel/functions/lambda-function) | [ms-typehash-lambda](ms-typehash-lambda/scenario.json) | Pass the spill into a LAMBDA that calls TYPE. Compare where the intersection occurs. | 8 | 0 |
+| [Microsoft / LET function](https://support.microsoft.com/en-us/excel/functions/let-function) | [ms-typehash-let-ref](ms-typehash-let-ref/scenario.json) | Grow a single-cell spill inside LET and check whether the arithmetic can still be evaluated. | 0 | 1 |
+| [Microsoft / LET function](https://support.microsoft.com/en-us/excel/functions/let-function) | [ms-typehash-let-sum](ms-typehash-let-sum/scenario.json) | Remove the addition inside LET and compare the same changes in spill size. | 0 | 0 |
+| [Microsoft / TYPE function](https://support.microsoft.com/en-us/excel/functions/type-function) | [ms-typehash-manual](ms-typehash-manual/scenario.json) | Re-enter TYPE in manual mode and calculate the dependent sequence and sum separately. Switch entry method to recover. | 27 | 0 |
+| [Microsoft / Formula vs Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-typehash-multiply](ms-typehash-multiply/scenario.json) | Enter a sum of products while each input has one cell, then expand both inputs. | 8 | 0 |
+| [Microsoft / Formula vs Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-typehash-multiplycontrol](ms-typehash-multiplycontrol/scenario.json) | Repeat the product using SUMPRODUCT with the same two spills. | 0 | 0 |
+| [Microsoft / INDIRECT function](https://support.microsoft.com/en-us/excel/functions/indirect-function) | [ms-typehash-named](ms-typehash-named/scenario.json) | Name a spill directly and read it through INDIRECT with and without a sheet qualifier. Change its size and block its output. | 50 | 0 |
+| [Microsoft / LAMBDA function](https://support.microsoft.com/en-us/excel/functions/lambda-function) | [ms-typehash-parameter](ms-typehash-parameter/scenario.json) | Read a spill through a LAMBDA parameter, then replace Formula entry with Formula2. | 4 | 0 |
+| [Microsoft / INDIRECT function](https://support.microsoft.com/en-us/excel/functions/indirect-function) | [ms-typehash-parentheses](ms-typehash-parentheses/scenario.json) | Enclose the same named spill in parentheses and repeat those edits. | 0 | 0 |
+| [Microsoft / TYPE function](https://support.microsoft.com/en-us/excel/functions/type-function) | [ms-typehash-positions](ms-typehash-positions/scenario.json) | Place TYPE beside and below a vertical spill, then change numbers to text, logical values, a row and a matrix. | 27 | 0 |
+| [Microsoft / TYPE function](https://support.microsoft.com/en-us/excel/functions/type-function) | [ms-typehash-protect](ms-typehash-protect/scenario.json) | Give TYPE an array context inside SUMPRODUCT. | 0 | 0 |
+| [Microsoft / INDIRECT function](https://support.microsoft.com/en-us/excel/functions/indirect-function) | [ms-typehash-rebind](ms-typehash-rebind/scenario.json) | Replace a literal range in the name definition with the same three cells reached through #. Restore the range and repeat. | 12 | 0 |
+| [Microsoft / TYPE function](https://support.microsoft.com/en-us/excel/functions/type-function) | [ms-typehash-rectangle](ms-typehash-rectangle/scenario.json) | Use a literal rectangle with the same extent as the spill. | 0 | 0 |
+| [Microsoft / TYPE function](https://support.microsoft.com/en-us/excel/functions/type-function) | [ms-typehash-saved](ms-typehash-saved/scenario.json) | Open a three-row spill with TYPE in the middle row. Compare re-entry through Formula2 and Formula. | 9 | 0 |
+| [Microsoft / TAKE function](https://support.microsoft.com/en-us/excel/functions/take-function) | [ms-typehash-take](ms-typehash-take/scenario.json) | Read the first three cells with TAKE. Compare the same sum in and below their rows, then edit each input. | 10 | 0 |
+| [Microsoft / TAKE function](https://support.microsoft.com/en-us/excel/functions/take-function) | [ms-typehash-take-array](ms-typehash-take-array/scenario.json) | Turn the source into a computed array inside TAKE before using identical arithmetic. | 0 | 0 |
+| [Microsoft / TAKE function](https://support.microsoft.com/en-us/excel/functions/take-function) | [ms-typehash-take-one](ms-typehash-take-one/scenario.json) | Restrict TAKE to one row and repeat the same edits. | 0 | 0 |
+| [Microsoft / Formula vs Formula2](https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2) | [ms-typehash-transpose](ms-typehash-transpose/scenario.json) | Transpose the spill inside SUM and compare opening and re-entry. | 12 | 0 |
 
 ### Which array errors survive a calculation and a save
 
@@ -2569,7 +2634,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 1083 cases against saved Excel readings.
+# Replay all 1110 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.

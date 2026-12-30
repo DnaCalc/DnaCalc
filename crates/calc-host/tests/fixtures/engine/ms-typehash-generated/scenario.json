@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-typehash-generated",
+  "shape": [
+    "typehash"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "TYPE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/type-function",
+    "statement": "TYPE returns 64 for an array. Test what reaches TYPE after reopening and entering a formula with a reference to a spill."
+  },
+  "description": "Generate the array inside TYPE and compare both engines’ formula text and its length.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B2": "=SEQUENCE(A1)",
+          "H3": "=TYPE(SEQUENCE(A1))",
+          "J1": "=FORMULATEXT(H3)",
+          "J2": "=LEN(J1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!H3","=TYPE(SEQUENCE(A1))"],
+    ["set","Grid!A1",1],
+    ["set","Grid!A1",3],
+    ["formula","Grid!H3","=TYPE(SEQUENCE(A1))"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
