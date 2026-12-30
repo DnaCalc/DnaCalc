@@ -14811,6 +14811,47 @@ fn dc_jtl4m__paste_special_operation_skip_blanks_and_worksheet_paste_special() {
     assert!(matches!(link, Err(AutoError::NotModelled { .. })));
 }
 
+/// Paste Special with an operation counts every pasted cell with what it held, or is refused before anything changes: a fixed
+/// array formula took the cell's place and lost the amount in it (paste-add of the reviewer's findings).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_operation_never_replaces_an_amount_with_a_copied_array_formula() {
+    let (host, model) = setup_session(
+        HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), HostOptions::default()).unwrap(),
+    );
+    fill(&host, (1, 1), &[&["3", "=5+2"], &["4", ""], &["", ""], &["", ""]]);
+    for (area, formula) in [("B2", "=5+2"), ("B3:B4", "=$A$1:$A$2")] {
+        invoke_kind(&model, &range(&model, area), "FormulaArray", InvokeKind::Put, vec![AutoValue::text(formula)]).unwrap();
+    }
+    let call = |address: &str, name: &str, args: Vec<AutoValue>| {
+        invoke_kind(&model, &range(&model, address), name, InvokeKind::Method, args)
+    };
+    let held = || ["C1", "C2", "C3", "C4", "D1"].map(|address| text(&model, &range(&model, address), "Formula"));
+    let (all, formulas, values) = (-4104, -4123, -4163);
+    // One array alone, one with an ordinary formula above it, a whole array, a part of one and all of them.
+    for from in ["B2", "B1:B2", "B3:B4", "B3", "B1:B4"] {
+        for part in [all, formulas] {
+            for operation in 2..=5 {
+                for old in [["40", "42", "60", "80"], ["", "", "", ""], ["=A1*2", "=A1*2", "=A1*2", "=A1*2"]] {
+                    fill(&host, (1, 3), &old.each_ref().map(std::slice::from_ref));
+                    let before = held();
+                    call(from, "Copy", vec![]).unwrap();
+                    let told = call("C1", "PasteSpecial", vec![AutoValue::I4(part), AutoValue::I4(operation)]);
+                    assert!(matches!(told, Err(AutoError::NotModelled { .. })), "{from} {part} {operation} {old:?}: {told:?}");
+                    assert_eq!(held(), before, "{from} {part} {operation}");
+                }
+            }
+        }
+    }
+    // Their values are ordinary amounts, and without an operation the array itself is pasted.
+    fill(&host, (1, 3), &[&["40"], &["42"], &["60"], &["80"]]);
+    call("B1:B4", "Copy", vec![]).unwrap();
+    call("C1", "PasteSpecial", vec![AutoValue::I4(values), AutoValue::I4(2)]).unwrap();
+    assert_eq!(held(), ["47", "49", "63", "84", ""]);
+    call("C1", "PasteSpecial", vec![AutoValue::I4(all)]).unwrap();
+    assert_eq!(held(), ["=5+2", "=5+2", "=$A$1:$A$2", "=$A$1:$A$2", ""]);
+}
+
 /// dc-jtl4m: Worksheets.Add Count, worksheet-scoped Names.Add and a Sort of one cell (its current region).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
