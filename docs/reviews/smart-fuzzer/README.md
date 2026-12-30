@@ -13,3 +13,4 @@ Each row links to a comparison repeated in a fresh Excel workbook. The commit id
 | Open | [A date in a report becomes 15 March 2023 instead of 2023-03-15](system-sections.md) when a later format section uses the system date or time | TEXT | `5af6e4300` |
 | Open | [An imported total is 8 instead of 5](xml-code-position.md) when a filter reads part of a code that starts with an emoji | FILTERXML | `5af6e4300` |
 | Open | [A time code that Excel rejects lets a report show a value](short-time.md) even when the invalid section is unused | TEXT | `5af6e4300` |
+| Open | [Two flags become one incomplete result](flag-pairs.md) when a formula splits adjacent country flags into columns | REGEXEXTRACT, REGEXTEST | `7633283bf` |

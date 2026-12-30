@@ -1,0 +1,5 @@
+=REGEXEXTRACT("🇿🇦🇳🇱",".\X",1)
+=REGEXEXTRACT("🇿🇦🇳",".\X")
+=REGEXTEST("🇿🇦🇳🇱","^.\X.\X$")
+=REGEXEXTRACT("🇿🇦🇳🇱","\X",1)
+=REGEXEXTRACT("🇿🇦",".\X")
