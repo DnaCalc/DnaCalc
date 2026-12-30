@@ -2484,6 +2484,79 @@ fn a_link_follows_on_after_the_workbook_was_kept_for_a_recovery() {
     }
 }
 
+/// A name brings what it reads of another workbook along, however it is made or changed: the first copy has the price.
+#[test]
+fn a_name_that_reads_another_workbook_saves_its_price() {
+    use calc_host::SkinIntent::{self, EnterCell, Rebuild, Redo, Undo};
+    use calc_host::value::CellKey;
+    use calc_host::{SheetChange, WorkbookCommand};
+    let first = "=[source.xlsx]Sheet1!$A$1";
+    let second = "=[source.xlsx]West!$B$1";
+    for (case, comment, other_first, change, expected) in [
+        ("plain", None, false, "", 129.),
+        ("comment", Some("Per unit"), false, "", 129.),
+        ("other link first", None, true, "", 129.),
+        ("comment, other link first", Some("Per unit"), true, "", 129.),
+        ("changed", None, false, "change", 213.),
+        ("changed back", None, false, "change undo", 129.),
+        ("changed again", None, false, "change undo redo", 213.),
+    ] {
+        let runtime = HostRuntime::new();
+        let [source, link] = ["source.xlsx", "link.xlsx"].map(|name| {
+            let bytes = Arc::new(MemorySource::new(calc_host::blank_package()));
+            let session = HostSession::open_named(bytes, &OpenPolicy::default(), HostOptions::default(), name).unwrap();
+            let id = runtime.adopt(Rc::new(RefCell::new(session)));
+            SkinHost::attach(runtime.clone(), id, false, HostProfile::new(HostKind::local())).unwrap()
+        });
+        let run = |host: &SkinHost, intent: SkinIntent| {
+            assert!(host.with_session(calc_skin::SelectionCause::Open, |session| session.dispatch(intent).accepted()), "{case}");
+            while host.advance() {}
+        };
+        let at = |host: &SkinHost, sheet: usize, row, column| {
+            let sheet = host.with_session(calc_skin::SelectionCause::Open, |session| session.host().sheets()[sheet].id());
+            CellKey::new(sheet, row, column).unwrap()
+        };
+        run(&source, EnterCell { at: at(&source, 0, 1, 1), text: "43".into() });
+        run(&source, SkinIntent::Command(WorkbookCommand::Sheet { sheet: None, change: SheetChange::Add { name: "West".into() } }));
+        run(&source, EnterCell { at: at(&source, 1, 1, 1), text: "53".into() });
+        run(&source, EnterCell { at: at(&source, 1, 1, 2), text: "71".into() });
+        let page = link.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut seq = 0;
+        let mut name = |change| {
+            seq += 1;
+            let stamp = page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+            let changes = vec![Change::Model(ModelChange::Name { scope: NameScope::Workbook, change })];
+            let (workbook, base) = (Some(stamp.workbook), Some(stamp.model));
+            page.commit(Batch { id: seq.to_string(), workbook, base, expects: vec![], selection_seq: None, label: None, changes }).unwrap();
+            while link.advance() {}
+        };
+        let other = || run(&link, EnterCell { at: at(&link, 0, 1, 2), text: "=[source.xlsx]West!A1+1".into() });
+        if other_first { other() }
+        name(NameChange::Define { name: "Price".into(), formula: first.into(), comment: comment.map(str::to_owned) });
+        run(&link, EnterCell { at: at(&link, 0, 1, 1), text: "=Price*3".into() });
+        if !other_first && change.is_empty() { other() }
+        for step in change.split_whitespace() {
+            match step {
+                "change" => name(NameChange::SetFormula { name: "Price".into(), formula: second.into(), comment: None }),
+                "undo" => run(&link, Undo),
+                _ => run(&link, Redo),
+            }
+        }
+        run(&link, Rebuild);
+        let mut file = Vec::new();
+        link.with_session(calc_skin::SelectionCause::Open, |session| session.save(&Default::default(), &mut file).unwrap());
+        let file = Arc::new(MemorySource::new(file));
+        let mut saved = HostSession::open_named(file, &OpenPolicy::default(), HostOptions::default(), "link.xlsx").unwrap();
+        assert!(saved.dispatch(Rebuild).accepted());
+        while saved.has_pending_calculation() {
+            saved.advance_calculation();
+        }
+        let cells = vec![CellKey::new(saved.host().sheets()[0].id(), 1, 1).unwrap()];
+        let shown = calc_host::project(saved.host(), &calc_host::ProjectionRequest { cells }).unwrap();
+        assert_eq!(shown.cells()[0].value().shown().and_then(|value| value.as_number()), Some(expected), "{case}");
+    }
+}
+
 /// A window whose workbook links to another one hears of each change there, also where nothing calculates while it looks: Undo
 /// and Redo bring their results along.
 #[test]
