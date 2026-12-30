@@ -1115,6 +1115,7 @@ fn modern_frame(svg: &mut String, chart: &ChartView, area: Area, [low, high]: [f
         names,
     };
     let Frame { x0, x1, y0, y1, .. } = frame;
+    plot_look(svg, chart, [x0, x1, y0, y1]);
     let ticks = frame.scale.ticks();
     if let Some(axis) = axis {
         let minor = minor_ticks(chart, axis.id, &frame.scale);
@@ -2850,6 +2851,11 @@ fn short_name(name: &str, size: f64, room: f64, rows: usize) -> String {
 /// The plot area's own fill and outline, behind its gridlines.
 fn plot_background(svg: &mut String, chart: &ChartView, (x0, y0): (f64, f64), (x1, y1): (f64, f64)) {
     note("plot-inside", [x0, y0, x1 - x0, y1 - y0]);
+    plot_look(svg, chart, [x0, x1, y0, y1]);
+}
+
+/// The same, for a plot whose place does not follow from the room of its axes' labels.
+fn plot_look(svg: &mut String, chart: &ChartView, [x0, x1, y0, y1]: [f64; 4]) {
     let paint = &chart.plot_paint;
     let fill = paint.fill.as_ref().filter(|_| !paint.no_fill);
     let line = paint.line.as_ref().filter(|_| !paint.no_line);
@@ -3711,6 +3717,7 @@ fn treemap_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
     let Some(series) = plot.series.first() else { return };
     let roots = hierarchy(series);
     let room = font_pixels(chart) / 11.;
+    plot_look(svg, chart, [area.left, area.right, area.top, area.bottom]);
     /// Draws `tiles` in `rect` under the `above` names that already stand at the head of its first tile.
     #[allow(clippy::too_many_arguments)]
     fn place(svg: &mut String, chart: &ChartView, series: &calc_host::chart::SeriesView, tiles: &[Tile], rect: Rect, root: Option<usize>, above: usize, room: f64) {
@@ -3765,6 +3772,7 @@ fn sunburst_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Ar
     }
     let (cx, cy) = ((area.left + area.right) / 2.0, (area.top + area.bottom) / 2.0);
     let radius = ((area.right - area.left).min(area.bottom - area.top) / 2.0 - 4.0).max(10.0);
+    plot_look(svg, chart, [area.left, area.right, area.top, area.bottom]);
     // Excel (dw3 Windows item 7): centre hole counts as one equal band beside the hierarchy rings.
     let step = radius / (rings + 1) as f64;
     let point = |r: f64, turn: f64| {
@@ -4027,6 +4035,7 @@ fn funnel_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area
     let names = modern_axis(chart, "catAx", "l");
     let room = if names.is_some_and(|id| axis_named(chart, id)) { 60.0 } else { 0.0 };
     let (x0, x1, y0, y1) = (area.left + room, area.right, area.top, area.bottom);
+    plot_look(svg, chart, [x0, x1, y0, y1]);
     // Excel draws no gridlines on a funnel, although its file and its object model can have them.
     if names.is_some_and(|id| axis_drawn(chart, id)) {
         modern_axis_line(svg, [x0, x0, y0, y1]);
@@ -4091,6 +4100,7 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
     let angle = |j: usize| (-90.0 + 360.0 * j as f64 / count as f64).to_radians();
     let at = |t: f64, j: usize| (cx + radius * t * angle(j).cos(), cy + radius * t * angle(j).sin());
     let fraction = |v: f64| scale.position(v);
+    plot_look(svg, chart, [area.left, area.right, area.top, area.bottom]);
     // Rings and spokes.
     if let Some(stroke) = gridline_stroke(chart, value_axis, true) {
         for t in minor_ticks(chart, value_axis, &scale).into_iter().filter_map(fraction) {
@@ -4189,6 +4199,7 @@ fn pie_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: &Area, 
     let area = &pie_room(chart, area);
     note("pie", [area.left, area.top, area.right - area.left, area.bottom - area.top]);
     if let (Some(second), Some(series)) = (&plot.second, plot.series.first()) {
+        plot_look(svg, chart, [area.left, area.right, area.top, area.bottom]);
         return pie_and_second(svg, chart, plot, (series, second), area, offset);
     }
     let doughnut = plot.kind == ChartKind::Doughnut;
@@ -4209,6 +4220,10 @@ fn pie_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: &Area, 
     let outer = ((area.right - area.left).min(area.bottom - area.top) / 2.0 / (1. + common)).max(1.0);
     let whole = outer * (1. + common);
     note("pie", [cx - whole, cy - whole, 2. * whole, 2. * whole]);
+    // Of several rings in one chart, the first one brings it.
+    if offset == 0 {
+        plot_look(svg, chart, [cx - whole, cx + whole, cy - whole, cy + whole]);
+    }
     let inner = if doughnut { outer * plot.hole } else { 0.0 };
     let ring = (outer - inner) / rings.len().max(1) as f64;
     let mut labels = String::new();
