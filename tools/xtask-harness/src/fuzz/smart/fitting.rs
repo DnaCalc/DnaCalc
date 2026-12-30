@@ -491,6 +491,23 @@ fn month_ends(function: &str, out: &mut [Value], rng: &mut Rng) {
     }
 }
 
+/// Two measurements of the same series. A gap on either side should
+/// leave a different pair out. One series may be laid out across a row.
+fn paired(rng: &mut Rng) -> [Value; 2] {
+    let n = 6 + rng.gen_range(7);
+    let first = rng.gen_range(n);
+    let second = (first + 1 + rng.gen_range(n - 1)) % n;
+    [first, second].map(|gap| {
+        let mut values: Vec<_> = (0..n).map(|_| hex_f64(whole(rng, 0, 100))).collect();
+        values[gap] = match rng.gen_range(3) {
+            0 => Value::Null,
+            1 => json!("pending"),
+            _ => json!(false),
+        };
+        super::ordinary::records(vec![values], rng.chance(0.5))
+    })
+}
+
 /// A part of `text`, by whole characters.
 fn part(text: &str, rng: &mut Rng) -> String {
     let letters: Vec<char> = text.chars().collect();
@@ -545,6 +562,15 @@ pub fn fit(spec: &MergedSpec, out: &mut [Value], rng: &mut Rng) {
     }
     if matches!(function, "EDATE" | "EOMONTH" | "DAYS360" | "DATEDIF" | "YEARFRAC") && rng.chance(0.45) {
         month_ends(function, out, rng);
+    }
+    if matches!(
+        function,
+        "SUMXMY2" | "SUMX2MY2" | "SUMX2PY2" | "CORREL" | "PEARSON" | "COVAR" | "COVARIANCE.P" | "COVARIANCE.S"
+        | "RSQ" | "SLOPE" | "INTERCEPT" | "STEYX"
+    ) && rng.chance(0.4) {
+        let [left, right] = paired(rng);
+        (out[0], out[1]) = (left, right);
+        return;
     }
     if let (Some(0), Some(1), Some(2)) = (named("database"), named("field"), named("criteria")) {
         let [table, field, criteria] = database(function == "DGET", rng);
@@ -1034,6 +1060,35 @@ mod tests {
                 } else if first < second {
                     reached[0] |= february(first);
                     reached[1] |= february(second);
+                }
+            }
+            assert_eq!(reached, [true, true], "{function}");
+        }
+    }
+
+    #[test]
+    fn paired_series_have_gaps_at_different_positions() {
+        use crate::fuzz::smart::excel;
+        for function in ["SUMXMY2", "COVARIANCE.S", "SLOPE"] {
+            let cases: Vec<_> = everyday_cases(function, 71)
+                .into_iter()
+                .filter(|case| {
+                    let Some(a) = super::rows(&case.args[0]) else { return false };
+                    let Some(b) = super::rows(&case.args[1]) else { return false };
+                    let paired: Vec<_> = a.iter().flatten().zip(b.iter().flatten())
+                        .map(|(x, y)| (super::number(x).is_some(), super::number(y).is_some()))
+                        .collect();
+                    paired.contains(&(true, false)) && paired.contains(&(false, true))
+                        && paired.iter().filter(|&&p| p == (true, true)).count() >= 4
+                })
+                .take(16)
+                .collect();
+            let answers = excel::ours(&cases, &excel::usual_settings());
+            let mut reached = [false; 2];
+            for (case, answer) in cases.iter().zip(answers) {
+                if super::number(&answer["value"]).is_some() {
+                    let rows = |i: usize| super::rows(&case.args[i]).unwrap().len();
+                    reached[usize::from(rows(0) != rows(1))] = true;
                 }
             }
             assert_eq!(reached, [true, true], "{function}");
