@@ -1,0 +1,13 @@
+# blank discount from zero to 100 | True:False:True/True:True:80/True
+Dim s, f
+Set s = ThisWorkbook.Worksheets("Data")
+s.Range("A1").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlBetween, "0", "100"
+s.Range("A1").Validation.IgnoreBlank = False
+r = IsEmpty(s.Range("A1").Value2) & ":" & s.Range("A1").Validation.IgnoreBlank & ":" & s.Range("A1").Validation.Value & "/"
+s.Range("C1").Value2 = 0
+If s.Range("A1").Validation.Value Then s.Range("C1").Value2 = 80 * (1 - s.Range("A1").Value2 / 100)
+f = ThisWorkbook.Path & "\discount.xlsm": ThisWorkbook.SaveCopyAs f
+Set s = Workbooks.Open(f).Worksheets("Data")
+r = r & IsEmpty(s.Range("A1").Value2) & ":" & s.Range("A1").Validation.Value & ":" & s.Range("C1").Value2 & "/"
+s.Range("A1").Value2 = 0
+r = r & s.Range("A1").Validation.Value
