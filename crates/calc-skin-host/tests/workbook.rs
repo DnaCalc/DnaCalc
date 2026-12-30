@@ -7615,6 +7615,68 @@ fn dc_zjsg_16__a_new_shape_looks_the_same_after_saving_and_opening() {
     assert_eq!(looks(&port(&second), there), held);
 }
 
+/// After a row is inserted, a title of a chart that the file holds shows the cell it is given, and still does in the saved file.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_title_of_the_file_is_linked_after_a_row_is_inserted() {
+    use calc_skin::ChartPart as Part;
+    let open = |bytes| {
+        let session = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let session = std::rc::Rc::new(std::cell::RefCell::new(session));
+        let runtime = calc_host::automation::HostRuntime::new();
+        let issued = runtime.adopt(session.clone());
+        let host = SkinHost::attach(runtime.clone(), issued, false, calc_host::portability::HostProfile::new(calc_host::portability::HostKind::local())).unwrap();
+        let sheet = Sheet::of(session.borrow().host().sheets()[0].id());
+        (runtime, session, host, sheet)
+    };
+    let run = |host: &SkinHost, sheet: Sheet, number: u64, change: ModelChange| {
+        let connection = port(host);
+        let stamp = connection.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        let done = connection.commit(revised(number, stamp, change));
+        while host.advance() {}
+        done
+    };
+    let titles = |host: &SkinHost, sheet: Sheet| {
+        let facts = *read_objects(&port(host), sheet).charts.pop().unwrap().design.unwrap();
+        let axis = &facts.axes[0];
+        [(facts.title.clone(), facts.title_formula.clone()), (axis.title.clone(), axis.title_formula.clone())]
+    };
+    let saved = |session: &std::rc::Rc<std::cell::RefCell<HostSession>>| {
+        let mut bytes = Vec::new();
+        session.borrow_mut().save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    };
+    let (_runtime, session, host, sheet) = open(blank_package());
+    let at = |sheet: Sheet, row, column| Key(sheet.0, sheet.1, row, column);
+    let texts = [(1, 1, "Item"), (1, 2, "Amount"), (2, 1, "East"), (2, 2, "12"), (1, 6, "Sales"), (2, 6, "Costs")];
+    for (number, (row, column, text)) in (1..).zip(texts) {
+        run(&host, sheet, number, ModelChange::Enter { at: at(sheet, row, column), text: text.into(), over: false }).unwrap();
+    }
+    let source = Area(at(sheet, 1, 1), at(sheet, 2, 2));
+    let insert = ModelChange::InsertChart { selected: source, chart: ChartChoice::Column, shown: Area(at(sheet, 6, 1), at(sheet, 30, 12)) };
+    run(&host, sheet, 9, insert).unwrap();
+
+    let (_runtime, session, host, sheet) = open(saved(&session));
+    let chart = read_objects(&port(&host), sheet).charts.pop().unwrap();
+    let axis = chart.design.unwrap().axes[0].id;
+    let SourceRef::Object { name, .. } = chart.source else { panic!("a chart is an object") };
+    let give = |number, part, formula: &str| {
+        let change = ChartEdit::Formula { part, formula: formula.into() };
+        run(&host, sheet, number, ModelChange::ChangeChart { sheet, name: name.clone(), change })
+    };
+    let row = ModelChange::InsertCells { selected: Area(at(sheet, 1, 1), at(sheet, 1, 1)), shift: InsertShift::EntireRow };
+    run(&host, sheet, 1, row).unwrap();
+    give(2, Part::Title, "=Sheet1!F2").unwrap();
+    give(3, Part::AxisTitle(axis), "=Sheet1!F3").unwrap();
+    let linked = [(Some("Sales".into()), Some("=Sheet1!$F$2".into())), (Some("Costs".into()), Some("=Sheet1!$F$3".into()))];
+    assert_eq!(titles(&host, sheet), linked);
+    // The file has no such row to name yet.
+    assert!(give(4, Part::Title, "=Sheet1!F1").is_err());
+    assert_eq!(titles(&host, sheet), linked);
+    let (_runtime, _session, again, there) = open(saved(&session));
+    assert_eq!(titles(&again, there), linked);
+}
+
 /// The formula bar gives a series other cells or another place, and lets a title show a cell that it then follows.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
