@@ -323,6 +323,20 @@ fn quantity_discounts(rng: &mut Rng) -> Vec<Value> {
 
 /// The arguments of an everyday call.
 pub fn arguments(spec: &MergedSpec, rng: &mut Rng) -> Vec<Value> {
+    if super::named::reads_formulas(&spec.function) {
+        let mut name = rng.pick(super::named::AGGREGATES).to_string();
+        match rng.gen_range(3) {
+            0 => name.make_ascii_lowercase(),
+            1 => name[1..].make_ascii_lowercase(),
+            _ => {}
+        }
+        let value = whole(rng, 1, 999);
+        let mut rows = vec![vec![value.clone()]];
+        if rng.chance(0.75) {
+            rows.push(vec![value]);
+        }
+        return vec![json!({"range": rows, "call": name})];
+    }
     if super::named::position(&spec.function).is_some() {
         return if spec.function == "GROUPBY" { super::groupby::arguments(rng) } else { with_aggregate(&spec.function, rng) };
     }

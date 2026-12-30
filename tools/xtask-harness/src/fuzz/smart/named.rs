@@ -6,6 +6,22 @@ use serde_json::{Value, json};
 
 pub(super) const AGGREGATES: &[&str] = &["SUM", "MAX", "MIN", "COUNT", "COUNTA", "AVERAGE"];
 
+/// These two readers need the actual contents of the cells on a sheet.
+pub(super) fn reads_formulas(function: &str) -> bool {
+    matches!(function, "FORMULATEXT" | "ISFORMULA")
+}
+
+/// Build a formula only from a known aggregate and a small integer, also
+/// when a mutation or a cut has changed the first cell of the range.
+pub(super) fn input_formula(function: &str, call: &Value, cell: &Value) -> Result<String, &'static str> {
+    let name = call.as_str().filter(|s| reads_formulas(function) && AGGREGATES.iter().any(|a| a.eq_ignore_ascii_case(s)))
+        .ok_or("a formula reader needs a known aggregate")?;
+    let n = crate::fuzz::rng::parse_hex_bits(cell).map(f64::from_bits)
+        .filter(|n| (0.0..=9999.0).contains(n) && n.fract() == 0.0)
+        .ok_or("the input formula needs a small integer")?;
+    Ok(format!("={name}({n})"))
+}
+
 /// MAP here pairs two lists. Other numbers of lists need a different position.
 pub(super) fn position(function: &str) -> Option<usize> {
     match function {
@@ -69,6 +85,36 @@ mod tests {
     use crate::fuzz::domain::DomainSpec;
     use crate::fuzz::rng::Rng;
     use crate::fuzz::smart::{excel, explore, functions, ordinary, visit};
+
+    #[test]
+    fn formula_readers_see_a_call_and_the_same_number_entered_directly() {
+        let all = functions(&crate::fuzz::hints::load_default_hints().unwrap());
+        let settings = excel::usual_settings();
+        let context = excel::invocation(&settings);
+        let n = crate::fuzz::rng::hex_f64(12.0);
+        for function in ["FORMULATEXT", "ISFORMULA"] {
+            assert!(all.iter().any(|s| s == function));
+            let args = vec![json!({"range": [[n], [n]], "call": "sUm"})];
+            let mut case = Case { function: function.into(), args, typed: 0, edge: false };
+            let (cells, formula) = case.alone().unwrap();
+            assert_eq!(cells["B1"], "=sUm(12)");
+            assert_eq!(cells["B2"], n);
+            assert_eq!(formula, format!("={function}(B1:B2)"));
+            assert!(explore::look(&case, &context).answer.starts_with("array:"));
+            let result = &excel::ours(std::slice::from_ref(&case), &settings)[0];
+            if function == "ISFORMULA" {
+                assert_eq!(result["spill"], json!([["logical:True"], ["logical:False"]]));
+            } else {
+                assert!(result["value"].as_str().unwrap().eq_ignore_ascii_case("text:=SUM(12)"));
+                assert_eq!(result["spill"][1][0], "error:NA");
+            }
+            case.args[0]["call"] = json!("SUM(A1)");
+            assert!(visit::held_back(&case).is_some());
+            case.args[0]["call"] = json!("sum");
+            case.args[0]["range"][0][0] = json!("12");
+            assert!(visit::held_back(&case).is_some());
+        }
+    }
 
     #[test]
     fn makearray_bounds_both_dimensions_after_mutation() {

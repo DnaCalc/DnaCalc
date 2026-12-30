@@ -133,6 +133,11 @@ impl Case {
     pub fn place(&self, sheet: &str, top: usize, cells: &mut Map<String, Value>) -> Result<String, String> {
         let mut column = 2;
         let named = super::named::operand(self)?;
+        if super::named::reads_formulas(&self.function)
+            && (self.args.len() != 1 || self.args[0].get("range").is_none() || self.size() > 64)
+        {
+            return Err("a formula reader needs one small range".to_owned());
+        }
         // Even TOCOL on a mutated input must fit the 64 rows read back.
         if self.has_branch()
             && (!super::blocks::reads_selected(&self.function) || self.edge || self.size() > 64)
@@ -163,7 +168,12 @@ impl Case {
             }
             for (r, row) in rows.iter().enumerate() {
                 for (c, value) in row.iter().enumerate() {
-                    if let Some(form) = argument_cell(value)? {
+                    let input = if (r, c) == (0, 0) && let Some(call) = arg.get("call") {
+                        Some(super::named::input_formula(&self.function, call, value)?)
+                    } else {
+                        argument_cell(value)?
+                    };
+                    if let Some(form) = input {
                         cells.insert(format!("{}{}", column_letters(column + c as u32), top + r), form.into());
                     }
                 }

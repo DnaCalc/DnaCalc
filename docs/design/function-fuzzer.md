@@ -51,6 +51,11 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    categories, filters, totals and both sort directions. MAP pairs two ranges, sometimes of different sizes.
    SCAN and REDUCE try a starting value, a blank cell or an omitted start.
 
+   FORMULATEXT and ISFORMULA read a formula on a sheet. The first cell calls a named
+   aggregate with a small integer, sometimes followed by a cell holding the same
+   number directly. Upper, lower and mixed case show how the function name is read
+   back. A cut or a mutation must keep a known aggregate and a small integer.
+
    REGEXTEST and REGEXEXTRACT get pairs of codes such as AB-007 and NY/315. The pattern
    can find both codes or pick out the parts of one. They also read adjacent country flags
    one character at a time, in whole clusters, or starting a cluster inside a flag.
