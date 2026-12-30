@@ -627,6 +627,8 @@ impl Build<'_> {
                 return Ok(());
             }
         }
+        let result = self.sample("places.ps1", pwsh(&format!("& '{}'", self.home().join("examples/places.ps1").display())));
+        self.outcome.note("PowerShell places of a table", result);
         let script = |path: &Path| pwsh(&format!("& '{}'", path.display()));
         let result = self.sample("loan.ps1", script(&self.home().join("examples/loan.ps1")));
         self.outcome.note("PowerShell loan", result);
