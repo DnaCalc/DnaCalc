@@ -1074,3 +1074,70 @@ fn saved_sort_column() {
         assert_eq!(first.to_bits(), 20_f64.to_bits());
     }
 }
+
+#[test]
+fn manual_fill() {
+    use calc_skin::query::Query;
+
+    let mut totals = Vec::new();
+    for action in ["range", "fill", "clipboard"] {
+        let (host, sheet) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let (b1, b2, b3, m1, k1) = (at(1, 2), at(2, 2), at(3, 2), at(1, 13), at(1, 11));
+        let put = |at, text: &str| Change::Model(ModelChange::Enter { at, text: text.into(), over: false });
+        let read = |key| {
+            let q = query::Cells { interest: Interest::Area(Area(key, key)) };
+            query::Cells::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap().body.cells.remove(0)
+        };
+        let number = |n: f64| RawValue::Number { bits: n.to_bits() };
+        let mut commit = edits(&host, &port);
+        commit(vec![put(at(1, 1), "1"), put(at(2, 1), "2"), put(at(3, 1), "3"), put(b1, "=A1*2")]).unwrap();
+        port.run(Operation::SetCalculation(CalculationMode::Manual)).unwrap();
+        while host.advance() {}
+        commit(vec![put(at(1, 1), "10")]).unwrap();
+        assert_eq!(read(b1).shown.value, number(2.));
+        let workbook = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+        match action {
+            "range" => for k in [b2, b3] {
+                commit(vec![Change::Model(ModelChange::CopyRange {
+                    from: Area(b1, b1), to: Area(k, k), alert_before_overwriting: false,
+                })]).unwrap();
+            },
+            "fill" => commit(vec![Change::Model(ModelChange::FillRange {
+                selected: Area(b1, b3), direction: FillDirection::Down,
+            })]).unwrap(),
+            _ => {
+                port.run(Operation::CopyCells { workbook, copy: 1, from: Area(b1, b1) }).unwrap();
+                commit(vec![Change::Model(ModelChange::PasteCopied {
+                    copy: 1, to: Area(b2, b3),
+                    contents: PasteContents::Special {
+                        part: PastePart::All, transpose: false, skip_blanks: false, arithmetic: None,
+                    },
+                })]).unwrap();
+            }
+        }
+        assert_eq!(read(b2).input, "=A2*2");
+        assert_eq!(read(b3).input, "=A3*2");
+        commit(vec![put(m1, "=B2+B3")]).unwrap();
+        let values = [b2, b3, m1].map(|k| read(k).shown.value);
+        port.run(Operation::CopyCells { workbook, copy: 2, from: Area(m1, m1) }).unwrap();
+        commit(vec![Change::Model(ModelChange::PasteCopied {
+            copy: 2, to: Area(k1, k1), contents: PasteContents::Values,
+        })]).unwrap();
+        port.run(Operation::Calculate { scope: SourceRef::Workbook }).unwrap();
+        while host.advance() {}
+        assert_eq!(read(m1).shown.value, number(10.));
+        let saved = host.with_session(SelectionCause::Open, |book| {
+            let mut bytes = vec![];
+            book.save(&Default::default(), &mut bytes).unwrap();
+            bytes
+        });
+        let book = HostSession::open(Arc::new(MemorySource::new(saved)), &Default::default(), Default::default()).unwrap();
+        let key = CellKey::new(book.host().sheets()[0].id(), 1, 11).unwrap();
+        let literal = book.host().model().cell(key);
+        println!("{action}: B2 B3 M1 {:?}, reopened K1 {literal:?}", values.each_ref().map(|v| v.display()));
+        totals.push((values, literal == calc_host::interpret_entry("4").unwrap().as_ref()));
+    }
+    assert_eq!(totals, vec![([2., 2., 4.].map(|n: f64| RawValue::Number { bits: n.to_bits() }), true); 3]);
+}

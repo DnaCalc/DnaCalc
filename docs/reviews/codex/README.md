@@ -20,6 +20,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [A space in a sheet name drops both sales from a named total](quoted-sales.md), saving 0 instead of 46 with IFERROR | DNA Calc 487f6c21b |
 | Open | [A copied order picks up the wrong price code](price-code.md) when only the letter case differs, saving a payment of 0 instead of 94 | DNA Calc 0f184a1ae |
 | Open | [Classic Sort calculates a moved amount in Manual](manual-sort.md), so Paste Values saves 50 instead of 100 | DNA Calc 2bba8acff |
+| Open | [Fill Down and clipboard Paste calculate early in Manual](manual-fill.md), so a new total saves as 10 instead of 4 | DNA Calc 727c33869 |
 | Open | [A text box linked to A2 shows and saves A3 instead](box-amount.md) after a row insertion, so a macro doubles 93 instead of 42 | DNA Calc c9239e7d0 |
 | Open | [Reopening in Manual lets 77 through a Stop rule](manual-list.md) for a list of 2 and 4 or a maximum of 2, in XLSX and XLSB | DNA Calc 0534775be |
 | Open | [Exporting a table hides a price error from SUM](table-error.md), giving 17 even when the source total is #DIV/0! | DNA Calc 588c3093f |
