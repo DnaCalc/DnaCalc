@@ -71,6 +71,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [The same filter on two tables leaves 48 instead of 5](second-filter.md) until the second filter is applied again or calculation is rebuilt | DNA Calc 8404e2875 |
 | Open | [A page add-in disappears when passed through LET or LAMBDA](page-value.md) and IFERROR gives 0 instead of 47 | DNA Calc 588c3093f |
 | Open | [A space changes which code a filter finds](filter-tilde.md), giving a subtotal of 12 instead of 24 with the right row count | DNA Calc 851ef0fbf |
+| Open | [A saved link loses the name of a new price sheet](added-link-sheet.md), so a total of 121 cannot recalculate without the source workbook | DNA Calc 8329dced3 |
 | Repaired [7b845bb04][batch] | [COUNT gives zero for a named range across sheets](named-span.md) even when the direct reference counts four numbers | DNA Calc ef08af54e |
 | Open | [Changing a caption changes the text of VBA code on reopen](form-caption.md) in a standalone Windows-1252 form | CalcForms 3c6bba2 |
 | Open | [Pasting a table heading and formula together keeps the old number](paste-header.md) in manual mode if the heading is Total and the old formula uses SUBTOTAL | DNA Calc 8404e2875 |

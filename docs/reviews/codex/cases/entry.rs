@@ -456,13 +456,13 @@ fn undefined_response() {
     assert_eq!(zero, [Unknown, Rises]);
 }
 
-fn linked_windows() -> [WireSession; 2] {
+fn open_pair(sales: Vec<u8>, summary: Vec<u8>) -> [WireSession; 2] {
     use calc_host::portability::{HostKind, HostProfile};
     use std::{cell::RefCell, rc::Rc};
 
     let runtime = calc_host::automation::HostRuntime::new();
-    ["sales.xlsx", "summary.xlsx"].map(|name| {
-        let bytes = Arc::new(MemorySource::new(blank_package()));
+    [("sales.xlsx", sales), ("summary.xlsx", summary)].map(|(name, file)| {
+        let bytes = Arc::new(MemorySource::new(file));
         let session = HostSession::open_named(bytes, &Default::default(), Default::default(), name).unwrap();
         let id = runtime.adopt(Rc::new(RefCell::new(session)));
         let host = SkinHost::attach(runtime.clone(), id, false, HostProfile::new(HostKind::local())).unwrap();
@@ -627,6 +627,67 @@ fn saved_link_price() {
         totals.map(f64::to_bits)
     });
     assert_eq!(results, [[34f64.to_bits(); 2]; 4]);
+}
+
+fn linked_windows() -> [WireSession; 2] {
+    open_pair(blank_package(), blank_package())
+}
+
+#[test]
+fn added_link_sheet() {
+    use calc_host::{ProjectedValue, ProjectionRequest, SheetChange, SkinIntent, WorkbookCommand};
+
+    let save = |window: &WireSession| {
+        let mut file = Vec::new();
+        window.host().with_session(SelectionCause::Open, |s| s.save(&Default::default(), &mut file).unwrap());
+        file
+    };
+    let enter = |window: &WireSession, sheet, column, text: &str| {
+        run(window, SkinIntent::EnterCell { at: linked_cell(window, sheet, 1, column), text: text.into() });
+    };
+    let add_rates = |source: &WireSession| {
+        run(source, SkinIntent::Command(WorkbookCommand::Sheet {
+            sheet: None, change: SheetChange::Add { name: "Rates".into() },
+        }));
+        enter(source, 1, 1, "29");
+    };
+    for early in [true, false] {
+        let [source, summary] = linked_windows();
+        enter(&source, 0, 1, "17");
+        if early { add_rates(&source); }
+        enter(&summary, 0, 1, "=[sales.xlsx]Sheet1!A1*2");
+        let [sales, orders] = [source, summary].map(|window| save(&window));
+        let [source, summary] = open_pair(sales, orders);
+        settle(&source);
+        settle(&summary);
+        if !early { add_rates(&source); }
+        settle(&summary);
+        enter(&summary, 0, 2, "=[sales.xlsx]Rates!A1*3");
+        enter(&summary, 0, 3, "=A1+B1");
+        run(&summary, SkinIntent::Rebuild);
+        let expected = [34f64, 87., 121.].map(f64::to_bits);
+        let cells = [1, 2, 3].map(|c| linked_cell(&summary, 0, 1, c));
+        assert_eq!(summary.host().read_session(|s| cells.map(|k| calculated(s, k).to_bits())).unwrap(), expected);
+        let file = save(&summary);
+        drop(summary);
+        drop(source);
+
+        let mut saved = HostSession::open_named(
+            Arc::new(MemorySource::new(file)), &Default::default(), Default::default(), "summary.xlsx",
+        ).unwrap();
+        let cells = [1, 2, 3].map(|c| CellKey::new(saved.host().sheets()[0].id(), 1, c).unwrap());
+        assert_eq!(saved.host().shown_formula(cells[1]).as_deref(), Some("=[sales.xlsx]Rates!A1*3"));
+        assert!(saved.dispatch(SkinIntent::Rebuild).accepted());
+        while saved.has_pending_calculation() { saved.advance_calculation(); }
+        let page = calc_host::project(saved.host(), &ProjectionRequest { cells: cells.to_vec() }).unwrap();
+        let numbers = page.cells().iter().map(|cell| match cell.value() {
+            ProjectedValue::Calculated { value, .. } => value.as_number(),
+            ProjectedValue::NotModeled { refusal, .. } => { println!("{refusal:?}"); None }
+            other => panic!("expected a calculated value, got {other:?}"),
+        }).collect::<Vec<_>>();
+        println!("Rates before first link={early}, summary alone: {numbers:?}");
+        assert_eq!(numbers.into_iter().map(|n| n.map(f64::to_bits)).collect::<Vec<_>>(), expected.map(Some));
+    }
 }
 
 fn enter(book: &mut HostSession, at: CellKey, text: &str) {
