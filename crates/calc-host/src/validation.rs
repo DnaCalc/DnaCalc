@@ -777,7 +777,7 @@ impl HostState {
         use calc_doc_model::{ArrayFormula, ArrayKind, FormulaText, OpBatch, WorkbookOp};
         let operation = |(at, input): (CellKey, Option<&CellInput>)| Ok(match input {
             Some(CellInput::Formula(f)) => {
-                let file = calc_doc::file_form(f, self.model.definitions().names())
+                let file = calc_doc::file_form_on_sheet(f, &self.model, at.sheet())
                     .map_err(|_| unavailable("The candidate formula cannot be read."))?;
                 let f = FormulaText::with_form(
                     calc_value::ExcelText::from_utf16_code_units(file.text),

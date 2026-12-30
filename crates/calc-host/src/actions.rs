@@ -2541,10 +2541,10 @@ pub(crate) fn conditional_edits(
                         .collect(),
                 ))
                 .map_err(|e| e.to_string())?;
-                let form = crate::file_form_with_links(
+                let form = crate::file_form_on_sheet(
                     &text,
-                    host.model().definitions().names(),
-                    &host.model().definitions().external_file_names(),
+                    host.model(),
+                    sheet,
                 )
                 .map_err(|e| format!("Conditional formula is unavailable: {e:?}"))?;
                 converted.push(
@@ -2644,10 +2644,10 @@ pub(crate) fn conditional_edits(
                             ),
                         )
                         .map_err(|e| e.to_string())?;
-                        let form = crate::file_form_with_links(
+                        let form = crate::file_form_on_sheet(
                             &text,
-                            host.model().definitions().names(),
-                            &host.model().definitions().external_file_names(),
+                            host.model(),
+                            sheet,
                         )
                         .map_err(|e| format!("Conditional formula is unavailable: {e:?}"))?;
                         *formula = String::from_utf16_lossy(&form.text)
