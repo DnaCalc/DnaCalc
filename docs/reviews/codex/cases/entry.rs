@@ -1221,3 +1221,62 @@ fn replace_price() {
     }
     assert!(wrong.is_empty(), "changing only Old to New changed the price: {wrong:?}");
 }
+
+#[test]
+fn find_total() {
+    use calc_skin::query::Query;
+
+    let total = "=SUM(A2:A4+1)";
+    let mut wrong = vec![];
+    for price in ["=SUM(A3+1)", "=SUM(@A2:A4+1)"] {
+        let (host, sheet) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut commit = edits(&host, &port);
+        let key = |r, c| Key(sheet.0, sheet.1, r, c);
+        let (c3, d3) = (key(3, 3), key(3, 4));
+        for (at, text) in [(key(2, 1), "7"), (key(3, 1), "19"), (key(4, 1), "29"), (c3, price), (d3, total)] {
+            commit(vec![Change::Model(ModelChange::Enter { at, text: text.into(), over: false })]).unwrap();
+        }
+        let scope = FindScope { sheet, areas: vec![Area(c3, d3)] };
+        let options = |text: &str, entire_cell| FindOptions {
+            text: text.into(), within: FindWithin::Sheet, order: FindOrder::ByRows,
+            look_in: FindLookIn::Formulas, match_case: true, entire_cell,
+        };
+        let find = |text, whole| {
+            let q = query::FindIn { offset: 0, scope: scope.clone(), options: options(text, whole) };
+            let found = query::FindIn::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap().body;
+            assert!(!found.partial);
+            found.cells.into_iter().map(|m| (m.at, m.formula, m.value)).collect::<Vec<_>>()
+        };
+        let list = find("SUM", false);
+        assert_eq!(list, [(c3, price.into(), "20".into()), (d3, total.into(), "58".into())]);
+        let prices = find(price, true);
+        let totals = find(total, true);
+        println!("{price}: price matches {prices:?}, total matches {totals:?}");
+        commit(vec![Change::Model(ModelChange::Replace {
+            scope: scope.clone(), options: options(total, true), replacement: "=SUM(A2:A4)".into(), only: None,
+        })]).unwrap();
+        let changed = find("SUM", false);
+        port.run(Operation::Undo).unwrap();
+        while host.advance() {}
+        assert_eq!(find("SUM", false), list);
+        port.run(Operation::Redo).unwrap();
+        while host.advance() {}
+        assert_eq!(find("SUM", false), changed);
+        let bytes = host.with_session(SelectionCause::Open, |b| {
+            let mut bytes = vec![];
+            b.save(&Default::default(), &mut bytes).unwrap();
+            bytes
+        });
+        let mut book = HostSession::open(Arc::new(MemorySource::new(bytes)), &Default::default(), Default::default()).unwrap();
+        assert!(book.dispatch(calc_host::SkinIntent::Rebuild).accepted());
+        while book.has_pending_calculation() { book.advance_calculation(); }
+        let saved = [3, 4].map(|c| calculated(&book, CellKey::new(book.host().sheets()[0].id(), 3, c).unwrap()));
+        println!("After Replace All: {changed:?}, reopened: {saved:?}");
+        if prices != list[..1] || totals != list[1..] || changed != [list[0].clone(), (d3, "=SUM(A2:A4)".into(), "55".into())]
+            || saved.map(f64::to_bits) != [20f64.to_bits(), 55f64.to_bits()] {
+            wrong.push(price);
+        }
+    }
+    assert!(wrong.is_empty(), "only D3 matches the entire formula: {wrong:?}");
+}
