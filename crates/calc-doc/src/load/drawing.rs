@@ -53,6 +53,7 @@ impl Node {
 const LINE_BREAK: char = '\u{b}';
 
 /// The text of a legacy drawing's `textbox`. The line ends and indents of the markup are spaces, and a `<br>` ends a line.
+/// Any other space, such as a nonbreaking one, is text.
 fn legacy_text(textbox: &Node) -> Option<String> {
     fn text(node: &Node, out: &mut String) {
         out.push_str(&node.text);
@@ -63,9 +64,9 @@ fn legacy_text(textbox: &Node) -> Option<String> {
     let mut whole = String::new();
     text(textbox, &mut whole);
     let lines: Vec<String> =
-        whole.split(LINE_BREAK).map(|line| line.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+        whole.split(LINE_BREAK).map(|line| line.split_ascii_whitespace().collect::<Vec<_>>().join(" ")).collect();
     let text = lines.join("\n");
-    (!text.trim().is_empty()).then_some(text)
+    (!text.trim_ascii().is_empty()).then_some(text)
 }
 
 fn tree(events: &mut Events<'_>, start: crate::xml::XmlElement) -> Result<Node, LoadError> {
@@ -419,7 +420,7 @@ fn vml_font(textbox: &Node) -> Option<ControlFont> {
     /// Whether `node` holds text, after its elements down to the first text went to `path`.
     fn first_text<'a>(node: &'a Node, path: &mut Vec<&'a Node>) -> bool {
         path.push(node);
-        if !node.text.trim().is_empty() || node.children.iter().any(|child| first_text(child, path)) {
+        if !node.text.trim_ascii().is_empty() || node.children.iter().any(|child| first_text(child, path)) {
             return true;
         }
         path.pop();
