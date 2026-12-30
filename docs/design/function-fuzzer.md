@@ -54,6 +54,10 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    REGEXTEST and REGEXEXTRACT get pairs of codes such as AB-007 and NY/315. The pattern
    can find both codes or pick out the parts of one. They also read adjacent country flags
    one character at a time, in whole clusters, or starting a cluster inside a flag.
+   FILTERXML gets orders with repeated fields and labels in two languages. A path can read
+   the language attribute directly or use XPath's `lang()` to include inherited languages.
+   A document with a path counts as everyday up to the length of a single Excel text
+   literal. Just the tags of a few orders can take more than the usual 100 bytes.
 
    A blank can look like zero once the result reaches a cell. To see the value before that,
    `branch` puts the selection inside the formula, for example `=COUNT(IFNA(#N/A,B1:B3))`.

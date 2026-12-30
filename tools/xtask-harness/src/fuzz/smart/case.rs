@@ -209,6 +209,14 @@ impl Case {
                 _ => true,
             }
         }
+        // A few items plus their tags easily take more than 100 bytes. Count
+        // a short document with a path as everyday up to one Excel literal.
+        if !self.edge && self.function == "FILTERXML"
+            && let [Value::String(xml), Value::String(path)] = self.args.as_slice()
+            && xml.starts_with('<') && xml.ends_with('>') && path.starts_with('/')
+        {
+            return xml.encode_utf16().take(256).count() <= 255 && path.len() <= 100;
+        }
         !self.edge && self.args.iter().all(plain)
     }
 }
@@ -226,6 +234,22 @@ mod tests {
         let (cells, formula) = case.alone().unwrap();
         assert_eq!(formula, "=SUMIF(B1:D1,\">1\",XFD1)");
         assert_eq!((cells.len(), cells.contains_key("XFD1")), (4, true));
+        assert!(!case.ordinary());
+    }
+
+    #[test]
+    fn a_small_document_and_its_path_count_as_everyday() {
+        let mut case = Case {
+            function: "FILTERXML".into(),
+            args: vec![json!(format!("<list>{}</list>", "<order id='3'>Book</order>".repeat(5))), json!("//order")],
+            typed: 0,
+            edge: false,
+        };
+        assert!(case.ordinary());
+        case.args[1] = Value::Null;
+        assert!(!case.ordinary());
+        case.args[1] = json!("//order");
+        case.args[0] = json!(format!("<list>{}</list>", "📦".repeat(125)));
         assert!(!case.ordinary());
     }
 

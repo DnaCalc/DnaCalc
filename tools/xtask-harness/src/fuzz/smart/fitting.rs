@@ -314,11 +314,37 @@ fn xml_orders(rng: &mut Rng) -> [Value; 2] {
     [xml.into(), format!("//order[{test}]/@amount").into()]
 }
 
+/// Each product has a label in the default language and one translation.
+/// Only the translation has its own language attribute.
+fn xml_labels(rng: &mut Rng) -> [Value; 2] {
+    let &(lang, book, pen) = rng.pick(&[
+        ("fr", "Livre", "Stylo"), ("de", "Buch", "Stift"), ("es", "Libro", "Bolígrafo"), ("it", "Libro", "Penna"),
+    ]);
+    let tag = rng.pick(&["name", "title", "label"]);
+    let region = rng.pick(&["en-GB", "en-US", "en-AU"]);
+    let mut list = format!("<list xml:lang='{region}'>");
+    for (original, translation) in [("Book", book), ("Pen", pen)] {
+        list.push_str(&format!("<{tag}>{original}</{tag}><{tag} xml:lang='{lang}'>{translation}</{tag}>"));
+    }
+    list.push_str("</list>");
+    let test = match rng.gen_range(5) {
+        0 => "not(@xml:lang)".to_owned(),
+        4 => format!("@xml:lang='{lang}'"),
+        1 => format!("lang('{lang}')"),
+        2 => format!("lang('{region}')"),
+        _ => "lang('en')".to_owned(),
+    };
+    [list.into(), format!("//{tag}[{test}]").into()]
+}
+
 /// A list and a path into it. Put plain and signed numbers in the same list
 /// so a comparison in the path can select a different set than one on the sheet.
 fn xml(rng: &mut Rng) -> [Value; 2] {
     if rng.chance(0.25) {
         return xml_orders(rng);
+    }
+    if rng.chance(0.16) {
+        return xml_labels(rng);
     }
     let &(namespace, prefix) =
         rng.pick(&[("", ""), ("", ""), (" xmlns='urn:list'", ""), (" xmlns:p='urn:list'", "p:")]);
@@ -967,6 +993,36 @@ mod tests {
             assert!(answers.iter().any(|answer| answer["value"].as_str().is_some_and(|s| s.starts_with(kind))));
         }
         assert!(answers.iter().any(|a| a["spill"].is_null() && a["value"].as_str().is_some_and(|s| s.starts_with("0x"))));
+    }
+
+    #[test]
+    fn xml_labels_include_direct_and_inherited_language_tests() {
+        use crate::fuzz::smart::excel;
+        let mut rng = Rng::from_seed(11);
+        let cases: Vec<_> = (0..64)
+            .map(|_| Case { function: "FILTERXML".into(), args: super::xml_labels(&mut rng).to_vec(), typed: 0, edge: false })
+            .collect();
+        let answers = excel::ours(&cases, &excel::usual_settings());
+        let mut reached = [false; 4];
+        for (case, answer) in cases.iter().zip(answers) {
+            let path = case.args[1].as_str().unwrap();
+            let list = case.args[0].as_str().unwrap();
+            assert_eq!(list.matches("xml:lang=").count(), 3);
+            if path.contains("not(@xml:lang)") {
+                assert_eq!(answer["spill"], serde_json::json!([["text:Book"], ["text:Pen"]]));
+                reached[3] = true;
+            } else if path.contains("@xml:lang") {
+                assert_eq!(answer["spill"].as_array().unwrap().len(), 2);
+                let word = answer["value"].as_str().unwrap().strip_prefix("text:").unwrap();
+                let condition = path.split_once('@').unwrap().1.trim_end_matches(']');
+                assert!(list.contains(&format!("{condition}>{word}</")));
+                reached[0] = true;
+            } else {
+                assert!(path.contains("[lang("));
+                reached[if path.contains("lang('en") { 1 } else { 2 }] = true;
+            }
+        }
+        assert_eq!(reached, [true; 4]);
     }
 
     #[test]
