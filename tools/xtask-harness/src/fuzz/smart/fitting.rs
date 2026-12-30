@@ -459,6 +459,22 @@ fn ranks(function: &str, rng: &mut Rng) -> [Value; 2] {
     [json!({"range": sales}), selectors]
 }
 
+/// Move between February's last day and the end of a longer month. The
+/// existing day-count and unit choices still apply to the same pair.
+fn month_ends(function: &str, out: &mut [Value], rng: &mut Rng) {
+    let february = 12 * rng.gen_i64_inclusive(90, 135) + 1;
+    let end = |month| hex_f64(month_start(month + 1) - 1.0);
+    let offset = *rng.pick(&[-13, -6, -2, -1, 1, 2, 6, 11]);
+    let other = february + offset;
+    if matches!(function, "EDATE" | "EOMONTH") {
+        out[0] = end(other);
+        out[1] = hex_f64(-offset as f64);
+    } else {
+        out[0] = end(february.min(other));
+        out[1] = end(february.max(other));
+    }
+}
+
 /// A part of `text`, by whole characters.
 fn part(text: &str, rng: &mut Rng) -> String {
     let letters: Vec<char> = text.chars().collect();
@@ -510,6 +526,9 @@ pub fn fit(spec: &MergedSpec, out: &mut [Value], rng: &mut Rng) {
         let [data, choices] = ranks(function, rng);
         (out[0], out[1]) = (data, choices);
         return;
+    }
+    if matches!(function, "EDATE" | "EOMONTH" | "DAYS360" | "DATEDIF" | "YEARFRAC") && rng.chance(0.45) {
+        month_ends(function, out, rng);
     }
     if let (Some(0), Some(1), Some(2)) = (named("database"), named("field"), named("criteria")) {
         let [table, field, criteria] = database(function == "DGET", rng);
@@ -971,6 +990,31 @@ mod tests {
                 }
             }
             assert_eq!(directions, [true, true], "{function}");
+        }
+    }
+
+    #[test]
+    fn february_is_reached_from_longer_months_in_both_directions() {
+        use crate::fuzz::smart::excel;
+        let february = |day: f64| (90..=135).any(|year| day == month_start(year * 12 + 2) - 1.0);
+        for function in ["EDATE", "EOMONTH", "DATEDIF", "YEARFRAC", "DAYS360"] {
+            let cases = everyday_cases(function, 29);
+            let mut reached = [false; 2];
+            let answers = excel::ours(&cases, &excel::usual_settings());
+            for (case, answer) in cases.iter().zip(&answers) {
+                let Some(first) = super::number(&case.args[0]) else { continue };
+                let Some(second) = super::number(&case.args[1]) else { continue };
+                let Some(value) = super::number(&answer["value"]) else { continue };
+                if matches!(function, "EDATE" | "EOMONTH") {
+                    if february(value) && second != 0.0 {
+                        reached[usize::from(second > 0.0)] = true;
+                    }
+                } else if first < second {
+                    reached[0] |= february(first);
+                    reached[1] |= february(second);
+                }
+            }
+            assert_eq!(reached, [true, true], "{function}");
         }
     }
 
