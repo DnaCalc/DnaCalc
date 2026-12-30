@@ -1366,12 +1366,16 @@ fn prepare_project_compiled(
     let mut sheets = BTreeSet::new();
     let mut documents = Vec::new();
     let mut workbook = false;
-    let named_pages = calcforms::named_pages(form_designs.values());
+    let page_modules: Vec<_> = modules
+        .iter()
+        .map(|module| calcforms::PageModule { name: &module.name, form: is_form(&module), source: &module.source })
+        .collect();
+    let sources = calcforms::pages_by_name(&page_modules, form_designs);
     let own_control = modules.iter().any(|module| module.name.eq_ignore_ascii_case("Control"));
     let modules = modules
         .iter()
-        .map(|module| {
-            let source = calcforms::pages_by_name(&module.source, &named_pages);
+        .zip(sources)
+        .map(|(module, source)| {
             let kind = match module.target {
                 ModuleTarget::Standard => ModuleKind::Standard,
                 ModuleTarget::Class => ModuleKind::Class,
