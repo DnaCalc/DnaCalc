@@ -279,9 +279,47 @@ fn intersecting(count: bool, out: &mut [Value], rng: &mut Rng) {
     }
 }
 
+/// An order can have several tags or quantities. Only one of them
+/// satisfies the filter. Try it first, then last, and sometimes leave
+/// another order without the field at all.
+fn xml_orders(rng: &mut Rng) -> [Value; 2] {
+    let (field, miss, hit, test) = if rng.chance(0.5) {
+        let &(a, b) = rng.pick(&[("Red", "Blue"), ("Open", "Paid"), ("New", "Used")]);
+        ("tag", a.to_owned(), b.to_owned(), format!("tag!='{a}'"))
+    } else {
+        let limit = rng.gen_i64_inclusive(2, 20);
+        let low = rng.gen_i64_inclusive(1, limit - 1).to_string();
+        let high = rng.gen_i64_inclusive(limit + 1, 40).to_string();
+        if rng.chance(0.5) {
+            ("qty", low, high, format!("qty>{limit}"))
+        } else {
+            ("qty", high, low, format!("qty<{limit}"))
+        }
+    };
+    let pair = if rng.chance(0.5) { vec![&hit, &miss] } else { vec![&miss, &hit] };
+    let mut records = vec![pair, vec![&hit], vec![&miss]];
+    if rng.chance(0.5) {
+        records.push(Vec::new());
+    }
+    let mut xml = String::from("<list>");
+    for fields in records {
+        let amount = rng.gen_i64_inclusive(10, 999);
+        xml += &format!("<order amount='{amount}'>");
+        for value in fields {
+            xml += &format!("<{field}>{value}</{field}>");
+        }
+        xml += "</order>";
+    }
+    xml += "</list>";
+    [xml.into(), format!("//order[{test}]/@amount").into()]
+}
+
 /// A list and a path into it. Put plain and signed numbers in the same list
 /// so a comparison in the path can select a different set than one on the sheet.
 fn xml(rng: &mut Rng) -> [Value; 2] {
+    if rng.chance(0.25) {
+        return xml_orders(rng);
+    }
     let &(namespace, prefix) =
         rng.pick(&[("", ""), ("", ""), (" xmlns='urn:list'", ""), (" xmlns:p='urn:list'", "p:")]);
     let tag = format!("{prefix}{}", rng.pick(&["item", "price", "entry"]));
@@ -764,6 +802,24 @@ mod tests {
             assert!(answers.iter().any(|answer| answer["value"].as_str().is_some_and(|s| s.starts_with(kind))));
         }
         assert!(answers.iter().any(|a| a["spill"].is_null() && a["value"].as_str().is_some_and(|s| s.starts_with("0x"))));
+    }
+
+    #[test]
+    fn xml_filters_repeat_the_field_inside_an_order() {
+        use crate::fuzz::smart::excel;
+        let cases: Vec<_> = everyday_cases("FILTERXML", 39)
+            .into_iter()
+            .filter(|c| c.args[0].as_str().is_some_and(|s| s.contains("<order ")))
+            .collect();
+        let answers = excel::ours(&cases, &excel::usual_settings());
+        for (field, op) in [("tag", "!="), ("qty", ">"), ("qty", "<")] {
+            let adjacent = format!("</{field}><{field}>");
+            assert!(cases.iter().zip(&answers).any(|(case, answer)| {
+                case.args[0].as_str().is_some_and(|s| s.contains(&adjacent))
+                    && case.args[1].as_str().is_some_and(|s| s.contains(op))
+                    && super::number(&answer["value"]).is_some()
+            }), "{field} {op}");
+        }
     }
 
     #[test]
