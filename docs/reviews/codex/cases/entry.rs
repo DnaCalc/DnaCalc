@@ -1141,3 +1141,83 @@ fn manual_fill() {
     }
     assert_eq!(totals, vec![([2., 2., 4.].map(|n: f64| RawValue::Number { bits: n.to_bits() }), true); 3]);
 }
+
+#[test]
+fn replace_price() {
+    use calc_host::{FormulaForm, SkinIntent, value::GridArea};
+    use calc_skin::query::Query;
+
+    let open = |bytes| HostSession::open(
+        Arc::new(MemorySource::new(bytes)), &Default::default(), Default::default(),
+    ).unwrap();
+    let mut book = open(blank_package());
+    let sheet = book.host().sheets()[0].id();
+    let entries = [(2, 1, "7"), (3, 1, "19"), (4, 1, "29"), (3, 3, "=SUM(A2:A4*2)+N(\"Old\")")]
+        .map(|(r, c, t)| (GridArea::cell(CellKey::new(sheet, r, c).unwrap()), t.to_owned()));
+    assert!(book.dispatch(SkinIntent::EnterEntries {
+        entries: entries.to_vec(), form: FormulaForm::Legacy, regional: false,
+    }).accepted());
+    while book.has_pending_calculation() { book.advance_calculation(); }
+    let mut original = vec![];
+    book.save(&Default::default(), &mut original).unwrap();
+
+    let mut wrong = vec![];
+    for action in ["type", "one", "all"] {
+        let book = open(original.clone());
+        let sheet = Sheet::of(book.host().sheets()[0].id());
+        let at = Key(sheet.0, sheet.1, 3, 3);
+        let host = SkinHost::new(book);
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut commit = edits(&host, &port);
+        let run = |op| { port.run(op).unwrap(); while host.advance() {} };
+        run(Operation::CalculateFull);
+        let scope = FindScope { sheet, areas: vec![Area(at, at)] };
+        let options = |text: &str| FindOptions {
+            text: text.into(), within: FindWithin::Sheet, order: FindOrder::ByRows,
+            look_in: FindLookIn::Formulas, match_case: false, entire_cell: false,
+        };
+        let read = |text| {
+            let q = query::FindIn { offset: 0, scope: scope.clone(), options: options(text) };
+            let found = query::FindIn::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap().body;
+            assert!(!found.partial);
+            assert_eq!(found.cells.len(), 1);
+            let hit = &found.cells[0];
+            assert_eq!(hit.at, at);
+            println!("{action}: {} gives {}", hit.formula, hit.value);
+            (hit.formula.clone(), hit.value.clone())
+        };
+        let before = read("Old");
+        assert_eq!(before, ("=SUM(@A2:A4*2)+N(\"Old\")".into(), "38".into()));
+        let new = before.0.replace("Old", "New");
+        let change = if action == "type" {
+            ModelChange::Enter { at, text: new.clone(), over: false }
+        } else {
+            ModelChange::Replace {
+                scope: scope.clone(), options: options("Old"), replacement: "New".into(),
+                only: (action == "one").then_some(at),
+            }
+        };
+        commit(vec![Change::Model(change)]).unwrap();
+        let changed = read("New");
+        run(Operation::Undo);
+        assert_eq!(read("Old"), before);
+        run(Operation::Redo);
+        assert_eq!(read("New"), changed);
+        let bytes = host.with_session(SelectionCause::Open, |b| {
+            let mut bytes = vec![];
+            b.save(&Default::default(), &mut bytes).unwrap();
+            bytes
+        });
+        let mut reopened = open(bytes);
+        assert!(reopened.dispatch(SkinIntent::Rebuild).accepted());
+        while reopened.has_pending_calculation() { reopened.advance_calculation(); }
+        let address = CellKey::new(reopened.host().sheets()[0].id(), 3, 3).unwrap();
+        let amount = calculated(&reopened, address);
+        let formula = reopened.host().shown_formula(address).unwrap();
+        println!("{action}: saved {formula} gives {amount}");
+        if formula != new || changed != (new, "38".into()) || amount.to_bits() != 38f64.to_bits() {
+            wrong.push(action);
+        }
+    }
+    assert!(wrong.is_empty(), "changing only Old to New changed the price: {wrong:?}");
+}

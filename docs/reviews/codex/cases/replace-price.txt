@@ -1,0 +1,19 @@
+# replace a label in three prices | 38,110,38/38,110,38/38,110,38
+Dim s As Worksheet, path As String, stepNo As Long
+Set s = ThisWorkbook.Worksheets("Data")
+s.Range("A2").Value2 = 7: s.Range("A3").Value2 = 19: s.Range("A4").Value2 = 29
+s.Range("C3").Formula = "=SUM(A2:A4*2)+N(""Old"")"
+s.Range("D3").Formula2 = "=SUM(A2:A4*2)+N(""Old"")"
+s.Range("E3").Formula2 = "=SUM(@A2:A4*2)+N(""Old"")"
+For stepNo = 1 To 3
+    If stepNo = 2 Then
+        s.Range("C3:E3").Replace "Old", "New", xlPart
+    ElseIf stepNo = 3 Then
+        path = ThisWorkbook.Path & "\labels.xlsm"
+        ThisWorkbook.SaveCopyAs path
+        Set s = Workbooks.Open(path).Worksheets("Data")
+    End If
+    Application.CalculateFullRebuild
+    If stepNo > 1 Then r = r & "/"
+    r = r & s.Range("C3").Value2 & "," & s.Range("D3").Value2 & "," & s.Range("E3").Value2
+Next stepNo
