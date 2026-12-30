@@ -97,3 +97,52 @@ fn gridlines() {
     }
     assert_eq!(missing, 0, "every enabled set must draw lines");
 }
+
+#[test]
+fn label_position() {
+    use calc_host_vba::{ModuleSource, ModuleTarget, Outcome, Placement, ProcedureResult};
+    let code = r#"
+Public Function Build() As String
+    Dim w As Worksheet, c As Chart, s As Series
+    Set w = Worksheets(1)
+    w.Range("A1:B1").Value2 = Array("Month", "Share")
+    w.Range("A2:B2").Value2 = Array("Jan", 0.25)
+    w.Range("A3:B3").Value2 = Array("Feb", 0.75)
+    Set c = w.ChartObjects.Add(100, 50, 450, 225).Chart
+    c.SetSourceData w.Range("A1:B3"), xlColumns
+    c.ChartType = xlColumnClustered
+    Set s = c.SeriesCollection(1)
+    s.HasDataLabels = True
+    s.DataLabels.NumberFormat = "0%"
+    ACTION
+    Build = s.Points(1).DataLabel.NumberFormat & ":" & s.Points(1).DataLabel.NumberFormatLinked
+End Function
+"#;
+    let mut wrong = 0;
+    for action in [
+        "",
+        "s.Points(1).DataLabel.Position = xlLabelPositionCenter",
+        "s.Points(1).DataLabel.Position = xlLabelPositionCenter: s.Points(1).DataLabel.NumberFormat = \"0%\"",
+    ] {
+        let mut book = open(calc_host::blank_package());
+        let runtime = calc_host::automation::HostRuntime::new();
+        let project = calc_host_vba::prepare(
+            &Placement::new_book_in(&runtime), book.host(), "Share.xlsx",
+            &[ModuleSource { name: "Report".into(), source: code.replace("ACTION", action), target: ModuleTarget::Standard }],
+            100_000, Some(calc_vba::Backend::Interpreter),
+        ).unwrap();
+        project.clone().install(&mut book);
+        let result = project.run_procedure(&mut book, "Report.Build", &[]);
+        assert!(matches!(&result.outcome, Outcome::Success(ProcedureResult::Text(s)) if s == "0%:False"), "{:?}", result.outcome);
+        let mut saved = Vec::new();
+        book.save_copy(&Default::default(), &mut saved).unwrap();
+        for (stage, session) in [("live", book), ("reopened", open(saved))] {
+            let svg = picture(&session);
+            let labels: Vec<_> = svg.split('<').filter(|tag| tag.starts_with("text ") && tag.contains("\"chart-value-label\""))
+                .map(|tag| tag.split_once('>').unwrap().1).collect();
+            println!("{action:?} {stage}: {labels:?}");
+            wrong += usize::from(labels != ["25%", "75%"]);
+        }
+    }
+    assert_eq!(wrong, 0, "centering a label must keep the series' percentage format");
+}
