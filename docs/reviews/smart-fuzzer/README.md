@@ -12,6 +12,7 @@ Each row links to a comparison repeated in a fresh Excel workbook. The commit id
 | Open | [A sum is 5 instead of 3](xml-numeric-filter.md) when an XML filter compares +2 or 2E1 with zero | FILTERXML | `5af6e4300` |
 | Open | [A report adds identifiers and gets 46 instead of 120](xml-attributes.md) when each sale lists the amount first | FILTERXML | `5af6e4300` |
 | Open | [A product listed in French appears as Book instead of Livre](xml-language.md) when a report falls back to the first name | FILTERXML | `7633283bf` |
+| Open | [A formula check misses a total](formula-case.md) when SUM was entered in lower case and FIND looks for capitals | FORMULATEXT | `7633283bf` |
 | Open | [A date in a report becomes 15 March 2023 instead of 2023-03-15](system-sections.md) when a later format section uses the system date or time | TEXT | `5af6e4300` |
 | Open | [An imported total is 8 instead of 5](xml-code-position.md) when a filter reads part of a code that starts with an emoji | FILTERXML | `5af6e4300` |
 | Open | [A time code that Excel rejects lets a report show a value](short-time.md) even when the invalid section is unused | TEXT | `5af6e4300` |
