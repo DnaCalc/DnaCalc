@@ -1829,4 +1829,23 @@ mod tests {
             assert!(!reads(text), "{text}");
         }
     }
+
+    /// ROUND can give a number past the largest one that Excel keeps on copying (16.0.20729, engine case
+    /// ms-dbedit-fullfirst). What reads it is not judged here.
+    #[test]
+    fn what_reads_a_rounding_past_the_largest_number_is_left_out() {
+        use super::super::{case::Case, properties::{Property, check}};
+        for reader in ["=IFERROR(C2,42)", "=C2", "=IF(TRUE,C2)", "=IFNA(C2,1)", "=C2=C2"] {
+            for (formula, judged) in [("=ROUND(7E+307*2,-308)", true), ("=10^309", true), ("=ROUND(8E+307*2,-308)", false)] {
+                let cells = serde_json::json!({"C2": formula, "D3": reader});
+                let case = serde_json::json!({"workbook": {"sheets": [{"name": "Grid", "cells": cells}]}, "steps": []});
+                let alone = serde_json::json!({"workbook": {"sheets": [{"name": "Grid", "cells": {"C2": formula}}]}, "steps": []});
+                let checked = |case| check(&Case::read(case).expect("a case"), &[Property::Explained]);
+                let (both, alone) = (checked(&case), checked(&alone));
+                let failures: Vec<_> = both.failures.iter().map(|failure| &failure.detail).collect();
+                assert!(failures.is_empty(), "{failures:?}");
+                assert_eq!(both.compared > alone.compared, judged, "{reader} of {formula}");
+            }
+        }
+    }
 }
