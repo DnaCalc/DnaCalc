@@ -1958,6 +1958,59 @@ fn break_link_leaves_values_and_the_other_links() {
     assert_eq!(input(&again, first), input(&host, first));
 }
 
+/// A broken link leaves nothing of the other workbook's path in the file, also when it was made since the last save.
+#[test]
+fn break_link_leaves_no_part_of_a_new_link() {
+    let open = |bytes: Vec<u8>| {
+        setup_session(HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap())
+    };
+    let save = |host: &Rc<Host>| {
+        let mut saved = Vec::new();
+        host.session.borrow_mut().save(&SavePolicy::default(), &mut saved).unwrap();
+        saved
+    };
+    // Which links are made before a save and reopening, which ones after it, and which ones are broken.
+    for (before, after, broken) in [
+        ("", "1", "1"),
+        ("", "12", "1"),
+        ("", "12", "2"),
+        ("", "12", "12"),
+        ("1", "2", "1"),
+        ("1", "2", "2"),
+        ("1", "2", "12"),
+        ("12", "", "1"),
+    ] {
+        let case = format!("{before}|{after}|{broken}");
+        let enter = |host: &Rc<Host>, link: char| {
+            let row = link.to_digit(10).unwrap();
+            let entry = calc_host::SkinIntent::EnterCell { at: at(host, row, 1), text: format!(r"='C:\Data\[prices{link}.xlsx]Sheet1'!A1*2") };
+            assert!(host.session.borrow_mut().dispatch(entry).accepted(), "{case}");
+        };
+        let (mut host, mut model) = open(calc_host::blank_package());
+        before.chars().for_each(|link| enter(&host, link));
+        if !before.is_empty() {
+            (host, model) = open(save(&host));
+        }
+        after.chars().for_each(|link| enter(&host, link));
+        model.context_changed(&host.session.borrow());
+        let book = model.workbook_object().unwrap();
+        for link in broken.chars() {
+            let source = AutoValue::text(&format!(r"C:\Data\prices{link}.xlsx"));
+            invoke_kind(&model, &book, "BreakLink", InvokeKind::Method, vec![source, AutoValue::I4(1)]).unwrap();
+        }
+        let saved = save(&host);
+        let left: Vec<char> = "12".chars().filter(|link| (before.contains(*link) || after.contains(*link)) && !broken.contains(*link)).collect();
+        // The file opens again, and the other link still leads to its own workbook.
+        let (again, _) = open(save(&host));
+        let session = again.session.borrow();
+        let loaded = session.host().loaded().snapshot(session.host().model());
+        let parts: Vec<_> = loaded.package().parts().iter().map(|part| part.name()).filter(|name| name.contains("externalLink")).collect();
+        assert_eq!(parts.len(), 2 * left.len(), "{case}: {parts:?}");
+        let names: Vec<_> = session.host().model().definitions().external_books().map(|(_, book)| book.file_name.clone().unwrap()).collect();
+        assert_eq!(names, left.iter().map(|link| format!("prices{link}.xlsx")).collect::<Vec<_>>(), "{case}");
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn workbook_range_members_follow_identity_selection_and_address_flags() {
