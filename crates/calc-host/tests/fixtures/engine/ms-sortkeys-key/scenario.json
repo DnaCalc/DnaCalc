@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-sortkeys-key",
+  "shape": [
+    "sortkeys"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "section": "Excel circular references, calculation and control",
+    "url": "https://fastexcel.wordpress.com/2015/09/14/excel-circular-references-calculation-detection-control-and-removal/",
+    "statement": "Williams describes using IF to turn off a circular reference. Test whether an enabled loop retains its starting value when sorted and whether disabling it restores agreement."
+  },
+  "description": "Use the running value as a sort key against 10. Repeat the sort and read the row order in D2. Reset and sort again.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 1,
+          "B1": "=IF($D$1,B1+1,20)",
+          "B2": 10,
+          "D1": 0,
+          "D2": "=A1*10+A2"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      1e-06
+    ]
+  },
+  "steps": [
+    ["set","Grid!D1",1],
+    ["sort","Grid!A1:B2",2,"asc",false],
+    ["sort","Grid!A1:B2",2,"asc",false],
+    ["calculate"],
+    ["sort","Grid!A1:B2",2,"asc",false],
+    ["set","Grid!D1",0],
+    ["sort","Grid!A1:B2",2,"asc",false],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

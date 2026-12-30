@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fillrows-above",
+  "shape": [
+    "fillrows"
+  ],
+  "source": {
+    "author": "Daniel Wullschleger",
+    "section": "FillDown with a one-cell range",
+    "url": "https://stackoverflow.com/questions/78482312/why-does-filldown-of-excel-vba-use-contents-of-the-cell-above-when-being-called?noredirect=1",
+    "statement": "The author reports that filling a single cell copies from the cell above. Select multiple physical rows and let AutoFilter leave just one visible."
+  },
+  "description": "Use a formula above the selection and leave only the top row visible. Change its new input.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "seed",
+          "A2": "key",
+          "A3": "x",
+          "A4": "y",
+          "A5": "y",
+          "B2": 20,
+          "B3": 30,
+          "B4": 40,
+          "B5": 50,
+          "C2": "=B2+1",
+          "C3": "=B3+2",
+          "C4": "=B4+4",
+          "C5": "=B5+8",
+          "F1": "=SUM(C3:C5)",
+          "F2": "=SUBTOTAL(109,C3:C5)",
+          "F3": "=FORMULATEXT(C3)",
+          "F4": "=FORMULATEXT(C4)",
+          "F5": "=FORMULATEXT(C5)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A2:A5",1,"x"],
+    ["fill-down","Grid!C3:C5"],
+    ["set","Grid!B3",3],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

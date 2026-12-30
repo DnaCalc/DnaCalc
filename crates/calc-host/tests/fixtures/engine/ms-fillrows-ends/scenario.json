@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fillrows-ends",
+  "shape": [
+    "fillrows"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "section": "Fill down from cell above",
+    "url": "https://exceljet.net/shortcuts/fill-down-from-cell-above",
+    "statement": "The shortcut guide describes relative references adjusting on fill. Check which physical offset Range.FillDown uses across a filtered row."
+  },
+  "description": "Leave two visible rows and check whether the final row still uses its immediate predecessor.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "seed",
+          "A2": "key",
+          "A3": "x",
+          "A4": "y",
+          "A5": "x",
+          "B2": 20,
+          "B3": 30,
+          "B4": 40,
+          "B5": 50,
+          "C2": "=B2+1",
+          "C3": "=B3+2",
+          "C4": "=B4+4",
+          "C5": "=B5+8",
+          "F1": "=SUM(C3:C5)",
+          "F2": "=SUBTOTAL(109,C3:C5)",
+          "F3": "=FORMULATEXT(C3)",
+          "F4": "=FORMULATEXT(C4)",
+          "F5": "=FORMULATEXT(C5)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A2:A5",1,"x"],
+    ["fill-down","Grid!C3:C5"],
+    ["set","Grid!B5",3],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
