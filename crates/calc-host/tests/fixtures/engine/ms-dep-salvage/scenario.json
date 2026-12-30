@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dep-salvage",
+  "shape": [
+    "dep"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "DDB function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/ddb-function",
+    "statement": "DDB calculates a charge for one period using a specified factor. Test the last few charges at the lower numeric limit."
+  },
+  "description": "Compare zero and nonzero salvage at the same late period, then switch to a first-period remainder.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 6,
+          "A3": 1,
+          "B1": "=DDB(A3*2^-1022,A1*2^-1022,8,A2,4)",
+          "C1": "=B1*2^1022"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",0],
+    ["set","Grid!A1",1],
+    ["set","Grid!A2",1],
+    ["set","Grid!A3",1.5],
+    ["set","Grid!A3",1],
+    ["set","Grid!A2",6],
+    ["set","Grid!A1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

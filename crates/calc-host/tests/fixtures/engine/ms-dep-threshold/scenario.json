@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dep-threshold",
+  "shape": [
+    "dep"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "DDB function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/ddb-function",
+    "statement": "DDB calculates a charge for one period using a specified factor. Test the last few charges at the lower numeric limit."
+  },
+  "description": "Move the cost across the last few representable values where the sixth charge changes. Compare a zero test and IF.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B1": "=DDB(A1*2^-1022,0,8,6,4)",
+          "C1": "=B1*2^1022",
+          "C2": "=B1=0",
+          "C3": "=IF(B1,1,0)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",{"bits":"3ffffffffffffff0"}],
+    ["set","Grid!A1",{"bits":"3fffffffffffffef"}],
+    ["set","Grid!A1",{"bits":"3fffffffffffffee"}],
+    ["set","Grid!A1",{"bits":"3fffffffffffffff"}],
+    ["set","Grid!A1",2],
+    ["set","Grid!A1",{"bits":"4000000000000001"}],
+    ["set","Grid!A1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"],
+    ["set","Grid!A1",2],
+    ["calculate-rebuild"]
+  ]
+}

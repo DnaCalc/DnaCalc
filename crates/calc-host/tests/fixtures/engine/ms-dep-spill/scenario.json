@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dep-spill",
+  "shape": [
+    "dep"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "DDB function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/ddb-function",
+    "statement": "DDB calculates a charge for one period using a specified factor. Test the last few charges at the lower numeric limit."
+  },
+  "description": "Count and rescale the late charges in a DDB spill. Let the zero comparison control a second spill.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B1": "=MAP(SEQUENCE(3,1,A1),LAMBDA(p,DDB(2^-1022,0,8,p,4)))",
+          "C1": "=B1#*2^1022",
+          "D1": "=IF(B3=0,1,3)",
+          "E1": "=SEQUENCE(D1)",
+          "F1": "=SUM(E1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",4],
+    ["set","Grid!A1",3],
+    ["set","Grid!A1",4],
+    ["set","Grid!A1",5],
+    ["set","Grid!A1",3],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
