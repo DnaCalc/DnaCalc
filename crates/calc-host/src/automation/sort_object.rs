@@ -269,7 +269,44 @@ impl WorkbookAutomation {
 
     fn sort_state(&self, target: &ObjectRef) -> Result<SortState, AutoError> {
         let home = Self::sort_home(target)?;
-        self.read_host(target, |_, _, _| Ok(self.runtime().app.sorts.borrow().get(&home).cloned().unwrap_or_default()))
+        let held = self.read_host(target, |_, _, _| Ok(self.runtime().app.sorts.borrow().get(&home).cloned()))?;
+        if let Some(held) = held {
+            return Ok(held);
+        }
+        // Until a macro changes it, it is the sort that the table or the filter had in its file.
+        let mut sort = SortState::default();
+        for (area, descending) in self.remembered_keys(target, &home.2)? {
+            let AutoValue::Object(key) = self.with_target(target, |access, _| self.acquire(access, &ReferenceLike::area(area), RangeAxis::Cells))? else {
+                return Err(geometry::type_mismatch());
+            };
+            sort.next += 1;
+            sort.fields.push(Field { id: sort.next, key, on: 0, order: if descending { 2 } else { 1 }, custom: None, option: 0, color: None, icon: None });
+        }
+        if !sort.fields.is_empty() {
+            self.runtime().app.sorts.borrow_mut().insert(home, sort.clone());
+        }
+        Ok(sort)
+    }
+
+    /// The cells below the header in each column that a table or a filter from a file is sorted by, and whether from high
+    /// to low. `Range.Sort` and the sheet's own sort leave none here (Excel 16.0.20729).
+    fn remembered_keys(&self, target: &ObjectRef, place: &SortPlace) -> Result<Vec<(GridArea, bool)>, AutoError> {
+        fn opened(session: &HostSession) -> &calc_doc_model::Definitions {
+            session.host().loaded().model().definitions()
+        }
+        self.read_host(target, |session, sheet, _| Ok(match place {
+            SortPlace::Table(part) if opened(session).tables().iter().any(|table| table.part == *part && !table.sorted.is_empty()) => {
+                let table = Self::table_of(session, sheet, part)?;
+                let left = table.area.first().column();
+                table.sorted.iter().filter_map(|(at, down)| Some((Self::data_body_area(&table, left + at, left + at)?, *down))).collect()
+            }
+            SortPlace::Filter if opened(session).auto_filter(sheet).is_some_and(|filter| !filter.sorted.is_empty()) => session.host().model().definitions().auto_filter(sheet).map_or_else(Vec::new, |filter| {
+                let (first, last) = (filter.area.first().row() + 1, filter.area.last().row());
+                let column = |at: u32| GridArea::new(CellKey::new(sheet, first, at).ok()?, CellKey::new(sheet, last, at).ok()?).ok();
+                filter.sorted.iter().filter(|_| first <= last).filter_map(|(at, down)| Some((column(*at)?, *down))).collect()
+            }),
+            _ => Vec::new(),
+        }))
     }
 
     /// A range the sort keeps: a lease of its own, since the macro may let go of its object at once.
