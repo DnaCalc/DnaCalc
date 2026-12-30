@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-typehash-drop",
+  "shape": [
+    "typehash"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "DROP function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/drop-function",
+    "statement": "DROP excludes rows or columns from an array. Compare the remaining rows after re-entry."
+  },
+  "description": "Drop the first row. Change the excluded and included cells separately.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B2": 1,
+          "B3": 2,
+          "B4": 3,
+          "J1": "=FORMULATEXT(H3)",
+          "J2": "=FORMULATEXT(H7)",
+          "J3": "=ISREF(DROP(B2:B4,1))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!H3","=SUM(DROP(B2:B4,1)+1)"],
+    ["type","Grid!H7","=SUM(DROP(B2:B4,1)+1)"],
+    ["set","Grid!B2",10],
+    ["set","Grid!B4",30],
+    ["set","Grid!B3",20],
+    ["formula","Grid!H3","=SUM(DROP(B2:B4,1)+1)"],
+    ["formula","Grid!H7","=SUM(DROP(B2:B4,1)+1)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dbedit-manualsaved",
+  "shape": [
+    "dbedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "DCOUNT function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/dcount-function",
+    "statement": "DCOUNT counts matching records if the field is omitted and numeric entries when a field is specified."
+  },
+  "description": "Clear the saved entry in manual mode and calculate the count alone.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Key",
+          "A2": 1,
+          "B1": "Amt",
+          "D1": "Key",
+          "B5": 9,
+          "F1": "=DCOUNT(A1:B8,,D1:D2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["clear","Grid!B5"],
+    ["calculate-range","Grid!F1"],
+    ["calc-mode","automatic"],
+    ["calculate"],
+    ["set","Grid!A2",2],
+    ["calculate-full"],
+    ["set","Grid!B5",7],
+    ["set","Grid!B5",null],
+    ["set","Grid!B5",null],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

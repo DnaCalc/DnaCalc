@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rankcut-blocked",
+  "shape": [
+    "rankcut"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Spilled range operator",
+    "url": "https://support.microsoft.com/en-us/excel/spilled-range-operator",
+    "statement": "The spill operator refers to the output of a dynamic formula. Use the spill as a rank reference and remove a blocking value."
+  },
+  "description": "Unblock a spill of ranks. Read it with a direct and a calculated sample.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 5,
+          "A3": 8,
+          "B2": 1,
+          "B3": 2,
+          "H2": "=B2:B3",
+          "H3": 4,
+          "D1": "=AGGREGATE(14,6,A1:A3,H2#)",
+          "D4": "=AGGREGATE(14,6,A1:A3+0,H2#)",
+          "F3": "=AGGREGATE(14,6,A1:A3,H2#)",
+          "H7": "=AGGREGATE(14,6,A1:A3+0,H2#)",
+          "G3": "=AGGREGATE(14,6,A1:A3+0,H2#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!H3",null],
+    ["set","Grid!B3",3],
+    ["set","Grid!B2",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

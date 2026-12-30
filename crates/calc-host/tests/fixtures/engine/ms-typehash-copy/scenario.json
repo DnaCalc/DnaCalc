@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-typehash-copy",
+  "shape": [
+    "typehash"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "TYPE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/type-function",
+    "statement": "TYPE returns 64 for an array. Test what reaches TYPE after reopening and entering a formula with a reference to a spill."
+  },
+  "description": "Copy an absolute spill reference below the source, fill the intervening rows and repeat after Formula2 entry.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B2": "=SEQUENCE(A1)",
+          "H2": "=TYPE($B$2#)",
+          "J1": "=SUM(H2:H6)",
+          "J2": "=FORMULATEXT(H6)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["copy","Grid!H2","Grid!H6"],
+    ["fill-down","Grid!H2:H6"],
+    ["set","Grid!A1",1],
+    ["set","Grid!A1",3],
+    ["formula","Grid!H2","=TYPE($B$2#)"],
+    ["fill-down","Grid!H2:H6"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

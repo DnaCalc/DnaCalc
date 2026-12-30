@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rankcut-visibility",
+  "shape": [
+    "rankcut"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "AGGREGATE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/aggregate-function",
+    "statement": "Functions 14 through 19 take an array and an additional argument for a rank, percentile or quartile. Test how a reference in that position responds to edits and calculation."
+  },
+  "description": "Compare ranks on filtered and hidden data with a raw reference and an expression.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "A2": "x",
+          "A3": "x",
+          "A4": "y",
+          "B1": "Score",
+          "B2": 2,
+          "B3": 5,
+          "B4": 8,
+          "C2": 1,
+          "C3": 2,
+          "E3": "=AGGREGATE(14,7,B2:B4+0,C2:C3)",
+          "F3": "=AGGREGATE(14,7,B2:B4,C2:C3)",
+          "G3": "=AGGREGATE(14,7,B2:B4+0,C2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",4,1],
+    ["show-rows","Grid",4,1],
+    ["filter","Grid!A1:B4",1,"=x"],
+    ["set","Grid!C2",2],
+    ["set","Grid!B4",11],
+    ["set","Grid!A4","x"],
+    ["filter-again","Grid"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

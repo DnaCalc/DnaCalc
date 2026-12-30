@@ -1,0 +1,70 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cutnested-inner",
+  "shape": [
+    "cutnested"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "Cutting a formula that uses a name defined through another name",
+    "statement": "A formula is cut to another sheet; its sheet-scoped name is defined through another sheet-scoped name."
+  },
+  "description": "Which names come along, and what does the moved formula give?",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Sheet1",
+        "cells": {
+          "A1": 13,
+          "B2": "=TotalCost"
+        }
+      },
+      {
+        "name": "Out",
+        "cells": {}
+      }
+    ],
+    "names": [
+      {
+        "name": "Sheet1!InitialCost",
+        "refers_to": "=Sheet1!$A$1"
+      },
+      {
+        "name": "Sheet1!TotalCost",
+        "refers_to": "=InitialCost*2"
+      }
+    ]
+  },
+  "steps": [
+    [
+      "cut",
+      "Sheet1!B2",
+      "Out!B2"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "formula",
+      "Out!D1",
+      "=InitialCost"
+    ],
+    [
+      "formula",
+      "Out!D2",
+      "=TotalCost"
+    ],
+    [
+      "set",
+      "Sheet1!A1",
+      20
+    ],
+    [
+      "calculate-full"
+    ],
+    [
+      "calculate-rebuild"
+    ]
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-histedit-stack",
+  "shape": [
+    "histedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "VSTACK function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/vstack-function",
+    "statement": "VSTACK appends arrays vertically. Check its shape and values when an argument comes from a cleared cell."
+  },
+  "description": "Stack a handled blank vertically and horizontally. Check the actual output, rows, sum and an outer error handler.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": 1,
+          "D1": "=VSTACK(IFERROR(B1,0),2)",
+          "G1": "=HSTACK(2,IFERROR(B1,0))",
+          "J1": "=ROWS(D1#)",
+          "J2": "=SUM(D1#)",
+          "J3": "=IFERROR(VSTACK(IFERROR(B1,0),2),7)",
+          "L1": "=TYPE(VSTACK(IFERROR(B1,0),2))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",null],
+    ["calculate"],
+    ["calculate-full"],
+    ["formula","Grid!B1","=\"\""],
+    ["set","Grid!B1",0],
+    ["formula","Grid!B1","=NA()"],
+    ["set","Grid!B1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

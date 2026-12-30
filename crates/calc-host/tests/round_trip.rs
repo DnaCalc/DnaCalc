@@ -24656,6 +24656,26 @@ fn dc_971p_41__calculated_columns_author_copy_resize_history_and_reopen() {
     assert!(book.host().model().definitions().tables()[0].column_formulas[0].is_some());
 }
 
+/// A file can hold a range with its lower row first. It follows its table as one entered the usual way
+/// (docs/reviews/codex/reverse-table.md).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_h97ny__a_range_from_its_lower_row_reaches_the_new_rows_of_a_table() {
+    let book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    let data = GridArea::new(at(s, "A2"), at(s, "A3")).unwrap();
+    let reach = |book: &HostSession, text: &str, count| calc_engine::reach_new_rows(book.host().model(), text, at(s, "D1"), data, true, count);
+    for (text, longer) in [
+        ("SUM(A2:A3)", "SUM(A2:A4)"),
+        ("SUM(A3:A2)", "SUM(A4:A2)"),
+        ("SUM($A$3:$A$2)", "SUM($A$4:$A$2)"),
+        ("SUM(Sheet1!A3:A2,A3:A1)", "SUM(Sheet1!A4:A2,A4:A1)"),
+    ] {
+        assert_eq!(reach(&book, text, 1).as_deref(), Some(longer), "{text}");
+    }
+    assert_eq!(reach(&book, "SUM(A3:A2)", -1).as_deref(), Some("SUM(A2:A2)"));
+}
+
 /// Excel calculates the formulas a longer table takes in its columns at once, under Manual calculation too
 /// (Excel 16.0.20625, the fuzzer's workbook fuzz-ea460a73b698fd0f-stock, step 16).
 #[cfg_attr(not(target_arch = "wasm32"), test)]

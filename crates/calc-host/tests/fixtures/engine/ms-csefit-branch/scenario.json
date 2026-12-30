@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-csefit-branch",
+  "shape": [
+    "csefit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "ROW function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/row-function",
+    "statement": "Without a reference ROW uses the row of the formula. Test which position Excel uses inside a fixed output rectangle."
+  },
+  "description": "Choose a different source range below the first row.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "B1": 10,
+          "B2": 20,
+          "B3": 30,
+          "K1": "=COUNT(E1:G3)",
+          "K2": "=SUM(IFERROR(E1:G3,0))"
+        },
+        "arrays": [
+          [
+            "E1:G3",
+            "=IF(ROW()=1,A1:A3,B1:B3)"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",null],
+    ["set","Grid!B3",8],
+    ["set","Grid!A2",7],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

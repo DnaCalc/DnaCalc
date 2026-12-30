@@ -1,0 +1,32 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-unitpath-kelvin",
+  "shape": [
+    "unitpath"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "CONVERT function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/convert-function",
+    "statement": "Microsoft lists K and kel for kelvin, Rank for Rankine and Reau for Réaumur, and describes case-sensitive metric prefixes. Test extreme amounts and the effect of adding or removing a prefix."
+  },
+  "description": "Remove the milli prefix with the same tiny Rankine input.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=2^-1022",
+          "B1": "=CONVERT(A1,\"Rank\",\"K\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A1","=2^-1021"],
+    ["formula","Grid!A1","=2^-1022"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

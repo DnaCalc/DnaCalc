@@ -1731,6 +1731,7 @@ pub(crate) fn move_outside_references(
                 .iter()
                 .find(|(moved, scope, _)| *scope == source && moved == &name.name)
                 .map_or_else(|| name.formula.clone(), |(_, _, formula)| formula.clone());
+            let formula = with_the_sheet_of_its_names(model, &formula, from.sheet(), &name.name);
             edits.push(CellEdit::SetName {
                 name: name.name.clone(),
                 scope: target,
@@ -1739,6 +1740,32 @@ pub(crate) fn move_outside_references(
         }
     }
     Ok(())
+}
+
+/// The formula of the name `own` of the worksheet `sheet` with that sheet before each other name of its own, so that it
+/// reads the same from another sheet. A cut takes only the names that the moved formula itself uses: TotalCost
+/// `=InitialCost*2` goes to the other sheet as `=Sheet1!InitialCost*2` and InitialCost stays (Excel 16.0.20729, engine
+/// cases cutnested-*).
+fn with_the_sheet_of_its_names(model: &calc_doc_model::ModelRoot, formula: &str, sheet: calc_value::SheetId, own: &str) -> String {
+    use calc_fml::syntax::TokenKind;
+    let Some(qualifier) = model.sheet_by_id(sheet).map(|sheet| calc_fml::reference::sheet_qualifier(&sheet.name().text().to_string_lossy()))
+    else {
+        return formula.to_owned();
+    };
+    let names = model.definitions().name_table();
+    let scope = calc_doc_model::NameScope::Sheet(sheet);
+    let mut units: Vec<u16> = formula.encode_utf16().collect();
+    let tokens = calc_fml::syntax::lex(formula);
+    for token in tokens.iter().rev().filter(|token| token.kind() == TokenKind::Identifier) {
+        let at = token.span().start;
+        if units[..at].last() != Some(&u16::from(b'!'))
+            && !calc_value::defined_names_equal(token.text(), own)
+            && names.lookup(scope, token.text()).is_some()
+        {
+            units.splice(at..at, qualifier.encode_utf16());
+        }
+    }
+    String::from_utf16_lossy(&units)
 }
 
 /// What a table is called while its formulas go to where its copy will be.

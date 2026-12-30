@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-unitpath-downmanual",
+  "shape": [
+    "unitpath"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "CONVERT function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/convert-function",
+    "statement": "Microsoft lists K and kel for kelvin, Rank for Rankine and Reau for Réaumur, and describes case-sensitive metric prefixes. Test extreme amounts and the effect of adding or removing a prefix."
+  },
+  "description": "Calculate the Rankine amount, conversion and dependent sequence separately. Remove the milli prefix and restore it.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B1": "Rank",
+          "C1": "mK",
+          "D1": "=2^-1022*A1",
+          "E1": "=CONVERT(D1,B1,C1)",
+          "F1": "=IFERROR(SIGN(E1),2)",
+          "G1": "=SEQUENCE(IF(F1=1,1,3))",
+          "H1": "=SUM(G1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",1],
+    ["calculate-range","Grid!D1"],
+    ["calculate-range","Grid!E1"],
+    ["calculate-range","Grid!F1:H3"],
+    ["calculate"],
+    ["set","Grid!C1","K"],
+    ["calculate-range","Grid!E1:H3"],
+    ["set","Grid!C1","mK"],
+    ["calc-mode","automatic"],
+    ["set","Grid!A1",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-flowedit-spill",
+  "shape": [
+    "flowedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "XIRR function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/xirr-function",
+    "statement": "XIRR starts an iterative search with an optional guess. Compare the result and residual after changing inputs."
+  },
+  "description": "Compare a spilled row of adjacent guesses with MAP and a scalar reader in manual mode.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": -1,
+          "A2": 1,
+          "B1": 43500,
+          "B2": 43865,
+          "D1": 0,
+          "C1": "=1E-8/(1-1E-8)",
+          "C2": "=C1+(D1+{-1,0,1})*2^-79",
+          "C3": "=XIRR(A1:A2,B1:B2,C2#)",
+          "C4": "=MAP(C2#,LAMBDA(guess,XIRR(A1:A2,B1:B2,guess)))",
+          "C5": "=XIRR(A1:A2,B1:B2,D2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!D1",1],
+    ["calculate-range","Grid!C2:C5"],
+    ["calculate"],
+    ["set","Grid!D1",-1],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["set","Grid!D1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

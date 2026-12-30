@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-typehash-binding",
+  "shape": [
+    "typehash"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "LET function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/let-function",
+    "statement": "LET assigns local names to values. Check how a local binding behaves when the spill grows."
+  },
+  "description": "Bind the spill locally with LET and pass it to TYPE.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B2": "=SEQUENCE(A1)",
+          "D2": "=SEQUENCE(A1,,2,2)",
+          "H3": "=LET(x,B2#,TYPE(x))",
+          "J1": "=FORMULATEXT(H3)",
+          "J2": "=IFERROR(H3,999)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["type","Grid!H3","=LET(x,B2#,TYPE(x))"],
+    ["set","Grid!A1",3],
+    ["set","Grid!A1",4],
+    ["set","Grid!A1",1],
+    ["formula","Grid!H3","=LET(x,B2#,TYPE(x))"],
+    ["set","Grid!A1",3],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

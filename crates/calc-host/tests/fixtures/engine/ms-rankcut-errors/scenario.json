@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rankcut-errors",
+  "shape": [
+    "rankcut"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "AGGREGATE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/aggregate-function",
+    "statement": "Functions 14 through 19 take an array and an additional argument for a rank, percentile or quartile. Test how a reference in that position responds to edits and calculation."
+  },
+  "description": "Put a sample error and a rank error in different cells. Compare options 4 and 6.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 5,
+          "A3": 8,
+          "B2": 1,
+          "B3": 2,
+          "D3": "=AGGREGATE(14,4,A1:A3+0,B2:B3)",
+          "E3": "=AGGREGATE(14,6,A1:A3+0,B2:B3)",
+          "F3": "=AGGREGATE(14,4,A1:A3,B2:B3)",
+          "G3": "=AGGREGATE(14,6,A1:A3,B2:B3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A1","=1/0"],
+    ["formula","Grid!B2","=NA()"],
+    ["formula","Grid!B3","=1/0"],
+    ["set","Grid!B2",2],
+    ["set","Grid!A1",2],
+    ["set","Grid!B3",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

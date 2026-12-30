@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-histedit-lambda",
+  "shape": [
+    "histedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "IFERROR function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/iferror-function",
+    "statement": "Microsoft describes an empty cell passed to IFERROR as empty text. Test the result when supplied to a function taking an array."
+  },
+  "description": "Ignore the array element inside each LAMBDA. Check whether the result counts one call or returns an error.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": 1,
+          "C1": "=IFERROR(B1,0)",
+          "D1": "=MAP(IFERROR(B1,0),LAMBDA(x,1))",
+          "D2": "=BYROW(IFERROR(B1,0),LAMBDA(x,1))",
+          "D3": "=BYCOL(IFERROR(B1,0),LAMBDA(x,1))",
+          "D4": "=REDUCE(5,IFERROR(B1,0),LAMBDA(x,y,x+1))",
+          "D5": "=SCAN(5,IFERROR(B1,0),LAMBDA(x,y,x+1))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",null],
+    ["calculate-full"],
+    ["formula","Grid!B1","=\"\""],
+    ["set","Grid!B1",0],
+    ["set","Grid!B1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

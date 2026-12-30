@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rankcut-horizontal",
+  "shape": [
+    "rankcut"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "AGGREGATE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/aggregate-function",
+    "statement": "Functions 14 through 19 take an array and an additional argument for a rank, percentile or quartile. Test how a reference in that position responds to edits and calculation."
+  },
+  "description": "Read a row of ranks into a wider and taller array.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 5,
+          "A3": 8,
+          "B2": 1,
+          "B3": 2,
+          "C2": 2,
+          "H1": "=COUNT(D2:F3)"
+        },
+        "arrays": [
+          [
+            "D2:F3",
+            "=AGGREGATE(14,6,A1:A3,B2:C2)"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C2",3],
+    ["calculate-full"],
+    ["set","Grid!A3",17],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

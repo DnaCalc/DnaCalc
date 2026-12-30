@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rankcut-xmatch",
+  "shape": [
+    "rankcut"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "XMATCH function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/xmatch-function",
+    "statement": "The match mode controls exact and approximate matching. Compare XMATCH with MATCH when the mode is a range."
+  },
+  "description": "Compare a spill of XMATCH modes with the same sample and key edits.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 5,
+          "A3": 8,
+          "B2": 1,
+          "B3": 0,
+          "C1": 6,
+          "D1": "=XMATCH(C1,A1:A3+0,B2:B3)",
+          "D3": "=XMATCH(C1,A1:A3+0,B2:B3)",
+          "F1": "=IFERROR(D1,-1)",
+          "F3": "=IFERROR(D3,-1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C1",5],
+    ["set","Grid!C1",6],
+    ["set","Grid!B3",1],
+    ["set","Grid!B2",0],
+    ["formula","Grid!B2","=NA()"],
+    ["set","Grid!B2",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

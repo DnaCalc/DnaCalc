@@ -519,13 +519,42 @@ fn reads_as(now: &str, parts: &[Part], down: i64, right: i64) -> bool {
     }
 }
 
+/// `formula` of the sheet `own` after the tables of `grown` got rows at their end: a range over all data rows in some of
+/// a table's columns, with its header or without, reaches the new ones too (Excel 16.0.20625, table-follow.tsv).
+fn reaching(formula: &str, own: usize, texts: &Texts, grown: &[(Area, u32)]) -> Option<String> {
+    if grown.is_empty() {
+        return None;
+    }
+    let mut read = parts(formula)?;
+    for part in &mut read {
+        let Part::Reference { sheet, first: (Some(top), Some(left)), last: Some((Some(bottom), Some(right))) } = part else { continue };
+        let at = match sheet {
+            Some(name) => texts.iter().position(|(held, _)| held.eq_ignore_ascii_case(name)),
+            None => Some(own),
+        };
+        for (data, last) in grown.iter().filter(|(data, _)| Some(data.sheet) == at) {
+            let columns = data.first.1..=data.last.1;
+            if bottom.0 == data.last.0
+                && (top.0 == data.first.0 || top.0 + 1 == data.first.0)
+                && columns.contains(&left.0)
+                && columns.contains(&right.0)
+            {
+                bottom.0 = *last;
+            }
+        }
+    }
+    Some(written(&read))
+}
+
 /// The first formula whose text is not what `step` makes of it, or is not written as Excel writes any, with how many
-/// were judged. `fixed` are the cells of array formulas and data tables before the step.
+/// were judged. `fixed` are the cells of array formulas and data tables before the step, `grown` the data rows of the
+/// tables that an entry gave more rows, with their last row now.
 pub(crate) fn miswritten(
     step: &[Value],
     before: &Texts,
     after: &Texts,
     fixed: &[Area],
+    grown: &[(Area, u32)],
 ) -> (usize, Option<(String, String)>) {
     let mut judged = 0;
     for (name, cells) in after {
@@ -641,7 +670,7 @@ pub(crate) fn miswritten(
                 continue;
             }
             judged += 1;
-            if plain(now) != wanted {
+            if plain(now) != wanted && reaching(formula, index, before, grown).as_ref() != Some(&plain(now)) {
                 return (
                     judged,
                     Some((
@@ -811,7 +840,7 @@ mod tests {
                 && !kept_row
                 && step.first() != Some(&Value::from("rename-name"))
             {
-                let (count, wrong) = miswritten(&step, &before, &after, &fixed);
+                let (count, wrong) = miswritten(&step, &before, &after, &fixed, &[]);
                 judged += count;
                 if let Some((kind, detail)) = wrong {
                     let case = path.parent().and_then(Path::file_name).expect("a folder");

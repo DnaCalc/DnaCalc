@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-phasor-live",
+  "shape": [
+    "phasor"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "How to correct a #SPILL! error",
+    "url": "https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error",
+    "statement": "An occupied cell can block a dynamic array. Check how a second formula reads the blocked source on open and after recalculation."
+  },
+  "description": "Cause the identical obstruction after opening. Check the stack before and after the blocked source recovers.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B2": 7,
+          "B1": "=SEQUENCE(A1)",
+          "C1": "=VSTACK(B1,2)",
+          "F1": "=ROWS(C1#)",
+          "F2": "=C2",
+          "F3": "=ISBLANK(C2)",
+          "F4": "=COUNT(C1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",2],
+    ["calculate"],
+    ["set","Grid!A1",1],
+    ["set","Grid!A1",2],
+    ["set","Grid!B2",null],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

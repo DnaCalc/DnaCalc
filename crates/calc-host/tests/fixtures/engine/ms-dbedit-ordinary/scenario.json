@@ -1,0 +1,57 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dbedit-ordinary",
+  "shape": [
+    "dbedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "TYPE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/type-function",
+    "statement": "TYPE returns 1 for a number and 16 for an error. Compare a saved reader with one entered after reopening."
+  },
+  "description": "Use the ordinary numeric error from 10^309 in the same sequence.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Key",
+          "A2": "Ax",
+          "A3": "Z",
+          "C1": "Value",
+          "C3": 10,
+          "F1": "Key",
+          "F2": "Z",
+          "C2": "=10^309",
+          "D1": "=TYPE(C2)",
+          "D2": "=ISNUMBER(C2)",
+          "D3": "=IFERROR(C2,42)",
+          "G1": "=DCOUNT(A1:C3,3,F1:F2)",
+          "G2": "=DGET(A1:C3,3,F1:F2)",
+          "G3": "=DSUM(A1:C3,3,F1:F2)",
+          "G4": "=TYPE(G2)",
+          "G5": "=IFERROR(G2,42)",
+          "B1": "Input"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!F2","Ax"],
+    ["formula","Grid!H1","=TYPE(C2)"],
+    ["calculate"],
+    ["calc-mode","manual"],
+    ["calculate-range","Grid!D1:D3"],
+    ["calculate-range","Grid!G1:G5"],
+    ["calculate-range","Grid!C2"],
+    ["calculate-range","Grid!D1:D3"],
+    ["calculate-range","Grid!G1:G5"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["set","Grid!F2","Z"],
+    ["set","Grid!F2","Ax"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

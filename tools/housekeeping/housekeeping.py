@@ -182,6 +182,14 @@ def check_stopped(hosts, open_beads):
                 yield 60, f'nightly build of {found[0]}, step {step}: {found[1]}'
         if h and 'compared' in h and (h['compared'] is None or h['compared'] > 0.6):
             yield 60, f'the nightly comparison with Excel {"has no finished result" if h["compared"] is None else "last ran " + day(h["compared"]) + " ago"}, so none from last night: see the lines of the 22:00 run in dna-koderbot:~/nightly-build/nights.tsv'
+    # 30 Dec: the nightly run on Windows and the Mac never started, and no check read GitHub; the page to read is docs/maintenance/EVERY_SYSTEM.md
+    newest = run('gh', 'api', 'repos/DnaCalc/DnaCalc/actions/workflows/every-system.yml/runs?per_page=1', '--jq', '.workflow_runs[0] | [.created_at, .status, .conclusion // "", .html_url] | @tsv').rstrip('\n').split('\t')
+    if len(newest) < 4:
+        yield 60, 'the tests on every system (GitHub, workflow every-system): gh gave no answer'
+    elif age(newest[0]) > 0.6:
+        yield 60, f'the tests on every system did not start last night: the newest run began {day(age(newest[0]))} ago ({newest[3]})'
+    elif newest[2] not in ('', 'success'):
+        yield 60, f'the tests on every system ended in {newest[2]}: {newest[3]}'
     # 27 Dec: the Claude app updated itself at 05:49 and took the Excel answer service with it; no check looked
     excel = os.path.join(ROOT, '..', 'codex-runs', 'excel-service-v2')
     if os.path.exists(os.path.join(excel, 'status.json')) and age_of(os.path.join(excel, 'status.json')) > 1 / 24 and not os.path.exists(os.path.join(excel, 'stop')):

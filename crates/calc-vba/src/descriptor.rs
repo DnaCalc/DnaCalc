@@ -347,7 +347,7 @@ impl DescriptorTypeLibResolver {
     fn resolve_dnacalc_objects(request: &TypeLibResolveRequest) -> Option<TypeLibMetadataBlob> {
         let Some(requested) = request.requested_coclass.as_deref() else {
             return Some(TypeLibMetadataBlob {
-                constants: Vec::new(),
+                constants: Vec::new().into(),
                 identity: TypeLibResolvedIdentity {
                     reference_name: request.reference_name.clone(),
                     requested_coclass: None,
@@ -394,7 +394,7 @@ impl DescriptorTypeLibResolver {
             vtable_slot_bound: Some(1),
         };
         Some(TypeLibMetadataBlob {
-            constants: Vec::new(),
+            constants: Vec::new().into(),
             identity: TypeLibResolvedIdentity {
                 reference_name: request.reference_name.clone(),
                 requested_coclass: Some("Range".into()),
@@ -586,7 +586,7 @@ pub(crate) fn resolve_library_from_descriptor(
             enum_type_names.extend(["XlReadingOrder".into(), "XlFormatFromRightOrBelow".into()]);
         }
         return Some(TypeLibMetadataBlob {
-            constants: library_constants(descriptor, library),
+            constants: library_constants(descriptor, library).into(),
             identity: DescriptorTypeLibResolver::library_identity(
                 descriptor,
                 library,
@@ -640,7 +640,7 @@ pub(crate) fn resolve_library_from_descriptor(
         }
         let member_name_to_token = unique_name_tokens(&members);
         return Some(TypeLibMetadataBlob {
-            constants: vec![],
+            constants: Vec::new().into(),
             identity: DescriptorTypeLibResolver::library_identity(
                 descriptor,
                 library,
@@ -700,7 +700,7 @@ pub(crate) fn resolve_library_from_descriptor(
     let extensible = !types_only && interface_extensible(descriptor, library, iface_id);
     let member_name_to_token = unique_name_tokens(&members);
     Some(TypeLibMetadataBlob {
-        constants: vec![],
+        constants: Vec::new().into(),
         identity: DescriptorTypeLibResolver::library_identity(
             descriptor,
             library,
@@ -775,7 +775,7 @@ impl TypeLibResolver for DescriptorTypeLibResolver {
                 let mut blob = self.resolve_descriptor_library(library, request)?;
                 blob.coclass_names.retain(|name| ours(name));
                 if request.requested_coclass.is_none() {
-                    blob.constants.clear();
+                    blob.constants = Vec::new().into();
                     blob.enum_type_names.clear();
                 }
                 Some(blob)
