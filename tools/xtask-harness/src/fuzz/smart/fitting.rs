@@ -324,7 +324,9 @@ fn xml(rng: &mut Rng) -> [Value; 2] {
         rng.pick(&[("", ""), ("", ""), (" xmlns='urn:list'", ""), (" xmlns:p='urn:list'", "p:")]);
     let tag = format!("{prefix}{}", rng.pick(&["item", "price", "entry"]));
     let count = 2 + rng.gen_range(3);
-    let path = match rng.gen_range(9) {
+    let choice = rng.gen_range(9);
+    let suffix = if choice == 7 { *rng.pick(&["A", "Pro", "-12"]) } else { "" };
+    let path = match choice {
         0 => format!("//{tag}/@id"),
         1 => format!("//{tag}[{}]", 1 + rng.gen_range(count)),
         2 => format!("//{tag}[@id=\"{}\"]", 1 + rng.gen_range(count)),
@@ -332,6 +334,7 @@ fn xml(rng: &mut Rng) -> [Value; 2] {
         4 => format!("//{tag}/@id | //{tag}/@amount"),
         5 => format!("//{tag}[@amount>0]"),
         6 => format!("//{tag}[.>0]"),
+        7 => format!("//{tag}[substring(.,2)='{suffix}']/@id"),
         _ => format!("//{tag}"),
     };
     let values =
@@ -343,8 +346,21 @@ fn xml(rng: &mut Rng) -> [Value; 2] {
             2 => "15",
             _ => *rng.pick(&["-4", "0", "1.5", "+10"]),
         };
-        let value = if path.contains("[.>") { amount } else { rng.pick(&values) };
-        list += &format!("<{tag} id='{id}' amount='{amount}'>{value}</{tag}>");
+        // The same code after a one-unit and a two-unit UTF-16 prefix.
+        let value = match (choice, id) {
+            (7, 1) => format!("{}{suffix}", rng.pick(&["📦", "𠀀", "😀"])),
+            (7, 2) => format!("{}{suffix}", rng.pick(&["X", "é", "4"])),
+            (6, _) => amount.to_owned(),
+            _ => (*rng.pick(&values)).to_owned(),
+        };
+        // A union of attributes can give a different answer when the
+        // document puts amount first, even on just one of the items.
+        let fields = if choice == 4 && rng.chance(0.5) {
+            format!("amount='{amount}' id='{id}'")
+        } else {
+            format!("id='{id}' amount='{amount}'")
+        };
+        list += &format!("<{tag} {fields}>{value}</{tag}>");
     }
     list += "</list>";
     [list.into(), path.into()]
@@ -817,6 +833,12 @@ mod tests {
         assert!(spills(" | "));
         assert!(spills("[.>0]"));
         assert!(spills("[@amount>0]"));
+        assert!(spills("[substring("));
+        assert!(cases.iter().zip(&answers).any(|(case, answer)| {
+            let list = case.args[0].as_str().unwrap_or_default();
+            case.args[1].as_str().is_some_and(|path| path.contains(" | "))
+                && list.contains("' amount='") && list.contains("' id='") && answer["spill"].is_array()
+        }));
         for kind in ["0x", "text:", "logical:"] {
             assert!(answers.iter().any(|answer| answer["value"].as_str().is_some_and(|s| s.starts_with(kind))));
         }
