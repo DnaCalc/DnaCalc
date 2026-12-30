@@ -484,6 +484,28 @@ fn the_chart_area_changes_only_what_was_asked() {
     assert_eq!(chart(&open(&saved(&mut book)), "chart1.xml").area_paint.fill, None);
 }
 
+/// A tick stands where the scale puts it, however small it is beside the step; zero alone is freed of what the sums leave.
+#[test]
+fn a_tick_keeps_what_is_small_beside_the_step() {
+    let ticks = |minimum: &str, maximum: &str, unit: &str| {
+        let axis = calc_doc_model::ChartAxis {
+            minimum: Some(minimum.into()), maximum: Some(maximum.into()), major_unit: Some(unit.into()), ..Default::default()
+        };
+        calc_host::chart::chart_scale(0., 1., Some(&axis)).unwrap().ticks()
+    };
+    assert_eq!(ticks("0.01", "90000000.01", "30000000"), [0.01, 30000000.01, 60000000.01, 90000000.01]);
+    assert_eq!(ticks("0.01", "90000000.01", "5000000")[0], 0.01);
+    assert_eq!(ticks("-0.01", "90000000", "30000000")[0], -0.01);
+    let up = ticks("-90000000.01", "-0.01", "30000000");
+    assert!(up.len() == 4 && (up[3] + 0.01).abs() < 1e-6, "{up:?}");
+    let across = ticks("-30000000.01", "30000000", "30000000");
+    assert!((across[1] + 0.01).abs() < 1e-6, "{across:?}");
+    // These miss zero by the last bits alone.
+    assert_eq!(ticks("-0.6", "0.6", "0.2")[3], 0.);
+    assert_eq!(ticks("-0.7", "0.7", "0.1")[7], 0.);
+    assert_eq!(ticks("-1.1", "1.1", "0.1")[11], 0.);
+}
+
 /// Finding 18: a title that shows a cell shows its text of now, in both chart formats.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
