@@ -608,9 +608,10 @@ pub unsafe extern "system" fn dna_set(
                 )));
             }
             let given = std::slice::from_raw_parts(cells, count as usize);
+            let date_1904 = session.host().declared_date1904();
             let given = given
                 .iter()
-                .map(|cell| cell.calc())
+                .map(|cell| cell.calc_from(date_1904))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(bad)?;
             let given = CalcValue::array(

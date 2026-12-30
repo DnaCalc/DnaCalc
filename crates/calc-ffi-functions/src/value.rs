@@ -249,10 +249,26 @@ impl Value {
     /// # Safety
     /// What the caller's value names is there for the length of the call.
     pub unsafe fn calc(&self) -> Result<CalcValue, String> {
+        unsafe { self.calc_from(false) }
+    }
+
+    /// The value where dates count from 1904, or from 1900.
+    ///
+    /// # Safety
+    /// As for [`Value::calc`].
+    pub unsafe fn calc_from(&self, date_1904: bool) -> Result<CalcValue, String> {
         unsafe {
             Ok(match self.kind {
                 EMPTY => CalcValue::empty(),
                 MISSING => CalcValue::missing(),
+                // Below 1 it is a time of day, the same in both calendars.
+                DATE if date_1904 && self.payload.number.is_finite() && !(0.0..1.0).contains(&self.payload.number) => {
+                    let serial = self.payload.number - 1462.0;
+                    if serial < 0.0 {
+                        return Err("dates count from 1904 here, and this one is earlier".into());
+                    }
+                    CalcValue::number(serial)
+                }
                 NUMBER | DATE if self.payload.number.is_finite() => {
                     CalcValue::number(self.payload.number)
                 }
@@ -277,7 +293,7 @@ impl Value {
                     };
                     let cells = cells
                         .iter()
-                        .map(|cell| cell.cell())
+                        .map(|cell| cell.cell_from(date_1904))
                         .collect::<Result<Vec<_>, _>>()?;
                     CalcValue::array(
                         CalcArray::new(shape, cells).expect("the cells fill the shape"),
@@ -290,11 +306,11 @@ impl Value {
 
     /// # Safety
     /// As for [`Value::calc`].
-    pub unsafe fn cell(&self) -> Result<CalcValue, String> {
+    pub unsafe fn cell_from(&self, date_1904: bool) -> Result<CalcValue, String> {
         if self.kind == ARRAY {
             Err("an array inside an array".into())
         } else {
-            unsafe { self.calc() }
+            unsafe { self.calc_from(date_1904) }
         }
     }
 }
