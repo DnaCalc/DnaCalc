@@ -63,11 +63,14 @@ struct Moving {
     slopes: [f64; CELLS],
     /// Whether it follows from a cell that moves.
     moves: bool,
+    /// The cells that change it when they move, also those whose slope is zero just here. What a comparison answers
+    /// stays as it is for a small move, and so does a product with such a zero.
+    reach: [bool; CELLS],
 }
 
 impl Moving {
     fn still(value: f64) -> Self {
-        Self { value, cell: None, slopes: [0.0; CELLS], moves: false }
+        Self { value, cell: None, slopes: [0.0; CELLS], moves: false, reach: [false; CELLS] }
     }
 }
 
@@ -224,6 +227,8 @@ impl FormulaInstance {
                     if condition.moves {
                         found.warning = Some(Warning::Branch);
                         found.linear = false;
+                        // At zero the smallest move takes the other branch.
+                        found.doubtful |= condition.value == 0.0 && condition.reach.contains(&true);
                     }
                     let taken = if condition.value != 0.0 { 1 } else { 2 };
                     self.block_of_slopes(first_block + taken, mode, held, number, found)?;
@@ -269,6 +274,7 @@ fn read(held: &mut [Moving], count: usize, number: &mut impl FnMut(CellKey) -> O
                 found.cells.len() - 1
             });
             *one.slopes.get_mut(slot)? = 1.0;
+            one.reach[slot] = true;
         }
     }
     Some(())
@@ -287,6 +293,14 @@ fn after(name: &str, compares: bool, given: &[f64], held: &[Moving], value: f64,
         // Exactly at the border the smallest move decides.
         found.doubtful |= given[0] == given[1] && held[0].slopes != held[1].slopes;
         return Some(answer);
+    }
+    for (place, one) in held.iter().enumerate() {
+        let zero = |other: &Moving| other.value == 0.0 && !other.reach.contains(&true);
+        if name != "*" || !zero(&held[1 - place]) {
+            for (whole, own) in answer.reach.iter_mut().zip(&one.reach) {
+                *whole |= own;
+            }
+        }
     }
     if matches!(name, "MAX" | "MIN") {
         found.linear = false;
