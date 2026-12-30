@@ -2484,6 +2484,82 @@ fn a_link_follows_on_after_the_workbook_was_kept_for_a_recovery() {
     }
 }
 
+/// A price is cut to a sheet that was added after the link was made. Undo and Redo on both sides give the formula that reads it.
+#[test]
+fn a_link_follows_a_cell_to_a_sheet_that_was_added_later() {
+    use calc_host::SkinIntent::{self, Redo, Undo};
+    use calc_host::value::{CellKey, GridArea};
+    use calc_host::{SheetChange, WorkbookCommand};
+    let runtime = HostRuntime::new();
+    let [source, link] = ["source.xlsx", "link.xlsx"].map(|name| {
+        let bytes = Arc::new(MemorySource::new(calc_host::blank_package()));
+        let session = HostSession::open_named(bytes, &OpenPolicy::default(), HostOptions::default(), name).unwrap();
+        let id = runtime.adopt(Rc::new(RefCell::new(session)));
+        let host = SkinHost::attach(runtime.clone(), id, false, HostProfile::new(HostKind::local())).unwrap();
+        let window = calc_skin_host::WireSession::from_host(host);
+        window.welcome().unwrap();
+        window
+    });
+    let rest = |window: &calc_skin_host::WireSession| {
+        for turn in 0.. {
+            if window.tick(std::time::Duration::ZERO, 64).is_empty() && !window.host().has_pending_calculation() && !window.has_pending_frame() {
+                return;
+            }
+            assert!(turn < 100, "the window comes to rest");
+        }
+    };
+    let run = |window: &calc_skin_host::WireSession, intent: SkinIntent| {
+        assert!(window.host().with_session(calc_skin::SelectionCause::Open, |session| session.dispatch(intent).accepted()));
+        rest(window);
+        rest(&link);
+    };
+    let at = |window: &calc_skin_host::WireSession, sheet: usize, row, column| {
+        let sheet = window.host().with_session(calc_skin::SelectionCause::Open, |session| session.host().sheets()[sheet].id());
+        CellKey::new(sheet, row, column).unwrap()
+    };
+    let enter = |window, column, text: &str| run(window, SkinIntent::EnterCell { at: at(window, 0, 1, column), text: text.into() });
+    let shows = |column, formula: Option<&str>, value: Option<f64>, after: &str| {
+        let at = at(&link, 0, 1, column);
+        link.host().with_session(calc_skin::SelectionCause::Open, |session| {
+            assert_eq!(session.host().shown_formula(at).as_deref(), formula, "{after}");
+            let page = calc_host::project(session.host(), &calc_host::ProjectionRequest { cells: vec![at] }).unwrap();
+            // A value that is only there after the next change is saved-link-price.md's.
+            if value.is_some() {
+                assert_eq!(page.cells()[0].value().shown().and_then(|value| value.as_number()), value, "{after}");
+            }
+        });
+    };
+    let (old, new) = (Some("=[source.xlsx]Sheet1!A1*2"), Some("=[source.xlsx]Rates!D3*2"));
+    enter(&source, 1, "17");
+    enter(&link, 1, "=[source.xlsx]Sheet1!A1*2");
+    enter(&link, 2, "=[source.xlsx]Sheet1!A1*2");
+    run(&link, Undo);
+    shows(1, old, Some(34.), "the link is made");
+    run(&source, SkinIntent::Command(WorkbookCommand::Sheet { sheet: None, change: SheetChange::Add { name: "Rates".into() } }));
+    let (from, to) = (GridArea::cell(at(&source, 0, 1, 1)), GridArea::cell(at(&source, 1, 3, 4)));
+    run(&source, SkinIntent::Copy { from, to, cut: true });
+    shows(1, new, None, "the price is cut");
+    // What Undo had taken back comes with the cell as it is called now.
+    run(&link, Redo);
+    shows(2, new, None, "Redo in the workbook with the link");
+    enter(&source, 1, "29");
+    shows(1, new, Some(34.), "another price in the old cell");
+    run(&source, Undo);
+    run(&source, Undo);
+    shows(1, old, None, "Undo of the cut");
+    shows(2, old, None, "Undo of the cut");
+    run(&source, Redo);
+    shows(1, new, None, "Redo of the cut");
+    // A revision from before the sheet was added.
+    run(&link, Undo);
+    run(&link, Undo);
+    shows(1, None, None, "Undo of the link");
+    run(&link, Redo);
+    shows(1, new, None, "Redo of the link");
+    run(&source, SkinIntent::EnterCell { at: at(&source, 1, 3, 4), text: "20".into() });
+    shows(1, new, Some(40.), "a new price");
+}
+
 /// A window whose workbook links to another one hears of each change there, also where nothing calculates while it looks: Undo
 /// and Redo bring their results along.
 #[test]
