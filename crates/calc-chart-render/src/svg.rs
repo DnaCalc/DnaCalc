@@ -3394,7 +3394,7 @@ fn category_marks(
                 let close = if n >= 3 { at(n - 1) } else { None };
                 match (open, close) {
                     (Some(o), Some(c)) if plot.up_down_bars => {
-                        let (top, bottom) = (value_at(o.max(c)), value_at(o.min(c)));
+                        let (top, bottom) = (value_at(o).min(value_at(c)), value_at(o).max(value_at(c)));
                         let (paint, fill) = if c >= o { (&plot.up_paint, "FFFFFF") } else { (&plot.down_paint, "595959") };
                         let edge = up_down_edge(paint);
                         let _ = write!(
@@ -3461,7 +3461,7 @@ fn category_marks(
             if plot.up_down_bars && plot.kind == ChartKind::Line && points.len() > 1
                 && let (Some(open), Some(close)) = (end(points.first()), end(points.last()))
             {
-                let (top, foot, wide) = (value_at(open.max(close)), value_at(open.min(close)), band / 2.5);
+                let (top, foot, wide) = (value_at(open).min(value_at(close)), value_at(open).max(value_at(close)), band / 2.5);
                 let (paint, fill) = if close >= open { (&plot.up_paint, "FFFFFF") } else { (&plot.down_paint, "595959") };
                 let edge = up_down_edge(paint);
                 let _ = write!(svg, "<rect data-dnacalc=\"chart-up-down-bar\" data-point=\"{j}\" x=\"{:.1}\" y=\"{top:.1}\" width=\"{wide:.1}\" height=\"{:.1}\" {}/>", x - wide / 2., (foot - top).max(0.75), filled(&edge, Some(&edge), fill));
