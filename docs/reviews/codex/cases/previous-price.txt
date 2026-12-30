@@ -1,0 +1,29 @@
+# Save As keeps the current price distinct from the previous one | 155/355/71/355/155/510/71/355/155/510;155/355/71/355/155/510/71/355/155/510;
+Dim live, previous, orders, s, f, pass
+Set live = Workbooks.Add(xlWBATWorksheet)
+live.Worksheets(1).Range("A1").Value2 = 31
+live.SaveAs ThisWorkbook.Path & "\first.xlsx", xlOpenXMLWorkbook
+live.Close False
+For pass = 1 To 2
+    Set live = Workbooks.Open(ThisWorkbook.Path & "\first.xlsx", 0)
+    Set orders = Workbooks.Add(xlWBATWorksheet): Set s = orders.Worksheets(1)
+    If pass = 1 Then s.Range("E1").Formula = "=[first.xlsx]Sheet1!A1"
+    orders.Names.Add "UnitPrice", "=[first.xlsx]Sheet1!$A$1"
+    If pass = 2 Then s.Range("E1").Formula = "=[first.xlsx]Sheet1!A1"
+    s.Range("A1").Formula = "=UnitPrice*5"
+    r = r & s.Range("A1").Value2
+    live.Worksheets(1).Range("A1").Value2 = 71
+    r = r & "/" & s.Range("A1").Value2
+    live.SaveAs ThisWorkbook.Path & "\later" & pass & ".xlsx", xlOpenXMLWorkbook
+    Set previous = Workbooks.Open(ThisWorkbook.Path & "\first.xlsx", 0)
+    s.Range("B1").Formula = "=[first.xlsx]Sheet1!A1*5"
+    s.Range("C1").Formula = "=A1+B1"
+    Application.CalculateFullRebuild
+    r = r & "/" & s.Range("E1").Value2 & "/" & s.Range("A1").Value2 & "/" & s.Range("B1").Value2 & "/" & s.Range("C1").Value2
+    f = ThisWorkbook.Path & "\order" & pass & ".xlsx": orders.SaveAs f, xlOpenXMLWorkbook
+    orders.Close False: previous.Close False: live.Close False
+    Set orders = Workbooks.Open(f, 0): Application.CalculateFullRebuild
+    Set s = orders.Worksheets(1)
+    r = r & "/" & s.Range("E1").Value2 & "/" & s.Range("A1").Value2 & "/" & s.Range("B1").Value2 & "/" & s.Range("C1").Value2 & ";"
+    orders.Close False
+Next pass
