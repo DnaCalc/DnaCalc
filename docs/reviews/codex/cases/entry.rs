@@ -4,7 +4,7 @@ use calc_skin::{
     grid::{Area, Key, Sheet},
     *,
 };
-use calc_skin_host::SkinHost;
+use calc_skin_host::{SkinHost, WireSession};
 use std::sync::Arc;
 
 const BUDGET: Budget = Budget {
@@ -456,37 +456,43 @@ fn undefined_response() {
     assert_eq!(zero, [Unknown, Rises]);
 }
 
+fn linked_windows() -> [WireSession; 2] {
+    use calc_host::portability::{HostKind, HostProfile};
+    use std::{cell::RefCell, rc::Rc};
+
+    let runtime = calc_host::automation::HostRuntime::new();
+    ["sales.xlsx", "summary.xlsx"].map(|name| {
+        let bytes = Arc::new(MemorySource::new(blank_package()));
+        let session = HostSession::open_named(bytes, &Default::default(), Default::default(), name).unwrap();
+        let id = runtime.adopt(Rc::new(RefCell::new(session)));
+        let host = SkinHost::attach(runtime.clone(), id, false, HostProfile::new(HostKind::local())).unwrap();
+        let window = WireSession::from_host(host);
+        window.welcome().unwrap();
+        window
+    })
+}
+
+fn settle(window: &WireSession) {
+    for _ in 0..100 {
+        if window.tick(std::time::Duration::ZERO, 64).is_empty() && !window.host().has_pending_calculation() && !window.has_pending_frame() {
+            return;
+        }
+    }
+    panic!("window did not settle");
+}
+
+fn run(window: &WireSession, intent: calc_host::SkinIntent) {
+    assert!(window.host().with_session(SelectionCause::Open, |s| s.dispatch(intent).accepted()));
+    settle(window);
+}
+
 #[test]
 fn undo_linked_total() {
-    use calc_host::portability::{HostKind, HostProfile};
-    use calc_host::{Axis, AxisChange, AxisEdit, ProjectedValue, ProjectionRequest, SkinIntent, automation::HostRuntime};
-    use calc_skin_host::WireSession;
-    use std::{cell::RefCell, rc::Rc, time::Duration};
+    use calc_host::{Axis, AxisChange, AxisEdit, ProjectedValue, ProjectionRequest, SkinIntent};
 
     let mut results = Vec::new();
     for (row, refresh) in [(3, true), (4, false), (4, true), (2, true)] {
-        let runtime = HostRuntime::new();
-        let [source, summary] = ["sales.xlsx", "summary.xlsx"].map(|name| {
-            let bytes = Arc::new(MemorySource::new(blank_package()));
-            let session = HostSession::open_named(bytes, &Default::default(), Default::default(), name).unwrap();
-            let id = runtime.adopt(Rc::new(RefCell::new(session)));
-            let host = SkinHost::attach(runtime.clone(), id, false, HostProfile::new(HostKind::local())).unwrap();
-            let window = WireSession::from_host(host);
-            window.welcome().unwrap();
-            window
-        });
-        let settle = |window: &WireSession| {
-            for _ in 0..100 {
-                if window.tick(Duration::ZERO, 64).is_empty() && !window.host().has_pending_calculation() && !window.has_pending_frame() {
-                    return;
-                }
-            }
-            panic!("window did not settle");
-        };
-        let run = |window: &WireSession, intent| {
-            assert!(window.host().with_session(SelectionCause::Open, |s| s.dispatch(intent).accepted()));
-            settle(window);
-        };
+        let [source, summary] = linked_windows();
         let cell = |window: &WireSession, row| {
             window.host().with_session(SelectionCause::Open, |s| CellKey::new(s.host().sheets()[0].id(), row, 1).unwrap())
         };
@@ -526,6 +532,56 @@ fn undo_linked_total() {
         results.push((after == before, formula == original));
     }
     assert_eq!(results, [(true, true); 4]);
+}
+
+#[test]
+fn moved_price() {
+    use calc_host::{SheetChange, SkinIntent, WorkbookCommand, value::GridArea};
+
+    for (early, extra) in [(true, false), (false, true), (false, false)] {
+        let [source, summary] = linked_windows();
+        let cell = |window: &WireSession, sheet: usize, row, column| {
+            window.host().read_session(|s| CellKey::new(s.host().sheets()[sheet].id(), row, column).unwrap()).unwrap()
+        };
+        let add = || {
+            run(&source, SkinIntent::Command(WorkbookCommand::Sheet {
+                sheet: None, change: SheetChange::Add { name: "Rates".into() },
+            }));
+            settle(&summary);
+        };
+        let old = cell(&source, 0, 1, 1);
+        let local = cell(&source, 0, 1, 2);
+        let at = cell(&summary, 0, 1, 1);
+        run(&source, SkinIntent::EnterCell { at: old, text: "17".into() });
+        run(&source, SkinIntent::EnterCell { at: local, text: "=A1*2".into() });
+        if early { add(); }
+        run(&summary, SkinIntent::EnterCell { at, text: "=[sales.xlsx]Sheet1!A1*2".into() });
+        let total = || summary.host().read_session(|s| calculated(s, at).to_bits()).unwrap();
+        assert_eq!(total(), 34f64.to_bits());
+        if !early { add(); }
+        if extra {
+            run(&summary, SkinIntent::EnterCell { at: cell(&summary, 0, 1, 2), text: "=[sales.xlsx]Rates!J5".into() });
+        }
+        let to = GridArea::cell(cell(&source, 1, 3, 4));
+        run(&source, SkinIntent::Copy { from: GridArea::cell(old), to, cut: true });
+        settle(&summary);
+        run(&source, SkinIntent::EnterCell { at: old, text: "29".into() });
+        settle(&summary);
+        assert_eq!(source.host().read_session(|s| calculated(s, local)).unwrap(), 34.);
+        let live = total();
+        run(&summary, SkinIntent::Rebuild);
+        assert_eq!(total(), live);
+        let mut file = Vec::new();
+        summary.host().with_session(SelectionCause::Open, |s| s.save_copy(&Default::default(), &mut file).unwrap());
+        let saved = HostSession::open(Arc::new(MemorySource::new(file)), &Default::default(), Default::default()).unwrap();
+        let first = CellKey::new(saved.host().sheets()[0].id(), 1, 1).unwrap();
+        let formula = saved.host().shown_formula(first).unwrap();
+        let page = calc_host::project(saved.host(), &calc_host::ProjectionRequest { cells: vec![first] }).unwrap();
+        let cached = page.cells()[0].value().shown().unwrap().as_number().unwrap();
+        println!("Rates before link={early}, extra link={extra}: live {}, saved {formula} with {cached}", f64::from_bits(live));
+        assert_eq!(cached.to_bits(), live);
+        assert_eq!((f64::from_bits(live), formula.as_str()), (34., "=[sales.xlsx]Rates!D3*2"));
+    }
 }
 
 fn enter(book: &mut HostSession, at: CellKey, text: &str) {
