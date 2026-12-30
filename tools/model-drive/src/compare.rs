@@ -32,6 +32,11 @@ fn differences(left: &str, right: &str) -> (usize, Vec<String>) {
     (count, found)
 }
 
+/// Whether one of the runs failed: the answers beside it are then those of its first rounds at most.
+fn failed(times: &Value) -> bool {
+    times["runs"].as_array().is_some_and(|runs| runs.iter().any(|run| run.get("failed").is_some()))
+}
+
 /// The middle one of the runs' values.
 fn middle(times: &Value, of: &[&str]) -> Option<f64> {
     let mut all: Vec<f64> = times["runs"]
@@ -62,7 +67,15 @@ pub fn main(args: &[String]) -> Result<bool, String> {
     let mut text = String::from("| Case | Answers | Open | Calculate everything | One repetition | Ratio |\n|---|---|---:|---:|---:|---:|\n");
     let mut same = true;
     for name in names(left)?.union(&names(right)?) {
+        let times = |folder: &Path| -> Value {
+            read(folder, name, ".times.json").ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+        };
+        let (a, b) = (times(left), times(right));
         let answers = match (read(left, name, ".answers.tsv"), read(right, name, ".answers.tsv")) {
+            _ if failed(&a) || failed(&b) => {
+                same = false;
+                "**failed**".to_owned()
+            }
             (Ok(left), Ok(right)) => match differences(&left, &right) {
                 (0, _) => format!("all {} the same", left.lines().count()),
                 (count, first) => {
@@ -76,10 +89,6 @@ pub fn main(args: &[String]) -> Result<bool, String> {
                 "**missing**".to_owned()
             }
         };
-        let times = |folder: &Path| -> Value {
-            read(folder, name, ".times.json").ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
-        };
-        let (a, b) = (times(left), times(right));
         let pair = |of: &[&str]| format!("{} / {}", shown(middle(&a, of)), shown(middle(&b, of)));
         let round = ["round_us", "median"];
         let ratio = middle(&a, &round).zip(middle(&b, &round)).map_or("–".to_owned(), |(a, b)| format!("{:.2}", b / a));

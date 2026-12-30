@@ -257,6 +257,16 @@ pub fn main(args: &[String]) -> Result<bool, String> {
             case.addins.is_empty()
         });
     }
+    // What an earlier run left in the folder is not this run's, however this one ends.
+    for case in &cases {
+        for ending in [".times.json", ".answers.tsv"] {
+            let path = options.out.join(format!("{}{ending}", case.name));
+            match std::fs::remove_file(&path) {
+                Err(why) if why.kind() != std::io::ErrorKind::NotFound => return Err(format!("{}: {why}", path.display())),
+                _ => {}
+            }
+        }
+    }
     let mut runs: BTreeMap<&str, Vec<Value>> = BTreeMap::new();
     let mut answers: BTreeMap<&str, String> = BTreeMap::new();
     let mut good = true;
