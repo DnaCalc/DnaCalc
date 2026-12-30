@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **1110 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1123 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 1110 or select a group](#run-from-the-repository-root).
+[Run all 1123 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,51 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### When a temperature prefix changes the spill size
+
+Microsoft lists the temperature units and prefixes for [CONVERT](https://support.microsoft.com/en-us/excel/functions/convert-function) and describes [Excel's numerical limits](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result). The [conversion code](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/ported/misc_conversion_family.rs#L663-L697) handles kelvin prefixes differently according to the other scale. We tested whether an intermediate value can cross a limit even when the input and the number returned by DNA Calc are both finite. The results and thresholds below are observations from our workbooks. Hexadecimal values give the exact binary64 bits.
+
+**Overflow when converting from kilokelvin**
+
+* [Rankine](ms-unitpath-rank/scenario.json) opens with `A1=2^1015`. For `=CONVERT(A1,"kK","Rank")` Excel gives `#NUM!` and DNA Calc gives `7f6ccccccccccccd`. Halving the amount restores agreement. Restoring it brings the difference back through full calculation and rebuild. Removing the prefix in [plain kelvin](ms-unitpath-plain/scenario.json) gives agreement throughout.
+* At step 1 of [adjacent inputs](ms-unitpath-up/scenario.json) the multiplier of `2^1014` is `3ff0624dd2f1a9fb` and both return the same number. Raising it one representable step to 1.024 at step 2 gives Excel `#NUM!` and DNA Calc `7f5d7dbf487fcb93`. Returning to the lower input at step 5 restores agreement.
+* [Réaumur](ms-unitpath-reau/scenario.json) opens with the negative amount and the spelling `kkel`. Excel returns `#NUM!` for both the forward and return conversions. DNA Calc gives `ff5999999999999a` and recovers the input on the return trip. Removing the prefix, switching to Fahrenheit or using 100 restores agreement. With [Celsius, Fahrenheit or kelvin](ms-unitpath-scaled/scenario.json) as targets at the original positive amount, both engines give `#NUM!`. An incompatible target (metres) gives `#N/A` in both.
+
+**Zero on the way to millikelvin**
+
+* In [milli](ms-unitpath-milli/scenario.json), `=CONVERT(A1,"Rank","mK")` at `2^-1022` gives zero in Excel and `00a15c71c71c71c7` in DNA Calc on open. Doubling the input or converting to [unprefixed kelvin](ms-unitpath-kelvin/scenario.json) restores agreement.
+* In [down](ms-unitpath-down/scenario.json) the difference remains at step 1 when the multiplier of `2^-1022` is `3ffccccccccccccc`. At step 2, one representable step higher (1.8), both return `2^-1022` scaled up by 1,000. Reversing the edit brings the difference back.
+* [Formula entry](ms-unitpath-reenter/scenario.json) isolates the input. A subtraction entered after opening gives both engines `0004000000000000`, a nonzero value below the smallest normal double. At step 2 converting that cell from K to mK gives Excel zero and DNA Calc `008f400000000000`. Inlining the subtraction gives the same split at step 3. This avoids attributing a [difference on reopen](ms-reopen-least/scenario.json) to CONVERT.
+* [Neighbor](ms-unitpath-neighbor/scenario.json) produces the smallest positive binary64 number at step 1. Converting K to yK gives zero and `01ca784379d99db5`. Adding a kilo prefix to the source makes the results agree. The same cell multiplied directly by `1E24`, passed through C to C or converted from g to yg agrees between engines.
+
+**Which cells change and when**
+
+* In manual mode for [overflow](ms-unitpath-upmanual/scenario.json) and [underflow](ms-unitpath-downmanual/scenario.json), calculating D1 at step 3 leaves the old conversion in E1. Calculating E1 at step 4 reveals the disagreement. Only after calculating F1:H3 at step 5 does Excel's sequence grow to three rows with sum 6 while DNA Calc keeps one row with sum 1. Removing the prefix and recalculating restores agreement at step 8.
+* [Three conversions in one spill](ms-unitpath-array/scenario.json) open with identical D1 values and three rows on both sides. Excel has one error in D2 and one zero in D3. DNA Calc returns two nonzero numbers. F1 and F2 therefore count one each in Excel and zero each in DNA Calc. Removing both prefixes restores agreement at step 2. Restoring them in reverse order brings back each difference separately.
+
+
+```powershell
+cargo xtask scenario --case ms-unitpath-array --case ms-unitpath-down --case ms-unitpath-downmanual --case ms-unitpath-kelvin --case ms-unitpath-milli --case ms-unitpath-neighbor --case ms-unitpath-plain --case ms-unitpath-rank --case ms-unitpath-reau --case ms-unitpath-reenter --case ms-unitpath-scaled --case ms-unitpath-up --case ms-unitpath-upmanual --out target/temperature-prefix
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `727c33869171` were compared across 13 workbooks and 113 states. Of 465 formula readings, 351 matched and 114 differed. A fresh Excel session reproduced all 113 states in 13 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / CONVERT function](https://support.microsoft.com/en-us/excel/functions/convert-function) | [ms-unitpath-array](ms-unitpath-array/scenario.json) | Keep a matching first row while two conversions change in the spill below it. Count errors and zeros. | 12 | 0 |
+| [Microsoft / CONVERT function](https://support.microsoft.com/en-us/excel/functions/convert-function) | [ms-unitpath-down](ms-unitpath-down/scenario.json) | Move one representable step either side of 1.8 times the smallest normal number and sum the dependent sequence. | 12 | 0 |
+| [Microsoft / CONVERT function](https://support.microsoft.com/en-us/excel/functions/convert-function) | [ms-unitpath-downmanual](ms-unitpath-downmanual/scenario.json) | Calculate the Rankine amount, conversion and dependent sequence separately. Remove the milli prefix and restore it. | 17 | 0 |
+| [Microsoft / CONVERT function](https://support.microsoft.com/en-us/excel/functions/convert-function) | [ms-unitpath-kelvin](ms-unitpath-kelvin/scenario.json) | Remove the milli prefix with the same tiny Rankine input. | 0 | 0 |
+| [Microsoft / CONVERT function](https://support.microsoft.com/en-us/excel/functions/convert-function) | [ms-unitpath-milli](ms-unitpath-milli/scenario.json) | Convert Rankine to millikelvin. Double the amount and then restore it. | 5 | 0 |
+| [Microsoft / CONVERT function](https://support.microsoft.com/en-us/excel/functions/convert-function) | [ms-unitpath-neighbor](ms-unitpath-neighbor/scenario.json) | Vary the prefix and measure the smallest difference in kelvin. | 3 | 0 |
+| [Microsoft / CONVERT function](https://support.microsoft.com/en-us/excel/functions/convert-function) | [ms-unitpath-plain](ms-unitpath-plain/scenario.json) | Remove the kilo prefix and repeat the same changes. | 0 | 0 |
+| [Microsoft / CONVERT function](https://support.microsoft.com/en-us/excel/functions/convert-function) | [ms-unitpath-rank](ms-unitpath-rank/scenario.json) | Convert kilokelvin to Rankine. Halve the amount, restore it and recalculate. | 5 | 0 |
+| [Microsoft / CONVERT function](https://support.microsoft.com/en-us/excel/functions/convert-function) | [ms-unitpath-reau](ms-unitpath-reau/scenario.json) | Convert a negative amount to Réaumur. Change the prefix, target and sign. | 8 | 0 |
+| [Microsoft / CONVERT function](https://support.microsoft.com/en-us/excel/functions/convert-function) | [ms-unitpath-reenter](ms-unitpath-reenter/scenario.json) | Enter a subtraction that produces a subnormal number after opening. Compare inline and referenced conversion to millikelvin. | 11 | 0 |
+| [Microsoft / CONVERT function](https://support.microsoft.com/en-us/excel/functions/convert-function) | [ms-unitpath-scaled](ms-unitpath-scaled/scenario.json) | Convert kilokelvin to Celsius and Fahrenheit. Check invalid units at the same amount. | 0 | 0 |
+| [Microsoft / CONVERT function](https://support.microsoft.com/en-us/excel/functions/convert-function) | [ms-unitpath-up](ms-unitpath-up/scenario.json) | Increase the multiplier of 2^1014 through adjacent binary64 values around 1.024. Count the resulting spill. | 24 | 0 |
+| [Microsoft / CONVERT function](https://support.microsoft.com/en-us/excel/functions/convert-function) | [ms-unitpath-upmanual](ms-unitpath-upmanual/scenario.json) | Calculate the amount, conversion to Rankine and spill separately. Remove the kilo prefix and restore it. | 17 | 0 |
 
 ### How spill references change after reopening and formula entry
 
@@ -2634,7 +2679,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 1110 cases against saved Excel readings.
+# Replay all 1123 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.
