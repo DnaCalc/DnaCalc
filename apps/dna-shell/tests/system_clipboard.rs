@@ -1279,3 +1279,28 @@ fn rapid_paste_uses_the_latest_copy_whichever_window_opened_first() {
         }
     }
 }
+
+/// Native-only: the clipboard still has the table of a page that is closed, which this page never heard of, while the
+/// browser is accepting the next Copy.
+#[test]
+fn rapid_paste_uses_the_new_copy_and_not_the_table_of_a_closed_page() {
+    for left_behind in [5, 5_000] {
+        let [page] = price_windows();
+        let pending = Rc::new(RefCell::new(None));
+        let write = pending.clone();
+        system_clipboard::attach(page.session, Bridge {
+            write: Rc::new(move |output, done| *write.borrow_mut() = Some((output, done))),
+            read: None,
+        });
+        select(&page, (1, 1), (2, 1));
+        assert!(page.press("Ctrl+C", Focus::Stage));
+        let (_, written) = pending.take().unwrap();
+        select(&page, (1, 2), (1, 2));
+        assert!(!page.press("Ctrl+V", Focus::Stage));
+        let old = Input::Table { styles: Default::default(), rows: vec![vec!["7".into()]], copy: Some(left_behind) };
+        assert!(system_clipboard::paste_event(page.session, old));
+        page.settle();
+        written(true);
+        assert_eq!(prices(&page)[..2], ["17", "29"], "number {left_behind}");
+    }
+}
