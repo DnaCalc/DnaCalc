@@ -142,6 +142,10 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 [batch]: https://github.com/DnaCalc/DnaCalc/commit/7b845bb04f371de796e6b7da8dcb590050d599cc
 
+## Follow-up to a recorded difference
+
+[A sum keeps 108 when its inputs are 101 and 47](spill-addition.md), even after reopening. This extends the [recorded spill problem](../../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md#when-a-tiebreaker-refers-to-the-result) on DNA Calc 07b9703ac and adds no separate count.
+
 ## Waiting for Excel
 
 - [Does Skip Blanks keep the invoice note and internal link?](excel-questions/skip-note.md)

@@ -1949,3 +1949,50 @@ fn chart_after_row_insert() {
     let shortened = (3, 20., vec![Some(7.), Some(13.)]);
     assert_eq!(results, [[grown.clone(), grown], [shortened.clone(), shortened]]);
 }
+
+#[test]
+fn sum_after_spill_exchange() {
+    use calc_host::{ProjectedValue, ProjectionRequest, SkinIntent};
+    let read = |book: &HostSession| {
+        let id = book.host().sheets()[0].id();
+        let cells = [2, 5, 6].map(|col| CellKey::new(id, 2, col).unwrap());
+        let page = calc_host::project(book.host(), &ProjectionRequest { cells: cells.to_vec() }).unwrap();
+        assert_eq!(book.host().shown_formula(cells[2]).as_deref(), Some("=B2+E2"));
+        let number = |i: usize| page.cells()[i].value().shown().unwrap().as_number().unwrap();
+        let ProjectedValue::Calculated { calculation, .. } = page.cells()[2].value() else {
+            panic!("No calculation record for F2");
+        };
+        (number(0), number(1), number(2), calculation.held_by_circular_rule())
+    };
+    let results = ["100", "A2"].map(|start| {
+        [true, false].map(|extra_first| {
+            let (host, sheet) = blank();
+            let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+            let mut commit = edits(&host, &port);
+            let mut put = |r, c, text: &str| {
+                let at = Key(sheet.0, sheet.1, r, c);
+                commit(vec![Change::Model(ModelChange::Enter { at, text: text.into(), over: false })]).unwrap();
+            };
+            put(1, 4, "2");
+            put(2, 5, "7");
+            put(2, 1, "=SEQUENCE(1,3-D1,100)");
+            put(1, 2, &format!("=SEQUENCE(D1,1,{start})"));
+            put(2, 6, "=B2+E2");
+            let live = || host.with_session(SelectionCause::Open, |book| read(book));
+            assert_eq!(live(), (101., 7., 108., false));
+            if extra_first { put(2, 5, "47"); }
+            put(1, 4, "1");
+            if !extra_first { put(2, 5, "47"); }
+            let final_cells = live();
+            let mut bytes = Vec::new();
+            host.with_session(SelectionCause::Open, |book| book.save_copy(&Default::default(), &mut bytes).unwrap());
+            let mut back = HostSession::open(Arc::new(MemorySource::new(bytes)), &Default::default(), Default::default()).unwrap();
+            assert!(back.dispatch(SkinIntent::Rebuild).accepted());
+            while back.has_pending_calculation() { back.advance_calculation(); }
+            let reopened = read(&back);
+            println!("start={start} E2 first={extra_first}: (B2, E2, F2, held) {final_cells:?}, reopened {reopened:?}");
+            [final_cells, reopened]
+        })
+    });
+    assert_eq!(results, [[[(101., 47., 148., false); 2]; 2]; 2]);
+}
