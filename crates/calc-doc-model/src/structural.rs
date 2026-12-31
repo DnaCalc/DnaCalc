@@ -943,6 +943,28 @@ impl ModelRoot {
             shapes.iter_mut().flat_map(crate::Shape::text_links_mut).for_each(&text);
             definitions = definitions.with_shapes(sheet, shapes);
         }
+        // What a control is linked to and a sparkline shows is on its own sheet where it names none.
+        let own = |text: &mut String, sheet: SheetId| {
+            if let Some(next) = rewriter.name(self, text, NameScope::Sheet(sheet), change) {
+                *text = next;
+            }
+        };
+        for sheet in self.sheets().iter().map(SheetEntry::id) {
+            let mut controls = self.definitions().controls(sheet).to_vec();
+            for text in controls.iter_mut().flat_map(|control| [&mut control.link, &mut control.range]).flatten() {
+                own(text, sheet);
+            }
+            if controls != self.definitions().controls(sheet) {
+                definitions = definitions.with_controls(sheet, controls);
+            }
+            let mut groups = self.definitions().sparklines(sheet).to_vec();
+            for text in groups.iter_mut().flat_map(|group| group.sparklines.iter_mut().map(|line| &mut line.data).chain(&mut group.dates)) {
+                own(text, sheet);
+            }
+            if groups != self.definitions().sparklines(sheet) {
+                definitions = definitions.with_sparklines(sheet, groups);
+            }
+        }
         let mut tables = self.definitions().tables().to_vec();
         for table in &mut tables {
             for formula in table.column_formulas.iter_mut().chain(&mut table.totals_formulas).flatten() {

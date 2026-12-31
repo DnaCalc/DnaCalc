@@ -244,3 +244,102 @@ Set d = s.DropDowns(1): d.Value = 2: Application.CalculateFullRebuild
 Set d = s.DropDowns(1): r = r & d.LinkedCell & " " & d.ListFillRange & " " & d.List(2) & " " & s.Range("A1").Value2 & " " & s.Range("B1").Formula & " " & s.TextBoxes(1).Text & "|"
 ActiveWorkbook.SaveAs Replace(p, "uses", "again"), 51: ActiveWorkbook.Close False: Set w = Workbooks.Open(Replace(p, "uses", "again")): Set s = w.Worksheets("Data")
 Set d = s.DropDowns(1): r = r & d.LinkedCell & " " & d.ListFillRange & " " & d.List(2) & " " & s.Range("A1").Value2 & " " & s.Range("B1").Formula & " " & s.TextBoxes(1).Text & "|" : w.Close False
+# links and a sparkline of sheets moved | D5 Units!$D$5 Paid 22 =6*7 =6*7 =6*7 Units!I3:J3|D5 Units!$D$5 Paid 22 =6*7 =6*7 =6*7 Units!I3:J3|
+Dim s, y, z, d, w, p: p = ThisWorkbook.Path & "\moved links.xlsx": Workbooks.Add: Set s = ActiveSheet: Set y = Worksheets.Add(, s): y.Name = "Units": Set z = Worksheets.Add(, y): z.Name = "Spare"
+s.Range("B4").Formula = "=6*7": s.Range("C4").Value2 = 1: y.Range("B4").Formula = "=6*7": y.Range("C4").Value2 = 1
+y.Range("E4").Value2 = "New": y.Range("E5").Value2 = "Paid": y.Range("F4").Value2 = "Old": y.Range("F5").Value2 = "Sold": y.Range("H2").Value2 = 30: y.Range("I2").Value2 = 20
+z.Range("C4").Formula = "=6*7": z.Range("E4").Value2 = "Red": z.Range("E5").Value2 = "Blue": z.Range("H2").Value2 = 10: z.Range("I2").Value2 = 40
+Set d = s.DropDowns.Add(10, 10, 70, 20): d.LinkedCell = "C4": Set d = s.DropDowns.Add(10, 40, 70, 20): d.LinkedCell = "Units!$C$4": d.ListFillRange = "Units!$E$4:$E$5"
+s.Range("A1").SparklineGroups.Add 1, "Units!H2:I2"
+s.Rows(1).Insert: s.Columns(1).Insert: y.Rows(1).Insert: y.Columns(1).Insert
+s.DropDowns(1).AddItem "a": s.DropDowns(1).AddItem "b": s.DropDowns(1).Value = 2: s.DropDowns(2).Value = 2
+r = r & s.DropDowns(1).LinkedCell & " " & s.DropDowns(2).LinkedCell & " " & s.DropDowns(2).List(2) & " " & s.Range("D5").Value2 & y.Range("D5").Value2 & " " & s.Range("C5").Formula & " " & y.Range("C5").Formula & " " & z.Range("C4").Formula & " " & s.Range("B2").SparklineGroups(1).SourceData & "|"
+ActiveWorkbook.SaveAs Replace(p, " links", " again"), 51: ActiveWorkbook.Close False: Set w = Workbooks.Open(Replace(p, " links", " again")): Set s = w.Sheets(1): Set y = w.Sheets(2): Set z = w.Sheets(3)
+r = r & s.DropDowns(1).LinkedCell & " " & s.DropDowns(2).LinkedCell & " " & s.DropDowns(2).List(2) & " " & s.Range("D5").Value2 & y.Range("D5").Value2 & " " & s.Range("C5").Formula & " " & y.Range("C5").Formula & " " & z.Range("C4").Formula & " " & s.Range("B2").SparklineGroups(1).SourceData & "|": w.Close False
+# links and a sparkline of sheets moved fixed | $D$5 Units!$D$5 Paid 22 =6*7 =6*7 =6*7 Units!I3:J3|$D$5 Units!$D$5 Paid 22 =6*7 =6*7 =6*7 Units!I3:J3|
+Dim s, y, z, d, w, p: p = ThisWorkbook.Path & "\moved fixed links.xlsx": Workbooks.Add: Set s = ActiveSheet: Set y = Worksheets.Add(, s): y.Name = "Units": Set z = Worksheets.Add(, y): z.Name = "Spare"
+s.Range("B4").Formula = "=6*7": s.Range("C4").Value2 = 1: y.Range("B4").Formula = "=6*7": y.Range("C4").Value2 = 1
+y.Range("E4").Value2 = "New": y.Range("E5").Value2 = "Paid": y.Range("F4").Value2 = "Old": y.Range("F5").Value2 = "Sold": y.Range("H2").Value2 = 30: y.Range("I2").Value2 = 20
+z.Range("C4").Formula = "=6*7": z.Range("E4").Value2 = "Red": z.Range("E5").Value2 = "Blue": z.Range("H2").Value2 = 10: z.Range("I2").Value2 = 40
+Set d = s.DropDowns.Add(10, 10, 70, 20): d.LinkedCell = "$C$4": Set d = s.DropDowns.Add(10, 40, 70, 20): d.LinkedCell = "Units!$C$4": d.ListFillRange = "Units!$E$4:$E$5"
+s.Range("A1").SparklineGroups.Add 1, "Units!H2:I2"
+s.Rows(1).Insert: s.Columns(1).Insert: y.Rows(1).Insert: y.Columns(1).Insert
+s.DropDowns(1).AddItem "a": s.DropDowns(1).AddItem "b": s.DropDowns(1).Value = 2: s.DropDowns(2).Value = 2
+r = r & s.DropDowns(1).LinkedCell & " " & s.DropDowns(2).LinkedCell & " " & s.DropDowns(2).List(2) & " " & s.Range("D5").Value2 & y.Range("D5").Value2 & " " & s.Range("C5").Formula & " " & y.Range("C5").Formula & " " & z.Range("C4").Formula & " " & s.Range("B2").SparklineGroups(1).SourceData & "|"
+ActiveWorkbook.SaveAs Replace(p, " links", " again"), 51: ActiveWorkbook.Close False: Set w = Workbooks.Open(Replace(p, " links", " again")): Set s = w.Sheets(1): Set y = w.Sheets(2): Set z = w.Sheets(3)
+r = r & s.DropDowns(1).LinkedCell & " " & s.DropDowns(2).LinkedCell & " " & s.DropDowns(2).List(2) & " " & s.Range("D5").Value2 & y.Range("D5").Value2 & " " & s.Range("C5").Formula & " " & y.Range("C5").Formula & " " & z.Range("C4").Formula & " " & s.Range("B2").SparklineGroups(1).SourceData & "|": w.Close False
+# links and a sparkline of sheets moved opened | D5 Units!$D$5 Paid 22 =6*7 =6*7 =6*7 Units!I3:J3|D5 Units!$D$5 Paid 22 =6*7 =6*7 =6*7 Units!I3:J3|
+Dim s, y, z, d, w, p: p = ThisWorkbook.Path & "\moved opened links.xlsx": Workbooks.Add: Set s = ActiveSheet: Set y = Worksheets.Add(, s): y.Name = "Units": Set z = Worksheets.Add(, y): z.Name = "Spare"
+s.Range("B4").Formula = "=6*7": s.Range("C4").Value2 = 1: y.Range("B4").Formula = "=6*7": y.Range("C4").Value2 = 1
+y.Range("E4").Value2 = "New": y.Range("E5").Value2 = "Paid": y.Range("F4").Value2 = "Old": y.Range("F5").Value2 = "Sold": y.Range("H2").Value2 = 30: y.Range("I2").Value2 = 20
+z.Range("C4").Formula = "=6*7": z.Range("E4").Value2 = "Red": z.Range("E5").Value2 = "Blue": z.Range("H2").Value2 = 10: z.Range("I2").Value2 = 40
+ActiveWorkbook.SaveAs p, 51: ActiveWorkbook.Close False: Set w = Workbooks.Open(p): Set s = w.Sheets(1): Set y = w.Sheets(2): Set z = w.Sheets(3)
+Set d = s.DropDowns.Add(10, 10, 70, 20): d.LinkedCell = "C4": Set d = s.DropDowns.Add(10, 40, 70, 20): d.LinkedCell = "Units!$C$4": d.ListFillRange = "Units!$E$4:$E$5"
+s.Range("A1").SparklineGroups.Add 1, "Units!H2:I2"
+s.Rows(1).Insert: s.Columns(1).Insert: y.Rows(1).Insert: y.Columns(1).Insert
+s.DropDowns(1).AddItem "a": s.DropDowns(1).AddItem "b": s.DropDowns(1).Value = 2: s.DropDowns(2).Value = 2
+r = r & s.DropDowns(1).LinkedCell & " " & s.DropDowns(2).LinkedCell & " " & s.DropDowns(2).List(2) & " " & s.Range("D5").Value2 & y.Range("D5").Value2 & " " & s.Range("C5").Formula & " " & y.Range("C5").Formula & " " & z.Range("C4").Formula & " " & s.Range("B2").SparklineGroups(1).SourceData & "|"
+ActiveWorkbook.SaveAs Replace(p, " links", " again"), 51: ActiveWorkbook.Close False: Set w = Workbooks.Open(Replace(p, " links", " again")): Set s = w.Sheets(1): Set y = w.Sheets(2): Set z = w.Sheets(3)
+r = r & s.DropDowns(1).LinkedCell & " " & s.DropDowns(2).LinkedCell & " " & s.DropDowns(2).List(2) & " " & s.Range("D5").Value2 & y.Range("D5").Value2 & " " & s.Range("C5").Formula & " " & y.Range("C5").Formula & " " & z.Range("C4").Formula & " " & s.Range("B2").SparklineGroups(1).SourceData & "|": w.Close False
+# links and a sparkline of sheets renamed | $C$4 Archive!$C$4 Paid 22 =6*7 =6*7 =6*7 Archive!H2:I2|$C$4 Archive!$C$4 Paid 22 =6*7 =6*7 =6*7 Archive!H2:I2|
+Dim s, y, z, d, w, p: p = ThisWorkbook.Path & "\renamed links.xlsx": Workbooks.Add: Set s = ActiveSheet: Set y = Worksheets.Add(, s): y.Name = "Units": Set z = Worksheets.Add(, y): z.Name = "Spare"
+s.Range("B4").Formula = "=6*7": s.Range("C4").Value2 = 1: y.Range("B4").Formula = "=6*7": y.Range("C4").Value2 = 1
+y.Range("E4").Value2 = "New": y.Range("E5").Value2 = "Paid": y.Range("F4").Value2 = "Old": y.Range("F5").Value2 = "Sold": y.Range("H2").Value2 = 30: y.Range("I2").Value2 = 20
+z.Range("C4").Formula = "=6*7": z.Range("E4").Value2 = "Red": z.Range("E5").Value2 = "Blue": z.Range("H2").Value2 = 10: z.Range("I2").Value2 = 40
+Set d = s.DropDowns.Add(10, 10, 70, 20): d.LinkedCell = "$C$4": Set d = s.DropDowns.Add(10, 40, 70, 20): d.LinkedCell = "Units!$C$4": d.ListFillRange = "Units!$E$4:$E$5"
+s.Range("A1").SparklineGroups.Add 1, "Units!H2:I2"
+y.Name = "Archive": z.Name = "Units"
+s.DropDowns(1).AddItem "a": s.DropDowns(1).AddItem "b": s.DropDowns(1).Value = 2: s.DropDowns(2).Value = 2
+r = r & s.DropDowns(1).LinkedCell & " " & s.DropDowns(2).LinkedCell & " " & s.DropDowns(2).List(2) & " " & s.Range("C4").Value2 & y.Range("C4").Value2 & " " & s.Range("B4").Formula & " " & y.Range("B4").Formula & " " & z.Range("C4").Formula & " " & s.Range("A1").SparklineGroups(1).SourceData & "|"
+ActiveWorkbook.SaveAs Replace(p, " links", " again"), 51: ActiveWorkbook.Close False: Set w = Workbooks.Open(Replace(p, " links", " again")): Set s = w.Sheets(1): Set y = w.Sheets(2): Set z = w.Sheets(3)
+r = r & s.DropDowns(1).LinkedCell & " " & s.DropDowns(2).LinkedCell & " " & s.DropDowns(2).List(2) & " " & s.Range("C4").Value2 & y.Range("C4").Value2 & " " & s.Range("B4").Formula & " " & y.Range("B4").Formula & " " & z.Range("C4").Formula & " " & s.Range("A1").SparklineGroups(1).SourceData & "|": w.Close False
+# links and a sparkline of sheets renamed and moved | D5 Archive!$D$5 Paid 22 =6*7 =6*7 =6*7 Archive!I3:J3|D5 Archive!$D$5 Paid 22 =6*7 =6*7 =6*7 Archive!I3:J3|
+Dim s, y, z, d, w, p: p = ThisWorkbook.Path & "\renamed and moved links.xlsx": Workbooks.Add: Set s = ActiveSheet: Set y = Worksheets.Add(, s): y.Name = "Units": Set z = Worksheets.Add(, y): z.Name = "Spare"
+s.Range("B4").Formula = "=6*7": s.Range("C4").Value2 = 1: y.Range("B4").Formula = "=6*7": y.Range("C4").Value2 = 1
+y.Range("E4").Value2 = "New": y.Range("E5").Value2 = "Paid": y.Range("F4").Value2 = "Old": y.Range("F5").Value2 = "Sold": y.Range("H2").Value2 = 30: y.Range("I2").Value2 = 20
+z.Range("C4").Formula = "=6*7": z.Range("E4").Value2 = "Red": z.Range("E5").Value2 = "Blue": z.Range("H2").Value2 = 10: z.Range("I2").Value2 = 40
+Set d = s.DropDowns.Add(10, 10, 70, 20): d.LinkedCell = "C4": Set d = s.DropDowns.Add(10, 40, 70, 20): d.LinkedCell = "Units!$C$4": d.ListFillRange = "Units!$E$4:$E$5"
+s.Range("A1").SparklineGroups.Add 1, "Units!H2:I2"
+y.Name = "Archive": z.Name = "Units"
+s.Rows(1).Insert: s.Columns(1).Insert: y.Rows(1).Insert: y.Columns(1).Insert
+s.DropDowns(1).AddItem "a": s.DropDowns(1).AddItem "b": s.DropDowns(1).Value = 2: s.DropDowns(2).Value = 2
+r = r & s.DropDowns(1).LinkedCell & " " & s.DropDowns(2).LinkedCell & " " & s.DropDowns(2).List(2) & " " & s.Range("D5").Value2 & y.Range("D5").Value2 & " " & s.Range("C5").Formula & " " & y.Range("C5").Formula & " " & z.Range("C4").Formula & " " & s.Range("B2").SparklineGroups(1).SourceData & "|"
+ActiveWorkbook.SaveAs Replace(p, " links", " again"), 51: ActiveWorkbook.Close False: Set w = Workbooks.Open(Replace(p, " links", " again")): Set s = w.Sheets(1): Set y = w.Sheets(2): Set z = w.Sheets(3)
+r = r & s.DropDowns(1).LinkedCell & " " & s.DropDowns(2).LinkedCell & " " & s.DropDowns(2).List(2) & " " & s.Range("D5").Value2 & y.Range("D5").Value2 & " " & s.Range("C5").Formula & " " & y.Range("C5").Formula & " " & z.Range("C4").Formula & " " & s.Range("B2").SparklineGroups(1).SourceData & "|": w.Close False
+# links and a sparkline of sheets moved and renamed | D5 Archive!$D$5 Paid 22 =6*7 =6*7 =6*7 Archive!I3:J3|D5 Archive!$D$5 Paid 22 =6*7 =6*7 =6*7 Archive!I3:J3|
+Dim s, y, z, d, w, p: p = ThisWorkbook.Path & "\moved and renamed links.xlsx": Workbooks.Add: Set s = ActiveSheet: Set y = Worksheets.Add(, s): y.Name = "Units": Set z = Worksheets.Add(, y): z.Name = "Spare"
+s.Range("B4").Formula = "=6*7": s.Range("C4").Value2 = 1: y.Range("B4").Formula = "=6*7": y.Range("C4").Value2 = 1
+y.Range("E4").Value2 = "New": y.Range("E5").Value2 = "Paid": y.Range("F4").Value2 = "Old": y.Range("F5").Value2 = "Sold": y.Range("H2").Value2 = 30: y.Range("I2").Value2 = 20
+z.Range("C4").Formula = "=6*7": z.Range("E4").Value2 = "Red": z.Range("E5").Value2 = "Blue": z.Range("H2").Value2 = 10: z.Range("I2").Value2 = 40
+Set d = s.DropDowns.Add(10, 10, 70, 20): d.LinkedCell = "C4": Set d = s.DropDowns.Add(10, 40, 70, 20): d.LinkedCell = "Units!$C$4": d.ListFillRange = "Units!$E$4:$E$5"
+s.Range("A1").SparklineGroups.Add 1, "Units!H2:I2"
+s.Rows(1).Insert: s.Columns(1).Insert: y.Rows(1).Insert: y.Columns(1).Insert
+y.Name = "Archive": z.Name = "Units"
+s.DropDowns(1).AddItem "a": s.DropDowns(1).AddItem "b": s.DropDowns(1).Value = 2: s.DropDowns(2).Value = 2
+r = r & s.DropDowns(1).LinkedCell & " " & s.DropDowns(2).LinkedCell & " " & s.DropDowns(2).List(2) & " " & s.Range("D5").Value2 & y.Range("D5").Value2 & " " & s.Range("C5").Formula & " " & y.Range("C5").Formula & " " & z.Range("C4").Formula & " " & s.Range("B2").SparklineGroups(1).SourceData & "|"
+ActiveWorkbook.SaveAs Replace(p, " links", " again"), 51: ActiveWorkbook.Close False: Set w = Workbooks.Open(Replace(p, " links", " again")): Set s = w.Sheets(1): Set y = w.Sheets(2): Set z = w.Sheets(3)
+r = r & s.DropDowns(1).LinkedCell & " " & s.DropDowns(2).LinkedCell & " " & s.DropDowns(2).List(2) & " " & s.Range("D5").Value2 & y.Range("D5").Value2 & " " & s.Range("C5").Formula & " " & y.Range("C5").Formula & " " & z.Range("C4").Formula & " " & s.Range("B2").SparklineGroups(1).SourceData & "|": w.Close False
+# links and a sparkline of sheets renamed opened | $C$4 Archive!$C$4 Paid 22 =6*7 =6*7 =6*7 Archive!H2:I2|$C$4 Archive!$C$4 Paid 22 =6*7 =6*7 =6*7 Archive!H2:I2|
+Dim s, y, z, d, w, p: p = ThisWorkbook.Path & "\renamed opened links.xlsx": Workbooks.Add: Set s = ActiveSheet: Set y = Worksheets.Add(, s): y.Name = "Units": Set z = Worksheets.Add(, y): z.Name = "Spare"
+s.Range("B4").Formula = "=6*7": s.Range("C4").Value2 = 1: y.Range("B4").Formula = "=6*7": y.Range("C4").Value2 = 1
+y.Range("E4").Value2 = "New": y.Range("E5").Value2 = "Paid": y.Range("F4").Value2 = "Old": y.Range("F5").Value2 = "Sold": y.Range("H2").Value2 = 30: y.Range("I2").Value2 = 20
+z.Range("C4").Formula = "=6*7": z.Range("E4").Value2 = "Red": z.Range("E5").Value2 = "Blue": z.Range("H2").Value2 = 10: z.Range("I2").Value2 = 40
+ActiveWorkbook.SaveAs p, 51: ActiveWorkbook.Close False: Set w = Workbooks.Open(p): Set s = w.Sheets(1): Set y = w.Sheets(2): Set z = w.Sheets(3)
+Set d = s.DropDowns.Add(10, 10, 70, 20): d.LinkedCell = "$C$4": Set d = s.DropDowns.Add(10, 40, 70, 20): d.LinkedCell = "Units!$C$4": d.ListFillRange = "Units!$E$4:$E$5"
+s.Range("A1").SparklineGroups.Add 1, "Units!H2:I2"
+y.Name = "Archive": z.Name = "Units"
+s.DropDowns(1).AddItem "a": s.DropDowns(1).AddItem "b": s.DropDowns(1).Value = 2: s.DropDowns(2).Value = 2
+r = r & s.DropDowns(1).LinkedCell & " " & s.DropDowns(2).LinkedCell & " " & s.DropDowns(2).List(2) & " " & s.Range("C4").Value2 & y.Range("C4").Value2 & " " & s.Range("B4").Formula & " " & y.Range("B4").Formula & " " & z.Range("C4").Formula & " " & s.Range("A1").SparklineGroups(1).SourceData & "|"
+ActiveWorkbook.SaveAs Replace(p, " links", " again"), 51: ActiveWorkbook.Close False: Set w = Workbooks.Open(Replace(p, " links", " again")): Set s = w.Sheets(1): Set y = w.Sheets(2): Set z = w.Sheets(3)
+r = r & s.DropDowns(1).LinkedCell & " " & s.DropDowns(2).LinkedCell & " " & s.DropDowns(2).List(2) & " " & s.Range("C4").Value2 & y.Range("C4").Value2 & " " & s.Range("B4").Formula & " " & y.Range("B4").Formula & " " & z.Range("C4").Formula & " " & s.Range("A1").SparklineGroups(1).SourceData & "|": w.Close False
+# links and a sparkline of a deleted sheet don't go to the next of its name | 0 =6*7 1|0 =6*7 1|
+Dim s, y, z, d, w, p: p = ThisWorkbook.Path & "\deleted links.xlsx": Workbooks.Add: Set s = ActiveSheet: Set y = Worksheets.Add(, s): y.Name = "Units": Set z = Worksheets.Add(, y): z.Name = "Spare"
+z.Range("C4").Formula = "=6*7": z.Range("E4").Value2 = "Red": z.Range("E5").Value2 = "Blue": z.Range("H2").Value2 = 10
+Set d = s.DropDowns.Add(10, 40, 70, 20): d.LinkedCell = "Units!$C$4": d.ListFillRange = "Units!$E$4:$E$5": s.Range("A1").SparklineGroups.Add 1, "Units!H2:I2"
+Application.DisplayAlerts = False: y.Delete: z.Name = "Units": Set d = s.DropDowns(1)
+On Error Resume Next
+d.Value = 2
+On Error GoTo 0
+r = d.ListCount & " " & z.Range("C4").Formula & " " & s.Range("A1").SparklineGroups.Count & "|"
+ActiveWorkbook.SaveAs p, 51: ActiveWorkbook.Close False: Set w = Workbooks.Open(p): Set d = w.Sheets(1).DropDowns(1)
+r = r & d.ListCount & " " & w.Sheets(2).Range("C4").Formula & " " & w.Sheets(1).Range("A1").SparklineGroups.Count & "|": w.Close False
