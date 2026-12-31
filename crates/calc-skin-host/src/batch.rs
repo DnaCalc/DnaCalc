@@ -1476,9 +1476,9 @@ fn prepare_one(
                 ModelChange::ShowScenario { scenario } => {
                     require_current_model(request, base.model)?;
                     let held = state.session();
-                    let scenario = crate::inventory::worksheet_scenarios(
-                        held.host(), scenario.sheet,
-                    ).find(|entry| entry.name == scenario.name)
+                    let known: Vec<_> = crate::inventory::worksheet_scenarios(held.host(), scenario.sheet).collect();
+                    let scenario = scenario_place(known.iter().map(|entry| entry.name.as_str()), &scenario.name)
+                        .map(|place| &known[place])
                         .ok_or_else(|| invalid("The worksheet scenario is unavailable"))?;
                     for input in &scenario.inputs {
                         let text = String::from_utf16(input.value.utf16_code_units())
@@ -3720,12 +3720,20 @@ fn scenario_name(name: &str) -> Result<String, Refusal> {
     Ok(calc_doc_model::value::fold_workbook_name(name))
 }
 
+/// The place of the scenario of this name among those of a worksheet. Capitals don't make another name, but a file may
+/// have two that differ only in them.
+fn scenario_place<'a>(mut names: impl Iterator<Item = &'a str> + Clone, name: &str) -> Option<usize> {
+    let folded = calc_doc_model::value::fold_workbook_name(name);
+    names.clone().position(|known| known == name)
+        .or_else(|| names.position(|known| calc_doc_model::value::fold_workbook_name(known) == folded))
+}
+
 fn edit_scenario(state: &State, scenario: &ScenarioRef, change: &ScenarioChange, edits: &mut Vec<CellEdit>) -> Result<Option<ModelPropertyDiff>, Refusal> {
     let (id, mut records) = scenario_records(state, scenario.sheet, edits)?;
     if records.unread != 0 {
         return Err(unavailable("dc-s2xup", "Editing unread Scenario Manager records"));
     }
-    let i = records.entries.iter().position(|record| record.name == scenario.name)
+    let i = scenario_place(records.entries.iter().map(|record| record.name.as_str()), &scenario.name)
         .ok_or_else(|| invalid("The worksheet scenario is unavailable"))?;
     // Anyone may add a scenario to a protected sheet; "Edit scenarios" is for those that prevent changes.
     if records.entries[i].locked && crate::inventory::scenarios_protected(state.session().host(), id) {
@@ -3733,7 +3741,7 @@ fn edit_scenario(state: &State, scenario: &ScenarioRef, change: &ScenarioChange,
     }
     match change {
         ScenarioChange::Rename { to } => {
-            if to == &scenario.name {
+            if *to == records.entries[i].name {
                 return Ok(None);
             }
             let folded = scenario_name(to)?;
