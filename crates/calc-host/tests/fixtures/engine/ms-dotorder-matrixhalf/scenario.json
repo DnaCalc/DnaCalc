@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dotorder-matrixhalf",
+  "shape": [
+    "dotorder"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Stopping an iterative calculation",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/recalc.rs#L7331-L7366",
+    "statement": "The engine compares changes during a pass with the configured limit. Test whether a change away from the first cell of an array can keep iteration going."
+  },
+  "description": "Add zero to the input vector inside the matrix product.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "B1": "=IF(A1,MMULT({0.5,0;0,0.5},B1:B2+0)+{0.5;3},{1;2})"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      5,
+      1e-06
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["calculate"],
+    ["calculate"],
+    ["set","Grid!A1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

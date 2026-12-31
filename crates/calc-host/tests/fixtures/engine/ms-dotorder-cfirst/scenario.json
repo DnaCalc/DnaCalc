@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dotorder-cfirst",
+  "shape": [
+    "dotorder"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Stopping an iterative calculation",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/recalc.rs#L7331-L7366",
+    "statement": "The engine compares changes during a pass with the configured limit. Test whether a change away from the first cell of an array can keep iteration going."
+  },
+  "description": "Move that unit increase to the first cell.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0
+        },
+        "arrays": [
+          [
+            "B1:B2",
+            "=IF(A1,B1:B2+{1;0},{1;2})"
+          ]
+        ]
+      }
+    ],
+    "iteration": [
+      true,
+      2,
+      0.5
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

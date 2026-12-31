@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dotorder-indexmanual",
+  "shape": [
+    "dotorder"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "INDEX function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/index-function",
+    "statement": "INDEX can return a value or a reference. Compare repeated calculations with a range and a computed array in the first argument."
+  },
+  "description": "Compare range and sheet calculation with the array of row numbers.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0
+        },
+        "arrays": [
+          [
+            "B1:B2",
+            "=IF(A1,INDEX(B1:B2,{1;2})+{0;1},{1;2})"
+          ]
+        ]
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      1e-06
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",1],
+    ["calculate"],
+    ["calculate-range","Grid!B1:B2"],
+    ["calculate"],
+    ["calculate-sheet","Grid"],
+    ["calc-mode","automatic"],
+    ["set","Grid!A1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

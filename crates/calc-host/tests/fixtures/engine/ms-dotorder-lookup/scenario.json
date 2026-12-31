@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dotorder-lookup",
+  "shape": [
+    "dotorder"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "section": "Circular references with iteration enabled",
+    "url": "https://www.decisionmodels.com/calcsecretsk.htm",
+    "statement": "Williams suggests switching a circular calculation with IF and testing it in manual mode one iteration at a time. Compare array and scalar formulas under the same edits."
+  },
+  "description": "Retrieve both values with XLOOKUP using the same row numbers as the lookup keys.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0
+        },
+        "arrays": [
+          [
+            "B1:B2",
+            "=IF(A1,XLOOKUP({1;2},{1;2},B1:B2)+{0;1},{1;2})"
+          ]
+        ]
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      1e-06
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["calculate"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

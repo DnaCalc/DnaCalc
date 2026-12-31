@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dotorder-refresh2",
+  "shape": [
+    "dotorder"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "INDEX function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/index-function",
+    "statement": "INDEX can return a value or a reference. Compare repeated calculations with a range and a computed array in the first argument."
+  },
+  "description": "Hide and show the second row twice between calculations of the INDEX result.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0
+        },
+        "arrays": [
+          [
+            "B1:B2",
+            "=IF(A1,INDEX(B1:B2,{1;2})+{0;1},{1;2})"
+          ]
+        ]
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      1e-06
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["calculate"],
+    ["hide-rows","Grid",2,1],
+    ["hide-rows","Grid",2,1],
+    ["show-rows","Grid",2,1],
+    ["show-rows","Grid",2,1],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
