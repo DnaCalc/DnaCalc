@@ -1996,3 +1996,52 @@ fn sum_after_spill_exchange() {
     });
     assert_eq!(results, [[[(101., 47., 148., false); 2]; 2]; 2]);
 }
+
+#[test]
+fn fixed_array_convergence() {
+    use calc_skin::query::Query;
+
+    let results = [true, false].map(|read_last| {
+        let (host, sheet) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut commit = edits(&host, &port);
+        let mut change = |edit| commit(vec![Change::Model(edit)]).unwrap();
+        let key = |r, c| Key(sheet.0, sheet.1, r, c);
+        let put = |c, text: &str| ModelChange::Enter { at: key(1, c), text: text.into(), over: false };
+        change(ModelChange::Iteration(IterationChoice {
+            enabled: true, max_iterations: 5, max_change_bits: 0.5f64.to_bits(),
+        }));
+        change(put(1, "0"));
+        change(ModelChange::EnterLegacyArray {
+            area: Area(key(1, 2), key(3, 2)),
+            text: "=IF(A1,B1:B3+{0;1;-1},{10;20;30})".into(),
+        });
+        change(put(6, "=SUM(B1:B3)"));
+        if read_last { change(put(7, "=B3")); }
+        let read = || host.with_session(SelectionCause::Open, |book| {
+            let id = book.host().sheets()[0].id();
+            let value = |r, c| calculated(book, CellKey::new(id, r, c).unwrap());
+            assert_eq!(value(1, 6), 60.);
+            if read_last { assert_eq!(value(1, 7), value(3, 2)); }
+            [1, 2, 3].map(|r| value(r, 2))
+        });
+        assert_eq!(read(), [10., 20., 30.]);
+        change(put(1, "1"));
+        [false, true].map(|again| {
+            if again {
+                port.run(Operation::Calculate { scope: SourceRef::Workbook }).unwrap();
+                while host.advance() {}
+            }
+            let answer = query::CalcIteration::decode(port.ask(query::CalcIteration.request(), BUDGET).unwrap()).unwrap();
+            let Evidence::Observed { body, at, .. } = answer.body else { panic!("No iteration report") };
+            assert_eq!(at.calc, answer.stamp.calc);
+            assert_eq!(body.max_change_bits, 0.5f64.to_bits());
+            let result = (read(), body.passes, body.stop, body.residual_bits.map(f64::from_bits));
+            println!("G1 reads B3: {read_last}, calculation {}: {result:?}", at.calc.0);
+            result
+        })
+    });
+    // Moving one unit from B3 to B2 changes both cells by more than 0.5 on every pass.
+    let expected = [[10., 25., 25.], [10., 30., 20.]].map(|cells| (cells, 5, IterationStop::MaximumIterations, Some(1.)));
+    assert_eq!(results, [expected; 2]);
+}

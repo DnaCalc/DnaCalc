@@ -142,7 +142,9 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 [batch]: https://github.com/DnaCalc/DnaCalc/commit/7b845bb04f371de796e6b7da8dcb590050d599cc
 
-## Follow-up to a recorded difference
+## Follow-ups to recorded differences
+
+[DNA Calc reports convergence while two cells still change](fixed-array-convergence.md). With the total unchanged, one pass gives 21 and 29 instead of 25 and 25. This extends the [fixed array recordings](../../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md#when-only-the-second-cell-keeps-changing) on DNA Calc 9dfabff33 and adds no separate count.
 
 [A sum keeps 108 when its inputs are 101 and 47](spill-addition.md), even after reopening. This extends the [recorded spill problem](../../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md#when-a-tiebreaker-refers-to-the-result) on DNA Calc 07b9703ac and adds no separate count.
 
