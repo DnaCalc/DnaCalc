@@ -23,7 +23,7 @@ Run from the DnaCalc root with Bash, jq and Rust 1.94.1:
 bash docs/reviews/codex/cases/entry.sh sparkline_dates_after_hide target/sparkline-review
 ```
 
-The [case](cases/entry.rs#L2100-L2176) checks the original positions, hidden row, calculated subtotal of 50, both views, Undo, Redo and reopening with rebuild. It prints the dates the reopened workbook assigned to the counts. The final comparison fails on clean isolated `4c6ce7acaa25d8d3218ac0cc559089b64f1d3226`, Linux x86-64, Automatic.
+The [case](cases/entry.rs#L2100-L2183) checks the original positions, hidden row, calculated subtotal of 50, both views, Undo, Redo and reopening with rebuild. It prints the dates the reopened workbook assigned to the counts. The final comparison fails on clean isolated `4c6ce7acaa25d8d3218ac0cc559089b64f1d3226`, Linux x86-64, Automatic.
 
 In 64 further trials, hid the second or third observation in a row or column. Tested two lines or two sets of columns, shared and individual limits, new and reopened sheets. All 32 trials with dates away from the hidden band misplaced a point. All 32 aligned controls worked. With a separate date range, changing the last date to January 17 left the sparkline's dates unchanged until the observation was shown again. Turning on hidden data restored the full series. In 32 pairs saved just after hiding, the unpacked files differed only in the date reference.
 

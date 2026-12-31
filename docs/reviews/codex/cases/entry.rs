@@ -2098,7 +2098,10 @@ fn pasted_scan_result() {
 }
 
 // Four counts, one line. Compare the same hidden row and the same dates in different places.
-fn bird_sparkline(dates: Option<u32>, filter: bool) -> Sparkline {
+#[derive(Clone, Copy, Debug)]
+enum HideBy { Hand, Filter, Group }
+
+fn bird_sparkline(dates: Option<u32>, by: HideBy) -> Sparkline {
     use calc_skin::query::Query;
     let (host, sheet) = blank();
     let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
@@ -2120,7 +2123,11 @@ fn bird_sparkline(dates: Option<u32>, filter: bool) -> Sparkline {
             active: cells.0, selected: vec![cells], change: SparklineEdit::Dates(format!("B{first}:B{}", first + 3)),
         });
     }
-    if filter { change(ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(5, 1)) }); }
+    match by {
+        HideBy::Hand => (),
+        HideBy::Filter => change(ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(5, 1)) }),
+        HideBy::Group => change(ModelChange::GroupBands { sheet, rows: true, first: 3, last: 3, group: true }),
+    }
     let read = |h: &SkinHost, hidden: bool| {
         let (sheet, total) = h.with_session(SelectionCause::Open, |b| {
             let id = b.host().sheets()[0].id();
@@ -2142,10 +2149,10 @@ fn bird_sparkline(dates: Option<u32>, filter: bool) -> Sparkline {
     let original = read(&host, false);
     assert_eq!(original.values, [8., 97., 19., 23.].map(Some));
     if dates.is_some() { assert_eq!(original.positions, [0., 0.25, 0.75, 1.].map(Some)); }
-    change(if filter {
-        ModelChange::SetColumnFilter { at: at(1, 1), values: ["8", "19", "23"].map(String::from).to_vec(), blank: false, clear: false }
-    } else {
-        ModelChange::SetRowsHidden { sheet, bands: vec![(3, 3)], hidden: true }
+    change(match by {
+        HideBy::Hand => ModelChange::SetRowsHidden { sheet, bands: vec![(3, 3)], hidden: true },
+        HideBy::Filter => ModelChange::SetColumnFilter { at: at(1, 1), values: ["8", "19", "23"].map(String::from).to_vec(), blank: false, clear: false },
+        HideBy::Group => ModelChange::OutlineDetail { sheet, rows: true, first: 3, last: 3, show: false },
     });
     let hidden = read(&host, true);
     port.run(Operation::Undo).unwrap();
@@ -2160,15 +2167,15 @@ fn bird_sparkline(dates: Option<u32>, filter: bool) -> Sparkline {
     assert!(back.dispatch(calc_host::SkinIntent::Rebuild).accepted());
     while back.has_pending_calculation() { back.advance_calculation(); }
     let groups = back.host().sparklines(back.host().sheets()[0].id());
-    println!("date row {dates:?}, filter {filter}, row 3 hidden, total 50: {:?}, positions {:?}", groups[0].1[0], hidden.positions);
+    println!("date row {dates:?}, {by:?}, row 3 hidden, total 50: {:?}, positions {:?}", groups[0].1[0], hidden.positions);
     assert_eq!(read(&SkinHost::new(back), true), hidden);
     hidden
 }
 
 #[test]
 fn sparkline_dates_after_hide() {
-    let beside = bird_sparkline(Some(2), false);
-    let below = bird_sparkline(Some(8), false);
+    let beside = bird_sparkline(Some(2), HideBy::Hand);
+    let below = bird_sparkline(Some(8), HideBy::Hand);
     assert_eq!(beside.values, [8., 19., 23.].map(Some));
     assert_eq!(below.values, beside.values);
     assert_eq!(beside.positions, [0., 0.75, 1.].map(Some));
@@ -2177,9 +2184,77 @@ fn sparkline_dates_after_hide() {
 
 #[test]
 fn sparkline_after_filter() {
-    let by_hand = bird_sparkline(None, false);
-    let filtered = bird_sparkline(None, true);
+    let by_hand = bird_sparkline(None, HideBy::Hand);
+    let filtered = bird_sparkline(None, HideBy::Filter);
     assert_eq!(by_hand.values, [8., 19., 23.].map(Some));
     assert_eq!(by_hand.max, 23.);
     assert_eq!((filtered.values, filtered.max), (by_hand.values, by_hand.max));
+}
+
+#[test]
+fn sparkline_after_collapse() {
+    let collapsed = bird_sparkline(None, HideBy::Group);
+    assert_eq!((collapsed.values, collapsed.max), (vec![Some(8.), Some(19.), Some(23.)], 23.));
+}
+
+// An arrow can combine equal codes in one choice. If it offers two boxes, either tick must stick.
+#[test]
+fn filter_code_ticks() {
+    use calc_skin::query::Query;
+    let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut selections = Vec::new();
+    for code in ["=\"07\"", "=7", "=\"7\""] {
+        let (host, sheet) = blank();
+        let port = connect(&host);
+        let mut commit = edits(&host, &port);
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let mut data = Vec::new();
+        for (r, a, b) in [(1, "Code", "Birds"), (2, "7", "11"), (3, code, "29"), (4, "Pine", "53")] {
+            for (c, text) in [(1, a), (2, b)] {
+                data.push(Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false }));
+            }
+        }
+        data.push(Change::Model(ModelChange::Enter { at: at(1, 4), text: "=SUBTOTAL(109,B2:B4)".into(), over: false }));
+        commit(data).unwrap();
+        commit(vec![Change::Model(ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(4, 2)) })]).unwrap();
+        let read = |h: &SkinHost| {
+            let p = connect(h);
+            let q = query::ColumnEntries { at: at(1, 1), use_validation: true };
+            let choices = query::ColumnEntries::decode(p.ask(q.request(), BUDGET).unwrap()).unwrap().body.filter.unwrap();
+            let geometry = query::Geometry::decode(p.ask(query::Geometry { sheet }.request(), BUDGET).unwrap()).unwrap().body;
+            let shown = (2..=4).filter(|r| !geometry.rows.iter().any(|row| row.0 == *r && row.2)).collect::<Vec<_>>();
+            let total = h.with_session(SelectionCause::Open, |b| calculated(b, CellKey::new(b.host().sheets()[0].id(), 1, 4).unwrap()));
+            assert_eq!(total, shown.iter().map(|&r| [11., 29., 53.][r as usize - 2]).sum::<f64>());
+            (choices.values, shown, total)
+        };
+        let original = read(&host);
+        assert_eq!(original.2, 93.);
+        for (index, (value, _)) in original.0.iter().enumerate().filter(|(_, item)| item.0 != "Pine") {
+            commit(vec![Change::Model(ModelChange::SetColumnFilter {
+                at: at(1, 1), values: vec![value.clone()], blank: false, clear: false,
+            })]).unwrap();
+            let filtered = read(&host);
+            println!("A3 {code}, chose index {index} in {:?}, got {filtered:?}", original.0);
+            if code == "=\"07\"" { assert_eq!(filtered.2, if value == "7" { 11. } else { 29. }); }
+            if code == "=7" { assert_eq!(filtered.2, 40.); }
+            let selected = filtered.0.iter().enumerate().filter_map(|(i, item)| item.1.then_some(i)).collect::<Vec<_>>();
+            selections.push((index, selected));
+            port.run(Operation::Undo).unwrap();
+            while host.advance() {}
+            assert_eq!(read(&host), original);
+            port.run(Operation::Redo).unwrap();
+            while host.advance() {}
+            assert_eq!(read(&host), filtered);
+            let mut bytes = Vec::new();
+            host.with_session(SelectionCause::Open, |b| b.save_copy(&Default::default(), &mut bytes).unwrap());
+            let mut back = HostSession::open(Arc::new(MemorySource::new(bytes)), &Default::default(), Default::default()).unwrap();
+            assert!(back.dispatch(calc_host::SkinIntent::Rebuild).accepted());
+            while back.has_pending_calculation() { back.advance_calculation(); }
+            assert_eq!(read(&SkinHost::new(back)), filtered);
+            port.run(Operation::Undo).unwrap();
+            while host.advance() {}
+            assert_eq!(read(&host), original);
+        }
+    }
+    for (chosen, checked) in selections { assert_eq!(checked, [chosen]); }
 }
