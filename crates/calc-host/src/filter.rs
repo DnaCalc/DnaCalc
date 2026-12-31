@@ -1387,7 +1387,17 @@ pub fn prepare_filter_header(
         (None, None) => return Err("Select an AutoFilter header first".into()),
     };
     let listed = collect_filter_values(host, filter, table, at.column())?;
-    prepare_filter_criteria(host, at, Some(menu::chosen_criteria(&listed.values, values, blank)))
+    let held = filter.columns.get(&at.column()).filter(|held| {
+        let chosen: BTreeSet<&str> = values.iter().map(String::as_str).collect();
+        // The boxes as the filter ticks them say nothing new. Read as choices they could say more than it does: a date
+        // that it lets through by its text would be chosen as a date, or with its whole year.
+        matches!(held, FilterCriteria::Values { .. } | FilterCriteria::Dates { .. })
+            && listed.values.iter().all(|value| value.chosen == chosen.contains(value.text.as_str()))
+            && chosen.iter().all(|text| listed.values.iter().any(|value| value.text == *text))
+            && (!listed.has_blank || listed.blank == blank)
+    });
+    let criteria = held.cloned().unwrap_or_else(|| menu::chosen_criteria(&listed.values, values.clone(), blank));
+    prepare_filter_criteria(host, at, Some(criteria))
 }
 
 /// Distinct texts the cells show, including rows excluded by other columns. A cell without a
