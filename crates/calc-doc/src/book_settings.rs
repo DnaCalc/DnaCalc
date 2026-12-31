@@ -58,17 +58,48 @@ pub(crate) fn book_numbers(text: &str) -> Vec<(std::ops::Range<usize>, u32)> {
             (at, before) = (at + mark, Some('"'));
             continue;
         }
-        if next == '[' && !quoted && !before.is_some_and(|own: char| own.is_alphanumeric() || matches!(own, '_' | '.' | ']' | '[')) {
-            let digits = text[at + 1..].bytes().take_while(u8::is_ascii_digit).count();
-            let end = at + 1 + digits;
-            if digits > 0 && text[end..].starts_with(']') && let Ok(number) = text[at + 1..end].parse() {
-                found.push((at + 1..end, number));
+        if next == '[' && !quoted && let Some(length) = brackets(&text[at..]) {
+            // After a name they hold the columns of a table, and so does what stands in other brackets.
+            let of_table = before.is_some_and(|own: char| own.is_alphanumeric() || matches!(own, '_' | '.' | ']'));
+            let inside = at + 1..at + length - 1;
+            let digits = &text[inside.clone()];
+            if !of_table && digits.bytes().all(|own| own.is_ascii_digit()) && let Ok(number) = digits.parse() {
+                found.push((inside, number));
             }
+            (at, before) = (at + length, Some(']'));
+            continue;
         }
         before = Some(next);
         at += next.len_utf8();
     }
     found
+}
+
+/// The length of the brackets that `text` starts with, with those inside them: `[[#This Row],[2026]]`. An apostrophe before a
+/// bracket makes it a part of the column's name. `None` where they don't end.
+fn brackets(text: &str) -> Option<usize> {
+    let (mut open, mut escaped) = (0, false);
+    let mut at = 0;
+    while let Some(next) = text[at..].chars().next() {
+        // A part's bytes may write the apostrophe as an entity.
+        let mark = if text[at..].starts_with("&apos;") { 6 } else { usize::from(next == '\'') };
+        if mark > 0 {
+            escaped = !escaped;
+            at += mark;
+            continue;
+        }
+        match next {
+            '[' if !escaped => open += 1,
+            ']' if !escaped => open -= 1,
+            _ => {}
+        }
+        escaped = false;
+        at += next.len_utf8();
+        if open == 0 {
+            return Some(at);
+        }
+    }
+    None
 }
 
 /// Whether the formula `text` names the other workbook with that number.
@@ -113,5 +144,11 @@ mod tests {
         assert!(names_book("[1]!Rate*2", 1));
         assert!(!names_book("Table1[2]+T[[2]]&\"[2]Sheet1!A1\"&&quot;[2]&quot;", 2));
         assert!(!names_book("[21]Sheet1!A1", 2));
+        // The columns of a table in a longer reference, and one with an escaped bracket in its name.
+        for text in ["T[[#This Row],[2]]*3", "T[[1]:[2]]", "T[[#Headers],[#Data],[2]]", "T[ [2] ]", "T[[a']],[2]]", "T[[a&apos;]],[2]]", "T[[a'']:[2]]"] {
+            assert!(!names_book(text, 2), "{text}");
+            assert!(names_book(&format!("{text}+[2]Sheet1!A1"), 2), "{text}");
+        }
+        assert!(names_book("[rates.xlsx]Sheet1!A1+[2]Sheet1!A1", 2));
     }
 }
