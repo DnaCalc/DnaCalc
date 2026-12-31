@@ -185,3 +185,127 @@ fn dc_gev3i__an_error_condition_of_ifs_gives_one_error_and_a_text_one_per_elemen
         assert_eq!([&*shown[3], &*shown[4]], [first, below], "{formula}");
     }
 }
+
+/// Enters `entries` and gives what `cells` show after each entry from `from` on, a held result marked with a star.
+fn after_each(entries: &[(&str, &str)], from: usize, cells: &[&str]) -> Vec<String> {
+    let mut session = HostSession::open(
+        Arc::new(MemorySource::new(calc_host::blank_package())),
+        &OpenPolicy::default(),
+        HostOptions { calc_mode: Some(CalcMode::Automatic), ..Default::default() },
+    )
+    .unwrap();
+    let sheet = session.host().sheets()[0].id();
+    let at = |cell: &str| {
+        let (column, row) = cell.split_at(1);
+        CellKey::new(sheet, row.parse().unwrap(), u32::from(column.as_bytes()[0] - b'A') + 1).unwrap()
+    };
+    let request = ProjectionRequest { cells: cells.iter().map(|cell| at(cell)).collect() };
+    let mut seen = Vec::new();
+    for (i, (cell, text)) in entries.iter().enumerate() {
+        assert!(session.dispatch(SkinIntent::EnterCell { at: at(cell), text: (*text).into() }).accepted(), "{text}");
+        if i < from {
+            continue;
+        }
+        let page = project(session.host(), &request).unwrap();
+        let values = page.cells().iter().map(|cell| {
+            let held = matches!(cell.value(), ProjectedValue::Calculated { calculation, .. } if calculation.held_by_circular_rule());
+            let shown = cell.value().shown();
+            let value = match shown.as_ref().map(|value| value.core_ref()) {
+                Some(CoreRef::Number(n)) => n.to_string(),
+                Some(CoreRef::Error(e)) => format!("{e:?}"),
+                other => format!("{other:?}"),
+            };
+            if held { format!("{value}*") } else { value }
+        });
+        seen.push(values.collect::<Vec<_>>().join(" "));
+    }
+    seen
+}
+
+/// A2's list waits for B1's to give up B2, and B1 reads A2. That wait for space is no circular reference: the lists
+/// change places and a sum beside them follows its other input, whichever changes first
+/// (docs/reviews/codex/spill-addition.md).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_sum_follows_its_inputs_after_two_lists_exchange_a_cell() {
+    for start in ["100", "A2"] {
+        let list = format!("=SEQUENCE(D1,1,{start})");
+        let sheet = [("D1", "2"), ("E2", "7"), ("A2", "=SEQUENCE(1,3-D1,100)"), ("B1", &list), ("F2", "=B2+E2")];
+        for changes in [[("D1", "1"), ("E2", "47")], [("E2", "47"), ("D1", "1")]] {
+            let entries: Vec<_> = sheet.into_iter().chain(changes).collect();
+            let seen = after_each(&entries, 4, &["B2", "E2", "F2"]);
+            assert_eq!((seen[0].as_str(), seen[2].as_str()), ("101 7 108", "101 47 148"), "{start} {changes:?}");
+        }
+    }
+}
+
+/// Lists that exchange cells while one reads the other, as Excel 16.0.20729 shows them after each change of D1
+/// (tests/fixtures/engine, ms-rankties-simple, -splits, -opposite, -delta, -wide, -length and -separate).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn two_lists_exchange_cells_while_one_reads_the_other() {
+    let check = |sheet: [(&str, &str); 3], changes: &[(&str, &str)], cells: &[&str], excel: &[&str]| {
+        let entries: Vec<_> = sheet.iter().chain(changes).copied().collect();
+        assert_eq!(after_each(&entries, 2, cells), excel, "{sheet:?}");
+    };
+    let row = ("A2", "=SEQUENCE(1,3-D1,5)");
+    check([("D1", "2"), row, ("B1", "=SEQUENCE(D1)+0*A2")], &[("D1", "1")], &["B1", "A2", "B2"], &["1 5 2", "1 5 6"]);
+    check(
+        [("D1", "1"), ("A2", "=SEQUENCE(1,3-D1,100)"), ("B1", "=SEQUENCE(D1,1,A2)")],
+        &[("D1", "2"), ("D1", "1")],
+        &["B1", "A2", "B2"],
+        &["100 100 101"; 3],
+    );
+    check(
+        [("D1", "1"), ("B1", "=SEQUENCE(D1,1,10)"), ("A2", "=SEQUENCE(1,3-D1,100)+0*IFERROR(B1,0)")],
+        &[("D1", "2"), ("D1", "1"), ("D1", "2")],
+        &["B1", "A2", "B2"],
+        &["10 100 101", "10 100 11", "10 100 101", "10 100 11"],
+    );
+    check(
+        [("D1", "2"), ("A2", "=SEQUENCE(1,3-D1,5*D1)"), ("B1", "=SEQUENCE(D1)+A2")],
+        &[("D1", "1")],
+        &["B1", "A2", "B2"],
+        &["11 10 12", "6 5 6"],
+    );
+    check(
+        [("D1", "2"), ("A2", "=SEQUENCE(1,4-D1*2+1,5)"), ("B1", "=SEQUENCE(D1,2)+0*A2")],
+        &[("D1", "1")],
+        &["B1", "C1", "A2", "B2", "C2"],
+        &["1 2 5 3 4", "1 2 5 6 7"],
+    );
+    // The column gives up nothing while the row it reads has no room, so the row stays blocked.
+    check(
+        [("D1", "1"), ("A2", "=SEQUENCE(1,3-D1,100)"), ("B1", "=SEQUENCE(3-COLUMNS(A2#),1,10)")],
+        &[("D1", "2"), ("D1", "1")],
+        &["B1", "A2", "B2"],
+        &["10 100 101", "10 100 11", "10 Spill 11"],
+    );
+    let entries = [
+        ("D1", "2"),
+        ("E1", "1"),
+        ("A2", "=SEQUENCE(1,E1,5)"),
+        ("B1", "=SEQUENCE(D1)+0*A2"),
+        ("E1", "2"),
+        ("D1", "1"),
+    ];
+    assert_eq!(after_each(&entries, 3, &["B1", "A2", "B2"]), ["1 5 2", "Spill Spill Spill", "1 5 6"]);
+}
+
+/// The list that waits for room can be a reference too, and lists that read each other's values stay on a circle.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_reference_waits_for_room_too_and_a_circle_of_values_stays() {
+    let entries = [
+        ("H1", "5"),
+        ("I1", "6"),
+        ("D1", "2"),
+        ("A2", "=H1:INDEX(H1:I1,3-D1)"),
+        ("B1", "=SEQUENCE(D1)+0*A2"),
+        ("D1", "1"),
+        ("D1", "2"),
+    ];
+    assert_eq!(after_each(&entries, 4, &["B1", "A2", "B2"]), ["1 5 2", "1 5 6", "1 5 2"]);
+    let entries = [("D1", "2"), ("A2", "=SEQUENCE(1,3-D1,5)+0*B1"), ("B1", "=SEQUENCE(D1)+0*A2"), ("D1", "1")];
+    assert_eq!(after_each(&entries, 2, &["B1", "A2"]), ["0* 5*"; 2]);
+}

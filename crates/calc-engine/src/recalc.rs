@@ -20,7 +20,9 @@
 //!   into them blocks the spill and a blocking cell cleared releases it. When an anchor's filled
 //!   area changes, the formulas that read the cells it gained or lost and were already evaluated,
 //!   or are not calculated by this recalculation, are calculated again in a further wave, with
-//!   their dirty closure, until the areas settle.
+//!   their dirty closure, until the areas settle. A result waits for an anchor not calculated yet
+//!   whose old spill is in its way. Where that anchor in turn waits for the result, the result
+//!   takes that spill as it stands: only waits for values make a circular reference.
 //! - **Volatile functions.** A formula that calls one is calculated by every recalculation.
 //! - **Random numbers.** RAND, RANDBETWEEN and RANDARRAY draw from a stream keyed by the state's
 //!   seed, the recalculation's tick and the formula's cell (`random.rs`).
@@ -516,6 +518,9 @@ pub struct RecalcWork {
     /// The waiting nodes by the node they wait for, and each waiting node's awaited node.
     waiting: BTreeMap<NodeId, Vec<NodeId>>,
     waits_on: BTreeMap<NodeId, Wait>,
+    /// The formulas of this wave that take the cells other results fill as they stand, without waiting for
+    /// those to be calculated ([`settle_placement`]).
+    settled: BTreeSet<NodeId>,
     /// Which nodes it calculates and has evaluated, and what it staged.
     progress: Progress,
     /// The active spills of the anchors evaluated, and each evaluated anchor's filled area.
@@ -914,6 +919,7 @@ pub(crate) struct EvalShared<'a> {
     pub(crate) kept: Option<&'a BTreeSet<NodeId>>,
     kept_spread: bool,
     waits_on: &'a BTreeMap<NodeId, Wait>,
+    settled: &'a BTreeSet<NodeId>,
     /// Released from waiting and not evaluated yet, so a formula that reads one of them waits for it.
     ready: &'a VecDeque<NodeId>,
     pub(crate) cyclic: &'a BTreeSet<NodeId>,
@@ -925,6 +931,10 @@ impl<'a> EvalShared<'a> {
         matches!(self.scope, CalcScope::Workbook)
             && self.workbook_facts.and_then(|facts| facts.calculation_mode())
                 == Some(calc_fml::CalculationMode::Manual)
+    }
+
+    fn placing(&self) -> Placing<'a> {
+        Placing { waits_on: self.waits_on, settled: self.settled }
     }
 
     fn automatic_workbook(&self) -> bool {
@@ -1032,6 +1042,7 @@ macro_rules! shared_of {
             kept: (!$work.iteration.enabled()).then_some(&$work.kept),
             kept_spread: $work.kept_spread,
             waits_on: &$work.waits_on,
+            settled: &$work.settled,
             ready: &$work.ready,
             cyclic: &$work.cyclic,
             table_sets: &$work.table_sets,
@@ -2210,6 +2221,7 @@ fn begin_with_scope(
         ready: VecDeque::new(),
         waiting: BTreeMap::new(),
         waits_on: BTreeMap::new(),
+        settled: BTreeSet::new(),
         spills: SpillIndex::default(),
         blocked_spills: BTreeMap::new(),
         filled,
@@ -7553,6 +7565,7 @@ fn next_wave(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) {
     }
     let roots = std::mem::take(&mut work.rewave);
     work.waves += 1;
+    work.settled.clear();
     let reason = if std::mem::take(&mut work.repairing_certificates) {
         PassReason::DependencyRepair
     } else {
@@ -7660,8 +7673,8 @@ fn keep(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork, node: No
     // Excel 20625 (dc-mlhgn). Even if the new reference has different dimensions, the cycle leaves the old image in
     // place. Do not reinstall it over an edit or a competing spill.
     let place = spill.filter(|previous| !previous.is_fixed()).map(|previous| {
-        let view = shared_of!(work).view(state, inputs, &work.local);
-        collision(view, &work.waits_on, node, at, previous.area())
+        let shared = shared_of!(work);
+        collision(shared.view(state, inputs, &work.local), shared.placing(), node, at, previous.area())
     });
     let mut blocked = None;
     let held = if entered {
@@ -7763,11 +7776,21 @@ enum ReferenceWait {
 struct Wait {
     on: NodeId,
     reference: ReferenceWait,
+    /// What the formula gives is known, and only the room for it waits.
+    placement: bool,
+}
+
+/// What decides whether a result waits for the cells another result fills.
+#[derive(Clone, Copy)]
+struct Placing<'a> {
+    waits_on: &'a BTreeMap<NodeId, Wait>,
+    settled: &'a BTreeSet<NodeId>,
 }
 
 /// Wait for a producer or resolve the cycle if this edge closes a chain of waits.
 fn defer(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork, node: NodeId, on: NodeId) {
     let reference = work.local.reference_wait.get();
+    let placement = work.local.placement.is_some() || reference == ReferenceWait::Placement;
     // Excel 20625 (dc-mlhgn). Once an existing spill has established
     // its extent, its source values cannot change that shape.
     // Retry competing placements before checking for a circular read:
@@ -7823,6 +7846,11 @@ fn defer(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork, node: N
             if refuse_closed_range_chain(state, inputs, work, &chain) {
                 return;
             }
+            match settle_placement(state, inputs, work, &chain, placement) {
+                Some(settled) if settled == node => return,
+                Some(_) => break,
+                None => {}
+            }
             resume_cycle(state, inputs, work, chain);
             return;
         }
@@ -7837,13 +7865,49 @@ fn defer(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork, node: N
     if work.preferred.contains(&node) && work.progress.is_scheduled(on) {
         work.preferred.insert(on);
     }
-    work.waits_on.insert(node, Wait { on, reference });
+    work.waits_on.insert(node, Wait { on, reference, placement });
     work.waiting.entry(on).or_default().push(node);
     #[cfg(feature = "schedule-trace")]
     schedule_trace::record(work, || ScheduleStep::Wait {
         node: node.slot(),
         on: on.slot(),
     });
+}
+
+/// Opens a closed chain of waits, whose first member's own wait is for room where `first_places`, at a formula
+/// that waits only for room, and gives that formula. Room is nothing a formula reads, so such a chain is no
+/// circular reference (Excel 20729, engine cases ms-rankties-*: a list blocked by one that reads it shows
+/// #SPILL! to it, and fills its cells once they are given up). The formula takes the cells other results fill as
+/// they stand; the next wave calculates it again when one of them changes.
+fn settle_placement(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    work: &mut RecalcWork,
+    chain: &[NodeId],
+    first_places: bool,
+) -> Option<NodeId> {
+    if work.iteration.enabled() {
+        return None;
+    }
+    let mut placing: Vec<_> = chain
+        .iter()
+        .enumerate()
+        .filter(|(i, member)| match i {
+            0 => first_places,
+            _ => work.waits_on.get(member).is_some_and(|wait| wait.placement),
+        })
+        .map(|(_, member)| *member)
+        .collect();
+    sort_members(state, inputs, &mut placing);
+    let settled = *placing.first()?;
+    if let Some(wait) = work.waits_on.remove(&settled)
+        && let Some(waiters) = work.waiting.get_mut(&wait.on)
+    {
+        waiters.retain(|waiter| *waiter != settled);
+    }
+    work.settled.insert(settled);
+    work.ready.push_back(settled);
+    Some(settled)
 }
 
 /// Existing scalar Range admission, shared by static and closed-wait discovery.
@@ -10129,7 +10193,7 @@ fn evaluate_unstamped(
                     rows: source.row_count() as usize,
                     cols: source.column_count() as usize,
                 };
-                let (extent, placement) = spill_placement(view, shared.waits_on, node, formula, shape);
+                let (extent, placement) = spill_placement(view, shared.placing(), node, formula, shape);
                 match placement {
                     Collision::Free => {
                         // The owner can confirm all or part of its existing
@@ -10682,7 +10746,7 @@ fn place_value(
         Some((extent, _)) => Ok(SpillOutcome::Blocked { extent }),
         None => array_outcome(
             shared.view(state, inputs, local),
-            shared.waits_on,
+            shared.placing(),
             node,
             formula,
             role,
@@ -10957,7 +11021,7 @@ enum Placed {
 /// What the result `value` of the formula at `anchor` shows and fills, by its role.
 fn array_outcome(
     view: RecalcView<'_>,
-    waits_on: &BTreeMap<NodeId, Wait>,
+    placing: Placing<'_>,
     node: NodeId,
     anchor: CellKey,
     role: ArrayRole,
@@ -10991,7 +11055,7 @@ fn array_outcome(
                     array.get(0, 0).expect("a non-empty array"),
                 )));
             }
-            let (extent, placement) = spill_placement(view, waits_on, node, anchor, array.shape());
+            let (extent, placement) = spill_placement(view, placing, node, anchor, array.shape());
             match placement {
                 Collision::Free => Ok(SpillOutcome::Fills(spill::spill_of(extent, &array))),
                 Collision::Blocked => Ok(SpillOutcome::Blocked { extent }),
@@ -11023,7 +11087,7 @@ enum Collision {
 /// The attempted extent is clipped to the grid even for a blocked spill.
 fn spill_placement(
     view: RecalcView<'_>,
-    waits_on: &BTreeMap<NodeId, Wait>,
+    placing: Placing<'_>,
     node: NodeId,
     anchor: CellKey,
     shape: calc_value::ArrayShape,
@@ -11031,7 +11095,7 @@ fn spill_placement(
     crate::work_count::add(|work| work.placement_checks += 1);
     let (extent, fits) = spill::extent_of(anchor, shape);
     let placement = if fits {
-        collision(view, waits_on, node, anchor, extent)
+        collision(view, placing, node, anchor, extent)
     } else {
         Collision::Blocked
     };
@@ -11046,7 +11110,7 @@ fn spill_placement(
 /// placement unknown.
 fn collision(
     view: RecalcView<'_>,
-    waits_on: &BTreeMap<NodeId, Wait>,
+    placing: Placing<'_>,
     node: NodeId,
     anchor: CellKey,
     extent: GridArea,
@@ -11055,6 +11119,16 @@ fn collision(
     if spill::stands_in(view.state, inputs, anchor, extent, |_| false) {
         return Collision::Blocked;
     }
+    // Whether the cells `owner` fills now, `published` unless this recalculation already gave it others, are
+    // among those wanted: what a formula that no longer waits for `owner` goes by.
+    let in_place = |owner: NodeId, published: GridArea| {
+        let fills = match view.progress.staged(owner) {
+            Some(_) => view.progress.footprints().get(owner),
+            None => Some(published),
+        };
+        fills.is_some_and(|fills| fills.intersection(extent).is_some())
+    };
+    let settled = placing.settled.contains(&node);
     let definitions = inputs.definitions();
     if view
         .spills
@@ -11072,10 +11146,15 @@ fn collision(
         match view.shape_standing(owner, other) {
             // An old array formula blocks below, by its definition; without one the cells it filled are free.
             NodeStanding::Pending if spill.is_fixed() => {}
+            NodeStanding::Pending if settled => {
+                if in_place(owner, spill.area()) {
+                    return Collision::Blocked;
+                }
+            }
             NodeStanding::Pending => {
                 // A reference waiting only for its source values may
                 // already have released part of its former spill.
-                if let Some(Wait { reference: ReferenceWait::Source(current), .. }) = waits_on.get(&owner)
+                if let Some(Wait { reference: ReferenceWait::Source(current), .. }) = placing.waits_on.get(&owner)
                 {
                     if current.intersection(extent).is_some() {
                         return Collision::Blocked;
@@ -11111,6 +11190,11 @@ fn collision(
             continue;
         }
         match view.shape_standing(owner, other) {
+            NodeStanding::Pending if settled => {
+                if in_place(owner, array.area()) {
+                    return Collision::Blocked;
+                }
+            }
             NodeStanding::Pending => {
                 return Collision::Waits {
                     on: owner,
