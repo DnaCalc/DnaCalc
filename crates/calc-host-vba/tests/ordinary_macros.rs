@@ -1250,6 +1250,12 @@ fn title_answers() {
     all_run(include_str!("fixtures/ordinary-macros/title_answers.txt"));
 }
 
+/// A macro goes on with a chart of the file that a change of its type made anew, also within one statement.
+#[test]
+fn charts_of_a_file_get_another_type() {
+    all_run(include_str!("fixtures/ordinary-macros/charts_of_file.txt"));
+}
+
 /// `Series.PlotOrder` and the number in `Series.Formula`, as Excel 16.0.20729 answered on 25 December 2026 (dc-3zb90).
 #[test]
 fn plot_orders() {
