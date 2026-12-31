@@ -414,6 +414,8 @@ fn respell(text: &str, change: &mut dyn FnMut(&str) -> Option<String>) -> Option
         .into_iter()
         .filter(|(_, token)| !parameters.iter().any(|name| same_name(name, token)))
         .filter_map(|(span, token)| change(&token).filter(|new| *new != token).map(|new| (span, new)))
+        // `Orders[]` beside a parameter Orders stays: without the brackets it is the parameter when it is entered again.
+        .filter(|(_, new)| !parameters.iter().any(|name| same_name(name, new)))
         .collect();
     if changes.is_empty() {
         return None;

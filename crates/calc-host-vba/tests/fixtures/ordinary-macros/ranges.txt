@@ -105,6 +105,27 @@ Range("A1").Value = "a": Rows(1).Copy: Rows(3).Insert Shift:=xlDown: r = Range("
 Range("A1:B2").ClearNotes: Range("A1").ClearHyperlinks: r = "ok"
 # range_noteText | hi
 Range("A1").NoteText "hi": r = Range("A1").NoteText
+# A table with the name of a parameter keeps its rows when its formula is written back | 39/39/36 39/39/36 | 51/51/48 51/51/48 | 51/51/48 51/51/48
+Dim s, c, t, f
+Set s = Worksheets("Data"): Set c = Worksheets("Results"): s.Range("A1:A3").Clear
+s.Range("A1").Value2 = "Amount": s.Range("A2").Value2 = 17: s.Range("A3").Value2 = 19
+Set t = s.ListObjects.Add(1, s.Range("A1:A3"), , 1): t.Name = "Sales"
+c.Range("F1").Formula2 = "=LET(Orders,3,SUM(Sales)+Orders)"
+c.Range("F2").Formula2 = "=LAMBDA(Orders,SUM(Sales)+Orders)(3)"
+c.Range("F3").Formula2 = "=SUM(Sales)"
+t.Name = "Orders"
+r = c.Range("F1").Value2 & "/" & c.Range("F2").Value2 & "/" & c.Range("F3").Value2
+For Each f In c.Range("F1:F3").Cells: f.Formula2 = f.Formula2: Next
+r = r & " " & c.Range("F1").Value2 & "/" & c.Range("F2").Value2 & "/" & c.Range("F3").Value2
+s.Range("A3").Value2 = 31
+r = r & " | " & c.Range("F1").Value2 & "/" & c.Range("F2").Value2 & "/" & c.Range("F3").Value2
+For Each f In c.Range("F1:F3").Cells: f.Formula2R1C1 = f.Formula2R1C1: Next
+r = r & " " & c.Range("F1").Value2 & "/" & c.Range("F2").Value2 & "/" & c.Range("F3").Value2
+c.Range("F1:F3").Replace "SUM", "SUM"
+r = r & " | " & c.Range("F1").Value2 & "/" & c.Range("F2").Value2 & "/" & c.Range("F3").Value2
+f = ThisWorkbook.Path & "\amount.xlsm": ThisWorkbook.SaveCopyAs f
+Set c = Workbooks.Open(f).Worksheets("Results"): Application.CalculateFullRebuild
+r = r & " " & c.Range("F1").Value2 & "/" & c.Range("F2").Value2 & "/" & c.Range("F3").Value2
 # range_name_name | Items
 Range("A1").Name = "Items": r = Range("A1").Name.Name
 # range_createnames | $B$1
