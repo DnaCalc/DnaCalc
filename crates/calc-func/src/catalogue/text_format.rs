@@ -664,7 +664,17 @@ fn value_text(site: &Site<'_>, index: usize, value: &CalcValue, strict: bool, ou
         CoreRef::Text(text) if strict => quoted(out, text.utf16_code_units()),
         CoreRef::Text(text) => out.extend_from_slice(text.utf16_code_units()),
         CoreRef::Logical(b) => out.extend(if b { "TRUE" } else { "FALSE" }.encode_utf16()),
-        CoreRef::Error(code) => out.extend(k::error_literal(code).encode_utf16()),
+        CoreRef::Error(code) => {
+            let name: Vec<u16> = k::error_literal(code).encode_utf16().collect();
+            // The errors that came with spills, #SPILL!, #CALC! and the others, stand in quotes as a text would (Excel
+            // 16.0.20729, engine cases ms-numtxt-classic, -blocked and -filter).
+            use WorksheetErrorCode::{Div0, GettingData, NA, Name, Null, Num, Ref, Value};
+            if strict && !matches!(code, Null | Div0 | Value | Ref | Name | Num | NA | GettingData) {
+                quoted(out, &name);
+            } else {
+                out.extend(name);
+            }
+        }
         CoreRef::Empty | CoreRef::Missing => {}
         CoreRef::Array(_) | CoreRef::Reference(_) => return Err(site.not_modelled(Some(index))),
     }
@@ -1399,7 +1409,7 @@ fn filterxml(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         return Err(site.not_modelled(Some(0)));
     }
     let declared = filterxml_namespaces(&tags)?;
-    filterxml_name_elements(document, &tags);
+    let written_tags = filterxml_name_elements(document, &tags);
     let elements = filterxml_elements(document);
     // The root's own xmlns is a declaration of the prefix xldefault, beside the document's own: a
     // document that declares xldefault with another namespace gives the name two, #VALUE!, and the
@@ -1431,8 +1441,12 @@ fn filterxml(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         None => path,
     };
     let cdata = filterxml_normalize_text(&elements, &cdata_marker, &reference_marker);
+    let rewritten = super::xpath::rewritten(&path);
+    if filterxml_path_is_deep(&rewritten) {
+        return Err(site.not_modelled(Some(1)));
+    }
     let expression = sxd_xpath::Factory::new()
-        .build(&path)
+        .build(&rewritten)
         .ok()
         .flatten()
         .ok_or(value(WorksheetErrorCode::Value))?;
@@ -1443,6 +1457,7 @@ fn filterxml(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     // for `//p:a`; `xmlns='u q'` and `'u&#32;q'` find).
     let declared_as = |uri: &str| uri.replace(['\t', '\n', '\r'], " ");
     let mut context = sxd_xpath::Context::new();
+    super::xpath::register(&mut context);
     context.set_namespace("xml", FILTERXML_XML_NAMESPACE);
     for (prefix, uri) in declared.iter().filter(|(prefix, _)| !prefix.is_empty()) {
         context.set_namespace(prefix, &declared_as(uri));
@@ -1457,7 +1472,8 @@ fn filterxml(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let sxd_xpath::Value::Nodeset(nodes) = result else {
         return fail(WorksheetErrorCode::Value);
     };
-    let nodes = nodes.document_order();
+    let mut nodes = nodes.document_order();
+    filterxml_attributes_as_written(&mut nodes, &written_tags);
     if nodes.is_empty() {
         return fail(WorksheetErrorCode::Value);
     }
@@ -1510,10 +1526,36 @@ fn filterxml(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 const FILTERXML_ROOT_PREFIX: &str = "xldefault";
 
 /// The namespace the prefix `xml` names in every document.
-const FILTERXML_XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
+pub(super) const FILTERXML_XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
+
+/// Puts the attributes of one element in the order written, which the library does not keep (Excel 16.0.20729,
+/// docs/reviews/smart-fuzzer/xml-attributes.md: `=FILTERXML("<x a='1' b='2'/>","//@*")` is 1, 2).
+fn filterxml_attributes_as_written<'d>(
+    nodes: &mut [sxd_xpath::nodeset::Node<'d>],
+    tags: &[(sxd_document::dom::Element<'d>, &FilterxmlTag)],
+) {
+    fn owner<'d>(node: &sxd_xpath::nodeset::Node<'d>) -> Option<sxd_document::dom::Element<'d>> {
+        node.attribute().and_then(|attribute| attribute.parent())
+    }
+    // The elements come in document order in both.
+    let mut tags = tags.iter();
+    for run in nodes.chunk_by_mut(|a, b| owner(a).is_some() && owner(a) == owner(b)).filter(|run| run.len() > 1) {
+        let Some(element) = owner(&run[0]) else { continue };
+        let Some((_, tag)) = tags.find(|(held, _)| *held == element) else { return };
+        run.sort_by_key(|node| {
+            node.attribute().and_then(|attribute| {
+                let name = attribute.name();
+                tag.attributes.iter().position(|written| {
+                    let (prefixed, local) = written.split_once(':').map_or((false, written.as_str()), |(_, local)| (true, local));
+                    local == name.local_part() && prefixed == name.namespace_uri().is_some()
+                })
+            })
+        });
+    }
+}
 
 /// XML's white space.
-const FILTERXML_WHITE_SPACE: [char; 4] = [' ', '\t', '\r', '\n'];
+pub(super) const FILTERXML_WHITE_SPACE: [char; 4] = [' ', '\t', '\r', '\n'];
 
 fn filterxml_xml_whitespace(text: &str) -> bool {
     text.chars().all(|c| FILTERXML_WHITE_SPACE.contains(&c))
@@ -1587,6 +1629,8 @@ fn filterxml_elements<'d>(document: sxd_document::dom::Document<'d>) -> Vec<sxd_
 /// its `xmlns:p` declarations.
 struct FilterxmlTag {
     prefixed: bool,
+    /// The names of its attributes, in the order written.
+    attributes: Vec<String>,
     default: Option<String>,
     prefixes: Vec<(String, String)>,
     /// Whether an `xmlns:xldefault` stands after the tag's `xmlns` (see [`filterxml`]).
@@ -1600,7 +1644,7 @@ fn filterxml_tag(tag: &str) -> Option<(FilterxmlTag, String)> {
     let body = tag.strip_prefix('<').filter(|body| !body.starts_with(['/', '!', '?']))?;
     let name_end = body.find(FILTERXML_WHITE_SPACE).unwrap_or(body.len());
     let name = body[..name_end].trim_end_matches(['/', '>']);
-    let mut out = FilterxmlTag { prefixed: name.contains(':'), default: None, prefixes: Vec::new(), root_prefix_after: false };
+    let mut out = FilterxmlTag { prefixed: name.contains(':'), attributes: Vec::new(), default: None, prefixes: Vec::new(), root_prefix_after: false };
     let mut written = String::with_capacity(tag.len());
     written.push('<');
     written.push_str(&body[..name_end]);
@@ -1637,6 +1681,8 @@ fn filterxml_tag(tag: &str) -> Option<(FilterxmlTag, String)> {
         } else if let Some(prefix) = attribute.strip_prefix("xmlns:") {
             out.root_prefix_after |= prefix == FILTERXML_ROOT_PREFIX && out.default.is_some();
             out.prefixes.push((prefix.to_owned(), value.to_owned()));
+        } else {
+            out.attributes.push(attribute.to_owned());
         }
     }
     written.push_str(rest);
@@ -1703,17 +1749,22 @@ fn filterxml_namespaces(tags: &[FilterxmlTag]) -> Step<Vec<(String, String)>> {
 /// Gives each element without a prefix the namespace of the nearest `xmlns` on it or around it, as
 /// its start tag (`tags`, in document order) declares it: the parser keeps no `xmlns=''` and no
 /// `xmlns` written on a prefixed element.
-fn filterxml_name_elements<'d>(document: sxd_document::dom::Document<'d>, tags: &[FilterxmlTag]) {
+fn filterxml_name_elements<'d, 't>(
+    document: sxd_document::dom::Document<'d>,
+    tags: &'t [FilterxmlTag],
+) -> Vec<(sxd_document::dom::Element<'d>, &'t FilterxmlTag)> {
     fn elements<'d>(children: Vec<sxd_document::dom::ChildOfElement<'d>>) -> Vec<sxd_document::dom::Element<'d>> {
         let mut children: Vec<_> = children.into_iter().filter_map(|child| child.element()).collect();
         children.reverse();
         children
     }
     let mut tags = tags.iter();
+    let mut named = Vec::new();
     let roots = document.root().children().into_iter().filter_map(|child| child.element());
     let mut pending: Vec<_> = roots.map(|root| (root, None::<String>)).collect();
     while let Some((element, around)) = pending.pop() {
-        let Some(tag) = tags.next() else { return };
+        let Some(tag) = tags.next() else { break };
+        named.push((element, tag));
         let default = match &tag.default {
             Some(uri) => Some(uri.clone()).filter(|uri| !uri.is_empty()),
             None => around,
@@ -1724,6 +1775,7 @@ fn filterxml_name_elements<'d>(document: sxd_document::dom::Document<'d>, tags: 
         }
         pending.extend(elements(element.children()).into_iter().map(|child| (child, default.clone())));
     }
+    named
 }
 
 /// `path` with each bare piece between slashes given `prefix` (see [`filterxml`]). A path that
@@ -1896,6 +1948,23 @@ fn filterxml_prefixes(path: &str) -> Vec<(usize, String)> {
     out
 }
 
+/// `2024-01-02T12:00:00Z` as `2024-01-02 12:00:00`; `None` for a text that is no such date and time.
+fn filterxml_timestamp(text: &str) -> Option<String> {
+    let (date, time) = text.split_once('T')?;
+    let time = time.strip_suffix('Z').unwrap_or(time);
+    let digits = |part: &str, len: usize| part.len() == len && part.bytes().all(|byte| byte.is_ascii_digit());
+    let mut parts = date.split('-');
+    let dated = parts.next().is_some_and(|part| digits(part, 4))
+        && parts.next().is_some_and(|part| digits(part, 2))
+        && parts.next().is_some_and(|part| digits(part, 2))
+        && parts.next().is_none();
+    let (whole, fraction) = time.split_once('.').map_or((time, None), |(whole, fraction)| (whole, Some(fraction)));
+    let timed = matches!(whole.split(':').count(), 2 | 3)
+        && whole.split(':').all(|part| digits(part, 2))
+        && fraction.is_none_or(|fraction| digits(fraction, fraction.len().max(1)));
+    (dated && timed).then(|| format!("{date} {time}"))
+}
+
 /// A node's value as FILTERXML gives it, read as a cell entry would read it (see [`filterxml`]).
 fn filterxml_value(site: &Site<'_>, text: &str) -> Step<CalcValue> {
     // No value is longer than a text's 32,767 units (the node's text is part of the document,
@@ -1925,8 +1994,10 @@ fn filterxml_value(site: &Site<'_>, text: &str) -> Step<CalcValue> {
             Err(_) => Ok(shown),
         };
     }
-    // Text VALUE does not read stays text; it needs a profile only where reading it does.
-    let units: Vec<u16> = text.encode_utf16().collect();
+    // Text VALUE does not read stays text; it needs a profile only where reading it does. An XML date and time is
+    // read as Excel reads one with a space for the `T` (docs/reviews/smart-fuzzer/xml-timestamp.md).
+    let stamp = filterxml_timestamp(trimmed);
+    let units: Vec<u16> = stamp.as_deref().unwrap_or(text).encode_utf16().collect();
     match read_text(site, &units, None, false)? {
         Some(reading) => site.number(reading.value()),
         None => Ok(shown),

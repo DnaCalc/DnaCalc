@@ -143,7 +143,7 @@ fn bind_from(
     if let Some(cell) = text.strip_suffix('#') {
         // Even B2:B2# is invalid. Check the spelling before placing a
         // rectangle, which would erase the distinction from a single cell.
-        if cell.contains(':') {
+        if cell.contains(':') || cell.contains("..") {
             return TextReference::Invalid;
         }
         return match bind_str(cell, notation, anchor, anchor, catalog, within) {
@@ -213,7 +213,7 @@ fn bind_str(
     if !cell && let Some(table) = table_part(text, anchor, catalog) {
         return table;
     }
-    let (qualifier, rest) = match split_qualifier(text, catalog) {
+    let (qualifier, rest) = match split_qualifier(text, notation, catalog) {
         Ok(split) => split,
         Err(outcome) => return outcome,
     };
@@ -466,6 +466,7 @@ enum Target {
 /// it.
 fn split_qualifier<'t>(
     text: &'t str,
+    notation: ReferenceNotation,
     catalog: &dyn ReferenceCatalog,
 ) -> Result<(Option<String>, &'t str), TextReference> {
     if let Some(bracketed) = text.strip_prefix('[') {
@@ -477,7 +478,7 @@ fn split_qualifier<'t>(
         if after.starts_with('\'') || after.starts_with('[') {
             return Err(TextReference::Invalid);
         }
-        return match split_qualifier(after, catalog)? {
+        return match split_qualifier(after, notation, catalog)? {
             (None, _) => Err(TextReference::Invalid),
             split => Ok(split),
         };
@@ -495,6 +496,9 @@ fn split_qualifier<'t>(
         return Ok((None, text));
     };
     let (name, rest) = (&text[..bang], &text[bang + 1..]);
+    if reads_as_axis(name, notation) {
+        return Err(TextReference::Invalid);
+    }
     if name.is_empty()
         || name.starts_with('.')
         || name.eq_ignore_ascii_case("TRUE")
@@ -511,6 +515,16 @@ fn split_qualifier<'t>(
         return Err(TextReference::NotModelled);
     }
     Ok((Some(name.to_owned()), rest.trim_start_matches(' ')))
+}
+
+/// Whether an unquoted sheet name begins like an R1C1 row or column and goes on: `R1foo` names no sheet without its
+/// quotes, and `R1.foo` only in A1 notation. A name that is a whole R1C1 reference does, `R1C1!A1` (Excel 16.0.20729,
+/// engine cases ms-refspell-names*).
+fn reads_as_axis(name: &str, notation: ReferenceNotation) -> bool {
+    let name = calc_func::with_ascii_digits(name).to_ascii_uppercase();
+    calc_func::after_leading_axis(&name).is_some_and(|tail| {
+        notation::r1c1(&name).is_none() && (notation == ReferenceNotation::R1C1 || !tail.starts_with('.'))
+    })
 }
 
 /// The workbook name inside `[...]` at the start of `text` (after its `[`), and the text after the
@@ -592,7 +606,9 @@ fn target(
     if text.starts_with(' ') {
         return Err(TextReference::Invalid);
     }
-    let spell = |token: &str| match notation {
+    let spell = |token: &str| {
+        let token = &*calc_func::with_ascii_digits(token);
+        match notation {
         ReferenceNotation::A1 => {
             match anchor {
                 Some(anchor) => {
@@ -602,8 +618,22 @@ fn target(
                 None => notation::a1_syntax(token),
             }
         }
-        ReferenceNotation::R1C1 => notation::r1c1(token),
+        ReferenceNotation::R1C1 => {
+            // Brackets with no number are an offset of 0, and so is a sign alone (engine cases ms-refspell-rc*).
+            let token = ["[]", "[+]", "[-]"].iter().fold(token.to_owned(), |token, empty| token.replace(empty, "[0]"));
+            notation::r1c1(&token)
+        }
+        }
     };
+    // Two periods between two cells are a colon in A1 notation, `A1..B2`; one and three are only so for the calculation
+    // while Excel opens a workbook (engine cases ms-refspell-dot*).
+    if notation == ReferenceNotation::A1
+        && let Some((first, last)) = text.split_once("..")
+        && let (Some(first @ Spelled::Cell(_)), Some(last @ Spelled::Cell(_))) =
+            (spell(first.trim_end_matches(' ')), spell(last.trim_start_matches(' ')))
+    {
+        return pair(first, last).map(Target::Shape).map_err(|_| TextReference::Invalid);
+    }
     let mut parts = text.split(':');
     let first = parts.next().unwrap_or_default().trim_matches(' ');
     let Some(last) = parts.next() else {

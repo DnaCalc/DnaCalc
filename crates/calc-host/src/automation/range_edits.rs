@@ -422,29 +422,11 @@ impl WorkbookAutomation {
         no_args(call)?;
         let down = matches!(direction, Fill::Down | Fill::Up);
         self.mutate_range_with_owner(target, call, RANGES, |session, range| {
-            let area = range.areas()[0];
-            let sheet = area.sheet();
-            let span = |rows: (u32, u32), columns: (u32, u32)| {
-                let cell = |row, column| CellKey::new(sheet, row, column).map_err(|_| failed("Range", &call.member.name));
-                GridArea::new(cell(rows.0, columns.0)?, cell(rows.1, columns.1)?).map_err(|_| failed("Range", &call.member.name))
-            };
-            let (rows, columns) = ((area.first().row(), area.last().row()), (area.first().column(), area.last().column()));
-            let along = if down { rows } else { columns };
-            // The band that is copied, and the bands it is copied to.
-            let (from, to) = match direction {
-                Fill::Down | Fill::Right if along.0 < along.1 => (along.0, (along.0 + 1, along.1)),
-                Fill::Down | Fill::Right => (along.0.saturating_sub(1), along),
-                Fill::Up | Fill::Left if along.0 < along.1 => (along.1, (along.0, along.1 - 1)),
-                Fill::Up | Fill::Left => (along.1 + 1, along),
-            };
-            let (from, to) = if down {
-                (span((from, from), columns)?, span(to, columns)?)
-            } else {
-                (span(rows, (from, from))?, span(rows, to)?)
-            };
-            crate::prepare_fill_handle_choice(session.host(), from, to, down, FillHandleChoice::Copy, &[])
+            let back = matches!(direction, Fill::Up | Fill::Left);
+            crate::prepare_fill(session.host(), range.areas()[0], down, back)
+                .map_err(|why| AutoError::not_modelled(format!("{}: {why}", call.label()), RANGES))?
                 .map(|plan| SessionCommand::Command(WorkbookCommand::Paste(plan)))
-                .map_err(|why| AutoError::not_modelled(format!("{}: {why}", call.label()), RANGES))
+                .ok_or_else(|| failed("Range", &call.member.name))
         })?;
         Ok(AutoValue::Bool(true))
     }

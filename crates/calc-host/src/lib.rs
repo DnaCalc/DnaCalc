@@ -241,7 +241,7 @@ pub use actions::{
 pub use calc_session_types::FillHandleChoice;
 pub use paste::{
     PasteArithmetic, PasteCellOptions, PasteOptionsRefusal, PastePlan, PasteSource, SeriesRefusal,
-    SeriesStep, matrix_shape, prepare_fill_handle, prepare_fill_handle_choice,
+    SeriesStep, matrix_shape, prepare_fill, prepare_fill_handle, prepare_fill_handle_choice,
     prepare_numeric_series, prepare_paste, prepare_paste_column_widths, prepare_paste_oriented,
 };
 pub mod conditional;

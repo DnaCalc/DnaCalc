@@ -429,9 +429,11 @@ pub(crate) fn evaluate_cell(
         Some(node) => what_if.outcome(node).and_then(|outcome| match outcome {
             SpillOutcome::Scalar(value) => Ok(value),
             SpillOutcome::Blocked { .. } => Ok(CalcValue::error(calc_value::WorksheetErrorCode::Spill)),
-            SpillOutcome::Fills(_) => {
-                Err(refusal("a data table whose formula's value is an array or a LAMBDA value"))
-            }
+            // The table shows the first value of an array (Excel, engine cases ms-fitpaths-recover and -horhead).
+            SpillOutcome::Fills(spill) => match spill.value_at(formula).clone() {
+                value if value.callable_value().is_some() => Err(refusal("a data table whose formula's value is a LAMBDA value")),
+                value => Ok(value),
+            },
         }),
         None => what_if
             .cell(formula)

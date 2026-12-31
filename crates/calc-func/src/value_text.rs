@@ -201,6 +201,15 @@ fn decimal_digit(c: char) -> Option<char> {
     char::from_digit(code - zero, 10)
 }
 
+/// `text` with the digits of those sets as ASCII digits, as Excel reads the rows and columns of a reference in a text
+/// (engine cases ms-refspell-dig*).
+pub fn with_ascii_digits(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.is_ascii() {
+        return text.into();
+    }
+    text.chars().map(|c| decimal_digit(c).unwrap_or(c)).collect::<String>().into()
+}
+
 /// Whether Excel's automatic percent entry completes `typed` in a percent cell: it starts with a digit, or a sign and
 /// a digit, and does not end in a percent sign. Full-width digits count, though the entry is then a text
 /// (docs/research/formula-bar-2026-12-23/typed-percent.tsv and typed-percent-editor.tsv, dc-r6b20).

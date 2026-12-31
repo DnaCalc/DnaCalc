@@ -474,13 +474,6 @@ fn series_not_modelled(what: &str) -> Refusal {
     Refusal::NotModelled { owner: "dc-s2xup".into(), what: what.into() }
 }
 
-fn fill_plan(
-    host: &calc_host::HostState, from: GridArea, to: GridArea, down: bool, series: bool,
-) -> Result<calc_host::PastePlan, Refusal> {
-    prepare_paste_oriented(host, PasteSource::Fill { from, down, series }, to, PasteMode::All, false)
-        .map_err(|reason| Refusal::Excel { reason })
-}
-
 fn fill_axis(from: GridArea, to: GridArea) -> Result<bool, Refusal> {
     let adjacent = |a: (u32, u32), b: (u32, u32)| a.1 + 1 == b.0 || b.1 + 1 == a.0;
     let rows = |area: GridArea| (area.first().row(), area.last().row());
@@ -1751,46 +1744,22 @@ fn prepare_one(
                     let selected = grid_area(*selected)?;
                     let first = selected.first();
                     let last = selected.last();
-                    let key = |row, column| {
-                        CellKey::new(selected.sheet(), row, column).expect("inside the selection")
-                    };
-                    let (seed, destination) = match direction {
-                        FillDirection::Down if first.row() < last.row() => (
-                            (first, key(first.row(), last.column())),
-                            (key(first.row() + 1, first.column()), last),
-                        ),
-                        FillDirection::Down if selected.cell_count() == 1 && first.row() > 1 => {
-                            let above = key(first.row() - 1, first.column());
-                            ((above, above), (first, last))
-                        }
-                        FillDirection::Right if first.column() < last.column() => (
-                            (first, key(last.row(), first.column())),
-                            (key(first.row(), first.column() + 1), last),
-                        ),
-                        FillDirection::Right if selected.cell_count() == 1 && first.column() > 1 => {
-                            let left = key(first.row(), first.column() - 1);
-                            ((left, left), (first, last))
-                        }
-                        FillDirection::Up if first.row() < last.row() => (
-                            (key(last.row(), first.column()), last),
-                            (first, key(last.row() - 1, last.column())),
-                        ),
-                        FillDirection::Left if first.column() < last.column() => (
-                            (key(first.row(), last.column()), last),
-                            (first, key(last.row(), last.column() - 1)),
-                        ),
+                    let (down, back) = match direction {
+                        FillDirection::Down if first.row() < last.row() || selected.cell_count() == 1 && first.row() > 1 => (true, false),
+                        FillDirection::Right if first.column() < last.column() || selected.cell_count() == 1 && first.column() > 1 => (false, false),
+                        FillDirection::Up if first.row() < last.row() => (true, true),
+                        FillDirection::Left if first.column() < last.column() => (false, true),
                         FillDirection::Down => return Err(invalid("Select at least two rows to fill down.")),
                         FillDirection::Right => return Err(invalid("Select at least two columns to fill right.")),
                         FillDirection::Up => return Err(invalid("Select at least two rows to fill up.")),
                         FillDirection::Left => return Err(invalid("Select at least two columns to fill left.")),
                     };
-                    let from = GridArea::new(seed.0, seed.1).expect("an ordered seed range");
-                    let target = GridArea::new(destination.0, destination.1).expect("an ordered fill range");
                     let held = state.session(); let host = held.host();
                     let excel = |reason| Refusal::Excel { reason };
-                    let plan = fill_plan(host, from, target,
-                        matches!(direction, FillDirection::Down | FillDirection::Up), false)?;
+                    let plan = calc_host::prepare_fill(host, selected, down, back).map_err(excel)?
+                        .ok_or_else(|| invalid("No row or column comes before this one."))?;
                     pasted = Some(selected);
+                    let target = plan.target();
                     areas.push(target);
                     if !ranges_with_metadata.contains(&target) {
                         ranges_with_metadata.push(target);
