@@ -148,11 +148,9 @@ fn command(args: &[String]) -> Result<bool, String> {
         }
         "values" => {
             quiet_panics();
-            let kept: Vec<(String, Case)> = (given.plain.iter())
-                .map(|path| {
-                    let name = std::path::Path::new(path).file_stem().unwrap_or_default();
-                    Ok((name.to_string_lossy().into_owned(), read_case(path)?))
-                })
+            let names = values::names(&given.plain)?;
+            let kept: Vec<(String, Case)> = (names.into_iter().zip(&given.plain))
+                .map(|(name, path)| Ok((name, read_case(path)?)))
                 .collect::<Result<_, String>>()?;
             let out = given.all("out").last().ok_or("values needs --out")?;
             let file = std::fs::File::create(out).map_err(|error| format!("{out}: {error}"))?;

@@ -584,9 +584,17 @@ struct Left {
     broken: Vec<String>,
 }
 
+/// The lines of a file by their keys. A key that comes again is numbered, so that no line is lost.
 fn table(path: &Path) -> Result<BTreeMap<String, String>, String> {
     let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(text.lines().filter_map(|line| line.rsplit_once('\t')).map(|(k, v)| (k.to_owned(), v.to_owned())).collect())
+    let (mut lines, mut seen) = (BTreeMap::new(), BTreeMap::<&str, usize>::new());
+    for (key, value) in text.lines().filter_map(|line| line.rsplit_once('\t')) {
+        let times = seen.entry(key).or_default();
+        *times += 1;
+        let key = if *times == 1 { key.to_owned() } else { format!("{key} ({times})") };
+        lines.insert(key, value.to_owned());
+    }
+    Ok(lines)
 }
 
 fn read(dir: &Path) -> Result<BTreeMap<String, Left>, String> {
@@ -774,6 +782,26 @@ mod tests {
         assert_eq!((&result["different_values"], &result["passed"]), (&json!(2), &json!(false)));
         systems.insert("mac-arm64".into(), left(&[("A1", "1"), ("A2", "2"), ("A3", "3")]));
         assert_eq!(judge(&systems).2["passed"], true);
+    }
+
+    #[test]
+    fn a_key_that_comes_twice_is_compared_twice() {
+        let at = std::env::temp_dir().join(format!("systems-twice-{}.tsv", std::process::id()));
+        let left = |lines: &str| {
+            fs::write(&at, lines).unwrap();
+            Left { values: BTreeMap::from([("cells".to_owned(), table(&at).unwrap())]), ..Left::default() }
+        };
+        let mut systems = BTreeMap::from([(REFERENCE.to_owned(), left("a/B1\t16\na/B1\t28\n"))]);
+        for (lines, passed, differences) in [
+            ("a/B1\t16\na/B1\t28\n", true, ""),
+            ("a/B1\t19\na/B1\t28\n", false, "cells\tmac-arm64\ta/B1\t16\t19\n"),
+            ("a/B1\t16\n", false, "cells\tmac-arm64\ta/B1 (2)\t28\t(none)\n"),
+        ] {
+            systems.insert("mac-arm64".into(), left(lines));
+            let (_, found, result) = judge(&systems);
+            assert_eq!((found.as_str(), &result["passed"]), (differences, &json!(passed)));
+        }
+        fs::remove_file(&at).unwrap();
     }
 
     #[test]
