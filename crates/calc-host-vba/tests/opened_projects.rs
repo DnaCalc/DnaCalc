@@ -6751,6 +6751,81 @@ End Function
     }
 }
 
+/// A control and its copy stand in the saved file where they stood before the save, whatever went in or out above them.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_new_control_is_saved_where_it_stands_now() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    const CODE: &str = r#"
+Option Explicit
+Public Sub Build()
+    Me.Rows("1:20").RowHeight = 15
+    With Me.OLEObjects.Add("Forms.CheckBox.1", Left:=100, Top:=45, Width:=72, Height:=15): .Placement = xlMove: End With
+    With Me.OLEObjects.Add("Forms.CheckBox.1", Left:=100, Top:=75, Width:=72, Height:=15): .Placement = xlFreeFloating: End With
+End Sub
+Public Sub Insert(): Me.Rows(1).Insert: End Sub
+Public Sub Delete(): Me.Rows(1).Delete: End Sub
+Public Sub Column(): Me.Columns(1).Insert: End Sub
+Public Sub Move(): Me.OLEObjects(1).Top = 150: End Sub
+Public Sub Copied(): Me.Copy After:=Me: End Sub
+Public Sub Later(): Worksheets(2).Rows(1).Insert: End Sub
+Public Function Now() As String
+    Dim Sheet As Worksheet, One As Object
+    For Each Sheet In ThisWorkbook.Worksheets
+        For Each One In Sheet.OLEObjects: Now = Now & One.TopLeftCell.Address(False, False) & " ": Next
+    Next
+End Function
+"#;
+    let grant = calc_host_vba::ProjectGrant::trust_all("authored controls", calc_macro_security::VbaPolicy::Guarded);
+    let name = "Controls.xlsm";
+    let start = calc_doc::source_vba_package_for_sheets(
+        &["Month"],
+        &[calc_doc::SourceModule { name: "Sheet1", kind: calc_doc::SourceModuleKind::Worksheet, source: CODE }],
+    )
+    .unwrap();
+    let mut wrong = Vec::new();
+    // The controls are the file's own, or made in the same session. One moves with its cells and one stays.
+    for (steps, expected) in [
+        (&["Insert"][..], "C5 C6"),
+        (&["Insert", "Copied"], "C5 C6 C5 C6"),
+        (&["Delete", "Copied"], "C3 C6 C3 C6"),
+        (&["Column", "Copied"], "D4 C6 D4 C6"),
+        (&["Copied", "Later"], "C4 C6 C5 C6"),
+        (&["Insert", "Copied", "Later"], "C5 C6 C6 C6"),
+        (&["Move", "Copied"], "C11 C6 C11 C6"),
+        (&["Move", "Copied", "Later"], "C11 C6 C12 C6"),
+        (&["Insert", "Move", "Copied"], "C11 C6 C11 C6"),
+    ] {
+        for of_the_file in [true, false] {
+            let mut file = start.clone();
+            let mut seen = Vec::new();
+            let built = if of_the_file { vec![vec!["Build"], steps.to_vec()] } else { vec![[&["Build"], steps].concat()] };
+            for stage in built.into_iter().chain([vec![]]) {
+                let mut session = opened(&file, name);
+                let runtime = calc_host::automation::HostRuntime::new();
+                let placement = calc_host_vba::Placement::new_book_in(&runtime).with_context(calc_vba::LoadContext::default());
+                let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, name, 1_000_000, None).unwrap().unwrap();
+                for entry in stage.into_iter().chain(["Now"]) {
+                    match project.run_procedure(&mut session, &format!("Sheet1.{entry}"), &[]).outcome {
+                        Outcome::Success(ProcedureResult::Text(text)) => seen.push(text.trim().to_owned()),
+                        Outcome::Success(_) => {}
+                        other => panic!("{entry}: {other:?}"),
+                    }
+                }
+                let mut saved = Vec::new();
+                session.save(&calc_host::SavePolicy::default(), &mut saved).unwrap();
+                file = saved;
+            }
+            // TopLeftCell doesn't follow a control that code moves until the file is opened again.
+            let read = if steps.contains(&"Move") { 1 } else { 2 };
+            for seen in seen.iter().rev().take(read) {
+                wrong.extend((seen != expected).then(|| format!("{steps:?} of the file: {of_the_file}, {seen} for {expected}")));
+            }
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+}
+
 /// A sheet with a button and an ActiveX control is copied with both, and the file keeps the copy's (dc-m2mm5).
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
