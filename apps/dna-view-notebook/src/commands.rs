@@ -25,7 +25,7 @@ const AT_ONCE: &[&str] = &[
 ];
 
 /// A person waits for these answers, and they may cover all of the workbook.
-const SURVEY: calc_skin::Budget = calc_skin::Budget {
+pub(super) const SURVEY: calc_skin::Budget = calc_skin::Budget {
     cells: 2_000_000,
     nodes: 32_768,
     edges: 2_000_000,
@@ -1163,6 +1163,7 @@ impl State {
         if to != from || columns > 0 {
             own.lane_columns = (columns > 0).then_some(columns.max(item.lane_columns.unwrap_or(0)));
         }
+        let name = own.output_name.clone();
         let source = author::target(to, columns);
         let mut changes = Vec::new();
         if to != from {
@@ -1170,7 +1171,7 @@ impl State {
         }
         changes.push(Change::Model(ModelChange::Enter { at: to, text, over: false }));
         changes.push(bind(item.id, source.clone()));
-        if let Some(name) = &item.output_name {
+        if let Some(name) = &name {
             let sheet = author::sheet_name(self.session, Sheet(to.0, to.1))?;
             changes.push(author::define(name, &sheet, to, columns, true));
         }

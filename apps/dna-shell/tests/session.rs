@@ -3772,6 +3772,107 @@ fn notebook_names_a_spill_renames_its_callers_and_defines_a_lambda() {
     assert_eq!(page.shown(page.at(1, 2)), "42");
 }
 
+/// Native-only: a result keeps the name that Name Manager gave it, and leaves its old name to what has it now.
+#[test]
+fn notebook_result_goes_by_its_name_in_the_workbook() {
+    use calc_skin::{NameChange, NameScope};
+
+    let page = Page::open();
+    let session = page.session;
+    let run = |command, args| {
+        session.run(&dna_kit::Invocation { command: dna_kit::commands::CommandId::new(command), args }).unwrap();
+        page.settle();
+    };
+    let command = |name| {
+        session.command(name).unwrap();
+        page.settle();
+    };
+    let renamed = |changes: Vec<NameChange>| {
+        command("view.classic");
+        assert!(page.press("Ctrl+F3", Focus::Stage));
+        for change in changes {
+            run("classic.change-name", serde_json::json!((session.stamp().unwrap().model, NameScope::Workbook, change)));
+        }
+        assert!(page.press("Escape", Focus::ActionField));
+    };
+    let edit = |at: Key, text: &str| {
+        command("view.notebook");
+        session.select_cell(at);
+        page.settle();
+        assert!(page.press("Enter", Focus::Stage));
+        assert_eq!(session.edit().unwrap().at, at);
+        session.edit_text(text.into());
+        assert!(page.press("Ctrl+Enter", Focus::Editor));
+        page.settle();
+        assert!(session.edit().is_none(), "{}", session.notice());
+    };
+    let rename = || NameChange::Rename { name: "Retail".into(), to: "RetailNew".into() };
+    let reuse = || NameChange::Define { name: "Retail".into(), formula: "=99".into(), comment: None };
+
+    let (a, b) = (page.at(1, 1), page.at(1, 2));
+    let sums = || [page.shown(a), page.shown(b)];
+    command("view.notebook");
+    command("notebook.new-formula");
+    run("notebook.author", serde_json::json!("Retail = 7*6"));
+    let first = session.active().unwrap();
+    assert_eq!(page.shown(first), "42");
+    let stamp = session.stamp().unwrap();
+    session.submit(calc_skin::Batch {
+        id: String::new(),
+        workbook: Some(stamp.workbook),
+        base: Some(stamp.model),
+        expects: vec![],
+        selection_seq: None,
+        label: None,
+        changes: vec![calc_skin::Change::Model(calc_skin::ModelChange::RenameSheet {
+            sheet: calc_skin::grid::Sheet(first.0, first.1), name: "Bob's shop".into(),
+        })],
+    });
+    page.settle();
+    renamed(vec![rename(), reuse()]);
+    for (at, text) in [(a, "=SUM(Retail)"), (b, "=SUM(RetailNew)")] {
+        session.select_cell(at);
+        page.settle();
+        session.edit_text(text.into());
+        session.commit_edit();
+        page.settle();
+    }
+    assert_eq!(sums(), ["99", "42"]);
+
+    // In place, to another place, and back to one value.
+    for (text, sum) in [("=7*8", "56"), ("=SEQUENCE(2)", "3"), ("=7*9", "63")] {
+        let at = if text == "=7*9" { Key(first.0, first.1, 10, 1) } else { first };
+        edit(at, text);
+        assert_eq!(sums(), ["99", sum], "{text}");
+        command("edit.undo");
+        command("edit.redo");
+        assert_eq!(sums(), ["99", sum], "{text} after Undo and Redo");
+    }
+
+    // A name typed in the Notebook goes to the result, and so does the removal of its name.
+    command("view.notebook");
+    run("notebook.name-output", serde_json::json!("Shop"));
+    assert_eq!(sums(), ["99", "63"]);
+    session.select_cell(b);
+    page.settle();
+    assert_eq!(session.entry(), "=SUM(Shop)");
+    renamed(vec![NameChange::Rename { name: "Shop".into(), to: "Store".into() },
+        NameChange::Define { name: "Shop".into(), formula: "=7".into(), comment: None }]);
+    session.select_cell(a);
+    page.settle();
+    session.edit_text("=SUM(Shop)".into());
+    session.commit_edit();
+    page.settle();
+    command("view.notebook");
+    command("notebook.delete");
+    if matches!(session.seam(), Seam::Review(_)) {
+        command("edit.apply-review");
+    }
+    assert_eq!(sums(), ["7", "#NAME?"]);
+    command("edit.undo");
+    assert_eq!(sums(), ["7", "63"]);
+}
+
 /// Native-only: exercises a named spill obstruction through the preview and undo route.
 #[test]
 fn notebook_preview_moves_a_named_spill_obstruction_without_overwriting() {
