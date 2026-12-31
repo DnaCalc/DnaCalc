@@ -28,6 +28,7 @@ Excel readings").
 | `scenario.json` | authored: the workbook spec Excel built the workbook from, the steps, compare options |
 | `book.xlsx` | the workbook as Excel built and saved it; both sides open this file; where it is not kept, `excel.json` states no `book_sha256` and DNA Calc makes the workbook from `scenario.json` |
 | `excel.json` | Excel's reading after open (state 0) and after each step |
+| `excel-<build>.json` | only where another build of Excel answered differently: its reading. `cargo xtask scenario --build <build>` compares with it |
 
 ### `scenario.json`
 
@@ -190,7 +191,8 @@ DNA Calc than in Excel), as are formula texts.
 
 For each case the job builds `book.xlsx` from the spec when the case has none (saved under the
 raw directory, never anywhere else), opens a copy of it, replays the steps and writes
-`excel.json`. `-Install` copies new `book.xlsx` and `excel.json` files into the case directories.
+`excel.json`. `-Install` copies new `book.xlsx` and `excel.json` files into the case directories, and keeps the answer of
+another build that differs as `excel-<build>.json` (`install-answer.ps1`).
 `make-scenarios.py` writes the generated cases' `scenario.json` files (all cases but
 `cw-*`, `ms-*`, `gc-*`, `lo-*`, `gist-*`, `creator-*`, `other-*`,
 `row-major-*`, `lifted-text-*` and `circle-automatic`, which are authored directly, `probe-basic`, `random-*`, whose generator is retired, and `fuzz-*`, which come from

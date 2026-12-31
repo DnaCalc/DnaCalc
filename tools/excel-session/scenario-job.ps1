@@ -538,7 +538,7 @@ function Invoke-Case([string]$CaseDirectory) {
         [IO.File]::WriteAllText((Join-Path $raw 'excel.json'), $text.ToString(), $Utf8)
         if ($Install) {
             if ($summary.built) { Copy-Item -LiteralPath $bookSource -Destination (Join-Path $CaseDirectory 'book.xlsx') -Force }
-            Copy-Item -LiteralPath (Join-Path $raw 'excel.json') -Destination (Join-Path $CaseDirectory 'excel.json') -Force
+            & "$PSScriptRoot/install-answer.ps1" -Answer (Join-Path $raw 'excel.json') -CaseDirectory $CaseDirectory
         }
     } catch { $summary.error = $_.Exception.ToString() }
     finally {

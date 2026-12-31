@@ -40,7 +40,8 @@ the version that gave them:
 | Whole workbooks with steps | the `scenario.json` of a case, `excel.json` beside it | `cargo xtask scenario` |
 | Macros | the questions beside `ordinary_macros` | `cargo xtask tests area macros` |
 
-Where a version of Excel changed an answer both are kept (docs/design/excel-versions.md).
+Where a version of Excel changed an answer both are kept (docs/design/excel-versions.md). For whole workbooks the older one
+is `excel-<build>.json`, and `cargo xtask scenario --build <build>` compares with it.
 
 ## Speed
 
