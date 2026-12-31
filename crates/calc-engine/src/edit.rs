@@ -1105,7 +1105,8 @@ fn rows_shown_otherwise(state: &EngineState, inputs: &ModelRoot, change: &OpBatc
                     let (rows, columns) = (filtered(table), conditions(table));
                     rows.is_empty() && columns.is_empty()
                         || others.iter().any(|other| {
-                            other.sheet == table.sheet && filtered(other) == rows && conditions(other) == columns
+                            // Another table with the same filter says nothing about this one.
+                            other.part == table.part && other.sheet == table.sheet && filtered(other) == rows && conditions(other) == columns
                         })
                 };
                 now.iter().filter(|table| !same(table, next)).filter_map(|table| below_header(table.area)).for_each(&mut add);
