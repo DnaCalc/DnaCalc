@@ -6825,6 +6825,66 @@ End Function
     }
 }
 
+/// The cells of a control and of its copy move with the rows and columns that go in before and after the sheet is copied.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_copied_control_keeps_the_cells_of_the_control() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    const CODE: &str = r#"
+Option Explicit
+Public Sub Build()
+    With Me.OLEObjects.Add("Forms.CheckBox.1", Left:=10, Top:=60, Width:=80, Height:=20): .LinkedCell = "Results!C5": End With
+    With Me.OLEObjects.Add("Forms.ComboBox.1", Left:=10, Top:=90, Width:=80, Height:=20)
+        .LinkedCell = "D5": .ListFillRange = "Results!C5:C7"
+    End With
+End Sub
+Public Sub Rows1(): Worksheets("Results").Rows(1).Insert: Me.Rows(1).Insert: End Sub
+Public Sub Column1(): Worksheets("Results").Columns(1).Delete: End Sub
+Public Sub Copied(): Me.Copy After:=Me: End Sub
+Public Function Now() As String
+    Dim Sheet As Worksheet, One As Object
+    For Each Sheet In ThisWorkbook.Worksheets
+        For Each One In Sheet.OLEObjects
+            Now = Now & One.LinkedCell & " "
+            If One.progID = "Forms.ComboBox.1" Then Now = Now & One.ListFillRange & "|"
+        Next
+    Next
+End Function
+"#;
+    let grant = calc_host_vba::ProjectGrant::trust_all("authored controls", calc_macro_security::VbaPolicy::Guarded);
+    let name = "Controls.xlsm";
+    let start = calc_doc::source_vba_package_for_sheets(
+        &["Month", "Results"],
+        &[calc_doc::SourceModule { name: "Sheet1", kind: calc_doc::SourceModuleKind::Worksheet, source: CODE }],
+    )
+    .unwrap();
+    // The controls are the file's own, or made in the same session.
+    for stages in [&[&["Build"][..], &["Rows1", "Copied", "Now", "Rows1", "Column1", "Now"], &["Now"]][..], &[&["Build", "Rows1", "Copied", "Now", "Rows1", "Column1", "Now"], &["Now"]]] {
+        let mut file = start.clone();
+        let mut seen = Vec::new();
+        for stage in stages {
+            let mut session = opened(&file, name);
+            let runtime = calc_host::automation::HostRuntime::new();
+            let placement = calc_host_vba::Placement::new_book_in(&runtime).with_context(calc_vba::LoadContext::default());
+            let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, name, 1_000_000, None).unwrap().unwrap();
+            for entry in *stage {
+                match project.run_procedure(&mut session, &format!("Sheet1.{entry}"), &[]).outcome {
+                    Outcome::Success(ProcedureResult::Text(text)) => seen.push(text),
+                    Outcome::Success(_) => {}
+                    other => panic!("{entry}: {other:?}"),
+                }
+            }
+            let mut saved = Vec::new();
+            session.save(&calc_host::SavePolicy::default(), &mut saved).unwrap();
+            file = saved;
+        }
+        let once = "Results!C6 D6 Results!C6:C8|".repeat(2);
+        // The copy's own cell stays where it is: the later row went in on the first sheet.
+        let later = "Results!B7 D7 Results!B7:B9|Results!B7 D6 Results!B7:B9|";
+        assert_eq!(seen, [once.as_str(), later, later], "{stages:?}");
+    }
+}
+
 /// A macro puts controls on sheets that it has just made, new and copied: they run at once, and in the saved file (dc-m2mm5).
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
