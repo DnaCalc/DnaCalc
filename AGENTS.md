@@ -123,6 +123,8 @@ required for every commit.
 
 ## How lanes build
 
+- Tests by area, and a quick group of a few from each: `cargo xtask tests quick`, `cargo xtask tests area <area>`
+  (docs/maintenance/TESTS.md). They are for reviews and merges; before a push it is `cargo xtask check`.
 - While editing, use `cargo test -p <package>` with the name of a test. Before pushing, run `cargo xtask check` once. It
   looks at the changed files, chooses one of three levels (Govert, 2026-12-27) and prints which one and why:
   - **documents** (no source of a package changed, also Markdown and the tracker): nothing is compiled or tested. You
