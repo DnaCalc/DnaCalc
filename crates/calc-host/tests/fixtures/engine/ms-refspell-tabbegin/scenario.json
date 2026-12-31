@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-refspell-tabbegin",
+  "shape": [
+    "refspell"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "INDIRECT function",
+    "url": "https://exceljet.net/functions/indirect-function",
+    "statement": "INDIRECT can build a reference from text assembled from several parts. Compare its result with a direct reference after editing the text or the target."
+  },
+  "description": "Change the selected sheet from Sales to R1foo, edit that target and return to Sales.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Sales",
+          "B1": "=A1&\"!A1\"",
+          "C1": "=INDIRECT(B1,TRUE)",
+          "D1": "=IFERROR(C1+1,-1)",
+          "E1": "=ISREF(INDIRECT(B1,TRUE))"
+        }
+      },
+      {
+        "name": "R1foo",
+        "cells": {
+          "A1": 7
+        }
+      },
+      {
+        "name": "Sales",
+        "cells": {
+          "A1": 22
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1","R1foo"],
+    ["set","R1foo!A1",9],
+    ["set","Grid!A1","Sales"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

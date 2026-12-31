@@ -1,0 +1,32 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-refspell-dotsame",
+  "shape": [
+    "refspell"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Parsing the endpoints in INDIRECT",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/reference/text.rs#L585-L642",
+    "statement": "The parser splits a pair of endpoints on a colon. Compare how Excel interprets other punctuation and spacing between the same endpoints."
+  },
+  "description": "Write the existing value to the second endpoint.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "D1": "=SUM(INDIRECT(\"A1.A2\"))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",2],
+    ["set","Grid!A2",5],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

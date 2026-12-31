@@ -1,0 +1,32 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-refspell-rcbare",
+  "shape": [
+    "refspell"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Relative axes in R1C1 text",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/reference/notation.rs#L99-L161",
+    "statement": "The R1C1 parser accepts signed offsets in brackets and treats missing axes separately. Check where the resulting text resolves as the reader moves."
+  },
+  "description": "Omit the row brackets entirely.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": 7,
+          "B1": 8,
+          "B2": "=INDIRECT(\"RC1\",FALSE)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",9],
+    ["set","Grid!B1",10],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

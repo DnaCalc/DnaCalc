@@ -1,0 +1,55 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-refspell-digscripts",
+  "shape": [
+    "refspell"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "INDIRECT function",
+    "url": "https://exceljet.net/functions/indirect-function",
+    "statement": "INDIRECT can build a reference from text assembled from several parts. Compare its result with a direct reference after editing the text or the target."
+  },
+  "description": "Compare seven scripts and fullwidth three, returning to A1 between inputs.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 7,
+          "A2": 8,
+          "A3": 9,
+          "B1": 11,
+          "B2": 12,
+          "B3": 13,
+          "C1": 21,
+          "C2": 22,
+          "C3": 23,
+          "D1": "A٣",
+          "E1": "=INDIRECT($D$1,TRUE)",
+          "F1": "=IFERROR(E1*10,-1)",
+          "G1": "=ISREF(INDIRECT($D$1,TRUE))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!D1","A1"],
+    ["set","Grid!D1","A\u0969"],
+    ["set","Grid!D1","A1"],
+    ["set","Grid!D1","A\u06f3"],
+    ["set","Grid!D1","A1"],
+    ["set","Grid!D1","A\u09e9"],
+    ["set","Grid!D1","A1"],
+    ["set","Grid!D1","A\u0e53"],
+    ["set","Grid!D1","A1"],
+    ["set","Grid!D1","A\u17e3"],
+    ["set","Grid!D1","A1"],
+    ["set","Grid!D1","A\u0ed3"],
+    ["set","Grid!D1","A1"],
+    ["set","Grid!D1","A\uff13"],
+    ["set","Grid!D1","A1"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
