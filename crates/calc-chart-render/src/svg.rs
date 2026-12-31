@@ -1115,6 +1115,7 @@ fn modern_frame(svg: &mut String, chart: &ChartView, area: Area, [low, high]: [f
         names,
     };
     let Frame { x0, x1, y0, y1, .. } = frame;
+    plot_look(svg, chart, [x0, x1, y0, y1]);
     let ticks = frame.scale.ticks();
     if let Some(axis) = axis {
         let minor = minor_ticks(chart, axis.id, &frame.scale);
@@ -2850,6 +2851,11 @@ fn short_name(name: &str, size: f64, room: f64, rows: usize) -> String {
 /// The plot area's own fill and outline, behind its gridlines.
 fn plot_background(svg: &mut String, chart: &ChartView, (x0, y0): (f64, f64), (x1, y1): (f64, f64)) {
     note("plot-inside", [x0, y0, x1 - x0, y1 - y0]);
+    plot_look(svg, chart, [x0, x1, y0, y1]);
+}
+
+/// The same, for a plot whose place does not follow from the room of its axes' labels.
+fn plot_look(svg: &mut String, chart: &ChartView, [x0, x1, y0, y1]: [f64; 4]) {
     let paint = &chart.plot_paint;
     let fill = paint.fill.as_ref().filter(|_| !paint.no_fill);
     let line = paint.line.as_ref().filter(|_| !paint.no_line);
@@ -3712,6 +3718,7 @@ fn treemap_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
     let Some(series) = plot.series.first() else { return };
     let roots = hierarchy(series);
     let room = font_pixels(chart) / 11.;
+    plot_look(svg, chart, [area.left, area.right, area.top, area.bottom]);
     /// Draws `tiles` in `rect` under the `above` names that already stand at the head of its first tile.
     #[allow(clippy::too_many_arguments)]
     fn place(svg: &mut String, chart: &ChartView, series: &calc_host::chart::SeriesView, tiles: &[Tile], rect: Rect, root: Option<usize>, above: usize, room: f64) {
@@ -3766,6 +3773,7 @@ fn sunburst_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Ar
     }
     let (cx, cy) = ((area.left + area.right) / 2.0, (area.top + area.bottom) / 2.0);
     let radius = ((area.right - area.left).min(area.bottom - area.top) / 2.0 - 4.0).max(10.0);
+    plot_look(svg, chart, [area.left, area.right, area.top, area.bottom]);
     // Excel (dw3 Windows item 7): centre hole counts as one equal band beside the hierarchy rings.
     let step = radius / (rings + 1) as f64;
     let point = |r: f64, turn: f64| {
@@ -4028,6 +4036,7 @@ fn funnel_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area
     let names = modern_axis(chart, "catAx", "l");
     let room = if names.is_some_and(|id| axis_named(chart, id)) { 60.0 } else { 0.0 };
     let (x0, x1, y0, y1) = (area.left + room, area.right, area.top, area.bottom);
+    plot_look(svg, chart, [x0, x1, y0, y1]);
     // Excel draws no gridlines on a funnel, although its file and its object model can have them.
     if names.is_some_and(|id| axis_drawn(chart, id)) {
         modern_axis_line(svg, [x0, x0, y0, y1]);
@@ -4092,6 +4101,7 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
     let angle = |j: usize| (-90.0 + 360.0 * j as f64 / count as f64).to_radians();
     let at = |t: f64, j: usize| (cx + radius * t * angle(j).cos(), cy + radius * t * angle(j).sin());
     let fraction = |v: f64| scale.position(v);
+    plot_look(svg, chart, [area.left, area.right, area.top, area.bottom]);
     // Rings and spokes.
     if let Some(stroke) = gridline_stroke(chart, value_axis, true) {
         for t in minor_ticks(chart, value_axis, &scale).into_iter().filter_map(fraction) {
@@ -4190,6 +4200,7 @@ fn pie_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: &Area, 
     let area = &pie_room(chart, area);
     note("pie", [area.left, area.top, area.right - area.left, area.bottom - area.top]);
     if let (Some(second), Some(series)) = (&plot.second, plot.series.first()) {
+        plot_look(svg, chart, [area.left, area.right, area.top, area.bottom]);
         return pie_and_second(svg, chart, plot, (series, second), area, offset);
     }
     let doughnut = plot.kind == ChartKind::Doughnut;
@@ -4210,6 +4221,10 @@ fn pie_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: &Area, 
     let outer = ((area.right - area.left).min(area.bottom - area.top) / 2.0 / (1. + common)).max(1.0);
     let whole = outer * (1. + common);
     note("pie", [cx - whole, cy - whole, 2. * whole, 2. * whole]);
+    // Of several rings in one chart, the first one brings it.
+    if offset == 0 {
+        plot_look(svg, chart, [cx - whole, cx + whole, cy - whole, cy + whole]);
+    }
     let inner = if doughnut { outer * plot.hole } else { 0.0 };
     let ring = (outer - inner) / rings.len().max(1) as f64;
     let mut labels = String::new();
@@ -7422,6 +7437,36 @@ mod ui29_chart_tests {
             series.categories[2] = Some(calc_value::CalcValue::text(calc_value::ExcelText::from_utf16_code_units("later".encode_utf16().collect())));
         }
         assert!(chart_svg(&chart, 680., 440.).contains(">later<"));
+    }
+
+    /// Every kind of chart draws the fill and the outline of its plot, once and behind its marks. A pie's plot is the
+    /// square around it.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn every_plot_shows_its_fill_and_outline() {
+        for kind in ["column", "scatter", "pie", "doughnut", "pie-of-pie", "bar-of-pie", "radar", "waterfall", "funnel", "histogram", "box-whisker", "treemap", "sunburst"] {
+            let (made, second) = kind.split_once("-of-").map_or((kind, None), |(second, _)| ("pie", Some(second == "bar")));
+            let book = newer_chart(made, if matches!(kind, "column" | "scatter" | "doughnut" | "radar") { 3 } else { 2 }, false);
+            let sheet = book.host().sheets()[0].id();
+            let mut chart = book.host().charts(sheet).0.remove(0);
+            let areas = |chart: &ChartView| -> Vec<(usize, String)> {
+                chart_svg(chart, 480., 288.).match_indices("<rect data-dnacalc=\"chart-plot-area\"").map(|(at, _)| at)
+                    .map(|at| (at, chart_svg(chart, 480., 288.)[at..].split('>').next().unwrap().to_owned())).collect()
+            };
+            chart.plots[0].second = second.map(|bar| calc_host::chart::SecondPlot { bar, points: vec![4, 5], size: 0.75, gap: 1., lines: false, line: Default::default() });
+            chart.plot_paint = Default::default();
+            assert!(areas(&chart).is_empty(), "{kind}");
+            (chart.plot_paint.fill, chart.plot_paint.line) = (Some("1254EA".into()), Some("CA13DA".into()));
+            let drawn = areas(&chart);
+            assert_eq!(drawn.len(), 1, "{kind}");
+            let (at, tag) = &drawn[0];
+            assert!(tag.contains("fill=\"#1254EA\"") && tag.contains("stroke=\"#CA13DA\""), "{kind}: {tag}");
+            let svg = chart_svg(&chart, 480., 288.);
+            assert!(svg[..*at].find("chart-mark").is_none() && svg[*at..].contains("chart-mark"), "{kind}");
+            if matches!(kind, "pie" | "doughnut") {
+                assert!((attribute(tag, "width") - attribute(tag, "height")).abs() < 0.11, "{tag}");
+            }
+        }
     }
 
     /// Finding 20: categories in reverse order run from the right, their series with them, and the value axis stands there.
