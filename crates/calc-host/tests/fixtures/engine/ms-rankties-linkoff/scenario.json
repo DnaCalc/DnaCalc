@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rankties-linkoff",
+  "shape": [
+    "rankties"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Comparing sort keys",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/arrays.rs#L675-L699",
+    "statement": "The comparator requests a later key only after earlier keys tie. Test whether a formula that supplies its own tiebreaker can recalculate when the first keys differ."
+  },
+  "description": "Feed a scalar winning score back through another formula with iteration disabled.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "B1": 10,
+          "B2": 20,
+          "B3": 30,
+          "D2": 15,
+          "D3": 25,
+          "F1": "=D1*2",
+          "G1": "=INDEX(SORTBY(B1:B3,A1:A3,1,D1:D3,1),1)",
+          "D1": "=G1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",12],
+    ["set","Grid!A2",1],
+    ["calculate"],
+    ["set","Grid!D2",5],
+    ["calculate"],
+    ["set","Grid!A2",2],
+    ["set","Grid!B1",19],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
