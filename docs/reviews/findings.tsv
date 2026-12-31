@@ -141,7 +141,7 @@ reviewer	whatif-label	views	written	PR 29	03e925d89		An error in the first label
 reviewer	whole-binding	calculation	repaired	PR 29	03e925d89	a_view_bound_to_a_whole_column_follows_an_inserted_one	Inserting a column disconnects a view from its whole column	
 reviewer	whole-reentry	calculation	repaired	engine thread	7b845bb04	tools/workbook-cases/cases/reviewed-whole-reentry.json	The fuzzer rejects a fixed whole column	
 function-fuzzer	group-blank-first	functions	repaired	engine thread	31d49ed4	function_fuzzer_findings_give_excels_answers	The first amount is 10 instead of 30	
-function-fuzzer	group-tied-amounts	functions	excel	engine thread			A report selects East instead of West	waits for Excel: engine-statements/excel-22-ties in the project files
+function-fuzzer	group-tied-amounts	functions	taken	engine thread			A report selects East instead of West	Excel has answered (engine-statements/excel-22-ties in the project files); the repair is with the engine thread
 function-fuzzer	xml-timestamp	functions	repaired	engine thread	31d49ed4	function_fuzzer_findings_give_excels_answers	A log shows 1 January instead of 2 January	
 function-fuzzer	xml-any-tag	functions	repaired	engine thread	31d49ed4	filterxml_compares_and_orders_as_excel	An order worth 10 drops out of a total of 30	
 function-fuzzer	xml-later-value	functions	repaired	engine thread	31d49ed4	filterxml_compares_and_orders_as_excel	A report totals 20 instead of 30	
@@ -249,3 +249,14 @@ codex-lanes	compare-misses	libraries	taken	Libraries thread			The file compariso
 codex-lanes	locale-terminal	formulas	taken	Libraries thread			Regional formats are read or written differently between terminal, print and libraries	15 reports, named in findings-codex-lanes.tsv
 codex-lanes	terminal-clipboard	copy	taken	Libraries thread			Copying through the terminal clipboard loses signs, times, dates or types	8 reports, named in findings-codex-lanes.tsv
 codex-lanes	filter-values	filters	taken	Cells			Filtering by a value or a colour keeps the wrong rows	2 reports, named in findings-codex-lanes.tsv
+reviewer	remove-subtotal	tables	open				Removing subtotals deletes a detail row whose formula starts with SUBTOTAL	Excel answered on 1 January 2027 (16.0.20729.20116, en-ZA): Excel keeps the row
+reviewer	hidden-total	tables	open				A hidden Total Row does not follow an input that was moved	Excel answered on 1 January 2027 (16.0.20729.20116, en-ZA): Excel follows the input
+reviewer	midnight-filter	filters	open				A filter on an hour includes a time that rounds to the next day	Excel answered on 1 January 2027 (16.0.20729.20116, en-ZA): Excel counts it on the next day
+reviewer	list-blank	rules	open				A blank in a list source allows 0	Excel answered on 1 January 2027 (16.0.20729.20116, en-ZA): Excel does not allow it; typing and the drop-down are still to be asked
+reviewer	skip-note	copy	open				Paste Special with Skip Blanks drops a note and a link	Excel answered on 1 January 2027 (16.0.20729.20116, en-ZA): Excel keeps both
+reviewer	trend-menu	copy	open				A trend fill from a long selection with leading blanks leaves the cells empty	Excel answered on 1 January 2027 (16.0.20729.20116, en-ZA): Excel fills as without the blanks; which menu commands show is still to be asked
+pull-request	pr-32	copy	open				Paste Special with an operation refuses an array formula	Excel answered on 1 January 2027 (16.0.20729.20116, en-ZA): Excel writes an ordinary formula; a spilled source is still to be asked
+pull-request	pr-33	forms	open				A control on a copied sheet links to the other workbook's own sheet	Excel answered on 1 January 2027 (16.0.20729.20116, en-ZA): Excel links it to the source workbook
+pull-request	pr-66	formulas	open				A renamed table shows brackets where a parameter has its name	Excel answered on 1 January 2027 (16.0.20729.20116, en-ZA): Excel shows the name without brackets
+pull-request	pr-95	charts	open				Minor gridlines are missing where the value axis crosses at a category	Excel answered on 1 January 2027 (16.0.20729.20116, en-ZA): Excel draws them halfway between the categories
+pull-request	pr-104	copy	open				The text of copied hidden or filtered rows differs from Excel	Excel answered on 1 January 2027 (16.0.20729.20116, en-ZA): Excel gives a line end, and a blank line for hidden rows before a visible one
