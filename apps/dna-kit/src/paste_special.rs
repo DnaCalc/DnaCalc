@@ -125,8 +125,6 @@ struct Painter {
 #[derive(Default)]
 struct ClipboardState {
     sequence: u64,
-    /// This page numbers its copies from here on. Another page's numbers say nothing about which copy is older.
-    first: u64,
     last_cut: u64,
     pending: Option<CopySource>,
     copied: Option<CopySource>,
@@ -154,7 +152,6 @@ struct SystemText {
 pub(crate) fn number_copies_from(session: Session, first: u64) {
     session.local::<Clipboard>().0.update(|state| {
         state.sequence = state.sequence.max(first);
-        state.first = state.sequence;
     });
 }
 
@@ -556,10 +553,13 @@ impl Clipboard {
                         return held.written.is_none_or(|written| written == id);
                     }
                     let Some(system) = &state.system else { return false };
-                    // A fast paste can still see the previous table, of this
-                    // page or of another one, while the browser is accepting
-                    // the next Copy or Cut.
-                    let previous = (id > state.first && id < system.id) || state.before == Some(id);
+                    // A fast paste can still see the previous table while the
+                    // browser is accepting the next Copy or Cut. Its number
+                    // doesn't tell its age, and a page that is closed by now
+                    // can have written it. Only a table that another page says
+                    // it wrote since this copy is newer.
+                    let newer = written.as_ref().is_some_and(|written| written.copy == id && state.before != Some(id));
+                    let previous = id != system.id && !newer;
                     if active == Some(system.id) && system.text.is_none() && previous {
                         return true;
                     }
