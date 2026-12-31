@@ -1497,7 +1497,8 @@ pub(crate) fn read_filter_values(host: &HostState, f: &AutoFilter, column: u32, 
     };
     // A filter does not tell small letters from capitals, so one entry stands for both. Nor does it regard spaces at
     // the end of a text: Excel's slicer has one button for "x" and "x " (16.0.20625, 25 December 2026, dc-p1ef1.11).
-    let mut values: BTreeMap<(u8, String), (f64, FilterValue)> = BTreeMap::new();
+    // The file keeps only the text, so the number 7 and the text 7 are one entry too. A date is another.
+    let mut values: BTreeMap<(bool, String), (u8, f64, FilterValue)> = BTreeMap::new();
     let mut has_blank = false;
     let mut timed = BTreeSet::new();
     let (mut texts, mut numbers, mut dates) = (0, 0, 0);
@@ -1545,13 +1546,18 @@ pub(crate) fn read_filter_values(host: &HostState, f: &AutoFilter, column: u32, 
                     (1, 0.0)
                 }
             };
-            match values.entry((kind, text.to_lowercase())) {
+            match values.entry((!date.is_empty(), text.to_lowercase())) {
                 Entry::Occupied(mut held) => {
-                    held.get_mut().1.chosen |= chosen;
-                    held.get_mut().1.has_data |= has_data;
+                    let (first, size, value) = held.get_mut();
+                    value.chosen |= chosen;
+                    value.has_data |= has_data;
+                    // It stands where the number stands.
+                    if kind < *first {
+                        (*first, *size) = (kind, number);
+                    }
                 }
                 Entry::Vacant(place) => {
-                    place.insert((number, FilterValue { text, label, chosen, date, has_data }));
+                    place.insert((kind, number, FilterValue { text, label, chosen, date, has_data }));
                 }
             }
         } else {
@@ -1560,7 +1566,8 @@ pub(crate) fn read_filter_values(host: &HostState, f: &AutoFilter, column: u32, 
             blank_has_data |= has_data;
         }
     }
-    let mut values: Vec<_> = values.into_iter().collect();
+    let mut values: Vec<_> = values.into_iter().map(|((_, text), (kind, number, value))| ((kind, text), (number, value))).collect();
+    values.sort_by(|(a, _), (b, _)| a.cmp(b));
     // A cell can hold as its text what stands for a date here; the date then gets a text that no other entry has.
     let typed: BTreeSet<String> = values.iter().filter(|(_, (_, value))| value.date.is_empty()).map(|((_, text), _)| text.clone()).collect();
     for (_, (_, value)) in values.iter_mut().filter(|(_, (_, value))| !value.date.is_empty()) {
