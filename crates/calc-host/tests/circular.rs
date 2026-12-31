@@ -3916,3 +3916,54 @@ fn dc_01coz__readers_of_a_cycle_are_evaluated_at_their_place_in_the_sweep() {
     enter(&mut session, "300");
     assert_eq!((number(&session, 2, 4), number(&session, 2, 8), number(&session, 4, 5)), (230.0, 300.0, 321.0), "D2, H2, E4 after 300");
 }
+
+/// Every cell of an array on a circle keeps the iteration going, not only the first (Excel 16.0.20729,
+/// tests/fixtures/engine, ms-dotorder-csmall, -cabove, -csmaller, -csquare, -err, -word and -chalf; the last case is
+/// docs/reviews/codex/fixed-array-convergence.md, where the total of the cells stays the same).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_iteration_goes_on_while_any_cell_of_an_array_changes() {
+    type Case = (&'static str, (u32, u32), u32, f64, &'static str);
+    let cases: [Case; 8] = [
+        ("=IF(A1,B1:B2+{0;1},{1;2})", (2, 1), 2, 0.5, "1 4"),
+        ("=IF(A1,B1:B2+{0;1},{1;2})", (2, 1), 5, 2.0, "1 3"),
+        ("=IF(A1,B1:B2+{0.25;1},{1;2})", (2, 1), 5, 0.5, "2.25 7"),
+        ("=IF(A1,B1:C2+{0,0;0,1},{1,2;3,4})", (2, 2), 5, 1e-6, "1 2 3 9"),
+        ("=IF(A1,IF({1;0},NA(),B1:B2+1),{1;2})", (2, 1), 5, 1e-6, "#N/A 7"),
+        ("=IF(A1,IF({1;0},LEFT(B1&\"x\",12),B2+1),{\"a\";2})", (2, 1), 3, 1e-6, "axxx 5"),
+        ("=IF(A1,(B1:B2+{3;7})/2,{1;2})", (2, 1), 25, 0.125, "2.96875 6.921875"),
+        ("=IF(A1,B1:B3+{0;1;-1},{10;20;30})", (3, 1), 5, 0.5, "10 25 25"),
+    ];
+    for (formula, (rows, columns), passes, change, excel) in cases {
+        let mut session = HostSession::open(
+            Arc::new(MemorySource::new(calc_host::blank_package())),
+            &OpenPolicy::default(),
+            HostOptions { calc_mode: Some(CalcMode::Automatic), ..HostOptions::default() },
+        )
+        .unwrap();
+        set_iteration(&mut session, IterationSettings::new(true, passes, change));
+        let sheet = session.host().sheets()[0].id();
+        let at = |row, column| CellKey::new(sheet, row, column).unwrap();
+        let area = calc_host::value::GridArea::new(at(1, 2), at(rows, columns + 1)).unwrap();
+        let array = session.prepare_legacy_array(area, formula).unwrap();
+        for intent in [
+            SkinIntent::EnterCell { at: at(1, 1), text: "0".into() },
+            SkinIntent::Edit { edits: vec![array] },
+            SkinIntent::EnterCell { at: at(1, 1), text: "1".into() },
+        ] {
+            assert!(session.dispatch(intent).accepted(), "{formula}");
+        }
+        let cells = (1..=rows).flat_map(|row| (2..=columns + 1).map(move |column| at(row, column))).collect();
+        let page = project(session.host(), &ProjectionRequest { cells }).unwrap();
+        let shown = page.cells().iter().map(|cell| {
+            let value = cell.value().shown().unwrap();
+            match (value.as_number(), value.as_text(), value.as_error()) {
+                (Some(number), ..) => number.to_string(),
+                (_, Some(text), _) => text.to_string_lossy(),
+                (.., Some(calc_host::value::WorksheetErrorCode::NA)) => "#N/A".into(),
+                _ => format!("{value:?}"),
+            }
+        });
+        assert_eq!(shown.collect::<Vec<_>>().join(" "), excel, "{formula}");
+    }
+}
