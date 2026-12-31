@@ -1,0 +1,31 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-weekmask-literal",
+  "shape": [
+    "weekmask"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "WEEKNUM function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/weeknum-function",
+    "statement": "Microsoft specifies #NUM! for an out-of-range return type. Supply one after a valid call in the same formula and vary the calculation between them."
+  },
+  "description": "Count one cell between calls with return types 2 and 99. Remove the match and restore it.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "C1": 3,
+          "F1": "=0*WEEKNUM(44928,2)+0*COUNTIF(C1,3)+WEEKNUM(44928,99)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C1",0],
+    ["set","Grid!C1",3],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

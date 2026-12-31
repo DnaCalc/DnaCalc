@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **1789 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **1883 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 1789 or select a group](#run-from-the-repository-root).
+[Run all 1883 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -103,6 +103,172 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
 
 ## Further experiments
+
+### What happens between two WEEKNUM calls
+
+[Microsoft](https://support.microsoft.com/en-us/excel/functions/weeknum-function) specifies `#NUM!` for a return type outside the documented range. The [earlier experiment](ms-weekstate-dates/scenario.json) put several formulas containing WEEKNUM on the same sheet. [DNA Calc checks whether a formula is the only one using this state](https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/recalc.rs#L10027-L10035). Here we put both calls in **one formula** and keep other week calculations out of the workbook. We can now compare actual return values in cases that previously produced refusals.
+
+**A day shift multiplied by zero changes the result.** In [two cells](ms-weekmask-minimal/scenario.json), B1 is 1 and F1 is
+
+```excel
+=0*WEEKNUM(44928,2)+0*WORKDAY(44928,B1)+WEEKNUM(44928,99)
+```
+
+Excel opens with `#NUM!` and DNA Calc with 2. Change B1 to 0 and both return 2. Change it back to 1 and the original difference returns, even after full calculation and rebuild. [Replace WORKDAY with B1](ms-weekmask-neutral/scenario.json) and both return 2 throughout.
+
+In the tests below, a valid first call sets up a Monday or Sunday start. For serial 44928 those produce week 2 or 1 respectively. Most tests change the last return type from 21 to 99 at step 1 and restore 21 at the end. Throughout this section the first result is Excel’s and the second is DNA Calc’s. When the intervening calculation itself can fail, IFERROR supplies zero for it. The observations describe this Excel build and evaluation order.
+
+**Order, day count and calculation scope**
+
+- [Change the return type](ms-weekmask-noskip/scenario.json) and F1 goes from 1 in both engines to `#NUM!` versus 2. A zero shift gives 2 in both. Restore one day and change the first call to Sunday. Now F1 gives `#NUM!` versus 1. [Return type −1](ms-weekmask-minus/scenario.json) also differs. [ISOWEEKNUM first](ms-weekmask-isoseed/scenario.json) gives the same error versus 2 for a one-day shift.
+- [Start with zero](ms-weekmask-zero/scenario.json). At −0.5 the result is `#NUM!` versus 2. At +0.5 it is 2 in both. [WORKDAY.INTL](ms-weekmask-workintl/scenario.json) also distinguishes zero from a whole day. [An invalid start date](ms-weekmask-baddate/scenario.json) restores agreement until a valid date is entered again.
+- Move WORKDAY [before the first call](ms-weekmask-reorder/scenario.json) or [after the last](ms-weekmask-startlate/scenario.json) and all readings agree. [A defined name](ms-weekmask-defined/scenario.json) and [LET](ms-weekmask-uselet/scenario.json) retain the effect. [Read the same date from a separate cell](ms-weekmask-separate/scenario.json) and both engines agree.
+- [Manual mode](ms-weekmask-hand/scenario.json) first differs when calculating F1 at step 3. With zero days, sheet calculation at step 5 gives 2 in both. With one day, application calculation at step 7 gives `#NUM!` versus 2. [Full calculation and rebuild](ms-weekmask-proof/scenario.json) preserve the difference until the shift becomes zero.
+
+**Where the holidays come from**
+
+[IronCalc #629](https://github.com/ironcalc/IronCalc/issues/629) discusses weekend types, [#1343](https://github.com/ironcalc/IronCalc/issues/1343) covers blank holiday arguments and [BetterOffice #3763](https://github.com/openooxml/betteroffice/issues/3763) describes shifts from weekends and dates given as text. Our ordinary calendar comparisons covered these inputs. The tests here ask a separate question about the next WEEKNUM.
+
+- With no holidays, [NETWORKDAYS](ms-weekmask-nohol/scenario.json) gives a final `#NUM!` versus 2, while [NETWORKDAYS.INTL](ms-weekmask-none/scenario.json) gives 2 in both. An [invalid end date](ms-weekmask-badenddate/scenario.json) removes the difference in the first case.
+- With NETWORKDAYS.INTL, [omit the last argument after a comma](ms-weekmask-missing/scenario.json) or [pass a number](ms-weekmask-bare/scenario.json) and the week numbers agree. [A blank cell](ms-weekmask-blank/scenario.json) or [a one-element array](ms-weekmask-ar/scenario.json) gives `#NUM!` versus 2.
+- [C1](ms-weekmask-ref/scenario.json) and [INDEX returning C1](ms-weekmask-index/scenario.json) give `#NUM!` versus 2 with a valid holiday. F2 reports error type 6 versus zero and F3 gives 1 versus 3. A negative serial or `#N/A` in C1 restores agreement. [C1+0](ms-weekmask-val/scenario.json) agrees throughout. [Switch from C1 to C1+0 and back](ms-weekmask-pick/scenario.json) to turn the difference off and on without changing the date. [VSTACK of C1](ms-weekmask-pointstack/scenario.json) still differs with the invalid inputs. [A two-cell range](ms-weekmask-double/scenario.json) agrees on those inputs.
+- [Change the weekend code to 9](ms-weekmask-cell/scenario.json) and both give 2. Restore a valid code after changing the first call to Sunday and the split is `#NUM!` versus 1. [WORKDAY.INTL with one day](ms-weekmask-wknuml/scenario.json) follows this pattern. [With zero days](ms-weekmask-wknul/scenario.json) all readings match.
+- For [WORKDAY](ms-weekmask-basicbad/scenario.json) and [WORKDAY.INTL](ms-weekmask-onebad/scenario.json), a negative holiday keeps the difference. A single `#N/A` holiday restores agreement. Put the same error first in a two-cell range and both [WORKDAY](ms-weekmask-rangebad/scenario.json) and [WORKDAY.INTL](ms-weekmask-manybad/scenario.json) retain the split.
+
+**COUNTIF can change the number even when there is no error**
+
+- In the [smallest example](ms-weekmask-literal/scenario.json), `=0*WEEKNUM(44928,2)+0*COUNTIF(C1,3)+WEEKNUM(44928,99)` gives **1 in Excel and 2 in DNA Calc**. It does so with or without a match in C1. [COUNTIFS](ms-weekmask-control/scenario.json) gives 2 in both. [Switch between those functions](ms-weekmask-conditional/scenario.json) and the Excel result goes from 1 to 2 and back while DNA Calc stays at 2.
+- [Walk 1–9 January 2023](ms-weekmask-weekwalk/scenario.json). The results agree on Sunday 1 January. They give 1 versus 2 on 2–7 January, both return 2 on Sunday 8 January and give 2 versus 3 the next day. [Start with Sunday](ms-weekmask-sunday/scenario.json) and the same walk agrees throughout. [Extend the dates](ms-weekmask-reader/scenario.json) and serial 45000 gives 11 versus 12. [Vary the first return type](ms-weekmask-countif/scenario.json) at serial 44928 and the difference appears for 2, 21 and 11, disappearing for 1 and 17.
+- A [two-cell column](ms-weekmask-flat/scenario.json) gives 1 versus 2. A [two-cell row](ms-weekmask-across/scenario.json) gives `#NUM!` versus 2. [Change the rectangle with INDEX](ms-weekmask-shapeshift/scenario.json). Excel gives 1 for one cell, `#NUM!` for both a row and a square, then 1 for a column and one cell. DNA Calc gives 2 throughout those steps. [Leave the additional columns blank](ms-weekmask-entire/scenario.json) and Excel still returns `#NUM!`. [Switch the reference with IF](ms-weekmask-iftest/scenario.json) or [edit the formula](ms-weekmask-change/scenario.json) to reproduce the transition.
+- [Change the criterion](ms-weekmask-criteria/scenario.json) from a comparison to a number, text and a wildcard. The difference persists. COUNTIFS with one condition agrees on [one](ms-weekmask-counts/scenario.json) or [two columns](ms-weekmask-rectcount/scenario.json). [Add a condition](ms-weekmask-several/scenario.json), even [repeat the same one](ms-weekmask-same/scenario.json), and F1 gives `#NUM!` versus 2.
+- [SUMIF](ms-weekmask-totals/scenario.json) gives `#NUM!` versus 2. [SUMIFS with one condition](ms-weekmask-more/scenario.json) agrees. [Repeat that condition](ms-weekmask-paired/scenario.json) and the error difference returns. [Switch from COUNTIF to SUMIF](ms-weekmask-choosefunc/scenario.json) and Excel changes from 1 to `#NUM!` while DNA Calc retains 2.
+- Place COUNTIF [before](ms-weekmask-order/scenario.json) or [after](ms-weekmask-prior/scenario.json) the two calls, [repeat the valid WEEKNUM](ms-weekmask-again/scenario.json) after counting, or [read the count from E1](ms-weekmask-external/scenario.json) and the results match. With both functions between the calls, [WORKDAY then COUNTIF](ms-weekmask-before/scenario.json) gives 1 versus 2. [Reverse them](ms-weekmask-after/scenario.json) and the result is `#NUM!` versus 2.
+- [Calculate just F1 in manual mode](ms-weekmask-later/scenario.json) and the 1 versus 2 difference appears at step 3. Calculate F2 at step 4 and it gives 2 versus 3. Editing the data and calculating the sheet leaves both differences. Changing the first return type to 1 and calculating the application restores agreement.
+
+**SUBTOTAL and AGGREGATE**
+
+- [SUBTOTAL 109](ms-weekmask-subtotal/scenario.json) and [AGGREGATE with hidden rows skipped](ms-weekmask-agg/scenario.json) give `#NUM!` versus 2 before hiding a row. Hide, repeated Hide and Show preserve the difference. [Apply and remove AutoFilter](ms-weekmask-tree/scenario.json) and it persists there too. [SUM](ms-weekmask-sum/scenario.json) agrees throughout the visibility changes.
+- [Select SUM instead of SUBTOTAL](ms-weekmask-switch/scenario.json) with the inputs unchanged and both return 2. [Change the SUBTOTAL function number](ms-weekmask-function/scenario.json) from 109 to invalid 12. The intervening error is caught and both give 2. A valid 3 brings back the difference.
+
+**Other date calculations and text conversion**
+
+- [Change YEARFRAC's basis](ms-weekmask-yearfrac/scenario.json). Codes 1, 0, 2 and 4 leave `#NUM!` versus 2. With invalid basis 5, both return 2. Restore a valid basis after changing the earlier call to Sunday and the final result gives `#NUM!` versus 1. [Change the end date](ms-weekmask-yearerror/scenario.json) to −1 or an error with basis 2 and the difference remains. [DAYS360](ms-weekmask-ordinary/scenario.json) and [DATEDIF](ms-weekmask-birth/scenario.json) agree across their edits. [EDATE](ms-weekmask-monthstart/scenario.json) gives `#NUM!` in both engines with type 99.
+- [COUPDAYS](ms-weekmask-coup/scenario.json) and [XNPV](ms-weekmask-xnpvalue/scenario.json) retain the difference even with an invalid date. [DURATION](ms-weekmask-duration/scenario.json) agrees on those invalid inputs and differs with a valid date. [NPV](ms-weekmask-npvalue/scenario.json) agrees throughout.
+- [Change just the type](ms-weekmask-valueif/scenario.json) in `0*IFERROR(IF(B1,"1",1),0)`. Text gives `#NUM!` versus 2 and the number gives 2 in both. [Use a cell](ms-weekmask-identity/scenario.json) and both numeric text and date text cause the split. A number and TRUE agree. [Take the length](ms-weekmask-len/scenario.json) or [use NUMBERVALUE](ms-weekmask-numbervalue/scenario.json) and only the numeric cell produces the difference. [VALUE](ms-weekmask-valueop/scenario.json) differs on all five inputs and [SUM](ms-weekmask-wrapped/scenario.json) agrees on all five.
+- Compare [DATEVALUE](ms-weekmask-datevalue/scenario.json) and [VALUE](ms-weekmask-textnum/scenario.json) on the same strings, including `2023-01-02`. Only VALUE changes the final week reading between engines. [Multiply a TEXT result by zero](ms-weekmask-formatted/scenario.json) for `#NUM!` versus 2. [Take its length first](ms-weekmask-stringlen/scenario.json) for 2 in both. These readings used the recorded en-ZA settings.
+
+**Schedules calculated as arrays**
+
+[Dave Bruns](https://exceljet.net/formulas/sequence-of-workdays) supplies SEQUENCE to WORKDAY.INTL, and [his other example](https://exceljet.net/formulas/list-workdays-between-dates) filters a sequence of dates. We changed the length of a schedule between the two week calls.
+
+- Put [SEQUENCE inside WORKDAY](ms-weekmask-daysarray/scenario.json) or [TAKE in its holiday argument](ms-weekmask-shrink/scenario.json). Both the empty and nonempty paths leave the final week result at `#NUM!` versus 2 with a Monday start, or `#NUM!` versus 1 with Sunday. [SUM of a range](ms-weekmask-simple/scenario.json) agrees. [Stack](ms-weekmask-stack/scenario.json) or [sort](ms-weekmask-sort/scenario.json) those numbers before summing and F1 differs.
+
+Of the 94 workbooks, 67 differed and 27 matched throughout. No operation was refused. These counts include repeated observations of the same behaviour. Some exploratory array calculations changed across Excel sessions. We excluded those cases from the report and totals.
+
+Replay the group with the following command.
+
+```powershell
+cargo xtask scenario --case ms-weekmask-across --case ms-weekmask-after --case ms-weekmask-again --case ms-weekmask-agg --case ms-weekmask-ar --case ms-weekmask-baddate --case ms-weekmask-badenddate --case ms-weekmask-bare --case ms-weekmask-basicbad --case ms-weekmask-before --case ms-weekmask-birth --case ms-weekmask-blank --case ms-weekmask-cell --case ms-weekmask-change --case ms-weekmask-choosefunc --case ms-weekmask-conditional --case ms-weekmask-control --case ms-weekmask-countif --case ms-weekmask-counts --case ms-weekmask-coup --case ms-weekmask-criteria --case ms-weekmask-datevalue --case ms-weekmask-daysarray --case ms-weekmask-defined --case ms-weekmask-double --case ms-weekmask-duration --case ms-weekmask-entire --case ms-weekmask-external --case ms-weekmask-flat --case ms-weekmask-formatted --case ms-weekmask-function --case ms-weekmask-hand --case ms-weekmask-identity --case ms-weekmask-iftest --case ms-weekmask-index --case ms-weekmask-isoseed --case ms-weekmask-later --case ms-weekmask-len --case ms-weekmask-literal --case ms-weekmask-manybad --case ms-weekmask-minimal --case ms-weekmask-minus --case ms-weekmask-missing --case ms-weekmask-monthstart --case ms-weekmask-more --case ms-weekmask-neutral --case ms-weekmask-nohol --case ms-weekmask-none --case ms-weekmask-noskip --case ms-weekmask-npvalue --case ms-weekmask-numbervalue --case ms-weekmask-onebad --case ms-weekmask-order --case ms-weekmask-ordinary --case ms-weekmask-paired --case ms-weekmask-pick --case ms-weekmask-pointstack --case ms-weekmask-prior --case ms-weekmask-proof --case ms-weekmask-rangebad --case ms-weekmask-reader --case ms-weekmask-rectcount --case ms-weekmask-ref --case ms-weekmask-reorder --case ms-weekmask-same --case ms-weekmask-separate --case ms-weekmask-several --case ms-weekmask-shapeshift --case ms-weekmask-shrink --case ms-weekmask-simple --case ms-weekmask-sort --case ms-weekmask-stack --case ms-weekmask-startlate --case ms-weekmask-stringlen --case ms-weekmask-subtotal --case ms-weekmask-sum --case ms-weekmask-sunday --case ms-weekmask-switch --case ms-weekmask-textnum --case ms-weekmask-totals --case ms-weekmask-tree --case ms-weekmask-uselet --case ms-weekmask-val --case ms-weekmask-valueif --case ms-weekmask-valueop --case ms-weekmask-weekwalk --case ms-weekmask-wknul --case ms-weekmask-wknuml --case ms-weekmask-workintl --case ms-weekmask-wrapped --case ms-weekmask-xnpvalue --case ms-weekmask-yearerror --case ms-weekmask-yearfrac --case ms-weekmask-zero --out target/weekmask
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `727c33869171` were compared across 94 workbooks and 770 states. Of 1,369 formula readings, 1,031 matched and 338 differed. A fresh Excel session reproduced all 770 states in 94 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-across](ms-weekmask-across/scenario.json) | Count two cells across one row. | 2 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-after](ms-weekmask-after/scenario.json) | Reverse the order of COUNTIF and WORKDAY. | 4 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-again](ms-weekmask-again/scenario.json) | Repeat the valid WEEKNUM call immediately after COUNTIF. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-agg](ms-weekmask-agg/scenario.json) | Use AGGREGATE with an option to skip hidden rows. | 10 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-ar](ms-weekmask-ar/scenario.json) | Put that serial in a one-element array. | 6 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-baddate](ms-weekmask-baddate/scenario.json) | Change the start date from a valid date to a negative serial and then an error. | 2 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-badenddate](ms-weekmask-badenddate/scenario.json) | Invalidate the end of the period passed to NETWORKDAYS. | 2 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-bare](ms-weekmask-bare/scenario.json) | Pass a single holiday serial directly. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-basicbad](ms-weekmask-basicbad/scenario.json) | Replace a single holiday with an invalid serial, then an error. | 3 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-before](ms-weekmask-before/scenario.json) | Evaluate WORKDAY before COUNTIF between the two week calls. | 2 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-birth](ms-weekmask-birth/scenario.json) | Use DATEDIF with a changing second date. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-blank](ms-weekmask-blank/scenario.json) | Supply one empty holiday cell, fill it and clear it again. | 4 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-cell](ms-weekmask-cell/scenario.json) | Change the weekend code while passing one holiday cell. | 6 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-change](ms-weekmask-change/scenario.json) | Rewrite the same count to point across and then down. | 3 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-choosefunc](ms-weekmask-choosefunc/scenario.json) | Select COUNTIF or SUMIF with the same inputs. | 6 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-conditional](ms-weekmask-conditional/scenario.json) | Switch between COUNTIF and COUNTIFS inside one formula. | 4 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-control](ms-weekmask-control/scenario.json) | Use COUNTIFS with the same single condition. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-countif](ms-weekmask-countif/scenario.json) | Switch the initial return type among 1, 2, 21, 11 and 17 with COUNTIF in between. | 8 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-counts](ms-weekmask-counts/scenario.json) | Use COUNTIFS with one condition and the same edits. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-coup](ms-weekmask-coup/scenario.json) | Change the maturity date used by COUPDAYS. | 5 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-criteria](ms-weekmask-criteria/scenario.json) | Vary a COUNTIF criterion among comparison, number, literal text and wildcard. | 10 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-datevalue](ms-weekmask-datevalue/scenario.json) | Read a date string, a numeric string and ordinary text with DATEVALUE. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-daysarray](ms-weekmask-daysarray/scenario.json) | Pass the sequence to WORKDAY before summing it. | 4 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-defined](ms-weekmask-defined/scenario.json) | Refer to the intervening WORKDAY through a workbook name. | 2 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-double](ms-weekmask-double/scenario.json) | Invalidate a holiday in a two-cell range passed to NETWORKDAYS.INTL. | 2 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-duration](ms-weekmask-duration/scenario.json) | Pass the same maturity date to DURATION. | 2 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-entire](ms-weekmask-entire/scenario.json) | Count a wider rectangle with values in the first column only. | 2 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-external](ms-weekmask-external/scenario.json) | Read the count from a separate cell. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-flat](ms-weekmask-flat/scenario.json) | Count two cells down one column. | 1 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-formatted](ms-weekmask-formatted/scenario.json) | Pass the output of TEXT directly into the multiplication. | 2 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-function](ms-weekmask-function/scenario.json) | Switch SUBTOTAL among valid and invalid function numbers. | 8 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-hand](ms-weekmask-hand/scenario.json) | Calculate only F1 in manual mode, then calculate the sheet with no shift and the application with a shift. | 4 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-identity](ms-weekmask-identity/scenario.json) | Multiply the cell result by zero. Supply a date string, a number, numeric text, the date string again and TRUE. | 3 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-iftest](ms-weekmask-iftest/scenario.json) | Select a two-cell column or a two-cell row with IF. | 3 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-index](ms-weekmask-index/scenario.json) | Pass the reference returned by INDEX. | 9 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-isoseed](ms-weekmask-isoseed/scenario.json) | Start with ISOWEEKNUM and vary the intervening day shift. | 2 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-later](ms-weekmask-later/scenario.json) | In manual mode calculate F1, then F2, then the sheet and finally the application. | 9 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-len](ms-weekmask-len/scenario.json) | Take the length of the same inputs before multiplication. | 1 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-literal](ms-weekmask-literal/scenario.json) | Count one cell between calls with return types 2 and 99. Remove the match and restore it. | 5 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-manybad](ms-weekmask-manybad/scenario.json) | Place the same holiday error in the first of two cells. | 5 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-minimal](ms-weekmask-minimal/scenario.json) | Toggle a zero-weight WORKDAY call between one working day and no shift. | 4 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-minus](ms-weekmask-minus/scenario.json) | Use a negative return type instead of 99. | 3 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-missing](ms-weekmask-missing/scenario.json) | Leave the last argument explicitly empty. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-monthstart](ms-weekmask-monthstart/scenario.json) | Use EDATE with a changing month count. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-more](ms-weekmask-more/scenario.json) | Change SUMIF to SUMIFS with one condition. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-neutral](ms-weekmask-neutral/scenario.json) | Substitute the same day count directly and toggle it again. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-nohol](ms-weekmask-nohol/scenario.json) | Count an interval using NETWORKDAYS with no holidays. | 6 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-none](ms-weekmask-none/scenario.json) | Omit holidays from NETWORKDAYS.INTL and try valid and invalid weekend codes. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-noskip](ms-weekmask-noskip/scenario.json) | Set the return type to 99, change the day count twice and then change the earlier week start. | 3 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-npvalue](ms-weekmask-npvalue/scenario.json) | Use NPV on the same two cells used as dates in XNPV. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-numbervalue](ms-weekmask-numbervalue/scenario.json) | Use NUMBERVALUE on the changing input. | 1 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-onebad](ms-weekmask-onebad/scenario.json) | Test a single erroneous holiday in WORKDAY.INTL. | 3 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-order](ms-weekmask-order/scenario.json) | Run COUNTIF before the first WEEKNUM. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-ordinary](ms-weekmask-ordinary/scenario.json) | Supply the same end dates to DAYS360. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-paired](ms-weekmask-paired/scenario.json) | Repeat the same criterion and range in SUMIFS. | 4 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-pick](ms-weekmask-pick/scenario.json) | Switch between C1 and C1+0 inside IF without changing the holiday. | 6 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-pointstack](ms-weekmask-pointstack/scenario.json) | Put C1 into a one-element VSTACK and repeat the edits. | 15 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-prior](ms-weekmask-prior/scenario.json) | Run COUNTIF after the second WEEKNUM. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-proof](ms-weekmask-proof/scenario.json) | Force full calculation and rebuild before removing the day shift. | 3 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-rangebad](ms-weekmask-rangebad/scenario.json) | Repeat the same edits with a two-cell holiday range. | 5 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-reader](ms-weekmask-reader/scenario.json) | Move the date across a week boundary, into March and then into the next year. | 8 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-rectcount](ms-weekmask-rectcount/scenario.json) | Use COUNTIFS with one condition on a two-column rectangle. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-ref](ms-weekmask-ref/scenario.json) | Pass C1 as the holiday. Edit the serial and replace it with two kinds of invalid input. | 9 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-reorder](ms-weekmask-reorder/scenario.json) | Calculate WORKDAY before the valid week number. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-same](ms-weekmask-same/scenario.json) | Repeat an identical criterion on the same column in COUNTIFS. | 4 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-separate](ms-weekmask-separate/scenario.json) | Read an ordinary cell holding the same WORKDAY result. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-several](ms-weekmask-several/scenario.json) | Give COUNTIFS a second condition. | 14 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-shapeshift](ms-weekmask-shapeshift/scenario.json) | Change the width and height of the counted rectangle independently with INDEX. | 5 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-shrink](ms-weekmask-shrink/scenario.json) | Change the number of holidays selected by TAKE from one to zero. | 4 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-simple](ms-weekmask-simple/scenario.json) | Sum the input directly. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-sort](ms-weekmask-sort/scenario.json) | Sort the two inputs before adding them. | 2 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-stack](ms-weekmask-stack/scenario.json) | Wrap the input to SUM in VSTACK. | 2 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-startlate](ms-weekmask-startlate/scenario.json) | Calculate WORKDAY after both week numbers. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-stringlen](ms-weekmask-stringlen/scenario.json) | Take the length of the TEXT result first. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-subtotal](ms-weekmask-subtotal/scenario.json) | Hide, hide again and show a row with SUBTOTAL 109 in the calculation. | 10 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-sum](ms-weekmask-sum/scenario.json) | Use SUM with the same visibility commands. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-sunday](ms-weekmask-sunday/scenario.json) | Start with return type 1 and repeat the same dates. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-switch](ms-weekmask-switch/scenario.json) | Switch between SUBTOTAL and SUM without changing the values. | 4 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-textnum](ms-weekmask-textnum/scenario.json) | Read the same strings with VALUE. | 5 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-totals](ms-weekmask-totals/scenario.json) | Use SUMIF with the same criterion edits. | 14 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-tree](ms-weekmask-tree/scenario.json) | Apply and remove a filter beside a SUBTOTAL before changing the initial week start. | 8 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-uselet](ms-weekmask-uselet/scenario.json) | Assign the week number and the shifted date to successive LET variables. | 4 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-val](ms-weekmask-val/scenario.json) | Add zero to C1 before passing it as the holiday. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-valueif](ms-weekmask-valueif/scenario.json) | Switch between the string 1 and the number 1 without changing the zero product. | 2 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-valueop](ms-weekmask-valueop/scenario.json) | Use VALUE on the changing input. | 5 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-weekwalk](ms-weekmask-weekwalk/scenario.json) | Advance the date one day at a time starting on 1 January 2023. | 16 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-wknul](ms-weekmask-wknul/scenario.json) | Keep the shift at zero while changing the weekend code and passing holidays. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-wknuml](ms-weekmask-wknuml/scenario.json) | Change the weekend code with a nonzero shift and the same holidays. | 6 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-workintl](ms-weekmask-workintl/scenario.json) | Supply an explicit weekend code when shifting the date. | 4 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-wrapped](ms-weekmask-wrapped/scenario.json) | Sum the cell before multiplying by zero. | 0 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-xnpvalue](ms-weekmask-xnpvalue/scenario.json) | Change the first date of an XNPV calculation. | 5 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-yearerror](ms-weekmask-yearerror/scenario.json) | Hold basis 2 and change the end date to a negative serial and then an error. | 5 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-yearfrac](ms-weekmask-yearfrac/scenario.json) | Change the YEARFRAC basis, including an invalid code. | 5 | 0 |
+| [Microsoft / WEEKNUM function](https://support.microsoft.com/en-us/excel/functions/weeknum-function) | [ms-weekmask-zero](ms-weekmask-zero/scenario.json) | Start with no shift. Try positive and negative fractions and whole days. | 3 | 0 |
 
 ### When the last match lies past the result range
 
@@ -4241,7 +4407,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 1789 cases against saved Excel readings.
+# Replay all 1883 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 171 cases from other implementations and conformance reports.
