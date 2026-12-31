@@ -8,6 +8,9 @@
 //! the application's [`FormPresenter`](crate::forms::FormPresenter) and brings their input.
 
 mod message_link;
+mod pages;
+
+pub use pages::{PageModule, pages_by_name};
 
 use crate::dialog::{self, DialogQuestion, DialogReply, Served};
 use crate::events::{ModuleKind, ProjectModule};
@@ -672,40 +675,6 @@ pub fn own_operations(source: &str) -> String {
             }
         }
         out
-    }).collect()
-}
-
-/// The pages of the MultiPages in `designs`, by the lower-case name of the MultiPage. The type that Excel makes for a form's
-/// MultiPage has a member for each page.
-pub fn named_pages<'a>(designs: impl IntoIterator<Item = &'a FormDesign>) -> Vec<(String, String)> {
-    let books = designs.into_iter().flat_map(|design| &design.saved.controls).filter(|own| own.kind == ControlKind::MultiPage);
-    books.flat_map(|book| book.pages.iter().map(|page| (book.name.to_lowercase(), page.name.to_lowercase()))).collect()
-}
-
-/// `MultiPage1.Page1` as `MultiPage1.Pages("Page1")`, for the pages that [`named_pages`] gives. The class of a MultiPage is
-/// one for all forms here, and the page's name would be no member of it.
-pub fn pages_by_name(source: &str, pages: &[(String, String)]) -> String {
-    let is_letter = |letter: char| letter.is_alphanumeric() || letter == '_';
-    if pages.is_empty() {
-        return source.to_owned();
-    }
-    source.split_inclusive('\n').map(|line| {
-        let mut out = String::new();
-        let mut from = 0;
-        for (dot, _) in line.match_indices('.') {
-            let before = line[..dot].trim_end_matches(is_letter).len();
-            let end = line[dot + 1..].find(|letter| !is_letter(letter)).map_or(line.len(), |end| dot + 1 + end);
-            let (book, page) = (line[before..dot].to_lowercase(), &line[dot + 1..end]);
-            let own = !book.is_empty() && pages.iter().any(|(own, name)| *own == book && *name == page.to_lowercase());
-            // Text in quotes, and a comment behind the last of them.
-            let quoted = line[..dot].matches('"').count() % 2 == 1 || line[..dot].split('"').step_by(2).any(|code| code.contains('\''));
-            if own && !quoted {
-                out.push_str(&line[from..=dot]);
-                out.push_str(&format!("Pages(\"{page}\")"));
-                from = end;
-            }
-        }
-        out + &line[from..]
     }).collect()
 }
 
