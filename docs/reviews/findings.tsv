@@ -233,19 +233,19 @@ codex-lanes	hidden-filtered	filters	open				Commands and entry reach filtered or
 codex-lanes	pages-notebook-map	views	open				Notebook and Model map show stale or wrong results	11 reports, named in findings-codex-lanes.tsv
 codex-lanes	paste-transpose-validation	rules	open				Validation lets through or refuses the wrong entries	18 reports, named in findings-codex-lanes.tsv
 codex-lanes	pages-undo-restore	files	open				Undo, restore or reopening brings back another state	4 reports, named in findings-codex-lanes.tsv
-codex-lanes	lib-active-sheet	libraries	open				Libraries act on another sheet or workbook than the one asked for	11 reports, named in findings-codex-lanes.tsv
-codex-lanes	cli-terminal-save	files	open				Saving from the command line or terminal loses work	10 reports, named in findings-codex-lanes.tsv
+codex-lanes	lib-active-sheet	libraries	taken	Libraries thread			Libraries act on another sheet or workbook than the one asked for	11 reports, named in findings-codex-lanes.tsv
+codex-lanes	cli-terminal-save	files	taken	Libraries thread			Saving from the command line or terminal loses work	10 reports, named in findings-codex-lanes.tsv
 codex-lanes	lists-format-tables	tables	open				Table, list and merged-cell handling gives wrong totals or layout	3 reports, named in findings-codex-lanes.tsv
 codex-lanes	print-private	printing	open				Print, PDF or saved files include hidden or private content, or leave lines out	10 reports, named in findings-codex-lanes.tsv
-codex-lanes	lib-types	libraries	open				Libraries convert values wrongly between languages	23 reports, named in findings-codex-lanes.tsv
-codex-lanes	lib-functions	functions	open				Functions answer differently in a library call than on the sheet	18 reports, named in findings-codex-lanes.tsv
-codex-lanes	lib-writes	libraries	open				Writing through the libraries stores something else than given	11 reports, named in findings-codex-lanes.tsv
+codex-lanes	lib-types	libraries	taken	Libraries thread			Libraries convert values wrongly between languages	23 reports, named in findings-codex-lanes.tsv
+codex-lanes	lib-functions	functions	taken	Libraries thread			Functions answer differently in a library call than on the sheet	18 reports, named in findings-codex-lanes.tsv
+codex-lanes	lib-writes	libraries	taken	Libraries thread			Writing through the libraries stores something else than given	11 reports, named in findings-codex-lanes.tsv
 codex-lanes	charts-view	charts	open				Charts show the wrong series or nothing after edits or reopening	10 reports, named in findings-codex-lanes.tsv
-codex-lanes	date-system	functions	open				Date systems, time zones and the clock shift dates	15 reports, named in findings-codex-lanes.tsv
-codex-lanes	guides-build	libraries	open				Guides, samples or packages do not work as written	40 reports, named in findings-codex-lanes.tsv
-codex-lanes	lib-preview-steps	libraries	open				Previews and explain steps give another answer than the sheet	27 reports, named in findings-codex-lanes.tsv
-codex-lanes	terminal-app	screen	open				The terminal shows or takes something else than the file holds	20 reports, named in findings-codex-lanes.tsv
-codex-lanes	compare-misses	libraries	open				The file comparison reports no change when there is one	18 reports, named in findings-codex-lanes.tsv
-codex-lanes	locale-terminal	formulas	open				Regional formats are read or written differently between terminal, print and libraries	15 reports, named in findings-codex-lanes.tsv
-codex-lanes	terminal-clipboard	copy	open				Copying through the terminal clipboard loses signs, times, dates or types	8 reports, named in findings-codex-lanes.tsv
+codex-lanes	date-system	functions	taken	Libraries thread			Date systems, time zones and the clock shift dates	15 reports, named in findings-codex-lanes.tsv
+codex-lanes	guides-build	libraries	taken	Libraries thread			Guides, samples or packages do not work as written	40 reports, named in findings-codex-lanes.tsv
+codex-lanes	lib-preview-steps	libraries	taken	Libraries thread			Previews and explain steps give another answer than the sheet	27 reports, named in findings-codex-lanes.tsv
+codex-lanes	terminal-app	screen	taken	Libraries thread			The terminal shows or takes something else than the file holds	20 reports, named in findings-codex-lanes.tsv
+codex-lanes	compare-misses	libraries	taken	Libraries thread			The file comparison reports no change when there is one	18 reports, named in findings-codex-lanes.tsv
+codex-lanes	locale-terminal	formulas	taken	Libraries thread			Regional formats are read or written differently between terminal, print and libraries	15 reports, named in findings-codex-lanes.tsv
+codex-lanes	terminal-clipboard	copy	taken	Libraries thread			Copying through the terminal clipboard loses signs, times, dates or types	8 reports, named in findings-codex-lanes.tsv
 codex-lanes	filter-values	filters	open				Filtering by a value or a colour keeps the wrong rows	2 reports, named in findings-codex-lanes.tsv
