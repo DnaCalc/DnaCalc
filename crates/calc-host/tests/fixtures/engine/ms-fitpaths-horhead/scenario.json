@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fitpaths-horhead",
+  "shape": [
+    "fitpaths"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "What-if formula at a spill anchor",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/data_table.rs#L428-L439",
+    "statement": "The trial evaluator distinguishes scalar, blocked and spilling results for an affected table formula. Test how Excel reads the anchor and adjacent cells as the spill changes."
+  },
+  "description": "Transpose the table so the formula column spills down.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "C2": "=SEQUENCE(2,1,A1)",
+          "D1": 2
+        },
+        "data_tables": [
+          [
+            "C1:D3",
+            "A1",
+            null
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!D1",3],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
