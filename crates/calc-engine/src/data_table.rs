@@ -1300,13 +1300,13 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
         self.note(&base);
     }
 
-    /// A trial counts the cells as they are after an entry. What a data table counts waits for Excel's answer.
-    fn rows_hold_a_cell(&mut self, sheet: calc_value::SheetId, first_row: u32, last_row: u32) -> Option<bool> {
-        self.what_if.trial?;
+    /// A trial counts the cells as they are after an entry, and so does a what-if table (Excel 16.0.20729, engine cases
+    /// ms-fitpaths-small, -dead and -far).
+    fn holds_a_cell(&mut self, area: GridArea) -> Option<bool> {
         let mut reader = WorkbookReader::new(self.what_if.view, self.what_if.uncomputed);
         reader.tried = Some(&self.what_if.overrides);
         reader.entered = true;
-        reader.rows_hold_a_cell(sheet, first_row, last_row)
+        reader.holds_a_cell(area)
     }
 
     fn is_dynamic_array(&self, anchor: CellKey) -> Option<bool> {

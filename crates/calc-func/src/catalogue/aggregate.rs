@@ -38,7 +38,7 @@ use crate::call::{CellReader, EvalServices, FunctionFault, RunningSum, Unreadabl
 use crate::coerce::{self, Numeric, Stop};
 use crate::kernel::{Exit, Site, Step};
 use crate::value::{
-    CalcArray, CalcValue, CellKey, CoreRef, GridArea, MAX_ROWS, ReferenceLike,
+    CalcArray, CalcValue, CellKey, CoreRef, GridArea, MAX_COLUMNS, MAX_ROWS, ReferenceLike,
     WorksheetErrorCode,
 };
 use std::ops::ControlFlow;
@@ -620,8 +620,8 @@ fn blanks(
 }
 
 /// Excel's COUNTBLANK counts whole empty 16-row blocks (rows 1-16, 17-32, ...): when the first
-/// or last row of the area lies in a block that holds no cell in any column, and the sheet holds
-/// a cell below that block, the blank cells of the rest of the block, in the area's columns, are
+/// or last row of the area lies in a block that holds no cell in any column and no hidden row, and the
+/// sheet's used range goes on above and below that block and reaches a column of the area, the blank cells of the rest of the block, in the area's columns, are
 /// counted too (dc-nvvb9; Excel 16.0.20625.20108, eg2 probes: sheet W with A1 and A5000,
 /// =COUNTBLANK(W!A1:C401) is 1247 for 1202 blanks; a sheet with no cell below the block counts
 /// exactly). The rest is the rows of the block outside the area. A reader that cannot say
@@ -641,6 +641,10 @@ fn countblank_block_overcount(
     let columns = u64::from(area.column_count());
     let sheet = area.sheet();
     let block_start = |row: u32| (row - 1) / BLOCK * BLOCK + 1;
+    let part = |top, left, bottom, right| {
+        let cell = |row, column| CellKey::new(sheet, row, column).expect("a cell of the sheet");
+        GridArea::new(cell(top, left), cell(bottom, right)).expect("an ordered area")
+    };
     let mut extra = 0u64;
     let mut seen: Vec<u32> = Vec::new();
     for edge in [top, bottom] {
@@ -656,10 +660,17 @@ fn countblank_block_overcount(
         if outside == 0 {
             continue;
         }
-        if cells.rows_hold_a_cell(sheet, start, end) != Some(false) {
+        if cells.holds_a_cell(part(start, 1, end, MAX_COLUMNS)) != Some(false) {
             continue;
         }
-        if end < MAX_ROWS && cells.rows_hold_a_cell(sheet, end + 1, MAX_ROWS) == Some(true) {
+        let mut holds = |part: GridArea| cells.holds_a_cell(part) == Some(true);
+        if start > 1
+            && end < MAX_ROWS
+            && holds(part(end + 1, 1, MAX_ROWS, MAX_COLUMNS))
+            && holds(part(1, 1, start - 1, MAX_COLUMNS))
+            && holds(part(1, 1, MAX_ROWS, area.last().column()))
+            && holds(part(1, area.first().column(), MAX_ROWS, MAX_COLUMNS))
+        {
             extra += outside * columns;
         }
     }
@@ -1358,8 +1369,8 @@ mod countblank_block_tests {
             Ok(())
         }
 
-        fn rows_hold_a_cell(&mut self, _: SheetId, first_row: u32, last_row: u32) -> Option<bool> {
-            Some(self.0.iter().any(|&(row, _)| (first_row..=last_row).contains(&row)))
+        fn holds_a_cell(&mut self, area: GridArea) -> Option<bool> {
+            Some(self.0.iter().any(|&(row, column)| CellKey::new(self.1, row, column).is_ok_and(|at| area.contains(at))))
         }
 
         fn subtotal_exclusions(&mut self, _: GridArea) -> Option<crate::call::SubtotalExclusions> {

@@ -106,6 +106,9 @@ This snapshot covers all 2762 workbooks on 31 December 2026. 1751 agree with Exc
 | A range across sheets inside a function | IF, CHOOSE, IFERROR, IFNA, LET and a LAMBDA hand it on whole, so `=SUM(IF(A1,North:East!A1))` adds all sheets. IFS, SWITCH and XLOOKUP give `#VALUE!`. Right after a bracket, `(North:East!A1)` is a range from the name North to a cell. | `ms-inorder-*` |
 | INDIRECT with a name of a spill | The text of a name that stands for `=B2#` gives the whole spill. | `ms-typehash-*` |
 | LAMBDA and omitted values as padding | TEXTSPLIT and EXPAND pad with what they are given, TEXTBEFORE and TEXTAFTER give it back. SUM of an array with an omitted element is `#N/A`, and TOCOL does not leave it out as a blank. | `ms-delimgrid-*` |
+| An array's error as the end of a range | `#CALC!` and `#SPILL!` from an array are no reference: `=SUM(B1:TAKE(B1:B2,0))` is `#VALUE!`. An older error, as of a name for `=1/0`, stays. The same with a space or a comma. | `ms-lastrows-*` |
+| What COUNTBLANK counts too much | An empty block of 16 rows counts whole only inside the used range, above and below it and in its columns. A hidden row or what an array fills makes the block count exactly. What-if tables count the same way. | `ms-fitpaths-*` |
+| DCOUNT without a field, beside a filter | Blank records count down to the last used row. Rows that only a filter hides are not used. | `ms-fitpaths-df*` |
 | Groups with equal amounts in a table of GROUPBY | Sorted by an amount, the first group of every parent comes first, then the second of every parent, and so on. Sorted by a field, equal ones keep the order of the fields. | calc-host's tests/fixtures/group-tied-amounts.tsv |
 
 | Open | What Excel does | Workbooks |

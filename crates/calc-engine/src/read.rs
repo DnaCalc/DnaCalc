@@ -2783,19 +2783,25 @@ impl ReferenceReader for WorkbookReader<'_> {
 
     fn read_fact(&mut self, _fact: calc_fml::FactRead) {}
 
-    /// Whether the workbook holds a cell, constant or formula, in these rows of `sheet` (dc-nvvb9:
-    /// COUNTBLANK's 16-row blocks). It reads no value and records no dependency, as Excel's own
-    /// count comes from its sheet storage, not from the formula's references.
-    fn rows_hold_a_cell(&mut self, sheet: SheetId, first_row: u32, last_row: u32) -> Option<bool> {
-        if self.external_sheet(sheet).is_some() {
+    /// Whether the workbook holds a cell in `area`: a constant, a formula or what an array fills, and over whole rows a
+    /// hidden row too (dc-nvvb9: COUNTBLANK's 16-row blocks). It reads no value and records no dependency, as Excel's
+    /// own count comes from its sheet storage, not from the formula's references (Excel 16.0.20729, engine cases
+    /// ms-fitpaths-minimal for what an array fills and -last for hidden rows).
+    fn holds_a_cell(&mut self, area: GridArea) -> Option<bool> {
+        if self.external_sheet(area.sheet()).is_some() {
             return None;
         }
-        let area = GridArea::new(
-            CellKey::new(sheet, first_row, 1).ok()?,
-            CellKey::new(sheet, last_row, calc_value::MAX_COLUMNS).ok()?,
-        )
-        .ok()?;
         let mut cells = self.view.inputs.cells(area)?;
+        let (first, last) = (area.first(), area.last());
+        let whole_rows = area.column_count() == calc_value::MAX_COLUMNS;
+        let definitions = self.view.inputs.definitions();
+        if whole_rows && definitions.hidden_rows(area.sheet(), first.row(), last.row()).next().is_some()
+            || !self.view.spills.meeting(area).is_empty()
+            || !self.view.state.spills.meeting(area).is_empty()
+            || definitions.arrays_meeting(area).next().is_some()
+        {
+            return Some(true);
+        }
         let Some(tried) = self.tried.filter(|_| self.entered) else {
             return Some(cells.next().is_some());
         };
