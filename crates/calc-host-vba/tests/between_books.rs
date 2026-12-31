@@ -77,3 +77,52 @@ fn links_follow_changes_of_the_other_workbook() {
     let told = run_at(None, include_str!("fixtures/between-books/questions.bas"), "r = AskFollowing()", calc_vba::Backend::Jit);
     assert_eq!(told, include_str!("fixtures/between-books/following.txt"));
 }
+
+/// Sheets that are copied together read each other in the workbook they come to, also where that has a sheet of the same
+/// name: not only formulas but drop-downs, lists, sparklines, rules, colors and text boxes (group-payment and group-limit of
+/// the reviewer's findings).
+///
+/// Native-only: it runs whole macro projects for seconds.
+#[test]
+fn everything_on_sheets_copied_together_reads_the_copies() {
+    let body = r#"
+Dim s, t, a, b, d, f, box, trend, there, round
+Set s = ThisWorkbook.Worksheets("Data"): Set there = ThisWorkbook.Worksheets("Results")
+there.Range("B2").Value2 = 7: there.Range("B3").Value2 = 15: there.Range("C5").Value2 = 1: there.Range("D5").Value2 = 50
+there.Range("E1").Value2 = "New": there.Range("E2").Value2 = "Paid"
+s.Range("A1").Value2 = 40: s.Range("B1").Formula = "=Results!C5*10"
+Set d = s.DropDowns.Add(10, 40, 70, 20): d.LinkedCell = "Results!$C$5": d.ListFillRange = "Results!$E$1:$E$2"
+s.Range("A1").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlBetween, "1", "=Results!$D$5"
+s.Range("A1").FormatConditions.Add(xlExpression, , "=A1<=Results!$D$5").Interior.Color = 65280
+Set box = s.TextBoxes.Add(180, 90, 80, 20): box.Formula = "=Results!$D$5"
+Set trend = s.Range("C1").SparklineGroups.Add(1, "Results!B2:B3")
+Set b = Workbooks.Add(xlWBATWorksheet): Set a = b.Worksheets(1): a.Name = "HERE"
+a.Range("C5").Formula = "=6*7": a.Range("D5").Value2 = 90: a.Range("E1").Value2 = "Old": a.Range("E2").Value2 = "Sent"
+ThisWorkbook.Worksheets(Array("Data", "Results")).Copy PLACE:=a
+Set s = b.Worksheets("Data"): Set t = b.Worksheets(s.Index + 1)
+there.Range("D5").Value2 = 92: t.Range("D5").Value2 = 15
+Application.CalculateFullRebuild
+s.DropDowns(1).Value = 2
+For round = 1 To 2
+Application.CalculateFullRebuild
+Set d = s.DropDowns(1)
+r = r & t.Range("C5").Value2 & " " & a.Range("C5").Formula & " " & s.Range("B1").Value2 & " " & d.List(2) & " " & s.Range("A1").Validation.Value
+r = r & " " & (s.Range("A1").DisplayFormat.Interior.Color = 65280) & " " & s.TextBoxes(1).Text & " " & (s.Range("C1").SparklineGroups(1).SourceData = trend_of(t.Name)) & ";"
+If round = 1 Then
+f = ThisWorkbook.Path & "\together.xlsx": b.SaveCopyAs f
+Set b = Workbooks.Open(f): Set s = b.Worksheets("Data"): Set t = b.Worksheets(s.Index + 1): Set a = b.Worksheets("HERE")
+End If
+Next
+"#;
+    let once = "2 =6*7 20 Paid False False 15 True;";
+    for here in ["Archive", "Results"] {
+        for place in ["Before", "After"] {
+            for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+                let name = if here == "Results" { "'Results (2)'!B2:B3" } else { "Results!B2:B3" };
+                let body = body.replace("HERE", here).replace("PLACE", place).replace("trend_of(t.Name)", &format!("\"{name}\""));
+                let told = super::ordinary_macros::run_with("", &body, backend);
+                assert_eq!(told, once.repeat(2), "{place} {here}, {backend:?}");
+            }
+        }
+    }
+}

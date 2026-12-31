@@ -279,8 +279,9 @@ pub(crate) fn sheets_leave(host: &HostState, gone: &[(SheetId, &str)], full: &st
 }
 
 /// The worksheets of the workbook at `full` that `came` lists are here now, each under the name given with it: what the
-/// worksheets `readers` read of them there they read here.
-pub(crate) fn sheets_came(host: &HostState, came: &[(String, String)], full: &str, readers: &dyn Fn(SheetId) -> bool) -> Vec<CellEdit> {
+/// worksheets `readers` read of them there they read here, and so do the rules, text boxes and table columns of the
+/// worksheets `added`.
+pub(crate) fn sheets_came(host: &HostState, came: &[(String, String)], full: &str, readers: &dyn Fn(SheetId) -> bool, added: &[SheetId]) -> Vec<CellEdit> {
     let definitions = host.model().definitions();
     let own = host.full_name();
     let qualify = |written: &WrittenQualifier| {
@@ -298,7 +299,47 @@ pub(crate) fn sheets_came(host: &HostState, came: &[(String, String)], full: &st
             (None, _) => written.written(number.map(|number| number.to_string()).as_deref()),
         }
     };
-    rewritten(host, readers, &[], &qualify)
+    let mut edits = rewritten(host, readers, &[], &qualify);
+    edits.extend(rules_rewritten(host, added, &qualify));
+    edits
+}
+
+/// The validation rules, conditional formats, text boxes and table columns of `sheets` with each qualifier as `qualify` writes
+/// it.
+fn rules_rewritten(host: &HostState, sheets: &[SheetId], qualify: &dyn Fn(&WrittenQualifier) -> String) -> Vec<CellEdit> {
+    let model = host.model();
+    let definitions = model.definitions();
+    let follow = |text: &mut String| {
+        let (sign, body) = text.strip_prefix('=').map_or(("", text.as_str()), |body| ("=", body));
+        if let Some(next) = calc_engine::name_for_workbook(model, body, NameScope::Workbook, None, &|written| qualify(written)) {
+            *text = format!("{sign}{next}");
+        }
+    };
+    let mut edits = Vec::new();
+    for sheet in sheets.iter().copied() {
+        let mut rules = definitions.validations(sheet).to_vec();
+        rules.iter_mut().flat_map(|rule| [&mut rule.formula1, &mut rule.formula2]).flatten().for_each(follow);
+        if rules != definitions.validations(sheet) {
+            edits.push(CellEdit::Validations { sheet, rules });
+        }
+        let mut rules = definitions.conditional_rules(sheet).to_vec();
+        rules.iter_mut().flat_map(|rule| rule.formulas.iter_mut().chain(&mut rule.threshold_formulas)).for_each(follow);
+        if rules != definitions.conditional_rules(sheet) {
+            edits.push(CellEdit::ConditionalRules { sheet, rules });
+        }
+        let mut shapes = definitions.shapes(sheet).to_vec();
+        shapes.iter_mut().flat_map(calc_doc_model::Shape::text_links_mut).for_each(follow);
+        if shapes != definitions.shapes(sheet) {
+            edits.push(CellEdit::Shapes { sheet, shapes });
+        }
+    }
+    let mut tables = definitions.tables().to_vec();
+    tables.iter_mut().filter(|table| sheets.contains(&table.sheet))
+        .flat_map(|table| table.column_formulas.iter_mut().chain(&mut table.totals_formulas)).flatten().for_each(follow);
+    if tables != definitions.tables() {
+        edits.push(CellEdit::Tables(tables));
+    }
+    edits
 }
 
 /// The formulas, series and names of the worksheets `readers`, and of the workbook, with each qualifier as `qualify` writes
