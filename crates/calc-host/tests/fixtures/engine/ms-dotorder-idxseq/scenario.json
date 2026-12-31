@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dotorder-idxseq",
+  "shape": [
+    "dotorder"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "INDEX function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/index-function",
+    "statement": "INDEX can return a value or a reference. Compare repeated calculations with a range and a computed array in the first argument."
+  },
+  "description": "Generate the two row numbers with SEQUENCE.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0
+        },
+        "arrays": [
+          [
+            "B1:B2",
+            "=IF(A1,INDEX(B1:B2,SEQUENCE(2))+{0;1},{1;2})"
+          ]
+        ]
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      1e-06
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["calculate"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
