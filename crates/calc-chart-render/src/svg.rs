@@ -3394,7 +3394,7 @@ fn category_marks(
                 let close = if n >= 3 { at(n - 1) } else { None };
                 match (open, close) {
                     (Some(o), Some(c)) if plot.up_down_bars => {
-                        let (top, bottom) = (value_at(o.max(c)), value_at(o.min(c)));
+                        let (top, bottom) = (value_at(o).min(value_at(c)), value_at(o).max(value_at(c)));
                         let (paint, fill) = if c >= o { (&plot.up_paint, "FFFFFF") } else { (&plot.down_paint, "595959") };
                         let edge = up_down_edge(paint);
                         let _ = write!(
@@ -3461,7 +3461,7 @@ fn category_marks(
             if plot.up_down_bars && plot.kind == ChartKind::Line && points.len() > 1
                 && let (Some(open), Some(close)) = (end(points.first()), end(points.last()))
             {
-                let (top, foot, wide) = (value_at(open.max(close)), value_at(open.min(close)), band / 2.5);
+                let (top, foot, wide) = (value_at(open).min(value_at(close)), value_at(open).max(value_at(close)), band / 2.5);
                 let (paint, fill) = if close >= open { (&plot.up_paint, "FFFFFF") } else { (&plot.down_paint, "595959") };
                 let edge = up_down_edge(paint);
                 let _ = write!(svg, "<rect data-dnacalc=\"chart-up-down-bar\" data-point=\"{j}\" x=\"{:.1}\" y=\"{top:.1}\" width=\"{wide:.1}\" height=\"{:.1}\" {}/>", x - wide / 2., (foot - top).max(0.75), filled(&edge, Some(&edge), fill));
@@ -7241,6 +7241,38 @@ mod ui29_chart_tests {
             }
             let first = tags(&svg, "chart-up-down-bar")[0].to_owned();
             assert!((attribute(&first, "y") - heights[0][0].min(heights[1][0])).abs() < 0.11, "{first}");
+        }
+    }
+
+    /// Up and down bars, and the bodies of a stock chart, reach from one value to the other also where the axis runs down.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn up_and_down_bars_reach_both_values_on_a_reversed_axis() {
+        for (kind, rows, bar) in [
+            (ChartKind::Line, vec![[10., 80.], [90., 30.]], "chart-up-down-bar"),
+            (ChartKind::Stock, vec![[10., 90.], [90., 90.], [10., 30.], [90., 30.]], "chart-mark"),
+        ] {
+            let mut chart = small_chart();
+            let one = chart.plots[0].series[0].clone();
+            let plot = &mut chart.plots[0];
+            (plot.kind, plot.up_down_bars, plot.high_low_lines) = (kind, true, true);
+            plot.series = rows.iter().map(|row| {
+                calc_host::chart::SeriesView { values: row.map(Some).to_vec(), formatted_values: Vec::new(), ..one.clone() }
+            }).collect();
+            for (reversed, base) in [(false, None), (true, None), (false, Some("10")), (true, Some("10"))] {
+                let axis = chart.axes.iter_mut().find(|axis| axis.kind == "valAx").unwrap();
+                (axis.reversed, axis.log_base) = (reversed, base.map(str::to_owned));
+                let svg = chart_svg(&chart, 480., 288.);
+                let tags = |what: &str| svg.split('<').filter(|tag| tag.contains(what)).map(str::to_owned).collect::<Vec<_>>();
+                let bars: Vec<_> = tags(bar).into_iter().filter(|tag| tag.starts_with("rect ")).collect();
+                let spans = tags("chart-high-low");
+                assert_eq!((bars.len(), spans.len()), (2, 2), "{svg}");
+                for (bar, span) in bars.iter().zip(&spans) {
+                    let (one, other) = (attribute(span, "y1"), attribute(span, "y2"));
+                    let (top, tall) = (attribute(bar, "y"), attribute(bar, "height"));
+                    assert!((top - one.min(other)).abs() < 0.11 && (tall - (one - other).abs()).abs() < 0.16, "{reversed} {base:?}: {bar} {span}");
+                }
+            }
         }
     }
 
