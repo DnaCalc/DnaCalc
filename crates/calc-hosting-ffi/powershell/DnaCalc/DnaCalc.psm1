@@ -102,8 +102,9 @@ function Invoke-DnaFunction {
         foreach ($one in $parameters) {
             $called = Parameter $one.Name
             if ($PSBoundParameters.ContainsKey($called)) {
-                while ($given.Count -le $at) { $given.Add([DnaCalc.DnaCalcMissing]::Value) }
-                $given[$at] = ToExcel $PSBoundParameters[$called]
+                while ($given.Count -lt $at) { $given.Add([DnaCalc.DnaCalcMissing]::Value) }
+                # The arguments without a name go on in the places after it.
+                $given.Insert($at, (ToExcel $PSBoundParameters[$called]))
             }
             $at++
         }

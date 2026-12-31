@@ -640,6 +640,8 @@ impl Build<'_> {
             });
             self.outcome.note(name, result);
         }
+        let result = self.sample("arguments.ps1", script(&self.home().join("examples/arguments.ps1")));
+        self.outcome.note("PowerShell arguments", result);
         Ok(())
     }
 
