@@ -6,6 +6,7 @@ pub mod arch;
 pub mod cargo;
 pub mod check;
 pub mod covered;
+pub mod findings;
 pub mod harness;
 pub mod health;
 pub mod libraries;
