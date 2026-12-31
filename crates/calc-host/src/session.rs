@@ -2529,6 +2529,11 @@ impl HostSession {
                                     self.host.engine.filter_applied_again(&self.host.model, list);
                                 }
                                 self.calculate_again(&mut receipt);
+                                if self.host.calc_mode() == CalcMode::Manual && (rows_hidden.is_some() || filter_again.is_some()) {
+                                    // Nothing is calculated, but what reads the rows waits from now on.
+                                    let revision = self.host.revision();
+                                    receipt.deltas += self.deliver_changes(DeltaCause::Committed { revision }, false);
+                                }
                             }
                             return Ok(());
                         }
