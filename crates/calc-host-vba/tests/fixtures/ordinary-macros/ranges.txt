@@ -38,6 +38,65 @@ Call Seed: On Error Resume Next
 Dim c As Range: Set c = Range("A2:A6").SpecialCells(xlCellTypeFormulas): r = Err.Number & " " & Err.Description
 # find_nothing | True
 Call Seed: r = Range("A:A").Find("zzz") Is Nothing
+# a value written to a table heading and the cells above it | 1,1,1,1/1,35,1,1/1,35,Tax,1/1,1,1,1/1,1,1,1/1,1,1,1 35,Tax 1
+Dim s, t, k
+Set s = Worksheets("Data"): s.Cells.Clear
+s.Range("A1:F6").Value2 = 1: s.Range("B3:C3").Value2 = Array("Sales", "Tax")
+Set t = s.ListObjects.Add(1, s.Range("B3:C5"), , 1)
+s.Range("B2:B3").Value2 = 35
+For k = 1 To 6
+ r = r & s.Cells(k, 1).Value2 & "," & s.Cells(k, 2).Value2 & "," & s.Cells(k, 3).Value2 & "," & s.Cells(k, 4).Value2 & IIf(k < 6, "/", " ")
+Next
+r = r & t.ListColumns(1).Name & "," & t.ListColumns(2).Name & " " & s.ListObjects.Count
+# a value written over table headings and all around them | 35,35,35,35/35,35,35,35/35,35,352,35/35,35,35,35/1,1,1,1/1,1,1,1 35,352 1
+Dim s, t, k
+Set s = Worksheets("Data"): s.Cells.Clear
+s.Range("A1:F6").Value2 = 1: s.Range("B3:C3").Value2 = Array("Sales", "Tax")
+Set t = s.ListObjects.Add(1, s.Range("B3:C5"), , 1)
+s.Range("A1:D4").Value2 = 35
+For k = 1 To 6
+ r = r & s.Cells(k, 1).Value2 & "," & s.Cells(k, 2).Value2 & "," & s.Cells(k, 3).Value2 & "," & s.Cells(k, 4).Value2 & IIf(k < 6, "/", " ")
+Next
+r = r & t.ListColumns(1).Name & "," & t.ListColumns(2).Name & " " & s.ListObjects.Count
+# a value written from a table heading to below the table | 1,1,1,1/1,1,1,1/1,35,Tax,1/1,35,1,1/1,35,1,1/1,35,1,1 35,Tax 1
+Dim s, t, k
+Set s = Worksheets("Data"): s.Cells.Clear
+s.Range("A1:F6").Value2 = 1: s.Range("B3:C3").Value2 = Array("Sales", "Tax")
+Set t = s.ListObjects.Add(1, s.Range("B3:C5"), , 1)
+s.Range("B3:B6").Value = 35
+For k = 1 To 6
+ r = r & s.Cells(k, 1).Value2 & "," & s.Cells(k, 2).Value2 & "," & s.Cells(k, 3).Value2 & "," & s.Cells(k, 4).Value2 & IIf(k < 6, "/", " ")
+Next
+r = r & t.ListColumns(1).Name & "," & t.ListColumns(2).Name & " " & s.ListObjects.Count
+# an array written across table headings and beside them | 1,1,1,1/1,1,1,1/19,Sales,Cost,105/1,1,1,1/1,1,1,1/1,1,1,1 Sales,Cost 1
+Dim s, t, k
+Set s = Worksheets("Data"): s.Cells.Clear
+s.Range("A1:F6").Value2 = 1: s.Range("B3:C3").Value2 = Array("Sales", "Tax")
+Set t = s.ListObjects.Add(1, s.Range("B3:C5"), , 1)
+s.Range("A3:D3").Value2 = Array(19, "Sales", "Cost", 105)
+For k = 1 To 6
+ r = r & s.Cells(k, 1).Value2 & "," & s.Cells(k, 2).Value2 & "," & s.Cells(k, 3).Value2 & "," & s.Cells(k, 4).Value2 & IIf(k < 6, "/", " ")
+Next
+r = r & t.ListColumns(1).Name & "," & t.ListColumns(2).Name & " " & s.ListObjects.Count
+# arrays and values written over headings and body, and over two tables | 1,1,1,1/1,1,1,1/1,Net,Tax,1/1,7,8,1/1,9,10,1/1,1,1,1 Net,Tax 1 | 1,1,1,1/1,1,1,1/x,Net,x,x/x,7,x,x/1,9,10,1/1,1,1,1 Net,x 2 x
+Dim s, t, u, k, n
+Set s = Worksheets("Data"): s.Cells.Clear
+s.Range("A1:F6").Value2 = 1: s.Range("B3:C3").Value2 = Array("Sales", "Tax")
+Set t = s.ListObjects.Add(1, s.Range("B3:C5"), , 1)
+s.Range("B3:C4").Value2 = [{"Net","Tax";7,8}]
+s.Range("B5:C5").Value2 = Array(9, 10)
+For n = 1 To 2
+ For k = 1 To 6
+  r = r & s.Cells(k, 1).Value2 & "," & s.Cells(k, 2).Value2 & "," & s.Cells(k, 3).Value2 & "," & s.Cells(k, 4).Value2 & IIf(k < 6, "/", " ")
+ Next
+ r = r & t.ListColumns(1).Name & "," & t.ListColumns(2).Name & " " & s.ListObjects.Count
+ If n = 1 Then
+  r = r & " | "
+  s.Range("D3").Value2 = "Fee": Set u = s.ListObjects.Add(1, s.Range("D3:D5"), , 1)
+  s.Range("A3:A4").Value2 = "x": s.Range("C3:D4").Value2 = "x"
+ End If
+Next
+r = r & " " & u.ListColumns(1).Name
 # find_last | $E$6
 Call Seed: r = Cells.Find("*", SearchOrder:=xlByRows, SearchDirection:=xlPrevious).Address(True, True)
 # find_what_a_cell_holds | $E$4 $B$6 North*

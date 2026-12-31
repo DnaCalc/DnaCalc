@@ -14,7 +14,7 @@ const XL_SET_OWNER: &str = "dc-17spk.17";
 pub(super) enum PreWrite {
     /// Write the range as given.
     Same,
-    /// Write this range instead (the part the table's own commands did not take).
+    /// Write this range instead (another part of the sheet).
     Replace(ReferenceLike),
     /// Nothing is left to write.
     Done,
@@ -548,7 +548,7 @@ impl WorkbookAutomation {
             |session, reference| {
                 let reference = reference.ok_or_else(geometry::type_mismatch)?;
                 let indexed = resolve_target(reference)?;
-                // Refused before the table pre-step can unlist a table or rename its columns.
+                // Refused before the table pre-step can unlist a table.
                 match self.prepare_value_write(session, target, &indexed, call.args.last())? {
                     PreWrite::Same => Ok(PreWrite::Replace(indexed)),
                     other => Ok(other),
@@ -605,9 +605,8 @@ impl WorkbookAutomation {
         Self::table_pre_step(session, reference, value)
     }
 
-    /// A value write: a table the target touches is first brought to what Excel does (dc-piw0.10 Q13):
-    /// a write over a whole table range deletes the table, a write over header cells renames the columns
-    /// (made unique) and leaves the cells below to the ordinary write.
+    /// A value write. One over a whole table range first deletes the table (dc-piw0.10 Q13). The ordinary write renames
+    /// the columns whose header cells it reaches.
     fn mutate_values(
         &self,
         target: &ObjectRef,
@@ -620,7 +619,7 @@ impl WorkbookAutomation {
             OWNER,
             |session, reference| match reference {
                 Some(reference) => {
-                    // Refused before the table pre-step can unlist a table or rename its columns.
+                    // Refused before the table pre-step can unlist a table.
                     self.prepare_value_write(session, target, reference, call.args.last())
                 }
                 None => Ok(PreWrite::Same),
@@ -649,100 +648,12 @@ impl WorkbookAutomation {
             return Ok(PreWrite::Same);
         }
         let area = reference.areas()[0];
-        let Some(table) = session
-            .host()
-            .model()
-            .definitions()
-            .tables()
-            .iter()
-            .find(|t| t.sheet == area.sheet() && t.area.intersection(area).is_some())
-            .cloned()
-        else {
-            return Ok(PreWrite::Same);
-        };
-        if table.area == area {
-            Self::dispatch_table(session, TableChange::Unlist { part: table.part })?;
-            return Ok(PreWrite::Same);
+        let tables = session.host().model().definitions().tables();
+        let whole = tables.iter().find(|table| table.area == area).map(|table| table.part.clone());
+        if let Some(part) = whole {
+            Self::dispatch_table(session, TableChange::Unlist { part })?;
         }
-        let header = table.area.first().row();
-        if table.header_rows == 0 || area.first().row() > header || area.last().row() < header {
-            return Ok(PreWrite::Same);
-        }
-        let value = value.unwrap();
-        let array = match value {
-            AutoValue::Array(a) => Some(a),
-            _ => None,
-        };
-        let header_only = area.first().row() == area.last().row();
-        if array.is_some() && !header_only {
-            return Err(AutoError::not_modelled(
-                "Range.Value array over a table header and body",
-                OWNER,
-            ));
-        }
-        let from = area.first().column().max(table.area.first().column());
-        let to = area.last().column().min(table.area.last().column());
-        let mut columns = table.columns.clone();
-        for column in from..=to {
-            let at = (column - table.area.first().column()) as usize;
-            let element = match array {
-                Some(a) => a
-                    .values
-                    .get((column - area.first().column()) as usize)
-                    .ok_or_else(geometry::type_mismatch)?,
-                None => value,
-            };
-            let mut name = match element {
-                AutoValue::Text(_) => element.as_text().ok_or_else(geometry::type_mismatch)?,
-                AutoValue::R8(v) => v.to_string(),
-                AutoValue::I4(v) => v.to_string(),
-                AutoValue::I2(v) => v.to_string(),
-                AutoValue::Bool(v) => if *v { "TRUE" } else { "FALSE" }.into(),
-                _ => {
-                    return Err(AutoError::not_modelled(
-                        "Range.Value into a table header of this type",
-                        OWNER,
-                    ));
-                }
-            };
-            let mut renamed = Vec::new();
-            if name.is_empty() {
-                let others: Vec<String> =
-                    columns.iter().enumerate().filter(|(index, _)| *index != at).map(|(_, held)| held.clone()).collect();
-                name = calc_doc_model::free_column_name(&others);
-            } else {
-                // A column on the right that has the name gets another first.
-                let (own, right) = calc_doc_model::typed_header(&columns, at, &name);
-                renamed.extend(right);
-                name = own;
-            }
-            renamed.push((at, name));
-            for (index, name) in renamed {
-                if name != columns[index] {
-                    Self::dispatch_table(
-                        session,
-                        TableChange::RenameColumn {
-                            part: table.part.clone(),
-                            column: table.area.first().column() + index as u32,
-                            name: name.clone(),
-                        },
-                    )?;
-                    columns[index] = name;
-                }
-            }
-        }
-        if area.last().row() == header {
-            return Ok(PreWrite::Done);
-        }
-        let rest = GridArea::new(
-            CellKey::new(area.sheet(), header + 1, area.first().column())
-                .map_err(|_| geometry::type_mismatch())?,
-            area.last(),
-        )
-        .map_err(|_| geometry::type_mismatch())?;
-        Ok(PreWrite::Replace(
-            ReferenceLike::from_areas(vec![rest]).map_err(|_| geometry::type_mismatch())?,
-        ))
+        Ok(PreWrite::Same)
     }
     fn clear_range(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
