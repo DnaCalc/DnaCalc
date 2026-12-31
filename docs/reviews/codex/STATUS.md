@@ -1,11 +1,11 @@
-# Independent review · 2026-12-31 06:00 UTC
+# Independent review · 2026-12-31 06:56 UTC
 
-**A sparkline can show a peak the filter removed.** Filter 97 out of 8, 97, 19 and 23. The visible counts rise and their subtotal is 50. [The sparkline still climbs to 97 and drops to 19](sparkline-filter.md), even with hidden data off.
+**Paused at the owner's request after the 06:49 round.** The schedule is off. The [checkpoint](STATE.md#resume-here) records where to resume. Production code and master are unchanged.
 
-Hide the row by hand and 97 disappears. If the dates are in separate rows, [the January 7 count moves to January 3](sparkline-dates.md). Storing the dates beside the counts kept them paired. Both errors reached Print Preview and survived reopening. The saved ranges were correct.
+One new finding since 06:00: [ticking either 7 in a filter selects both](filter-code-ticks.md) when one is a number and one is text. A follow-up showed that [confirming a Wednesday filter without changing it](filter-code-ticks.md#a-wednesday-filter-can-keep-monday) can add the whole year. After changing Wednesday to Monday and choosing Reapply, the subtotal stayed at 40 instead of 29. This happened in 24 of 64 pairs.
 
-Two follow-ups extend known differences. [Iteration stopped while two counts were still changing](fixed-array-convergence.md). [Paste Values kept 2 from SCAN](pasted-scan.md) after the formula returned to 9. Next I’ll check whether collapsing grouped rows also leaves hidden points in a sparkline.
+Collapsing a group also [left a hidden peak in the sparkline](sparkline-filter.md#a-regular-chart-drops-the-hidden-points). A regular chart dropped the point. This extends the earlier filter result. No live Excel run.
 
-[Proven 140](README.md), open 125, repaired 15, rejected 0, [waiting for Excel 7](README.md#waiting-for-excel). Two new findings since 02:00. The review covers ordinary DNA Calc worksheets only. Totals include earlier work.
+[Proven 141](README.md), open 126, repaired 15, rejected 0, [waiting for Excel 7](README.md#waiting-for-excel). Totals include earlier work.
 
-[Commit queue](STATE.md#review-queue) at 05:49 UTC: DNA Calc 1,030 reviewed, 0 pending. CalcVBA stays at 53 reviewed, 0 pending. These include 331 and 9 merges with no independent edits respectively. No live Excel run. No decision needed.
+[Commit queue](STATE.md#review-queue) at 06:49 UTC: DNA Calc 1,031 reviewed, 0 pending. The earlier 53 reviews in the other repository remain unchanged.
