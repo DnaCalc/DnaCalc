@@ -59,13 +59,13 @@ fn series_unique_id(part: &str, drawing_id: Option<u32>, counter: u32) -> Vec<u8
         .into_bytes()
 }
 
-/// The `c:spPr` of an axis or its gridlines: `color`, else the color of `paint`, in its width; empty where neither says
+/// The `c:spPr` of an axis or its gridlines: `color`, else the color of `paint`, in its width and dashes; empty where neither says
 /// anything.
 fn outline(color: Option<&str>, paint: &calc_doc_model::ChartPaint) -> Vec<u8> {
     let border = ChartBorder {
         none: paint.no_line,
         color: color.or(paint.line.as_deref()).map(str::to_owned),
-        dash: None,
+        dash: paint.dash.clone(),
         width: paint.width,
     };
     colour::fresh_fill(None, &border)
@@ -95,7 +95,7 @@ pub(super) fn data_table(table: &calc_doc_model::ChartDataTable, namespace: &str
     ] {
         bytes.extend(format!("<c:{name} val=\"{}\"/>", u8::from(on)).into_bytes());
     }
-    if table.paint.fill.is_some() || table.paint.no_fill || table.paint.dash.is_some() {
+    if table.paint.fill.is_some() || table.paint.no_fill {
         bytes.extend(super::looks::paint_xml(&table.paint));
     } else {
         bytes.extend(outline(None, &table.paint));
