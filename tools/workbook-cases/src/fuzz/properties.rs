@@ -1058,7 +1058,11 @@ impl Checker<'_> {
                 };
                 (data(now).last.0 > data(table).last.0).then(|| (data(table), data(now).last.0))
             }).collect();
-            let (judged, wrong) = miswritten(step, &before, &after, &fixed, &grown);
+            let rejected: Vec<_> = (facts.hidden.iter())
+                .filter(|(_, _, filtered)| *filtered)
+                .map(|(sheet, row, _)| (*sheet, *row))
+                .collect();
+            let (judged, wrong) = miswritten(step, &before, &after, &fixed, &grown, &rejected);
             self.out.compared += judged;
             if let Some((kind, detail)) = wrong {
                 return Err(Failure {

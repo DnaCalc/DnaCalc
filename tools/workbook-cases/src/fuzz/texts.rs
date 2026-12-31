@@ -548,13 +548,15 @@ fn reaching(formula: &str, own: usize, texts: &Texts, grown: &[(Area, u32)]) -> 
 
 /// The first formula whose text is not what `step` makes of it, or is not written as Excel writes any, with how many
 /// were judged. `fixed` are the cells of array formulas and data tables before the step, `grown` the data rows of the
-/// tables that an entry gave more rows, with their last row now.
+/// tables that an entry gave more rows, with their last row now, `rejected` the rows, by sheet, that a filter hides
+/// before the step.
 pub(crate) fn miswritten(
     step: &[Value],
     before: &Texts,
     after: &Texts,
     fixed: &[Area],
     grown: &[(Area, u32)],
+    rejected: &[(usize, u32)],
 ) -> (usize, Option<(String, String)>) {
     let mut judged = 0;
     for (name, cells) in after {
@@ -689,11 +691,29 @@ pub(crate) fn miswritten(
     };
     let (from, to) = (&before[source.sheet].1, &after[entered.sheet].1);
     let turned = (source.rows(), source.columns());
+    // A fill leaves the rows alone that a filter hides, unless it hides them all. Down, it copies the first row that
+    // shows; where only one does, that takes the row right above it, shown or not (Excel 16.0.20729, engine cases
+    // ms-fillrows-*).
+    let fills = matches!(text(0), "fill-down" | "fill-right");
+    let mut shown: Vec<u32> = (entered.first.0..=entered.last.0)
+        .filter(|row| !fills || !rejected.contains(&(entered.sheet, *row)))
+        .collect();
+    if shown.is_empty() {
+        shown.extend(entered.first.0..=entered.last.0);
+    }
+    let some_rejected = shown.len() < entered.rows();
     for row in entered.first.0..=entered.last.0 {
         for column in entered.first.1..=entered.last.1 {
             let down = (row - entered.first.0) % turned.0 as u32;
             let right = (column - entered.first.1) % turned.1 as u32;
-            let origin = (source.first.0 + down, source.first.1 + right);
+            let origin = match shown[..] {
+                _ if !some_rejected => (source.first.0 + down, source.first.1 + right),
+                _ if !shown.contains(&row) => (row, column),
+                _ if text(0) == "fill-right" => (row, source.first.1),
+                [only] => (only - 1, column),
+                [first, ..] => (first, column),
+                [] => continue,
+            };
             let (Some(formula), Some(now)) = (from.get(&origin), to.get(&(row, column))) else {
                 continue;
             };
@@ -754,6 +774,28 @@ mod tests {
         assert!(!reads("=ROWS(#REF!)", "=ROWS(A1:A9)", 1, 0));
     }
 
+    #[test]
+    fn a_fill_under_a_filter_copies_what_shows() {
+        let texts = |cells: [&str; 4]| -> Texts {
+            let cells = (2..).zip(cells).map(|(row, text)| ((row, 3), text.to_owned()));
+            vec![("Grid".to_owned(), cells.collect())]
+        };
+        let before = texts(["=B2+1", "=B3+2", "=B4+4", "=B5+8"]);
+        let step = ["fill-down", "Grid!C3:C5"].map(Value::from);
+        let holds = |after, rejected: &[u32]| {
+            let rejected: Vec<_> = rejected.iter().map(|row| (0, *row)).collect();
+            miswritten(&step, &before, &texts(after), &[], &[], &rejected).1.is_none()
+        };
+        let plain = ["=B2+1", "=B3+2", "=B4+2", "=B5+2"];
+        assert!(holds(plain, &[]) && holds(plain, &[3, 4, 5]));
+        assert!(!holds(plain, &[4]) && !holds(plain, &[4, 5]));
+        assert!(holds(["=B2+1", "=B3+2", "=B4+4", "=B5+2"], &[4]));
+        assert!(holds(["=B2+1", "=B3+2", "=B4+4", "=B5+4"], &[3]));
+        assert!(holds(["=B2+1", "=B3+1", "=B4+4", "=B5+8"], &[4, 5]));
+        assert!(holds(["=B2+1", "=B3+2", "=B4+4", "=B5+4"], &[3, 4]));
+        assert!(!holds(["=B2+1", "=B3+2", "=B4+4", "=B5+2"], &[]));
+    }
+
     /// Every step Excel was recorded to take keeps the rules of this file, so they are Excel's. More answers can be
     /// named in WORKBOOK_FUZZ_EXCEL, folders apart by colons.
     #[test]
@@ -795,6 +837,9 @@ mod tests {
             serde_json::from_str(text.trim_start_matches('\u{feff}')).expect("JSON");
         let mut judged = 0;
         let mut before = Texts::new();
+        let mut shows: BTreeMap<(String, At), String> = BTreeMap::new();
+        let mut filter = None;
+        let mut rejected = Vec::new();
         for state in answer["states"].as_array().expect("states") {
             let mut after = Texts::new();
             for sheet in state["sheets"].as_array().expect("sheets") {
@@ -840,15 +885,72 @@ mod tests {
                 && !kept_row
                 && step.first() != Some(&Value::from("rename-name"))
             {
-                let (count, wrong) = miswritten(&step, &before, &after, &fixed, &[]);
+                let (count, wrong) = miswritten(&step, &before, &after, &fixed, &[], &rejected);
                 judged += count;
                 if let Some((kind, detail)) = wrong {
                     let case = path.parent().and_then(Path::file_name).expect("a folder");
-                    trouble.push(format!("{case:?} {}: {kind}: {detail}", Value::Array(step)));
+                    trouble.push(format!("{case:?} {}: {kind}: {detail}", Value::Array(step.clone())));
+                }
+            }
+            for sheet in state["sheets"].as_array().expect("sheets") {
+                let name = sheet["name"].as_str().expect("a name");
+                let key = |at: &str| (name.to_owned(), parse_range(at).expect("a cell").0);
+                for gone in sheet["cells_gone"].as_array().into_iter().flatten() {
+                    shows.remove(&key(gone.as_str().expect("a cell")));
+                }
+                for (at, value) in sheet["cells"].as_object().into_iter().flatten() {
+                    shows.insert(key(at), value.as_str().unwrap_or_default().to_owned());
+                }
+            }
+            if state["error"].is_null() {
+                let op = step.first().and_then(Value::as_str).unwrap_or_default();
+                match op {
+                    "filter" => filter = Some(step.clone()),
+                    "filter-off" => filter = None,
+                    _ => {}
+                }
+                if op.starts_with("filter") {
+                    rejected = (filter.as_deref())
+                        .map(|step| rejects(step, &after, &shows))
+                        .unwrap_or_default();
                 }
             }
             before = after;
         }
         judged
+    }
+
+    /// The rows of the range it names that a filter for one word hides. The answers do not list hidden rows; for any
+    /// other criterion none are given, and a fill is held to the rule without a filter.
+    fn rejects(
+        step: &[Value],
+        texts: &Texts,
+        shows: &BTreeMap<(String, At), String>,
+    ) -> Vec<(usize, u32)> {
+        let [_, range, field, key] = step else {
+            return Vec::new();
+        };
+        let (Some(range), Some(field), Some(key)) = (range.as_str(), field.as_u64(), key.as_str())
+        else {
+            return Vec::new();
+        };
+        let Ok(range) = parse_range_ref(range) else {
+            return Vec::new();
+        };
+        if key.is_empty() || !key.chars().all(char::is_alphabetic) {
+            return Vec::new();
+        }
+        let sheet = (texts.iter())
+            .position(|(name, _)| name.eq_ignore_ascii_case(&range.sheet))
+            .expect("the filtered sheet");
+        let column = range.first.1 + field as u32 - 1;
+        let wanted = format!("s:{key}");
+        (range.first.0 + 1..=range.last.0)
+            .filter(|row| {
+                let shown = shows.get(&(texts[sheet].0.clone(), (*row, column)));
+                !shown.is_some_and(|shown| shown.eq_ignore_ascii_case(&wanted))
+            })
+            .map(|row| (sheet, row))
+            .collect()
     }
 }
