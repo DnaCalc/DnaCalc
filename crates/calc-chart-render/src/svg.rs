@@ -3087,13 +3087,16 @@ fn category_marks(
             })
             .collect()
     };
-    // The category axis' own gridlines stand between the categories.
-    if layout.is_none_or(|l| l.names) && let Some(stroke) = gridline_stroke(chart, category_axis, false) {
-        for p in edges_of_bands() {
+    // The minor marks of the category axis stand at the categories themselves.
+    let at_categories = || -> Vec<f64> { if at_edges { Vec::new() } else { (0..count).map(middle_of).collect() } };
+    // Its own gridlines stand between the categories, and the minor ones where its minor marks do.
+    for minor in [true, false] {
+        let Some(stroke) = gridline_stroke(chart, category_axis, minor).filter(|_| layout.is_none_or(|l| l.names)) else { continue };
+        for p in if minor { at_categories() } else { edges_of_bands() } {
             let (from, to) = if horizontal { ((x0, p), (x1, p)) } else { ((p, y0), (p, y1)) };
             let _ = write!(
                 svg,
-                "<line data-dnacalc=\"chart-gridline\" data-axis=\"{category_axis}\" data-minor=\"false\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" {stroke}/>",
+                "<line data-dnacalc=\"chart-gridline\" data-axis=\"{category_axis}\" data-minor=\"{minor}\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" {stroke}/>",
                 from.0, from.1, to.0, to.1
             );
         }
@@ -3207,10 +3210,8 @@ fn category_marks(
     }
     if layout.is_none_or(|l| l.names) {
         let between = edges_of_bands();
-        // The minor marks stand at the categories themselves.
-        let minor: Vec<f64> = if at_edges { Vec::new() } else { (0..count).map(middle_of).collect() };
         let (from, to, outward) = if horizontal { ((zero, y0), (zero, y1), -1.) } else { ((x0, zero), (x1, zero), 1.) };
-        axis_svg(&mut axes_svg, chart, category_axis, from, to, [&between, &minor], outward);
+        axis_svg(&mut axes_svg, chart, category_axis, from, to, [&between, &at_categories()], outward);
     }
     // Lines and their markers lie over the axes; columns, bars and areas stand on them.
     if matches!(plot.kind, ChartKind::Line) {
@@ -7331,6 +7332,40 @@ mod ui29_chart_tests {
 
     fn attribute(tag: &str, name: &str) -> f64 {
         tag.split(&format!(" {name}=\"")).nth(1).unwrap().split('"').next().unwrap().parse().unwrap()
+    }
+
+    /// The minor gridlines of the categories stand at them, where the minor tick marks do, below the major ones.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_categories_have_minor_gridlines_too() {
+        for (kind, across) in [(ChartKind::Column, "x1"), (ChartKind::Bar, "y1"), (ChartKind::Line, "x1")] {
+            let mut chart = small_chart();
+            chart.plots[0].kind = kind;
+            let id = chart.axes.iter().find(|axis| axis.kind == "catAx").unwrap().id;
+            let lines = |chart: &ChartView, minor: bool| -> Vec<f64> {
+                let marks = format!("data-dnacalc=\"chart-gridline\" data-axis=\"{id}\" data-minor=\"{minor}\"");
+                chart_svg(chart, 480., 288.).split('<').filter(|tag| tag.contains(&marks))
+                    .inspect(|tag| assert!(!minor || tag.contains("#CA13DA"), "{tag}")).map(|tag| attribute(tag, across)).collect()
+            };
+            assert_eq!((lines(&chart, true).len(), lines(&chart, false).len()), (0, 0));
+            for reversed in [false, true] {
+                let axis = chart.axes.iter_mut().find(|axis| axis.id == id).unwrap();
+                axis.reversed = reversed;
+                axis.major_gridlines = Some(Default::default());
+                axis.minor_gridlines = Some(Default::default());
+                axis.minor_gridlines.as_mut().unwrap().line = Some("CA13DA".into());
+                let (mut minor, mut major) = (lines(&chart, true), lines(&chart, false));
+                minor.sort_by(f64::total_cmp);
+                major.sort_by(f64::total_cmp);
+                assert_eq!((minor.len(), major.len()), (2, 3), "{minor:?} {major:?}");
+                for (at, ends) in minor.iter().zip(major.windows(2)) {
+                    assert!((at - (ends[0] + ends[1]) / 2.).abs() < 0.11, "{minor:?} {major:?}");
+                }
+                let svg = chart_svg(&chart, 480., 288.);
+                let of = |minor: bool| format!("data-axis=\"{id}\" data-minor=\"{minor}\"");
+                assert!(svg.rfind(&of(true)) < svg.find(&of(false)), "the major ones lie over them");
+            }
+        }
     }
 
     /// The left edges of the columns of the series `series`, by point.
