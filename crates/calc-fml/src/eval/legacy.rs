@@ -604,7 +604,7 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             // case ms-criteriaform-index).
             if args.len() == 2 && shapes[0] == Shape::Array && args[0].kind() != SyntaxKind::ArrayLiteralExpr
                 // TRIMRANGE gives cells: `=ROW(INDEX(TRIMRANGE(A1:A6),1))` (engine case creator-trim-ref).
-                && !args[0].text().to_ascii_uppercase().contains("TRIMRANGE(")
+                && !gives_trimmed_range(args[0])
             {
                 return Some(Shape::Array);
             }
@@ -704,6 +704,20 @@ fn gives_reference(node: &SyntaxNode) -> bool {
     matches!(node.children(), [SyntaxChild::Token(name), SyntaxChild::Node(_)]
         if node.kind() == SyntaxKind::CallExpr
             && ["OFFSET", "INDIRECT"].iter().any(|function| name.text().eq_ignore_ascii_case(function)))
+}
+
+/// Whether what `node` gives is a range that TRIMRANGE trimmed, also as the choice of a function that hands on a range.
+fn gives_trimmed_range(node: &SyntaxNode) -> bool {
+    match (node.kind(), node.children()) {
+        (SyntaxKind::GroupingExpr, _) => node.child_nodes().any(gives_trimmed_range),
+        (SyntaxKind::CallExpr, [SyntaxChild::Token(name), SyntaxChild::Node(args)]) => {
+            let is = |function: &str| name.text().eq_ignore_ascii_case(function);
+            is("TRIMRANGE")
+                || ["IF", "IFS", "IFERROR", "IFNA", "CHOOSE", "SWITCH", "LET"].into_iter().any(is)
+                    && args.child_nodes().any(gives_trimmed_range)
+        }
+        _ => false,
+    }
 }
 
 /// The range operator of a trimmed range a file stores as a call: `C1:.C20` as `_xlfn._TRO_TRAILING(C1:C20)`.
@@ -857,6 +871,32 @@ mod tests {
         }
         assert_eq!(shown("ABS(A1:A3)").as_deref(), Some("ABS(@A1:A3)"));
         assert_eq!(shown("EDATE(ABS(A1:A3),B1)").as_deref(), Some("EDATE(ABS(@A1:A3),B1)"));
+    }
+
+    /// One position of a computed array gives a row, so INDEX is marked. TRIMRANGE gives cells, and its name in a text or
+    /// below an operator changes nothing.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn index_is_marked_over_a_computed_array_and_not_over_a_trimmed_range() {
+        let shown = |text: &str| explicit_legacy_intersections(text, |_| None);
+        for text in [
+            "INDEX(D1:D3+0,2)",
+            "INDEX(D1:D3+N(\"Use TRIMRANGE() later\"),2)",
+            "INDEX(TRIMRANGE(D1:D3)+0,2)",
+            "INDEX(-TRIMRANGE(D1:D3),2)",
+            "INDEX(D1:D3*ROWS(TRIMRANGE(D1:D3)),2)",
+            "INDEX((TRIMRANGE(D1:D3)&\"\"),2)",
+        ] {
+            assert_eq!(shown(text), Some(format!("@{text}")));
+        }
+        for text in [
+            "INDEX(TRIMRANGE(D1:D3),2)",
+            "INDEX((TRIMRANGE(D1:D3)),2)",
+            "INDEX(IF(TRUE,TRIMRANGE(D1:D3)),2)",
+            "ROW(INDEX(TRIMRANGE(A1:A6),1))",
+        ] {
+            assert_eq!(shown(text).as_deref(), Some(text));
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

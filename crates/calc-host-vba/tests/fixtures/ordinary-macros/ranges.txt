@@ -203,6 +203,20 @@ r = Range("A1").Left & "/" & Range("A1").Top
 Rows(1).RowHeight = 30: r = Range("A2").Top
 # range_errors | ok
 Range("A1").Errors(xlNumberAsText).Ignore = True: r = "ok"
+# INDEX of a computed array stays one value when its formula is written back | 3/3/3/3 =@INDEX =@INDEX =@INDEX =INDEX | 3/3/3/3
+Dim s, k, c
+Set s = Worksheets("Data"): s.Range("A1:J6").Clear
+s.Range("A1:B1").Value2 = Array(2, 11): s.Range("A2:B2").Value2 = Array(3, 13)
+s.Range("D1").Formula = "=INDEX(A1:B2+0,2)"
+s.Range("D2").Formula = "=INDEX(A1:B2+N(""Use TRIMRANGE() later""),2)"
+s.Range("D3").Formula = "=INDEX(TRIMRANGE(A1:B3)+0,2)"
+s.Range("D4").Formula = "=INDEX(TRIMRANGE(A1:A3),2)"
+For k = 1 To 4: s.Cells(k, 7).Formula = "=SUM(D" & k & ":E" & k & ")": Next
+For k = 1 To 4: r = r & IIf(k > 1, "/", "") & s.Cells(k, 7).Value2: Next
+For k = 1 To 4: r = r & " " & Left(s.Cells(k, 4).Formula2, InStr(s.Cells(k, 4).Formula2, "(") - 1): Next
+For Each c In s.Range("D1:D4").Cells: c.Formula2 = c.Formula2: Next
+r = r & " | "
+For k = 1 To 4: r = r & IIf(k > 1, "/", "") & s.Cells(k, 7).Value2: Next
 # range_phonetic | False
 r = Range("A1").AllowEdit = False
 # range_id | x
