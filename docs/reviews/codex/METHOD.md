@@ -1,27 +1,27 @@
 # How to catch a difference that two paths share
 
-## First look back, 2026-12-29 13:31 UTC
+## Third look back, 2026-12-31 00:25 UTC
 
-The most useful comparisons asked what **should have stayed the same**. Both VBA engines wrote to the same wrong array element. A form edit preserved source bytes but changed what the source said. A table respected a fixed limit on a number and ignored it on a formula with the same value.
+**The sum can be right while the chart is wrong.** Reversing two independent edits exposed a missing point that a total alone could not detect. The [12 rounds after the scope changed](STATE.md#resume-here) covered 99 minutes on Dec 30. Each row counts whole rounds, including setup and replay, once. It excludes time between rounds.
 
-These are elapsed windows between recorded checkpoints, not exclusive testing hours. The earlier session mixed activities and did not record a timer per test. Count each report once, by publication time.
+| Main question (UTC starts) | Minutes | New proven findings |
+|---|---:|---|
+| Which table does a copy read? 18:28, 18:49 | 17 | 1 [copied table](copied-bird-count.md) |
+| Moved inputs and date boundaries, 19:19, 21:49 | 22 | 0, two [questions for Excel](README.md#waiting-for-excel) |
+| Names, rules and fills, 19:49, 20:19, 20:49 | 20 | 0 |
+| Filtered edits and sorting, 21:19, 22:19, 22:49 | 22 | 0 |
+| Does the chart follow the table? 23:19 | 10 | 1 [stale series](chart-table-rows.md) |
+| Last matches, 23:49 | 8 | 0 |
 
-| UTC | Work in the interval | New proven findings |
-|---|---|---:|
-| 09:33–10:10, 37 min | VBA arguments and initial workbook review | 2 VBA |
-| 10:10–10:30, 20 min | Form round trip and workbook text | 1 form, 2 workbook |
-| 10:30–11:13, 43 min | Engine summaries, recorded numbers, platform changes | 0 |
-| 11:13–11:40, 27 min | Imported ranges, equation display, reference checker | 3 |
-| 11:40–12:37, 57 min | Workbook batches, names and buttons | 2 |
-| 13:15–13:31, 16 min | New App rows, trial restrictions, capture counts and VBA library edits | 2 App |
+The three published cases reproduced both faults again. The pasted column repeats the copy problem. Filtered fills and Manual sorts extend known differences. No rejections or new repairs. The earlier [hidden column repair](https://github.com/DnaCalc/DnaCalc/commit/c2c0823c67c2ca16d5df3f61c2505eb6c5c75900) shows why page counts alone missed blank pages: compare the actual words drawn beyond hidden numbers with those beyond hidden blanks. The 180 recorded pairs agreed after repair.
 
-No report was rejected or verified repaired. Do not count the displayed `@` changes (dc-v3ikr.68, dc-hkebk), the partial spill edit refusal (dc-v3ikr.53) or the recorded AutoFilter differences again. The nested name cut still needs Excel. The gap between sessions is not testing time.
+**Sensitivity.** In an unpublished copy of the saved-file check I made reverse XLOOKUP expect the first match. I5 failed at 168 versus 25. The correct check passed all 3,072 readings.
 
-**A missed case:** `a9a730e6d` repaired an App field that stayed behind when its cell moved. Checking the table's row count, values and formulas alone would miss it. Place a bound field below a table, insert above totals and compare both its anchor and saved page address with the moved cell, through Undo, Redo and reopen. The neighbouring A6/A7 case now agrees. `9d679613e` also refreshes completion names after a library changes. Checking a single, cold lookup cannot catch stale names. Its changed-library test passed.
+**Drop routine name reuse.** In the 20-minute sample, the extra validation and formatting checks on 56 list copies and 128 rule copies distinguished no fault or false alarm from checking formulas alone.
 
-**Sensitivity check:** in an unpublished copy of `formula_limit` I deliberately expected a refusal only on the combined path for `=2+1` at a limit of 3, omitting the known failure. Both paths accepted it. The check failed on `[true, true]` versus `[true, false]` as required.
+**Try reversing independent edits.** In the next three suitable worksheet groups, put an unrelated row or column edit before and after the main change. Compare what the saved chart, rule or formula reads and change one input after reopening. Keep the extra order only if it exposes a new defect or rules out a false alarm missed by the single order. Record minutes and outcomes.
 
-## Two trials from the first review
+## Comparisons retained from the [first review](https://github.com/DnaCalc/DnaCalc/blob/07ea8340123183821124c1fccec3b5f60527fc24/docs/reviews/codex/METHOD.md#first-look-back-2026-12-29-1331-utc)
 
 1. Compare combined and separate edits with the same final meaning. Check an independent property after both, such as an unchanged neighbouring cell.
 2. Compare reference text at entry, after editing and after saving. Change one qualifier, fixed endpoint or spelling to distinguish a change in notation from a change in meaning.
