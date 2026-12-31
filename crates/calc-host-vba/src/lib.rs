@@ -282,6 +282,10 @@ impl AutomationHost for VbaAutomationHost {
         )))
     }
 
+    fn moved_control(&self, sheet: SheetId, name: &str) -> Option<[f64; 4]> {
+        self.owner.borrow().upgrade()?.moved_control(sheet, name)
+    }
+
     fn default_file_path(&self) -> Option<&str> {
         self.default_file_path.as_deref()
     }
@@ -1640,6 +1644,12 @@ impl WorkbookEvents {
         }
         self.tell_cells();
         self.project.build_sheet_controls();
+    }
+    /// Where the running control `name` of `sheet` is, once code moved or sized it.
+    fn moved_control(&self, sheet: SheetId, name: &str) -> Option<[f64; 4]> {
+        let of_the_file = self.sheet_controls.iter().find(|(own, ..)| *own == sheet).map(|(_, module, _)| module.clone());
+        let module = of_the_file.or_else(|| self.project.new_control_sheets().into_iter().find(|(own, _)| *own == sheet).map(|(_, module)| module))?;
+        self.project.sheet_control_states(&module)?.iter().find(|state| state.name.eq_ignore_ascii_case(name))?.place()
     }
     fn tell_cells(&self) {
         let told = self.followed.borrow().1.clone();
