@@ -92,6 +92,8 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Moving a paused clock breaks its next step](moved-clock.md) and formulas that read the tick give #N/A | DNA Calc 851ef0fbf |
 | Open | [Selecting code 007 on the Board shows the task for 7](board-filter.md) and hides both tasks the overview counted | DNA Calc 851ef0fbf |
 | Open | [A chart keeps the old table rows](chart-table-rows.md) after an unrelated row insertion, omitting a new count or plotting one removed from the table even after reopening | DNA Calc 8c5e88cbc |
+| Open | [A sparkline keeps a peak of 97 after filtering it out](sparkline-filter.md) even though the visible counts only reach 23 and hidden data is off | DNA Calc 4c6ce7aca |
+| Open | [Hiding one count moves later points to earlier dates](sparkline-dates.md) when the sparkline takes its dates from separate rows or columns | DNA Calc 4c6ce7aca |
 | Open | [A sales chart reopens labelled Costs](chart-label.md) when the title or axis is linked after inserting a row on another sheet | DNA Calc c9239e7d0 |
 | Open | [A sales chart loses both region names](series-pair.md) in the legend and all four column labels when the region comes from a second cell | DNA Calc 2bba8acff |
 | Open | [A macro copies Chart Title from a chart headed Revenue](title-reader.md) when the file has the link but no saved copy of the heading | DNA Calc 2bba8acff |

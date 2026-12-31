@@ -2096,3 +2096,90 @@ fn pasted_scan_result() {
     // The recordings give 9 for SCAN in all three books, but 2 for REDUCE on the plain range with SUM.
     assert_eq!(results, [[9., 9., 9.], [9., 9., 9.], [9., 2., 9.]]);
 }
+
+// Four counts, one line. Compare the same hidden row and the same dates in different places.
+fn bird_sparkline(dates: Option<u32>, filter: bool) -> Sparkline {
+    use calc_skin::query::Query;
+    let (host, sheet) = blank();
+    let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let port = connect(&host);
+    let mut commit = edits(&host, &port);
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+    let mut data = vec![put(1, 1, "Count"), put(1, 4, "=SUBTOTAL(109,A2:A5)")];
+    for (i, (count, day)) in [("8", "45658"), ("97", "45660"), ("19", "45664"), ("23", "45666")].into_iter().enumerate() {
+        data.push(put(2 + i as u32, 1, count));
+        if let Some(first) = dates { data.push(put(first + i as u32, 2, day)); }
+    }
+    commit(data).unwrap();
+    let mut change = |op| commit(vec![Change::Model(op)]).unwrap();
+    let cells = Area(at(1, 6), at(1, 6));
+    change(ModelChange::InsertSparklines { data: Area(at(2, 1), at(5, 1)), cells, kind: SparklineKind::Line });
+    if let Some(first) = dates {
+        change(ModelChange::EditSparklines {
+            active: cells.0, selected: vec![cells], change: SparklineEdit::Dates(format!("B{first}:B{}", first + 3)),
+        });
+    }
+    if filter { change(ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(5, 1)) }); }
+    let read = |h: &SkinHost, hidden: bool| {
+        let (sheet, total) = h.with_session(SelectionCause::Open, |b| {
+            let id = b.host().sheets()[0].id();
+            (Sheet::of(id), calculated(b, CellKey::new(id, 1, 4).unwrap()))
+        });
+        let p = connect(h);
+        let rows = query::Geometry::decode(p.ask(query::Geometry { sheet }.request(), BUDGET).unwrap()).unwrap().body.rows;
+        assert_eq!(rows.iter().filter(|r| r.2).map(|r| r.0).collect::<Vec<_>>(), if hidden { vec![3] } else { vec![] });
+        assert_eq!(total, if hidden { 50. } else { 147. });
+        let key = Key(sheet.0, sheet.1, 1, 6);
+        let line = |window: CellWindow| window.cells.into_iter().find(|c| c.at == key).unwrap().mark.unwrap().sparkline.unwrap();
+        let area = query::Cells { interest: Interest::Area(Area(key, key)) };
+        let cell = line(query::Cells::decode(p.ask(area.request(), BUDGET).unwrap()).unwrap().body);
+        let print = query::PrintPreviewOf::decode(p.ask(query::PrintPreviewOf { sheet }.request(), BUDGET).unwrap()).unwrap();
+        assert_eq!(cell, line(print.body.cells));
+        assert!(!cell.hidden_data);
+        *cell
+    };
+    let original = read(&host, false);
+    assert_eq!(original.values, [8., 97., 19., 23.].map(Some));
+    if dates.is_some() { assert_eq!(original.positions, [0., 0.25, 0.75, 1.].map(Some)); }
+    change(if filter {
+        ModelChange::SetColumnFilter { at: at(1, 1), values: ["8", "19", "23"].map(String::from).to_vec(), blank: false, clear: false }
+    } else {
+        ModelChange::SetRowsHidden { sheet, bands: vec![(3, 3)], hidden: true }
+    });
+    let hidden = read(&host, true);
+    port.run(Operation::Undo).unwrap();
+    while host.advance() {}
+    assert_eq!(read(&host, false), original);
+    port.run(Operation::Redo).unwrap();
+    while host.advance() {}
+    assert_eq!(read(&host, true), hidden);
+    let mut bytes = Vec::new();
+    host.with_session(SelectionCause::Open, |b| b.save_copy(&Default::default(), &mut bytes).unwrap());
+    let mut back = HostSession::open(Arc::new(MemorySource::new(bytes)), &Default::default(), Default::default()).unwrap();
+    assert!(back.dispatch(calc_host::SkinIntent::Rebuild).accepted());
+    while back.has_pending_calculation() { back.advance_calculation(); }
+    let groups = back.host().sparklines(back.host().sheets()[0].id());
+    println!("date row {dates:?}, filter {filter}, row 3 hidden, total 50: {:?}, positions {:?}", groups[0].1[0], hidden.positions);
+    assert_eq!(read(&SkinHost::new(back), true), hidden);
+    hidden
+}
+
+#[test]
+fn sparkline_dates_after_hide() {
+    let beside = bird_sparkline(Some(2), false);
+    let below = bird_sparkline(Some(8), false);
+    assert_eq!(beside.values, [8., 19., 23.].map(Some));
+    assert_eq!(below.values, beside.values);
+    assert_eq!(beside.positions, [0., 0.75, 1.].map(Some));
+    assert_eq!(below.positions, beside.positions);
+}
+
+#[test]
+fn sparkline_after_filter() {
+    let by_hand = bird_sparkline(None, false);
+    let filtered = bird_sparkline(None, true);
+    assert_eq!(by_hand.values, [8., 19., 23.].map(Some));
+    assert_eq!(by_hand.max, 23.);
+    assert_eq!((filtered.values, filtered.max), (by_hand.values, by_hand.max));
+}
