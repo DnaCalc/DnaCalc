@@ -1,7 +1,5 @@
 # Linux guide checks
 
-The pictures (`.png`) that the reports link to are not included here.
-
 | Severity | Report | Reader impact |
 |---|---|---|
 | Data loss | [Copy erases the source list](extract-orders.md) | Copying two orders above the list erases all four originals worth 1,300 in C, Python, Node and C#. Even a search with no matches deletes the list. |
