@@ -1054,6 +1054,80 @@ fn dc_mlhgn__indirect_distinguishes_scalar_formulas() {
     }
 }
 
+/// Two dots in INDIRECT's text stand for the colon (docs/reviews/smart-fuzzer/indirect-dots.md, Excel
+/// 16.0.20729: `A1..A2` over 15 and 35 sums to 50 in any order of its ends and with `$`; one dot,
+/// three dots and two dots in R1C1 text are #REF!).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn indirect_reads_two_dots_as_a_range() {
+    let mut session = open_manual();
+    let sheet = session.host().sheets()[0].id();
+    let at = |r, c| CellKey::new(sheet, r, c).unwrap();
+    let mut enter = |key, text: &str| {
+        assert!(session.dispatch(SkinIntent::EnterCell { at: key, text: text.into() }).accepted());
+        assert!(session.dispatch(SkinIntent::CalculateObserved).accepted());
+        shown(&session, at(1, 5))
+    };
+    enter(at(1, 7), "15");
+    enter(at(2, 7), "35");
+    for (text, a1, expected) in [
+        ("G1..G2", "TRUE", "50"),
+        ("G2..G1", "TRUE", "50"),
+        ("$G$1..$G$2", "TRUE", "50"),
+        ("G1..G1", "TRUE", "15"),
+        ("G1:G2", "TRUE", "50"),
+        ("G1.G2", "TRUE", "Ref"),
+        ("G1...G2", "TRUE", "Ref"),
+        ("R1C7..R2C7", "FALSE", "Ref"),
+    ] {
+        assert_eq!(enter(at(1, 5), &format!("=SUM(INDIRECT(\"{text}\",{a1}))")), expected, "{text}");
+    }
+}
+
+/// What Excel 16.0.20729 answered to findings of the function fuzzer (docs/reviews/smart-fuzzer/ on branch
+/// codex/smart-fuzzer-findings: group-blank-first, short-time and system-sections).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn function_fuzzer_findings_give_excels_answers() {
+    let mut session = open_manual();
+    let sheet = session.host().sheets()[0].id();
+    let at = |r, c| CellKey::new(sheet, r, c).unwrap();
+    let mut enter = |key, text: &str| {
+        assert!(session.dispatch(SkinIntent::EnterCell { at: key, text: text.into() }).accepted());
+        assert!(session.dispatch(SkinIntent::CalculateObserved).accepted());
+        shown(&session, at(1, 5))
+    };
+    for (key, text) in [(at(1, 7), "North"), (at(1, 8), "10"), (at(2, 8), "30")] {
+        enter(key, text);
+    }
+    for (formula, expected) in [
+        ("=INDEX(GROUPBY(G1:G2,H1:H2,SUM,0,0,-1,,1),1,2)", "30"),
+        ("=INDEX(GROUPBY(G1:G2,H1:H2,SUM,0,0,1,,1),1,2)", "10"),
+        ("=INDEX(GROUPBY(G1:G2,H1:H2,SUM,0,0,-1),1,2)", "10"),
+        ("=TEXT(\"x\",\"A/P\")", "Value"),
+        ("=TEXT(TRUE,\"A/P\")", "Value"),
+        ("=TEXT(1,\"0;A/P\")", "Value"),
+        ("=TEXT(1,\"[$-409]A/P h\")", "Value"),
+        ("=TEXT(1,\"0;AM/PM\")", "\"1\""),
+        ("=TEXT(\"open\",\"AM/PM\")", "\"open\""),
+        ("=TEXT(45000,\"[<1]h:mm;[$-F800]yyyy-mm-dd\")", "\"2023-03-15\""),
+        ("=TEXT(0.5,\"[>=1]yyyy-mm-dd;[$-F400]h:mm\")", "\"12:00\""),
+        ("=TEXT(0,\"0;;[$-F400]\"\"off\"\"\")", "\"off\""),
+        ("=TEXT(-1,\";[$-F400]\")", "\"\""),
+        ("=MAX(FILTERXML(\"<log><at>2024-01-01</at><at>2024-01-02T12:00:00Z</at></log>\",\"//at\"))", "45293.5"),
+        ("=FILTERXML(\"<x>2024-01-01T12:00</x>\",\"/x\")", "45292.5"),
+    ] {
+        assert_eq!(enter(at(1, 5), formula), expected, "{formula}");
+    }
+    enter(at(1, 5), "=FORMULATEXT(D1)");
+    for (formula, expected) in [
+        ("=sum(g1:g3)", "\"=SUM(G1:G3)\""),
+        ("=let(a,1,if(a,max(a,2)))", "\"=LET(a,1,IF(a,MAX(a,2)))\""),
+    ] {
+        assert_eq!(enter(at(1, 4), formula), expected, "{formula}");
+    }
+}
+
 /// Excel 20625 resolves a spill suffix in INDIRECT's text only at an array formula.
 /// These readers previously got #REF! even when the spill was available.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

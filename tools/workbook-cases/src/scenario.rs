@@ -1823,34 +1823,8 @@ pub(crate) fn apply(
         Step::FillDown { range } | Step::FillRight { range } => {
             let down = matches!(step, Step::FillDown { .. });
             let area = area_of(session.host(), range)?;
-            let (first, last, sheet) = (area.first(), area.last(), area.sheet());
-            let lines = if down {
-                area.row_count()
-            } else {
-                area.column_count()
-            };
-            if lines < 2 {
-                return Err(
-                    "a fill of one row or column (Excel fills it from the cells before it) is not carried out by the harness"
-                        .to_owned(),
-                );
-            }
-            let corner = |row: u32, column: u32| key_at(sheet, (row, column));
-            let (from_last, to_first) = if down {
-                (
-                    corner(first.row(), last.column())?,
-                    corner(first.row() + 1, first.column())?,
-                )
-            } else {
-                (
-                    corner(last.row(), first.column())?,
-                    corner(first.row(), first.column() + 1)?,
-                )
-            };
-            let from = GridArea::new(first, from_last).map_err(|error| error.to_string())?;
-            let to = GridArea::new(to_first, last).map_err(|error| error.to_string())?;
-            let cut = false;
-            send(session, SkinIntent::Copy { from, to, cut }, drive)
+            let plan = calc_host::prepare_fill(session.host(), area, down, false)?.ok_or("no row or column comes before this one")?;
+            send(session, SkinIntent::Command(WorkbookCommand::Paste(plan)), drive)
         }
         // Range.Copy with a destination.
         Step::Copy { from, to } => {

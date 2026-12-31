@@ -19,6 +19,10 @@ Work pauses here. The engine workbooks that still differ are in [STATEMENTS.md](
 
 To go on: merge master into the branch, run its tests (table_entries, ordinary_macros, round_trip, recovery, workbook-cases and the unit tests of the three views), replay the engine workbooks, then one full check and one push. In undo-linked-total the linked workbook's own Undo steps are not covered. The reviewer's `board.sh`, `scenarios.sh` and `map.sh` show whether the views' repairs hold.
 
+## Where the findings stand, 31 December 2026
+
+Every open finding of `codex/findings` in DnaCalc has a pull request that names it, except undo-iteration. In CalcVBA build-comment is open. On branch `codex/smart-fuzzer-findings`, in `docs/reviews/smart-fuzzer/`, all are repaired on master but group-tied-amounts: which of two rows with the same amount GROUPBY puts first does not follow from the order of sorting alone, and Excel's recorded answers do not settle the rule.
+
 ## excel-questions/span-wrappers.md
 
 Asked of Excel with North, Mid and South B2 at 3, 7 and 11. The workbook is [spanwrap-functions](../../crates/calc-host/tests/fixtures/engine/spanwrap-functions/scenario.json).

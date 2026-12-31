@@ -14,13 +14,17 @@ pub use menu::{
 
 /// The block of non-empty cells around `at`, grown through every neighbouring non-empty cell (Excel's CurrentRegion).
 pub fn current_region(model: &calc_doc_model::ModelRoot, at: CellKey) -> GridArea {
-    region_around(at, |key| model.cell(key).is_some())
+    region_around(GridArea::cell(at), |key| model.cell(key).is_some())
 }
 
 /// [`current_region`] that also counts the cells arrays, data tables and spilled results fill.
 pub(crate) fn current_region_of(host: &HostState, at: CellKey) -> GridArea {
+    region(host, GridArea::cell(at))
+}
+
+fn region(host: &HostState, area: GridArea) -> GridArea {
     let definitions = host.model().definitions();
-    region_around(at, |key| {
+    region_around(area, |key| {
         host.model().cell(key).is_some()
             || definitions.arrays_meeting(GridArea::cell(key)).next().is_some()
             || definitions.data_table_containing(key).is_some()
@@ -28,10 +32,20 @@ pub(crate) fn current_region_of(host: &HostState, at: CellKey) -> GridArea {
     })
 }
 
-fn region_around(at: CellKey, filled: impl Fn(CellKey) -> bool) -> GridArea {
-    let sheet = at.sheet();
+/// `area` of a worksheet's filter with the rows right below it, as far down as the block of cells around it reaches:
+/// setting a condition and Reapply take those in (Excel 16.0.20729, engine cases ms-fillrows-remote-*).
+fn with_rows_below(host: &HostState, area: GridArea) -> GridArea {
+    let last = region(host, area).last().row().max(area.last().row());
+    let end = CellKey::new(area.sheet(), last, area.last().column()).expect("inside the grid");
+    let longer = GridArea::new(area.first(), end).expect("an ordered area");
+    let mut tables = host.model().definitions().tables().iter();
+    if tables.any(|table| table.area.intersection(longer).is_some()) { area } else { longer }
+}
+
+fn region_around(area: GridArea, filled: impl Fn(CellKey) -> bool) -> GridArea {
+    let sheet = area.sheet();
     let occupied = |row: u32, column: u32| CellKey::new(sheet, row, column).is_ok_and(&filled);
-    let (mut top, mut left, mut bottom, mut right) = (at.row(), at.column(), at.row(), at.column());
+    let (mut top, mut left, mut bottom, mut right) = (area.first().row(), area.first().column(), area.last().row(), area.last().column());
     // For each side the line of cells last found empty, so that a long list reads each cell beside it once.
     let mut empty = [(0, 0, 0); 4];
     let mut has = |side: usize, line: u32, from: u32, to: u32, filled: &dyn Fn(u32) -> bool| {
@@ -720,6 +734,9 @@ pub(crate) fn prepare_for(
             if !f.valid() {
                 return Err(refusal("criteria exceed supported limits"));
             }
+            if table.is_none() && !f.columns.is_empty() {
+                f.area = with_rows_below(host, f.area);
+            }
             f.filtered_rows = apply(
                 host,
                 &f,
@@ -740,8 +757,18 @@ pub(crate) fn prepare_for(
     validate_editable_sheet(host, sheet, edit)?;
     // A filter with criteria decides about all rows of its range: those hidden by hand show again, and a row hidden while
     // it is on counts as filtered (Excel 16.0.20729, engine cases creator-visibility-mixed and cw-rowcalc-swap).
-    let shown_again = match &next {
+    let rows_by_hand = match &next {
         Some(filter) if !filter.columns.is_empty() => shown_rows(host, filter),
+        // Without its filter a line of totals that was hidden is hidden by hand.
+        None => old
+            .and_then(|old| totals_row(host, old.area).filter(|row| old.filtered_rows.contains(row)))
+            .and_then(|row| {
+                let format = host.model().definitions().axis_layouts().get(sheet, calc_doc_model::Axis::Rows, row);
+                calc_doc_model::AxisFormatEdit::new(sheet, calc_doc_model::Axis::Rows, row, format.with_hidden(true))
+            })
+            .map(CellEdit::AxisFormat)
+            .into_iter()
+            .collect(),
         _ => Vec::new(),
     };
     let mut edits = if next.as_ref() == old {
@@ -761,7 +788,7 @@ pub(crate) fn prepare_for(
     if let Some(styles) = staged_styles.filter(|s| s != host.styles().as_ref()) {
         edits.insert(0, CellEdit::Styles(std::sync::Arc::new(styles)));
     }
-    edits.extend(shown_again);
+    edits.extend(rows_by_hand);
     Ok(edits)
 }
 
@@ -886,6 +913,19 @@ impl<P> CustomTerm<P> {
             spaces: own != predicate.value,
             plan,
         }
+    }
+
+    /// What it says of a cell that shows `shown`, where it asks for one text, or for blanks or everything but blanks:
+    /// numbers are then found by the text that their format gives them, `=03` and not `=3` where 3 is shown as 03 (Excel,
+    /// engine cases ms-digitkey-mask*, -exact* and -fmt*).
+    fn of_shown(&self, shown: impl FnOnce() -> Result<String, String>) -> Result<Option<bool>, String> {
+        let equal = match self.equality {
+            Some(true) if !self.value.iter().any(|unit| matches!(unit, '*' | '?' | '~')) => true,
+            Some(false) if self.value.is_empty() && !self.spaces => false,
+            _ => return Ok(None),
+        };
+        let shown: Vec<char> = shown()?.trim_matches(' ').to_lowercase().chars().collect();
+        Ok(Some((shown == self.value) == equal))
     }
 
     /// What it says of `value`, where that is not what COUNTIF says: the spaces around a text do not count, a text of
@@ -1226,7 +1266,15 @@ pub(crate) fn apply(
                 };
                 let mut terms = Vec::new();
                 for predicate in predicates {
-                    let plan = compiled(&format!("{}>0", count(format!("{}{}", predicate.operator.symbol(), predicate.value))))?;
+                    // A price in euros is a number for a filter in every region, which it is not for COUNTIF.
+                    let euros = if predicate.operator != FilterOperator::Equal && predicate.value.contains('€') {
+                        let read = compiled(&format!("VALUE({})", quote(&predicate.value)))?;
+                        read.evaluate_in(&context, origin).ok().and_then(|read| read.as_number()).map(|number| number.to_string())
+                    } else {
+                        None
+                    };
+                    let value = euros.as_ref().unwrap_or(&predicate.value);
+                    let plan = compiled(&format!("{}>0", count(format!("{}{value}", predicate.operator.symbol()))))?;
                     let number = predicate.value.trim().parse::<f64>().is_ok_and(f64::is_finite) || {
                         // A date, a percentage or a number with separators. A text such as `*n*` can be refused.
                         let read = compiled(&format!("ISNUMBER(VALUE({}))", quote(&predicate.value)))?;
@@ -1295,7 +1343,11 @@ pub(crate) fn apply(
             let value = context.read_cell(at).map_err(refusal)?;
             let mut shows = *and;
             for term in terms {
-                let met = match term.of_text(&value) {
+                let by_text = match term.of_shown(|| shown_text(host, at, &value))? {
+                    None => term.of_text(&value),
+                    met => met,
+                };
+                let met = match by_text {
                     Some(met) => met,
                     None => {
                         let result = term.plan.evaluate_in(&context, at);
@@ -1321,8 +1373,51 @@ pub(crate) fn apply(
         }
     }
     hidden.extend(unlike_icon);
+    // A row that was hidden before stays so (engine cases ms-digitkey-end*).
+    if let Some(row) = totals_row(host, filter.area) {
+        if host.model().definitions().band_hidden(filter.area.sheet(), calc_doc_model::Axis::Rows, row) {
+            hidden.insert(row);
+        } else {
+            hidden.remove(&row);
+        }
+    }
     Ok(hidden)
 }
+
+/// The last row of a worksheet's AutoFilter where it is a line of totals, which a filter leaves as it is: a cell of it
+/// holds one SUBTOTAL and nothing else, so neither `(SUBTOTAL(9,B2:B9))` nor `SUBTOTAL(9,B2:B9)+0`. Rows below what the
+/// sheet uses do not count (Excel, engine cases ms-digitkey-last* and -trail*). In a table the totals row is outside the
+/// filter, and a data row with a SUBTOTAL is like any other.
+fn totals_row(host: &HostState, area: GridArea) -> Option<u32> {
+    use calc_fml::syntax::SyntaxKind;
+    if host.model().definitions().tables().iter().any(|table| table.area.contains(area.first())) {
+        return None;
+    }
+    let row = area.last().row().min(host.extent_used(area.sheet(), true, false)?.last().row());
+    let totals = (area.first().column()..=area.last().column()).any(|column| {
+        let at = CellKey::new(area.sheet(), row, column).expect("a column of the filter");
+        let Some(crate::CellInput::Formula(formula)) = host.model().cell(at) else { return false };
+        let text = formula.text().to_string_lossy();
+        text.to_ascii_uppercase().contains("SUBTOTAL") && {
+            let tree = calc_fml::parse_formula(&text);
+            tree.expression().is_some_and(|node| {
+                node.kind() == SyntaxKind::CallExpr
+                    && node.tokens().first().is_some_and(|name| name.text().eq_ignore_ascii_case("SUBTOTAL"))
+            })
+        }
+    });
+    (totals && row > area.first().row()).then_some(row)
+}
+
+/// The text that the cell shows, whatever the column's width, and nothing where its format shows nothing.
+fn shown_text(host: &HostState, at: CellKey, value: &crate::value::CalcValue) -> Result<String, String> {
+    match value.core_ref() {
+        CoreRef::Text(_) | CoreRef::Number(_) => crate::automation::WorkbookAutomation::value_in_width(host, value, at, None)
+            .or_else(|_| criterion_text(host, at, value)),
+        _ => criterion_text(host, at, value),
+    }
+}
+
 /// Whether nothing is known of what the cell shows: the value a file holds for a spilled cell is known (dc-v3ikr.53).
 fn unreadable(host: &HostState, at: CellKey) -> bool {
     host.model().definitions().not_available(at, host.model().cell(at).is_some())

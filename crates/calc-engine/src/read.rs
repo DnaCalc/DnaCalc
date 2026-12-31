@@ -3141,6 +3141,7 @@ impl ReferenceReader for WorkbookReader<'_> {
             Binding::Placed(instance, ArrayRole::Cell | ArrayRole::Spill) => {
                 Some(instance.plan().is_indirect_spill_anchor())
             }
+            Binding::Placed(_, ArrayRole::LegacyCell | ArrayRole::LegacyFill(_)) => Some(false),
             _ => None,
         }
     }
@@ -3213,7 +3214,6 @@ impl ReferenceReader for WorkbookReader<'_> {
                     used.set(true);
                 }
                 return match pin.spills.get(anchor) {
-                    Some(spill) if spill.is_fixed() => SpillExtent::NotModelled,
                     Some(spill) => SpillExtent::Area(spill.area()),
                     None => SpillExtent::Area(GridArea::cell(anchor)),
                 };
@@ -3234,10 +3234,10 @@ impl ReferenceReader for WorkbookReader<'_> {
         // Excel 16.0, measured through COM on 2026-10-23: `=A1#` where A1 holds `=1+1` is 2 and
         // where A1 holds `={5}` is 5 (the anchor alone); where A4 holds `={1;2;3}` blocked by a
         // value in A5 it is #SPILL! and `=ROWS(A4#)` is 1 (the anchor alone); where A10 holds a
-        // number it is #REF!. What it gives for a legacy array formula's area is not measured.
+        // number it is #REF!. For an array formula over several cells it is their area, which INDIRECT("A1#") does not
+        // take (Excel 16.0.20729, engine cases ms-csefit-hash and -indirect).
         match result {
             Some(FormulaResult::Calculated { .. }) => match spill {
-                Some(spill) if spill.is_fixed() => SpillExtent::NotModelled,
                 Some(spill) => SpillExtent::Area(spill.area()),
                 None => SpillExtent::Area(GridArea::cell(anchor)),
             },

@@ -1604,7 +1604,10 @@ impl Run<'_, '_> {
                     Instruction::NearZeroGuard { skip } => {
                         // Stack: left, right, result.
                         let top = self.stack.len() - 1;
-                        let nonzero = |value: &CalcValue| matches!(one_number(value), Some(n) if n != 0.0);
+                        let nonzero = |value: &CalcValue| match several(value) {
+                            Some(array) => array.iter_row_major().filter_map(CalcValue::as_number).any(may_be_left_over),
+                            None => matches!(one_number(value), Some(n) if n != 0.0),
+                        };
                         let result = &self.stack[top];
                         if !nonzero(result) {
                             let result = self.stack.pop().expect("the operation's result");
@@ -3032,6 +3035,23 @@ impl Run<'_, '_> {
                     continue;
                 }
                 if let Some(index) = short {
+                    // ROUNDUP and ROUNDDOWN read a text number before they miss its digits (Excel 16.0.20729, engine
+                    // cases ms-roundgrid-*: beyond B1:B2, `=ROUNDUP(A1:A3,B1:B2)` is #VALUE! where A3 is "bad" and
+                    // #N/A where it is 3).
+                    if index == 1
+                        && matches!(target.0.spelling(), "ROUNDUP" | "ROUNDDOWN")
+                        && matches!(element[0].core_ref(), CoreRef::Text(_))
+                    {
+                        element[1] = CalcValue::number(0.0);
+                        match self.eager(target, &element, synthetic) {
+                            Ok(read) if read.as_error().is_some() => {
+                                cells.push(read);
+                                continue;
+                            }
+                            Ok(_) | Err(EvalFault::Function(FunctionFault::NotImplemented { .. })) => {}
+                            Err(fault) => return Err(fault),
+                        }
+                    }
                     cells.push(padded(target, &element, index));
                     continue;
                 }
@@ -4198,6 +4218,12 @@ impl Run<'_, '_> {
     fn near_zero_check(&mut self) -> Result<(), EvalFault> {
         let base = self.stack.len() - 5;
         let value = self.stack[base + 2].clone();
+        if let Some(array) = several(&value) {
+            let adjusted = adjusted_array(array, &self.stack[base + 3]).map_or(value.clone(), CalcValue::array);
+            self.stack.truncate(base);
+            self.stack.push(adjusted);
+            return Ok(());
+        }
         let value = match one_number(&value).filter(|result| *result != 0.0) {
             None => value,
             Some(result) => {
@@ -4223,6 +4249,46 @@ impl Run<'_, '_> {
         self.stack.push(value);
         Ok(())
     }
+}
+
+/// The array of more than one element that `value` is.
+fn several(value: &CalcValue) -> Option<&calc_func::value::CalcArray> {
+    let array = value.as_array().filter(|_| value.callable_value().is_none())?;
+    (!array.is_boxed() && array.cell_count() > 1).then_some(array)
+}
+
+/// Whether `number` can be what near-zero adjustment takes away: at least 2^50 below an operand it was subtracted
+/// from, it is a small multiple of that operand's last bit, so it has no more than four significant bits.
+fn may_be_left_over(number: f64) -> bool {
+    number != 0.0 && number.to_bits() & ((1 << 49) - 1) == 0
+}
+
+/// The array a final `+` or `-` gives, each element adjusted near zero beside its own left operand as a number would
+/// be (Excel 16.0.20729, engine cases ms-arrayzero-*: with 2^52 in B1 and 1 and 2 more in B2:B3, `=B2:B3-B1` is
+/// 0, 0 and `=(B2:B3-B1)` is 1, 2). `left` is the left operand's negation. `None` when no element changes.
+fn adjusted_array(array: &calc_func::value::CalcArray, left: &CalcValue) -> Option<calc_func::value::CalcArray> {
+    let columns = array.shape().cols;
+    let operand = |at: usize| match left.as_array().filter(|_| left.callable_value().is_none()) {
+        Some(left) => {
+            let one = |size: usize, place: usize| if size == 1 { 0 } else { place };
+            left.get(one(left.shape().rows, at / columns), one(left.shape().cols, at % columns))?.as_number()
+        }
+        None => left.as_number(),
+    };
+    let mut changed = false;
+    let cells = array
+        .iter_row_major()
+        .enumerate()
+        .map(|(at, value)| {
+            let adjusted = value.as_number().filter(|number| may_be_left_over(*number)).and_then(|result| {
+                let adjusted = calc_func::adjust_final_sum(operand(at)?, result);
+                (adjusted != result).then_some(adjusted)
+            });
+            changed |= adjusted.is_some();
+            adjusted.map_or_else(|| value.clone(), CalcValue::number)
+        })
+        .collect();
+    if changed { array.with_cells(cells) } else { None }
 }
 
 /// The number `value` is, or the one an array of one element holds: a final sum of two of those is adjusted near

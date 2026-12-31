@@ -644,7 +644,7 @@ fn transform(
                 if name && !matches!(name_ends(&site, &units, edit), NameEnds::Absolute) {
                     continue;
                 }
-                if let Some(text) = move_site(&site, &units, anchor, &mv) {
+                if let Some(text) = move_site(&site, &units, anchor, &mv, catalog) {
                     replacements.push((site.span, text));
                 }
             }
@@ -978,6 +978,9 @@ fn axis_site(
     edit: &StructuralEdit,
     catalog: &dyn ReferenceCatalog,
 ) -> Option<String> {
+    if let Some(ends) = qualified_pair(site, units, catalog) {
+        return write_pair(&ends, |sheet, at| Some((None, edit.cell(CellKey::new(sheet, at.0, at.1).ok()?))));
+    }
     let operand = site.binding.as_ref().ok()?;
     let (edited, axis) = match edit {
         StructuralEdit::Insert { sheet, axis, .. } | StructuralEdit::Delete { sheet, axis, .. } => {
@@ -1035,7 +1038,7 @@ fn axis_site(
             ))
         }
         ReferenceShape::Area { .. } => {
-            let Some(moved) = edit.area(placed) else {
+            let Some(moved) = edit.area(placed).map(|moved| kept_at_the_edge(placed, moved, edit)) else {
                 return Some(deleted());
             };
             if moved == placed {
@@ -1057,7 +1060,7 @@ fn axis_site(
             if (axis == EditAxis::Rows) != rows {
                 return None;
             }
-            let Some(moved) = edit.area(placed) else {
+            let Some(moved) = edit.area(placed).map(|moved| kept_at_the_edge(placed, moved, edit)) else {
                 return Some(deleted());
             };
             if moved == placed {
@@ -1091,6 +1094,97 @@ fn axis_site(
             }
         }
     }
+}
+
+/// A range whose end is the sheet's last row or column keeps that end when rows or columns are deleted: blank
+/// ones come in there (Excel 16.0.20729, engine cases ms-shiftends-floor, -repeat, -width, -tail and
+/// -spillcell: `=ROWS(A1048576:A1048576)` is 2 once row 2 is deleted, `=ROWS(A2:A1048576)` stays 1048575).
+fn kept_at_the_edge(before: GridArea, after: GridArea, edit: &StructuralEdit) -> GridArea {
+    let rows = match edit {
+        StructuralEdit::Delete { axis, .. } => *axis == EditAxis::Rows,
+        StructuralEdit::ShiftCells { down, insert: false, .. } => *down,
+        _ => return after,
+    };
+    let last = after.last();
+    let kept = if rows && before.last().row() == MAX_ROWS {
+        CellKey::new(last.sheet(), MAX_ROWS, last.column())
+    } else if !rows && before.last().column() == MAX_COLUMNS {
+        CellKey::new(last.sheet(), last.row(), MAX_COLUMNS)
+    } else {
+        return after;
+    };
+    kept.ok().and_then(|last| GridArea::new(after.first(), last).ok()).unwrap_or(after)
+}
+
+/// One end of a range whose two ends both name their sheet.
+struct PairEnd {
+    qualifier: String,
+    text: String,
+    /// The sheet and the row and column, 1-based; `None` for an end that is `#REF!` already.
+    cell: Option<(SheetId, (u32, u32))>,
+}
+
+/// The ends of `Data!A2:Data!A4`. Excel holds such a range as two cells and the range operator, so an edit
+/// changes each end by itself, whatever it does to the cells between them (16.0.20729, engine cases
+/// ms-shiftends: deleting row 2 leaves `Data!#REF!:Data!A3`, cutting A2 to B2 `Data!B2:Data!A4`).
+fn qualified_pair(site: &ReferenceSite, units: &[u16], catalog: &dyn ReferenceCatalog) -> Option<[PairEnd; 2]> {
+    if site.structured || site.this_row {
+        return None;
+    }
+    let text = String::from_utf16(units.get(site.span.start..site.span.end())?).ok()?;
+    let (qualifier, body) = split_qualifier(&text);
+    if qualifier.is_empty() || range_operator(body) != ":" {
+        return None;
+    }
+    let ends = split_range(body);
+    let [first, last] = ends[..] else { return None };
+    let (last, last_qualifier) = split_end(last.trim());
+    if last_qualifier.is_empty() {
+        return None;
+    }
+    let end = |qualifier: &str, text: &str| {
+        let text = text.trim();
+        let cell = if text.eq_ignore_ascii_case("#REF!") {
+            None
+        } else {
+            let end = parse_end(text);
+            let sheet = catalog.sheet_named(&unquoted(qualifier.strip_suffix('!')?))?;
+            let row = end.digits.parse().ok().filter(|row| (1..=MAX_ROWS).contains(row))?;
+            Some((sheet, (row, column_number(end.letters).filter(|column| *column <= MAX_COLUMNS)?)))
+        };
+        Some(PairEnd { qualifier: qualifier.to_owned(), text: text.to_owned(), cell })
+    };
+    Some([end(qualifier, first)?, end(last_qualifier, last)?])
+}
+
+/// The pair's text once `moved` gave each end's new qualifier, when it changes, and its new cell, `None` for
+/// `#REF!`; nothing when both ends stay.
+fn write_pair(
+    ends: &[PairEnd; 2],
+    moved: impl Fn(SheetId, (u32, u32)) -> Option<(Option<String>, Option<CellKey>)>,
+) -> Option<String> {
+    let mut changed = false;
+    let mut written = Vec::with_capacity(2);
+    for end in ends {
+        let as_it_was = || format!("{}{}", end.qualifier, end.text);
+        let Some((sheet, at)) = end.cell else {
+            written.push(as_it_was());
+            continue;
+        };
+        let (qualifier, cell) = moved(sheet, at)?;
+        let text = match cell {
+            Some(cell) if qualifier.is_none() && (cell.row(), cell.column()) == at => as_it_was(),
+            Some(cell) => format!(
+                "{}{}",
+                qualifier.as_deref().unwrap_or(&end.qualifier),
+                cell_text(&end.text, cell.row(), cell.column())
+            ),
+            None => format!("{}#REF!", end.qualifier),
+        };
+        changed |= text != as_it_was();
+        written.push(text);
+    }
+    changed.then(|| written.join(":"))
 }
 
 /// A rectangle of one sheet, 1-based and inclusive.
@@ -1132,6 +1226,30 @@ impl Rect {
             && other.top <= self.bottom
             && self.left <= other.right
             && other.left <= self.right
+    }
+
+    /// This range after a band at one of its ends, over its whole width (or height), was cut from `source` and pasted
+    /// at `target` straight above or below (or beside) it: from the band's new place to what is left of the range,
+    /// neither cut nor pasted over. Excel 16.0.20729, engine cases ms-recalcmap-*: with A1 cut to A2 `A1:A3` is `A2:A3`,
+    /// with A2 cut to A4 `A1:A2` is `A1:A4`, and with A1 cut to C1 `A1:D1` is `B1:D1`.
+    fn pulled(self, source: Rect, target: Rect) -> Option<Rect> {
+        let turned = |rect: Rect| Rect { top: rect.left, left: rect.top, bottom: rect.right, right: rect.bottom };
+        let down = |range: Rect, source: Rect, target: Rect| {
+            let covers = source.left == target.left && source.left <= range.left && source.right >= range.right;
+            let (first, last) = (source.top.max(range.top), source.bottom.min(range.bottom));
+            if !covers || first > last || (first == range.top) == (last == range.bottom) {
+                return None;
+            }
+            let (first, last) = ((first + target.top) - source.top, (last + target.top) - source.top);
+            let free = |row: &u32| !(source.top..=source.bottom).contains(row) && !(target.top..=target.bottom).contains(row);
+            // What is left begins or ends beside a band, so only the rows next to one can be its ends.
+            let beside = [range.top, source.bottom + 1, target.bottom + 1];
+            let top = beside.into_iter().filter(|row| (range.top..=range.bottom).contains(row)).filter(free).min();
+            let beside = [range.bottom, source.top.saturating_sub(1), target.top.saturating_sub(1)];
+            let bottom = beside.into_iter().filter(|row| (range.top..=range.bottom).contains(row)).filter(free).max();
+            Some(Rect { top: top.map_or(first, |top| top.min(first)), bottom: bottom.map_or(last, |bottom| bottom.max(last)), ..range })
+        };
+        down(self, source, target).or_else(|| down(turned(self), turned(source), turned(target)).map(turned))
     }
 
     /// This rectangle without the cells of `gone`, when what is left is one rectangle: `gone`
@@ -1228,7 +1346,23 @@ fn move_site(
     units: &[u16],
     anchor: FormulaAnchor,
     mv: &Move,
+    catalog: &dyn ReferenceCatalog,
 ) -> Option<String> {
+    if let Some(ends) = qualified_pair(site, units, catalog) {
+        return write_pair(&ends, |sheet, (row, column)| {
+            let at = Rect { top: row, left: column, bottom: row, right: column };
+            Some(if sheet == mv.source_sheet && at.within(mv.source) {
+                let row = mv.target.top + (row - mv.source.top);
+                let column = mv.target.left + (column - mv.source.left);
+                let qualifier = (mv.source_sheet != mv.target_sheet).then(|| mv.target_qualifier.clone());
+                (qualifier, CellKey::new(mv.target_sheet, row, column).ok())
+            } else if sheet == mv.target_sheet && at.within(mv.target) {
+                (None, None)
+            } else {
+                (None, CellKey::new(sheet, row, column).ok())
+            })
+        });
+    }
     let operand = site.binding.as_ref().ok()?;
     // A structured reference goes on naming its table, wherever the table or the formula goes.
     if site.structured || site.this_row {
@@ -1316,11 +1450,23 @@ fn move_site(
         };
         return write(to, moved, false);
     }
+    let band = matches!(operand.shape, ReferenceShape::Area { .. });
+    if !cross && sheet == mv.source_sheet && band && let Some(pulled) = rect.pulled(mv.source, mv.target) {
+        return write(kept_qualifier, pulled, true);
+    }
     if sheet == mv.target_sheet && rect.within(mv.target) {
         return Some(format!("{kept_qualifier}#REF!"));
     }
-    // A range stays as it is under cells from another workbook (Excel 16.0.20729, 26 December 2026).
-    let gone = if sheet == mv.target_sheet && rect.meets(mv.target) && !mv.from_outside {
+    // A range stays as it is under cells from another workbook (Excel 16.0.20729, 26 December 2026), under cells of
+    // its own, and where the paste begins with it (engine cases ms-shiftends-onto and -widen: `=SUM(Data!A2:A4)`
+    // stays when A3 is cut to A4 and when B2 is cut to A2).
+    let stays = |target: Rect| {
+        !cross && (sheet == mv.source_sheet && rect.meets(mv.source) || target.within(rect))
+            || !cross && rect.without(target).is_some_and(|left| {
+                left.top > rect.top && target.top == rect.top || left.left > rect.left && target.left == rect.left
+            })
+    };
+    let gone = if sheet == mv.target_sheet && rect.meets(mv.target) && !stays(mv.target) && !mv.from_outside {
         Some(mv.target)
     } else if cross && sheet == mv.source_sheet && rect.meets(mv.source) {
         Some(mv.source)
@@ -2763,6 +2909,15 @@ mod tests {
         assert_eq!(t("SUM(A4:A6)", &delete), "SUM(A3:A4)");
         assert_eq!(t("Sheet1!B3*2", &delete), "Sheet1!#REF!*2");
         assert_eq!(t("SUM(3:4)", &delete), "SUM(#REF!)");
+        // The sheet's last row stays the end of a range (Excel 16.0.20729, engine cases ms-shiftends-*).
+        assert_eq!(t("SUM(A5:A1048576)", &delete), "SUM(A3:A1048576)");
+        assert_eq!(t("ROWS(A1048576:A1048576)", &delete), "ROWS(A1048574:A1048576)");
+        assert_eq!(t("ROWS(1048576:1048576)", &delete), "ROWS(1048574:1048576)");
+        assert_eq!(t("A1048576", &delete), "A1048574");
+        // Two ends with their sheet are two cells.
+        assert_eq!(t("SUM(Sheet1!A3:Sheet1!A6)", &delete), "SUM(Sheet1!#REF!:Sheet1!A4)");
+        assert_eq!(t("SUM(Sheet1!A6:Sheet1!A2)", &delete), "SUM(Sheet1!A4:Sheet1!A2)");
+        assert_eq!(t("Sheet1!A5:Sheet1!A1048576", &delete), "Sheet1!A3:Sheet1!A1048574");
         let on_two = rows(two, "insert", 1, 1);
         assert_eq!(t("B3+Sheet2!B3", &on_two), "B3+Sheet2!B4");
         let columns = StructuralEdit::Insert {
@@ -2978,7 +3133,33 @@ mod tests {
         assert_eq!(moved("SUM(B2:C3)", one).as_deref(), Some("SUM(E5:F6)"));
         assert_eq!(moved("SUM(B2:D3)", one), None, "a range partly moved stays");
         assert_eq!(moved("A1+D4", one), None);
+        // Excel 16.0.20729, engine cases ms-shiftends-onto, -widen and -split.
+        assert_eq!(moved("SUM(Sheet1!B2:Sheet1!B9)", one).as_deref(), Some("SUM(Sheet1!E5:Sheet1!B9)"));
+        assert_eq!(moved("SUM(Sheet1!E5:Sheet1!B9)", one).as_deref(), Some("SUM(Sheet1!#REF!:Sheet1!B9)"));
+        assert_eq!(moved("SUM(E5:E8)", one), None, "the paste begins with the range");
+        assert_eq!(moved("SUM(E4:E6)", one).as_deref(), Some("SUM(E4:E4)"));
         assert_eq!(moved("SUM(2:3)+SUM(B:C)", one), None);
+        // Excel 16.0.20729, engine cases ms-recalcmap-*: an end of a range that moves along it takes the range with it.
+        let along = |from: (u32, u32), to: (u32, u32), rows: u32, text: &str| {
+            let edit = StructuralEdit::MoveCells {
+                area: GridArea::new(at(one, from.0, from.1), at(one, from.0 + rows - 1, from.1)).unwrap(),
+                to: at(one, to.0, to.1),
+                source_name: "Sheet1".to_owned(),
+                target_name: "Sheet1".to_owned(),
+            };
+            transform_formula(text, at(one, 10, 9), &edit, &catalog)
+        };
+        for (from, to, rows, text, now) in [
+            ((1, 1), (2, 1), 1, "SUM(A1:A2)", "SUM(A2:A2)"),
+            ((1, 1), (3, 1), 2, "SUM(A1:A3)", "SUM(A3:A4)"),
+            ((1, 1), (3, 1), 2, "SUM(A1:A5)", "SUM(A3:A5)"),
+            ((2, 1), (4, 1), 1, "SUM(A1:A2)", "SUM(A1:A4)"),
+            ((2, 1), (1, 1), 2, "SUM(A1:A3)", "SUM(A1:A2)"),
+            ((2, 1), (1, 1), 1, "SUM(A2:A3)", "SUM(A1:A3)"),
+            ((1, 1), (1, 3), 1, "SUM($A$1:$D$1)", "SUM($B$1:$D$1)"),
+        ] {
+            assert_eq!(along(from, to, rows, text).as_deref(), Some(now), "{text} {from:?} to {to:?}");
+        }
         assert_eq!(moved("Sheet1!B2", two).as_deref(), Some("Sheet1!E5"));
         assert_eq!(moved("B2", two), None, "Sheet2's B2 did not move");
         // A defined name moves with the cells only when it holds every coordinate absolute.

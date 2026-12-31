@@ -43,8 +43,12 @@ pub fn written_references(text: &str, sheet: &dyn Fn(&str) -> Option<String>) ->
                 let ends: Vec<_> = node.child_nodes().collect();
                 if let [first, last] = ends[..]
                     && let (Some(first), Some(last)) = (end_token(first), end_token(last))
-                    && let Some((low, high)) = ordered_ends(first.text(), last.text())
+                    && let Some((mut low, mut high)) = ordered_ends(first.text(), last.text())
                 {
+                    // `Data!A4:Data!A2` is two cells and keeps their order (engine case ms-shiftends-reverse).
+                    if ends[1].kind() == SyntaxKind::QualifiedReferenceExpr {
+                        (low, high) = (first.text().to_owned(), last.text().to_owned());
+                    }
                     write(first, low.to_ascii_uppercase());
                     write(last, high.to_ascii_uppercase());
                 }
@@ -206,7 +210,7 @@ mod tests {
             ("=H14:H$13", "=H$13:H14"),
             ("=SUM(d$9:$c3)", "=SUM($C3:D$9)"),
             ("=SUM($d:b)", "=SUM(B:$D)"),
-            ("=SUM(Data!C7:Data!C3)", "=SUM(Data!C3:Data!C7)"),
+            ("=SUM(data!c7:data!c3)", "=SUM(Data!C7:Data!C3)"),
             ("=S1!a2+1", "='S1'!A2+1"),
             ("='my sheet'!A2*2", "='My Sheet'!A2*2"),
             ("='data'!C7:C3", "=Data!C3:C7"),
@@ -225,7 +229,7 @@ mod tests {
         ] {
             assert_eq!(written_references(typed, &sheet).as_deref(), Some(written), "{typed}");
         }
-        for kept in ["=SUM(A1:B2)", "=Data!Rate", "=Other!A1", "=\"b1:a1\"", "=LOG10(3)", "=A$2:$A2", "=[1]data!A1"] {
+        for kept in ["=SUM(A1:B2)", "=SUM(Data!C7:Data!C3)", "=Data!Rate", "=Other!A1", "=\"b1:a1\"", "=LOG10(3)", "=A$2:$A2", "=[1]data!A1"] {
             assert_eq!(written_references(kept, &sheet), None, "{kept}");
         }
     }

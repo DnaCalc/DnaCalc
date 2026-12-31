@@ -42,7 +42,9 @@ fn address_name_is_reference(units: &[u16]) -> bool {
     use super::a1_refs::{A1ReferenceNotation, parse_a1_reference};
     // Reference tokens are ASCII. Lossy conversion here affects no emitted
     // text and cannot turn a non-ASCII unit into an ASCII reference character.
-    let name = String::from_utf16_lossy(units).to_ascii_uppercase();
+    // A digit of another script counts for the digit it is (engine cases ms-refspell-quote* and -ch*).
+    let name = String::from_utf16_lossy(units);
+    let name = crate::value_text::with_ascii_digits(&name).to_ascii_uppercase();
     let cell = |token: &str| {
         parse_a1_reference(token).is_some_and(|reference| {
             reference.notation == A1ReferenceNotation::Rect
@@ -78,21 +80,20 @@ fn address_name_is_reference(units: &[u16]) -> bool {
     // Defined-name ambiguity uses a leading R1C1 axis token. A dot immediately
     // after its digits instead makes a dotted name token. The suffix need not
     // itself form a reference (R1foo and C1R0 still require quoting).
+    after_leading_axis(&name).is_some_and(|tail| !tail.starts_with('.') || tail.starts_with(".R1C1"))
+}
+
+/// What follows the R1C1 row or column that `name`, in capitals, begins with: `foo` in `R1FOO`, nothing in `C1`.
+pub fn after_leading_axis(name: &str) -> Option<&str> {
     let (rest, limit) = if let Some(rest) = name.strip_prefix("RC") {
         (rest, 16_384)
     } else if let Some(rest) = name.strip_prefix('R') {
         (rest, 1_048_576)
-    } else if let Some(rest) = name.strip_prefix('C') {
-        (rest, 16_384)
     } else {
-        return false;
+        (name.strip_prefix('C')?, 16_384)
     };
-    let count = rest.bytes().take_while(u8::is_ascii_digit).count();
-    count > 0
-        && (!rest[count..].starts_with('.') || rest[count..].starts_with(".R1C1"))
-        && rest[..count]
-            .parse::<u32>()
-            .is_ok_and(|number| (1..=limit).contains(&number))
+    let (number, tail) = rest.split_at(rest.bytes().take_while(u8::is_ascii_digit).count());
+    number.parse::<u32>().is_ok_and(|number| (1..=limit).contains(&number)).then_some(tail)
 }
 
 /// Whether the character `ch` may stand in a name, first (`initial`) or later: Excel's name
