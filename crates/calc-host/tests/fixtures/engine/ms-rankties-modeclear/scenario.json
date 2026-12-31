@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rankties-modeclear",
+  "shape": [
+    "rankties"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "MODE.MULT function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/mode-mult-function",
+    "statement": "MODE.MULT returns a vertical array of the most frequent values. Check which entries spill and in which order after editing the sample."
+  },
+  "description": "Clear the second of two modes and recalculate the spill readers.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=MODE.MULT({10;20;20;10})",
+          "D1": "=SUM(A1#)",
+          "D2": "=ISBLANK(A2)",
+          "D3": "=A2",
+          "D4": "=IFERROR(ERROR.TYPE(A1),0)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["clear","Grid!A2"],
+    ["calculate-range","Grid!D1:D4"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

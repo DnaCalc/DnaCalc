@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rankties-apart",
+  "shape": [
+    "rankties"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Evaluation order of competing arrays",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/recalc.rs#L3071-L3081",
+    "statement": "The engine describes evaluating competing spills in order. Test which formula fills a shared cell after both sizes change."
+  },
+  "description": "Move the horizontal result out of the path of the vertical result.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "D1": 1,
+          "B1": "=SEQUENCE(D1,1,10)+0*A3",
+          "A3": "=SEQUENCE(1,3-D1,100)",
+          "B4": "=B2",
+          "B5": "=B3"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!D1",2],
+    ["calculate"],
+    ["set","Grid!D1",1],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

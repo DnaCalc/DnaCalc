@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rankties-partial",
+  "shape": [
+    "rankties"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Obstructed spill ranges",
+    "url": "https://support.microsoft.com/en-us/excel/how-to-correct-a-spill-error",
+    "statement": "A nonempty cell can obstruct a spill. Check the anchor and its dependents after clearing a spill child without entering any value."
+  },
+  "description": "Clear from the middle of the result through the first empty cell below it.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SEQUENCE(3)",
+          "D1": "=SUM(A1#)",
+          "D2": "=ISBLANK(A2)",
+          "D3": "=A2",
+          "D4": "=IFERROR(ERROR.TYPE(A1),0)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["clear","Grid!A2:A4"],
+    ["calculate-range","Grid!D1:D4"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rankties-all",
+  "shape": [
+    "rankties"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Comparing sort keys",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/arrays.rs#L675-L699",
+    "statement": "The comparator requests a later key only after earlier keys tie. Test whether a formula that supplies its own tiebreaker can recalculate when the first keys differ."
+  },
+  "description": "Link a three-row sorted spill to its own second key and total the result.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "B1": 10,
+          "B2": 20,
+          "B3": 30,
+          "D2": 15,
+          "D3": 25,
+          "F1": "=D1*2",
+          "G1": "=SORTBY(B1:B3,A1:A3,1,D1:D3,1)",
+          "D1": "=G1",
+          "F2": "=SUM(G1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",1],
+    ["calculate"],
+    ["set","Grid!A2",2],
+    ["set","Grid!B1",12],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
