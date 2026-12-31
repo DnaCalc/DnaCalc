@@ -151,7 +151,7 @@ impl HostState {
             self.resolve_reference_text(cell, &data_text)
             && data.cell_count() <= 10_000
         {
-            let mut values = self.sparkline_numbers(data, group.hidden);
+            let points = self.sparkline_numbers(data, group.hidden);
             let mut dates = Vec::new();
             if group.date_axis
                 && let Some(text) = group.dates.as_deref()
@@ -163,10 +163,11 @@ impl HostState {
                     )
                 && range.cell_count() <= 10_000
             {
-                dates = self.sparkline_numbers(range, group.hidden);
-                dates.resize(values.len(), None);
-                values.truncate(dates.len());
+                // Each point has the date at its own place in the range, whichever other points are hidden.
+                let mut every = self.sparkline_numbers(range, group.hidden).into_iter().map(Option::flatten);
+                dates = points.iter().map(|point| (point, every.next().flatten())).filter(|(point, _)| point.is_some()).map(|(_, date)| date).collect();
             }
+            let values = points.into_iter().flatten().collect();
             return Some(SparklineView {
                 cell,
                 values,
@@ -262,33 +263,28 @@ impl HostState {
         text
     }
 
-    /// The numbers of `area` cell by cell in reading order (anything else an empty point), the cells of hidden rows
-    /// and columns left out unless `hidden` (the group's `displayHidden`).
+    /// The numbers of `area` cell by cell in reading order (anything else an empty point); `None` for a cell in a hidden
+    /// row or column unless `hidden` (the group's `displayHidden`).
     fn sparkline_numbers(
         &self,
         area: calc_doc_model::value::GridArea,
         hidden: bool,
-    ) -> Vec<Option<f64>> {
+    ) -> Vec<Option<Option<f64>>> {
         let sheet = sheet_of(area);
         let layouts = self.model.definitions().axis_layouts();
         let shown = |axis, index| hidden || !layouts.get(sheet, axis, index).hidden();
         let (first, last) = (area.first(), area.last());
         (first.row()..=last.row())
-            .filter(|&row| shown(calc_doc_model::Axis::Rows, row))
-            .flat_map(|row| {
-                (first.column()..=last.column())
-                    .filter(move |&c| shown(calc_doc_model::Axis::Columns, c))
-                    .map(move |column| (row, column))
-            })
+            .flat_map(|row| (first.column()..=last.column()).map(move |column| (row, column)))
             .filter_map(|(row, column)| CellKey::new(sheet, row, column).ok())
             .map(|at| {
-                match crate::conditional::cell_value(self, at)
-                    .as_ref()
-                    .map(|v| v.core_ref())
-                {
-                    Some(CoreRef::Number(n)) => Some(n),
-                    _ => None,
+                if !shown(calc_doc_model::Axis::Rows, at.row()) || !shown(calc_doc_model::Axis::Columns, at.column()) {
+                    return None;
                 }
+                Some(crate::conditional::cell_value(self, at).as_ref().and_then(|v| match v.core_ref() {
+                    CoreRef::Number(n) => Some(n),
+                    _ => None,
+                }))
             })
             .collect()
     }
