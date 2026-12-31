@@ -79,7 +79,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [The same filter on two tables leaves 48 instead of 5](second-filter.md) until the second filter is applied again or calculation is rebuilt | DNA Calc 8404e2875 |
 | Open | [A page add-in disappears when passed through LET or LAMBDA](page-value.md) and IFERROR gives 0 instead of 47 | DNA Calc 588c3093f |
 | Open | [A space changes which code a filter finds](filter-tilde.md), giving a subtotal of 12 instead of 24 with the right row count | DNA Calc 851ef0fbf |
-| Open | [Ticking either 7 in a filter selects both](filter-code-ticks.md) when one is a number and the other is text. Both choices keep 11 and 29 and save a subtotal of 40 | DNA Calc 09dd44037 |
+| Open | [Ticking either 7 in a filter selects both](filter-code-ticks.md) when one is a number and the other is text. [Confirming a Wednesday filter without changes](filter-code-ticks.md#a-wednesday-filter-can-keep-monday) lets Monday through on Reapply, saving 40 instead of 29 | DNA Calc 09dd44037 |
 | Repaired [7b845bb04][batch] | [COUNT gives zero for a named range across sheets](named-span.md) even when the direct reference counts four numbers | DNA Calc ef08af54e |
 | Open | [Changing a caption changes the text of VBA code on reopen](form-caption.md) in a standalone Windows-1252 form | CalcForms 3c6bba2 |
 | Open | [Pasting a table heading and formula together keeps the old number](paste-header.md) in manual mode if the heading is Total and the old formula uses SUBTOTAL | DNA Calc 8404e2875 |

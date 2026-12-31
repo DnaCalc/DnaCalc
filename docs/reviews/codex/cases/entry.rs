@@ -2197,10 +2197,30 @@ fn sparkline_after_collapse() {
     assert_eq!((collapsed.values, collapsed.max), (vec![Some(8.), Some(19.), Some(23.)], 23.));
 }
 
+fn survey_filter(h: &SkinHost, sheet: Sheet) -> (Vec<(String, bool)>, Vec<u32>, f64) {
+    use calc_skin::query::Query;
+    let p = h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let q = query::ColumnEntries { at: Key(sheet.0, sheet.1, 1, 1), use_validation: true };
+    let choices = query::ColumnEntries::decode(p.ask(q.request(), BUDGET).unwrap()).unwrap().body.filter.unwrap();
+    let geometry = query::Geometry::decode(p.ask(query::Geometry { sheet }.request(), BUDGET).unwrap()).unwrap().body;
+    let shown = (2..=4).filter(|r| !geometry.rows.iter().any(|row| row.0 == *r && row.2)).collect::<Vec<_>>();
+    let total = h.with_session(SelectionCause::Open, |b| calculated(b, CellKey::new(b.host().sheets()[0].id(), 1, 4).unwrap()));
+    assert_eq!(total, shown.iter().map(|&r| [11., 29., 53.][r as usize - 2]).sum::<f64>());
+    (choices.values, shown, total)
+}
+
+fn reopen_survey(host: &SkinHost) -> SkinHost {
+    let mut bytes = Vec::new();
+    host.with_session(SelectionCause::Open, |b| b.save_copy(&Default::default(), &mut bytes).unwrap());
+    let mut back = HostSession::open(Arc::new(MemorySource::new(bytes)), &Default::default(), Default::default()).unwrap();
+    assert!(back.dispatch(calc_host::SkinIntent::Rebuild).accepted());
+    while back.has_pending_calculation() { back.advance_calculation(); }
+    SkinHost::new(back)
+}
+
 // An arrow can combine equal codes in one choice. If it offers two boxes, either tick must stick.
 #[test]
 fn filter_code_ticks() {
-    use calc_skin::query::Query;
     let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
     let mut selections = Vec::new();
     for code in ["=\"07\"", "=7", "=\"7\""] {
@@ -2217,16 +2237,7 @@ fn filter_code_ticks() {
         data.push(Change::Model(ModelChange::Enter { at: at(1, 4), text: "=SUBTOTAL(109,B2:B4)".into(), over: false }));
         commit(data).unwrap();
         commit(vec![Change::Model(ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(4, 2)) })]).unwrap();
-        let read = |h: &SkinHost| {
-            let p = connect(h);
-            let q = query::ColumnEntries { at: at(1, 1), use_validation: true };
-            let choices = query::ColumnEntries::decode(p.ask(q.request(), BUDGET).unwrap()).unwrap().body.filter.unwrap();
-            let geometry = query::Geometry::decode(p.ask(query::Geometry { sheet }.request(), BUDGET).unwrap()).unwrap().body;
-            let shown = (2..=4).filter(|r| !geometry.rows.iter().any(|row| row.0 == *r && row.2)).collect::<Vec<_>>();
-            let total = h.with_session(SelectionCause::Open, |b| calculated(b, CellKey::new(b.host().sheets()[0].id(), 1, 4).unwrap()));
-            assert_eq!(total, shown.iter().map(|&r| [11., 29., 53.][r as usize - 2]).sum::<f64>());
-            (choices.values, shown, total)
-        };
+        let read = |h: &SkinHost| survey_filter(h, sheet);
         let original = read(&host);
         assert_eq!(original.2, 93.);
         for (index, (value, _)) in original.0.iter().enumerate().filter(|(_, item)| item.0 != "Pine") {
@@ -2245,16 +2256,70 @@ fn filter_code_ticks() {
             port.run(Operation::Redo).unwrap();
             while host.advance() {}
             assert_eq!(read(&host), filtered);
-            let mut bytes = Vec::new();
-            host.with_session(SelectionCause::Open, |b| b.save_copy(&Default::default(), &mut bytes).unwrap());
-            let mut back = HostSession::open(Arc::new(MemorySource::new(bytes)), &Default::default(), Default::default()).unwrap();
-            assert!(back.dispatch(calc_host::SkinIntent::Rebuild).accepted());
-            while back.has_pending_calculation() { back.advance_calculation(); }
-            assert_eq!(read(&SkinHost::new(back)), filtered);
+            assert_eq!(read(&reopen_survey(&host)), filtered);
             port.run(Operation::Undo).unwrap();
             while host.advance() {}
             assert_eq!(read(&host), original);
         }
     }
     for (chosen, checked) in selections { assert_eq!(checked, [chosen]); }
+}
+
+// A search found only the text Wed. Does confirming the same list make Monday pass too?
+#[test]
+fn filter_wednesday() {
+    let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    for last in ["46021", "46023"] {
+        let (host, sheet) = blank();
+        let port = connect(&host);
+        let mut commit = edits(&host, &port);
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let read = |h: &SkinHost| survey_filter(h, sheet);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        commit(vec![
+            put(1, 1, "Seen"), put(1, 2, "Birds"), put(1, 4, "=SUBTOTAL(109,B2:B4)"),
+            put(2, 1, "46022"), put(2, 2, "11"), put(3, 1, "=\"Wed\""), put(3, 2, "29"),
+            put(4, 1, last), put(4, 2, "53"),
+        ]).unwrap();
+        commit(vec![Change::Model(ModelChange::FormatCells {
+            areas: vec![Area(at(2, 1), at(2, 1)), Area(at(4, 1), at(4, 1))],
+            format: Box::new(CellFormatting { number_format: Some("ddd".into()), ..Default::default() }),
+        })]).unwrap();
+        commit(vec![Change::Model(ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(4, 2)) })]).unwrap();
+        let choose = |values| Change::Model(ModelChange::SetColumnFilter { at: at(1, 1), values, blank: false, clear: false });
+        let original = read(&host);
+        assert_eq!(original.2, 93.);
+        let found: Vec<_> = original.0.into_iter().filter_map(|(v, _)| (v == "Wed").then_some(v)).collect();
+        assert_eq!(found, ["Wed"]);
+        commit(vec![choose(found)]).unwrap();
+        let filtered = read(&host);
+        let results = [false, true].map(|confirm| {
+            let copy = reopen_survey(&host);
+            let before = read(&copy);
+            assert_eq!(before, filtered);
+            if confirm {
+                let p = connect(&copy);
+                let values = before.0.into_iter().filter_map(|(v, tick)| tick.then_some(v)).collect();
+                edits(&copy, &p)(vec![choose(values)]).unwrap();
+            }
+            let h = reopen_survey(&copy);
+            assert_eq!(read(&h), filtered);
+            let p = connect(&h);
+            let mut edit = edits(&h, &p);
+            edit(vec![put(2, 1, "46020")]).unwrap();
+            let changed = read(&h);
+            p.run(Operation::Undo).unwrap();
+            while h.advance() {}
+            assert_eq!(read(&h), filtered);
+            p.run(Operation::Redo).unwrap();
+            while h.advance() {}
+            assert_eq!(read(&h), changed);
+            edit(vec![Change::Model(ModelChange::ReapplyFilter { at: at(1, 1) })]).unwrap();
+            let result = read(&h);
+            assert_eq!(read(&reopen_survey(&h)), result);
+            println!("A4={last}, confirm={confirm}, after search {filtered:?}, after Monday and Reapply {result:?}");
+            result.2
+        });
+        assert_eq!(results, [29., 29.]);
+    }
 }
