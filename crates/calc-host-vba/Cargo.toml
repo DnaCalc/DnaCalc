@@ -26,6 +26,10 @@ cfb = "=0.10.0"
 serde = { version = "=1.0.229", features = ["derive"] }
 toml = "=1.1.8"
 
+# The names of a Mac's files with their accents whole (macro_files.rs).
+[target.'cfg(target_os = "macos")'.dependencies]
+icu_normalizer = { version = "=2.3.0", default-features = false, features = ["compiled_data"] }
+
 # Where Windows has the Documents folder.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "=0.61.2", features = ["Win32_System_Com", "Win32_UI_Shell"] }

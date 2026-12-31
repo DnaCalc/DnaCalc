@@ -933,6 +933,7 @@ dependencies = [
  "calc-vba",
  "calcvba-ovba",
  "cfb",
+ "icu_normalizer",
  "miniz_oxide 0.8.9",
  "serde",
  "serde_json",
