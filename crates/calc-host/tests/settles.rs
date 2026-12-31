@@ -291,3 +291,21 @@ fn two_lists_exchange_cells_while_one_reads_the_other() {
     ];
     assert_eq!(after_each(&entries, 3, &["B1", "A2", "B2"]), ["1 5 2", "Spill Spill Spill", "1 5 6"]);
 }
+
+/// The list that waits for room can be a reference too, and lists that read each other's values stay on a circle.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_reference_waits_for_room_too_and_a_circle_of_values_stays() {
+    let entries = [
+        ("H1", "5"),
+        ("I1", "6"),
+        ("D1", "2"),
+        ("A2", "=H1:INDEX(H1:I1,3-D1)"),
+        ("B1", "=SEQUENCE(D1)+0*A2"),
+        ("D1", "1"),
+        ("D1", "2"),
+    ];
+    assert_eq!(after_each(&entries, 4, &["B1", "A2", "B2"]), ["1 5 2", "1 5 6", "1 5 2"]);
+    let entries = [("D1", "2"), ("A2", "=SEQUENCE(1,3-D1,5)+0*B1"), ("B1", "=SEQUENCE(D1)+0*A2"), ("D1", "1")];
+    assert_eq!(after_each(&entries, 2, &["B1", "A2"]), ["0* 5*"; 2]);
+}
