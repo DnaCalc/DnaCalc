@@ -12414,6 +12414,30 @@ fn dc_2y7n7__a_filter_keeps_the_text_of_the_region_without_padding() {
     }
 }
 
+/// A condition takes in the rows right below the list, so the list of values names what they hold: a choice from it hid a
+/// row that it had not shown (review of 1 January 2027).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_filter_lists_the_rows_below_that_it_takes_in() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let hidden = || ask(&operator, query::Geometry { sheet }).rows.into_iter().filter(|row| row.2).map(|row| row.0).collect::<Vec<_>>();
+    let list = || ask(&operator, query::ColumnEntries { at: at(1), use_validation: true }).filter.unwrap().values;
+    let named = |values: &[(&str, bool)]| values.iter().map(|(text, on)| ((*text).to_owned(), *on)).collect::<Vec<_>>();
+    operator.commit(batch(1, (1..).zip(["Part", "Axle", "Bolt", "Cap"]).map(|(row, text)| enter(at(row), text)).collect())).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::ToggleAutoFilter { selected: Area(at(1), at(4)) })).unwrap();
+    operator.commit(batch(3, vec![enter(at(5), "Dowel"), enter(at(7), "Elbow")])).unwrap();
+    assert_eq!(list(), named(&[("Axle", true), ("Bolt", true), ("Cap", true), ("Dowel", true)]));
+    let values = ["Axle", "Cap", "Dowel"].map(String::from).to_vec();
+    operator.commit(revised(4, stamp(), ModelChange::SetColumnFilter { at: at(1), values, blank: false, clear: false })).unwrap();
+    assert_eq!(hidden(), [3]);
+    operator.commit(batch(5, vec![enter(at(6), "Flange")])).unwrap();
+    // Now the next row reaches the last one, and none of the two is chosen.
+    assert_eq!(list(), named(&[("Axle", true), ("Bolt", false), ("Cap", true), ("Dowel", true), ("Elbow", false), ("Flange", false)]));
+}
+
 /// OK in a filter's list with the boxes as they were leaves the filter as it was. A date that the filter let through by
 /// its text did not become a whole year (docs/reviews/codex/filter-code-ticks.md).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
