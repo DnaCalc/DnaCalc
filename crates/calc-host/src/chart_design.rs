@@ -1572,7 +1572,9 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
     } else if was_modern && held.title.as_deref() == Some("Chart Title") {
         (None, true)
     } else {
-        (held.title.clone(), shown.is_some() && held.title.is_none())
+        let title = if held.title_formula.is_some() { shown.clone() } else { held.title.clone() };
+        let automatic = shown.is_some() && title.is_none();
+        (title, automatic)
     };
     let new = chart::NewChart {
         anchor: held.anchor,
@@ -1631,6 +1633,8 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
             part: if in_file { fresh.part.clone() } else { held.part.clone() },
             drawing_id: if in_file { Some(host.next_drawing_id(sheet)) } else { held.drawing_id },
             unique_next: unique,
+            // The files of the charts of 2016 get their title's text alone.
+            title_formula: held.title_formula.clone().filter(|_| !new_modern),
             title,
             auto_title_deleted,
             legend: held.legend.clone().map(|at| if new_modern && at == "tr" { "r".into() } else { at }),
@@ -1656,7 +1660,8 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
         let Some(old) = primary_axis(held, vertical).cloned() else { continue };
         let Some(id) = primary_axis(&changed, vertical).map(|axis| axis.id) else { continue };
         if let Some(axis) = changed.axes.iter_mut().find(|axis| axis.id == id) {
-            (axis.title, axis.deleted) = (old.title, old.deleted);
+            axis.title = host.shown_axis_title(sheet, &old);
+            (axis.title_formula, axis.deleted) = (old.title_formula.filter(|_| !new_modern), old.deleted);
         }
         if changed.part != held.part && let Some(style) = held_text.remove(&format!("axis:{}", old.id)) {
             changed.element_text.insert(format!("axis:{id}"), style);
