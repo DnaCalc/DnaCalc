@@ -183,6 +183,36 @@ fn whole_numbers_and_choices_have_changes() {
 }
 
 /// A search that goes down the slopes finds the least squares of a line through points.
+/// What is multiplied by zero has no slope just there, but its jump counts as soon as the other factor moves.
+#[test]
+fn a_jump_is_told_where_the_other_factor_is_zero() {
+    let book = typed(&[
+        ("A1", "0"), ("A2", "3"), ("A3", "0"), ("A4", "1"), ("B1", "=IF(A1<>0,20,-3)"), ("B2", "7"), ("B3", "=IF(A4<>1,20,-3)"), ("D1", "20"), ("E1", "0"),
+        ("C1", "=A1*B1"), ("C2", "=SUMPRODUCT(A1:A2,B1:B2)"), ("C3", "=A1/B1"), ("C4", "=PRODUCT(A1,B1)"), ("C5", "=2+A1*(B1+1)"), ("C6", "=MAX(5,B1)"),
+        ("C7", "=A4^B3"), ("C8", "=C1+1"), ("C9", "=LET(x,A1,x*B1)"),
+        ("F1", "=A1*D1"), ("F2", "=SUMPRODUCT(A1:A2,D1:D2)"), ("F3", "=E1*B1+A1*20"),
+    ]);
+    let results = ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "F1", "F2", "F3"];
+    let inputs = [("A1", 0.0), ("A2", 3.0), ("A3", 0.0), ("A4", 1.0)];
+    point(&book, &inputs, &results, |point| {
+        for (result, cell) in results.iter().enumerate() {
+            let mut weights = vec![0.0; results.len()];
+            weights[result] = 1.0;
+            let (input, jumps) = if *cell == "C7" { (3, "B3") } else { (0, "B1") };
+            let mut direction = [0.0; 4];
+            direction[input] = 1.0;
+            for slope in [point.backward(&weights).swap_remove(input), point.forward(&direction).swap_remove(result)] {
+                if cell.starts_with('C') {
+                    assert!(matches!(slope, Slope::Doubtful { at: found, .. } if found == at(&book, jumps)), "{cell} {slope:?}");
+                } else {
+                    // Here the other factor stays zero, or nothing jumps.
+                    assert!(matches!(slope, Slope::By { slope: 20.0, .. }), "{cell} {slope:?}");
+                }
+            }
+        }
+    });
+}
+
 #[test]
 fn a_search_by_slopes_finds_a_known_answer() {
     let mut cells: Vec<(String, String)> = vec![("A1".into(), "0".into()), ("A2".into(), "0".into())];

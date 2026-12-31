@@ -46,6 +46,8 @@ pub struct LocalSlopes {
     pub value: f64,
     /// Each cell that it reads and that moves, with the slope.
     pub cells: Vec<(CellKey, f64)>,
+    /// Of `cells`, those that change the value when they move, also where the slope is zero just here.
+    pub reach: Vec<bool>,
     /// At a tie the slope isn't the same to both sides.
     pub doubtful: bool,
     /// A condition decides what counts.
@@ -181,6 +183,7 @@ impl FormulaInstance {
         for (slot, cell) in found.cells.iter_mut().enumerate() {
             cell.1 = last.slopes[slot];
         }
+        found.reach = last.reach[..found.cells.len()].to_vec();
         Some(found)
     }
 
