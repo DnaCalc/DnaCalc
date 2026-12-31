@@ -263,9 +263,11 @@ impl HostSession {
     /// Makes the links that the formulas of `intent` need and the workbook does not have.
     pub(crate) fn link_entered(&mut self, intent: &SkinIntent) {
         let mut named = Vec::new();
+        let mut numbered = Vec::new();
         let mut text = |text: &str| {
             if text.starts_with('=') && text.contains('[') {
                 named.extend(calc_fml::array_form::named_books(text));
+                numbered.extend(calc_fml::array_form::numbered_books(text));
             }
         };
         let mut read = |edits: &[crate::CellEdit]| {
@@ -275,12 +277,21 @@ impl HostSession {
                         text(&format!("={}", formula.text().to_string_lossy()));
                     }
                     crate::CellEdit::SetName { formula: Some(formula), .. } => text(&format!("={}", formula.trim_start_matches('='))),
+                    // A name with a comment, or one that is there already.
+                    crate::CellEdit::RestoreNames(names) => {
+                        for record in names.iter().flat_map(|name| &name.records) {
+                            text(&format!("={}", record.definition.formula.trim_start_matches('=')));
+                        }
+                    }
                     _ => {}
                 }
             }
         };
         match intent {
             SkinIntent::Edit { edits } => read(edits),
+            SkinIntent::Command(crate::WorkbookCommand::Name(crate::NameEdit { formula: Some(formula), .. })) => {
+                text(&format!("={}", formula.trim_start_matches('=')));
+            }
             SkinIntent::Command(crate::WorkbookCommand::Paste(plan)) => read(plan.edits()),
             SkinIntent::EnterCell { text: entry, .. } | SkinIntent::EnterCellAndLayout { text: entry, .. } => text(entry),
             SkinIntent::EnterEntries { entries, .. } => entries.iter().for_each(|(_, entry)| text(entry)),
@@ -288,15 +299,37 @@ impl HostSession {
         }
         named.sort();
         named.dedup();
+        // A sheet that nothing has read yet of a workbook that is linked already.
+        let books = self.host.model.definitions();
+        numbered.retain(|(number, sheet)| {
+            books.external_book(*number).is_some_and(|book| book.sheets.iter().any(|own| !own.cached && same_name(&own.name, sheet)))
+        });
+        numbered.sort();
+        numbered.dedup();
         // What is entered is written for the workbooks as they are now, as the rest is from here on.
-        if !named.is_empty() && self.links_behind() {
+        if !(named.is_empty() && numbered.is_empty()) && self.links_behind() {
             self.follow_links();
+        }
+        for (number, sheet) in numbered {
+            self.link_sheet(number, &sheet);
         }
         for (folder, file, sheet) in named {
             if !self.host.model.definitions().workbook_name().is_some_and(|own| same_name(split(own).1, &file)) {
                 self.link_book(&folder, &file, &sheet);
             }
         }
+    }
+
+    /// Takes in a sheet of the open workbook that the link `number` goes to.
+    fn link_sheet(&mut self, number: u32, sheet: &str) {
+        let mut books = self.host.model.definitions().all_external_books().to_vec();
+        let Some(&(source, ..)) = self.followed.taken.get(&number) else { return };
+        let Some(open) = self.open_beside().into_iter().find(|open| open.id == source) else { return };
+        let sheets = open.look(|source| self.link_sheets(Some(number), &books, &source.host, sheet)).unwrap_or_default();
+        let Some(book) = books[number as usize - 1].as_mut().filter(|_| !sheets.is_empty()) else { return };
+        let changed = sheets.iter().filter(|own| same_name(&own.name, sheet)).filter_map(|own| own.id).collect();
+        book.sheets = sheets;
+        self.set_external_books(books, &changed);
     }
 
     fn link_book(&mut self, folder: &str, file: &str, sheet: &str) {

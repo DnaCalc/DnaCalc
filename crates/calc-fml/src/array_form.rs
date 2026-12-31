@@ -304,6 +304,16 @@ pub fn named_books(formula: &str) -> Vec<(String, String, String)> {
     tree.tokens().iter().filter_map(|token| book_of(token)).filter(|(folder, book, _)| !folder.is_empty() || book.parse::<u32>().is_err()).collect()
 }
 
+/// The link and sheet of each workbook that a stored formula names by the number of a link.
+pub fn numbered_books(formula: &str) -> Vec<(u32, String)> {
+    if !formula.contains('[') {
+        return Vec::new();
+    }
+    let tree = crate::parse_formula(formula);
+    let numbered = |(folder, book, sheet): (String, String, String)| Some((folder.is_empty().then(|| book.parse().ok()).flatten()?, sheet));
+    tree.tokens().iter().filter_map(|token| book_of(token)).filter_map(numbered).collect()
+}
+
 /// A stored formula with the workbooks that it names by the number of a link written as Excel shows them, `book` giving
 /// the folder (none for an open workbook) and file of each. `None` when nothing changes.
 pub fn with_book_names(formula: &str, book: &dyn Fn(u32) -> Option<(String, String)>) -> Option<String> {
