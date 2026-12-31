@@ -624,7 +624,26 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             }
             return Some(Shape::Array);
         }
-        if file_form.base(args.len())? {
+        let several = file_form.base(args.len())?;
+        // OFFSET and INDIRECT give cells: `=TYPE(@OFFSET(A101,0,0,3,1))`,
+        // `=SUM(TRANSPOSE(@OFFSET(A101,0,0,3,1)))` (Excel 16.0.20527). An array of rows or of texts gives an array.
+        if gives_reference(node) {
+            let offset = file_shape_rule(&name) == FileShapeRule::OffsetSize;
+            let block = if offset {
+                // One cell where the height and the width are written as 1, or not given over one cell (measured,
+                // see `array_form`).
+                let one = |size: usize| {
+                    args.get(size).map_or(shapes.first() == Some(&Shape::Scalar), |size| written_number(size) == Some(1.0))
+                };
+                !(one(3) && one(4))
+            } else {
+                several
+            };
+            if shapes[usize::from(offset)..].iter().all(|shape| *shape == Shape::Scalar) {
+                return Some(Shape::reference(block));
+            }
+        }
+        if several {
             return Some(Shape::Array);
         }
         let mut lifted = shapes.iter().enumerate().filter(|(index, shape)| {
@@ -638,6 +657,15 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             return Some(if *first == Shape::Untold || lazy { Shape::Untold } else { Shape::Array });
         }
         Some(if lazy && shapes.contains(&Shape::Untold) { Shape::Untold } else { Shape::Scalar })
+    }
+}
+
+/// The number `node` is written as, in parentheses or not.
+fn written_number(node: &SyntaxNode) -> Option<f64> {
+    match node.kind() {
+        SyntaxKind::GroupingExpr => written_number(node.child_nodes().next()?),
+        SyntaxKind::NumberLiteralExpr => calc_func::number_literal(node.text().trim()),
+        _ => None,
     }
 }
 
