@@ -386,13 +386,15 @@ fn shown(state: &State, sheet: usize, at: At) -> Option<Val> {
     }
 }
 
+/// A shown value, or `None` for one that is not judged here: also a rounding past the largest number, which Excel keeps on
+/// copying though it is no number otherwise.
 fn decoded(text: &str) -> Option<Val> {
     if text == "empty" {
         return Some(Empty);
     }
     let (class, rest) = text.split_once(':')?;
     Some(match class {
-        "n" => Number(f64::from_bits(u64::from_str_radix(rest, 16).ok()?)),
+        "n" => Number(Some(f64::from_bits(u64::from_str_radix(rest, 16).ok()?)).filter(|number| number.is_finite())?),
         "s" => Text(rest.to_owned()),
         "b" => Logical(rest == "1"),
         "e" => Error(rest.parse().ok()?),
@@ -1827,6 +1829,25 @@ mod tests {
             "={1,2}",
         ] {
             assert!(!reads(text), "{text}");
+        }
+    }
+
+    /// ROUND can give a number past the largest one that Excel keeps on copying (16.0.20729, engine case
+    /// ms-dbedit-fullfirst). What reads it is not judged here.
+    #[test]
+    fn what_reads_a_rounding_past_the_largest_number_is_left_out() {
+        use super::super::{case::Case, properties::{Property, check}};
+        for reader in ["=IFERROR(C2,42)", "=C2", "=IF(TRUE,C2)", "=IFNA(C2,1)", "=C2=C2"] {
+            for (formula, judged) in [("=ROUND(7E+307*2,-308)", true), ("=10^309", true), ("=ROUND(8E+307*2,-308)", false)] {
+                let cells = serde_json::json!({"C2": formula, "D3": reader});
+                let case = serde_json::json!({"workbook": {"sheets": [{"name": "Grid", "cells": cells}]}, "steps": []});
+                let alone = serde_json::json!({"workbook": {"sheets": [{"name": "Grid", "cells": {"C2": formula}}]}, "steps": []});
+                let checked = |case| check(&Case::read(case).expect("a case"), &[Property::Explained]);
+                let (both, alone) = (checked(&case), checked(&alone));
+                let failures: Vec<_> = both.failures.iter().map(|failure| &failure.detail).collect();
+                assert!(failures.is_empty(), "{failures:?}");
+                assert_eq!(both.compared > alone.compared, judged, "{reader} of {formula}");
+            }
         }
     }
 }
