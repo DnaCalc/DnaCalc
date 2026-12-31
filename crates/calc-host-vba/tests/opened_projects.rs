@@ -6422,6 +6422,72 @@ End Function
     assert!(matches!(&outcome, Outcome::Success(ProcedureResult::Text(text)) if text == "pear pear True True"), "{outcome:?}");
 }
 
+/// The cells under a control follow it when code moves or sizes it, by whichever name the code has for it, and they are
+/// the same after the file is saved and opened.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn the_cells_under_a_control_follow_it_when_code_moves_it() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    const API: &str = r#"
+Option Explicit
+Public Sub Move()
+    Sheet1.OLEObjects("Go").Top = 150
+    Sheet1.Flag.Left = 5
+    Sheet1.Flag.Top = 100
+    Sheet1.Shapes("Pick").Height = 40
+    With Sheet1.OLEObjects.Add("Forms.CheckBox.1", Left:=100, Top:=200, Width:=40, Height:=12): .Name = "Made": .Top = 230: End With
+End Sub
+Public Sub Back()
+    Sheet1.OLEObjects("Go").Top = 15
+End Sub
+Public Sub Insert()
+    Sheet1.Rows(1).Insert
+End Sub
+Public Function Now() As String
+    Dim Item As OLEObject
+    For Each Item In Sheet1.OLEObjects
+        Now = Now & Item.Name & " " & Item.TopLeftCell.Address(0, 0) & ":" & Item.BottomRightCell.Address(0, 0) & " "
+        With Sheet1.Shapes(Item.Name): Now = Now & .TopLeftCell.Address(0, 0) & ":" & .BottomRightCell.Address(0, 0) & "|": End With
+    Next
+End Function
+"#;
+    let button = "D7053240-CE69-11CD-A777-00DD01143C57";
+    let bytes = workbook_with_controls("Option Explicit\n", API, "", &[
+        ("Go", button, &[], ""),
+        ("Flag", "8BD21D40-EC42-11CE-9E0D-00AA006002F3", &[], ""),
+        ("Pick", "8BD21D30-EC42-11CE-9E0D-00AA006002F3", &[], ""),
+        ("Stays", button, &[], ""),
+    ]);
+    let grant = calc_host_vba::ProjectGrant::trust_all("authored controls", calc_macro_security::VbaPolicy::Guarded);
+    let name = "Controls.xlsm";
+    let told = |bytes: &[u8], entries: &[&str]| {
+        let mut session = opened(bytes, name);
+        let placement = calc_host_vba::Placement::new_book_in(&calc_host::automation::HostRuntime::new()).with_context(calc_vba::LoadContext::default());
+        let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, name, 1_000_000, None).unwrap().unwrap();
+        let mut told = String::new();
+        for entry in entries {
+            match project.run_procedure(&mut session, &format!("Api.{entry}"), &[]).outcome {
+                Outcome::Success(ProcedureResult::Text(text)) => told = text,
+                Outcome::Success(_) => {}
+                other => panic!("{entry}: {other:?}"),
+            }
+        }
+        let mut saved = Vec::new();
+        session.save(&calc_host::SavePolicy::default(), &mut saved).unwrap();
+        (told, saved)
+    };
+    let twice = |places: &[(&str, &str)]| places.iter().map(|(name, cells)| format!("{name} {cells} {cells}|")).collect::<String>();
+    let stands = [("Go", "B2:C2"), ("Flag", "B3:C3"), ("Pick", "B4:C4"), ("Stays", "B5:C5")];
+    assert_eq!(told(&bytes, &["Now"]).0, twice(&stands));
+    // One that code left alone goes with its cells, as before.
+    assert_eq!(told(&bytes, &["Insert", "Now"]).0, twice(&[("Go", "B3:C3"), ("Flag", "B4:C4"), ("Pick", "B5:C5"), ("Stays", "B6:C6")]));
+    let moved = twice(&[("Go", "B11:C11"), ("Flag", "A7:C8"), ("Pick", "B4:C6"), ("Stays", "B5:C5"), ("Made", "C16:C17")]);
+    let (now, saved) = told(&bytes, &["Move", "Now"]);
+    assert_eq!(now, moved);
+    assert_eq!(told(&saved, &["Now"]).0, moved, "after the file is opened again");
+    assert_eq!(told(&bytes, &["Move", "Back", "Now"]).0, moved.replace("B11:C11", "B2:C2"));
+}
+
 /// A sheet's controls in a file that Excel 2007 wrote: they stand on the sheet, run, and what macros change of them is in
 /// the saved file, also after a row is inserted (dc-3zb90).
 #[cfg(not(target_arch = "wasm32"))]
