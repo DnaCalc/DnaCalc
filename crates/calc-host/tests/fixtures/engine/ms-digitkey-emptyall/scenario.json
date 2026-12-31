@@ -1,0 +1,58 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-digitkey-emptyall",
+  "shape": [
+    "digitkey"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Display or hide cell values",
+    "url": "https://support.microsoft.com/en-us/excel/display-or-hide-cell-values",
+    "statement": "Three semicolons as the number format make a cell appear empty while preserving the value. Check whether AutoFilter classifies the hidden value as blank."
+  },
+  "description": "Hide the displayed values of numbers, text and an empty string beside a genuinely empty key.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "value",
+          "B1": "cost",
+          "A2": 3,
+          "A3": -3,
+          "A4": 0,
+          "A5": "=\"3\"",
+          "A6": "=\"x\"",
+          "A7": "=\"\"",
+          "A8": null,
+          "D1": "=SUBTOTAL(9,B2:B8)",
+          "E1": "=SUBTOTAL(103,A2:A8)",
+          "F1": "=COUNTBLANK(A2:A8)",
+          "G1": "=SUBTOTAL(109,B2:B8)",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "B5": 8,
+          "B6": 16,
+          "B7": 32,
+          "B8": 64
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["number-format","Grid!A2:A8",";;;"],
+    ["filter","Grid!A1:B8",1,"="],
+    ["filter","Grid!A1:B8",1,"<>"],
+    ["filter","Grid!A1:B8",1,"=3"],
+    ["filter","Grid!A1:B8",1,"=0"],
+    ["filter","Grid!A1:B8",1,"=same"],
+    ["filter","Grid!A1:B8",1,"=p3"],
+    ["filter","Grid!A1:B8",1,"=*"],
+    ["filter","Grid!A1:B8",1,"<>3"],
+    ["filter","Grid!A1:B8",1,">0"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

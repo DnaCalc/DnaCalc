@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-digitkey-runcost",
+  "shape": [
+    "digitkey"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "SUBTOTAL function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/subtotal-function",
+    "statement": "SUBTOTAL skips filtered rows in both numbering schemes. Only the 101 to 111 group skips manually hidden rows. Use the two totals to observe which rows an operation excludes."
+  },
+  "description": "Edit amounts on the two rows before reapplying.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "B1": "amt",
+          "A2": 3,
+          "B2": 10,
+          "A3": 4,
+          "B3": 20,
+          "D1": "=SUBTOTAL(9,B2:B3)",
+          "E1": "=SUBTOTAL(109,B2:B3)",
+          "F1": "=D1+1",
+          "G1": "=AGGREGATE(9,5,B2:B3)",
+          "H1": "=SUM(B2:B3)",
+          "I1": "=COUNTIF(A2:A3,UNICHAR(1635))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:B3",1,"=\u0663"],
+    ["set","Grid!B2",12],
+    ["set","Grid!B3",22],
+    ["filter-again","Grid"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

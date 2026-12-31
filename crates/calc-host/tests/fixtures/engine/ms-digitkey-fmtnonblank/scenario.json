@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-digitkey-fmtnonblank",
+  "shape": [
+    "digitkey"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Display or hide cell values",
+    "url": "https://support.microsoft.com/en-us/excel/display-or-hide-cell-values",
+    "statement": "Three semicolons as the number format make a cell appear empty while preserving the value. Check whether AutoFilter classifies the hidden value as blank."
+  },
+  "description": "Filter for nonblank after concealing one number.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "B1": "amt",
+          "A2": 3,
+          "A3": 4,
+          "B2": 10,
+          "B3": 20,
+          "D1": "=SUBTOTAL(9,B2:B3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["number-format","Grid!A2",";;;"],
+    ["filter","Grid!A1:B3",1,"<>"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

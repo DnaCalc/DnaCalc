@@ -1,0 +1,58 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-digitkey-count",
+  "shape": [
+    "digitkey"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "COUNTIF function",
+    "url": "https://exceljet.net/functions/countif-function",
+    "statement": "COUNTIF accepts operators and wildcards in its criteria. Bruns distinguishes partial matches on text from criteria that count numbers. Compare the same digit in those two roles."
+  },
+  "description": "Compare numeric criteria, inequality and wildcard matching on the same weighted digit list.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "B1": "weight",
+          "A2": 3,
+          "A3": "=\"3\"",
+          "A4": "=UNICHAR(1635)",
+          "A5": "=UNICHAR(65299)",
+          "A6": "=UNICHAR(2409)",
+          "A7": "=UNICHAR(1779)",
+          "A8": "=UNICHAR(3667)",
+          "A9": "=\"8\"",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "B5": 8,
+          "B6": 16,
+          "B7": 32,
+          "B8": 64,
+          "B9": 128,
+          "D1": 51,
+          "E1": "=UNICHAR(D1)",
+          "F1": "=SUMIF(A2:A9,E1,B2:B9)",
+          "G1": "=COUNTIF(A2:A9,E1)",
+          "H1": "=SUMIF(A2:A9,\"=\"&E1,B2:B9)",
+          "I1": "=SUMIF(A2:A9,\"<>\"&E1,B2:B9)",
+          "J1": "=SUMIF(A2:A9,\"*\"&E1,B2:B9)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!D1",55],
+    ["set","Grid!D1",1635],
+    ["set","Grid!D1",55],
+    ["set","Grid!D1",65299],
+    ["set","Grid!D1",55],
+    ["set","Grid!D1",2409],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

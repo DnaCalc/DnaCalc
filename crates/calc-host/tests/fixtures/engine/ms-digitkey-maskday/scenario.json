@@ -1,0 +1,51 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-digitkey-maskday",
+  "shape": [
+    "digitkey"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "Excel custom number formats",
+    "url": "https://exceljet.net/articles/custom-number-formats",
+    "statement": "A custom number format can use separate sections for positive numbers, negative numbers, zero and text. Test which filters select the resulting labels."
+  },
+  "description": "Display the same date at midnight and noon and include an identical text label.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Key",
+          "B1": "Val",
+          "D1": "=SUBTOTAL(9,B2:B6)",
+          "E1": "=SUBTOTAL(103,A2:A6)",
+          "F1": "=SUBTOTAL(109,B2:B6)",
+          "A2": 3,
+          "B2": 1,
+          "A3": 3.5,
+          "B3": 2,
+          "A4": 4,
+          "B4": 4,
+          "A5": 5,
+          "B5": 8,
+          "A6": "=\"1900-01-03\"",
+          "B6": 16
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["number-format","Grid!A2:A6","yyyy-mm-dd"],
+    ["filter","Grid!A1:B6",1,"=3"],
+    ["filter","Grid!A1:B6",1,"=1900-01-03"],
+    ["filter","Grid!A1:B6",1,"=1/3/1900"],
+    ["filter","Grid!A1:B6",1,"=1900*"],
+    ["filter","Grid!A1:B6",1,"=3.5"],
+    ["filter","Grid!A1:B6",1,"<>3"],
+    ["filter","Grid!A1:B6",1,">3"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
