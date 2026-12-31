@@ -680,9 +680,14 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             **shape != Shape::Scalar && calc_catalogue::file_form_lifts_range(entry, file_form, *index)
         });
         if let Some((index, first)) = lifted.next() {
-            // XLOOKUP gives one cell or a row of its return array as its two arrays lie, which isn't asked here.
+            // XLOOKUP over a line of keys gives one cell of a line, whichever way the two lie, and a line of a block.
             if index > 0 && calc_catalogue::file_shape_rule(&name) == calc_catalogue::FileShapeRule::LookupRange {
-                return Some(Shape::Untold);
+                let axes = |at: usize| args.get(at).filter(|_| shapes[at] == Shape::Range).and_then(|arg| crate::array_form::address_axes(&arg.text()));
+                return Some(match (axes(1), axes(2)) {
+                    _ if shapes[3..].iter().any(|shape| *shape != Shape::Scalar) => Shape::Untold,
+                    (Some((rows, columns)), Some((down, across))) if rows != columns => Shape::reference(down && across),
+                    _ => Shape::Untold,
+                });
             }
             return Some(if *first == Shape::Untold || lazy { Shape::Untold } else { Shape::Array });
         }
@@ -860,6 +865,31 @@ pub(super) fn apply_readback_edits(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Several keys leave one row or column of the block that XLOOKUP returns from, and one cell of a line. A row of keys
+    /// over a column of results counts as one cell too, as it does where a formula is entered.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn xlookup_gives_one_cell_or_a_line_as_its_ranges_lie() {
+        let shown = |text: &str| explicit_legacy_intersections(text, |_| None);
+        for (text, expected) in [
+            ("XLOOKUP(A2,A1:A2,B1:B2)", "XLOOKUP(A2,A1:A2,B1:B2)"),
+            ("XLOOKUP(A1:A2,A1:A2,B1:B2)", "XLOOKUP(@A1:A2,A1:A2,B1:B2)"),
+            ("XLOOKUP(A1:A2,$A$1:$A$2,Data!B1:B2,0)*2", "XLOOKUP(@A1:A2,$A$1:$A$2,Data!B1:B2,0)*2"),
+            ("XLOOKUP(A1:B1,A1:B1,A2:B2)", "XLOOKUP(@A1:B1,A1:B1,A2:B2)"),
+            ("XLOOKUP(E2,C1:E1,$C$7:C11)", "XLOOKUP(E2,C1:E1,$C$7:C11)"),
+            ("XLOOKUP(A2,A1:A3,B1:D1)", "XLOOKUP(A2,A1:A3,B1:D1)"),
+            ("XLOOKUP(A1:A2,A1:A2,B1:C2)", "@XLOOKUP(@A1:A2,A1:A2,B1:C2)"),
+            ("XLOOKUP(A1:B1,A1:B1,A2:B3)", "@XLOOKUP(@A1:B1,A1:B1,A2:B3)"),
+            ("SUM(XLOOKUP(A2,A1:A2,B1:C2))", "SUM(XLOOKUP(A2,A1:A2,B1:C2))"),
+        ] {
+            assert_eq!(shown(text).as_deref(), Some(expected), "{text}");
+        }
+        // One key gives the whole of either direction, and a computed range has no direction here.
+        for text in ["XLOOKUP(A2,A1,B1:B2)", "XLOOKUP(A2,A1:A2*1,B1:B2)", "XLOOKUP(A2,A1:B2,C1:D2)"] {
+            assert_eq!(shown(text), None, "{text}");
+        }
+    }
 
     /// See [`Readback::call`]: a range where a ToolPak function takes one value is not intersected.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
