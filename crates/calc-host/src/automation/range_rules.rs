@@ -364,14 +364,19 @@ impl WorkbookAutomation {
         }))
     }
 
+    /// The rule as the call's arguments give it. A formula that is left out stays as `rule` has it.
     fn fill_validation(session: &HostSession, call: &Call<'_>, rule: &mut Validation) -> Result<(), AutoError> {
         rule.kind = choice(call.arg(0), &rule.kind, &KINDS, 0)?;
         rule.error_style = choice(call.arg(1), &rule.error_style, &ALERTS, 1)?;
         rule.operator = choice(call.arg(2), &rule.operator, &OPERATORS, 1)?;
         let list = rule.kind == "list";
         let two = matches!(rule.operator.as_str(), "between" | "notBetween") && !matches!(rule.kind.as_str(), "none" | "list" | "custom");
-        rule.formula1 = if rule.kind == "none" { None } else { Self::validation_formula(session, call.arg(3), list)? };
-        rule.formula2 = if two { Self::validation_formula(session, call.arg(4), false)? } else { None };
+        let formula = |index, held: Option<String>, list| match call.arg(index) {
+            given if given.is_missing() => Ok(held),
+            given => Self::validation_formula(session, given, list),
+        };
+        rule.formula1 = if rule.kind == "none" { None } else { formula(3, rule.formula1.take(), list)? };
+        rule.formula2 = if two { formula(4, rule.formula2.take(), false)? } else { None };
         if (rule.kind != "none" && rule.formula1.is_none()) || (two && rule.formula2.is_none()) {
             return Err(refused());
         }
@@ -431,12 +436,10 @@ impl WorkbookAutomation {
             return Err(geometry::bad_count());
         }
         self.change_validation(target, call, |session, rule| {
-            let held = (rule.formula1.clone(), rule.formula2.clone());
-            if call.arg(3).is_missing() {
+            if call.arg(3).is_missing() && call.arg(4).is_missing() {
                 rule.kind = choice(call.arg(0), &rule.kind, &KINDS, 0)?;
                 rule.error_style = choice(call.arg(1), &rule.error_style, &ALERTS, 1)?;
                 rule.operator = choice(call.arg(2), &rule.operator, &OPERATORS, 1)?;
-                (rule.formula1, rule.formula2) = held;
                 return Ok(());
             }
             Self::fill_validation(session, call, rule)
