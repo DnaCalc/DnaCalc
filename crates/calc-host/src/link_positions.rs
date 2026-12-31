@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 /// Where the cells of an open workbook had come, and what its sheets were called.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Position {
     /// The open workbook.
     workbook: u64,
@@ -268,6 +268,8 @@ impl HostSession {
         if was.as_deref().is_some_and(same) {
             return false;
         }
+        let current = position(id, source);
+        let was = was.map(|was| self.with_sheets_moved_to(number, book, was, &current));
         let now = match last.clone().filter(|last| same(last)) {
             // Undo brought back a revision from before the workbook changed.
             Some(_) => {
@@ -277,9 +279,10 @@ impl HostSession {
                 book.positions = last;
                 return edits;
             }
-            None => Rc::new(position(id, source)),
+            None => Rc::new(current),
         };
         if let Some(last) = last.filter(|last| last.workbook == id) {
+            let last = self.with_sheets_moved_to(number, book, last, &now);
             let way = Way::between(number, book, &last, &now);
             if !way.is_empty() {
                 let model = self.host.model.clone();
@@ -289,6 +292,49 @@ impl HostSession {
         let changed = self.positions_edits(number, book, was.as_ref(), &now);
         book.positions = self.followed.positions.set(number, now);
         changed
+    }
+
+    /// `from` with the sheets that cells moved to or from until `to`, which may have been added since, and the link `book` with
+    /// them too.
+    fn with_sheets_moved_to(&mut self, number: u32, book: &mut ExternalBook, from: Rc<Position>, to: &Position) -> Rc<Position> {
+        if from.workbook != to.workbook {
+            return from;
+        }
+        let mut next = Position::clone(&from);
+        let mut learned = false;
+        for change in crate::command::moves_between(&from.moves, &to.moves) {
+            let StructuralEdit::MoveCells { area, to: target, .. } = change else { continue };
+            for sheet in [area.sheet(), target.sheet()] {
+                let known = |sheets: &[(SheetId, String)]| sheets.iter().find(|(id, _)| *id == sheet).map(|(_, name)| name.clone());
+                let name = match known(&next.sheets) {
+                    Some(name) => name,
+                    None => {
+                        let Some(name) = known(&to.sheets) else { continue };
+                        // Another sheet may have had this name. Then it gets it with the other new names.
+                        let had = |name: &str| next.sheets.iter().any(|(_, held)| workbook_names_equal(held, name));
+                        let free = (2u32..).map(|count| format!("{name} ({count})"));
+                        let name = std::iter::once(name.clone()).chain(free).find(|name| !had(name)).expect("a free name");
+                        next.sheets.push((sheet, name.clone()));
+                        name
+                    }
+                };
+                if !book.sheets.iter().any(|held| workbook_names_equal(&held.name, &name)) {
+                    book.sheets.push(crate::linked_books::new_sheet(name, self.host.sheet_ids.issue().ok()));
+                    learned = true;
+                }
+            }
+        }
+        if learned {
+            // The formulas find the sheets by their names.
+            self.set_link(number, book);
+        }
+        Rc::new(next)
+    }
+
+    fn set_link(&mut self, number: u32, book: &ExternalBook) {
+        let mut books = self.host.model().definitions().all_external_books().to_vec();
+        books[number as usize - 1] = Some(book.clone());
+        self.set_external_books(books, &BTreeSet::new());
     }
 
     fn positions_edits(&mut self, number: u32, book: &mut ExternalBook, was: Option<&Rc<Position>>, now: &Position) -> bool {
@@ -306,9 +352,7 @@ impl HostSession {
         }
         if !way.renamed.is_empty() {
             // The formulas find the sheets by their new names.
-            let mut books = self.host.model().definitions().all_external_books().to_vec();
-            books[number as usize - 1] = Some(book.clone());
-            self.set_external_books(books, &BTreeSet::new());
+            self.set_link(number, book);
         }
         !edits.is_empty() && self.commit_unrecorded(&edits)
     }

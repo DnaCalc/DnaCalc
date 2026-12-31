@@ -213,7 +213,7 @@ fn taken(book: &ExternalBook, areas: &[GridArea], source: &HostState) -> Vec<Ext
     book.sheets.iter().map(renew).collect()
 }
 
-fn new_sheet(name: String, id: Option<SheetId>) -> ExternalSheet {
+pub(crate) fn new_sheet(name: String, id: Option<SheetId>) -> ExternalSheet {
     ExternalSheet { name, id, cached: false, refresh_error: false, cells: BTreeMap::new(), blanks: BTreeSet::new() }
 }
 
