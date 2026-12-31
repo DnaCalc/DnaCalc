@@ -3076,15 +3076,12 @@ impl HostSession {
                 "Enter a formula for the selected array.".into(),
             ));
         };
-        for at in cells_of(Some(area)) {
-            if self.host.number_format(at) == Some("@") {
-                return Err(unsupported("Array entry over cells formatted as text"));
-            }
-            if let Err(failure) = self.host.check_entry(at, Some(&input))
-                && failure.style == crate::validation::ErrorStyle::Stop
-            {
-                return Err(IntentError::Validation(failure));
-            }
+        if cells_of(Some(area)).any(|at| self.host.number_format(at) == Some("@")) {
+            return Err(unsupported("Array entry over cells formatted as text"));
+        }
+        let failures = self.host.check_array_entry(area, &input);
+        if let Some(failure) = failures.into_iter().find(|failure| failure.style == crate::validation::ErrorStyle::Stop) {
+            return Err(IntentError::Validation(failure));
         }
         let CellInput::Formula(formula) = input else {
             unreachable!("checked the entry type")
@@ -3665,6 +3662,15 @@ impl HostSession {
     /// parser does not read is left as typed, for the edit to refuse.
     pub(crate) fn authored(&self, edit: CellEdit) -> CellEdit {
         Self::authored_with_names(&self.host.model, &self.host.functions, edit, &BTreeMap::new(), &mut Default::default())
+    }
+
+    /// [`Self::authored`] for a formula entered at `at` in the workbook that `host` holds: its text and form in the model.
+    pub(crate) fn authored_formula(host: &HostState, at: CellKey, formula: &FormulaText) -> FormulaText {
+        let edit = CellEdit::Set { at, input: CellInput::Formula(formula.clone()) };
+        match Self::authored_with_names(&host.model, &host.functions, edit, &BTreeMap::new(), &mut Default::default()) {
+            CellEdit::Set { input: CellInput::Formula(formula), .. } | CellEdit::SetArray { formula, .. } => formula,
+            _ => formula.clone(),
+        }
     }
 
     fn authored_edits(&self, edits: Vec<CellEdit>) -> Vec<CellEdit> {
