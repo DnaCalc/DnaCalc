@@ -11206,6 +11206,54 @@ fn dc_971p_57__threads_print_with_the_notes_at_the_end_of_the_sheet() {
     ]);
 }
 
+/// On a date axis each count keeps its own date when another count is hidden, wherever the dates stand
+/// (docs/reviews/codex/sparkline-dates.md).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_hidden_count_leaves_the_other_dates_of_a_sparkline() {
+    // The dates beside the counts, below them, and across a row.
+    for dates in ["B2:B5", "B8:B11", "D12:G12"] {
+        let (host, sheet) = workbook();
+        let operator = port(&host);
+        let at = |row, column| Key(sheet.0, sheet.1, row, column);
+        let one = |row, column| Area(at(row, column), at(row, column));
+        let commit = |id, change| {
+            let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+            operator.commit(revised(id, stamp, change)).unwrap();
+        };
+        let mut entries = Vec::new();
+        for (place, (count, date)) in (0..).zip([("8", "45658"), ("97", "45660"), ("19", "45664"), ("23", "45666")]) {
+            entries.push(enter(at(2 + place, 1), count));
+            let cell = match dates {
+                "B2:B5" => at(2 + place, 2),
+                "B8:B11" => at(8 + place, 2),
+                _ => at(12, 4 + place),
+            };
+            entries.push(enter(cell, date));
+        }
+        operator.commit(batch(1, entries)).unwrap();
+        let kind = calc_skin::SparklineKind::Line;
+        commit(2, ModelChange::InsertSparklines { data: Area(at(2, 1), at(5, 1)), cells: one(1, 9), kind });
+        commit(3, ModelChange::EditSparklines { active: at(1, 9), selected: vec![one(1, 9)], change: SparklineEdit::Dates(dates.into()) });
+        let line = || {
+            let shown = ask(&operator, query::Cells { interest: Interest::Area(one(1, 9)) }).cells;
+            let line = shown[0].mark.as_ref().unwrap().sparkline.as_deref().unwrap();
+            line.values.iter().zip(&line.positions).map(|(value, place)| (value.unwrap(), place.unwrap())).collect::<Vec<_>>()
+        };
+        let hide = |id, row, hidden| commit(id, ModelChange::SetRowsHidden { sheet, bands: vec![(row, row)], hidden });
+        let all = [(8., 0.), (97., 0.25), (19., 0.75), (23., 1.)];
+        assert_eq!(line(), all, "{dates}");
+        hide(4, 3, true);
+        assert_eq!(line(), [(8., 0.), (19., 0.75), (23., 1.)], "{dates}");
+        hide(5, 3, false);
+        // Without the first count the axis begins at the second date.
+        hide(6, 2, true);
+        assert_eq!(line(), [(97., 0.), (19., 4. / 6.), (23., 1.)], "{dates}");
+        hide(7, 2, false);
+        assert_eq!(line(), all, "{dates}");
+    }
+}
+
 /// Excel, 23 December 2026: draft quality prints the values alone, and hidden objects leave the sparklines.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
