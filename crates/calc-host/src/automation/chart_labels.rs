@@ -211,7 +211,6 @@ impl WorkbookAutomation {
                 "Unable to get the DataLabels property of the Series class",
             ));
         }
-        let (place, _) = self.series_at(target)?;
         let part = Self::chart_token(target)?;
         let (workbook, sheet, _) = Self::report_key(target)?;
         if call.arg(0).is_missing() {
@@ -222,8 +221,7 @@ impl WorkbookAutomation {
                 ReportItem::DataLabels(part, Self::held_series(target)?),
             ));
         }
-        let count = self.point_count(target, place)?;
-        let point = Self::point_index(call.arg(0), count)?;
+        let point = Self::point_index(call.arg(0), self.points_there(target)?)?;
         Ok(report(
             workbook,
             sheet,

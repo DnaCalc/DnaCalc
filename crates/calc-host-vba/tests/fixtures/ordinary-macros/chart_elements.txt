@@ -1,5 +1,17 @@
 # title_font | 18/True/0/20/False/255/Arial/18
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasTitle = True: Set t = c.ChartTitle: r = t.Font.Size & "/" & t.Font.Bold & "/" & t.Font.Color: t.Font.Size = 20: t.Font.Bold = False: t.Font.Color = vbRed: t.Font.Name = "Arial": r = r & "/" & t.Font.Size & "/" & t.Font.Bold & "/" & t.Font.Color & "/" & t.Font.Name: c.HasTitle = False: c.HasTitle = True: r = r & "/" & c.ChartTitle.Font.Size
+# the label of the slice for the second plot is reached by its number | 4: 11 22 33 44 / 5: 11 22 33 44 77 point 7 each 1 2 3 4 7 / bars 7; six 1004; bold True0
+Dim c As Chart, s As Series, i, l
+Range("B1").Value = "Sold": For i = 1 To 4: Cells(i + 1, 1).Value = "P" & i: Cells(i + 1, 2).Value = i: Next i
+Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B5"): c.ChartType = xlPie
+Set s = c.SeriesCollection(1): s.HasDataLabels = True
+r = s.DataLabels.Count & ":": For i = 1 To s.DataLabels.Count: r = r & " " & s.DataLabels(i).Text & s.DataLabels.Item(i).Text: Next i
+c.ChartType = xlPieOfPie: Set s = c.SeriesCollection(1)
+r = r & " / " & s.DataLabels.Count & ":": For i = 1 To s.DataLabels.Count: r = r & " " & s.DataLabels(i).Text & s.DataLabels.Item(i).Text: Next i
+r = r & " point " & s.Points(5).DataLabel.Text & " each": For Each l In s.DataLabels: r = r & " " & l.Text: Next l
+c.ChartType = xlBarOfPie: Set s = c.SeriesCollection(1): r = r & " / bars " & s.DataLabels.Item(s.DataLabels.Count).Text
+On Error Resume Next: Set l = s.DataLabels(6): r = r & "; six " & Err.Number: Err.Clear
+s.DataLabels(5).Font.Bold = True: r = r & "; bold " & s.Points(5).DataLabel.Font.Bold & Err.Number
 # title_font_again | 20/False/True/255/Arial/Sales
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasTitle = True: c.ChartTitle.Text = "Sales": With c.ChartTitle.Font: .Size = 20: .Bold = False: .Italic = True: .Color = vbRed: .Name = "Arial": End With: Set t = Again().ChartTitle: r = t.Font.Size & "/" & t.Font.Bold & "/" & t.Font.Italic & "/" & t.Font.Color & "/" & t.Font.Name & "/" & t.Text
 # title_characters | Sales/5/Costs/14/Costs of 2026
