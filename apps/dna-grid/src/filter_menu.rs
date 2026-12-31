@@ -196,6 +196,7 @@ pub(super) fn submenus(
             view! {
                 <div class="dna-worksheet-menu" data-form="true" tabindex="-1" data-depth=depth.to_string()
                     data-dnacalc=COMPONENT data-dna-key-component=FILTER_COMPONENT
+                    on:keydown:capture=move |event| in_order(session, &event)
                     on:keydown=move |event| on_key(session, &event)
                     style:left=format!("{x}px") style:top=format!("{y}px") style:translate=inside(x, y)>
                     {draw(session, title, depth, entries)}
@@ -418,6 +419,11 @@ fn expand(session: Session, branch: Branch, depth: usize, keyboard: bool) {
         });
     }
     let shown = move || open.try_with_untracked(|open| open.get(depth) == Some(&place)) == Some(true);
+    if keyboard {
+        // The next key is the submenu's.
+        let focused = move || panel_at(depth + 1).is_some_and(|panel| panel.contains(document().active_element().as_deref()));
+        session.keys_wait(move || !shown() || focused());
+    }
     worksheet_menu::when_drawn(at_depth(depth + 1), shown, move |first| {
         let Some(child) = panel_at(depth + 1) else { return };
         let (at, width) = (child.get_bounding_client_rect().left(), child.get_bounding_client_rect().width());
@@ -466,6 +472,14 @@ pub(super) fn leave_list() -> Callback<bool> {
             let _ = entry.focus();
         }
     })
+}
+
+/// Keeps a key behind those that came before the menu had the keyboard, also in its search field.
+pub(super) fn in_order(session: Session, event: &KeyboardEvent) {
+    if session.menu_key_waits(&dna_kit::session::key_input(event)) {
+        event.prevent_default();
+        event.stop_propagation();
+    }
 }
 
 /// The keys of the menu. Only the Escape that closes it goes on to the page's own keys.
@@ -582,6 +596,7 @@ pub(super) fn view(session: Session, request: Request, x: i32, y: i32) -> impl I
         <div id=PICKER_ID class="dna-worksheet-menu dna-filter-menu"
             role="dialog" aria-label="AutoFilter" tabindex="0" data-depth="0"
             data-dnacalc=COMPONENT data-dna-key-component=FILTER_COMPONENT
+            on:keydown:capture=move |event| in_order(session, &event)
             on:keydown=move |event| on_key(session, &event)
             style:left=format!("{}px", x.max(0)) style:top=format!("{}px", y.max(0)) style:translate=inside(x.max(0), y.max(0))>
             {draw(session, "AutoFilter", 0, entries)}
