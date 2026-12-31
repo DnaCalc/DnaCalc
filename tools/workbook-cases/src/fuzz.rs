@@ -308,6 +308,26 @@ mod tests {
         assert!(trouble.is_empty(), "\n{}", trouble.join("\n"));
     }
 
+    /// A file holds 0 for a subnormal result, as Excel writes it. The saved workbook is still calculated, and shows the
+    /// result again.
+    #[test]
+    fn a_saved_zero_for_a_subnormal_result_is_what_the_writer_owes() {
+        quiet_panics();
+        let compared = |formula: &str| {
+            let cells = serde_json::json!({"A1": 1, "B1": formula, "C1": "=B1*2^1022"});
+            let case = serde_json::json!({"workbook": {"sheets": [{"name": "Grid", "cells": cells}]}, "steps": []});
+            let checked = check(&Case::read(&case).expect("a case"), &[Property::Save, Property::Loaded]);
+            let failures: Vec<_> = checked.failures.iter().map(|failure| &failure.detail).collect();
+            assert!(failures.is_empty(), "{formula}: {failures:?}");
+            checked.compared
+        };
+        let ordinary = compared("=1.5*2^-1021-2^-1021");
+        assert!(ordinary > 2);
+        for formula in ["=1.5*2^-1022-2^-1022", "=2^-1022-1.5*2^-1022"] {
+            assert_eq!(compared(formula), ordinary, "{formula}");
+        }
+    }
+
     #[test]
     fn committed_cases_hold_or_have_a_bead() {
         quiet_panics();
