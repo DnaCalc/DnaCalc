@@ -162,6 +162,26 @@ fn read_areas(host: &HostState) -> Option<Vec<GridArea>> {
     Some(areas)
 }
 
+/// The areas of other workbooks' sheets whose values the formulas of `host` need: what they read, and of a formula that waits
+/// for a calculation, as one does whose link was just written anew, what it says, through its names too.
+fn areas_to_take(host: &HostState) -> Vec<GridArea> {
+    let own: BTreeSet<SheetId> = host.model().sheets().iter().map(|sheet| sheet.id()).collect();
+    let named = host.model().definitions().names().iter().any(|name| name.formula.contains('['));
+    let written = |at: CellKey| {
+        let linked = named || matches!(host.model().cell(at), Some(CellInput::Formula(formula)) if formula.text().utf16_code_units().contains(&u16::from(b'[')));
+        if linked { host.written_link_areas(at) } else { Vec::new() }
+    };
+    let mut areas: Vec<GridArea> = own
+        .iter()
+        .flat_map(|sheet| host.formula_cells(*sheet))
+        .flat_map(|at| host.precedents(at).unwrap_or_else(|| written(at)))
+        .filter(|area| !own.contains(&area.sheet()))
+        .collect();
+    areas.sort_unstable_by_key(|area| (area.first(), area.last()));
+    areas.dedup();
+    areas
+}
+
 /// The sheets of the link `book` with the values that `source` shows.
 fn taken(book: &ExternalBook, areas: &[GridArea], source: &HostState) -> Vec<ExternalSheet> {
     let renew = |sheet: &ExternalSheet| {
@@ -475,7 +495,7 @@ impl HostSession {
                     areas = None;
                 }
                 differs = true;
-                let areas = areas.get_or_insert_with(|| read_areas(&self.host).unwrap_or_default());
+                let areas = areas.get_or_insert_with(|| areas_to_take(&self.host));
                 let sheets = taken(book, areas, &source.host);
                 for (old, new) in book.sheets.iter().zip(&sheets) {
                     if old != new {
@@ -498,7 +518,7 @@ impl HostSession {
         let own = self.file_full_name().to_owned();
         let open = self.open_beside();
         let mut books = self.host.model.definitions().all_external_books().to_vec();
-        let areas = read_areas(&self.host).unwrap_or_default();
+        let areas = areas_to_take(&self.host);
         let mut changed = BTreeSet::new();
         let mut found = false;
         for book in books.iter_mut().flatten() {

@@ -504,6 +504,12 @@ impl HostState {
         calc_engine::DetachedFormula::written_areas(&self.model, at)
     }
 
+    /// The areas of other workbooks' sheets that the formula in the cell `at` writes, itself or in the names it uses, whether
+    /// it is calculated yet or not.
+    pub(crate) fn written_link_areas(&self, at: CellKey) -> Vec<calc_value::GridArea> {
+        calc_engine::DetachedFormula::written_link_areas(&self.model, at)
+    }
+
     /// The single worksheet cell a bare reference formula returns.
     pub fn direct_reference(&self, at: CellKey) -> Option<CellKey> {
         calc_engine::DetachedFormula::direct_reference(&self.model, at)
