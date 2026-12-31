@@ -225,22 +225,22 @@ pull-request	pr-129	charts	written	PR 129		a_linked_title_keeps_its_theme_color	
 pull-request	pr-130	macros	written	PR 130		a_workbook_whose_name_has_its_accents_apart_is_found_by_macros	Macros cannot find a Mac workbook whose name has accents apart	
 codex-lanes	struct-edit-deletes	formulas	open				Deleting, inserting or renaming rows, columns or names leaves references on the wrong data	13 reports, named in findings-codex-lanes.tsv
 codex-lanes	reenter-shown	formulas	open				Entering the shown text again changes the value, its type or a link	19 reports, named in findings-codex-lanes.tsv
-codex-lanes	pages-app-forms	views	open				App view and forms drop entries or save them against the wrong record	16 reports, named in findings-codex-lanes.tsv
+codex-lanes	pages-app-forms	views	taken	Repair App, view and page faults			App view and forms drop entries or save them against the wrong record	16 reports, named in findings-codex-lanes.tsv
 codex-lanes	range-commands-overwrite	copy	open				Range commands write over or erase more than they should	21 reports, named in findings-codex-lanes.tsv
-codex-lanes	pages-whatif	views	open				What-if and Goal Seek give wrong advice or write over cells	22 reports, named in findings-codex-lanes.tsv
-codex-lanes	pages-board	views	open				Board view changes or counts the wrong records	26 reports, named in findings-codex-lanes.tsv
+codex-lanes	pages-whatif	views	taken	Repair App, view and page faults			What-if and Goal Seek give wrong advice or write over cells	22 reports, named in findings-codex-lanes.tsv
+codex-lanes	pages-board	views	taken	Repair App, view and page faults			Board view changes or counts the wrong records	26 reports, named in findings-codex-lanes.tsv
 codex-lanes	hidden-filtered	filters	open				Commands and entry reach filtered or hidden rows	17 reports, named in findings-codex-lanes.tsv
-codex-lanes	pages-notebook-map	views	open				Notebook and Model map show stale or wrong results	11 reports, named in findings-codex-lanes.tsv
+codex-lanes	pages-notebook-map	views	taken	Repair App, view and page faults			Notebook and Model map show stale or wrong results	11 reports, named in findings-codex-lanes.tsv
 codex-lanes	paste-transpose-validation	rules	open				Validation lets through or refuses the wrong entries	18 reports, named in findings-codex-lanes.tsv
-codex-lanes	pages-undo-restore	files	open				Undo, restore or reopening brings back another state	4 reports, named in findings-codex-lanes.tsv
+codex-lanes	pages-undo-restore	files	taken	Repair App, view and page faults			Undo, restore or reopening brings back another state	4 reports, named in findings-codex-lanes.tsv
 codex-lanes	lib-active-sheet	libraries	open				Libraries act on another sheet or workbook than the one asked for	11 reports, named in findings-codex-lanes.tsv
 codex-lanes	cli-terminal-save	files	open				Saving from the command line or terminal loses work	10 reports, named in findings-codex-lanes.tsv
 codex-lanes	lists-format-tables	tables	open				Table, list and merged-cell handling gives wrong totals or layout	3 reports, named in findings-codex-lanes.tsv
-codex-lanes	print-private	printing	open				Print, PDF or saved files include hidden or private content, or leave lines out	10 reports, named in findings-codex-lanes.tsv
+codex-lanes	print-private	printing	taken	Repair App, view and page faults			Print, PDF or saved files include hidden or private content, or leave lines out	10 reports, named in findings-codex-lanes.tsv
 codex-lanes	lib-types	libraries	open				Libraries convert values wrongly between languages	23 reports, named in findings-codex-lanes.tsv
 codex-lanes	lib-functions	functions	open				Functions answer differently in a library call than on the sheet	18 reports, named in findings-codex-lanes.tsv
 codex-lanes	lib-writes	libraries	open				Writing through the libraries stores something else than given	11 reports, named in findings-codex-lanes.tsv
-codex-lanes	charts-view	charts	open				Charts show the wrong series or nothing after edits or reopening	10 reports, named in findings-codex-lanes.tsv
+codex-lanes	charts-view	charts	taken	Repair App, view and page faults			Charts show the wrong series or nothing after edits or reopening	10 reports, named in findings-codex-lanes.tsv
 codex-lanes	date-system	functions	open				Date systems, time zones and the clock shift dates	15 reports, named in findings-codex-lanes.tsv
 codex-lanes	guides-build	libraries	open				Guides, samples or packages do not work as written	40 reports, named in findings-codex-lanes.tsv
 codex-lanes	lib-preview-steps	libraries	open				Previews and explain steps give another answer than the sheet	27 reports, named in findings-codex-lanes.tsv
