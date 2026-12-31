@@ -3607,6 +3607,47 @@ fn name_r1c1_formula_uses_the_stored_definition_origin() {
     }
 }
 
+/// A name's formula has the functions, spills and table references as a cell's `Formula2` has them, not as a file does,
+/// and it can be given back.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_names_formula_reads_as_people_write_it() {
+    let source = crate::round_trip::package_with_names(concat!(
+        r#"<definedName name="Twice">_xlfn.LET(_xlpm.Cost,Sheet1!$A$1,_xlpm.Cost*2)</definedName>"#,
+        r#"<definedName name="Next">_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1)</definedName>"#,
+        r#"<definedName name="Spilt">SUM(_xlfn.ANCHORARRAY(Sheet1!$B$2))</definedName>"#,
+        r#"<definedName name="Said">"_xlfn.LET("</definedName>"#,
+    ));
+    let (_, model) = setup_session(HostSession::open(
+        Arc::new(MemorySource::new(source)),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    ).unwrap());
+    let workbook = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
+    let names = obj(invoke(&model, &workbook, "Names", vec![]).unwrap());
+    for (name, a1, r1c1) in [
+        ("Twice", "=LET(Cost,Sheet1!$A$1,Cost*2)", "=LET(Cost,Sheet1!R1C1,Cost*2)"),
+        ("Next", "=LAMBDA(x,x+1)", "=LAMBDA(x,x+1)"),
+        ("Spilt", "=SUM(Sheet1!$B$2#)", "=SUM(Sheet1!R2C2#)"),
+        ("Said", "=\"_xlfn.LET(\"", "=\"_xlfn.LET(\""),
+    ] {
+        let name = obj(invoke_kind(&model, &names, "Item", InvokeKind::Method, vec![AutoValue::text(name)]).unwrap());
+        let reads = || {
+            for member in ["RefersTo", "RefersToLocal", "Value", "_Default"] {
+                assert_eq!(text(&model, &name, member), a1, "{member}");
+            }
+            for member in ["RefersToR1C1", "RefersToR1C1Local"] {
+                assert_eq!(text(&model, &name, member), r1c1, "{member}");
+            }
+        };
+        reads();
+        for (member, formula) in [("RefersTo", a1), ("RefersToR1C1", r1c1)] {
+            invoke_kind(&model, &name, member, InvokeKind::Put, vec![AutoValue::text(formula)]).unwrap();
+            reads();
+        }
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn name_refers_to_local_has_the_regions_separators() {
