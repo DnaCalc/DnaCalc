@@ -69,6 +69,44 @@ fn copies_tables_as_excel_does() {
     compare("AskTableCopies()", |case| case == "tables", calc_vba::Backend::Jit);
 }
 
+/// The other workbook's name of the same spelling means something else when only the case of a text differs, which EXACT
+/// tells apart. A name or a function in capitals means the same (price-code of the reviewer's findings).
+///
+/// Native-only: it runs whole macro projects for seconds.
+#[test]
+fn a_name_with_another_text_is_another_name() {
+    let body = r#"
+Dim source, s, b, d, f, round
+Set source = Workbooks.Add(xlWBATWorksheet): Set s = source.Worksheets(1): s.Name = "Data": source.Worksheets.Add After:=s
+source.Names.Add "Rate", "=2"
+source.Names.Add "Code", "=OURS": source.Names.Add "Again", "=Code"
+s.Range("A1").Value2 = 75: s.Range("B1").Formula2 = "=IF(EXACT(INDEX(Code,1),""Ab""),A1,0)": s.Range("C1").Formula2 = "=IF(EXACT(INDEX(Again,1),""Ab""),A1,0)"
+s.Range("A1").Validation.Add xlValidateCustom, xlValidAlertStop, xlBetween, "=EXACT(INDEX(Again,1),""Ab"")"
+Set b = Workbooks.Add(xlWBATWorksheet): Set d = b.Worksheets(1): d.Name = "Orders"
+b.Names.Add "Rate", "=2"
+b.Names.Add "Code", "=THEIRS": d.Range("B1").Formula2 = "=INDEX(Code,1)"
+s.Copy After:=d: Set s = b.Worksheets("Data"): Application.CalculateFullRebuild: s.Range("A1").Value2 = 94
+For round = 1 To 2
+r = r & s.Range("B1").Text & " " & s.Range("C1").Text & " " & s.Range("A1").Validation.Value & " " & d.Range("B1").Text & " " & s.Names.Count & ";"
+If round = 1 Then f = ThisWorkbook.Path & "\done.xlsx": b.SaveCopyAs f: Set b = Workbooks.Open(f): Set d = b.Worksheets("Orders"): Set s = b.Worksheets("Data"): Application.CalculateFullRebuild
+Next
+"#;
+    for (ours, theirs, answer) in [
+        (r#"""Ab"""#, r#"""AB"""#, "94 94 True AB 1;"),
+        (r#"""Ab"""#, r#"""Xy"""#, "94 94 True Xy 1;"),
+        (r#"""Ab"""#, r#"""Ab"""#, "94 94 True Ab 0;"),
+        (r#"IF(Rate=2,""Ab"",""Straße"")"#, r#"IF(Rate=2,""Ab"",""Strasse"")"#, "94 94 True Ab 1;"),
+        (r#"{""Ab"",""x""}"#, r#"{""aB"",""x""}"#, "94 94 True aB 1;"),
+        (r#"IF(Rate=2,""Ab"",SUM(A1:B2 B1:B3))"#, r#"IF(Rate=2,""Ab"",SUM(A1:B2,B1:B3))"#, "94 94 True Ab 1;"),
+        (r#"IF(Rate=2,""Ab"",TRUE)"#, r#"if(RATE=2,""Ab"",true)"#, "94 94 True Ab 0;"),
+    ] {
+        for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+            let told = super::ordinary_macros::run_with("", &body.replace("OURS", ours).replace("THEIRS", theirs), backend);
+            assert_eq!(told, answer.repeat(2), "{ours}, {theirs}, {backend:?}");
+        }
+    }
+}
+
 /// dc-c2k3y: links follow what moves in the other open workbook, as references inside one workbook do.
 ///
 /// Native-only: it runs whole macro projects for seconds.
