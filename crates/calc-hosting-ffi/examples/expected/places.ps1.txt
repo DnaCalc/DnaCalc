@@ -1,0 +1,7 @@
+Sales!C4:D6: milk 4, tea 3
+'West Coast''s'!C4:D6: milk 4, tea 3
+E4:F6: milk 4, tea 3
+Sales!H4:I6: milk 4, tea 3
+Sales!C10:D12: milk 4, tea 3
+Sales!C20:D22: milk 4, tea 3
+cells filled on Sales: 30
