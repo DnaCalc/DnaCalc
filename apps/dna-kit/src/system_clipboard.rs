@@ -307,6 +307,39 @@ fn bounds(area: &Area, last: Option<Key>) -> Option<(u32, u32, u32, u32)> {
 
 type Gathered = Result<Vec<Vec<String>>, String>;
 
+/// The parts of `bands` that are not in one of the `hidden` ones, both in order.
+fn shown_bands(bands: Vec<(u32, u32)>, hidden: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    let mut shown = Vec::new();
+    for (mut first, last) in bands {
+        for &(from, to) in hidden {
+            if to < first || from > last {
+                continue;
+            }
+            if from > first {
+                shown.push((first, from - 1));
+            }
+            first = to + 1;
+        }
+        if first <= last {
+            shown.push((first, last));
+        }
+    }
+    shown
+}
+
+/// The hidden rows and the hidden columns of a sheet.
+fn hidden_bands(geometry: &calc_skin::WorksheetGeometry) -> [Vec<(u32, u32)>; 2] {
+    let mut rows: Vec<_> = geometry.rows.iter().filter(|row| row.2 != geometry.rows_hidden).map(|row| (row.0, row.0)).collect();
+    rows.sort_unstable();
+    if geometry.rows_hidden {
+        // `rows` names the ones that show.
+        rows = shown_bands(vec![(1, ROWS)], &rows);
+    }
+    let mut columns: Vec<_> = geometry.columns.iter().filter(|column| column.3).map(|column| (column.0, column.1)).collect();
+    columns.sort_unstable();
+    [rows, columns]
+}
+
 /// Gather the displayed cells of a single area or an accepted multi-area copy.
 fn gather(session: Session, areas: Vec<Area>, done: impl FnOnce(Gathered) + 'static) {
     let Some(first) = areas.first().copied() else {
@@ -348,8 +381,29 @@ fn read_cells(
     if placed.is_empty() {
         return done(Ok(Vec::new()));
     }
-    let row_bands = crate::dialogs::axis_size::area_bands(&placed, true);
-    let column_bands = crate::dialogs::axis_size::area_bands(&placed, false);
+    // Excel gives another program only the cells that are not hidden.
+    session.ask_once(query::Geometry { sheet: calc_skin::grid::Sheet(slot, generation) }, move |answer| {
+        match answer {
+            Ok(answer) => read_shown(session, &placed, hidden_bands(&answer.body), done),
+            Err(refusal) => done(Err(crate::refusal_text(refusal))),
+        }
+    });
+}
+
+/// Reads the cells of `placed` that are in none of the hidden rows and columns.
+fn read_shown(
+    session: Session,
+    placed: &[Area],
+    [hidden_rows, hidden_columns]: [Vec<(u32, u32)>; 2],
+    done: impl FnOnce(Gathered) + 'static,
+) {
+    let Key(slot, generation, ..) = placed[0].0;
+    let key = |row, column| Key(slot, generation, row, column);
+    let row_bands = shown_bands(crate::dialogs::axis_size::area_bands(placed, true), &hidden_rows);
+    let column_bands = shown_bands(crate::dialogs::axis_size::area_bands(placed, false), &hidden_columns);
+    if row_bands.is_empty() || column_bands.is_empty() {
+        return done(Ok(Vec::new()));
+    }
     let count = |bands: &[(u32, u32)]| bands.iter().map(|(a, b)| (b - a + 1) as usize).sum::<usize>();
     let (rows, columns) = (count(&row_bands), count(&column_bands));
     if rows.saturating_mul(columns) > COPY_CELL_LIMIT {
@@ -452,6 +506,16 @@ mod tests {
         assert!(!same_text("7\r\n\r\n", "7"));
         assert!(!same_text("7\r\n\r\n", "7\r\n"));
         assert!(!same_text("7\r\n", "7\r\n\r\n"));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn hidden_bands_are_cut_out_of_the_copied_ones() {
+        let shown = |hidden: &[(u32, u32)]| shown_bands(vec![(2, 6), (9, 9)], hidden);
+        assert_eq!(shown(&[]), [(2, 6), (9, 9)]);
+        assert_eq!(shown(&[(1, 2), (4, 4), (6, 9)]), [(3, 3), (5, 5)]);
+        assert_eq!(shown(&[(3, 3), (4, 4)]), [(2, 2), (5, 6), (9, 9)]);
+        assert_eq!(shown(&[(1, 20)]), []);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
