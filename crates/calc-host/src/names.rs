@@ -356,6 +356,15 @@ fn prepare_definition(
                 calc_doc_model::WorkbookOp::SetValidations { sheet, rules } => {
                     Ok(CellEdit::Validations { sheet, rules })
                 }
+                calc_doc_model::WorkbookOp::SetControls { sheet, controls } => {
+                    Ok(CellEdit::Controls { sheet, controls })
+                }
+                calc_doc_model::WorkbookOp::SetSparklines { sheet, groups } => {
+                    Ok(CellEdit::Sparklines { sheet, groups })
+                }
+                calc_doc_model::WorkbookOp::SetShapes { sheet, shapes } => {
+                    Ok(CellEdit::Shapes { sheet, shapes })
+                }
                 _ => Err(
                     "The name change returned an unsupported authored operation (dc-hsa5.6)".into(),
                 ),
