@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fitpaths-dfheld",
+  "shape": [
+    "fitpaths"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Counting trailing database records",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/database.rs#L342-L350",
+    "statement": "DCOUNT with no field can count blank records to the last used row. Check the effect of hiding rows, extending a spill and substituting an input."
+  },
+  "description": "Put an unrelated value in row 8 and filter through row 10.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "K",
+          "F1": "=DCOUNT(A1:A10,,E1:E2)",
+          "E1": "K",
+          "B1": "Flag",
+          "B2": "yes",
+          "A2": 1,
+          "D8": 9
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!B1:B10",1,"=yes"],
+    ["calculate-full"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

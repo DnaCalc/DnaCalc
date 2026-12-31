@@ -1,0 +1,14 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"ms-fitpaths-start17",
+ "scenario_sha256":"09abe03b89614ad26fd73ef4bc004189bed27b8ae653af0b3c4b412c3c784158","book_sha256":"76138ec59da9f3cb2f1734611ea6e9ff5ee2e5797296693a761f7bd723f37c10",
+ "environment":{"excel_version":"16.0","excel_build":"20729","excel_file_version":"16.0.20729.20116","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"statements","time":"2026-12-31T02:15:21Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"B1":"n:0000000000000000","A17":"n:3ff0000000000000","A18":"n:4000000000000000","A33":"n:3ff0000000000000"},"formulas":{"B1":"=COUNTBLANK(A17)","A17":"=SEQUENCE(2)"},"spills":{"A17":"A17:A18"}}],
+   "counts":{"cells":4,"formulas":2,"spills":1},"digest":"9680c81dbab000430ae06a7d13db5269f6acaea27e7b1987d8afc8eaf0a8ab7f"},
+  {"step":1,"op":"calculate-full","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":4,"formulas":2,"spills":1},"digest":"9680c81dbab000430ae06a7d13db5269f6acaea27e7b1987d8afc8eaf0a8ab7f"},
+  {"step":2,"op":"calculate-rebuild","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":4,"formulas":2,"spills":1},"digest":"9680c81dbab000430ae06a7d13db5269f6acaea27e7b1987d8afc8eaf0a8ab7f"}
+ ]}
