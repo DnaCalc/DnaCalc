@@ -29,8 +29,13 @@ fn constants(sheet: &DnaSheet, column: u32) -> Option<Vec<(At, Value)>> {
         let (class, rest) = shown.split_once(':')?;
         let value = match class {
             "n" => {
+                // A subnormal number is entered as 0, and JSON has no number for a result past the largest one.
+                let number = f64::from_bits(u64::from_str_radix(rest, 16).ok()?);
+                if number != 0.0 && !number.is_normal() {
+                    return None;
+                }
                 numbers += 1;
-                json!(f64::from_bits(u64::from_str_radix(rest, 16).ok()?))
+                json!(number)
             }
             "b" => json!(rest == "1"),
             "s" if rest.starts_with(|c: char| c.is_ascii_alphabetic()) => json!(rest),
@@ -186,4 +191,31 @@ pub(crate) fn astray(
         ));
     }
     Ok((judged, None))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::properties::{Property, check};
+    use super::*;
+
+    /// A constant can be no subnormal number, which is entered as 0, and no number past the largest one. A column with such a
+    /// value is left out, and its neighbour with ordinary numbers is compared.
+    #[test]
+    fn a_value_that_no_constant_can_be_is_not_compared() {
+        for (formula, compared) in [
+            ("=ROUND(7E+307*2,-308)", 1),
+            ("=ROUND(8E+307*2,-308)", 0),
+            ("=1.5*2^-1021-2^-1021", 1),
+            ("=1.5*2^-1022-2^-1022", 0),
+            ("=2^-1022-1.5*2^-1022", 0),
+        ] {
+            let case = json!({"workbook": {"sheets": [{"name": "Grid", "cells": {"A1": formula, "A2": 0}}]}, "steps": []});
+            let checked = check(&Case::read(&case).expect("a case"), &[Property::Displays]);
+            let failures: Vec<_> = checked.failures.iter().map(|failure| &failure.detail).collect();
+            assert_eq!((failures, checked.compared), (vec![], compared), "{formula}");
+        }
+        let case = json!({"workbook": {"sheets": [{"name": "Grid", "cells": {
+            "A1": "=1.5*2^-1022-2^-1022", "A2": 0, "B1": 3, "B2": 4}}]}, "steps": []});
+        assert_eq!(check(&Case::read(&case).expect("a case"), &[Property::Displays]).compared, 1);
+    }
 }
