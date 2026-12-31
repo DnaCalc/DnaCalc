@@ -429,6 +429,11 @@ fn plan(told: &Told<Offer>, setting: &crate::state::Setting, every: bool, waits:
     })
 }
 
+/// Whether two scenarios have one name: capitals make no other name, in any language.
+pub(crate) fn same_name(one: &str, other: &str) -> bool {
+    one.to_lowercase() == other.to_lowercase()
+}
+
 /// The scenarios of the worksheets that hold inputs. One name on several worksheets is one case.
 fn cases(session: Session, offer: Memo<Option<Offer>>) -> Memo<Vec<Case>> {
     let reads: Vec<_> = (0..SHEETS).map(|_| session.following_with_budget::<query::ScenarioCasesOf>(BUDGET)).collect();
@@ -449,7 +454,7 @@ fn cases(session: Session, offer: Memo<Option<Offer>>) -> Memo<Vec<Case>> {
             match read.at(sheets.get(at).map(|sheet| query::ScenarioCasesOf { sheet: *sheet })) {
                 Live::Ready(answer) => for found in answer.body {
                     let (name, sheet, fixed) = (found.scenario.name, found.scenario.sheet, found.scenario.fixed);
-                    match cases.iter_mut().find(|case| case.name.eq_ignore_ascii_case(&name)) {
+                    match cases.iter_mut().find(|case| same_name(&case.name, &name)) {
                         Some(case) => { case.values.extend(found.values); case.sheets.push(sheet); case.fixed |= fixed; }
                         None => cases.push(Case { name, values: found.values, sheets: vec![sheet], fixed }),
                     }
@@ -534,6 +539,12 @@ fn draw(told: &Told<About>, labels: &BTreeMap<Key, String>, sure: Option<Arc<Sur
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capitals_make_no_other_case() {
+        assert!(same_name("Best", "best") && same_name("ÉTÉ", "Été"));
+        assert!(!same_name("Best", "Best 2") && !same_name("Été", "Ete"));
+    }
 
     #[test]
     fn cells_with_the_same_text_are_told_apart() {

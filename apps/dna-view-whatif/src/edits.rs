@@ -2,7 +2,7 @@
 //! changes; entering a case puts its values in the cells. Each is one step that Undo takes back.
 
 use crate::asking::Values;
-use crate::reading::Case;
+use crate::reading::{Case, same_name};
 use crate::state::State;
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{Change, ModelChange, RawValue, ScenarioChange, ScenarioRef};
@@ -32,7 +32,7 @@ pub(crate) fn keep(session: Session, state: State, name: &str, values: &Values, 
     if name.is_empty() {
         return Err("Type a name for the case.".into());
     }
-    let held = cases.iter().find(|case| case.name.eq_ignore_ascii_case(&name));
+    let held = cases.iter().find(|case| same_name(&case.name, &name));
     if held.is_some_and(|case| case.fixed) {
         return Err(format!("The worksheet is protected against changes of the case {name}."));
     }
