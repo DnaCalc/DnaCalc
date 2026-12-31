@@ -272,6 +272,10 @@ impl Drop for AsyncCall {
 }
 
 impl UserFunction for PageFunction {
+    fn register_id(&self) -> Option<u64> {
+        Some(self.registration.id)
+    }
+
     /// A `#` function that gets a reference is volatile, as Excel treats it.
     fn always_beyond_arguments(&self) -> Option<calc_func::BeyondArguments> {
         let signature = &self.registration.signature;

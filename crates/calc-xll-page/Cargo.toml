@@ -15,5 +15,8 @@ calc-func = { path = "../calc-func" }
 calc-value = { path = "../calc-value" }
 calc-xll-values = { path = "../calc-xll-values" }
 
+[dev-dependencies]
+calc-host = { path = "../calc-host" }
+
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.67"
