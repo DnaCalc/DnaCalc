@@ -12075,6 +12075,36 @@ fn dc_2y7n7__a_filter_matches_the_shown_text_and_plain_numbers_are_no_dates() {
     assert_eq!(menu(2).values.iter().filter(|value| value.1).map(|value| value.0.as_str()).collect::<Vec<_>>(), ["2026-01-05 00:00:00"]);
 }
 
+/// A filter keeps the texts that are let through, so what it can't tell apart is one entry of the list: a number and a
+/// text that read alike, TRUE and the text TRUE (docs/reviews/codex/filter-code-ticks.md).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_filter_lists_what_it_cannot_tell_apart_once() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let hidden = || ask(&operator, query::Geometry { sheet }).rows.into_iter().filter(|row| row.2).map(|row| row.0).collect::<Vec<_>>();
+    let cells = ["Code", "7", "=\"7\"", "=\"07\"", "=TRUE", "'TRUE", "=\"K07\"", "=\"k07\"", "=NA()", "'#N/A"];
+    operator.commit(batch(1, (1..).zip(cells).map(|(row, text)| enter(at(row, 1), text)).collect())).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(10, 1)) })).unwrap();
+    let list = || {
+        let entries = query::ColumnEntries { at: at(1, 1), use_validation: true };
+        ask(&operator, entries).filter.unwrap().values
+    };
+    let texts: Vec<_> = list().into_iter().map(|(text, _)| text).collect();
+    assert_eq!(texts, ["7", "#N/A", "07", "K07", "TRUE"]);
+    let rows = [vec![2, 3], vec![9, 10], vec![4], vec![7, 8], vec![5, 6]];
+    for ((id, text), rows) in (3..).zip(&texts).zip(rows) {
+        let choose = ModelChange::SetColumnFilter { at: at(1, 1), values: vec![text.clone()], blank: false, clear: false };
+        operator.commit(revised(id, stamp(), choose)).unwrap();
+        let gone = hidden();
+        assert_eq!((2..=10).filter(|row| !gone.contains(row)).collect::<Vec<_>>(), rows, "{text}");
+        let ticked: Vec<_> = list().into_iter().filter_map(|(text, ticked)| ticked.then_some(text)).collect();
+        assert_eq!(ticked, [text.clone()]);
+    }
+}
+
 /// Excel on a computer that parts thousands with a space: the text of a filter is what the cell shows there.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
