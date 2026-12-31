@@ -18,6 +18,7 @@ pub mod refusal_owners;
 pub mod rust_source;
 mod stuck;
 pub mod systems;
+pub mod tests;
 #[cfg(test)]
 mod system_mathematics;
 pub mod test_output;
