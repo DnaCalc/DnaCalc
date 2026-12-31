@@ -2090,3 +2090,53 @@ fn dc_mlhgn__a_spill_over_its_own_anchor_takes_work_in_proportion_to_its_size() 
         }
     }
 }
+
+/// SCAN hands the next call the value it showed, no reference or array; REDUCE hands on what its LAMBDA gave. Excel
+/// 16.0.20729 (engine cases ms-rollgrid-sum, -probe, -blankref, -count, -address, -const, -constantarray and
+/// -omittedlong; docs/reviews/codex/pasted-scan.md).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn scan_hands_on_the_value_it_shows() {
+    let cases = [
+        ("7", "SUM(p,2)", "v", "9", "9"),
+        ("=\"7\"", "SUM(p,2)", "v", "9", "2"),
+        ("=TRUE", "SUM(p,2)", "v", "3", "2"),
+        ("=\"ant\"", "SUM(p,2)", "v", "#VALUE!", "2"),
+        ("7", "ISREF(p)", "v", "FALSE", "TRUE"),
+        ("=\"7\"", "COUNT(p)", "v", "1", "0"),
+        ("7", "ROW(p)", "v", "#VALUE!", "1"),
+        ("7", "TYPE(p)", "{7}", "1", "64"),
+        ("7", "SUM(p,2)", "{\"7\"}", "9", "2"),
+    ];
+    for (first, second_call, first_call, scan, reduce) in cases {
+        let mut session = HostSession::open(
+            Arc::new(MemorySource::new(calc_host::blank_package())),
+            &OpenPolicy::default(),
+            HostOptions { calc_mode: Some(CalcMode::Automatic), ..HostOptions::default() },
+        )
+        .unwrap();
+        let sheet = session.host().sheets()[0].id();
+        let at = |row, column| CellKey::new(sheet, row, column).unwrap();
+        let call = |name: &str| format!("={name}(0,A1:A2,LAMBDA(p,v,IF(v=1,{second_call},{first_call})))");
+        for (cell, text) in [
+            (at(1, 1), first.to_owned()),
+            (at(2, 1), "1".to_owned()),
+            (at(1, 4), call("SCAN")),
+            (at(1, 6), call("REDUCE")),
+            (at(1, 8), "=SCAN(,A1:A2,LAMBDA(p,v,ISREF(p)))".to_owned()),
+        ] {
+            assert!(session.dispatch(SkinIntent::EnterCell { at: cell, text }).accepted());
+        }
+        let page = project(session.host(), &ProjectionRequest { cells: vec![at(2, 4), at(1, 6), at(2, 8)] }).unwrap();
+        let shown: Vec<_> = page.cells().iter().map(|cell| {
+            let value = cell.value().shown().unwrap();
+            match value.core_ref() {
+                CoreRef::Number(number) => number.to_string(),
+                CoreRef::Logical(logical) => logical.to_string().to_uppercase(),
+                CoreRef::Error(WorksheetErrorCode::Value) => "#VALUE!".into(),
+                other => format!("{other:?}"),
+            }
+        }).collect();
+        assert_eq!(shown, [scan, reduce, "FALSE"], "A1 {first}: {second_call}, {first_call}");
+    }
+}
