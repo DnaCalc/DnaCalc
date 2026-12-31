@@ -619,6 +619,15 @@ impl Shape {
         self.text_link.iter_mut().chain(children).collect()
     }
 
+    /// Those of them that name their cells where they are now: all of an object made since the file was opened.
+    pub fn current_text_links_mut(&mut self) -> Vec<&mut String> {
+        if self.made {
+            return self.text_links_mut();
+        }
+        let own = self.text_link.iter_mut().filter(|_| self.text_link_now);
+        own.chain(self.children.iter_mut().flat_map(Shape::current_text_links_mut)).collect()
+    }
+
     /// Whether the shape or one in the group takes a fill or a shadow from the theme by a number above the plain first.
     pub fn is_styled(&self) -> bool {
         self.style.as_ref().is_some_and(|style| style.fill.index > 1 || style.effect.index > 0)
@@ -770,6 +779,9 @@ pub struct Shape {
     pub text: Option<Vec<String>>,
     /// The cell whose text the shape shows in place of its own (`xdr:sp textlink`), as `Sheet1!$A$1`. (dc-3zb90)
     pub text_link: Option<String>,
+    /// [`Self::text_link`] was given since the file was opened: it names the cell where that is now, also for an object
+    /// of the file, whose other references keep to the rows and columns of the file.
+    pub text_link_now: bool,
     /// The text body's properties (empty without a body).
     pub body: ShapeBody,
     /// A picture's `a:blip r:embed`.
@@ -845,6 +857,7 @@ impl Shape {
             effects: ShapeEffects::default(),
             text: None,
             text_link: None,
+            text_link_now: false,
             body: ShapeBody::default(),
             picture: None,
             picture_svg: None,
