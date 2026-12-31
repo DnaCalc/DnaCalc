@@ -1018,3 +1018,196 @@ fn dc_20efh_the_status_bar_text_reaches_the_page_and_clears() {
     assert_eq!(page.session.notice(), "", "the status is not the page's own notice");
     assert_eq!(say(None), None);
 }
+
+type Written = Rc<RefCell<Option<system_clipboard::Output>>>;
+
+/// Classic windows on workbooks of one application, each with its own copy numbers as the page gives them. The first
+/// holds 17 and 29 in A1:A2. The others hold `=8*5` in B2 and `=SUM(B1:B3)` in B4.
+fn price_windows<const N: usize>() -> [Page; N] {
+    let first = Page::open();
+    first.host.keep_to_own_window(&Default::default());
+    enter(&first, 1, 1, "17");
+    enter(&first, 2, 1, "29");
+    system_clipboard::number_copies_from(first.session, 1000);
+    let mut pages = vec![first];
+    while pages.len() < N {
+        let page = price_window_beside(&pages[0], 1000 * (pages.len() as u64 + 1));
+        pages.push(page);
+    }
+    pages.try_into().ok().expect("as many windows as asked for")
+}
+
+fn price_window_beside(first: &Page, numbered_from: u64) -> Page {
+    let other = first.host.make_empty_beside().unwrap();
+    let page = Page::on(first.host.beside(other).unwrap(), dna_view_classic::install, Default::default());
+    system_clipboard::number_copies_from(page.session, numbered_from);
+    enter(&page, 2, 2, "=8*5");
+    enter(&page, 4, 2, "=SUM(B1:B3)");
+    page
+}
+
+/// What the page puts on the system clipboard, taken at once.
+fn written_by(page: &Page) -> Written {
+    let held = Written::default();
+    let write = held.clone();
+    system_clipboard::attach(page.session, Bridge {
+        write: Rc::new(move |output, done| {
+            write.replace(Some(output));
+            done(true);
+        }),
+        read: None,
+    });
+    held
+}
+
+/// Copy or cut the prices from A1 down to `last` in the first window, and let the other windows hear of it.
+fn take_prices(first: &Page, last: u32, chord: &str, others: &[&Page]) -> system_clipboard::Output {
+    let held = written_by(first);
+    select(first, (1, 1), (last, 1));
+    assert!(first.press(chord, Focus::Stage));
+    first.settle();
+    others.iter().for_each(|page| page.settle());
+    held.take().expect("the prices are on the system clipboard")
+}
+
+fn paste_at_b(page: &Page, row: u32, input: Input, menu: bool) {
+    select(page, (row, 2), (row, 2));
+    if menu {
+        let held = Rc::new(RefCell::new(Some(input)));
+        system_clipboard::attach(page.session, Bridge {
+            write: Rc::new(|_, done| done(true)),
+            read: Some(Rc::new(move |done| done(held.take()))),
+        });
+        page.session.command(dna_kit::paste_special::PASTE).unwrap();
+    } else {
+        written_by(page);
+        assert!(!page.press("Ctrl+V", Focus::Stage));
+        assert!(system_clipboard::paste_event(page.session, input));
+    }
+    page.settle();
+}
+
+/// The clipboard as another window reads it: the table with the number of the copy, or the text alone.
+fn read_back(output: &system_clipboard::Output, as_table: bool) -> Input {
+    if as_table {
+        Input::Table { styles: Default::default(), rows: output.rows.clone(), copy: Some(output.id) }
+    } else {
+        Input::Text(output.text.clone())
+    }
+}
+
+/// B1, B2 and B4.
+fn prices(page: &Page) -> [String; 3] {
+    [1, 2, 4].map(|row| page.shown(page.at(row, 2)))
+}
+
+/// Native-only: two windows on workbooks of one application (old-cut, menu-price of the reviewer's findings).
+#[test]
+fn what_another_program_copied_last_is_pasted_and_not_what_another_window_marked() {
+    for chord in ["Ctrl+C", "Ctrl+X"] {
+        for (menu, as_table) in [(false, false), (false, true), (true, false), (true, true)] {
+            let case = format!("{chord}, menu {menu}, table {as_table}");
+            let [first, second] = price_windows();
+            take_prices(&first, 2, chord, &[&second]);
+            assert!(second.session.copy_mark().is_some_and(|mark| mark.elsewhere), "{case}");
+            let input = if as_table { table(vec![vec!["7".into()]]) } else { Input::Text("7".into()) };
+            paste_at_b(&second, 1, input, menu);
+            first.settle();
+            assert_eq!(prices(&second), ["7", "40", "47"], "{case}");
+            assert_eq!([1, 2].map(|row| first.shown(first.at(row, 1))), ["17", "29"], "{case}");
+            assert_eq!(first.session.copy_mark(), None, "{case}: the mark is over");
+        }
+    }
+}
+
+/// Native-only: the text and the table of a copy or cut still bring its cells to another window.
+#[test]
+fn another_windows_copy_and_cut_are_pasted_from_the_table_the_text_and_the_menu() {
+    for chord in ["Ctrl+C", "Ctrl+X"] {
+        for (menu, as_table) in [(false, false), (false, true), (true, false), (true, true)] {
+            let case = format!("{chord}, menu {menu}, table {as_table}");
+            let [first, second] = price_windows();
+            enter(&first, 2, 1, "=A1+12");
+            let output = take_prices(&first, 2, chord, &[&second]);
+            assert_eq!(output.text, "17\r\n29\r\n");
+            paste_at_b(&second, 1, read_back(&output, as_table), menu);
+            first.settle();
+            assert_eq!(prices(&second), ["17", "29", "46"], "{case}");
+            enter(&second, 1, 2, "18");
+            assert_eq!(prices(&second), ["18", "30", "48"], "{case}: the formula came");
+            let left = if chord == "Ctrl+X" { ["", ""] } else { ["17", "29"] };
+            assert_eq!([1, 2].map(|row| first.shown(first.at(row, 1))), left, "{case}");
+        }
+    }
+}
+
+/// Native-only: a cut moves once, whichever window pastes the clipboard again (spent-cut of the reviewer's findings).
+#[test]
+fn a_cut_pasted_in_one_window_is_not_entered_again_in_another() {
+    for as_table in [true, false] {
+        for menu in [true, false] {
+            let case = format!("table {as_table}, menu {menu}");
+            let [first, second, told, late] = price_windows();
+            let output = take_prices(&first, 1, "Ctrl+X", &[&second, &told]);
+            paste_at_b(&second, 1, read_back(&output, as_table), false);
+            first.settle();
+            assert_eq!(prices(&second), ["17", "40", "57"], "{case}");
+            // The window that moved the cells, one that heard of the cut, one that hears of it now, and a new one.
+            let opened = price_window_beside(&first, 9000);
+            for (name, page) in [("second", &second), ("told", &told), ("late", &late), ("opened", &opened)] {
+                page.settle();
+                assert_eq!(page.session.copy_mark(), None);
+                let before = prices(page);
+                paste_at_b(page, 2, read_back(&output, as_table), menu);
+                assert_eq!(prices(page), before, "{case}, {name}");
+                assert_eq!(page.session.last_refusal(), Some(calc_skin::Refusal::Invalid {
+                    reason: "Copy worksheet cells before pasting.".into(),
+                }), "{case}, {name}");
+            }
+            // The same price copied again is a new copy, and other text is another program's.
+            enter(&first, 1, 1, "17");
+            let again = take_prices(&first, 1, "Ctrl+C", &[&late]);
+            assert_eq!(again.text, output.text);
+            paste_at_b(&late, 2, read_back(&again, as_table), menu);
+            assert_eq!(prices(&late), ["", "17", "17"], "{case}");
+            paste_at_b(&opened, 2, Input::Text("7".into()), menu);
+            assert_eq!(prices(&opened), ["", "7", "7"], "{case}");
+        }
+    }
+}
+
+/// Native-only: hold the acknowledgement of the second Copy, then paste while the clipboard still has the first, made in
+/// another window (quick-copy of the reviewer's findings).
+#[test]
+fn rapid_paste_uses_the_latest_copy_whichever_window_opened_first() {
+    for as_table in [true, false] {
+        for later_window_copies_first in [true, false] {
+            let case = format!("table {as_table}, later window first {later_window_copies_first}");
+            let [first, second] = price_windows();
+            for (row, price) in [(1, "17"), (2, "29")] {
+                enter(&second, row, 1, price);
+            }
+            enter(&first, 2, 2, "=8*5");
+            enter(&first, 4, 2, "=SUM(B1:B3)");
+            let (source, dest) = if later_window_copies_first { (&second, &first) } else { (&first, &second) };
+            enter(dest, 1, 4, "7");
+            let old = take_prices(source, 2, "Ctrl+C", &[dest]);
+            let pending = Rc::new(RefCell::new(None));
+            let write = pending.clone();
+            system_clipboard::attach(dest.session, Bridge {
+                write: Rc::new(move |output, done| *write.borrow_mut() = Some((output, done))),
+                read: None,
+            });
+            select(dest, (1, 4), (1, 4));
+            assert!(dest.press("Ctrl+C", Focus::Stage));
+            let (new, written) = pending.take().unwrap();
+            assert_eq!(old.id > new.id, later_window_copies_first, "{case}");
+            select(dest, (1, 2), (1, 2));
+            assert!(!dest.press("Ctrl+V", Focus::Stage));
+            assert!(system_clipboard::paste_event(dest.session, read_back(&old, as_table)));
+            dest.settle();
+            written(true);
+            assert_eq!(prices(dest), ["7", "40", "47"], "{case}");
+        }
+    }
+}

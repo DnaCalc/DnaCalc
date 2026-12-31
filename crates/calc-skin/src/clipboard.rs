@@ -248,6 +248,16 @@ pub fn file_name(rows: usize, columns: usize, separator: Separator) -> String {
     format!("formula-result-{rows}x{columns}.{}", separator.extension())
 }
 
+/// A name for text on the clipboard: its length and an FNV-1a hash. How lines end doesn't count, nor whether the last one
+/// does, because that can differ by platform; every other line end is a row. It
+/// tells one text from another; it is no protection against a made-up text.
+pub fn text_name(text: &str) -> String {
+    let plain = text.replace("\r\n", "\n").replace('\r', "\n");
+    let plain = plain.strip_suffix('\n').unwrap_or(&plain);
+    let hash = plain.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3));
+    format!("{:x}-{hash:016x}", plain.len())
+}
+
 /// Text from another program as rows of fields: rows end at CR LF, LF or CR, fields at a tab, and
 /// a field that starts with a quote runs to its closing quote (a doubled quote inside is one
 /// quote), so a quoted field can hold tabs and line breaks. The line end after the last row adds
@@ -327,6 +337,17 @@ mod tests {
 
     fn text(value: &str) -> RawValue {
         RawValue::Text(value.encode_utf16().collect())
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_text_keeps_its_name_when_a_platform_changes_its_line_ends() {
+        let name = text_name("17\r\n29\r\n");
+        assert_eq!(name, text_name("17\n29"));
+        assert_eq!(name, text_name("17\r29\r"));
+        for other in ["", "17", "29\r\n17\r\n", "17\t29", "17\r\n28\r\n", "17\r\n\r\n29\r\n", "17\r\n29\r\n\r\n"] {
+            assert_ne!(name, text_name(other), "{other:?}");
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

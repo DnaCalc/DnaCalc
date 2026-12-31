@@ -11,7 +11,7 @@ pub(crate) mod feed;
 pub(crate) mod window_table;
 
 pub use exec::{Actor, ViewCommand};
-pub use feed::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, MousePointer, RuntimeEvent, Subscription};
+pub use feed::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, MousePointer, RuntimeEvent, Subscription, WrittenCopy};
 
 pub use book_handle::BookHandle;
 pub use caller::{CallerContext, FileOrigin, Grant};

@@ -904,6 +904,7 @@ impl SkinHost {
                 last_chart_sheet: None,
                 last_status: state.status.is_none().then_some(state.status_seq),
                 last_copy_mark: state.copy_mark.is_none().then_some(state.copy_mark_seq),
+                last_written: None,
                 last_rtd: 0,
                 last_controls: 0,
                 last_baseline: 0,
@@ -1194,6 +1195,8 @@ struct Local {
     /// first frame is still to say what they are.
     last_status: Option<u64>,
     last_copy_mark: Option<u64>,
+    /// What this connection was told is on the system clipboard.
+    last_written: Option<calc_host::automation::WrittenCopy>,
     last_rtd: u64,
     last_controls: u64,
     last_baseline: u64,
@@ -2344,6 +2347,13 @@ impl WorkbookPort for Connection {
                 };
                 SkinIntent::Command(calc_host::WorkbookCommand::FreezePanes { sheet, rows, columns })
             }
+            Operation::WroteCopy { workbook, written } => {
+                if workbook != before.workbook {
+                    return Err(Refusal::StaleSelection);
+                }
+                state.runtime.wrote_copy(calc_host::automation::WrittenCopy { id: written.copy, text: written.text, cut: written.cut });
+                return Ok(before);
+            }
             Operation::ClearCopyMark { workbook } => {
                 if workbook != before.workbook {
                     return Err(Refusal::StaleSelection);
@@ -2602,6 +2612,13 @@ impl WorkbookPort for Connection {
             let stamp = prior.unwrap_or(stamp);
             return Ok((!updates.is_empty() || !events.is_empty()).then_some(Frame { stamp, events, updates }));
         }
+        let written = state.runtime.written_copy();
+        if local.last_written != written {
+            local.last_written.clone_from(&written);
+            events.push(Event::ClipboardWritten {
+                written: written.map(|held| calc_skin::WrittenCopy { copy: held.id, text: held.text, cut: held.cut }),
+            });
+        }
         if local.last_copy_mark != Some(state.copy_mark_seq) {
             local.last_copy_mark = Some(state.copy_mark_seq);
             let own = state.page_mark.filter(|mark| mark.connection == self.id).map(|mark| mark.copy);
@@ -2736,6 +2753,7 @@ impl Connection {
             local.last_chart_sheet = None;
             local.last_status = None;
             local.last_copy_mark = None;
+            local.last_written = None;
             local.last_look = state.look_revision;
             local.awaiting_tiles = None;
             local.last_client_seq = 0;
@@ -2977,6 +2995,7 @@ impl Connection {
             || local.last_selection != state.selection_seq
             || local.last_status != Some(state.status_seq)
             || local.last_copy_mark != Some(state.copy_mark_seq)
+            || local.last_written != state.runtime.written_copy()
             || state.controls.due
             || local.last_controls != state.controls.revision
             || local.last_rtd != session.host().rtd_revision()

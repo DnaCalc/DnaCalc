@@ -59,7 +59,7 @@ pub(crate) mod clipboard;
 mod copy_marks;
 pub use crate::automation::clipboard::PageCopy;
 pub use crate::automation::find::FindSettings;
-pub use crate::runtime::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, MousePointer, RuntimeEvent, Subscription};
+pub use crate::runtime::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, MousePointer, RuntimeEvent, Subscription, WrittenCopy};
 mod formatting;
 pub use formatting::{set_autofit_measurement, with_autofit_measurement};
 mod protection;

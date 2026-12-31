@@ -2218,6 +2218,73 @@ fn dc_hnxds__a_page_pastes_what_a_macro_copied_in_another_workbook() {
     assert_eq!(shown(&other, 8, 2), "");
 }
 
+/// Every window of the application hears what one of them put on the system clipboard, also after the cut was pasted and
+/// when it connects later. A new copy takes its place, and a late word about an older one doesn't.
+#[test]
+fn every_window_hears_what_one_put_on_the_system_clipboard() {
+    use calc_skin::WrittenCopy;
+    let runtime = HostRuntime::new();
+    let [first, second] = ["one.xlsx", "two.xlsx"].map(|name| {
+        let bytes = Arc::new(MemorySource::new(calc_host::blank_package()));
+        let session = HostSession::open_named(bytes, &OpenPolicy::default(), HostOptions::default(), name).unwrap();
+        Rc::new(RefCell::new(session))
+    });
+    let [one_host, two_host] = [&first, &second].map(|session| {
+        let issued = runtime.adopt(session.clone());
+        SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap()
+    });
+    let connect = |host: &SkinHost| {
+        let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        page.welcome().unwrap();
+        page
+    };
+    let (one, two) = (connect(&one_host), connect(&two_host));
+    // What a page was told since the last look: `None` for nothing.
+    let heard = |page: &calc_skin_host::Connection| {
+        let mut last = None;
+        loop {
+            let packets = page.next_packets().unwrap();
+            if packets.is_empty() {
+                return last;
+            }
+            for packet in packets {
+                let Message::Frame(frame) = packet.envelope.message else { continue };
+                last = frame.events.into_iter().rev().find_map(|event| match event {
+                    Event::ClipboardWritten { written } => Some(written),
+                    _ => None,
+                }).or(last);
+            }
+        }
+    };
+    assert_eq!((heard(&one), heard(&two)), (None, None));
+    let workbook = |page: &calc_skin_host::Connection| page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+    let (here, there) = (workbook(&one), workbook(&two));
+    let cell = |session: &Rc<RefCell<HostSession>>, row| {
+        let sheet = calc_skin::grid::Sheet::of(session.borrow().host().sheets()[0].id());
+        let at = Key(sheet.0, sheet.1, row, 1);
+        calc_skin::grid::Area(at, at)
+    };
+    let written = |copy, text: &str, cut| WrittenCopy { copy, text: calc_skin::clipboard::text_name(text), cut };
+
+    let cut = written(5, "17\r\n", true);
+    one.run(Operation::CutCells { workbook: here, copy: 5, from: cell(&first, 1) }).unwrap();
+    one.run(Operation::WroteCopy { workbook: here, written: cut.clone() }).unwrap();
+    assert_eq!((heard(&one), heard(&two)), (Some(Some(cut.clone())), Some(Some(cut.clone()))));
+    two.run(Operation::PasteCut { workbook: there, to: cell(&second, 1) }).unwrap();
+    assert_eq!((heard(&one), heard(&two)), (None, None), "it is still on the clipboard");
+    let late = connect(&two_host);
+    assert_eq!(heard(&late), Some(Some(cut)));
+
+    two.run(Operation::CopyCells { workbook: there, copy: 2, from: cell(&second, 2) }).unwrap();
+    assert_eq!((heard(&one), heard(&two)), (Some(None), Some(None)), "the new copy is not written yet");
+    one.run(Operation::WroteCopy { workbook: here, written: written(6, "29", false) }).unwrap();
+    assert_eq!(heard(&two), None, "an older copy that the clipboard took late");
+    let copy = written(2, "7\r\n", false);
+    two.run(Operation::WroteCopy { workbook: there, written: copy.clone() }).unwrap();
+    assert_eq!((heard(&one), heard(&late)), (Some(Some(copy.clone())), Some(Some(copy))));
+    one.run(Operation::WroteCopy { workbook: there, written: written(9, "", false) }).unwrap_err();
+}
+
 /// dc-20efh: a page's copy and cut are the application's. Each connection knows its own by number, Esc ends the mark
 /// for every face and keeps the page's copy, and an edit ends a cut.
 #[test]

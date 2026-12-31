@@ -557,6 +557,7 @@ fn operation_label(operation: &Operation) -> &'static str {
         Operation::CheckStructurePassword { .. } => "Password",
         Operation::ChangeEditRange { .. } => "Allow Edit Ranges",
         Operation::UnlockRange { .. } => "Unlock Range",
+        Operation::WroteCopy { .. } => "Clipboard",
         Operation::ClearCopyMark { .. } => "Clear copy mark",
         Operation::Addin(_) => "Add-ins",
         Operation::PinBaseline { .. } => "Baseline",

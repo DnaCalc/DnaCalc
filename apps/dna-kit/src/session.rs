@@ -1230,6 +1230,27 @@ impl Session {
         });
     }
 
+    /// What a page of the application put on the system clipboard last; see [`Client::written_copy`].
+    pub(crate) fn written_copy(self) -> Option<calc_skin::WrittenCopy> {
+        self.peek(|client| client.written_copy().cloned())
+    }
+
+    /// Tells the application's other pages what this one put on the system clipboard; see [`Client::wrote_copy`].
+    pub(crate) fn wrote_copy(self, written: calc_skin::WrittenCopy) {
+        self.update(|client| {
+            client.wrote_copy(written);
+            Changes::default()
+        });
+    }
+
+    /// Another program has the system clipboard; see [`Client::forget_written_copy`].
+    pub(crate) fn forget_written_copy(self) {
+        self.update(|client| {
+            client.forget_written_copy();
+            Changes::default()
+        });
+    }
+
     /// Ends the marked copy or cut, whoever made it; see [`Client::clear_copy_mark`].
     pub(crate) fn clear_copy_mark(self) {
         self.update(|client| {
