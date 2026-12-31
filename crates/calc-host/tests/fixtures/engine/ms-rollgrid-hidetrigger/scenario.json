@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rollgrid-hidetrigger",
+  "shape": [
+    "rollgrid"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Cell order with iteration enabled",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/recalc.rs#L52-L61",
+    "statement": "The code describes cell order for cycles and downstream readers when iteration is enabled. Test whether a reference in a branch that never runs can change that order."
+  },
+  "description": "Change the input between two hides and two shows of an unrelated row.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 5,
+          "B1": "=C1",
+          "C1": "=IF(TRUE,A1,B1)"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.001
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",9],
+    ["hide-rows","Grid",3,1],
+    ["set","Grid!A1",11],
+    ["hide-rows","Grid",3,1],
+    ["set","Grid!A1",9],
+    ["show-rows","Grid",3,1],
+    ["set","Grid!A1",11],
+    ["show-rows","Grid",3,1],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
