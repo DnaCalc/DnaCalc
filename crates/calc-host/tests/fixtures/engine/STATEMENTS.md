@@ -102,7 +102,11 @@ This snapshot covers all 2762 workbooks on 31 December 2026. 1751 agree with Exc
 | ROUNDUP and ROUNDDOWN of a text with the digits missing | In the padded part of an array the text's own error comes first, then `#N/A`. | `ms-roundgrid-*` |
 | Groups in the replacement of REGEXREPLACE | `\g<1>` and `\g<name>` are groups. A fault in the unused branch of `${1:+...:...}` is no error. | `ms-matchgrid-*` |
 | Fill Down and Fill Right under a filter | The hidden rows keep what they hold. The first row that shows is the source, and when only one shows it takes the cell right above it. When none shows all are filled. Without a filter, rows hidden by hand are filled. | `ms-fillrows-*` |
-| The rows right below a filtered list | Setting a condition and applying it again take them in, as far down as the block of cells reaches. | `ms-fillrows-remote-*` |
+| The rows right below a filtered list | Setting a condition and applying it again take them in, as far down as the block of cells reaches. A table made over the longer list does not take the filter over: it was given a shorter range. | `ms-fillrows-remote-*` |
+| A range across sheets inside a function | IF, CHOOSE, IFERROR, IFNA, LET and a LAMBDA hand it on whole, so `=SUM(IF(A1,North:East!A1))` adds all sheets. IFS, SWITCH and XLOOKUP give `#VALUE!`. Right after a bracket, `(North:East!A1)` is a range from the name North to a cell. | `ms-inorder-*` |
+| INDIRECT with a name of a spill | The text of a name that stands for `=B2#` gives the whole spill. | `ms-typehash-*` |
+| LAMBDA and omitted values as padding | TEXTSPLIT and EXPAND pad with what they are given, TEXTBEFORE and TEXTAFTER give it back. SUM of an array with an omitted element is `#N/A`, and TOCOL does not leave it out as a blank. | `ms-delimgrid-*` |
+| Groups with equal amounts in a table of GROUPBY | Sorted by an amount, the first group of every parent comes first, then the second of every parent, and so on. Sorted by a field, equal ones keep the order of the fields. | calc-host's tests/fixtures/group-tied-amounts.tsv |
 
 | Open | What Excel does | Workbooks |
 |---|---|---|

@@ -152,8 +152,9 @@ pub enum ThreeDPlace {
     ValueError,
     /// The argument is #REF!.
     ReferenceError,
-    /// The argument is #VALUE!, read only where the call reads it (a branch, a fallback, a
-    /// selected value).
+    /// The argument is #VALUE!, read only where the call reads it (a selected value). A branch or a
+    /// fallback of IF, CHOOSE, IFERROR and IFNA is the reference itself for a function that takes
+    /// one, and #VALUE! to any other reader.
     ArgumentValueError,
 }
 

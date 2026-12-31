@@ -1846,10 +1846,13 @@ impl<'c> Lowering<'c> {
         Ok(())
     }
 
-    /// Pushes the task that lowers `node`, a value a LAMBDA is given or LET's calculation, into
-    /// block `block`. A 3-D reference there is #VALUE! (dc-b1l, Excel 16.0.20527 through
-    /// Touchstone, 2026-11-16, cell-context family three-d: `=LAMBDA(x,x)(Ja:Ma!A1)` and
-    /// `=LET(x,1,Ja:Ma!A1)` are #VALUE!), where elsewhere it is #REF!.
+    /// Pushes the task that lowers `node`, a value a LAMBDA is given, a LET name's value or LET's
+    /// calculation, into block `block`. A 3-D reference goes through there to the function that is
+    /// given it at last (Excel 16.0.20729, engine cases ms-inorder-let and -lambda:
+    /// `=SUM(LET(t,1,North:East!A1))` and `=LAMBDA(t,SUM(t))(North:East!A1)` sum both sheets), and as
+    /// the formula's own value it is #VALUE! (dc-b1l, Excel 16.0.20527 through Touchstone,
+    /// 2026-11-16, cell-context family three-d: `=LAMBDA(x,x)(Ja:Ma!A1)`, `=LET(x,1,Ja:Ma!A1)`),
+    /// where elsewhere it is #REF!.
     fn lower_given_value<'t>(
         &mut self,
         node: &'t SyntaxNode,
@@ -1857,15 +1860,12 @@ impl<'c> Lowering<'c> {
         place: Place,
         tasks: &mut Vec<Task<'t>>,
     ) {
-        let span = node.span();
-        if let Some((Ok(bound), _)) = self.sites.get(&span)
-            && matches!(bound.sheet, SheetTarget::Span { .. })
-        {
-            self.sites.remove(&span);
-            tasks.push(Task::Emit {
-                block,
-                instruction: Instruction::Literal(Literal::Error(WorksheetErrorCode::Value)),
-            });
+        if let Some((operand, wrapped)) = self.span_operand(node) {
+            let instruction = match self.push_span(operand, wrapped) {
+                Some((first, count)) => Instruction::Reference3D { first, count },
+                None => Instruction::Literal(Literal::Error(WorksheetErrorCode::Ref)),
+            };
+            tasks.push(Task::Emit { block, instruction });
             return;
         }
         tasks.push(Task::Lower {
@@ -2109,12 +2109,7 @@ impl<'c> Lowering<'c> {
             // A value left out is an omitted argument, as a LAMBDA's left-out argument is
             // (sweep280 money r17 NM1, Excel 16.0.20625: `=LET(x,,ISOMITTED(x))` is TRUE, and
             // `x` reads as blank: `=LET(x,,x+1)` 1, `=LET(x,,ISBLANK(x))` TRUE).
-            tasks.push(Task::Lower {
-                node: arguments[2 * pair + 1],
-                tail: false,
-                block,
-                place: Place::Unknown,
-            });
+            self.lower_given_value(arguments[2 * pair + 1], block, Place::Unknown, tasks);
         }
         Ok(())
     }
@@ -2614,19 +2609,7 @@ impl<'c> Lowering<'c> {
         may_spread: bool,
     ) -> Option<Result<ThreeD, CompileError>> {
         let span = node.span();
-        let (operand, wrapped) = match self.sites.get(&span) {
-            Some((Ok(operand), _)) if matches!(operand.sheet, SheetTarget::Span { .. }) => {
-                let operand = operand.clone();
-                self.sites.remove(&span);
-                (operand, self.in_name)
-            }
-            Some(_) => return None,
-            None => (self.named_span(node)?, true),
-        };
-        let SheetTarget::Span { first, last } = operand.sheet else {
-            return None;
-        };
-        let shape = operand.shape;
+        let (operand, wrapped) = self.span_operand(node)?;
         let place = target.0.three_d_place(index, argc);
         if place == calc_func::ThreeDPlace::ValueError {
             return Some(Ok(ThreeD::CallIs(WorksheetErrorCode::Value)));
@@ -2636,7 +2619,9 @@ impl<'c> Lowering<'c> {
                 Literal::Error(WorksheetErrorCode::Ref),
             )])));
         }
-        if place == calc_func::ThreeDPlace::ArgumentValueError {
+        // IF, CHOOSE, IFERROR and IFNA give the reference itself; IFS and SWITCH, and XLOOKUP for what it does not
+        // find, give #VALUE! for it (engine case ms-inorder-tests: `=SUM(IFS(North!B1,North:East!A1,TRUE,0))`).
+        if place == calc_func::ThreeDPlace::ArgumentValueError && !target.0.argument_demand().is_lazy() {
             return Some(Ok(ThreeD::Arguments(vec![Instruction::Literal(
                 Literal::Error(WorksheetErrorCode::Value),
             )])));
@@ -2648,34 +2633,57 @@ impl<'c> Lowering<'c> {
                 L3,
             )));
         }
-        let Some(sheets) = self.catalog.sheet_span(first, last) else {
+        let Some((start, count)) = self.push_span(operand, wrapped) else {
             return Some(Err(CompileError::Reference {
                 span,
                 error: BindError::SheetSpan,
             }));
         };
-        let start = self.references.len();
-        for sheet in &sheets {
-            self.references.push(ReferenceOperand {
-                sheet: SheetTarget::Sheet(*sheet),
-                shape,
-            });
-            self.wrapped.push(wrapped);
-        }
         // A function that reads every argument alike (SUM's numbers, CONCAT's texts, NPV's values
         // after its rate) reads a 3-D reference there as one argument per sheet, in sheet order;
-        // any other is given the reference across its sheets.
+        // any other is given the reference across its sheets. A branch, a fallback or a selected
+        // value goes on to what reads the call's result (`ThreeDPlace::ArgumentValueError`).
         let spreads = may_spread && place == calc_func::ThreeDPlace::Spread;
         Some(Ok(ThreeD::Arguments(if spreads {
-            (start..start + sheets.len())
+            (start..start + count)
                 .map(Instruction::Reference)
                 .collect()
         } else {
             vec![Instruction::Reference3D {
                 first: start,
-                count: sheets.len(),
+                count,
             }]
         })))
+    }
+
+    /// The 3-D reference that `node` is, or that the defined name `node` stands for, and whether its offsets wrap
+    /// around the grid's edge.
+    fn span_operand(&mut self, node: &SyntaxNode) -> Option<(ReferenceOperand, bool)> {
+        let span = node.span();
+        match self.sites.get(&span) {
+            Some((Ok(operand), _)) if matches!(operand.sheet, SheetTarget::Span { .. }) => {
+                let operand = operand.clone();
+                self.sites.remove(&span);
+                Some((operand, self.in_name))
+            }
+            Some(_) => None,
+            None => Some((self.named_span(node)?, true)),
+        }
+    }
+
+    /// Adds the operand of each sheet of the 3-D reference `operand`: the first one's index and how many they are;
+    /// `None` when its sheets are gone.
+    fn push_span(&mut self, operand: ReferenceOperand, wrapped: bool) -> Option<(usize, usize)> {
+        let SheetTarget::Span { first, last } = operand.sheet else {
+            return None;
+        };
+        let sheets = self.catalog.sheet_span(first, last)?;
+        let start = self.references.len();
+        for sheet in &sheets {
+            self.references.push(ReferenceOperand { sheet: SheetTarget::Sheet(*sheet), shape: operand.shape });
+            self.wrapped.push(wrapped);
+        }
+        Some((start, sheets.len()))
     }
 }
 

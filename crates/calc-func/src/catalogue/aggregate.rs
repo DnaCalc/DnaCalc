@@ -106,6 +106,12 @@ fn sum(
         let sum = crate::adjust_final_sum(sum.last_left, sum.total);
         return Site::finish(super::kit::out_with_subnormal(&site, Ok(sum)));
     }
+    // What TEXTSPLIT and EXPAND pad with when the comma has nothing after it is #N/A to SUM, while COUNT and SUMPRODUCT
+    // pass it over (Excel 16.0.20729, engine cases ms-delimgrid-reduce, -nested and -grow).
+    let omitted = |value: &CalcValue| value.as_array().is_some_and(|array| array.iter_row_major().any(CalcValue::is_missing));
+    if arguments.iter().any(omitted) {
+        return Site::finish(super::kit::fail(calc_value::WorksheetErrorCode::NA));
+    }
     let mut total = 0.0;
     let mut last_left = 0.0;
     let mut numbers = 0;

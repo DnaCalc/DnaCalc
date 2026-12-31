@@ -2034,6 +2034,31 @@ impl Run<'_, '_> {
                 continue;
             }
             let value = self.operand(target, start + index);
+            // A 3-D reference that a branch, a LET name or a LAMBDA gives is here what it is when written here
+            // (Excel 16.0.20729, engine cases ms-inorder-*: `=SUM(IF(North!B1,North:East!A1,0))` sums both sheets,
+            // `=IF(North!B1,North:East!A1,0)+0` is #VALUE!).
+            if let CoreRef::Reference(reference) = value.core_ref()
+                && reference.area_count() > 1
+                && reference.spans_sheets()
+            {
+                use calc_func::ThreeDPlace::{ReferenceError, Spread, Take};
+                match target.0.three_d_place(index, argc) {
+                    Take => {}
+                    Spread => {
+                        plain = false;
+                        arguments.extend(reference.areas().iter().map(|area| CalcValue::reference(ReferenceLike::area(*area))));
+                        continue;
+                    }
+                    ReferenceError => {
+                        arguments.push(CalcValue::error(WorksheetErrorCode::Ref));
+                        continue;
+                    }
+                    _ => {
+                        arguments.push(CalcValue::error(WorksheetErrorCode::Value));
+                        continue;
+                    }
+                }
+            }
             // Dynamic fn2 q212/q213 and Legacy eng13 q05/q06 distinguish a
             // computed Empty in a paired result from a raw blank reference.
             // Preserve that origin before value admission reads a reference. Only
@@ -3398,9 +3423,11 @@ impl Run<'_, '_> {
                                 if !(fallback && index == 1) {
                                     return self.admit(target, index, value, admission);
                                 }
-                                let is_reference = matches!(value.core_ref(), CoreRef::Reference(_));
-                                call.range_fallback = is_reference;
-                                if is_reference && fallback_reference {
+                                let reference = value.as_reference();
+                                call.range_fallback = reference.is_some();
+                                // A 3-D reference stays one for the function that is given the result (engine case
+                                // ms-inorder-recover).
+                                if reference.is_some_and(|reference| fallback_reference || reference.spans_sheets()) {
                                     return Ok(value);
                                 }
                                 // The fallback keeps its rows where the call's place takes several values, also

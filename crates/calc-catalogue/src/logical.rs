@@ -93,9 +93,11 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
         // W111: IF materializes selected array blanks and lifted blanks as zero.
         traits: super::EntryTraits::NONE.if_blanks(),
     }
-    // dc-b1l (Touchstone 2026-11-16, three-d): a 3-D reference in the branch not given is a
-    // #VALUE! read only when taken (`=IF(TRUE,1,Ja:Ma!A1)` 1, `=IF(FALSE,1,Ja:Ma!A1)` #VALUE!).
-    .with_three_d(super::ThreeD::new(None, None, Some(&[0, 1])).value_arguments(&[2])),
+    // dc-b1l (Touchstone 2026-11-16, three-d): a 3-D reference in a branch is a #VALUE! read
+    // only when taken (`=IF(TRUE,1,Ja:Ma!A1)` 1, `=IF(FALSE,1,Ja:Ma!A1)` #VALUE!), and stays the
+    // reference for a function that takes one (Excel 16.0.20729, engine cases ms-inorder-consumers
+    // and -branches: `=IF(North!B1,North:East!A1,0)` #VALUE!, its SUM the sum of both sheets).
+    .with_three_d(super::ThreeD::new(None, None, Some(&[0])).value_arguments(&[1, 2])),
     logicals(AND, "AND", 255)
         .with_context(&[Uses::Cells, Uses::LotusEvaluation])
         .with_three_d(super::ThreeD::new(Some(&[]), None, None))
