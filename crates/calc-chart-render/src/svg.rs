@@ -7849,6 +7849,32 @@ mod ui29_chart_tests {
         }
     }
 
+    /// A chart of 2016 keeps the text its title showed; one of the older kinds shows the cell further.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_linked_title_goes_along_to_another_kind() {
+        use calc_host::ChartDesign;
+        let bytes = &include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-by-excel-radar.xlsx")[..];
+        for (kind, linked) in [("column", true), ("treemap", false)] {
+            let mut book = opened(bytes.to_vec());
+            let sheet = book.host().sheets()[0].id();
+            let name = book.host().model().definitions().charts(sheet)[0].name.clone();
+            let link = ChartDesign::Formula(calc_host::ChartPiece::Title, "=$A$2".into());
+            let edits = book.prepare_chart_design(sheet, &name, &link).unwrap();
+            assert!(book.dispatch(calc_host::SkinIntent::Edit { edits }).accepted());
+            let title = |book: &calc_host::HostSession| {
+                let (host, sheet) = (book.host(), book.host().sheets()[0].id());
+                let chart = &host.model().definitions().charts(sheet)[0];
+                (host.shown_chart_title(sheet, chart), chart.title_formula.is_some())
+            };
+            let (shown, _) = title(&book);
+            assert!(shown.as_ref().is_some_and(|text| !text.is_empty()));
+            assert_eq!(changed_chart(&mut book, &ChartDesign::Kind(kind.into())), "changed", "{kind}");
+            assert_eq!(title(&book), (shown.clone(), linked), "{kind}");
+            assert_eq!(title(&opened(written(&mut book).unwrap())), (shown, linked), "{kind}, saved");
+        }
+    }
+
     /// An axis that was hidden, titled or given gridlines goes back to what Excel saved.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
