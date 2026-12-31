@@ -314,6 +314,63 @@ fn dc_p1ef1__a_chart_of_the_file_never_loses_a_row_of_the_table() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_chart_of_the_file_follows_its_table_after_rows_or_columns_moved() {
+    let (mut book, sheet, _) = sales();
+    let revision = book.host().revision().get();
+    done(book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::ChartCreate {
+        revision,
+        area: area(sheet, "A1", "B3"),
+        kind: "column".into(),
+        rows: false,
+        headers: true,
+        categories: true,
+    })));
+    let bytes = saved(&mut book);
+    let open = || {
+        let mut book = session(&bytes);
+        done(book.dispatch(SkinIntent::Recalculate));
+        book
+    };
+    let series = |book: &HostSession| {
+        let host = book.host();
+        let mut chart = host.current_chart(sheet, &host.model().definitions().charts(sheet)[0]).into_owned();
+        chart.formulas_mut().map(|text| text.clone()).collect::<Vec<_>>()
+    };
+    let texts = |columns: [&str; 2], top: u32, last: u32| {
+        let [items, amounts] = columns;
+        vec![format!("Sheet1!${amounts}${top}"), format!("Sheet1!${items}${}:${items}${last}", top + 1), format!("Sheet1!${amounts}${}:${amounts}${last}", top + 1)]
+    };
+    let ab = ["A", "B"];
+    // What was inserted or deleted, where the chart's cells are then, and what is typed under the table.
+    for (edits, columns, top, under) in [
+        (vec![(Axis::Rows, AxisChange::Insert, 50)], ab, 1, "B4"),
+        (vec![(Axis::Columns, AxisChange::Delete, 9)], ab, 1, "B4"),
+        (vec![(Axis::Rows, AxisChange::Insert, 1)], ab, 2, "B5"),
+        (vec![(Axis::Columns, AxisChange::Insert, 1)], ["B", "C"], 1, "C4"),
+        // The row under the table is a new one, which the file has no name for.
+        (vec![(Axis::Rows, AxisChange::Insert, 4)], ab, 1, "B4"),
+        (vec![(Axis::Rows, AxisChange::Insert, 4), (Axis::Rows, AxisChange::Insert, 1)], ab, 2, "B5"),
+    ] {
+        let mut book = open();
+        for (on, change, first) in &edits {
+            done(axis(&mut book, sheet, *on, *change, *first));
+        }
+        let before = texts(columns, top, top + 2);
+        assert_eq!(series(&book), before, "{edits:?}");
+        enter(&mut book, at(sheet, under), "43");
+        stays(&mut book, before, texts(columns, top, top + 3), series);
+        // What moves later moves the longer range, and the table can let the row go again.
+        done(axis(&mut book, sheet, Axis::Rows, AxisChange::Insert, 1));
+        assert_eq!(series(&book), texts(columns, top + 1, top + 4), "{edits:?}");
+        let table = book.host().model().definitions().tables()[0].clone();
+        let shorter = GridArea::new(table.area.first(), CellKey::new(sheet, top + 3, table.area.last().column()).unwrap()).unwrap();
+        done(table_action(&mut book, resize(&table.part, shorter)));
+        stays(&mut book, texts(columns, top + 1, top + 4), texts(columns, top + 1, top + 3), series);
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_p1ef1__rows_come_back_when_the_filtered_column_of_the_sheet_is_deleted() {
     for (also, shown) in [(None, 2.0), (Some("y"), 1.0)] {
         let (mut book, sheet, part) = sales();

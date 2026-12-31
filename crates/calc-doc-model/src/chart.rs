@@ -475,6 +475,9 @@ pub struct Chart {
     /// The chart was made since the file was opened: its anchor and its references are those of the sheet as it is now
     /// (a row or column edit moves them in the model), while a chart of the file keeps what the file states.
     pub made: bool,
+    /// How many of the row and column edits since the file was opened the references of a chart of the file have taken in.
+    /// None where they are the file's own. Its anchor is always the file's.
+    pub followed_edits: usize,
     /// The part of the chart of the file this one was copied from. The save writes the copy from that part, so it keeps
     /// what the model does not hold.
     pub copy_of: Option<String>,

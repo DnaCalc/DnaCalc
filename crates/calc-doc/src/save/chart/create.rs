@@ -784,6 +784,7 @@ fn empty(part: String) -> Chart {
         title: None,
         title_formula: None,
         made: true,
+        followed_edits: 0,
         copy_of: None,
         auto_title_deleted: false,
         plot_visible_only: true,
@@ -1180,7 +1181,7 @@ pub(crate) fn add_with(
         let structural = structural.filter(|_| !chart.made);
         if let Some((edits, _, after)) = structural {
             // Its formulas name the sheets as they are called now.
-            for &edit in edits.edits() {
+            for &edit in edits.edits().iter().skip(chart.followed_edits) {
                 let xml = crate::xml::XmlPart::new(
                     chart.part.clone(),
                     bytes,
