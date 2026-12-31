@@ -1,8 +1,8 @@
 //! A sheet's sparklines with their values now (dc-zjsg.7): each group as the file states it, and each sparkline's
 //! cell and the numbers of its data range, read as a chart series reads its data (the reference rewritten through
 //! the session's row and column inserts and deletes, then evaluated). A value that is not a number (text, an
-//! error, a blank cell) is an empty point. A value in a hidden row or column is left out unless the group shows
-//! hidden cells (`displayHidden`), as Excel leaves out a chart's hidden points; on a date axis each point stands at
+//! error, a blank cell) is an empty point. A value in a hidden row or column (by hand, by a filter or in a collapsed
+//! group) is left out unless the group shows hidden cells (`displayHidden`), as Excel leaves out a chart's hidden points; on a date axis each point stands at
 //! its date (the group's own date range, read the same way), a point without a date left out.
 
 use crate::state::HostState;
@@ -280,8 +280,8 @@ impl HostState {
         hidden: bool,
     ) -> Vec<Option<f64>> {
         let sheet = sheet_of(area);
-        let layouts = self.model.definitions().axis_layouts();
-        let shown = |axis, index| hidden || !layouts.get(sheet, axis, index).hidden();
+        let definitions = self.model.definitions();
+        let shown = |axis, index| hidden || !definitions.band_hidden(sheet, axis, index);
         let (first, last) = (area.first(), area.last());
         (first.row()..=last.row())
             .filter(|&row| shown(calc_doc_model::Axis::Rows, row))
