@@ -169,6 +169,7 @@ pub struct ThreeD {
     reference: Option<&'static [usize]>,
     value_argument: Option<&'static [usize]>,
     selector_pairs: bool,
+    last_reference: Option<usize>,
 }
 
 /// `N` argument positions: `lead`, then every other position from `start` (dc-b1l: the criteria
@@ -201,6 +202,9 @@ impl std::fmt::Debug for ThreeD {
         if self.selector_pairs {
             out.field("selector_pairs", &true);
         }
+        if let Some(index) = self.last_reference {
+            out.field("last_reference", &index);
+        }
         out.finish()
     }
 }
@@ -218,6 +222,7 @@ impl ThreeD {
         reference: None,
         value_argument: None,
         selector_pairs: false,
+        last_reference: None,
     };
     /// Set zero-based positions for accepted references, call-level `#VALUE!` and argument `#REF!`.
     ///
@@ -233,6 +238,7 @@ impl ThreeD {
             reference,
             value_argument: None,
             selector_pairs: false,
+            last_reference: None,
         }
     }
     /// SWITCH's roles, which depend on the argument count: the expression and each compared
@@ -253,6 +259,11 @@ impl ThreeD {
         self.value_argument = Some(positions);
         self
     }
+    /// Argument `index` is a #REF! argument where the call has none after it.
+    pub const fn reference_when_last(mut self, index: usize) -> Self {
+        self.last_reference = Some(index);
+        self
+    }
     fn has(positions: Option<&[usize]>, index: usize) -> bool {
         match positions {
             None => false,
@@ -270,6 +281,9 @@ impl ThreeD {
     }
     /// The treatment at argument `index` of a call of `argc` arguments.
     pub fn at(self, index: usize, argc: usize) -> ThreeDPlace {
+        if self.last_reference == Some(index) && index + 1 == argc {
+            return ThreeDPlace::ReferenceError;
+        }
         if self.selector_pairs {
             let default = argc % 2 == 0 && index + 1 == argc;
             return if index == 0 || (index % 2 == 1 && !default) {

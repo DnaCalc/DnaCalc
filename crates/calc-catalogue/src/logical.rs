@@ -97,7 +97,8 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
     // only when taken (`=IF(TRUE,1,Ja:Ma!A1)` 1, `=IF(FALSE,1,Ja:Ma!A1)` #VALUE!), and stays the
     // reference for a function that takes one (Excel 16.0.20729, engine cases ms-inorder-consumers
     // and -branches: `=IF(North!B1,North:East!A1,0)` #VALUE!, its SUM the sum of both sheets).
-    .with_three_d(super::ThreeD::new(None, None, Some(&[0])).value_arguments(&[1, 2])),
+    // Without a third argument it is #REF! (calc-engine's workbook dc_10y: `=IF(1,Ja:Ma!A1)`).
+    .with_three_d(super::ThreeD::new(None, None, Some(&[0])).value_arguments(&[1, 2]).reference_when_last(1)),
     logicals(AND, "AND", 255)
         .with_context(&[Uses::Cells, Uses::LotusEvaluation])
         .with_three_d(super::ThreeD::new(Some(&[]), None, None))
