@@ -237,6 +237,25 @@ t.Border.Color = vbRed: r = r & "/" & t.Border.Color: t.Format.Line.Weight = 3: 
 With t.Format.Line: .ForeColor.RGB = vbGreen: .Weight = 2.25: .DashStyle = msoLineDash: r = r & "/" & .Weight & "/" & .DashStyle & "/" & .ForeColor.RGB: End With
 c.SeriesCollection(1).HasErrorBars = True: With c.SeriesCollection(1).ErrorBars: .Format.Line.Weight = 1.5: r = r & "/" & .Format.Line.Weight: .Format.Line.DashStyle = msoLineSysDash: r = r & "/" & .Format.Line.DashStyle: .Border.LineStyle = xlNone: r = r & "/" & .Border.LineStyle: End With
 
+# the lines of a new chart keep their dashes | drop -4115 high -4115 grid -4115 minor -4118 axis -4115 table -4115 / drop -4115 high -4115 grid -4115 minor -4118 axis -4115 table -4115 width 2 color 255
+Dim c As Chart, b As Workbook, p, a As Axis: Set c = Plot(xlLine, "A1:B6"): c.SeriesCollection.NewSeries.Values = Range("A2:A6")
+c.ChartGroups(1).HasDropLines = True: c.ChartGroups(1).HasHiLoLines = True: c.HasDataTable = True
+Set a = c.Axes(xlValue): a.HasMajorGridlines = True: a.HasMinorGridlines = True
+c.ChartGroups(1).DropLines.Border.LineStyle = xlDash: c.ChartGroups(1).HiLoLines.Border.LineStyle = xlDash
+a.MajorGridlines.Border.LineStyle = xlDash: a.MinorGridlines.Border.LineStyle = xlDot: a.Border.LineStyle = xlDash: c.DataTable.Border.LineStyle = xlDash
+c.ChartGroups(1).DropLines.Format.Line.Weight = 2: c.ChartGroups(1).DropLines.Border.Color = vbRed
+r = Dashes(c): p = Environ("TEMP") & "\dashes.xlsx": ActiveSheet.Copy: Set b = ActiveWorkbook: Application.DisplayAlerts = False: b.SaveAs p, 51: b.Close False
+Set b = Workbooks.Open(p): Set c = b.Sheets(1).ChartObjects(1).Chart: r = r & " / " & Dashes(c)
+r = r & " width " & c.ChartGroups(1).DropLines.Format.Line.Weight & " color " & c.ChartGroups(1).DropLines.Border.Color: b.Close False: Kill p
+Body = r
+End Function
+Private Function Dashes(ByVal c As Chart) As String
+Dim a As Axis: Set a = c.Axes(xlValue)
+Dashes = "drop " & c.ChartGroups(1).DropLines.Border.LineStyle & " high " & c.ChartGroups(1).HiLoLines.Border.LineStyle & " grid " & a.MajorGridlines.Border.LineStyle
+Dashes = Dashes & " minor " & a.MinorGridlines.Border.LineStyle & " axis " & a.Border.LineStyle & " table " & c.DataTable.Border.LineStyle
+End Function
+Private Function Unused()
+Dim r
 # trendline_saved | Trend/0.0/255/3/4/3/65280/2
 Dim c As Chart, t As Trendline, b As Workbook: Range("A1:B4").Value = [{"Item","Qty";"a",12;"b",13.4;"c",15.8}]
 Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.ChartType = xlColumnClustered: c.SetSourceData Range("A1:B4"): c.SeriesCollection(1).HasErrorBars = True
