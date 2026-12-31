@@ -17,17 +17,20 @@ mkdir -p "$out"
 out=$(cd "$out" && pwd)
 target=aarch64-apple-darwin
 build=${CARGO_TARGET_DIR:-target/pkg}
+mkdir -p "$build"
+build=$(cd "$build" && pwd)
 version=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="dna-calc-desktop") | .version')
 commit=$(git rev-parse --short=12 HEAD)
 [ -z "$(git status --porcelain --untracked-files=no)" ] || commit="$commit, with changes"
 
+# The program and its page name their source files in their error messages. Shorten them, so that they don't carry the
+# builder's own folders.
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$(rustc --print sysroot)=rust --remap-path-prefix=$root=dnacalc --remap-path-prefix=$build=build"
 block=$(page_block "$out")
 export MACOSX_DEPLOYMENT_TARGET=14.0
 # Rust 1.94 strips the compiler's own plugins (proc macros) so that macOS 27 refuses to load them ("mis-aligned LINKEDIT
 # string pool"), and the build stops with "can't find crate". Apple's strip does the finished program below.
 export CARGO_PROFILE_RELEASE_STRIP=none
-# The program names its source files in its error messages. Shorten them, so that it doesn't carry the builder's own folders.
-export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$(rustc --print sysroot)=rust --remap-path-prefix=$root=dnacalc"
 DNACALC_CALC_PAGE=$block \
   cargo build --locked --release -p dna-calc-desktop --features window --target "$target" --target-dir "$build"
 
