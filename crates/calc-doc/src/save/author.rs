@@ -21,7 +21,7 @@ use crate::load::{self, LoadError, SHARED_STRINGS};
 use crate::opc::{Package, TargetMode};
 use crate::xml::XmlElement;
 use calc_doc_model::value::{CellKey, GridArea, SheetId, WorksheetErrorCode};
-use calc_doc_model::{CachedValue, CellInput, DefinedName, ModelRoot, NameScope, SheetName};
+use calc_doc_model::{CachedValue, CellInput, ModelRoot, NameScope, SheetName};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -195,8 +195,8 @@ fn check_formulas(
 fn file_forms(
     sheet_part: &str,
     changes: &SheetChanges,
-    names: &[DefinedName],
-    links: &[(u32, String)],
+    model: &ModelRoot,
+    sheet: SheetId,
 ) -> Result<BTreeMap<(u32, u32), FileForm>, SaveRefusal> {
     let mut forms = BTreeMap::new();
     for (&(row, column), input) in changes {
@@ -215,7 +215,7 @@ fn file_forms(
         }
         let rendered = calc_doc_model::FormulaText::with_form(source, formula.form())
             .expect("an admitted formula has nonempty source");
-        let form = held_file_form(&rendered, names, links).map_err(|error| {
+        let form = held_file_form(&rendered, model, sheet).map_err(|error| {
             SaveRefusal::FormulaFileForm {
                 part: sheet_part.to_owned(),
                 row,
@@ -747,8 +747,8 @@ pub(super) fn plan(
             forms.push(file_forms(
                 sheet.part().name(),
                 changes,
-                model.definitions().names(),
-                &model.definitions().external_file_names(),
+                model,
+                sheet.id(),
             )?);
         }
         // The spills the save writes, by sheet: each array formula's area, by anchor, as

@@ -627,7 +627,7 @@ pub fn write_session(session: &SessionFile) -> Result<Vec<u8>, SessionRefusal> {
             FormulaForm::Dynamic,
         )
         .map_err(|error| write_refused(error.to_string()))?;
-        let form = crate::file_form(&entered, model.definitions().names())
+        let form = crate::file_form_on_sheet(&entered, model, sheet)
             .map_err(|error| write_refused(format!("the formula has no file form: {error:?}")))?;
         let text = ExcelText::from_utf16_code_units(form.text);
         let kind = match formula.array {

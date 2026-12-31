@@ -335,7 +335,7 @@ pub use calc_doc::{
 /// An add-in file's (`.xlam`) VBA project part, for a desktop host that loads VBA add-ins.
 pub use calc_doc::{SessionVba, read_vba_file};
 pub use calc_doc::{
-    blank_package, conditional_rule, convert_binary_workbook, file_form_with_links,
+    blank_package, conditional_rule, convert_binary_workbook, file_form_on_sheet,
     new_conditional_rule, BarFill, VisualRule, VisualThreshold,
 };
 pub use calc_doc_model::pivot::PivotSnapshotOrigin;

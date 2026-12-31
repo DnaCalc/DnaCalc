@@ -1340,8 +1340,8 @@ fn binary_changes(
                 Some(CellInput::Formula(formula)) => {
                     let form = file_form::held_file_form(
                         &formula,
-                        model.definitions().names(),
-                        &model.definitions().external_file_names(),
+                        model,
+                        sheet.id(),
                     )
                     .ok()?;
                     if writer.is_none() {
@@ -1414,12 +1414,16 @@ fn binary_changes(
             return None;
         }
     }
-    // An array formula the edit added is a single cell the save writes in Excel's array form.
+    // An array formula the edit added, or entered over one of the same cells, is a single cell the save writes in Excel's
+    // array form.
     for array in model.definitions().arrays() {
-        if base.definitions().array(array.anchor()) == Some(array) {
+        let at = array.anchor();
+        let entered = sheets
+            .iter()
+            .any(|(sheet, constants)| sheet.id() == at.sheet() && constants.contains_key(&(at.row() - 1, at.column() - 1)));
+        if !entered && base.definitions().array(at) == Some(array) {
             continue;
         }
-        let at = array.anchor();
         let written = array.area().cell_count() == 1
             && sheets.iter().any(|(sheet, constants)| {
                 sheet.id() == at.sheet()
@@ -1543,8 +1547,7 @@ fn binary_parts(
         let formula = |(row, column): (u32, u32)| {
             let at = CellKey::new(sheet.id(), row + 1, column + 1).ok()?;
             let Some(CellInput::Formula(formula)) = edit.model.cell(at) else { return None };
-            let definitions = edit.model.definitions();
-            let form = file_form::held_file_form(formula, definitions.names(), &definitions.external_file_names()).ok()?;
+            let form = file_form::held_file_form(formula, &edit.model, sheet.id()).ok()?;
             String::from_utf16(&form.text).ok()
         };
         let moves = structural::SheetMoves::of(edits, sheet.id());
