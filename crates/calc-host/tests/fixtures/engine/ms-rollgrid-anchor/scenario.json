@@ -1,0 +1,33 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rollgrid-anchor",
+  "shape": [
+    "rollgrid"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Passing the result to the next call",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/lambda_helpers.rs#L577-L620",
+    "statement": "The implementation stores a callback result for the next call and reads one cell for each SCAN output. Test whether a later call sees a value or a reference."
+  },
+  "description": "Return the second SCAN result as a single cell through INDEX.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 7,
+          "A2": 0,
+          "D1": "=INDEX(SCAN(0,A1:A2,LAMBDA(p,v,IF(v=1,ISREF(p),v))),2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",1],
+    ["set","Grid!A2",0],
+    ["set","Grid!A2",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
