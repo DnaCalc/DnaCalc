@@ -944,9 +944,9 @@ impl WorkbookAutomation {
         let chart = self.real_chart(target, |c| c.clone())?;
         // An automatic title is a series' name, or "Chart Title".
         let text = match chart.title.clone() {
-            // The cell it shows may say something else by now.
-            Some(title) if chart.title_formula.is_some() => {
-                Some(self.read_host(target, |s, _, _| Ok(s.host().shown_chart_title(sheet, &chart)))?.unwrap_or(title))
+            // The cell it shows may say something else than the file saved, which may have saved no text.
+            saved if chart.title_formula.is_some() => {
+                Some(self.read_host(target, |s, _, _| Ok(s.host().shown_chart_title(sheet, &chart)))?.or(saved).unwrap_or_default())
             }
             Some(title) => Some(title),
             None if Self::shows_title(&chart) => {
