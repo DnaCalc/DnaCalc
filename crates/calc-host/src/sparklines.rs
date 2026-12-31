@@ -24,6 +24,16 @@ pub struct SparklineView {
     pub dates: Vec<Option<f64>>,
 }
 
+/// Whether `cells`, without a sheet, are written as cells (`C5`, `$C$5:$D$6`) or rows (`5:6`). The name `Choice2` is not.
+fn is_address(cells: &str) -> bool {
+    cells.split(':').all(|corner| {
+        let plain = corner.trim_start_matches('$');
+        // With a `$` in front `LOG10` is the cell and not the function.
+        !plain.is_empty() && plain.bytes().all(|b| b.is_ascii_digit())
+            || calc_fml::reference::is_cell_callee(&format!("${plain}"), calc_fml::reference::ReferenceNotation::A1)
+    })
+}
+
 impl HostState {
     fn form_control_link_area(&self, sheet: SheetId, control: &FormControl) -> Option<GridArea> {
         let origin = CellKey::new(sheet, 1, 1).ok()?;
@@ -55,7 +65,7 @@ impl HostState {
         let stored = area_text(back(area.first())?, back(area.last())?);
         // A name is not one reference: it follows its cells itself.
         let (qualifier, cells) = formula.rsplit_once('!').map_or((None, formula), |(sheet, cells)| (Some(sheet), cells));
-        if !cells.contains(|c: char| c.is_ascii_digit()) || self.current_reference(&stored, area.sheet()) != area_text(
+        if !is_address(cells) || self.current_reference(&stored, area.sheet()) != area_text(
             (area.first().row(), area.first().column()), (area.last().row(), area.last().column()),
         ) {
             return Some(formula.to_owned());
