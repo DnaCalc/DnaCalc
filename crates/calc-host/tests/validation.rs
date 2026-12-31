@@ -144,6 +144,13 @@ fn dc_jiaqa__a_rule_that_reads_other_cells_works_in_a_large_workbook() {
             other => panic!("{address} {text}: {other:?}"),
         }
     }
+    // The cell shows the first of the values that the formula gives.
+    assert!(enter("G1", "={10;7}*2").is_none());
+    assert!(enter("G1", "=5").is_some());
+    match enter("G2", "={7;10}*2") {
+        Some(IntentError::Validation(failure)) => assert!(!failure.title.contains("unavailable"), "{failure}"),
+        other => panic!("{other:?}"),
+    }
     // The list itself depends on the entry, which a candidate this large does not calculate.
     assert!(enter("K1", "=B1").is_none());
     match enter("B1", "West") {

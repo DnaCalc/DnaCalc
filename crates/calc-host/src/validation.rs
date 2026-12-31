@@ -533,6 +533,54 @@ impl HostState {
         failures
     }
 
+    /// What the rules of `area` say of one array formula entered in all of it: each cell is checked by the value that it
+    /// will show.
+    pub(crate) fn check_array_entry(&self, area: GridArea, input: &CellInput) -> Vec<ValidationFailure> {
+        let cells = || (area.first().row()..=area.last().row())
+            .flat_map(|row| (area.first().column()..=area.last().column()).filter_map(move |column| CellKey::new(area.sheet(), row, column).ok()));
+        if !cells().any(|at| self.validation_of(at).is_some_and(|(rule, _)| rule.show_error)) {
+            return Vec::new();
+        }
+        let values = (area.cell_count() > 1).then(|| self.array_values(area, input)).flatten();
+        let failures = match &values {
+            Some(values) => {
+                let entries: Vec<_> = cells().zip(values.iter().map(Some)).collect();
+                self.check_entries(&entries, &[])
+            }
+            None => cells().filter_map(|at| Some((at, self.check_entry(at, Some(input)).err()?))).collect(),
+        };
+        failures.into_iter().map(|(_, failure)| failure).collect()
+    }
+
+    /// The values that an array formula gives the cells of `area`, row by row. One row or column repeats, and a cell past
+    /// the others has #N/A. `None` when the formula can't be calculated here.
+    fn array_values(&self, area: GridArea, input: &CellInput) -> Option<Vec<CellInput>> {
+        let CellInput::Formula(formula) = input else { return None };
+        let at = area.first();
+        let text = crate::session::HostSession::authored_formula(self, at, formula).text().to_string_lossy();
+        let context = DetachedEvaluationContext::new_with_numeric_mode(
+            &self.engine,
+            &self.model,
+            if self.shows_waiting_values() { DetachedReadPolicy::PublishedValues } else { DetachedReadPolicy::CurrentValues },
+            &self.options.numeric,
+        )
+        .ok()?;
+        let value = context.compile(text.trim_start_matches('='), at, calc_fml::FormulaForm::Dynamic).ok()?.evaluate_in(&context, at).ok()?;
+        let (rows, columns) = extent_of(&value)?;
+        let mut values = Vec::new();
+        for row in 0..area.row_count() {
+            for column in 0..area.column_count() {
+                let (row, column) = (if rows == 1 { 0 } else { row }, if columns == 1 { 0 } else { column });
+                values.push(if row < rows && column < columns {
+                    shown_input(&context, &value, row, column)?
+                } else {
+                    CellInput::Error(calc_doc_model::value::WorksheetErrorCode::NA)
+                });
+            }
+        }
+        Some(values)
+    }
+
     /// [`Self::check_entries`] in the workbook as `after` has it, a table with one more row and the entries in it.
     pub fn check_entries_in(
         &self,
@@ -676,20 +724,40 @@ impl HostState {
         cleared: &[GridArea],
         calculated: &[(CellKey, &Validation, CellKey)],
     ) -> Option<Vec<(CellKey, ValidationFailure)>> {
-        // A formula goes in as the value it gives.
+        // A formula goes in as the value it gives, or the values where it fills more cells.
         let context = DetachedEvaluationContext::new(&self.engine, &self.model, DetachedReadPolicy::PublishedValues).ok()?;
         let mut given = Vec::with_capacity(entries.len());
         for &(at, input) in entries {
-            given.push((at, match input {
-                Some(CellInput::Formula(formula)) => {
-                    let text = formula.text().to_string_lossy();
-                    let formula = context.compile(text.trim_start_matches('='), at, formula.form()).ok()?;
-                    Some(value_input(&formula.evaluate_in(&context, at).ok()?)?)
+            let Some(CellInput::Formula(formula)) = input else {
+                given.push((at, input.cloned()));
+                continue;
+            };
+            // In the form that the cell will hold it in: most typed formulas read whole ranges.
+            let formula = crate::session::HostSession::authored_formula(self, at, formula);
+            let text = formula.text().to_string_lossy();
+            let formula = context.compile(text.trim_start_matches('='), at, formula.form()).ok()?;
+            let value = formula.evaluate_in(&context, at).ok()?;
+            let (rows, columns) = extent_of(&value)?;
+            if u64::from(rows) * u64::from(columns) > LIST_LIMIT as u64 {
+                return None;
+            }
+            for (row, column) in (0..rows).flat_map(|row| (0..columns).map(move |column| (row, column))) {
+                let cell = CellKey::new(at.sheet(), at.row() + row, at.column() + column).ok()?;
+                // Cells in the way leave the formula with #SPILL!, which only a calculation finds.
+                let here = GridArea::cell(cell);
+                if cell != at
+                    && (self.merged_areas(at.sheet()).iter().any(|merged| merged.intersection(here).is_some())
+                        || self.model.definitions().tables().iter().any(|table| table.area.intersection(here).is_some())
+                        || self.model.cell(cell).is_some()
+                        || !matches!(context.read_cell(cell).ok()?.core_ref(), CoreRef::Empty)
+                        || entries.iter().any(|&(other, _)| other == cell))
+                {
+                    return None;
                 }
-                input => input.cloned(),
-            }));
+                given.push((cell, Some(shown_input(&context, &value, row, column)?)));
+            }
         }
-        let changed = entries.iter().map(|&(at, _)| GridArea::cell(at)).chain(cleared.iter().copied());
+        let changed = given.iter().map(|&(at, _)| GridArea::cell(at)).chain(cleared.iter().copied());
         let mut affected = std::collections::BTreeSet::new();
         let mut waiting: Vec<GridArea> = changed.collect();
         while let Some(area) = waiting.pop() {
@@ -1250,6 +1318,29 @@ fn first_of(value: CalcValue, read: impl FnOnce(CellKey) -> Option<CalcValue>) -
         CoreRef::Array(array) => array.iter_row_major().next().cloned(),
         _ => Some(value),
     }
+}
+/// The rows and columns of a formula's result.
+fn extent_of(value: &CalcValue) -> Option<(u32, u32)> {
+    Some(match value.core_ref() {
+        CoreRef::Array(array) => (array.shape().rows.try_into().ok()?, array.shape().cols.try_into().ok()?),
+        CoreRef::Reference(reference) => match reference.areas() {
+            [area] => (area.row_count(), area.column_count()),
+            _ => return None,
+        },
+        _ => (1, 1),
+    })
+}
+/// What the cell shows that takes the given row and column of a formula's result. A blank shows as 0.
+fn shown_input(context: &DetachedEvaluationContext<'_>, value: &CalcValue, row: u32, column: u32) -> Option<CellInput> {
+    let value = match value.core_ref() {
+        CoreRef::Array(array) => array.get(row as usize, column as usize)?.clone(),
+        CoreRef::Reference(reference) => {
+            let first = reference.areas().first()?.first();
+            context.read_cell(CellKey::new(first.sheet(), first.row() + row, first.column() + column).ok()?).ok()?
+        }
+        _ => value.clone(),
+    };
+    if matches!(value.core_ref(), CoreRef::Empty) { value_input(&CalcValue::number(0.)) } else { value_input(&value) }
 }
 fn value_input(v: &CalcValue) -> Option<CellInput> {
     match v.core_ref() {
