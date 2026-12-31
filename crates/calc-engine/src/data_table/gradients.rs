@@ -12,6 +12,8 @@ const STEP: f64 = 6.055_454_452_393_343e-6;
 const LARGER: [f64; 3] = [1.0, 100.0, 10_000.0];
 /// How far the slopes to both sides may differ, as a part of the larger one.
 const AGREE: f64 = 1e-3;
+/// The part of a step that tells a slope from a jump: a slope leaves about that part of the change, a jump all of it.
+const CLOSER: f64 = 0.01;
 
 /// An input of a search.
 #[derive(Clone, Debug, PartialEq)]
@@ -403,6 +405,7 @@ impl Taping<'_, '_, '_> {
                 let by = STEP * part * if x == 0.0 { 1.0 } else { x.abs() };
                 let (up, down) = (x + by, x - by);
                 let (Ok(above), Ok(below)) = (evaluate(Some((from, up))), evaluate(Some((from, down)))) else { continue };
+                let mut closer = None;
                 open.retain_mut(|(cell, value, gap, before)| {
                     let (Some(above), Some(below)) = (number(&above, *cell), number(&below, *cell)) else { return true };
                     let slope = (above - below) / (up - down);
@@ -411,6 +414,16 @@ impl Taping<'_, '_, '_> {
                     // Where the gap grows with the step the formula is curved, and the smaller step has the better slope.
                     let curved = (30.0..=300.0).contains(&(apart / *gap));
                     if apart <= AGREE * right.abs().max(left.abs()) || curved {
+                        // A jump that is as high to both sides agrees too.
+                        let jumps = !curved && slope != 0.0 && {
+                            let closer = closer.get_or_insert_with(|| evaluate(Some((from, x + CLOSER * by))));
+                            let near = closer.as_ref().ok().and_then(|closer| number(closer, *cell));
+                            near.is_none_or(|near| (near - *value).abs() > 0.1 * (above - *value).abs())
+                        };
+                        if jumps {
+                            self.tape.push(Entry { to: *cell, from, slope, stepped: true, doubtful: true, warning });
+                            return false;
+                        }
                         let slope = if curved { *before } else { slope };
                         self.tape.push(Entry { to: *cell, from, slope, stepped: true, doubtful: false, warning });
                         return false;
@@ -447,7 +460,7 @@ fn same_in(one: &SpillOutcome, other: &SpillOutcome, cell: CellKey) -> bool {
 pub struct SlopeSources {
     pub rules: usize,
     pub sums: usize,
-    /// Those that are evaluated again, twice for each cell that they read and that moves.
+    /// Those that are evaluated again, two or three times for each cell that they read and that moves.
     pub steps: usize,
 }
 

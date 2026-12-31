@@ -239,6 +239,34 @@ fn a_search_by_slopes_finds_a_known_answer() {
     assert!(near(x[0], 3.15, 1e-9) && near(x[1], 1.94, 1e-9), "{x:?}");
 }
 
+/// A jump that is as high to both sides looks like a steep line to one step, and is steeper still to a smaller one.
+#[test]
+fn a_jump_as_high_to_both_sides_is_told() {
+    let book = typed(&[
+        ("A1", "0"), ("A2", "0"), ("A3", "5"), ("B1", "=SIGN(A1)"), ("B2", "=IFS(A1<0,-1,A1>0,1,TRUE,0)"), ("B3", "=SIGN(A1)+A3*A1"), ("B4", "=SIGN(A3-5)/1000+100"),
+        ("B20", "=SIGN(A1:A2)"), ("D1", "=A1*10"), ("B6", "=SIGN(D1)"), ("B7", "=CHOOSE(2+SIGN(A1),7,8,9)"),
+        ("C1", "=SIGN(A1+1)+A1*7"), ("C2", "=SINH(A1*7)"), ("C3", "=TANH(A1*7000)/1000"), ("C4", "=ATAN(A1*7)+1000000"), ("C5", "=SUM(A1:A2*7)"), ("C6", "=PV(0,1,-7*A1)"),
+    ]);
+    let results = ["B1", "B2", "B3", "B4", "B20", "B6", "B7", "C1", "C2", "C3", "C4", "C5", "C6"];
+    let inputs = [("A1", 0.0), ("A2", 0.0), ("A3", 5.0)];
+    point(&book, &inputs, &results, |point| {
+        for (result, cell) in results.iter().enumerate() {
+            let mut weights = vec![0.0; results.len()];
+            weights[result] = 1.0;
+            let input = usize::from(*cell == "B4") * 2;
+            let mut direction = [0.0; 3];
+            direction[input] = 1.0;
+            for slope in [point.backward(&weights).swap_remove(input), point.forward(&direction).swap_remove(result)] {
+                if cell.starts_with('B') {
+                    assert!(matches!(slope, Slope::Doubtful { at: found, .. } if found == at(&book, cell)), "{cell} {slope:?}");
+                } else {
+                    assert!(matches!(slope, Slope::By { slope, .. } if near(slope, 7.0, 1e-3)), "{cell} {slope:?}");
+                }
+            }
+        }
+    });
+}
+
 /// In made and real workbooks every slope agrees with whole trials or is marked. `GRADIENT_FOLDER` takes another folder,
 /// `GRADIENT_BOOKS=4:1` one in four from the second.
 #[cfg(not(target_arch = "wasm32"))]
