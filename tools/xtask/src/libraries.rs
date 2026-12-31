@@ -628,8 +628,10 @@ impl Build<'_> {
             }
         }
         let script = |path: &Path| pwsh(&format!("& '{}'", path.display()));
-        let result = self.sample("loan.ps1", script(&self.home().join("examples/loan.ps1")));
-        self.outcome.note("PowerShell loan", result);
+        for sample in ["loan", "tables"] {
+            let result = self.sample(&format!("{sample}.ps1"), script(&self.home().join(format!("examples/{sample}.ps1"))));
+            self.outcome.note(&format!("PowerShell {sample}"), result);
+        }
         for (page, name) in [("powershell.md", "PowerShell guide"), (SITE_PAGE, "PowerShell website page")] {
             let result = self.page(page, "powershell", &format!("'{NEXT}'"), |program| {
                 let path = folder.join("guide.ps1");

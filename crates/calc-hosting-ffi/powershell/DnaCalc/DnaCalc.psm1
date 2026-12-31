@@ -21,7 +21,8 @@ function ToExcel($value) {
     for ($r = 0; $r -lt $rows.Count; $r++) {
         for ($c = 0; $c -lt $columns; $c++) {
             $one = if ($nested) { if ($c -lt $rows[$r].Count) { $rows[$r][$c] } } else { $rows[$r] }
-            $cells[$r, $c] = if ($null -ne $one) { $one.psobject.BaseObject }
+            # The place of a $null stays as it is. An `if` that gives nothing would put an object of PowerShell there.
+            if ($null -ne $one) { $cells[$r, $c] = $one.psobject.BaseObject }
         }
     }
     , $cells
@@ -289,21 +290,28 @@ function Export-DnaTable {
     end {
         $heads = @($rows[0].psobject.Properties.Name)
         $cells = [object[,]]::new($rows.Count + 1, $heads.Count)
+        # The columns whose first value is a date.
+        $dates = [System.Collections.Generic.List[int]]::new()
         for ($c = 0; $c -lt $heads.Count; $c++) {
             $cells[0, $c] = $heads[$c]
+            $first = $null
             for ($r = 0; $r -lt $rows.Count; $r++) {
                 $one = $rows[$r].($heads[$c])
-                $one = if ($null -ne $one) { $one.psobject.BaseObject }
-                $cells[($r + 1), $c] = if ($null -eq $one -or $one -is [IConvertible] -and $one -isnot [enum]) { $one } else { "$one" }
+                # As in ToExcel, a $null leaves its cell empty.
+                if ($null -eq $one) { continue }
+                $one = $one.psobject.BaseObject
+                # An error and an empty cell are values of a cell. Any other object goes in as its text.
+                $held = $one -is [DnaCalc.DnaCalcError] -or $one -is [DnaCalc.DnaCalcEmpty]
+                $cells[($r + 1), $c] = if ($held -or ($one -is [IConvertible] -and $one -isnot [enum])) { $one } else { "$one" }
+                if ($null -eq $first -and !$held) { $first = $one }
             }
+            if ($first -is [datetime]) { $dates.Add($c + 1) }
         }
         # The table fills the cells from Address to this one.
         $last = $dna.Formula("=ADDRESS(ROW($Address)+$($rows.Count),COLUMN($Address)+$($heads.Count - 1),4)").Value
         $Workbook.set_Item("${Address}:$last", $cells)
         $area = (New-DnaApplication $Workbook).Range("${Address}:$last")
-        for ($c = 0; $c -lt $heads.Count; $c++) {
-            if ($rows[0].($heads[$c]) -is [datetime]) { $area.Columns.Item($c + 1).NumberFormat = 'yyyy-mm-dd hh:mm:ss' }
-        }
+        foreach ($column in $dates) { $area.Columns.Item($column).NumberFormat = 'yyyy-mm-dd hh:mm:ss' }
     }
 }
 
