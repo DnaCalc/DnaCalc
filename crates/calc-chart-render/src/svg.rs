@@ -7658,6 +7658,18 @@ mod ui29_chart_tests {
         assert!((rows[1].1 - rows[0].1 - 19.3).abs() < 0.4, "{rows:?}");
     }
 
+    /// A title in a color of the theme keeps it in the file when it begins to show a cell.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_linked_title_keeps_its_theme_color() {
+        let mut book = opened(include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-by-excel-radar.xlsx").to_vec());
+        let link = calc_host::ChartDesign::Formula(calc_host::ChartPiece::Title, "=$A$2".into());
+        assert_eq!(changed_chart(&mut book, &link), "changed");
+        let picture = one_picture(&opened(written(&mut book).unwrap()));
+        let title = picture.split("data-dnacalc=\"chart-title\"").nth(1).unwrap().split('>').next().unwrap();
+        assert!(title.contains("fill=\"#595959\""), "{title}");
+    }
+
     /// Charts that Excel saved, whose cells go by hidden names and whose colors are the theme's, change as well.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
