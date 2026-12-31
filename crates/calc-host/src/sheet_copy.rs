@@ -251,12 +251,8 @@ pub(crate) fn prepare(
     let source_name = host.full_name();
     let between = from.map(|_| crate::between_books::Between::new(own, added, model, &source_name, source).whole_sheet(&name, together));
     let (tables, renamed) = tables(host, own, source, added);
-    // A formula names the copy's tables where it named the sheet's own.
-    let of_tables = |text: &str| {
-        renamed.iter().fold(None, |now: Option<String>, (old, new)| {
-            calc_fml::reference::rename_table(now.as_deref().unwrap_or(text), old, new).ok().flatten().or(now)
-        })
-    };
+    let between = from.map(|_| crate::between_books::Between::new(own, added, model, &source_name, source).tables(&renamed).whole_sheet(&name));
+    let of_tables = |text: &str| of_copied_tables(text, &renamed);
     let copied = |text: &str| {
         let moved = match &between {
             Some(between) => between.text(text),
@@ -555,6 +551,14 @@ fn tables(host: &HostState, own: &HostState, source: SheetId, added: SheetId) ->
         copies.push(table);
     }
     (copies, renamed)
+}
+
+/// A formula with the copy's tables where it named the sheet's own.
+pub(crate) fn of_copied_tables(text: &str, renamed: &[(String, String)]) -> Option<String> {
+    // The last table first: a copy can get the name that a later table of the sheet had, never that of an earlier one.
+    renamed.iter().rev().fold(None, |now: Option<String>, (old, new)| {
+        calc_fml::reference::rename_table(now.as_deref().unwrap_or(text), old, new).ok().flatten().or(now)
+    })
 }
 
 pub(crate) fn names_hold(host: &HostState, name: &str) -> bool {

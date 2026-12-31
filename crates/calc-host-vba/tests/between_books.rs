@@ -204,6 +204,53 @@ Next
     }
 }
 
+/// A name of the workbook that comes along with a copied or moved sheet reads the sheet's own table, as its formulas do,
+/// where the other workbook has a table of that name (copied-revenue of the reviewer's findings).
+///
+/// Native-only: it runs whole macro projects for seconds.
+#[test]
+fn a_name_that_comes_along_reads_the_table_that_came_with_it() {
+    let body = r#"
+Dim source, s, b, d, f, round
+Set source = Workbooks.Add(xlWBATWorksheet): Set s = source.Worksheets(1): s.Name = "Data": source.Worksheets.Add After:=s
+s.Range("A1").Value2 = "Amount": s.Range("A2").Value2 = 17: s.Range("A3").Value2 = 19
+s.ListObjects.Add(xlSrcRange, s.Range("A1:A3"), , xlYes).Name = "Sales"
+s.Range("E1").Value2 = "Amount": s.Range("E2").Value2 = 500: s.Range("E3").Value2 = 300
+s.ListObjects.Add(xlSrcRange, s.Range("E1:E3"), , xlYes).Name = "SECOND"
+source.Names.Add "Revenue", "=SUM(Sales[Amount])": source.Names.Add "Twice", "=Revenue*2": source.Names.Add "Costs", "=SUM(SECOND)"
+source.Names.Add "Marked", "=Sales[Amount]"
+s.Names.Add "LocalRevenue", "=SUM(Sales[Amount])"
+s.Range("C1").Formula2 = "=SUM(Sales[Amount])": s.Range("C2").Formula2 = "=LocalRevenue": s.Range("C3").Formula2 = "=Revenue"
+s.Range("C4").Formula2 = "=Twice": s.Range("C5").Formula2 = "=Costs"
+s.Range("A2:A3").FormatConditions.Add xlExpression, , "=$A2=MAX(Marked)"
+Set b = Workbooks.Add(xlWBATWorksheet): Set d = b.Worksheets(1): d.Name = "Archive"
+d.Range("A1").Value2 = "Amount": d.Range("A2").Value2 = 80: d.Range("A3").Value2 = 11
+d.ListObjects.Add(xlSrcRange, d.Range("A1:A3"), , xlYes).Name = "Sales"
+THERE
+s.WAY After:=d: Set s = b.Worksheets("Data")
+Application.CalculateFullRebuild
+s.Range("A3").Value2 = 31: d.Range("A2").Value2 = 60
+For round = 1 To 2
+r = r & s.Range("C1").Text & " " & s.Range("C2").Text & " " & s.Range("C3").Text & " " & s.Range("C4").Text & " " & s.Range("C5").Text & " " & d.Range("C1").Text
+r = r & " " & (b.Names("Marked").RefersTo = "=" & s.Range("A2").ListObject.Name & "[Amount]") & ";"
+If round = 1 Then f = ThisWorkbook.Path & "\done.xlsx": b.SaveCopyAs f: Set b = Workbooks.Open(f): Set d = b.Worksheets("Archive"): Set s = b.Worksheets("Data"): Application.CalculateFullRebuild
+Next
+"#;
+    // The other workbook's own name of the same spelling goes on reading the archive.
+    let held = r#"b.Names.Add "Revenue", "=SUM(Sales[Amount])": d.Range("C1").Formula2 = "=Revenue""#;
+    for way in ["Copy", "Move"] {
+        for second in ["Costly", "Sales3"] {
+            for (there, archive) in [("", ""), (held, "71")] {
+                for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+                    let body = body.replace("WAY", way).replace("SECOND", second).replace("THERE", there);
+                    let told = super::ordinary_macros::run_with("", &body, backend);
+                    assert_eq!(told, format!("48 48 48 96 800 {archive} True;").repeat(2), "{way}, {second}, {there:?}, {backend:?}");
+                }
+            }
+        }
+    }
+}
+
 /// Sheets copied together read each other through a name too, where the workbook they come to has a name spelled like it that
 /// reads the original: that one stays, and the copies have their own.
 ///
