@@ -132,7 +132,7 @@ reviewer	tiny-if	testing	written	PR 108		a_number_is_true_from_two_to_the_minus_
 reviewer	title-reader	charts	written	PR 82		a_macro_reads_a_linked_title_without_a_saved_text	A macro copies Chart Title from a chart headed Revenue	
 reviewer	type-ordinary	formulas	written	PR 101		type_of_a_computed_array_is_one_value	FORMULATEXT adds an @ before TYPE	
 reviewer	undefined-response	addins	written	PR 29			The workbook says a division by zero rises	
-reviewer	undo-iteration	calculation	written	engine thread	7b845bb04		Undoing an empty row changes a counter from 7 to 80	no longer happens on master since 7b845bb04 (reported by Henry, issue 24); nothing keeps it yet: needs a test
+reviewer	undo-iteration	calculation	repaired	engine thread	7b845bb04	a_counter_not_calculated_yet_starts_at_zero_after_undo	Undoing an empty row changes a counter from 7 to 80	repaired along the way, reported by Henry in issue 24
 reviewer	undo-linked-total	calculation	written	PR 29			Undo restores a sale but leaves it out of another workbook's total	
 reviewer	visibility	calculation	repaired	engine thread	7b845bb04	a_name_goes_with_the_worksheet_that_is_hidden_and_one_undo_brings_both_back	Undo stops at a combined name removal and sheet visibility change	
 reviewer	visible-total	copy	written	PR 104		hidden_bands_are_cut_out_of_the_copied_ones hidden_rows_and_columns_stay_out_of_the_text_for_other_programs	Classic sends a hidden amount to another program	
@@ -141,7 +141,7 @@ reviewer	whatif-label	views	written	PR 29			An error in the first label hides a 
 reviewer	whole-binding	calculation	written	PR 29			Inserting a column disconnects a view from its whole column	
 reviewer	whole-reentry	calculation	repaired	engine thread	7b845bb04	tools/workbook-cases/cases/reviewed-whole-reentry.json	The fuzzer rejects a fixed whole column	
 function-fuzzer	group-blank-first	functions	repaired	engine thread	31d49ed4	function_fuzzer_findings_give_excels_answers	The first amount is 10 instead of 30	
-function-fuzzer	group-tied-amounts	functions	excel	engine thread			A report selects East instead of West	waits for Excel: engine-statements/excel-22-ties in the project files
+function-fuzzer	group-tied-amounts	functions	repaired	engine thread	f02c1a17e	function_fuzzer_findings_give_excels_answers crates/calc-host/tests/fixtures/group-tied-amounts.tsv	A report selects East instead of West	275 answers of Excel
 function-fuzzer	xml-timestamp	functions	repaired	engine thread	31d49ed4	function_fuzzer_findings_give_excels_answers	A log shows 1 January instead of 2 January	
 function-fuzzer	xml-any-tag	functions	repaired	engine thread	31d49ed4	filterxml_compares_and_orders_as_excel	An order worth 10 drops out of a total of 30	
 function-fuzzer	xml-later-value	functions	repaired	engine thread	31d49ed4	filterxml_compares_and_orders_as_excel	A report totals 20 instead of 30	
@@ -154,65 +154,65 @@ function-fuzzer	indirect-dots	functions	repaired	engine thread	31d49ed4	indirect
 function-fuzzer	xml-code-position	functions	repaired	engine thread	31d49ed4	filterxml_compares_and_orders_as_excel	An imported total is 8 instead of 5	
 function-fuzzer	short-time	functions	repaired	engine thread	31d49ed4	function_fuzzer_findings_give_excels_answers	A time code that Excel rejects lets a report show a value	
 function-fuzzer	flag-pairs	functions	repaired	engine thread	31d49ed4	fn1_excel_regex_unicode_and_newline_controls	Two flags become one incomplete result	
-calcvba-reviewer	byref-array-index	macros	written	engine thread			A ByRef call can replace a different array element	repaired in CalcVBA d6eaf8dfa; name its test
+calcvba-reviewer	byref-array-index	macros	written	engine thread			A ByRef call can replace a different array element	repaired in CalcVBA d6eaf8dfa, tested by 65cb89eec
 calcvba-reviewer	member-arguments	macros	written	CalcVBA thread			JIT reads a later property after a failed argument	repaired in CalcVBA 7b168006e; name its test
-calcvba-reviewer	build-comment	macros	taken	engine thread			A build error points to the wrong file when a comment mentions Sub Main	
-engine-workbooks	dotorder	calculation	taken	engine thread			98 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	refspell	formulas	taken	engine thread			92 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	digitkey	filters	taken	engine thread			86 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	rollgrid	calculation	taken	engine thread			85 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	fitpaths	functions	taken	engine thread			80 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	lastrows	functions	taken	engine thread			77 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	weekmask	functions	taken	engine thread			67 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	rankties	filters	taken	engine thread			53 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	sortkeys	filters	taken	engine thread			49 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	rankcut	formulas	taken	engine thread			41 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	csefit	formulas	taken	engine thread			34 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	delimgrid	functions	taken	engine thread			31 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	recalcmap	calculation	taken	engine thread			29 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	numtxt	functions	taken	engine thread			28 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	shiftends	formulas	taken	engine thread			27 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	spillturn	calculation	taken	engine thread			26 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	fillrows	tables	taken	engine thread			26 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	cpdays	functions	taken	engine thread			24 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	inorder	calculation	taken	engine thread			23 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	dep	functions	taken	engine thread			22 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	groupedit	pivots	taken	engine thread			22 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	countgrid	functions	taken	engine thread			21 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	pastegrid	filters	taken	engine thread			19 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	matchgrid	functions	taken	engine thread			18 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	typehash	formulas	taken	engine thread			18 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	roundgrid	formulas	taken	engine thread			18 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	phasor	formulas	taken	engine thread			17 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	dbedit	functions	taken	engine thread			16 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	arrayzero	formulas	taken	engine thread			15 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	lineedit	formulas	taken	engine thread			15 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	flowedit	functions	taken	engine thread			13 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	trialself	calculation	taken	engine thread			12 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	distedit	functions	taken	engine thread			11 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	histedit	functions	taken	engine thread			11 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	unitpath	functions	taken	engine thread			10 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	reopen	calculation	taken	engine thread			10 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	triallink	calculation	taken	engine thread			10 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	fitedit	functions	taken	engine thread			9 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	cellformat	functions	taken	engine thread			7 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	loopoff	calculation	taken	engine thread			7 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	weekstate	functions	taken	engine thread			4 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	filterresize	filters	taken	engine thread			2 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	trialmeet-two-spills	calculation	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	twospills-open	calculation	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	whole-column	functions	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	twospills-right-last	calculation	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	twospills-down-last	calculation	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	trialmeet-blocker	calculation	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	filtervolatile	filters	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	cellfile-codes	functions	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	filterhide-shrink	filters	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	countblank-blocks	functions	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	fuzz-352ea1e30901253f	formulas	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	outside-countblank	calculation	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	twospills-open-turned	calculation	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	
-engine-workbooks	list-rows-all-deleted	tables	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	
+calcvba-reviewer	build-comment	macros	written	engine thread			A build error points to the wrong file when a comment mentions Sub Main	repaired in CalcVBA 625fef3b9, test a_refused_procedure_is_found_where_it_is_declared
+engine-workbooks	dotorder	calculation	taken	engine thread			98 workbooks differed from Excel on 31 December, 22:15 SAST	67 left on 1 January
+engine-workbooks	refspell	formulas	taken	engine thread			92 workbooks differed from Excel on 31 December, 22:15 SAST	20 left on 1 January
+engine-workbooks	digitkey	filters	taken	engine thread			86 workbooks differed from Excel on 31 December, 22:15 SAST	2 left on 1 January
+engine-workbooks	rollgrid	calculation	taken	engine thread			85 workbooks differed from Excel on 31 December, 22:15 SAST	63 left on 1 January
+engine-workbooks	fitpaths	functions	taken	engine thread			80 workbooks differed from Excel on 31 December, 22:15 SAST	33 left on 1 January
+engine-workbooks	lastrows	functions	taken	engine thread			77 workbooks differed from Excel on 31 December, 22:15 SAST	63 left on 1 January
+engine-workbooks	weekmask	functions	taken	engine thread			67 workbooks differed from Excel on 31 December, 22:15 SAST	67 left on 1 January
+engine-workbooks	rankties	filters	taken	engine thread			53 workbooks differed from Excel on 31 December, 22:15 SAST	32 left on 1 January
+engine-workbooks	sortkeys	filters	taken	engine thread			49 workbooks differed from Excel on 31 December, 22:15 SAST	49 left on 1 January
+engine-workbooks	rankcut	formulas	taken	engine thread			41 workbooks differed from Excel on 31 December, 22:15 SAST	41 left on 1 January
+engine-workbooks	csefit	formulas	taken	engine thread			34 workbooks differed from Excel on 31 December, 22:15 SAST	30 left on 1 January
+engine-workbooks	delimgrid	functions	taken	engine thread			31 workbooks differed from Excel on 31 December, 22:15 SAST	13 left on 1 January
+engine-workbooks	recalcmap	calculation	taken	engine thread			29 workbooks differed from Excel on 31 December, 22:15 SAST	11 left on 1 January
+engine-workbooks	numtxt	functions	taken	engine thread			28 workbooks differed from Excel on 31 December, 22:15 SAST	19 left on 1 January
+engine-workbooks	shiftends	formulas	repaired	engine thread	31d49ed46	crates/calc-host/tests/fixtures/engine/summary.json	27 workbooks differed from Excel on 31 December, 22:15 SAST	0 left on 1 January
+engine-workbooks	spillturn	calculation	taken	engine thread			26 workbooks differed from Excel on 31 December, 22:15 SAST	26 left on 1 January
+engine-workbooks	fillrows	tables	taken	engine thread			26 workbooks differed from Excel on 31 December, 22:15 SAST	6 left on 1 January
+engine-workbooks	cpdays	functions	taken	engine thread			24 workbooks differed from Excel on 31 December, 22:15 SAST	24 left on 1 January
+engine-workbooks	inorder	calculation	taken	engine thread			23 workbooks differed from Excel on 31 December, 22:15 SAST	6 left on 1 January
+engine-workbooks	dep	functions	taken	engine thread			22 workbooks differed from Excel on 31 December, 22:15 SAST	22 left on 1 January
+engine-workbooks	groupedit	pivots	taken	engine thread			22 workbooks differed from Excel on 31 December, 22:15 SAST	22 left on 1 January
+engine-workbooks	countgrid	functions	taken	engine thread			21 workbooks differed from Excel on 31 December, 22:15 SAST	12 left on 1 January
+engine-workbooks	pastegrid	filters	taken	engine thread			19 workbooks differed from Excel on 31 December, 22:15 SAST	19 left on 1 January
+engine-workbooks	matchgrid	functions	taken	engine thread			18 workbooks differed from Excel on 31 December, 22:15 SAST	12 left on 1 January
+engine-workbooks	typehash	formulas	taken	engine thread			18 workbooks differed from Excel on 31 December, 22:15 SAST	14 left on 1 January
+engine-workbooks	roundgrid	formulas	taken	engine thread			18 workbooks differed from Excel on 31 December, 22:15 SAST	7 left on 1 January
+engine-workbooks	phasor	formulas	taken	engine thread			17 workbooks differed from Excel on 31 December, 22:15 SAST	17 left on 1 January
+engine-workbooks	dbedit	functions	taken	engine thread			16 workbooks differed from Excel on 31 December, 22:15 SAST	16 left on 1 January
+engine-workbooks	arrayzero	formulas	repaired	engine thread	31d49ed46	crates/calc-host/tests/fixtures/engine/summary.json	15 workbooks differed from Excel on 31 December, 22:15 SAST	0 left on 1 January
+engine-workbooks	lineedit	formulas	taken	engine thread			15 workbooks differed from Excel on 31 December, 22:15 SAST	15 left on 1 January
+engine-workbooks	flowedit	functions	taken	engine thread			13 workbooks differed from Excel on 31 December, 22:15 SAST	13 left on 1 January
+engine-workbooks	trialself	calculation	taken	engine thread			12 workbooks differed from Excel on 31 December, 22:15 SAST	12 left on 1 January
+engine-workbooks	distedit	functions	taken	engine thread			11 workbooks differed from Excel on 31 December, 22:15 SAST	11 left on 1 January
+engine-workbooks	histedit	functions	taken	engine thread			11 workbooks differed from Excel on 31 December, 22:15 SAST	11 left on 1 January
+engine-workbooks	unitpath	functions	taken	engine thread			10 workbooks differed from Excel on 31 December, 22:15 SAST	10 left on 1 January
+engine-workbooks	reopen	calculation	taken	engine thread			10 workbooks differed from Excel on 31 December, 22:15 SAST	10 left on 1 January
+engine-workbooks	triallink	calculation	taken	engine thread			10 workbooks differed from Excel on 31 December, 22:15 SAST	10 left on 1 January
+engine-workbooks	fitedit	functions	taken	engine thread			9 workbooks differed from Excel on 31 December, 22:15 SAST	9 left on 1 January
+engine-workbooks	cellformat	functions	taken	engine thread			7 workbooks differed from Excel on 31 December, 22:15 SAST	7 left on 1 January
+engine-workbooks	loopoff	calculation	taken	engine thread			7 workbooks differed from Excel on 31 December, 22:15 SAST	7 left on 1 January
+engine-workbooks	weekstate	functions	taken	engine thread			4 workbooks differed from Excel on 31 December, 22:15 SAST	4 left on 1 January
+engine-workbooks	filterresize	filters	taken	engine thread			2 workbooks differed from Excel on 31 December, 22:15 SAST	2 left on 1 January
+engine-workbooks	trialmeet-two-spills	calculation	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	1 left on 1 January
+engine-workbooks	twospills-open	calculation	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	1 left on 1 January
+engine-workbooks	whole-column	functions	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	1 left on 1 January
+engine-workbooks	twospills-right-last	calculation	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	1 left on 1 January
+engine-workbooks	twospills-down-last	calculation	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	1 left on 1 January
+engine-workbooks	trialmeet-blocker	calculation	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	1 left on 1 January
+engine-workbooks	filtervolatile	filters	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	1 left on 1 January
+engine-workbooks	cellfile-codes	functions	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	1 left on 1 January
+engine-workbooks	filterhide-shrink	filters	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	1 left on 1 January
+engine-workbooks	countblank-blocks	functions	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	1 left on 1 January
+engine-workbooks	fuzz-352ea1e30901253f	formulas	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	1 left on 1 January
+engine-workbooks	outside-countblank	calculation	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	1 left on 1 January
+engine-workbooks	twospills-open-turned	calculation	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	1 left on 1 January
+engine-workbooks	list-rows-all-deleted	tables	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	1 left on 1 January
 pull-request	pr-116	libraries	written	PR 116			The Mac package carries the builder's folders in its page	no test keeps it
 pull-request	pr-122	rules	written	PR 122		an_entered_formula_is_checked_by_the_value_it_will_show each_cell_of_an_array_formula_is_checked_by_its_own_value	Validation judges a typed formula by another value than its cell shows	
 pull-request	pr-123	views	written	PR 123		a_scenario_is_found_whatever_its_capitals capitals_make_no_other_case	What-if refuses a scenario whose name differs only in capitals	
