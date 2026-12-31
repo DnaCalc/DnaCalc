@@ -1768,9 +1768,20 @@ fn with_the_sheet_of_its_names(model: &calc_doc_model::ModelRoot, formula: &str,
     let scope = calc_doc_model::NameScope::Sheet(sheet);
     let mut units: Vec<u16> = formula.encode_utf16().collect();
     let tokens = calc_fml::syntax::lex(formula);
-    for token in tokens.iter().rev().filter(|token| token.kind() == TokenKind::Identifier) {
+    // A worksheet, alone or first of a run, and a function can be called as a name.
+    let other = |index: usize| {
+        let after = |count: usize| tokens.get(index + count).map(|token| token.kind());
+        match after(1) {
+            Some(TokenKind::Bang) => true,
+            Some(TokenKind::Colon) => after(3) == Some(TokenKind::Bang),
+            Some(TokenKind::LParen) => calc_catalogue::named(&tokens[index].text().to_ascii_uppercase()).is_some(),
+            _ => false,
+        }
+    };
+    for (index, token) in tokens.iter().enumerate().rev().filter(|(_, token)| token.kind() == TokenKind::Identifier) {
         let at = token.span().start;
         if units[..at].last() != Some(&u16::from(b'!'))
+            && !other(index)
             && !calc_value::defined_names_equal(token.text(), own)
             && names.lookup(scope, token.text()).is_some()
         {
