@@ -31,6 +31,29 @@ ActiveSheet.Copy After:=ActiveSheet: Set c = ActiveSheet
 r = c.Parent.Worksheets("Data").ListObjects.Count + c.ListObjects.Count & "/" & c.ListObjects(1).Name & "/" & c.Range("D1").Value
 c.Range("B2").Value = 70: r = r & "/" & Worksheets("Data").Range("D1").Value & "/" & c.Range("D1").Value
 
+# a worksheet with the table's name leaves the table's formulas to follow | 107 129 129/107 129 129/129 129 =SUM(Birds3[Count])+Birds!A1/7 13 107 120 120/150 =SUM(Geese[Count])+Birds!A1
+Dim b, w, c, t, p
+Set b = Workbooks.Add(xlWBATWorksheet): Set w = b.Worksheets(1): w.Name = "Farm"
+b.Worksheets.Add(After:=w).Name = "Birds": b.Worksheets("Birds").Range("A1").Value = 100
+w.Range("A1").Value = "Count": w.Range("A2").Value = 7
+w.ListObjects.Add(xlSrcRange, w.Range("A1:A2"), , xlYes).Name = "Birds"
+w.Range("C1").Formula = "=SUM(Birds[Count])+Birds!A1": w.Range("C2").Formula = "=SUM(Birds[Count])+'Birds'!$A$1"
+w.Copy After:=b.Worksheets(2): Set c = b.Worksheets(3): c.Range("A2").Value = 29
+r = w.Range("C1").Value & " " & c.Range("C1").Value & " " & c.Range("C2").Value
+p = ThisWorkbook.Path & "\birds.xlsx": Application.DisplayAlerts = False: b.SaveAs p, 51: b.Close False: Set b = Workbooks.Open(p)
+Application.CalculateFullRebuild: Set w = b.Worksheets(1): Set c = b.Worksheets(3)
+r = r & "/" & w.Range("C1").Value & " " & c.Range("C1").Value & " " & c.Range("C2").Value
+w.Range("A2").Value = 41: r = r & "/" & c.Range("C1").Value & " " & c.Range("C2").Value & " " & c.Range("C1").Formula
+' A table that is pasted, and the rows it gets later.
+Set w = b.Worksheets.Add: w.Name = "Pond": w.Range("A1").Value = "Count": w.Range("B1").Value = "Seen": w.Range("A2").Value = 7
+w.ListObjects.Add(xlSrcRange, w.Range("A1:B2"), , xlYes).Name = "Ducks": b.Worksheets("Birds").Name = "Ducks"
+w.Range("B2").Formula = "=SUM(Ducks[Count])+Ducks!$A$1"
+w.Range("A1:B2").Copy w.Range("D1"): w.ListObjects(2).ListRows.Add: w.Range("D3").Value = 13
+r = r & "/" & w.Range("A2").Value & " " & w.Range("D3").Value & " " & w.Range("B2").Value & " " & w.Range("E2").Value & " " & w.Range("E3").Value
+' A table that gets another name.
+b.Worksheets("Ducks").Name = "Birds": Set w = b.Worksheets("Farm"): w.Range("A2").Value = 50
+w.ListObjects(1).Name = "Geese": r = r & "/" & w.Range("C1").Value & " " & w.Range("C1").Formula
+b.Close False: Kill p
 # sheet_with_table_saved | Table13/=SUM(Table13[Qty])/60/2
 Dim w As Workbook
 Range("A1:B4").Value = [{"Item","Qty";"a",10;"b",20;"c",30}]
