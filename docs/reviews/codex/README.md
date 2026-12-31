@@ -144,6 +144,8 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 ## Follow-ups to recorded differences
 
+[SCAN gives 2 instead of 9 before a copy](pasted-scan.md). Restoring the numeric input brings the formula back to 9 but leaves the pasted number at 2 after reopening. This extends the [SCAN recordings](../../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md#the-same-displayed-input-can-change-the-next-calculation) on DNA Calc 603d84bf3 and adds no separate count.
+
 [DNA Calc reports convergence while two cells still change](fixed-array-convergence.md). With the total unchanged, one pass gives 21 and 29 instead of 25 and 25. This extends the [fixed array recordings](../../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md#when-only-the-second-cell-keeps-changing) on DNA Calc 9dfabff33 and adds no separate count.
 
 [A sum keeps 108 when its inputs are 101 and 47](spill-addition.md), even after reopening. This extends the [recorded spill problem](../../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md#when-a-tiebreaker-refers-to-the-result) on DNA Calc 07b9703ac and adds no separate count.

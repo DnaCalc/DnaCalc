@@ -2045,3 +2045,54 @@ fn fixed_array_convergence() {
     let expected = [[10., 25., 25.], [10., 30., 20.]].map(|cells| (cells, 5, IterationStop::MaximumIterations, Some(1.)));
     assert_eq!(results, [expected; 2]);
 }
+
+#[test]
+fn pasted_scan_result() {
+    let open = |bytes| {
+        let mut book = HostSession::open(Arc::new(MemorySource::new(bytes)), &Default::default(), Default::default()).unwrap();
+        assert!(book.dispatch(calc_host::SkinIntent::Rebuild).accepted());
+        while book.has_pending_calculation() { book.advance_calculation(); }
+        book
+    };
+    let results = ["plus", "sumforce", "sum"].map(|case| {
+        let file = format!("crates/calc-host/tests/fixtures/engine/ms-rollgrid-{case}/book.xlsx");
+        let book = open(std::fs::read(file).unwrap());
+        let sheet = Sheet::of(book.host().sheets()[0].id());
+        let host = SkinHost::new(book);
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut commit = edits(&host, &port);
+        let key = |r, c| Key(sheet.0, sheet.1, r, c);
+        let input = |text: &str| Change::Model(ModelChange::Enter { at: key(1, 1), text: text.into(), over: false });
+        let cell = |b: &HostSession, r, c| CellKey::new(b.host().sheets()[0].id(), r, c).unwrap();
+        let pair = |b: &HostSession| [calculated(b, cell(b, 2, 4)), calculated(b, cell(b, 1, 6))];
+        let live = || host.with_session(SelectionCause::Open, |b| pair(b));
+        assert_eq!(live(), [9., 9.]);
+        commit(vec![input("=\"7\"")]).unwrap();
+        let [scan, reduce] = live();
+        let workbook = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+        let one = |c| Area(key(2, c), key(2, c));
+        port.run(Operation::CopyCells { workbook, copy: 1, from: one(4) }).unwrap();
+        commit(vec![Change::Model(ModelChange::PasteCopied {
+            copy: 1, to: one(8),
+            contents: PasteContents::Special { part: PastePart::Values, transpose: false, skip_blanks: false, arithmetic: None },
+        })]).unwrap();
+        let pasted = |b: &HostSession| {
+            let page = calc_host::project(b.host(), &calc_host::ProjectionRequest { cells: vec![cell(b, 2, 8)] }).unwrap();
+            let calc_host::ProjectedValue::Literal(value) = page.cells()[0].value() else { panic!("Expected a number in H2") };
+            value.as_number().unwrap()
+        };
+        assert_eq!(host.with_session(SelectionCause::Open, |b| pasted(b)), scan);
+        commit(vec![input("7")]).unwrap();
+        assert_eq!(live(), [9., 9.]);
+        let mut bytes = Vec::new();
+        host.with_session(SelectionCause::Open, |b| b.save_copy(&Default::default(), &mut bytes).unwrap());
+        let back = open(bytes);
+        assert_eq!(pair(&back), [9., 9.]);
+        let saved = pasted(&back);
+        assert_eq!(saved, scan);
+        println!("{case}: text input gave SCAN {scan}, REDUCE {reduce}; reopened with numeric input: D2 9, H2 {saved}");
+        [scan, reduce, saved]
+    });
+    // The recordings give 9 for SCAN in all three books, but 2 for REDUCE on the plain range with SUM.
+    assert_eq!(results, [[9., 9., 9.], [9., 9., 9.], [9., 2., 9.]]);
+}
