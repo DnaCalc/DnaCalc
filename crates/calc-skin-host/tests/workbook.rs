@@ -9355,6 +9355,58 @@ fn reapply_filter_hides_and_shows_rows_by_the_current_values_in_one_edit() {
     assert_eq!(hidden(), vec![3, 4]);
 }
 
+/// Reapply repeats a table's sort, also when the filter has nothing to do.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn reapply_sorts_a_table_again() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let sequence = std::cell::Cell::new(0);
+    let send = |changes: Vec<Change>| {
+        sequence.set(sequence.get() + 1);
+        let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        Batch { workbook: Some(stamp.workbook), base: Some(stamp.model), ..batch(sequence.get(), changes) }
+    };
+    let commit = |changes: Vec<Change>| {
+        operator.commit(send(changes)).unwrap();
+        while host.advance() {}
+    };
+    let parts = || {
+        let area = Area(at(2, 1), at(5, 1));
+        ask(&operator, query::Cells { interest: Interest::Area(area) }).cells.iter().map(|cell| cell.text.chars().next().unwrap_or('-')).collect::<String>()
+    };
+    let revision = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model;
+    let reapply = || ModelChange::ReapplyFilter { at: at(1, 2) };
+    commit([(1, "Part", "Sold"), (2, "Bolt", "20"), (3, "Axle", "10"), (4, "Cap", "40"), (5, "Dowel", "20")].into_iter()
+        .flat_map(|(row, part, sold)| [enter(at(row, 1), part), enter(at(row, 2), sold)]).collect());
+    commit(vec![Change::Model(ModelChange::CreateTable { selected: Area(at(1, 1), at(5, 2)), headers: true, style: None, name: None })]);
+    let key = |column, descending| calc_skin::RowSort { column, descending };
+    commit(vec![Change::Model(ModelChange::SortRows {
+        selected: Area(at(2, 1), at(5, 2)), keys: vec![key(1, false), key(0, true)], header: false, case_sensitive: false, orders: Vec::new(),
+    })]);
+    assert_eq!(parts(), "ADBC");
+    // Nothing to do is no step.
+    let before = revision();
+    commit(vec![Change::Model(reapply())]);
+    assert_eq!(revision(), before);
+    commit(vec![enter(at(2, 2), "30")]);
+    assert_eq!(parts(), "ADBC", "an entry sorts nothing");
+    let preview = operator.preview(&send(vec![Change::Model(reapply())]), PreviewDepth::WritesOnly).unwrap();
+    assert_eq!(preview.writes.len(), 5, "three rows of two cells, of which one 20 comes where a 20 was: {:?}", preview.writes);
+    commit(vec![Change::Model(reapply())]);
+    assert_eq!(parts(), "DBAC");
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(parts(), "ADBC");
+    operator.run(Operation::Redo).unwrap();
+    assert_eq!(parts(), "DBAC");
+    // Of a filtered table the rows that show are sorted.
+    commit(vec![Change::Model(ModelChange::SetColumnFilter { at: at(1, 1), values: vec!["Axle".into(), "Dowel".into(), "Cap".into()], blank: false, clear: false })]);
+    commit(vec![enter(at(2, 2), "50")]);
+    commit(vec![Change::Model(reapply())]);
+    assert_eq!(parts(), "ABCD");
+}
+
 /// A-068: Ctrl+8 hides and shows the outline symbols of one worksheet view; the grouping itself is untouched.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
