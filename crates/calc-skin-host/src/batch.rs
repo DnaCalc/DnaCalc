@@ -1597,7 +1597,7 @@ fn prepare_one(
                     let to = grid_area(*to)?;
                     let snapshot = match copied.snapshots.as_ref() {
                         [only] => only,
-                        layers => layers.iter().find(|layer| layer.area().sheet() == to.sheet())
+                        layers => layers.iter().find(|layer| layer.is_from_tab(state.session().host(), to.sheet()))
                             .ok_or_else(|| invalid("Select the worksheets you copied from."))?,
                     };
                     let plain = PasteCellOptions::default();
