@@ -39,7 +39,8 @@ int32_t DNA_API dna_workbook_save_bytes(dna_workbook *book, const uint8_t **byte
    your own that this workbook's calculation calls cannot close it: the workbook stays open. */
 void DNA_API dna_workbook_close(dna_workbook *book);
 
-/* Cells. An address is what a formula could say: "B2", "Sheet1!A1:C100", "'My sheet'!A:C". */
+/* Cells. An address is what a formula could say: "B2", "Sheet1!A1:C100", "'My sheet'!A:C".
+ * One without a sheet is on the active sheet, as for Application.Range. */
 int32_t DNA_API dna_enter(dna_workbook *book, const dna_char *address, const dna_char *text);  /* as typed: a formula, a date, a number */
 int32_t DNA_API dna_set(dna_workbook *book, const dna_char *address, const dna_value *cells, uint32_t count); /* values, untouched */
 int32_t DNA_API dna_get(dna_workbook *book, const dna_char *address, const dna_table **answer);
