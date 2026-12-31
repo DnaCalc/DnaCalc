@@ -15163,3 +15163,138 @@ fn find_and_replace_work_on_the_formula_that_is_shown() {
     assert_eq!(found("=SUM(F3#)", true), [(at(9, 6), "=SUM(F3#)".to_owned(), "6".to_owned())]);
     assert_eq!(found("@", false), [(all, "=SUM(@A2:A4*2)".to_owned(), "38".to_owned())]);
 }
+
+/// Under Manual calculation a copied, filled or sorted formula shows the value of the cell it comes from until it is
+/// calculated, as with the workbook's own commands (Excel 16.0.20625.20108, engine case manual-range-ops; manual-sort and
+/// manual-fill of the reviewer's findings).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn what_a_person_fills_pastes_or_sorts_keeps_its_shown_value_in_manual() {
+    use calc_skin::{FillDirection, FillHandleChoice, PasteContents, PastePart, RowSort};
+    type Commit<'a> = &'a dyn Fn(ModelChange);
+    type Copy<'a> = &'a dyn Fn(Area);
+    type Seen = ((u32, u32), (u32, u32));
+    // What the cells `seen` show after `act` in Manual, after Undo and Redo, and once calculated. A1 becomes 10 before it.
+    let check = |name: &str, before: &[(u32, u32, &str)], act: &dyn Fn(Sheet, Commit, Copy), seen: Seen, pending: &[&str], calculated: &[&str]| {
+        let (host, sheet) = localized_workbook();
+        let operator = port(&host);
+        let at = |(row, column)| Key(sheet.0, sheet.1, row, column);
+        let sequence = std::cell::Cell::new(0);
+        let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let commit = |changes: Vec<Change>| {
+            sequence.set(sequence.get() + 1);
+            let stamp = stamp();
+            operator.commit(Batch { workbook: Some(stamp.workbook), base: Some(stamp.model), ..batch(sequence.get(), changes) })
+                .unwrap_or_else(|refusal| panic!("{name}: {refusal:?}"));
+            while host.advance() {}
+        };
+        let run = |operation| {
+            operator.run(operation).unwrap();
+            while host.advance() {}
+        };
+        let shown = || ask(&operator, query::Cells { interest: Interest::Area(Area(at(seen.0), at(seen.1))) })
+            .cells.iter().map(|cell| cell.text.clone()).collect::<Vec<_>>();
+        commit(before.iter().map(|&(row, column, text)| enter(at((row, column)), text)).collect());
+        run(Operation::SetCalculation(calc_skin::CalculationMode::Manual));
+        commit(vec![enter(at((1, 1)), "10")]);
+        let first = std::cell::RefCell::new(Vec::new());
+        act(sheet, &|change| {
+            first.replace(shown());
+            commit(vec![Change::Model(change)]);
+        }, &|from| run(Operation::CopyCells { workbook: stamp().workbook, copy: 1, from }));
+        assert_eq!(shown(), pending, "{name}");
+        run(Operation::Undo);
+        assert_eq!(shown(), *first.borrow(), "{name}, undone");
+        run(Operation::Redo);
+        assert_eq!(shown(), pending, "{name}, redone");
+        run(Operation::Calculate { scope: SourceRef::Workbook });
+        assert_eq!(shown(), calculated, "{name}, calculated");
+    };
+    let area = |sheet: Sheet, from: (u32, u32), to: (u32, u32)| Area(Key(sheet.0, sheet.1, from.0, from.1), Key(sheet.0, sheet.1, to.0, to.1));
+
+    let amounts = [(1, 1, "1"), (2, 1, "2"), (3, 1, "3"), (1, 2, "=A1*2")];
+    let fills: [(&str, &dyn Fn(Sheet) -> ModelChange); 3] = [
+        ("Fill Down", &|s| ModelChange::FillRange { selected: area(s, (1, 2), (3, 2)), direction: FillDirection::Down }),
+        ("fill handle", &|s| ModelChange::ExtendFill { from: area(s, (1, 2), (1, 2)), to: area(s, (2, 2), (3, 2)), invert_series: false, lists: vec![] }),
+        ("Copy Cells", &|s| ModelChange::ExtendFillWithChoice { from: area(s, (1, 2), (1, 2)), to: area(s, (2, 2), (3, 2)), choice: FillHandleChoice::Copy, lists: vec![] }),
+    ];
+    for (name, change) in fills {
+        check(name, &amounts, &|s, commit, _| commit(change(s)), ((1, 2), (3, 2)), &["2", "2", "2"], &["20", "4", "6"]);
+    }
+
+    let special = |transpose, arithmetic| PasteContents::Special { part: PastePart::All, transpose, skip_blanks: false, arithmetic };
+    for (name, contents) in [("Paste Formulas", PasteContents::Formulas), ("Paste Special", special(false, None))] {
+        check(name, &amounts, &|s, commit, copy| {
+            copy(area(s, (1, 2), (1, 2)));
+            commit(ModelChange::PasteCopied { copy: 1, to: area(s, (2, 2), (3, 2)), contents: contents.clone() });
+        }, ((1, 2), (3, 2)), &["2", "2", "2"], &["20", "4", "6"]);
+    }
+    let totals = [(1, 1, "1"), (1, 2, "=$A$1*2"), (2, 2, "=$A$1*3"), (1, 4, "5")];
+    for (name, contents) in [("Transpose", PasteContents::AllTransposed), ("Paste Special, Transpose", special(true, None))] {
+        check(name, &totals, &|s, commit, copy| {
+            copy(area(s, (1, 2), (2, 2)));
+            commit(ModelChange::PasteCopied { copy: 1, to: area(s, (3, 4), (3, 4)), contents: contents.clone() });
+        }, ((3, 4), (3, 5)), &["2", "3"], &["20", "30"]);
+    }
+    // A sum is another formula than the copied one, and cells changed after the copy no longer show what was copied.
+    check("Paste Special, Add", &totals, &|s, commit, copy| {
+        copy(area(s, (1, 2), (1, 2)));
+        commit(ModelChange::PasteCopied { copy: 1, to: area(s, (1, 4), (1, 4)), contents: special(false, Some(calc_skin::PasteArithmetic::Add)) });
+    }, ((1, 4), (1, 4)), &["25"], &["25"]);
+    check("changed source", &totals, &|s, commit, copy| {
+        copy(area(s, (1, 2), (1, 2)));
+        commit(ModelChange::Enter { at: Key(s.0, s.1, 1, 2), text: "7".into(), over: false });
+        commit(ModelChange::PasteCopied { copy: 1, to: area(s, (1, 4), (1, 4)), contents: PasteContents::Formulas });
+    }, ((1, 4), (1, 4)), &["20"], &["20"]);
+
+    let rows = [(1, 1, "3"), (2, 1, "1"), (3, 1, "2"), (1, 2, "=A1*2"), (2, 2, "=A2*2"), (3, 2, "=A3*2")];
+    check("Sort", &rows, &|s, commit, _| commit(ModelChange::SortRows {
+        selected: area(s, (1, 1), (3, 2)), keys: vec![RowSort { column: 0, descending: false }], header: false, case_sensitive: false, orders: vec![],
+    }), ((1, 2), (3, 2)), &["2", "4", "6"], &["2", "4", "20"]);
+    check("Put on top", &rows, &|s, commit, _| {
+        let fill = CellFormatting { fill_color: Some(FormatColor::Rgb([255, 255, 0])), ..Default::default() };
+        commit(ModelChange::FormatCells { areas: vec![area(s, (3, 1), (3, 1))], format: Box::new(fill) });
+        commit(ModelChange::SortOnTop { selected: area(s, (1, 1), (3, 2)), at: Key(s.0, s.1, 3, 1), by: CellFilter::Fill });
+    }, ((1, 2), (3, 2)), &["4", "6", "2"], &["4", "20", "2"]);
+    let table = [(1, 1, "1"), (2, 1, "Key"), (2, 2, "Total"), (3, 1, "3"), (4, 1, "1"), (5, 1, "2"), (3, 2, "=A3*$A$1"), (4, 2, "=A4*$A$1"), (5, 2, "=A5*$A$1")];
+    check("Reapply", &table, &|s, commit, _| {
+        commit(ModelChange::CreateTable { selected: area(s, (2, 1), (5, 2)), headers: true, style: None, name: None });
+        commit(ModelChange::SortRows {
+            selected: area(s, (3, 1), (5, 2)), keys: vec![RowSort { column: 0, descending: false }], header: false, case_sensitive: false, orders: vec![],
+        });
+        commit(ModelChange::SetColumnFilter { at: Key(s.0, s.1, 2, 1), values: vec!["2".into(), "3".into(), "9".into()], blank: false, clear: false });
+        commit(ModelChange::Enter { at: Key(s.0, s.1, 3, 1), text: "9".into(), over: false });
+        commit(ModelChange::ReapplyFilter { at: Key(s.0, s.1, 2, 1) });
+    }, ((3, 2), (5, 2)), &["2", "3", "1"], &["20", "30", "90"]);
+}
+
+/// The same on every worksheet of a group.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_fill_on_grouped_sheets_keeps_each_sheets_shown_value_in_manual() {
+    let (host, first) = localized_workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    operator.commit(revised(1, stamp(), ModelChange::InsertWorksheetAfter { after: first })).unwrap();
+    let sheets = [first, ask(&operator, query::Summary).sheets[1].sheet];
+    let at = |sheet: Sheet, row, column| Key(sheet.0, sheet.1, row, column);
+    let commit = |id, changes| {
+        let stamp = stamp();
+        operator.commit(Batch { workbook: Some(stamp.workbook), base: Some(stamp.model), ..batch(id, changes) }).unwrap();
+        while host.advance() {}
+    };
+    let run = |operation| {
+        operator.run(operation).unwrap();
+        while host.advance() {}
+    };
+    commit(2, sheets.iter().zip(["1", "2"]).flat_map(|(&sheet, amount)| [enter(at(sheet, 1, 1), amount), enter(at(sheet, 1, 2), "=$A$1*2")]).collect());
+    run(Operation::SetCalculation(calc_skin::CalculationMode::Manual));
+    commit(3, sheets.iter().map(|&sheet| enter(at(sheet, 1, 1), "10")).collect());
+    commit(4, sheets.iter().map(|&sheet| Change::Model(ModelChange::FillRange {
+        selected: Area(at(sheet, 1, 2), at(sheet, 2, 2)), direction: calc_skin::FillDirection::Down,
+    })).collect());
+    let shown = || sheets.map(|sheet| shown_text(&operator, at(sheet, 2, 2)));
+    assert_eq!(shown(), ["2", "4"]);
+    run(Operation::Calculate { scope: SourceRef::Workbook });
+    assert_eq!(shown(), ["20", "20"]);
+}

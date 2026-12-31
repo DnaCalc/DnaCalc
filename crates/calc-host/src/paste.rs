@@ -258,6 +258,10 @@ impl PastePlan {
     pub(crate) fn copied(&self) -> Option<crate::copy::Copied> {
         self.copied
     }
+    /// The same for an edit that takes this plan's edits.
+    pub fn shown_from(&self) -> Option<crate::ShownFrom> {
+        self.copied.map(|copied| crate::ShownFrom::copied(copied, self.target))
+    }
     /// Select the destination as part of this paste's undoable transaction.
     pub fn with_target_selection(mut self) -> Self {
         self.select_target = true;
@@ -317,6 +321,8 @@ impl PastePlan {
                 .map_err(|_| PasteOptionsRefusal::NotModelled("A rule of the skipped cells cannot be kept"))?;
         }
         if let Some(arithmetic) = options.arithmetic {
+            // Its formulas are others than those copied.
+            self.copied = None;
             apply_paste_arithmetic(host, &mut self.edits, arithmetic)?;
         }
         Ok(self)
@@ -809,7 +815,7 @@ fn prepare_paste_plan(
     };
     let mut named = None;
     let from = match &source {
-        PasteSource::Snapshot { snapshot, cut: false } if snapshot.is_of(host) => Some((snapshot.area(), None)),
+        PasteSource::Snapshot { snapshot, cut: false } if snapshot.holds_copied(host) => Some((snapshot.area(), None)),
         PasteSource::Fill { from, .. } => Some((*from, Some(from.first()))),
         _ => None,
     };

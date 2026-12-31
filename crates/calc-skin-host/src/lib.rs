@@ -1907,7 +1907,7 @@ impl WorkbookPort for Connection {
                         Some(sheet) => {
                             state.session_mut().dispatch_skin_edit_showing(edits, sheet, prepared.selection, entry)
                         }
-                        None => state.session_mut().dispatch_skin_edit(edits, entry),
+                        None => state.session_mut().dispatch_skin_edit_from(edits, prepared.shown_from, entry),
                     },
                 };
                 if let Some(error) = receipt.error {
