@@ -7,7 +7,7 @@ somebody to look at it (Govert, 31 December 2026). The reports themselves stay w
 
 | Column | What it holds |
 |---|---|
-| source | `reviewer`: `docs/reviews/codex/` on branch `codex/findings`. `calcvba-reviewer`: the same folder in CalcVBA. `function-fuzzer`: `docs/reviews/smart-fuzzer/` on branch `codex/smart-fuzzer-findings`. `engine-workbooks`: a group of the [engine workbooks](../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md), the middle word of their names. `pull-request`: a fault first described in a pull request, named `pr-` and its number |
+| source | `reviewer`: `docs/reviews/codex/` on branch `codex/findings`. `calcvba-reviewer`: the same folder in CalcVBA. `function-fuzzer`: `docs/reviews/smart-fuzzer/` on branch `codex/smart-fuzzer-findings`. `engine-workbooks`: a group of the [engine workbooks](../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md), the middle word of their names. `codex-lanes`: a cause that groups reports of two further Codex runs, which are not published. `pull-request`: a fault first described in a pull request, named `pr-` and its number |
 | finding | The name of the report's file without `.md`, or of the group |
 | area | One of the areas in `tools/xtask/src/findings.rs`. `testing` is for faults of our own test tools |
 | state | See below |
