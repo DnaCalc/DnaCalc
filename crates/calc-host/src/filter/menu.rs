@@ -64,7 +64,7 @@ pub struct FilterMenu {
 pub fn filter_menu(host: &HostState, at: CellKey) -> Result<FilterMenu, String> {
     let (filter, table) = filter_on_header(host, at).ok_or("Select an AutoFilter header first")?;
     let listed = collect_filter_values(host, filter, table, at.column())?;
-    let cells: Vec<_> = (filter.area.first().row() + 1..=filter.area.last().row())
+    let cells: Vec<_> = (filter.area.first().row() + 1..=reached(host, filter.area, table).last().row())
         .map(|row| CellKey::new(at.sheet(), row, at.column()).unwrap())
         .collect();
     let colors = |kind| -> Result<Vec<ColumnColor>, String> {
