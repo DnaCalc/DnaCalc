@@ -1,0 +1,60 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-digitkey-bitgen",
+  "shape": [
+    "digitkey"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Text compared with filter criteria",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-host/src/filter.rs#L868-L906",
+    "statement": "The filter compares some values as trimmed text and handles typed criteria separately. Test when the same criterion keeps numeric and text keys."
+  },
+  "description": "Filter five binary64 values around 1 under General and compare equality with strict inequalities.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "B1": "val",
+          "D1": "=SUBTOTAL(9,B2:B6)",
+          "E1": "=SUBTOTAL(103,A2:A6)",
+          "F1": "=A3-A2",
+          "G1": "=A4-A2",
+          "H1": "=SUM(A2:A6)",
+          "I1": "=SUMIF(A2:A6,A2,B2:B6)",
+          "J1": "=A2=A3",
+          "K1": "=A2=A4",
+          "L1": "=FORMULATEXT(A3)",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "B5": 8,
+          "B6": 16,
+          "A2": 1,
+          "A3": "=1+2^-52",
+          "A4": "=1-2^-53",
+          "A5": "=1+2^-49",
+          "A6": "=1+2^-45"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["number-format","Grid!A2:A6","General"],
+    ["filter","Grid!A1:B6",1,"=1"],
+    ["filter","Grid!A1:B6",1,"<>1"],
+    ["filter","Grid!A1:B6",1,">1"],
+    ["filter","Grid!A1:B6",1,"<1"],
+    ["filter","Grid!A1:B6",1,">=1"],
+    ["filter","Grid!A1:B6",1,"<=1"],
+    ["filter","Grid!A1:B6",1,"=1.00"],
+    ["filter","Grid!A1:B6",1,"=1.0000000000000000"],
+    ["filter","Grid!A1:B6",1,"=1.00000000000003"],
+    ["filter","Grid!A1:B6",1,"=1.0000000000000002"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
