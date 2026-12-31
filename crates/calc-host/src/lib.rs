@@ -401,7 +401,7 @@ pub use calc_doc_model::preset_geometry;
 mod sparkline_styles;
 mod sparklines;
 pub use calc_doc_model::{
-    ChartAnchor, ChartErrorBars, ChartLabels, ChartTrendline, CustomGeometry, DrawingNode, FormControl,
+    ChartAnchor, ChartErrorBars, ChartLabels, label_with_fields, ChartTrendline, CustomGeometry, DrawingNode, FormControl,
     GeometryCommand, GeometryPath, LineEnd, PictureMedia, Shape, ShapeBody, ShapeColour, ShapeFill,
     ShapeGradient, ShapeKind, ShapeLine, ShapePattern, ShapePicture, ShapeEffects, ShapeEquation, ShapeShadow, ShapeStyle,
     DEFAULT_TEXT_SIZE, ParagraphLook, RunLook, ShapeStyleRef, ShapeTextRun, TextSpace, Sparkline, SparklineGroup,

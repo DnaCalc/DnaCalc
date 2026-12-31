@@ -18,6 +18,7 @@ impl HostState {
         let now = formula.read_cell(input).ok()?.as_number()?;
         let step = if now == 0.0 { MOVE } else { now.abs() * MOVE };
         let at = |value: f64| formula.value_with(input, CalcValue::number(value)).ok()??.as_number();
+        at(now)?;
         let (below, above) = (at(now - step)?, at(now + step)?);
         let change = above - below;
         if change.abs() <= ROUNDING * below.abs().max(above.abs()) { Some(Ordering::Equal) } else { change.partial_cmp(&0.0) }

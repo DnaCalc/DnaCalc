@@ -108,7 +108,7 @@ pub struct ChartLabels {
     pub legend_key: bool,
     /// `showBubbleSize`.
     pub bubble_size: bool,
-    /// The text in `source` has fields, each written as its `a:fld type` in brackets: `[CELLRANGE]`, `[VALUE]`.
+    /// The text in `source` has fields, each one character ([`label_field_mark`]), so that no written text is taken for one.
     pub fields: bool,
     /// `txPr/a:p/a:pPr algn`: `l`, `ctr`, `r`, `just` or `dist`.
     pub align: Option<String>,
@@ -118,6 +118,30 @@ pub struct ChartLabels {
 
 /// The fields that the text of a label can have, as the file names them (`a:fld type`).
 pub const LABEL_FIELDS: [&str; 8] = ["CELLRANGE", "SERIESNAME", "CATEGORYNAME", "VALUE", "XVALUE", "YVALUE", "BUBBLESIZE", "PERCENTAGE"];
+
+/// The character that stands for a field in the text of a label: one that no text has (the first of them is U+FDD0).
+pub fn label_field_mark(name: &str) -> Option<char> {
+    let at = LABEL_FIELDS.iter().position(|field| *field == name)?;
+    char::from_u32(0xFDD0 + at as u32)
+}
+
+/// The field that a character of a label's text stands for.
+pub fn label_field_of(mark: char) -> Option<&'static str> {
+    LABEL_FIELDS.get((mark as usize).checked_sub(0xFDD0)?).copied()
+}
+
+/// A label's text with what its fields show. One that the chart has nothing for shows its name in brackets, as Excel
+/// does (16.0.20729).
+pub fn label_with_fields(text: &str, shown: impl Fn(&str) -> Option<String>) -> String {
+    let mut out = String::with_capacity(text.len());
+    for letter in text.chars() {
+        match label_field_of(letter) {
+            Some(name) => out += &shown(name).unwrap_or_else(|| format!("[{name}]")),
+            None => out.push(letter),
+        }
+    }
+    out
+}
 
 impl ChartLabels {
     /// Whether there is anything to show.

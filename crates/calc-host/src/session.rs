@@ -4129,7 +4129,7 @@ impl HostSession {
     fn spills_over_content(&self) -> Vec<CellKey> {
         let engine = &self.host.engine;
         let mut anchors = BTreeSet::new();
-        for spill in engine.spills().chain(engine.cached_arrays()).filter(|spill| !spill.is_fixed()) {
+        for spill in engine.spills().chain(engine.cached_arrays()).chain(engine.crowded_spills()).filter(|spill| !spill.is_fixed()) {
             let mut held = self.host.model.cells(spill.area()).into_iter().flatten();
             let merges = self.host.model.definitions().merges(spill.area().sheet()).unwrap_or_default();
             if held.any(|(at, _)| at != spill.anchor()) || merges.iter().any(|area| area.intersection(spill.area()).is_some()) {

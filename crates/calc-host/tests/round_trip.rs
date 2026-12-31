@@ -37318,3 +37318,53 @@ fn dc_5mava__notes_and_comments_go_to_another_workbook() {
         assert!(expected.iter().all(|(cell, _)| read(&target, *cell).is_empty()));
     }
 }
+
+/// A sort moves a shape that stands within one row and leaves a taller one, whether its place is written as two corners or as an
+/// origin and a size (docs/reviews/codex, shape-sort.md).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_sort_moves_shapes_alike_however_their_place_is_written() {
+    use calc_host::{ChartAnchor, Shape, ShapeKind, SortKey, WorkbookCommand};
+    let tops = |height: i64, sized: bool| {
+        let mut book = session(&calc_host::blank_package());
+        let sheet = book.host().sheets()[0].id();
+        enter(&mut book, at(sheet, "A1"), "2");
+        enter(&mut book, at(sheet, "A2"), "1");
+        let corners = book.host().rectangle_anchor(sheet, (2., 2., 8., height as f64).into());
+        let ChartAnchor::TwoCell { from, .. } = corners else { panic!("{corners:?}") };
+        let mut shape = Shape::new(2, "Box".into(), ShapeKind::Shape, corners);
+        shape.geometry = Some("rect".into());
+        shape.made = true;
+        if sized {
+            shape.anchor = ChartAnchor::OneCell { from, width: 8 * 12700, height: height * 12700 };
+        } else {
+            shape.edit_as = Some("oneCell".into());
+        }
+        let edits = vec![CellEdit::Shapes { sheet, shapes: vec![shape] }];
+        assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
+        let mut book = saved_and_reopened(&mut book);
+        let sheet = book.host().sheets()[0].id();
+        let top = |book: &HostSession| {
+            let host = book.host();
+            let sheet = host.sheets()[0].id();
+            let (left, top, width, tall) = host.shape_rectangle(sheet, &host.shapes(sheet)[0]);
+            assert_eq!((left, width, tall), (2., 8., height as f64));
+            top
+        };
+        let mut tops = vec![top(&book)];
+        let area = GridArea::new(at(sheet, "A1"), at(sheet, "A2")).unwrap();
+        let revision = book.host().revision().get();
+        let keys = vec![SortKey { column: 1, descending: false }];
+        for step in [SkinIntent::Command(WorkbookCommand::SortRows { area, keys, header: false, revision }), SkinIntent::Undo, SkinIntent::Redo] {
+            assert!(book.dispatch(step).accepted());
+            tops.push(top(&book));
+        }
+        assert_eq!(top(&saved_and_reopened(&mut book)), tops[3]);
+        tops
+    };
+    for height in [8, 20] {
+        let tops_of_corners = tops(height, false);
+        assert_eq!((tops_of_corners[0], tops_of_corners[2]), (2., 2.));
+        assert_eq!(tops_of_corners, tops(height, true), "{height}");
+    }
+}
