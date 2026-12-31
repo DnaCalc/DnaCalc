@@ -1,0 +1,1 @@
+{"schema": "dna.page/1", "title": "Branches", "input": "live", "root": {"kind": "part", "id": "sales", "component": "data-frame", "props": {"label": "Sales by branch"}, "bind": {"rows": {"address": "Sheet1!A1:B5", "anchor": "00000000-0000-0000-0000-000000000001"}}}}

@@ -1,0 +1,66 @@
+{
+  "schema": "dna.page/1",
+  "title": "Release order",
+  "input": "batched",
+  "root": {
+    "kind": "stack",
+    "children": [
+      {
+        "kind": "part",
+        "id": "received",
+        "component": "input",
+        "props": {
+          "label": "Received"
+        },
+        "bind": {
+          "value": {
+            "address": "Deposit",
+            "anchor": "00000000-0000-0000-0000-000000000001"
+          }
+        }
+      },
+      {
+        "kind": "part",
+        "id": "invoice",
+        "component": "value",
+        "props": {
+          "label": "Invoice"
+        },
+        "bind": {
+          "value": {
+            "address": "Sheet1!B1",
+            "anchor": "00000000-0000-0000-0000-000000000002"
+          }
+        }
+      },
+      {
+        "kind": "part",
+        "id": "dispatch",
+        "component": "value",
+        "props": {
+          "label": "Dispatch"
+        },
+        "bind": {
+          "value": {
+            "address": "Sheet1!B3",
+            "anchor": "00000000-0000-0000-0000-000000000003"
+          }
+        }
+      },
+      {
+        "kind": "part",
+        "id": "balance",
+        "component": "value",
+        "props": {
+          "label": "Balance"
+        },
+        "bind": {
+          "value": {
+            "address": "Sheet1!B4",
+            "anchor": "00000000-0000-0000-0000-000000000004"
+          }
+        }
+      }
+    ]
+  }
+}

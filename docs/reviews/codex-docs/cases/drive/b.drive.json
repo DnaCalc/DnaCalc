@@ -1,0 +1,22 @@
+{
+  "format": "dnacalc-drive/1",
+  "workbook": "loan-s.xlsx",
+  "repeat": 2000,
+  "each": [
+    [
+      "ramp",
+      "Loan!B2",
+      0.05,
+      0.02,
+      2
+    ],
+    [
+      "read",
+      "Loan!B10"
+    ]
+  ],
+  "whole": [
+    "Loan!A1:F33"
+  ],
+  "case": "payment"
+}

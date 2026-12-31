@@ -1,0 +1,52 @@
+{
+  "schema": "dna.page/1",
+  "title": "Invoices",
+  "input": "live",
+  "root": {
+    "kind": "stack",
+    "children": [
+      {
+        "kind": "part",
+        "id": "export",
+        "component": "value",
+        "props": {
+          "label": "Export"
+        },
+        "bind": {
+          "value": {
+            "address": "Sheet1!C2",
+            "anchor": "00000000-0000-0000-0000-000000000001"
+          }
+        }
+      },
+      {
+        "kind": "part",
+        "id": "local",
+        "component": "value",
+        "props": {
+          "label": "Local"
+        },
+        "bind": {
+          "value": {
+            "address": "Sheet1!C3",
+            "anchor": "00000000-0000-0000-0000-000000000002"
+          }
+        }
+      },
+      {
+        "kind": "part",
+        "id": "orders",
+        "component": "data-frame",
+        "props": {
+          "label": "Orders"
+        },
+        "bind": {
+          "rows": {
+            "address": "Sheet1!A1:C3",
+            "anchor": "00000000-0000-0000-0000-000000000003"
+          }
+        }
+      }
+    ]
+  }
+}

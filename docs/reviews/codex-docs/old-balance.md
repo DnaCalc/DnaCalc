@@ -1,0 +1,20 @@
+# A daily statement keeps yesterday’s share price between two new balances
+
+**High.** The update succeeds and the statement prints 700 even though one of the three new records cannot be calculated. Linux x64, libraries-v0.3.1 at `acc14436c7841b54be57c6c4e8afca6860dace9e`, linux-v0.3.0 at `f1f21a8ac2a7d2717439b641d713d36bc50cd07c`. Guides at `83a144b5fc495421b2d542a5e0509e84bb842805`.
+
+1. In a fresh folder put the release CLI on PATH. Install the wheel as in `docs/guide/libraries/python.md`. Run [feed.py](cases/feed86/feed.py) with Python 3. In [pending.xlsx](cases/feed86/pending.xlsx) the old statement has cash of 125, one share at 350 and fees of −15. It checks all three position labels and counts three amounts before showing a total.
+2. Run `dnacalc get pending.xlsx 'Feed!A2' 'Feed!A3' 'Feed!A4' --json`. Cash changes to 375 and fees to −25. The middle record combines the stock symbol with one closing price from the guide’s unsupported STOCKHISTORY function. No live prices are needed.
+3. After full calculation the script runs TextToColumns on Feed!A2:A4, splitting each record at the vertical bar into Statement starting at A2. Check the result with `dnacalc get py-update-pending.xlsx 'Feed!A3' 'Statement!B3' 'Statement!B7' --json`. Print just the updated statement with `dnacalc print py-update-pending.xlsx --sheet Statement --out statement.pdf`.
+4. Compare with `dnacalc print py-clear-pending.xlsx --sheet Statement --out cleared.pdf`. This run starts by clearing the six destination cells. Also try `dnacalc print py-update-pending.xlsx --out both.pdf` and `dnacalc diff py-update-pending.xlsx`.
+
+| Before | [After update](cases/feed86/py-update-pending.xlsx) | [Clear before updating](cases/feed86/py-clear-pending.xlsx) |
+|---|---|---|
+| ![Old amounts total 460](cases/feed86/pending-crop.png) | ![New cash and fees with the old share price total 700](cases/feed86/py-update-pending-crop.png) | ![Only two amounts are available and the statement says HOLD](cases/feed86/py-clear-pending-crop.png) |
+
+**Observed** — TextToColumns succeeds. The first and last records change. It skips the entire middle row, leaving the old label and price. The printed statement is byte-identical to the PNG made with a [genuinely empty record](cases/feed86/blank.xlsx). An [ordinary #N/A](cases/feed86/error.xlsx) reaches the label and the statement says HOLD. A [test price of 500](cases/feed86/known.xlsx) gives 850 with either destination. Printing both sheets correctly stops at Feed. Diff matches both statement formulas and reports a missing result on Feed.
+
+**Expected** — The shared library guide says an unsupported value is distinct from a blank. Paste Special Values refuses this same source and identifies row 3. An update using that row should also flag the unavailable calculation. The object model instructions should warn that TextToColumns can skip it and leave prior amounts intact. Check each source for Unsupported before updating. Clearing the destination first allowed this statement’s existing checks to catch the missing balance. There is no basis here for assigning a new price to the share.
+
+**Other languages** — Use the four inputs pending.xlsx, blank.xlsx, error.xlsx and known.xlsx in separate fresh folders. Follow javascript.md and run [feed.mjs](cases/feed86/feed.mjs) with Node. For .NET 10 add DnaCalc.Excel to a console project from the two local packages as in csharp.md, put [Feed.cs](cases/feed86/Feed.cs) in Program.cs and run `dotnet run`. For C follow c.md through the directory and environment steps, put the inputs and [feed.c](cases/feed86/feed.c) there and run `cc feed.c $(pkg-config --cflags --libs dnacalc) -o feed && ./feed`.
+
+**Reproduction** — 2/2 fresh installations per language. The four libraries wrote identical files for each update. Python also checked clearing first and Paste Special Values separately. Verified full recalculation and 48 statement PDFs including the inputs. Across all files diff matched 120 formulas and marked the 12 unavailable results missing.

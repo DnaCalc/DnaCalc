@@ -1,0 +1,66 @@
+{
+  "schema": "dna.page/1",
+  "title": "Equipment hire",
+  "input": "batched",
+  "root": {
+    "kind": "stack",
+    "children": [
+      {
+        "kind": "part",
+        "id": "out",
+        "component": "input",
+        "props": {
+          "label": "Out"
+        },
+        "bind": {
+          "value": {
+            "address": "Sheet1!B2",
+            "anchor": "00000000-0000-0000-0000-000000000001"
+          }
+        }
+      },
+      {
+        "kind": "part",
+        "id": "back",
+        "component": "value",
+        "props": {
+          "label": "Back"
+        },
+        "bind": {
+          "value": {
+            "address": "Sheet1!B3",
+            "anchor": "00000000-0000-0000-0000-000000000002"
+          }
+        }
+      },
+      {
+        "kind": "part",
+        "id": "days",
+        "component": "value",
+        "props": {
+          "label": "Days"
+        },
+        "bind": {
+          "value": {
+            "address": "Sheet1!B4",
+            "anchor": "00000000-0000-0000-0000-000000000003"
+          }
+        }
+      },
+      {
+        "kind": "part",
+        "id": "due",
+        "component": "value",
+        "props": {
+          "label": "Due"
+        },
+        "bind": {
+          "value": {
+            "address": "Sheet1!B6",
+            "anchor": "00000000-0000-0000-0000-000000000004"
+          }
+        }
+      }
+    ]
+  }
+}

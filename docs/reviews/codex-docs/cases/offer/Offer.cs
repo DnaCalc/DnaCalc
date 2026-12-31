@@ -1,0 +1,27 @@
+using System;
+using System.Threading;
+using DnaCalc;
+using Excel = Microsoft.Office.Interop.Excel;
+
+using var engine = new DnaCalcEngine();
+var book = engine.NewWorkbook();
+book["A1:A4"] = new[] {"As of","Offer ends","Charge","Quantity"};
+book["B1"] = "=NOW()";
+book["B4"] = 1;
+book["B3"] = "=IF(B1<=B2,50,75)*B4";
+book.Calculate(true);
+var start = (double)book["B1"];
+book["B2"] = start + 1.0/86400;
+void Show(string stage) => Console.WriteLine($"{stage} seconds {((double)book["B1"]-start)*86400:F3} charge {book["B3"]}");
+Show("start");
+Thread.Sleep(2000);
+Console.WriteLine($"expired {(double)engine.NOW() > (double)book["B2"]}");
+book["B4"] = 2;
+Show("edit");
+Excel.Application app = book.Application();
+app.CalculateFull();
+Show("application");
+book.Save("cs-application.xlsx");
+book.Calculate(true);
+Show("workbook");
+book.Save("cs-workbook.xlsx");

@@ -1,0 +1,16 @@
+# The recommended file comparison misses a change that lets a shop sell more than it has
+
+**High for reviewing an order template.** Linux x64, linux-v0.3.0 at `f1f21a8ac2a7d2717439b641d713d36bc50cd07c`. The instructions linked from `docs/user/agents.md` are in `deploy/agent-skill/dnacalc/SKILL.md` at `e7eda5eba4ecb56d28e30247dbe3ae2ec85b1efe`.
+
+1. In a fresh folder put the released CLI on PATH and start Bash with [old.xlsx](cases/stock41/old.xlsx) and [book.xlsx](cases/stock41/book.xlsx). Red has 6 in stock, Blue 20. Each costs 75. In old.xlsx a Stop rule limits each order to its own stock. In book.xlsx the limit for Red in B2 has changed from C2 to C3, Blue’s stock.
+2. Follow “Workbook files” and “Workbooks in Git”. Run `dnacalc text book.xlsx`, then `diff <(dnacalc text old.xlsx) <(dnacalc text book.xlsx)` and `echo $?`. Compare the lines from both text commands with `--json` too.
+3. Run `dnacalc set old.xlsx B2 10 --out old-10.xlsx --json` and `dnacalc set book.xlsx B2 10 --out book-10.xlsx --json`.
+4. Run `dnacalc get book-10.xlsx B2 C2 D2 E4`, `dnacalc print book-10.xlsx --out order.pdf` and `dnacalc diff book-10.xlsx`.
+
+**Observed** — The comparison prints nothing and exits 0. The JSON lines are identical. After unpacking the two templates the only difference is one character in B2’s validation formula in xl/worksheets/sheet1.xml. The old file refuses 10 and writes no output. [The revised order](cases/stock41/book-10.xlsx) prints 10 Red ordered, 6 available, **−4 left** and a total of **1,650**. All five formulas pass the separate recalculation check.
+
+**Expected** — The instructions promise “everything a file holds, one line a cell”. A reviewer needs to know which entries the template will allow. The CLI correctly applies each file’s rule. Its listing omits the rule entirely. The guide should warn that a clean comparison leaves validation changes unchecked. Compare the limits separately or try a boundary order in each copy before distributing a revised template.
+
+**Reproduction** — 2/2 fresh folders, each with a new wheel installation from libraries-v0.3.1 at `acc14436c7841b54be57c6c4e8afca6860dace9e`. Run [stock.py](cases/stock41/stock.py) with Python 3 to generate all six inputs. The same comparison also missed [removing Red’s rule](cases/stock41/removed.xlsx) and changing a fixed maximum from [6](cases/stock41/fixed.xlsx) to [60](cases/stock41/larger.xlsx). Changing the [stock cell itself](cases/stock41/more.xlsx) to 60 did show up. With orders of 6, 7, 10, 20 and 21 across the six templates, both runs gave the expected 21 accepted orders and nine refusals each. Verified all 42 accepted orders in print. No Git settings changed.
+
+**A check the comparison can show** — Beside old.xlsx run [named.py](cases/stock41/named.py) with Python 3. Both new files use a name, RedLimit, in the same Stop rule. Try `diff <(dnacalc text limit2.xlsx) <(dnacalc text limit3.xlsx)`. This time it shows the name changing from [C2](cases/stock41/limit2.xlsx) to [C3](cases/stock41/limit3.xlsx) and exits 1. The former refuses 10 and the latter accepts it, again giving −4 and 1,650. Reproduced in 2/2 fresh folders. This makes a change to the named limit visible. It still leaves removal of the rule itself unchecked.

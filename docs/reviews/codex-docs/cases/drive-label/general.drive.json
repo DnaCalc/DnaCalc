@@ -1,0 +1,21 @@
+{
+  "format": "dnacalc-drive/1",
+  "case": "price",
+  "workbook": "prices.xlsx",
+  "repeat": 2,
+  "each": [
+    [
+      "label",
+      "Sheet1!D2",
+      "10E",
+      2
+    ],
+    [
+      "read",
+      "Sheet1!E2:G2"
+    ]
+  ],
+  "whole": [
+    "Sheet1!D2:G2"
+  ]
+}

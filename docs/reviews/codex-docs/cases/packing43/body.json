@@ -1,0 +1,24 @@
+{
+  "schema": "dna.page/1",
+  "title": "Dispatch",
+  "input": "live",
+  "root": {
+    "kind": "stack",
+    "children": [
+      {
+        "kind": "part",
+        "id": "orders0",
+        "component": "data-frame",
+        "props": {
+          "label": "Packing list 1"
+        },
+        "bind": {
+          "rows": {
+            "address": "Sheet1!A2:C201",
+            "anchor": "00000000-0000-0000-0000-000000000001"
+          }
+        }
+      }
+    ]
+  }
+}

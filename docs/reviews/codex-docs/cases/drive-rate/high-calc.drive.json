@@ -1,0 +1,31 @@
+{
+  "format": "dnacalc-drive/1",
+  "case": "loan",
+  "workbook": "auto.xlsx",
+  "repeat": 2,
+  "setup": [
+    [
+      "manual",
+      true
+    ]
+  ],
+  "each": [
+    [
+      "ramp",
+      "Sheet1!B3",
+      0.115,
+      0.001,
+      1
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "read",
+      "Sheet1!B4"
+    ]
+  ],
+  "whole": [
+    "Sheet1!B4"
+  ]
+}

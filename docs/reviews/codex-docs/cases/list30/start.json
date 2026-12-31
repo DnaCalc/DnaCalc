@@ -1,0 +1,66 @@
+{
+  "schema": "dna.page/1",
+  "title": "Sales",
+  "input": "live",
+  "root": {
+    "kind": "stack",
+    "children": [
+      {
+        "kind": "part",
+        "id": "orders",
+        "component": "input",
+        "props": {
+          "label": "Orders"
+        },
+        "bind": {
+          "value": {
+            "address": "Sheet1!C2",
+            "anchor": "00000000-0000-0000-0000-000000000001"
+          }
+        }
+      },
+      {
+        "kind": "part",
+        "id": "amount",
+        "component": "input",
+        "props": {
+          "label": "Amount"
+        },
+        "bind": {
+          "value": {
+            "address": "Sheet1!B2",
+            "anchor": "00000000-0000-0000-0000-000000000002"
+          }
+        }
+      },
+      {
+        "kind": "part",
+        "id": "bill",
+        "component": "value",
+        "props": {
+          "label": "Bill"
+        },
+        "bind": {
+          "value": {
+            "address": "Sheet1!D2",
+            "anchor": "00000000-0000-0000-0000-000000000003"
+          }
+        }
+      },
+      {
+        "kind": "part",
+        "id": "sorted",
+        "component": "data-frame",
+        "props": {
+          "label": "Sorted"
+        },
+        "bind": {
+          "rows": {
+            "address": "Sheet1!B1:B7",
+            "anchor": "00000000-0000-0000-0000-000000000004"
+          }
+        }
+      }
+    ]
+  }
+}

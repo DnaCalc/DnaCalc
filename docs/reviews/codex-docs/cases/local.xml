@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
+    xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="TaskPaneApp">
+  <Id>6f0d9b0e-6f39-4a55-9d53-2b1d4f0c7a11</Id>
+  <Version>1.0.0.0</Version>
+  <ProviderName>You</ProviderName>
+  <DefaultLocale>en-US</DefaultLocale>
+  <DisplayName DefaultValue="First add-in"/>
+  <Description DefaultValue="Two worksheet functions and a pane"/>
+  <Hosts><Host Name="Workbook"/></Hosts>
+  <DefaultSettings><SourceLocation DefaultValue="https://localhost:3000/pane.html"/></DefaultSettings>
+  <Permissions>ReadWriteDocument</Permissions>
+  <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
+    <Hosts>
+      <Host xsi:type="Workbook">
+        <AllFormFactors>
+          <ExtensionPoint xsi:type="CustomFunctions">
+            <Script><SourceLocation resid="script"/></Script>
+            <Page><SourceLocation resid="page"/></Page>
+            <Metadata><SourceLocation resid="metadata"/></Metadata>
+            <Namespace resid="namespace"/>
+          </ExtensionPoint>
+        </AllFormFactors>
+        <DesktopFormFactor>
+          <ExtensionPoint xsi:type="PrimaryCommandSurface">
+            <OfficeTab id="TabHome">
+              <Group id="first.group">
+                <Label resid="name"/>
+                <Icon>
+                  <bt:Image size="16" resid="icon"/>
+                  <bt:Image size="32" resid="icon"/>
+                  <bt:Image size="80" resid="icon"/>
+                </Icon>
+                <Control xsi:type="Button" id="first.pane">
+                  <Label resid="button"/>
+                  <Supertip><Title resid="button"/><Description resid="tip"/></Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="icon"/>
+                    <bt:Image size="32" resid="icon"/>
+                    <bt:Image size="80" resid="icon"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <TaskpaneId>first.taskpane</TaskpaneId>
+                    <SourceLocation resid="page"/>
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
+        </DesktopFormFactor>
+      </Host>
+    </Hosts>
+    <Resources>
+      <bt:Images><bt:Image id="icon" DefaultValue="https://localhost:3000/icon.png"/></bt:Images>
+      <bt:Urls>
+        <bt:Url id="script" DefaultValue="https://localhost:3000/functions.js"/>
+        <bt:Url id="metadata" DefaultValue="https://localhost:3000/functions.json"/>
+        <bt:Url id="page" DefaultValue="https://localhost:3000/pane.html"/>
+      </bt:Urls>
+      <bt:ShortStrings>
+        <bt:String id="namespace" DefaultValue="FIRST"/>
+        <bt:String id="name" DefaultValue="First add-in"/>
+        <bt:String id="button" DefaultValue="Prices"/>
+      </bt:ShortStrings>
+      <bt:LongStrings><bt:String id="tip" DefaultValue="Open the pane that writes three prices"/></bt:LongStrings>
+    </Resources>
+  </VersionOverrides>
+</OfficeApp>

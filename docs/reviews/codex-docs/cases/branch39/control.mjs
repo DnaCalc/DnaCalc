@@ -1,0 +1,14 @@
+import { Engine } from "dnacalc";
+const first = new Engine(), second = new Engine();
+const north = first.newWorkbook(), south = second.newWorkbook();
+north.set("A1:B2", [["North",1200],["Paid",150]]);
+south.set("A1:B2", [["South",750],["Paid",200]]);
+for (const book of [north,south]) book.set("B3","=B1-B2");
+const app = north.application;
+console.log(app.get("Range","A1").get("Value2"));
+const check = south.application;
+console.log(check.get("Range","A1").get("Value2"),app.get("Range","A1").get("Value2"));
+app.get("Range","B2").set("Value2",350);
+console.log(north.get("B3"),south.get("B3"));
+first.close();
+second.close();

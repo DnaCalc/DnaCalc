@@ -1,0 +1,31 @@
+using System;
+using DnaCalc;
+using Excel = Microsoft.Office.Interop.Excel;
+
+DnaCalcEngine engine = new();
+DnaCalcWorkbook book = engine.NewWorkbook();
+double[,] sales = {{10,20,30},{2,3,4}};
+book["A1:B3"] = sales;
+book["D1"] = "=SUMPRODUCT(A1:A3,B1:B3)";
+Console.WriteLine($"Total {book["D1"]}");
+book.Save("sales.xlsx");
+book.Close();
+book = engine.OpenWorkbook("sales.xlsx");
+Console.WriteLine($"Reopened total {book["D1"]}");
+book["A1:B3"] = new double[,] {{10,2},{20,3},{30,4}};
+Console.WriteLine($"Paired total {book["D1"]}");
+book.Close();
+
+book = engine.NewWorkbook();
+book["A1:B1"] = new object[,] {{"Amount",250000}};
+Excel.Application application = book.Application();
+Excel.Worksheet sheet = (Excel.Worksheet)application.ActiveWorkbook.Worksheets.Add();
+sheet.Name = "Notes";
+book["B1"] = 10;
+Console.WriteLine($"B1 {book["B1"]}, Sheet1 {book["Sheet1!B1"]}, Notes {book["Notes!B1"]}");
+book.Save("two.xlsx");
+engine.Dispose();
+engine = new();
+book = engine.OpenWorkbook("two.xlsx");
+Console.WriteLine($"Reopened B1 {book["B1"]}, Sheet1 {book["Sheet1!B1"]}, Notes {book["Notes!B1"]}");
+engine.Dispose();

@@ -1,0 +1,11 @@
+using DnaCalc;
+using Excel = Microsoft.Office.Interop.Excel;
+using var engine = new DnaCalcEngine(locale: "en-GB");
+var book = engine.OpenWorkbook("bank.xlsx");
+book.Calculate(true);
+Excel.Range dates = book.Application().Range["C2:C4"];
+Console.WriteLine(book["E5"]);
+dates.Value2 = dates.Value2;
+book.Calculate(true);
+Console.WriteLine($"{book["C2"]} {book["C3"]} {book["C4"]} {book["E5"]}");
+book.Save("dotnet.xlsx");
