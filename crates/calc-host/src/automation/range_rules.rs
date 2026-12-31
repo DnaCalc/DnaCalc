@@ -89,10 +89,9 @@ impl WorkbookAutomation {
             no_args(c)?;
             m.with_range(t, |access, _, range, _| {
                 let host = Self::session_of(access, c)?.host();
-                if range.areas().iter().map(|area| area.cell_count()).sum::<u64>() > 10_000 {
-                    return Err(AutoError::not_modelled("Validation.Value of more than 10,000 cells", RANGES));
-                }
-                Ok(AutoValue::Bool(!host.shows_invalid(range.areas().iter().flat_map(cells_of))))
+                // Only the upper left cell counts, also where the others have another rule (Microsoft's remarks on
+                // Validation.Value).
+                Ok(AutoValue::Bool(!host.shows_invalid(range.areas().first().map(|area| area.first()))))
             })
         });
         macro_rules! flags { ($($member:literal, $field:ident);*) => {$(
@@ -763,13 +762,6 @@ fn notes_held(session: &HostSession, sheet: SheetId) -> bool {
 
 fn guard_links(model: &WorkbookAutomation, session: &HostSession, range: &ReferenceLike) -> Result<(), AutoError> {
     model.guard_edit_as(session, range.sheet(), crate::ProtectedEdit::Links, refused)
-}
-
-fn cells_of(area: &GridArea) -> impl Iterator<Item = CellKey> + use<> {
-    let (sheet, first, last) = (area.sheet(), area.first(), area.last());
-    (first.row()..=last.row()).flat_map(move |row| {
-        (first.column()..=last.column()).map(move |column| CellKey::new(sheet, row, column).expect("a cell of the area"))
-    })
 }
 
 fn comment_cells(host: &crate::HostState, sheet: SheetId) -> Vec<CellKey> {

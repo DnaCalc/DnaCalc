@@ -129,6 +129,19 @@ Range("A1").Value = 1234.5: Range("A1").NumberFormat = "#,##0.00": r = Range("A1
 Range("A1").Value = 1: Range("A2").Value = 2: Range("A1:A2").AutoFill Range("A1:A5"), xlFillDefault: r = Range("A5").Value
 # range_filldown | =B6*C6
 Call Seed: Range("D3:D6").ClearContents: Range("D2:D6").FillDown: r = Range("D6").Formula
+# Validation.Value of several cells is that of the upper left one | True:False:True/False:True/True/True:True
+Dim s
+Set s = ThisWorkbook.Worksheets("Data")
+s.Range("A1:C6").Clear
+s.Range("A1").Value2 = 12: s.Range("A2").Value2 = 40
+s.Range("A1:A2").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlBetween, "1", "17"
+r = s.Range("A1").Validation.Value & ":" & s.Range("A2").Validation.Value & ":" & s.Range("A1:A2").Validation.Value & "/"
+s.Range("A1").Value2 = 40: s.Range("A2").Value2 = 12
+r = r & s.Range("A1:B2").Validation.Value & ":" & s.Range("A2:A1").Cells(2).Validation.Value & "/"
+s.Range("B1:B2").Value2 = 5
+s.Range("B2").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlGreater, "9"
+r = r & s.Range("B1:B2").Validation.Value & "/"
+r = r & s.Range("B:C").Validation.Value & ":" & s.Range("C1:C20000").Validation.Value
 # range_fillright | 4
 Range("A1").Value = 4: Range("A1:C1").FillRight: r = Range("C1").Value
 # range_dataseries | 9
