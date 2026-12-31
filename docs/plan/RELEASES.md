@@ -97,7 +97,7 @@ one beside the previous release's.
    lower than the previous release unless each lost cell is listed with its bead. The
    others are in `crates/calc-func/differences.tsv`, each with its cause. Latest measurement, renewed every night by
    `cargo xtask differences measure`:
-   78,368 of 78,392 formula cells (commit ad16559e5).
+   78,368 of 78,392 formula cells (commit 8c5e88cbc).
 3. **Function bank:** `cargo xtask witness judge --bank full`, debug and perf equal; no row that
    matched in the previous release fails now unless listed. On 23 December 2026: 4,979,830 of
    4,982,165 rows (commit ef90ed1a1, perf profile).
