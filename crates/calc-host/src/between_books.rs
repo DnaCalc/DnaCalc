@@ -67,25 +67,33 @@ pub(crate) struct Between<'a> {
     whole: Option<String>,
     /// The names that the copied worksheet has for itself there, because the workbook means something else by them.
     localised: RefCell<Vec<String>>,
+    /// The other worksheets of `source` that are copied at the same time: what reads them reads their copies in the end.
+    together: Vec<String>,
 }
 
 impl<'a> Between<'a> {
     pub(crate) fn new(to: &'a HostState, sheet: SheetId, source: &'a ModelRoot, source_name: &'a str, from: SheetId) -> Self {
-        Self { to, sheet, source, source_name, from, moving: None, names: RefCell::default(), bringing: RefCell::default(), whole: None, localised: RefCell::default() }
+        Self { to, sheet, source, source_name, from, moving: None, names: RefCell::default(), bringing: RefCell::default(), whole: None, localised: RefCell::default(), together: Vec::new() }
     }
 
-    /// The whole worksheet is copied, and is called `name` there. Its own names and tables go with it, not with a formula.
-    pub(crate) fn whole_sheet(mut self, name: &str) -> Self {
+    /// Whether the formula of a name of the source reads one of its worksheets `sheets`.
+    fn reads(&self, formula: &str, sheets: &[String]) -> bool {
+        let found = std::cell::Cell::new(false);
+        let _ = calc_engine::name_for_workbook(self.source, formula, NameScope::Workbook, None, &|written| {
+            let own = written.book.is_none() && written.last.is_none();
+            found.set(found.get() || own && sheets.iter().any(|sheet| workbook_names_equal(&written.sheet, sheet)));
+            written.written(None)
+        });
+        found.get()
+    }
+
+    /// The whole worksheet is copied, and is called `name` there, and the worksheets `together` are copied with it. Its own
+    /// names and tables go with it, not with a formula.
+    pub(crate) fn whole_sheet(mut self, name: &str, together: &[SheetId]) -> Self {
         self.whole = Some(name.to_owned());
-        let own = sheet_name(self.source, self.from);
-        let reads = |formula: &str| {
-            let found = std::cell::Cell::new(false);
-            let _ = calc_engine::name_for_workbook(self.source, formula, NameScope::Workbook, None, &|written| {
-                found.set(found.get() || written.book.is_none() && written.last.is_none() && workbook_names_equal(&written.sheet, &own));
-                written.written(None)
-            });
-            found.get()
-        };
+        self.together = together.iter().filter(|sheet| **sheet != self.from).map(|sheet| sheet_name(self.source, *sheet)).collect();
+        let own = [sheet_name(self.source, self.from)];
+        let reads = |formula: &str| self.reads(formula, &own);
         for name in self.source.definitions().names() {
             if name.scope == NameScope::Workbook && !name.function && !name.vb_procedure && !name.xlm && reads(&name.formula) {
                 self.bring_names(&name.name);
@@ -213,7 +221,7 @@ impl<'a> Between<'a> {
             let qualify = |written: &WrittenQualifier| self.qualified(written, of_sheet && self.moving.is_none());
             let formula = calc_engine::name_for_workbook(self.source, &formula, name.scope, self.moving.as_ref(), &qualify).unwrap_or(formula);
             let scope = match held {
-                Some(held) if self.same_meaning(&held.definition().formula, &formula) => continue,
+                Some(held) if !self.reads(&name.formula, &self.together) && self.same_meaning(&held.definition().formula, &formula) => continue,
                 // The worksheet has it for itself.
                 Some(_) => {
                     self.localised.borrow_mut().push(name.name.clone());

@@ -225,6 +225,7 @@ pub(crate) fn prepare(
     from: Option<&crate::HostSession>,
     source: SheetId,
     before: Option<SheetId>,
+    together: &[SheetId],
 ) -> Result<SheetCopy, SheetCopyRefusal> {
     let own = session.host();
     let host = from.map_or(own, |from| from.host());
@@ -248,7 +249,7 @@ pub(crate) fn prepare(
     let moved = |at: CellKey| CellKey::new(added, at.row(), at.column()).expect("a cell of a sheet");
 
     let source_name = host.full_name();
-    let between = from.map(|_| crate::between_books::Between::new(own, added, model, &source_name, source).whole_sheet(&name));
+    let between = from.map(|_| crate::between_books::Between::new(own, added, model, &source_name, source).whole_sheet(&name, together));
     let (tables, renamed) = tables(host, own, source, added);
     // A formula names the copy's tables where it named the sheet's own.
     let of_tables = |text: &str| {
