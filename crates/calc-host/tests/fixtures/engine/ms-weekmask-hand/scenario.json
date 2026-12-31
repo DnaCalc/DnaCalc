@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-weekmask-hand",
+  "shape": [
+    "weekmask"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "WEEKNUM function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/weeknum-function",
+    "statement": "Microsoft specifies #NUM! for an out-of-range return type. Supply one after a valid call in the same formula and vary the calculation between them."
+  },
+  "description": "Calculate only F1 in manual mode, then calculate the sheet with no shift and the application with a shift.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 44928,
+          "A2": 2,
+          "A3": 21,
+          "B1": 1,
+          "B2": 1,
+          "C1": 44929,
+          "C2": 44930,
+          "D1": 1,
+          "F1": "=0*WEEKNUM(A1,A2)+0*IFERROR(WORKDAY(A1,B1),0)+WEEKNUM(A1,A3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A3",99],
+    ["calculate-range","Grid!F1"],
+    ["set","Grid!B1",0],
+    ["calculate-sheet","Grid"],
+    ["set","Grid!B1",1],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["set","Grid!A3",21],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
