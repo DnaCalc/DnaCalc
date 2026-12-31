@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-refspell-tinyraw",
+  "shape": [
+    "refspell"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "INDIRECT function",
+    "url": "https://exceljet.net/functions/indirect-function",
+    "statement": "INDIRECT can build a reference from text assembled from several parts. Compare its result with a direct reference after editing the text or the target."
+  },
+  "description": "Use the unquoted tab R1foo with A1 text and change its target.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=INDIRECT(\"R1foo!A1\")"
+        }
+      },
+      {
+        "name": "R1foo",
+        "cells": {
+          "A1": 7
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","R1foo!A1",9],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

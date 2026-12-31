@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-refspell-tabnewtab",
+  "shape": [
+    "refspell"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "INDIRECT function",
+    "url": "https://exceljet.net/functions/indirect-function",
+    "statement": "INDIRECT can build a reference from text assembled from several parts. Compare its result with a direct reference after editing the text or the target."
+  },
+  "description": "Add, populate and delete the sheet named by the text.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "R1foo",
+          "B1": "=A1&\"!A1\"",
+          "C1": "=INDIRECT(B1,TRUE)",
+          "D1": "=IFERROR(C1+1,-1)",
+          "E1": "=ISREF(INDIRECT(B1,TRUE))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["add-sheet","R1foo",2],
+    ["set","R1foo!A1",9],
+    ["delete-sheet","R1foo"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

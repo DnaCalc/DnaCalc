@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-refspell-axis",
+  "shape": [
+    "refspell"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Parsing the endpoints in INDIRECT",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/reference/text.rs#L585-L642",
+    "statement": "The parser splits a pair of endpoints on a colon. Compare how Excel interprets other punctuation and spacing between the same endpoints."
+  },
+  "description": "Compare whole rows and whole columns with two periods and a colon.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "B1": 4,
+          "B2": 8,
+          "C1": "A..B",
+          "D1": "=ROWS(INDIRECT(C1,TRUE))",
+          "E1": "=COLUMNS(INDIRECT(C1,TRUE))",
+          "F1": "=ISREF(INDIRECT(C1,TRUE))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C1","A:B"],
+    ["set","Grid!C1","1..2"],
+    ["set","Grid!C1","1:2"],
+    ["set","Grid!C1","$A..$B"],
+    ["set","Grid!C1","$1..$2"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

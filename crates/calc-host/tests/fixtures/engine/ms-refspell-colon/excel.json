@@ -1,0 +1,17 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"ms-refspell-colon",
+ "scenario_sha256":"ee83ec09ff06b9fc0ba4d5932dd7f4a2e3e056c128b1dd426fb6d0ea83a92a60","book_sha256":"6d0b46c2f909beafe153e1508055c0ba9242be52fbeb11e6e7f88add9828c363",
+ "environment":{"excel_version":"16.0","excel_build":"20729","excel_file_version":"16.0.20729.20116","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"statements","time":"2026-12-31T05:12:58Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"A1":"n:3ff0000000000000","D1":"n:4008000000000000","A2":"n:4000000000000000"},"formulas":{"D1":"=SUM(INDIRECT(\"A1:A2\"))"},"spills":{}}],
+   "counts":{"cells":3,"formulas":1,"spills":0},"digest":"a3f7ffa045e27c2cb2544e398971e23279412155f5fc2fa54a910d757f335e29"},
+  {"step":1,"op":["set","Grid!A2",5],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"D1":"n:4018000000000000","A2":"n:4014000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":3,"formulas":1,"spills":0},"digest":"0452c3c81fde0ced86a275ead8b15aa579271a547be5ff1865c6aed5afc6a604"},
+  {"step":2,"op":"calculate-full","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":3,"formulas":1,"spills":0},"digest":"0452c3c81fde0ced86a275ead8b15aa579271a547be5ff1865c6aed5afc6a604"},
+  {"step":3,"op":"calculate-rebuild","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":3,"formulas":1,"spills":0},"digest":"0452c3c81fde0ced86a275ead8b15aa579271a547be5ff1865c6aed5afc6a604"}
+ ]}

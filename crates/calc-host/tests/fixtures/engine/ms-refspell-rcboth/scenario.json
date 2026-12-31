@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-refspell-rcboth",
+  "shape": [
+    "refspell"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Relative axes in R1C1 text",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/reference/notation.rs#L99-L161",
+    "statement": "The R1C1 parser accepts signed offsets in brackets and treats missing axes separately. Check where the resulting text resolves as the reader moves."
+  },
+  "description": "Compare the same column offsets.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 11,
+          "B1": 12,
+          "A2": 21,
+          "B2": 22,
+          "A3": 31,
+          "B3": 32,
+          "A4": 41,
+          "B4": 42,
+          "A5": 51,
+          "B5": 52,
+          "A6": 61,
+          "B6": 62,
+          "E1": 15,
+          "F1": 16,
+          "F2": 26,
+          "D1": "R1C[]",
+          "F5": "=SUM(INDIRECT($D$1,FALSE))",
+          "G5": "=ISREF(INDIRECT($D$1,FALSE))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!D1","R1C[+]"],
+    ["set","Grid!D1","R1C[-]"],
+    ["set","Grid!D1","R1C[0]"],
+    ["set","Grid!D1","R1C"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

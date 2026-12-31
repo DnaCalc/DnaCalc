@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-refspell-diggenerated",
+  "shape": [
+    "refspell"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "INDIRECT function",
+    "url": "https://exceljet.net/functions/indirect-function",
+    "statement": "INDIRECT can build a reference from text assembled from several parts. Compare its result with a direct reference after editing the text or the target."
+  },
+  "description": "Build the reference with UNICHAR and change the selected cell.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 7,
+          "A2": 8,
+          "A3": 9,
+          "B1": 11,
+          "B2": 12,
+          "B3": 13,
+          "C1": 21,
+          "C2": 22,
+          "C3": 23,
+          "D1": 50,
+          "E1": "=\"A\"&UNICHAR(D1)",
+          "F1": "=INDIRECT(E1)",
+          "G1": "=ISREF(INDIRECT(E1))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!D1",1635],
+    ["set","Grid!A3",30],
+    ["set","Grid!D1",50],
+    ["set","Grid!D1",2409],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

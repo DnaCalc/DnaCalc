@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-refspell-digspan",
+  "shape": [
+    "refspell"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "INDIRECT function",
+    "url": "https://exceljet.net/functions/indirect-function",
+    "statement": "INDIRECT can build a reference from text assembled from several parts. Compare its result with a direct reference after editing the text or the target."
+  },
+  "description": "Sum rectangles with one or both row numbers spelled using Arabic-Indic digits.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 7,
+          "A2": 8,
+          "A3": 9,
+          "B1": 11,
+          "B2": 12,
+          "B3": 13,
+          "C1": 21,
+          "C2": 22,
+          "C3": 23,
+          "D1": "A١:B٣",
+          "E1": "=SUM(INDIRECT($D$1,TRUE))",
+          "F1": "=ROWS(INDIRECT($D$1,TRUE))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!D1","A2:B2"],
+    ["set","Grid!D1","A\u0661:B3"],
+    ["set","Grid!D1","B1"],
+    ["set","Grid!D1","A1:B\u0663"],
+    ["set","Grid!D1","A1:A3"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
