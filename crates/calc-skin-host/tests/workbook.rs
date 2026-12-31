@@ -14557,6 +14557,38 @@ fn what_if_finds_inputs_and_results_tries_values_and_keeps_cases() {
     assert!(commit(6, ModelChange::SaveScenarioValues { scenario: formula, values: vec![(at(5, 2), number(1.))] }).is_err());
 }
 
+/// What-if shows the scenarios of one name as one case, whatever their capitals. The case is changed and deleted under one
+/// spelling on every worksheet.
+#[test]
+fn a_scenario_is_found_whatever_its_capitals() {
+    let (host, sheet) = workbook();
+    let connection = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let number = |value: f64| RawValue::Number { bits: value.to_bits() };
+    let seq = std::cell::Cell::new(0);
+    let commit = |change| {
+        seq.set(seq.get() + 1);
+        let stamp = connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        connection.commit(Batch { workbook: Some(stamp.workbook), base: Some(stamp.model), ..batch(seq.get(), vec![Change::Model(change)]) })
+    };
+    let named = |name: &str| ScenarioRef { sheet, name: name.into() };
+    let edit = |name: &str, change| commit(ModelChange::EditScenario { scenario: named(name), change });
+    let cases = || ask(&connection, query::ScenarioCasesOf { sheet }).into_iter().map(|case| (case.scenario.name, case.values)).collect::<Vec<_>>();
+    let values = |value| vec![(at(2, 2), number(value))];
+    for (held, asked) in [("best", "Best"), ("Été", "ÉTÉ")] {
+        commit(ModelChange::SaveScenarioValues { scenario: named(held), values: values(1.) }).unwrap();
+        edit(asked, ScenarioChange::Values { values: values(2.) }).unwrap();
+        assert_eq!(cases(), [(held.to_owned(), values(2.))], "it keeps its own spelling");
+        commit(ModelChange::ShowScenario { scenario: named(asked) }).unwrap();
+        // A new spelling is a new name, also when it is the one that was asked for.
+        edit(asked, ScenarioChange::Rename { to: asked.into() }).unwrap();
+        assert_eq!(cases(), [(asked.to_owned(), values(2.))]);
+        edit(held, ScenarioChange::Remove).unwrap();
+        assert_eq!(cases(), []);
+    }
+    assert!(edit("Best", ScenarioChange::Remove).is_err());
+}
+
 /// Native-only: a page's field shows the same cell whatever happens to the rows, columns and names around it.
 #[test]
 fn the_address_that_a_document_keeps_beside_an_anchor_goes_where_the_anchor_goes() {
