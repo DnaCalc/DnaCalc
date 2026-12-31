@@ -1461,7 +1461,7 @@ fn move_site(
     // its own, and where the paste begins with it (engine cases ms-shiftends-onto and -widen: `=SUM(Data!A2:A4)`
     // stays when A3 is cut to A4 and when B2 is cut to A2).
     let stays = |target: Rect| {
-        !cross && (sheet == mv.source_sheet && rect.meets(mv.source) || target.within(rect))
+        band && !cross && (sheet == mv.source_sheet && rect.meets(mv.source) || target.within(rect))
             || !cross && rect.without(target).is_some_and(|left| {
                 left.top > rect.top && target.top == rect.top || left.left > rect.left && target.left == rect.left
             })

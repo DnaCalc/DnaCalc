@@ -989,11 +989,16 @@ fn manual_entry_cases() -> impl Iterator<Item = &'static str> + Clone {
 }
 
 fn open_manual() -> HostSession {
+    open_manual_in(None)
+}
+
+fn open_manual_in(locale: Option<calc_host::FormatProfile>) -> HostSession {
     HostSession::open(
         Arc::new(MemorySource::new(calc_host::blank_package())),
         &OpenPolicy::default(),
         HostOptions {
             calc_mode: Some(CalcMode::Manual),
+            locale,
             ..HostOptions::default()
         },
     )
@@ -1089,7 +1094,8 @@ fn indirect_reads_two_dots_as_a_range() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn function_fuzzer_findings_give_excels_answers() {
-    let mut session = open_manual();
+    let en_us = calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs);
+    let mut session = open_manual_in(Some(en_us));
     let sheet = session.host().sheets()[0].id();
     let at = |r, c| CellKey::new(sheet, r, c).unwrap();
     let mut enter = |key, text: &str| {
