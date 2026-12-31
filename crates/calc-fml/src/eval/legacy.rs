@@ -678,6 +678,11 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
         }
         let mut lifted = shapes.iter().enumerate().filter(|(index, shape)| {
             **shape != Shape::Scalar && calc_catalogue::file_form_lifts_range(entry, file_form, *index)
+                // TYPE intersects a range there and takes a computed array whole, for one answer.
+                && !(**shape == Shape::Array
+                    && LegacyPlace::for_grouped_position(entry.parameters(), entry.groups(), *index).intersects_reference(false)
+                    && parameter_lifting(entry, *index, LiftingMode::Dynamic, LiftingOrigin::Array) == Some(Lifting::Whole)
+                    && !may_give_reference(args[*index]))
         });
         if let Some((index, first)) = lifted.next() {
             // XLOOKUP over a line of keys gives one cell of a line, whichever way the two lie, and a line of a block.
@@ -701,6 +706,18 @@ fn written_number(node: &SyntaxNode) -> Option<f64> {
         SyntaxKind::GroupingExpr => written_number(node.child_nodes().next()?),
         SyntaxKind::NumberLiteralExpr => calc_func::number_literal(node.text().trim()),
         _ => None,
+    }
+}
+
+/// Whether `node`, which has more than one value, may be a reference and not a computed array.
+fn may_give_reference(node: &SyntaxNode) -> bool {
+    match (node.kind(), node.children()) {
+        (SyntaxKind::GroupingExpr, _) => node.child_nodes().any(may_give_reference),
+        (SyntaxKind::BinaryExpr | SyntaxKind::PrefixExpr | SyntaxKind::PostfixExpr | SyntaxKind::ArrayLiteralExpr, _) => false,
+        (SyntaxKind::CallExpr, [SyntaxChild::Token(name), SyntaxChild::Node(_)]) => {
+            calc_catalogue::named(name.text()).is_none_or(|entry| entry.result().may_be_reference_or_callable())
+        }
+        _ => true,
     }
 }
 
@@ -927,6 +944,23 @@ mod tests {
         ] {
             assert_eq!(shown(text).as_deref(), Some(text));
         }
+    }
+
+    /// TYPE takes a computed array whole and answers with one number: `=TYPE(VSTACK(B1,2))` (Excel 16.0.20729, engine
+    /// case ms-histedit-stack-direct). It intersects a range, and the condition of COUNTIF runs once for each value.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn type_of_a_computed_array_is_one_value() {
+        let shown = |text: &str| explicit_legacy_intersections(text, |_| None);
+        for text in [
+            "TYPE(VSTACK(B1,2))", "TYPE((HSTACK(B1,2)))", "TYPE(SEQUENCE(3))", "TYPE({1,2})", "TYPE({1,2}+1)",
+            "TYPE(TRANSPOSE({1,2}))", "TYPE(VSTACK(B1,2))+1", "ABS(TYPE(SEQUENCE(3)))", "IF(TYPE(VSTACK(B1,2))=64,1,2)", "TYPE(B1)",
+        ] {
+            assert_eq!(shown(text).as_deref(), Some(text));
+        }
+        assert_eq!(shown("TYPE(B1:B3)").as_deref(), Some("TYPE(@B1:B3)"));
+        assert_eq!(shown("COUNTIF(A1:A3,SEQUENCE(2))").as_deref(), Some("@COUNTIF(A1:A3,SEQUENCE(2))"));
+        assert_eq!(shown("LEN(VSTACK(B1,2))").as_deref(), Some("LEN(@VSTACK(B1,2))"));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
