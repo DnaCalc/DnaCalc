@@ -1,4 +1,4 @@
-//! `cargo xtask scenario [--case <name>]... [--root <dir>] [--out <dir>] [--record]`: the engine
+//! `cargo xtask scenario [--case <name>]... [--root <dir>] [--build <n>] [--out <dir>] [--record]`: the engine
 //! corpus (bead dc-h97ny). Each case under `crates/calc-host/tests/fixtures/engine` is a workbook
 //! with a step script; Excel's reading of the whole workbook after the open and after every step
 //! is committed beside it (`excel.json`), and this command replays the script in DNA Calc and
@@ -51,6 +51,9 @@
 //! Output: one line per case, the totals per step kind (state 0 has the kind `open`) and the
 //! grand total with the pass rate over all formula cells (pass = matched; fail = mismatched +
 //! refused). `--out <dir>` writes `summary.json` and one `<case>.json` with every difference;
+//! `--build 20625` compares with what that build of Excel said, where it differed (`excel-20625.json` beside
+//! `excel.json`), and otherwise with `excel.json`.
+//!
 //! `--record` writes `<root>/summary.json`, the committed record (sorted keys, no timestamps).
 //! The test `committed_cases_are_no_worse_than_the_recorded_summary` fails when a case matches
 //! fewer formula cells than the record says (or is another workbook or script); a case that
@@ -86,7 +89,7 @@ pub(crate) use edits::history;
 use standins::AddIns;
 
 pub const USAGE: &str =
-    "usage: cargo xtask scenario [--case <name>]... [--root <dir>] [--out <dir>] [--record]";
+    "usage: cargo xtask scenario [--case <name>]... [--root <dir>] [--build <n>] [--out <dir>] [--record]";
 
 const EXIT_UNJUDGED: u8 = 1;
 const EXIT_USAGE: u8 = 2;
@@ -1823,34 +1826,8 @@ pub(crate) fn apply(
         Step::FillDown { range } | Step::FillRight { range } => {
             let down = matches!(step, Step::FillDown { .. });
             let area = area_of(session.host(), range)?;
-            let (first, last, sheet) = (area.first(), area.last(), area.sheet());
-            let lines = if down {
-                area.row_count()
-            } else {
-                area.column_count()
-            };
-            if lines < 2 {
-                return Err(
-                    "a fill of one row or column (Excel fills it from the cells before it) is not carried out by the harness"
-                        .to_owned(),
-                );
-            }
-            let corner = |row: u32, column: u32| key_at(sheet, (row, column));
-            let (from_last, to_first) = if down {
-                (
-                    corner(first.row(), last.column())?,
-                    corner(first.row() + 1, first.column())?,
-                )
-            } else {
-                (
-                    corner(last.row(), first.column())?,
-                    corner(first.row(), first.column() + 1)?,
-                )
-            };
-            let from = GridArea::new(first, from_last).map_err(|error| error.to_string())?;
-            let to = GridArea::new(to_first, last).map_err(|error| error.to_string())?;
-            let cut = false;
-            send(session, SkinIntent::Copy { from, to, cut }, drive)
+            let plan = calc_host::prepare_fill(session.host(), area, down, false)?.ok_or("no row or column comes before this one")?;
+            send(session, SkinIntent::Command(WorkbookCommand::Paste(plan)), drive)
         }
         // Range.Copy with a destination.
         Step::Copy { from, to } => {
@@ -2981,8 +2958,9 @@ fn built_book(scenario: &[u8]) -> Result<Vec<u8>, String> {
     crate::fuzz::built_book(&document)
 }
 
-/// Judges the named cases under `root`, or every case when none is named.
-fn run_cases(root: &Path, only: &[String]) -> Result<RunResult, String> {
+/// Judges the named cases under `root`, or every case when none is named, against `build` of Excel where that answered
+/// differently.
+fn run_cases(root: &Path, only: &[String], build: Option<u32>) -> Result<RunResult, String> {
     let names = if only.is_empty() {
         case_names(root)?
     } else {
@@ -3006,7 +2984,8 @@ fn run_cases(root: &Path, only: &[String]) -> Result<RunResult, String> {
             run.awaiting.push(name);
             continue;
         }
-        let judged = read("excel.json")
+        let other = build.map(|build| format!("excel-{build}.json")).filter(|file| folder.join(file).is_file());
+        let judged = read(other.as_deref().unwrap_or("excel.json"))
             .and_then(|excel| {
                 let book = if folder.join(BOOK_NAME).is_file() {
                     read(BOOK_NAME)?
@@ -3294,6 +3273,7 @@ struct Request {
     root: Option<PathBuf>,
     out: Option<PathBuf>,
     record: bool,
+    build: Option<u32>,
 }
 
 fn parse_args(args: &[String]) -> Result<Request, String> {
@@ -3302,6 +3282,7 @@ fn parse_args(args: &[String]) -> Result<Request, String> {
         root: None,
         out: None,
         record: false,
+        build: None,
     };
     let mut rest = args.iter();
     while let Some(flag) = rest.next() {
@@ -3315,8 +3296,12 @@ fn parse_args(args: &[String]) -> Result<Request, String> {
             "--root" => request.root = Some(PathBuf::from(value()?)),
             "--out" => request.out = Some(PathBuf::from(value()?)),
             "--record" => request.record = true,
+            "--build" => request.build = Some(value()?.parse().map_err(|_| "--build takes a number such as 20729")?),
             other => return Err(format!("unknown argument {other:?}")),
         }
+    }
+    if request.record && request.build.is_some() {
+        return Err("--record records the newest answers, so it takes no --build".to_owned());
     }
     if request.record && !request.cases.is_empty() {
         return Err("--record records every case, so it takes no --case".to_owned());
@@ -3346,7 +3331,7 @@ fn run_code(args: &[String]) -> u8 {
         }
     };
     let root = request.root.clone().unwrap_or_else(default_root);
-    let run = match run_cases(&root, &request.cases) {
+    let run = match run_cases(&root, &request.cases, request.build) {
         Ok(run) => run,
         Err(why) => {
             eprintln!("xtask scenario: {why}");
@@ -4978,7 +4963,8 @@ mod tests {
                 cases: vec!["a".into(), "b".into()],
                 root: Some("r".into()),
                 out: Some("o".into()),
-                record: false
+                record: false,
+                build: None,
             })
         );
         assert_eq!(
@@ -4986,6 +4972,8 @@ mod tests {
             Ok(true)
         );
         assert!(parse_args(&args("--record --case a")).is_err());
+        assert!(parse_args(&args("--record --build 20625")).is_err());
+        assert_eq!(parse_args(&args("--build 20625")).map(|request| request.build), Ok(Some(20625)));
         assert!(parse_args(&args("--case")).is_err());
         assert!(parse_args(&args("--fast")).is_err());
         assert_eq!(run_code(&args("--fast")), EXIT_USAGE);
@@ -5227,9 +5215,27 @@ mod tests {
 
     /// Native-only: reads the committed engine cases from the file system.
     #[test]
+    fn a_case_is_held_against_the_answer_of_the_build_that_is_asked_for() {
+        let root = std::env::temp_dir().join(format!("dnacalc-scenario-build-{}", std::process::id()));
+        let case = root.join("spill-own-source");
+        fs::create_dir_all(&case).unwrap();
+        for file in ["scenario.json", "book.xlsx", "excel.json"] {
+            let from = default_root().join("spill-own-source").join(file);
+            if from.is_file() {
+                fs::copy(from, case.join(file)).unwrap();
+            }
+        }
+        // An answer that can't be read shows which file was taken.
+        fs::write(case.join("excel-20625.json"), "{}").unwrap();
+        let unjudged = |build| run_cases(&root, &[], build).unwrap().unjudged.len();
+        assert_eq!((unjudged(None), unjudged(Some(20800)), unjudged(Some(20625))), (0, 0, 1));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn committed_cases_are_no_worse_than_the_recorded_summary() {
         let root = default_root();
-        let run = run_cases(&root, &[]).unwrap();
+        let run = run_cases(&root, &[], None).unwrap();
         let Ok(recorded) = fs::read(root.join("summary.json")) else {
             return;
         };

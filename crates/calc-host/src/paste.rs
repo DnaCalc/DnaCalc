@@ -694,6 +694,52 @@ pub fn prepare_paste_oriented(
     prepare_paste_plan(host, source, to, mode, transpose, FillMode::default())
 }
 
+/// Prepare Fill Down or Fill Right, or `back` Fill Up or Fill Left, of the cells `selected`: their first line goes into
+/// the others, and one line alone is filled from the line before it, `Ok(None)` when none comes before. While a filter
+/// hides rows, the hidden ones stay as they are, the source is the first row that shows, and only one that shows counts
+/// as one line alone; when none shows all are filled (Excel 16.0.20729, engine cases ms-fillrows-*).
+pub fn prepare_fill(host: &HostState, selected: GridArea, down: bool, back: bool) -> Result<Option<PastePlan>, String> {
+    let sheet = selected.sheet();
+    let area = |rows: (u32, u32), columns: (u32, u32)| {
+        GridArea::new(CellKey::new(sheet, rows.0, columns.0).ok()?, CellKey::new(sheet, rows.1, columns.1).ok()?).ok()
+    };
+    let mut rows = (selected.first().row(), selected.last().row());
+    let columns = (selected.first().column(), selected.last().column());
+    let definitions = host.model().definitions();
+    let mut hidden: HashSet<u32> = HashSet::new();
+    if definitions.hidden_rows_count_as_filtered(sheet) {
+        hidden.extend(definitions.hidden_rows(sheet, rows.0, rows.1).map(|(row, _)| row));
+        let shows = |row: &u32| !hidden.contains(row);
+        match ((rows.0..=rows.1).find(shows), (rows.0..=rows.1).rev().find(shows)) {
+            (Some(first), Some(last)) => rows = (first, last),
+            _ => hidden.clear(),
+        }
+    }
+    let (first, last) = if down { rows } else { columns };
+    let (from, to) = match (first == last, back) {
+        (true, false) => (first - 1, (first, last)),
+        (true, true) => (last + 1, (first, last)),
+        (false, false) => (first, (first + 1, last)),
+        (false, true) => (last, (first, last - 1)),
+    };
+    let ends = if down { (area((from, from), columns), area(to, columns)) } else { (area(rows, (from, from)), area(rows, to)) };
+    let (Some(from), Some(to)) = ends else { return Ok(None) };
+    let mut plan = match prepare_fill_handle_choice(host, from, to, down, FillHandleChoice::Copy, &[]) {
+        // A part of an array formula goes as it does in a copy (engine case fuzz-9415acd874e2a886).
+        Err(_) if definitions.arrays_meeting(from).any(|array| array.kind() == calc_doc_model::ArrayKind::Legacy) => {
+            let snapshot = crate::CopySnapshot::capture(host, from).map_err(|why| why.to_string())?;
+            prepare_paste(host, PasteSource::Snapshot { snapshot: &snapshot, cut: false }, to, PasteMode::All)
+        }
+        plan => plan,
+    }?;
+    plan.edits.retain(|edit| match edit {
+        CellEdit::Set { at, .. } | CellEdit::SetFormat { at, .. } => !hidden.contains(&at.row()),
+        CellEdit::Clear { area } => area.row_count() > 1 || !hidden.contains(&area.first().row()),
+        _ => true,
+    });
+    Ok(Some(plan))
+}
+
 /// Prepare a Fill Handle drag, with the default copy or series behavior inverted by Control.
 /// `lists` are the user's own fill lists, which come after the built-in days and months.
 pub fn prepare_fill_handle(

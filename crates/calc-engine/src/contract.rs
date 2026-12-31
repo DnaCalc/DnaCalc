@@ -2043,7 +2043,9 @@ fn reads_stand_at(
         now.is_some_and(|now| if values { now.same_values(cells) } else { now == *cells })
     };
     cells_stand && stamp.reads.dependencies.iter().all(|read| {
-        if look == Look::BesideCells {
+        // A formula entered alone under manual calculation may have read one that waits, and be read by it: what the
+        // other is required for changes then without a cell of this one changing.
+        if look == Look::BesideCells && read.versions.pending == 0 {
             return true;
         }
         if settled && read.versions.pending == 0 {

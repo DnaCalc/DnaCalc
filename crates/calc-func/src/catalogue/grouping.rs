@@ -865,11 +865,12 @@ fn sort_groups(
                 Key::Own => (levels[x].last().expect("a value"), levels[y].last().expect("a value")),
             };
             // A blank key comes last in either direction, as SORT places it (lookup r12 A13:
-            // `=GROUPBY(A2:A6,C2:C6,SUM,0,0,-1)` gives q, p, the empty text, then the blank).
+            // `=GROUPBY(A2:A6,C2:C6,SUM,0,0,-1)` gives q, p, the empty text, then the blank). In a table it counts as
+            // after the others and turns with the sort (docs/reviews/smart-fuzzer/group-blank-first.md, Excel 16.0.20729).
             let blank = |value: &CalcValue| kind(value) == BLANK;
             match (blank(u), blank(v)) {
-                (true, false) => return Ordering::Greater,
-                (false, true) => return Ordering::Less,
+                (true, false) => return if tabular && descending { Ordering::Less } else { Ordering::Greater },
+                (false, true) => return if tabular && descending { Ordering::Greater } else { Ordering::Less },
                 _ => {}
             }
             match order(site, u, v) {

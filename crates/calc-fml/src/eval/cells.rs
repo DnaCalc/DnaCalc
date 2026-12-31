@@ -352,14 +352,12 @@ impl<'r> SharedReader<'r> {
     pub(super) fn text_spill(&self, anchor: CellKey) -> calc_func::TextReference {
         use calc_func::TextReference;
         match self.spill_extent(anchor) {
-            SpillExtent::Area(area) if area.cell_count() == 1 => {
-                match self.reader.borrow().is_dynamic_array(anchor) {
-                    Some(true) => TextReference::Area(area),
-                    Some(false) => TextReference::Invalid,
-                    None => TextReference::NotModelled,
-                }
-            }
-            SpillExtent::Area(area) => TextReference::Area(area),
+            SpillExtent::Area(area) => match self.reader.borrow().is_dynamic_array(anchor) {
+                Some(true) => TextReference::Area(area),
+                Some(false) => TextReference::Invalid,
+                None if area.cell_count() > 1 => TextReference::Area(area),
+                None => TextReference::NotModelled,
+            },
             SpillExtent::None => TextReference::Invalid,
             SpillExtent::NotModelled => TextReference::NotModelled,
         }

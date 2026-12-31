@@ -68,6 +68,7 @@ mod text_format;
 mod text_functions;
 mod unheld;
 pub(crate) mod wildcard;
+mod xpath;
 
 /// The family fragments that make up the catalogue. A new family adds its module above and one
 /// line here; its entries stay in its own file.
