@@ -126,6 +126,35 @@ fn a_kink_a_jump_and_what_is_no_number_are_told() {
     assert!(matches!(&ask(8)[0], Slope::None(_)), "{:?}", ask(8));
 }
 
+/// A number that is zero decides as `<>0` does: the smallest move takes the other branch.
+#[test]
+fn a_number_as_a_condition_jumps_at_zero() {
+    let book = typed(&[
+        ("A1", "0"), ("A2", "0"), ("A3", "1"), ("B1", "=IF(A1<>0,12,A1*7+4)"), ("B2", "=IF(A1,12,A1*7+4)"), ("B3", "=IF(A3-1,12,A3)"), ("B4", "=IF(A1*A2,12,A1)"),
+        ("B5", "=IF(A1+A2,12,4)"), ("B6", "=IF(MIN(A1,A3),12,A1)"), ("C1", "=IF(A3,A1*7,4)"), ("C2", "=IF((A1>1)*(A3>0),12,A1*7)"), ("C3", "=IF(IF(A1>1,1,0)*A3,12,A1*7)"),
+        ("C4", "=IF(A4,12,A1*7)"),
+    ]);
+    let results = ["B1", "B2", "B3", "B4", "B5", "B6", "C1", "C2", "C3", "C4"];
+    let inputs = [("A1", 0.0), ("A2", 0.0), ("A3", 1.0)];
+    point(&book, &inputs, &results, |point| {
+        for (result, cell) in results.iter().enumerate() {
+            let mut weights = vec![0.0; results.len()];
+            weights[result] = 1.0;
+            let input = usize::from(*cell == "B3") * 2;
+            let mut direction = [0.0; 3];
+            direction[input] = 1.0;
+            for slope in [point.backward(&weights).swap_remove(input), point.forward(&direction).swap_remove(result)] {
+                if cell.starts_with('B') {
+                    assert!(matches!(slope, Slope::Doubtful { at: found, .. } if found == at(&book, cell)), "{cell} {slope:?}");
+                } else {
+                    // Here a small move leaves the condition as it is.
+                    assert!(matches!(slope, Slope::By { slope: 7.0, .. }), "{cell} {slope:?}");
+                }
+            }
+        }
+    });
+}
+
 #[test]
 fn whole_numbers_and_choices_have_changes() {
     let mut book = typed(&[("A1", "2"), ("A2", "10"), ("B1", "=A1*A2"), ("B2", "=IF(ISBLANK(A3),0,LEN(A3))"), ("B3", "=B1+B2")]);
