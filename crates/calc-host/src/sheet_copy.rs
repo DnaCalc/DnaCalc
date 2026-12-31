@@ -249,9 +249,8 @@ pub(crate) fn prepare(
     let moved = |at: CellKey| CellKey::new(added, at.row(), at.column()).expect("a cell of a sheet");
 
     let source_name = host.full_name();
-    let between = from.map(|_| crate::between_books::Between::new(own, added, model, &source_name, source).whole_sheet(&name, together));
     let (tables, renamed) = tables(host, own, source, added);
-    let between = from.map(|_| crate::between_books::Between::new(own, added, model, &source_name, source).tables(&renamed).whole_sheet(&name));
+    let between = from.map(|_| crate::between_books::Between::new(own, added, model, &source_name, source).tables(&renamed).whole_sheet(&name, together));
     let of_tables = |text: &str| of_copied_tables(text, &renamed);
     let copied = |text: &str| {
         let moved = match &between {

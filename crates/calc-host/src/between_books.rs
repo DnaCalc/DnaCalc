@@ -69,16 +69,13 @@ pub(crate) struct Between<'a> {
     localised: RefCell<Vec<String>>,
     /// The other worksheets of `source` that are copied at the same time: what reads them reads their copies in the end.
     together: Vec<String>,
-
     /// The tables of the copied worksheet, each with the name of its copy.
     tables: Vec<(String, String)>,
 }
 
 impl<'a> Between<'a> {
     pub(crate) fn new(to: &'a HostState, sheet: SheetId, source: &'a ModelRoot, source_name: &'a str, from: SheetId) -> Self {
-        Self { to, sheet, source, source_name, from, moving: None, names: RefCell::default(), bringing: RefCell::default(), whole: None, localised: RefCell::default(), together: Vec::new() }
-
-        Self { to, sheet, source, source_name, from, moving: None, names: RefCell::default(), bringing: RefCell::default(), whole: None, localised: RefCell::default(), tables: Vec::new() }
+        Self { to, sheet, source, source_name, from, moving: None, names: RefCell::default(), bringing: RefCell::default(), whole: None, localised: RefCell::default(), together: Vec::new(), tables: Vec::new() }
     }
 
     pub(crate) fn tables(mut self, renamed: &[(String, String)]) -> Self {
