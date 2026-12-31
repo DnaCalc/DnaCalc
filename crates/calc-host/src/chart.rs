@@ -1005,8 +1005,9 @@ impl HostState {
                                 };
                                 let formatted_values = labels.as_ref().map_or_else(Vec::new, |labels| {
                                     let format_of = |j: usize| {
-                                        let own = labels.points.iter().find(|(at, _)| *at as usize == j).map_or(labels, |(_, own)| own);
-                                        own.number_format.as_ref().filter(|(_, linked)| !linked).map(|(code, _)| code.as_str())
+                                        let own = labels.points.iter().find(|(at, _)| *at as usize == j).and_then(|(_, own)| own.number_format.as_ref());
+                                        // A point that states none has that of the series.
+                                        own.or(labels.number_format.as_ref()).filter(|(_, linked)| !linked).map(|(code, _)| code.as_str())
                                     };
                                     values.iter().enumerate().map(|(j, value)| {
                                         calc_func::cell_text(&format_profile, date_system, &CalcValue::number((*value)?), format_of(j)?).ok()

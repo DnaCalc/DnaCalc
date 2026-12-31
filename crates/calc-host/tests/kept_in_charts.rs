@@ -537,6 +537,19 @@ fn a_series_named_by_several_cells_shows_them_all() {
     assert_eq!(shown(&open(&saved(&mut book))), "Sales West");
 }
 
+/// The label of a point that states no number format has that of the series' labels, as `DataLabel.NumberFormat` says.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_points_label_has_the_format_of_the_series() {
+    let label = |own: &str| format!("<c:dLbls><c:dLbl><c:idx val=\"0\"/>{own}<c:showVal val=\"1\"/></c:dLbl><c:numFmt formatCode=\"0.0&quot; kg&quot;\" sourceLinked=\"0\"/><c:showVal val=\"1\"/></c:dLbls>");
+    for (own, ending) in [("", ".0 kg"), ("<c:numFmt formatCode=\"0&quot; t&quot;\" sourceLinked=\"0\"/>", " t")] {
+        let book = open(&with_in_series(CHARTS, &label(own)));
+        let texts = chart(&book, "chart1.xml").plots[0].series[0].formatted_values.clone();
+        assert!(texts[0].as_deref().is_some_and(|text| text.ends_with(ending)), "{texts:?}");
+        assert!(texts[1].as_deref().is_some_and(|text| text.ends_with(".0 kg")), "{texts:?}");
+    }
+}
+
 /// Finding 21: a series named by a date shows it as its cell does.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
