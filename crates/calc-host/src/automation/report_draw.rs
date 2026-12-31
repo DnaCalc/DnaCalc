@@ -2179,6 +2179,16 @@ impl WorkbookAutomation {
         Ok([left, top, width, height])
     }
 
+    /// Where a running control is that code moved or sized: its drawing object is still where it was.
+    pub(super) fn moved_control(&self, target: &ObjectRef) -> Result<Option<[f64; 4]>, AutoError> {
+        let Ok(id) = Self::shape_id_of(target) else { return Ok(None) };
+        let (_, sheet, _) = Self::report_key(target)?;
+        let name = self.read_host(target, |session, sheet, _| {
+            Ok(Self::shape_of(session, sheet, id).ok().filter(|shape| shape.kept.is_some()).map(|shape| shape.name))
+        })?;
+        Ok(name.and_then(|name| self.host.moved_control(sheet, &name)))
+    }
+
     /// A shape in a chart lies on no cells.
     pub(super) fn not_in_chart(target: &ObjectRef, call: &Call<'_>) -> Result<(), AutoError> {
         match Self::shape_id_of(target).ok().and_then(crate::chart_shapes::place_of) {
@@ -2192,12 +2202,13 @@ impl WorkbookAutomation {
     pub(super) fn shape_top_left_cell(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let (_, sheet, _) = Self::report_key(target)?;
+        let moved = self.moved_control(target)?;
         self.with_target(target, |access, _| {
             let Access::Session(session, _) = access else {
                 return Err(AutoError::not_modelled("Shape.TopLeftCell inside a worksheet invocation", SHAPES));
             };
             Self::not_in_chart(target, call)?;
-            let [left, top, _, _] = Self::shape_rectangle(session, sheet, target)?;
+            let [left, top, _, _] = moved.map_or_else(|| Self::shape_rectangle(session, sheet, target), Ok)?;
             if left < 0.0 || top < 0.0 {
                 return Err(AutoError::not_modelled("Shape.TopLeftCell outside the worksheet", SHAPES));
             }

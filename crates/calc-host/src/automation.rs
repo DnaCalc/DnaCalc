@@ -226,6 +226,10 @@ pub trait AutomationHost: ApplicationHost {
     fn worksheet_control(&self, _sheet: SheetId, _name: &str) -> Option<Reply> {
         None
     }
+    /// Left, top, width and height in points of the running ActiveX control `name` of `sheet`, once code moved or sized it.
+    fn moved_control(&self, _sheet: SheetId, _name: &str) -> Option<[f64; 4]> {
+        None
+    }
 
     /// The files that `Workbook.Save` and its kin write. `None` where the macro's host has none.
     fn workbook_files(&self) -> Option<&dyn WorkbookFiles> {
