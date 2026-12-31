@@ -1,7 +1,5 @@
 # DNA Calc in Chrome
 
-The pictures (`.png`) that the reports link to are not included here.
-
 Chrome 143 · 29–31 December 2026 · 112 reports. Eleven first reproduced on `b0bf095da`, including [two lot numbers saved as one](merged-lots.md) and [a blocked correction to a payment list](payment-list.md). Fourteen earlier reports also reproduced on this build. The version column lists the builds where each fault reproduced. Of the first 100 reports, 98 reproduced on `8404e2875`. “Both” means `bcae41754` and `8404e2875`. The last two rows passed rechecks on `8404e2875`.
 
 The [replay script](cases/replay-clicks.py) covers two timing-sensitive clicks.
