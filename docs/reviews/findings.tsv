@@ -1,144 +1,144 @@
 source	finding	area	state	who	commit	tests	what goes wrong	note
-reviewer	added-link-sheet	links	written	PR 40		crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt	A saved link keeps the old sheet names	
+reviewer	added-link-sheet	links	repaired	PR 40	1b24592d4	crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#l_sheet_added_to_a_saved_link crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#l_sheet_names_exchanged_in_a_saved_link crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#l_sheet_renamed_in_a_saved_link	A saved link keeps the old sheet names	
 reviewer	array-ratios	calculation	repaired	engine thread	7b845bb04	what_a_reviewer_found_shows_the_right_values tools/workbook-cases/cases/reviewed-array-ratios.json	Editing a numerator loses both array results and their total	
-reviewer	axis-cent	charts	written	PR 93		a_tick_keeps_what_is_small_beside_the_step	A chart labels a one-cent minimum as zero	
-reviewer	blank-discount	rules	written	PR 64		crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt	A blank discount fails a rule that admits zero	
-reviewer	board-filter	views	written	PR 29			Selecting code 007 on the Board shows the task for 7	
-reviewer	board-header	views	written	PR 29			Moving a Status card changes Previous	PR 68, closed, held the same repair
-reviewer	board-month	views	written	PR 29			A monthly Board total splits by time of day	
-reviewer	box-amount	forms	written	PR 56		crates/calc-host-vba/tests/fixtures/ordinary-macros/shapes_of_cells.txt	A text box linked to A2 shows and saves A3 instead	
-reviewer	broken-path	links	written	PR 44		break_link_leaves_no_part_of_a_new_link	BreakLink leaves the price list's full path in the XLSX	
+reviewer	axis-cent	charts	repaired	PR 93	9c390e187	a_tick_keeps_what_is_small_beside_the_step	A chart labels a one-cent minimum as zero	
+reviewer	blank-discount	rules	repaired	PR 64	d92a8f0de	crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt	A blank discount fails a rule that admits zero	
+reviewer	board-filter	views	written	PR 29	03e925d89		Selecting code 007 on the Board shows the task for 7	merged, no test keeps it
+reviewer	board-header	views	written	PR 29	03e925d89		Moving a Status card changes Previous	PR 68, closed, held the same repair; merged, no test keeps it
+reviewer	board-month	views	written	PR 29	03e925d89		A monthly Board total splits by time of day	merged, no test keeps it
+reviewer	box-amount	forms	repaired	PR 56	1682fda2c	crates/calc-host-vba/tests/fixtures/ordinary-macros/shapes_of_cells.txt#box_of_the_file_linked_after_rows_moved crates/calc-host-vba/tests/fixtures/ordinary-macros/shapes_of_cells.txt#box_of_the_file_linked_to_a_new_row crates/calc-host-vba/tests/fixtures/ordinary-macros/shapes_of_cells.txt#box_of_the_file_linked_on_another_sheet crates/calc-host-vba/tests/fixtures/ordinary-macros/shapes_of_cells.txt#linked_box_of_the_file_copied_after_rows_moved	A text box linked to A2 shows and saves A3 instead	
+reviewer	broken-path	links	repaired	PR 44	9bd484787	break_link_leaves_no_part_of_a_new_link	BreakLink leaves the price list's full path in the XLSX	
 reviewer	button	forms	repaired	engine thread	7b845bb04	a_button_hands_its_macro_a_text_with_an_exclamation_mark	A Forms button stops working when its text argument contains !	
-reviewer	caption-space	forms	written	PR 98		a_legacy_caption_keeps_its_nonbreaking_spaces	Reopening a sheet changes a button caption	
-reviewer	category-grid	charts	written	PR 95		the_categories_have_minor_gridlines_too	Minor gridlines on the category axis never appear	
-reviewer	chain-price	links	written	PR 113		crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt	A macro saves the last price it read through another workbook	
-reviewer	change-price	links	written	PR 39		crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt	ChangeLink puts an order back on the old price list	
-reviewer	chart-label	charts	written	PR 80		crates/calc-host-vba/tests/fixtures/ordinary-macros/chart_elements.txt a_title_of_the_file_is_linked_after_a_row_is_inserted	A sales chart reopens labelled Costs	
-reviewer	chart-table-rows	charts	written	PR 112		a_chart_of_the_file_follows_its_table_after_rows_or_columns_moved	A chart keeps the old table rows	
-reviewer	copied-bird-count	copy	written	PR 111		crates/calc-host-vba/tests/fixtures/ordinary-macros/sheet_objects.txt	A copied worksheet still counts the original table	
-reviewer	copied-revenue	copy	written	PR 47		a_name_that_comes_along_reads_the_table_that_came_with_it	A copied worksheet totals the archive instead of the current sales	
-reviewer	copy-layers	copy	written	PR 29			Duplicating a reopened worksheet puts a rectangle in front of its chart	
-reviewer	copy-link	forms	written	PR 71		a_copied_control_keeps_the_cells_of_the_control	A copied checkbox points to 35 instead of False	
-reviewer	copy-position	forms	written	PR 72		a_new_control_is_saved_where_it_stands_now	A copied checkbox moves from Paid to Due	
-reviewer	cut-qualifier	copy	written	PR 79		crates/calc-host-vba/tests/fixtures/ordinary-macros/moved_cells.txt	Cutting a formula to another sheet loses 62	
-reviewer	display-twin	testing	written	PR 105		a_value_that_no_constant_can_be_is_not_compared	The fuzzer compares a calculated number with a blank or zero	
-reviewer	doughnut	charts	written	PR 92		the_labels_of_a_ring_are_those_of_its_series	A doughnut chart gives Actual amounts the color of Budget	
-reviewer	drive-sheet	libraries	written	PR 99		a_full_address_names_the_sheet_of_the_case	The library benchmark edits the wrong worksheet	
-reviewer	drop-link	forms	written	PR 36		crates/calc-host-vba/tests/fixtures/ordinary-macros/drawing_objects.txt links_to_a_sheet_come_back_with_undo	Choosing Paid after inserting a row overwrites a formula	
-reviewer	drop-name	forms	written	PR 34		crates/calc-host-vba/tests/fixtures/ordinary-macros/drawing_objects.txt	Choosing a drop-down item overwrites a formula on the wrong sheet	
-reviewer	empty-argument	forms	written	PR 59		an_empty_argument_at_the_end_stays_unless_it_is_cleared	OK in Function Arguments with no edit	
+reviewer	caption-space	forms	repaired	PR 98	1356da774	a_legacy_caption_keeps_its_nonbreaking_spaces	Reopening a sheet changes a button caption	
+reviewer	category-grid	charts	repaired	PR 95	d37c09692	the_categories_have_minor_gridlines_too	Minor gridlines on the category axis never appear	
+reviewer	chain-price	links	repaired	PR 113	d945fea1d	crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#l_through_open_books	A macro saves the last price it read through another workbook	
+reviewer	change-price	links	repaired	PR 39	1a5cfd57a	crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#l_changed_with_the_old_one_opened_first crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#l_changed_with_the_new_one_opened_first crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#l_changed_from_an_empty_cell crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#l_changed_when_only_the_old_one_is_open	ChangeLink puts an order back on the old price list	
+reviewer	chart-label	charts	repaired	PR 80	3a5664af6	crates/calc-host-vba/tests/fixtures/ordinary-macros/chart_elements.txt a_title_of_the_file_is_linked_after_a_row_is_inserted	A sales chart reopens labelled Costs	
+reviewer	chart-table-rows	charts	repaired	PR 112	75388e9f6	a_chart_of_the_file_follows_its_table_after_rows_or_columns_moved	A chart keeps the old table rows	
+reviewer	copied-bird-count	copy	repaired	PR 111	5579646f2	crates/calc-host-vba/tests/fixtures/ordinary-macros/sheet_objects.txt	A copied worksheet still counts the original table	
+reviewer	copied-revenue	copy	repaired	PR 47	ace98a522	a_name_that_comes_along_reads_the_table_that_came_with_it	A copied worksheet totals the archive instead of the current sales	
+reviewer	copy-layers	copy	repaired	PR 29	03e925d89	crates/calc-host-vba/tests/fixtures/ordinary-macros/drawings.txt#a_copied_sheet_keeps_the_order_of_its_objects	Duplicating a reopened worksheet puts a rectangle in front of its chart	
+reviewer	copy-link	forms	repaired	PR 71	1c42726c1	a_copied_control_keeps_the_cells_of_the_control	A copied checkbox points to 35 instead of False	
+reviewer	copy-position	forms	repaired	PR 72	ad7beb280	a_new_control_is_saved_where_it_stands_now	A copied checkbox moves from Paid to Due	
+reviewer	cut-qualifier	copy	repaired	PR 79	472c37772	crates/calc-host-vba/tests/fixtures/ordinary-macros/moved_cells.txt	Cutting a formula to another sheet loses 62	
+reviewer	display-twin	testing	repaired	PR 105	758ce474d	a_value_that_no_constant_can_be_is_not_compared	The fuzzer compares a calculated number with a blank or zero	
+reviewer	doughnut	charts	repaired	PR 92	2e956e2f3	the_labels_of_a_ring_are_those_of_its_series	A doughnut chart gives Actual amounts the color of Budget	
+reviewer	drive-sheet	libraries	repaired	PR 99	11eefebff	a_full_address_names_the_sheet_of_the_case	The library benchmark edits the wrong worksheet	
+reviewer	drop-link	forms	repaired	PR 36	a87ee6448	crates/calc-host-vba/tests/fixtures/ordinary-macros/drawing_objects.txt links_to_a_sheet_come_back_with_undo	Choosing Paid after inserting a row overwrites a formula	
+reviewer	drop-name	forms	repaired	PR 34	5133d3bdc	crates/calc-host-vba/tests/fixtures/ordinary-macros/drawing_objects.txt	Choosing a drop-down item overwrites a formula on the wrong sheet	
+reviewer	empty-argument	forms	repaired	PR 59	e81df4516	an_empty_argument_at_the_end_stays_unless_it_is_cleared	OK in Function Arguments with no edit	
 reviewer	entry-formula	rules	repaired	engine thread	7b845bb04	a_formula_in_a_new_row_meets_its_rule	An App accepts a formula that breaks a fixed Stop rule	
 reviewer	entry-relative	rules	repaired	engine thread	7b845bb04	a_new_row_is_judged_by_the_limit_beside_it	An App checks a new quantity against the previous row's limit	
 reviewer	equation-repeat	screen	repaired	engine thread	7b845bb04	words_that_an_equation_holds_too_part_two_equations_in_their_place	A text box shows an extra term in an equation	
-reviewer	failed-rerun	testing	written	PR 100		a_failed_run_is_never_the_same	A failed model run passes comparison	
-reviewer	feedback-direction	views	written	PR 29			The Model map reverses a reinforcing loop	
-reviewer	filter-code-ticks	filters	written	PR 120, PR 121		a_filter_lists_what_it_cannot_tell_apart_once an_unchanged_filter_list_keeps_its_filter	Ticking either 7 in a filter selects both	
-reviewer	filter-keys	views	written	PR 109		apps/dna-calc-preview/tests/smoke/cases.rs	A quick filter search sorts the rows and overwrites the heading	
-reviewer	filter-tilde	filters	written	PR 29			A space changes which code a filter finds	
-reviewer	find-after	formulas	written	PR 29			Finding the next blank after B4 goes back to A1	
-reviewer	find-total	formulas	written	PR 37		crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt find_and_replace_work_on_the_formula_that_is_shown	An exact search for a total also replaces a single price	
-reviewer	first-amount	formulas	written	PR 62		crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt	Changing the second amount makes a macro skip the first	
-reviewer	fixed-array-convergence	calculation	written	PR 115		an_iteration_goes_on_while_any_cell_of_an_array_changes	DNA Calc reports convergence while two cells still change	extends a group of the engine workbooks
+reviewer	failed-rerun	testing	repaired	PR 100	c340d7834	a_failed_run_is_never_the_same	A failed model run passes comparison	
+reviewer	feedback-direction	views	repaired	PR 29	03e925d89	an_error_neither_rises_nor_falls	The Model map reverses a reinforcing loop	
+reviewer	filter-code-ticks	filters	repaired	PR 120, PR 121	5ce010bdf	a_filter_lists_what_it_cannot_tell_apart_once an_unchanged_filter_list_keeps_its_filter	Ticking either 7 in a filter selects both	
+reviewer	filter-keys	views	repaired	PR 109	16f97f75a	apps/dna-calc-preview/tests/smoke/cases.rs	A quick filter search sorts the rows and overwrites the heading	
+reviewer	filter-tilde	filters	repaired	PR 29	03e925d89	what_a_reviewer_found_shows_the_right_values tools/workbook-cases/cases/reviewed-filter-tilde.json	A space changes which code a filter finds	
+reviewer	find-after	formulas	repaired	PR 29	03e925d89	crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt#the_next_blank_after_the_foot_of_a_column	Finding the next blank after B4 goes back to A1	
+reviewer	find-total	formulas	repaired	PR 37	4ff416545	crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt#replace_keeps_an_ordinary_formula find_and_replace_work_on_the_formula_that_is_shown	An exact search for a total also replaces a single price	
+reviewer	first-amount	formulas	repaired	PR 62	10dcbe8cb	crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt	Changing the second amount makes a macro skip the first	
+reviewer	fixed-array-convergence	calculation	repaired	PR 115	4b42de844	an_iteration_goes_on_while_any_cell_of_an_array_changes	DNA Calc reports convergence while two cells still change	extends a group of the engine workbooks
 reviewer	form-caption	forms	no-fault				Changing a caption changes the text of VBA code on reopen	form-caption is answered in codex-answers.md, which comes with PR 29
-reviewer	group-limit	rules	written	PR 33		everything_on_sheets_copied_together_reads_the_copies	Copied rules keep the original workbook's limit	
-reviewer	group-payment	copy	written	PR 33		everything_on_sheets_copied_together_reads_the_copies	A copied drop-down replaces a formula in the receiving workbook	
+reviewer	group-limit	rules	repaired	PR 33	99c9b4c0b	everything_on_sheets_copied_together_reads_the_copies	Copied rules keep the original workbook's limit	
+reviewer	group-payment	copy	repaired	PR 33	99c9b4c0b	everything_on_sheets_copied_together_reads_the_copies	A copied drop-down replaces a formula in the receiving workbook	
 reviewer	growth-check	testing	repaired	engine thread	7b845bb04	what_a_reviewer_found_shows_the_right_values tools/workbook-cases/cases/reviewed-growth.json	The workbook fuzzer flags a correct table expansion	
-reviewer	header-suffix	tables	written	PR 67		crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt	A heading change stops a macro	
-reviewer	header-write	tables	written	PR 67		crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt	Writing across a table heading skips the amount above it	
-reviewer	hidden-price	links	written	PR 43		crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt a_name_that_reads_another_workbook_saves_its_price	LinkSources hides a live price	
-reviewer	index-note	formulas	written	PR 69		index_is_marked_over_a_computed_array_and_not_over_a_trimmed_range crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt	A note in INDEX changes a saved total from 3 to 16	
-reviewer	index-total	formulas	written	PR 49		a_shown_formula_with_index_keeps_its_value_when_written_back	Re-entering an INDEX total changes 24 to 76	
-reviewer	label-literal	views	written	PR 29			Appending a category to a chart label turns literal text into a live amount	
-reviewer	label-position	charts	written	PR 85		a_moved_label_of_a_slice_keeps_the_format_of_the_shares a_points_label_has_the_format_of_the_series	Centering one label changes 25% to 0.25	
-reviewer	label-units	charts	written	PR 83		crates/calc-host-vba/tests/fixtures/ordinary-macros/chart_elements.txt	A macro drops kg from a label that still shows 12 kg	
-reviewer	line-dashes	charts	written	PR 94		crates/calc-host-vba/tests/fixtures/ordinary-macros/chart_elements.txt	A new chart loses dashed lines on its first save	
-reviewer	live-price	links	written	PR 38		a_copied_sheet_leaves_the_names_of_the_other_workbook_alone sheets_copied_together_and_the_name_that_is_there_already	Copying a price sheet redirects an existing order to the copy	
-reviewer	lookup-amount	formulas	written	PR 70		xlookup_gives_one_cell_or_a_line_as_its_ranges_lie crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt	Re-entering the text of XLOOKUP selects another amount	
-reviewer	manual-fill	calculation	written	PR 55		what_a_person_fills_pastes_or_sorts_keeps_its_shown_value_in_manual a_fill_on_grouped_sheets_keeps_each_sheets_shown_value_in_manual	Fill Down and clipboard Paste calculate early in Manual	
-reviewer	manual-list	rules	written	PR 57		an_entry_after_opening_in_manual_is_compared_with_the_saved_values	Reopening in Manual lets 77 through a Stop rule	
-reviewer	manual-sort	calculation	written	PR 55		what_a_person_fills_pastes_or_sorts_keeps_its_shown_value_in_manual a_fill_on_grouped_sheets_keeps_each_sheets_shown_value_in_manual	Classic Sort calculates a moved amount in Manual	
-reviewer	menu-price	copy	written	PR 25		what_another_program_copied_last_is_pasted_and_not_what_another_window_marked another_windows_copy_and_cut_are_pasted_from_the_table_the_text_and_the_menu a_cut_pasted_in_one_window_is_not_entered_again_in_another rapid_paste_uses_the_latest_copy_whichever_window_opened_first every_window_hears_what_one_put_on_the_system_clipboard a_text_keeps_its_name_when_a_platform_changes_its_line_ends	Menu Paste skips the new table	
-reviewer	missed-subtotal	calculation	written	PR 102		one_who_follows_a_cell_hears_that_it_waits_after_rows_are_hidden_again	A subscriber still calls a stale subtotal of 8 calculated	
-reviewer	mixed-arguments	libraries	written	PR 61		crates/calc-hosting-ffi/examples/expected/arguments.ps1.txt	Naming one argument in PowerShell drops an amount	
-reviewer	moved-clock	calculation	written	PR 29			Moving a paused clock breaks its next step	
-reviewer	moved-fixed	calculation	written	PR 29			Reopening before deleting a column changes a new formula's result	
-reviewer	moved-price	links	written	PR 42		crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt a_link_follows_a_cell_to_a_sheet_that_was_added_later	Moving a price to a new sheet leaves a linked order reading the old cell	
-reviewer	named-price	links	written	PR 43		crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt a_name_that_reads_another_workbook_saves_its_price	A comment on a price name changes a reopened order from 129 to 0	
+reviewer	header-suffix	tables	repaired	PR 67	a26cf966e	crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt	A heading change stops a macro	
+reviewer	header-write	tables	repaired	PR 67	a26cf966e	crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt	Writing across a table heading skips the amount above it	
+reviewer	hidden-price	links	repaired	PR 43	83edf6771	crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_name_after_a_link_to_another_sheet crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_name_given_another_sheet crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_name_through_another_name_given_another_sheet crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_name_given_another_workbook crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_name_given_the_first_link_to_another_workbook crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_name_with_a_comment a_name_that_reads_another_workbook_saves_its_price	LinkSources hides a live price	
+reviewer	index-note	formulas	repaired	PR 69	678752f24	index_is_marked_over_a_computed_array_and_not_over_a_trimmed_range crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt	A note in INDEX changes a saved total from 3 to 16	
+reviewer	index-total	formulas	repaired	PR 49	289edb5d8	a_shown_formula_with_index_keeps_its_value_when_written_back	Re-entering an INDEX total changes 24 to 76	
+reviewer	label-literal	views	repaired	PR 29	03e925d89	crates/calc-host-vba/tests/fixtures/ordinary-macros/chart_label_boxes.txt#a_field_name_written_as_text_stays_text	Appending a category to a chart label turns literal text into a live amount	
+reviewer	label-position	charts	repaired	PR 85	a12599fde	a_moved_label_of_a_slice_keeps_the_format_of_the_shares a_points_label_has_the_format_of_the_series	Centering one label changes 25% to 0.25	
+reviewer	label-units	charts	repaired	PR 83	e3a602f6c	crates/calc-host-vba/tests/fixtures/ordinary-macros/chart_elements.txt	A macro drops kg from a label that still shows 12 kg	
+reviewer	line-dashes	charts	repaired	PR 94	bbfb3939b	crates/calc-host-vba/tests/fixtures/ordinary-macros/chart_elements.txt	A new chart loses dashed lines on its first save	
+reviewer	live-price	links	repaired	PR 38	5746349bd	a_copied_sheet_leaves_the_names_of_the_other_workbook_alone sheets_copied_together_and_the_name_that_is_there_already	Copying a price sheet redirects an existing order to the copy	
+reviewer	lookup-amount	formulas	repaired	PR 70	35f5d3d4d	xlookup_gives_one_cell_or_a_line_as_its_ranges_lie crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt	Re-entering the text of XLOOKUP selects another amount	
+reviewer	manual-fill	calculation	repaired	PR 55	efec2d9cc	what_a_person_fills_pastes_or_sorts_keeps_its_shown_value_in_manual a_fill_on_grouped_sheets_keeps_each_sheets_shown_value_in_manual	Fill Down and clipboard Paste calculate early in Manual	
+reviewer	manual-list	rules	repaired	PR 57	beda29536	an_entry_after_opening_in_manual_is_compared_with_the_saved_values	Reopening in Manual lets 77 through a Stop rule	
+reviewer	manual-sort	calculation	repaired	PR 55	efec2d9cc	what_a_person_fills_pastes_or_sorts_keeps_its_shown_value_in_manual a_fill_on_grouped_sheets_keeps_each_sheets_shown_value_in_manual	Classic Sort calculates a moved amount in Manual	
+reviewer	menu-price	copy	repaired	PR 25	7797e66d6	what_another_program_copied_last_is_pasted_and_not_what_another_window_marked another_windows_copy_and_cut_are_pasted_from_the_table_the_text_and_the_menu a_cut_pasted_in_one_window_is_not_entered_again_in_another rapid_paste_uses_the_latest_copy_whichever_window_opened_first every_window_hears_what_one_put_on_the_system_clipboard a_text_keeps_its_name_when_a_platform_changes_its_line_ends rapid_paste_uses_the_new_copy_and_not_the_table_of_a_closed_page	Menu Paste skips the new table	
+reviewer	missed-subtotal	calculation	repaired	PR 102	a71673d5b	one_who_follows_a_cell_hears_that_it_waits_after_rows_are_hidden_again	A subscriber still calls a stale subtotal of 8 calculated	
+reviewer	mixed-arguments	libraries	repaired	PR 61	0b8b15729	crates/calc-hosting-ffi/examples/expected/arguments.ps1.txt	Naming one argument in PowerShell drops an amount	
+reviewer	moved-clock	calculation	repaired	PR 29	03e925d89	a_moved_clock_goes_on	Moving a paused clock breaks its next step	
+reviewer	moved-fixed	calculation	written	PR 29	03e925d89		Reopening before deleting a column changes a new formula's result	merged; tools/workbook-cases/cases/reviewed-moved-fixed.json is replayed, but no test asserts its values
+reviewer	moved-price	links	repaired	PR 42	04c5cb0f2	crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#link_to_a_sheet_added_later crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#link_to_a_sheet_added_later_by_name crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#link_to_a_sheet_added_later_after_reopening crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#link_to_a_sheet_added_later_and_renamed crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#link_to_a_sheet_added_later_and_back crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#link_to_a_sheet_added_with_the_old_name crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#link_to_a_sheet_added_while_closed a_link_follows_a_cell_to_a_sheet_that_was_added_later	Moving a price to a new sheet leaves a linked order reading the old cell	
+reviewer	named-price	links	repaired	PR 43	83edf6771	crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_name_after_a_link_to_another_sheet crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_name_given_another_sheet crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_name_through_another_name_given_another_sheet crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_name_given_another_workbook crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_name_given_the_first_link_to_another_workbook crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_name_with_a_comment a_name_that_reads_another_workbook_saves_its_price	A comment on a price name changes a reopened order from 129 to 0	
 reviewer	named-span	calculation	repaired	engine thread	7b845bb04	what_a_reviewer_found_shows_the_right_values tools/workbook-cases/cases/reviewed-named-span.json	COUNT gives zero for a named range across sheets	
-reviewer	new-maximum	rules	written	PR 53		crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt	Lowering just the maximum leaves the old one in force	
-reviewer	notebook-column	views	written	PR 28		a_label_holds_the_words_of_the_name notebook_a_result_that_moves_clears_its_label_and_no_other_cell	Editing a Notebook result deletes a formula in an inserted column	
-reviewer	notebook-name	views	written	PR 45		notebook_result_goes_by_its_name_in_the_workbook	A Notebook edit takes over a reused workbook name	
-reviewer	numeric-condition	calculation	written	PR 86		a_number_as_a_condition_jumps_at_zero	An IF result jumps from 4 to 12	
-reviewer	offset-price	formulas	written	PR 48		a_shown_formula_with_offset_or_indirect_keeps_its_value_when_written_back	Writing Formula2 back doubles three prices instead of one	
-reviewer	old-cut	copy	written	PR 25		what_another_program_copied_last_is_pasted_and_not_what_another_window_marked another_windows_copy_and_cut_are_pasted_from_the_table_the_text_and_the_menu a_cut_pasted_in_one_window_is_not_entered_again_in_another rapid_paste_uses_the_latest_copy_whichever_window_opened_first every_window_hears_what_one_put_on_the_system_clipboard a_text_keeps_its_name_when_a_platform_changes_its_line_ends	Pasting a new price completes an old Cut in another workbook	
-reviewer	one-price	copy	written	PR 26		text_with_fewer_or_more_blank_rows_than_the_copy_is_another_programs	Pasting one price erases the formula below it	
-reviewer	other-label	charts	written	PR 89		crates/calc-host-vba/tests/fixtures/ordinary-macros/chart_elements.txt	A macro cannot read the last label a split pie counts	
-reviewer	overflow-reader	testing	written	PR 107		what_reads_a_rounding_past_the_largest_number_is_left_out	The formula checker rejects a calculated IFERROR result	
-reviewer	page-members	forms	written	PR 65		another_object_can_have_the_name_of_a_multipage	An unused form makes a macro write 2 instead of 175	
-reviewer	page-value	addins	written	PR 77		a_function_is_called_through_a_name_for_it	A page add-in disappears when passed through LET or LAMBDA	
-reviewer	paste-add	copy	written	PR 32		an_operation_never_replaces_an_amount_with_a_copied_array_formula	Paste Special with Add replaces 40 with 7	
+reviewer	new-maximum	rules	repaired	PR 53	0ffde574c	crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt	Lowering just the maximum leaves the old one in force	
+reviewer	notebook-column	views	repaired	PR 28	ecdcf927f	a_label_holds_the_words_of_the_name notebook_a_result_that_moves_clears_its_label_and_no_other_cell	Editing a Notebook result deletes a formula in an inserted column	
+reviewer	notebook-name	views	repaired	PR 45	f23da2bf0	notebook_result_goes_by_its_name_in_the_workbook	A Notebook edit takes over a reused workbook name	
+reviewer	numeric-condition	calculation	repaired	PR 86	022c32970	a_number_as_a_condition_jumps_at_zero	An IF result jumps from 4 to 12	
+reviewer	offset-price	formulas	repaired	PR 48	cb62c08b7	a_shown_formula_with_offset_or_indirect_keeps_its_value_when_written_back	Writing Formula2 back doubles three prices instead of one	
+reviewer	old-cut	copy	repaired	PR 25	7797e66d6	what_another_program_copied_last_is_pasted_and_not_what_another_window_marked another_windows_copy_and_cut_are_pasted_from_the_table_the_text_and_the_menu a_cut_pasted_in_one_window_is_not_entered_again_in_another rapid_paste_uses_the_latest_copy_whichever_window_opened_first every_window_hears_what_one_put_on_the_system_clipboard a_text_keeps_its_name_when_a_platform_changes_its_line_ends rapid_paste_uses_the_new_copy_and_not_the_table_of_a_closed_page	Pasting a new price completes an old Cut in another workbook	
+reviewer	one-price	copy	repaired	PR 26	2fd9e31a1	text_with_fewer_or_more_blank_rows_than_the_copy_is_another_programs	Pasting one price erases the formula below it	
+reviewer	other-label	charts	repaired	PR 89	438bc65f8	crates/calc-host-vba/tests/fixtures/ordinary-macros/chart_elements.txt	A macro cannot read the last label a split pie counts	
+reviewer	overflow-reader	testing	repaired	PR 107	5dbdcdc70	what_reads_a_rounding_past_the_largest_number_is_left_out	The formula checker rejects a calculated IFERROR result	
+reviewer	page-members	forms	repaired	PR 65	8a389a5ef	another_object_can_have_the_name_of_a_multipage	An unused form makes a macro write 2 instead of 175	
+reviewer	page-value	addins	repaired	PR 77	d983d0ef1	a_function_is_called_through_a_name_for_it	A page add-in disappears when passed through LET or LAMBDA	
+reviewer	paste-add	copy	repaired	PR 32	fa0580fe3	an_operation_never_replaces_an_amount_with_a_copied_array_formula	Paste Special with Add replaces 40 with 7	
 reviewer	paste-header	copy	repaired	PR 78	7b845bb04	a_formula_pasted_under_a_new_heading_gets_its_own_value	Pasting a table heading and formula together keeps the old number	
-reviewer	pasted-scan	calculation	written	PR 117		scan_hands_on_the_value_it_shows	SCAN gives 2 instead of 9 before a copy	extends a group of the engine workbooks
-reviewer	paused-recording	views	written	PR 29			The Model map saves a number that an error replaced	
-reviewer	pending-payment	rules	written	PR 54		crates/calc-host-vba/tests/fixtures/ordinary-macros/workbook_settings.txt	A macro approves 40 while its maximum stays at 17	
-reviewer	pie-quarter	charts	written	PR 84		crates/calc-host-vba/tests/fixtures/ordinary-macros/chart_kinds.txt	A pie groups exactly 25% with the amounts below 25%	
-reviewer	plot-color	charts	written	PR 96		every_plot_shows_its_fill_and_outline	A pie or doughnut ignores the plot's fill and outline	
-reviewer	previous-price	links	written	PR 43		crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt a_name_that_reads_another_workbook_saves_its_price	Save As sends a named price back to the previous file	
-reviewer	price-code	tables	written	PR 51		a_name_with_another_text_is_another_name	A copied order picks up the wrong price code	
-reviewer	quick-copy	copy	written	PR 25		what_another_program_copied_last_is_pasted_and_not_what_another_window_marked another_windows_copy_and_cut_are_pasted_from_the_table_the_text_and_the_menu a_cut_pasted_in_one_window_is_not_entered_again_in_another rapid_paste_uses_the_latest_copy_whichever_window_opened_first every_window_hears_what_one_put_on_the_system_clipboard a_text_keeps_its_name_when_a_platform_changes_its_line_ends	A quick Paste takes prices from the window opened last	
-reviewer	quoted-sales	formulas	written	PR 50		crates/calc-host-vba/tests/fixtures/ordinary-macros/workbook.txt	A space in a sheet name drops both sales from a named total	
-reviewer	rate-at-zero	calculation	written	PR 87		a_jump_is_told_where_the_other_factor_is_zero	A rising total gets a negative slope	
-reviewer	reapply-sales	filters	written	PR 75		reapply_sorts_a_table_again	Reapply leaves 30 above 20 in a table sorted smallest first	
-reviewer	recovery-retry	files	written	PR 29			Retrying Restore drops the workbook that just came back	
-reviewer	renamed-choice	forms	written	PR 35		crates/calc-host-vba/tests/fixtures/ordinary-macros/drawing_objects.txt a_sparkline_follows_a_renamed_name	Renaming a defined name leaves a drop-down writing through the old name	
-reviewer	repeat-reference	forms	written	PR 60		a_dialog_given_its_own_answer_keeps_the_reference	Confirming an add-in's previous selection turns a whole column into one cell	
-reviewer	replace-blanks	formulas	written	PR 29			Replacing blanks in B2:B3 fills cells outside the range	
-reviewer	replace-price	formulas	written	PR 37		crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt find_and_replace_work_on_the_formula_that_is_shown	Replacing a label removes the `@` that Find shows	
-reviewer	reused-tab	forms	written	PR 36		crates/calc-host-vba/tests/fixtures/ordinary-macros/drawing_objects.txt links_to_a_sheet_come_back_with_undo	Reusing a tab name redirects a new drop-down	
-reviewer	reverse-bars	charts	written	PR 91		up_and_down_bars_reach_both_values_on_a_reversed_axis	Reversing the value axis hides the size of a change	
+reviewer	pasted-scan	calculation	repaired	PR 117	0761021e8	scan_hands_on_the_value_it_shows	SCAN gives 2 instead of 9 before a copy	extends a group of the engine workbooks
+reviewer	paused-recording	views	written	PR 29	03e925d89		The Model map saves a number that an error replaced	merged, no test keeps it
+reviewer	pending-payment	rules	repaired	PR 54	06d4db241	crates/calc-host-vba/tests/fixtures/ordinary-macros/workbook_settings.txt	A macro approves 40 while its maximum stays at 17	
+reviewer	pie-quarter	charts	repaired	PR 84	d739f07f6	crates/calc-host-vba/tests/fixtures/ordinary-macros/chart_kinds.txt	A pie groups exactly 25% with the amounts below 25%	
+reviewer	plot-color	charts	repaired	PR 96	36b46cc9c	every_plot_shows_its_fill_and_outline	A pie or doughnut ignores the plot's fill and outline	
+reviewer	previous-price	links	repaired	PR 43	83edf6771	crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_name_after_a_link_to_another_sheet crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_name_given_another_sheet crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_name_through_another_name_given_another_sheet crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_name_given_another_workbook crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_name_given_the_first_link_to_another_workbook crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_name_with_a_comment a_name_that_reads_another_workbook_saves_its_price	Save As sends a named price back to the previous file	
+reviewer	price-code	tables	repaired	PR 51	66fa6cb20	a_name_with_another_text_is_another_name	A copied order picks up the wrong price code	
+reviewer	quick-copy	copy	repaired	PR 25	7797e66d6	what_another_program_copied_last_is_pasted_and_not_what_another_window_marked another_windows_copy_and_cut_are_pasted_from_the_table_the_text_and_the_menu a_cut_pasted_in_one_window_is_not_entered_again_in_another rapid_paste_uses_the_latest_copy_whichever_window_opened_first every_window_hears_what_one_put_on_the_system_clipboard a_text_keeps_its_name_when_a_platform_changes_its_line_ends rapid_paste_uses_the_new_copy_and_not_the_table_of_a_closed_page	A quick Paste takes prices from the window opened last	
+reviewer	quoted-sales	formulas	repaired	PR 50	1eb37c46b	crates/calc-host-vba/tests/fixtures/ordinary-macros/workbook.txt	A space in a sheet name drops both sales from a named total	
+reviewer	rate-at-zero	calculation	repaired	PR 87	273c64a2a	a_jump_is_told_where_the_other_factor_is_zero	A rising total gets a negative slope	
+reviewer	reapply-sales	filters	repaired	PR 75	b4c633bc0	reapply_sorts_a_table_again	Reapply leaves 30 above 20 in a table sorted smallest first	
+reviewer	recovery-retry	files	repaired	PR 29	03e925d89	what_a_first_restore_brought_back_comes_back_with_the_rest	Retrying Restore drops the workbook that just came back	
+reviewer	renamed-choice	forms	repaired	PR 35	f17d1cdd6	crates/calc-host-vba/tests/fixtures/ordinary-macros/drawing_objects.txt a_sparkline_follows_a_renamed_name	Renaming a defined name leaves a drop-down writing through the old name	
+reviewer	repeat-reference	forms	repaired	PR 60	6294abcfe	a_dialog_given_its_own_answer_keeps_the_reference	Confirming an add-in's previous selection turns a whole column into one cell	
+reviewer	replace-blanks	formulas	repaired	PR 29	03e925d89	crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt#blanks_replaced_beside_a_note	Replacing blanks in B2:B3 fills cells outside the range	
+reviewer	replace-price	formulas	repaired	PR 37	4ff416545	crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt#replace_keeps_an_ordinary_formula find_and_replace_work_on_the_formula_that_is_shown	Replacing a label removes the `@` that Find shows	
+reviewer	reused-tab	forms	repaired	PR 36	a87ee6448	crates/calc-host-vba/tests/fixtures/ordinary-macros/drawing_objects.txt links_to_a_sheet_come_back_with_undo	Reusing a tab name redirects a new drop-down	
+reviewer	reverse-bars	charts	repaired	PR 91	1144f3133	up_and_down_bars_reach_both_values_on_a_reversed_axis	Reversing the value axis hides the size of a change	
 reviewer	reverse-table	tables	repaired	engine thread	7b845bb04	dc_h97ny__a_range_from_its_lower_row_reaches_the_new_rows_of_a_table	Growing a table drops an amount from an imported sum	
-reviewer	row-limit	rules	written	PR 52		crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt	Writing a limit back unchanged takes the next row's limit	
-reviewer	saved-link-price	links	written	PR 41		crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt	The first save loses a linked price after a move to an existing sheet	
-reviewer	saved-rate	files	written	PR 31		a_saved_formula_means_its_own_sheets_name_before_another_of_the_same_spelling an_array_formula_copied_over_another_is_saved_as_one	An XLSB total of three prices reopens with just one	
-reviewer	saved-sort-column	filters	written	PR 74		a_sort_that_moves_no_row_is_remembered	Classic saves the previous sort column	
-reviewer	saved-zero	testing	written	PR 106		a_saved_zero_for_a_subnormal_result_is_what_the_writer_owes	The save check stops at a required zero	
-reviewer	scenario-clear	views	written	PR 29			Entering a What-if case writes back a cleared value	
-reviewer	scenario-fifth	views	written	PR 29			Keeping a What-if trial changes its result from 75 to 36	
-reviewer	scenario-pair	testing	written	PR 103		no_two_cases_have_one_name a_key_that_comes_twice_is_compared_twice	Two files named scenario.json hide a changed answer	
-reviewer	second-filter	calculation	written	PR 76		crates/calc-host-vba/tests/fixtures/ordinary-macros/tables.txt	The same filter on two tables leaves 48 instead of 5	
-reviewer	second-selection	forms	written	PR 63		a_pick_replaces_the_selected_text_and_not_the_pick_before	Selecting a second reference changes the wrong amount	
-reviewer	series-pair	charts	written	PR 81		crates/calc-host-vba/tests/fixtures/ordinary-macros/chart_elements.txt a_series_named_by_several_cells_shows_them_all	A sales chart loses both region names	
-reviewer	shape-position	screen	written	PR 73		crates/calc-host-vba/tests/fixtures/ordinary-macros/drawing_objects.txt	A macro changes 25 kg to 227kg instead of 27 kg	
-reviewer	shape-sort	screen	written	PR 29			Sorting moves a box that spans two rows	
+reviewer	row-limit	rules	repaired	PR 52	3bd3348c8	crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt	Writing a limit back unchanged takes the next row's limit	
+reviewer	saved-link-price	links	repaired	PR 41	16db6c30f	crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_price_cut_to_another_sheet crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_price_moved_down crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_price_cut_to_another_sheet_by_name crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_price_moved_down_by_name crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_price_cut_to_another_sheet_after_reopening crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_price_moved_down_after_reopening crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_price_cut_to_another_sheet_by_name_after_reopening crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_price_moved_down_by_name_after_reopening crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt#linked_price_changed_beside_a_fixed_array	The first save loses a linked price after a move to an existing sheet	
+reviewer	saved-rate	files	repaired	PR 31	895326b6a	a_saved_formula_means_its_own_sheets_name_before_another_of_the_same_spelling an_array_formula_copied_over_another_is_saved_as_one	An XLSB total of three prices reopens with just one	
+reviewer	saved-sort-column	filters	repaired	PR 74	d336eb8fb	a_sort_that_moves_no_row_is_remembered	Classic saves the previous sort column	
+reviewer	saved-zero	testing	repaired	PR 106	091c641fd	a_saved_zero_for_a_subnormal_result_is_what_the_writer_owes	The save check stops at a required zero	
+reviewer	scenario-clear	views	written	PR 29	03e925d89		Entering a What-if case writes back a cleared value	merged, no test keeps it
+reviewer	scenario-fifth	views	written	PR 29	03e925d89		Keeping a What-if trial changes its result from 75 to 36	merged, no test keeps it
+reviewer	scenario-pair	testing	repaired	PR 103	60b42166f	no_two_cases_have_one_name a_key_that_comes_twice_is_compared_twice	Two files named scenario.json hide a changed answer	
+reviewer	second-filter	calculation	repaired	PR 76	f1fffe377	crates/calc-host-vba/tests/fixtures/ordinary-macros/tables.txt	The same filter on two tables leaves 48 instead of 5	
+reviewer	second-selection	forms	repaired	PR 63	c01da36bb	a_pick_replaces_the_selected_text_and_not_the_pick_before	Selecting a second reference changes the wrong amount	
+reviewer	series-pair	charts	repaired	PR 81	783dbc0d3	crates/calc-host-vba/tests/fixtures/ordinary-macros/chart_elements.txt a_series_named_by_several_cells_shows_them_all	A sales chart loses both region names	
+reviewer	shape-position	screen	repaired	PR 73	3881be831	crates/calc-host-vba/tests/fixtures/ordinary-macros/drawing_objects.txt	A macro changes 25 kg to 227kg instead of 27 kg	
+reviewer	shape-sort	screen	repaired	PR 29	03e925d89	a_sort_moves_shapes_alike_however_their_place_is_written	Sorting moves a box that spans two rows	
 reviewer	sheet-case	formulas	repaired	engine thread	7b845bb04	what_a_reviewer_found_shows_the_right_values tools/workbook-cases/cases/reviewed-sheet-case.json	SHEET returns #N/A for an uppercase accented name	
-reviewer	sheet-prices	copy	written	PR 27		a_group_pastes_onto_the_same_tabs_of_another_workbook_whichever_was_reopened	Paste swaps prices between grouped worksheets	
-reviewer	sparkline-dates	charts	written	PR 119		a_hidden_count_leaves_the_other_dates_of_a_sparkline	Hiding one count moves later points to earlier dates	
-reviewer	sparkline-filter	charts	written	PR 118		a_sparkline_leaves_out_filtered_and_collapsed_cells	A sparkline keeps a peak of 97 after filtering it out or collapsing its group	
-reviewer	sparkline-sales	charts	written	PR 36		crates/calc-host-vba/tests/fixtures/ordinary-macros/drawing_objects.txt links_to_a_sheet_come_back_with_undo	Deleting a blank row turns a falling sparkline into a rise	
-reviewer	spent-cut	copy	written	PR 25		what_another_program_copied_last_is_pasted_and_not_what_another_window_marked another_windows_copy_and_cut_are_pasted_from_the_table_the_text_and_the_menu a_cut_pasted_in_one_window_is_not_entered_again_in_another rapid_paste_uses_the_latest_copy_whichever_window_opened_first every_window_hears_what_one_put_on_the_system_clipboard a_text_keeps_its_name_when_a_platform_changes_its_line_ends	A second Paste duplicates a price already moved to another workbook	
-reviewer	spill-addition	calculation	written	PR 114		a_sum_follows_its_inputs_after_two_lists_exchange_a_cell two_lists_exchange_cells_while_one_reads_the_other a_reference_waits_for_room_too_and_a_circle_of_values_stays	A sum keeps 108 after 7 changes to 47	extends a group of the engine workbooks
-reviewer	split-table	libraries	written	PR 30		an_address_without_a_sheet_and_the_object_model_mean_the_same_sheet	A PowerShell export writes the values on one sheet and their formats on another	
+reviewer	sheet-prices	copy	repaired	PR 27	7f3fd0d37	a_group_pastes_onto_the_same_tabs_of_another_workbook_whichever_was_reopened	Paste swaps prices between grouped worksheets	
+reviewer	sparkline-dates	charts	repaired	PR 119	b71c7dd8a	a_hidden_count_leaves_the_other_dates_of_a_sparkline	Hiding one count moves later points to earlier dates	
+reviewer	sparkline-filter	charts	repaired	PR 118	de37b6b88	a_sparkline_leaves_out_filtered_and_collapsed_cells	A sparkline keeps a peak of 97 after filtering it out or collapsing its group	
+reviewer	sparkline-sales	charts	repaired	PR 36	a87ee6448	crates/calc-host-vba/tests/fixtures/ordinary-macros/drawing_objects.txt links_to_a_sheet_come_back_with_undo	Deleting a blank row turns a falling sparkline into a rise	
+reviewer	spent-cut	copy	repaired	PR 25	7797e66d6	what_another_program_copied_last_is_pasted_and_not_what_another_window_marked another_windows_copy_and_cut_are_pasted_from_the_table_the_text_and_the_menu a_cut_pasted_in_one_window_is_not_entered_again_in_another rapid_paste_uses_the_latest_copy_whichever_window_opened_first every_window_hears_what_one_put_on_the_system_clipboard a_text_keeps_its_name_when_a_platform_changes_its_line_ends rapid_paste_uses_the_new_copy_and_not_the_table_of_a_closed_page	A second Paste duplicates a price already moved to another workbook	
+reviewer	spill-addition	calculation	repaired	PR 114	d964ab076	a_sum_follows_its_inputs_after_two_lists_exchange_a_cell two_lists_exchange_cells_while_one_reads_the_other a_reference_waits_for_room_too_and_a_circle_of_values_stays	A sum keeps 108 after 7 changes to 47	extends a group of the engine workbooks
+reviewer	split-table	libraries	repaired	PR 30	3193d986e	an_address_without_a_sheet_and_the_object_model_mean_the_same_sheet	A PowerShell export writes the values on one sheet and their formats on another	
 reviewer	subtotal-space	tables	repaired	engine thread	7b845bb04	what_a_reviewer_found_shows_the_right_values tools/workbook-cases/cases/reviewed-subtotal-space.json	A SUBTOTAL entered under a table can switch columns	
-reviewer	sumif-copy	copy	written	PR 29			Copying a SUMIF total into an excluded row gives zero	
-reviewer	symmetric-jump	calculation	written	PR 88		a_jump_as_high_to_both_sides_is_told	SIGN and IFS give a slope of 165,140 at a jump	
-reviewer	table-address	tables	written	PR 90		crates/calc-hosting-ffi/examples/expected/places.ps1.txt	PowerShell refuses to export a table to Sales!C4	
-reviewer	table-blank	tables	written	PR 58		crates/calc-hosting-ffi/examples/expected/tables.ps1.txt	One blank amount stops a PowerShell table export	
-reviewer	table-date	copy	written	PR 46		a_date_is_the_same_day_in_a_workbook_that_counts_from_1904 a_date_is_the_same_day_for_a_function_that_counts_from_1904	Copying a due date in PowerShell moves it forward 1,462 days	
-reviewer	table-error	tables	written	PR 58		crates/calc-hosting-ffi/examples/expected/tables.ps1.txt	Exporting a table hides a price error from SUM	
-reviewer	table-let	tables	written	PR 66		crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt	Writing a formula back after a table rename drops all sales	
-reviewer	table-sort-key	filters	written	PR 97		crates/calc-host-vba/tests/fixtures/ordinary-macros/tables.txt	A macro finds no sort fields in a reopened table	
-reviewer	table-year	calculation	written	PR 110		crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt	Breaking an unrelated link switches a table to last year's prices	
-reviewer	tiny-if	testing	written	PR 108		a_number_is_true_from_two_to_the_minus_1026	The formula checker rejects the correct branch of IF	
-reviewer	title-reader	charts	written	PR 82		a_macro_reads_a_linked_title_without_a_saved_text	A macro copies Chart Title from a chart headed Revenue	
-reviewer	type-ordinary	formulas	written	PR 101		type_of_a_computed_array_is_one_value	FORMULATEXT adds an @ before TYPE	
-reviewer	undefined-response	addins	written	PR 29			The workbook says a division by zero rises	
+reviewer	sumif-copy	copy	repaired	PR 29	03e925d89	what_a_reviewer_found_shows_the_right_values tools/workbook-cases/cases/reviewed-sumif-copy.json	Copying a SUMIF total into an excluded row gives zero	
+reviewer	symmetric-jump	calculation	repaired	PR 88	290933fed	a_jump_as_high_to_both_sides_is_told	SIGN and IFS give a slope of 165,140 at a jump	
+reviewer	table-address	tables	repaired	PR 90	e5afba858	crates/calc-hosting-ffi/examples/expected/places.ps1.txt	PowerShell refuses to export a table to Sales!C4	
+reviewer	table-blank	tables	repaired	PR 58	18775db0a	crates/calc-hosting-ffi/examples/expected/tables.ps1.txt	One blank amount stops a PowerShell table export	
+reviewer	table-date	copy	repaired	PR 46	5b77b6776	a_date_is_the_same_day_in_a_workbook_that_counts_from_1904 a_date_is_the_same_day_for_a_function_that_counts_from_1904	Copying a due date in PowerShell moves it forward 1,462 days	
+reviewer	table-error	tables	repaired	PR 58	18775db0a	crates/calc-hosting-ffi/examples/expected/tables.ps1.txt	Exporting a table hides a price error from SUM	
+reviewer	table-let	tables	repaired	PR 66	7fa8e6347	crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt	Writing a formula back after a table rename drops all sales	
+reviewer	table-sort-key	filters	repaired	PR 97	88caeaaec	crates/calc-host-vba/tests/fixtures/ordinary-macros/tables.txt	A macro finds no sort fields in a reopened table	
+reviewer	table-year	calculation	repaired	PR 110	392d56254	crates/calc-host-vba/tests/fixtures/ordinary-macros/links.txt	Breaking an unrelated link switches a table to last year's prices	
+reviewer	tiny-if	testing	repaired	PR 108	5c66cf85e	a_number_is_true_from_two_to_the_minus_1026	The formula checker rejects the correct branch of IF	
+reviewer	title-reader	charts	repaired	PR 82	394eca115	a_macro_reads_a_linked_title_without_a_saved_text	A macro copies Chart Title from a chart headed Revenue	
+reviewer	type-ordinary	formulas	repaired	PR 101	b5901cae1	type_of_a_computed_array_is_one_value	FORMULATEXT adds an @ before TYPE	
+reviewer	undefined-response	addins	repaired	PR 29	03e925d89	a_response_does_not_take_the_fallback_for_a_function_that_cannot_be_tried	The workbook says a division by zero rises	
 reviewer	undo-iteration	calculation	written	engine thread	7b845bb04		Undoing an empty row changes a counter from 7 to 80	no longer happens on master since 7b845bb04 (reported by Henry, issue 24); nothing keeps it yet: needs a test
-reviewer	undo-linked-total	calculation	written	PR 29			Undo restores a sale but leaves it out of another workbook's total	
+reviewer	undo-linked-total	calculation	repaired	PR 29	03e925d89	a_link_gets_its_whole_range_back_when_the_other_workbook_undoes_a_deletion	Undo restores a sale but leaves it out of another workbook's total	
 reviewer	visibility	calculation	repaired	engine thread	7b845bb04	a_name_goes_with_the_worksheet_that_is_hidden_and_one_undo_brings_both_back	Undo stops at a combined name removal and sheet visibility change	
-reviewer	visible-total	copy	written	PR 104		hidden_bands_are_cut_out_of_the_copied_ones hidden_rows_and_columns_stay_out_of_the_text_for_other_programs	Classic sends a hidden amount to another program	
+reviewer	visible-total	copy	repaired	PR 104	d165cc550	hidden_bands_are_cut_out_of_the_copied_ones hidden_rows_and_columns_stay_out_of_the_text_for_other_programs	Classic sends a hidden amount to another program	
 reviewer	wave-limit	calculation	repaired	engine thread	7b845bb04	tools/workbook-cases/cases/reviewed-wave-33.json	The fuzzer rejects a valid 33rd recalculation wave	
-reviewer	whatif-label	views	written	PR 29			An error in the first label hides a good What-if range	
-reviewer	whole-binding	calculation	written	PR 29			Inserting a column disconnects a view from its whole column	
+reviewer	whatif-label	views	written	PR 29	03e925d89		An error in the first label hides a good What-if range	merged, no test keeps it
+reviewer	whole-binding	calculation	repaired	PR 29	03e925d89	a_view_bound_to_a_whole_column_follows_an_inserted_one	Inserting a column disconnects a view from its whole column	
 reviewer	whole-reentry	calculation	repaired	engine thread	7b845bb04	tools/workbook-cases/cases/reviewed-whole-reentry.json	The fuzzer rejects a fixed whole column	
 function-fuzzer	group-blank-first	functions	repaired	engine thread	31d49ed4	function_fuzzer_findings_give_excels_answers	The first amount is 10 instead of 30	
 function-fuzzer	group-tied-amounts	functions	excel	engine thread			A report selects East instead of West	waits for Excel: engine-statements/excel-22-ties in the project files
@@ -213,16 +213,16 @@ engine-workbooks	fuzz-352ea1e30901253f	formulas	taken	engine thread			1 workbook
 engine-workbooks	outside-countblank	calculation	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	
 engine-workbooks	twospills-open-turned	calculation	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	
 engine-workbooks	list-rows-all-deleted	tables	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	
-pull-request	pr-116	libraries	written	PR 116			The Mac package carries the builder's folders in its page	no test keeps it
-pull-request	pr-122	rules	written	PR 122		an_entered_formula_is_checked_by_the_value_it_will_show each_cell_of_an_array_formula_is_checked_by_its_own_value	Validation judges a typed formula by another value than its cell shows	
-pull-request	pr-123	views	written	PR 123		a_scenario_is_found_whatever_its_capitals capitals_make_no_other_case	What-if refuses a scenario whose name differs only in capitals	
-pull-request	pr-124	forms	written	PR 124		the_cells_under_a_control_follow_it_when_code_moves_it	A moved control still reports its old cells	
-pull-request	pr-125	macros	written	PR 125		a_names_formula_reads_as_people_write_it	A macro reads a name's formula in the spelling of the file	
-pull-request	pr-126	libraries	written	PR 126			The C library of a normal build does not load on macOS 27	no test keeps it
-pull-request	pr-127	charts	written	PR 127		charts_of_a_file_get_another_type crates/calc-host-vba/tests/fixtures/ordinary-macros/charts_of_file.txt	Changing a chart type stops a macro with error 424	
-pull-request	pr-128	charts	written	PR 128		a_linked_title_goes_along_to_another_kind linked_titles_of_a_chart_of_another_type	A linked chart title turns into plain text when the type changes	
-pull-request	pr-129	charts	written	PR 129		a_linked_title_keeps_its_theme_color	A linked chart title loses its theme color on reopening	
-pull-request	pr-130	macros	written	PR 130		a_workbook_whose_name_has_its_accents_apart_is_found_by_macros	Macros cannot find a Mac workbook whose name has accents apart	
+pull-request	pr-116	libraries	written	PR 116	9c70794a1		The Mac package carries the builder's folders in its page	merged, no test keeps it
+pull-request	pr-122	rules	repaired	PR 122	d4e8a44e4	an_entered_formula_is_checked_by_the_value_it_will_show each_cell_of_an_array_formula_is_checked_by_its_own_value	Validation judges a typed formula by another value than its cell shows	
+pull-request	pr-123	views	repaired	PR 123	b6e54a674	a_scenario_is_found_whatever_its_capitals capitals_make_no_other_case	What-if refuses a scenario whose name differs only in capitals	
+pull-request	pr-124	forms	repaired	PR 124	385ad9d30	the_cells_under_a_control_follow_it_when_code_moves_it	A moved control still reports its old cells	
+pull-request	pr-125	macros	repaired	PR 125	927913bb5	a_names_formula_reads_as_people_write_it	A macro reads a name's formula in the spelling of the file	
+pull-request	pr-126	libraries	written	PR 126	ce7310c09		The C library of a normal build does not load on macOS 27	merged, no test keeps it
+pull-request	pr-127	charts	repaired	PR 127	7d8eeae5d	charts_of_a_file_get_another_type crates/calc-host-vba/tests/fixtures/ordinary-macros/charts_of_file.txt#series_of_another_type crates/calc-host-vba/tests/fixtures/ordinary-macros/charts_of_file.txt#held_series_of_another_type crates/calc-host-vba/tests/fixtures/ordinary-macros/charts_of_file.txt#series_on_second_axis crates/calc-host-vba/tests/fixtures/ordinary-macros/charts_of_file.txt#points_with_lines crates/calc-host-vba/tests/fixtures/ordinary-macros/charts_of_file.txt#points_with_lines_first crates/calc-host-vba/tests/fixtures/ordinary-macros/charts_of_file.txt#cylinders crates/calc-host-vba/tests/fixtures/ordinary-macros/charts_of_file.txt#slices_apart crates/calc-host-vba/tests/fixtures/ordinary-macros/charts_of_file.txt#doughnut_apart crates/calc-host-vba/tests/fixtures/ordinary-macros/charts_of_file.txt#combined_and_saved	Changing a chart type stops a macro with error 424	
+pull-request	pr-128	charts	repaired	PR 128	ee61eaa08	a_linked_title_goes_along_to_another_kind linked_titles_of_a_chart_of_another_type	A linked chart title turns into plain text when the type changes	
+pull-request	pr-129	charts	repaired	PR 129	43bae1ef4	a_linked_title_keeps_its_theme_color	A linked chart title loses its theme color on reopening	
+pull-request	pr-130	macros	repaired	PR 130	601ffa736	a_workbook_whose_name_has_its_accents_apart_is_found_by_macros	Macros cannot find a Mac workbook whose name has accents apart	
 codex-lanes	struct-edit-deletes	formulas	taken	Cells			Deleting, inserting or renaming rows, columns or names leaves references on the wrong data	13 reports, named in findings-codex-lanes.tsv
 codex-lanes	reenter-shown	formulas	taken	Cells			Entering the shown text again changes the value, its type or a link	19 reports, named in findings-codex-lanes.tsv
 codex-lanes	pages-app-forms	views	open				App view and forms drop entries or save them against the wrong record	16 reports, named in findings-codex-lanes.tsv
