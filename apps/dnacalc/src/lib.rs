@@ -313,7 +313,8 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
         }
     }
     let mut books = books.into_iter();
-    cli.book = books.next().ok_or_else(|| fail(USAGE))?;
+    let book = books.next().ok_or_else(|| fail(USAGE))?;
+    cli.book = calc_host_vba::macro_files::whole_name(book.into()).to_string_lossy().into_owned();
     cli.positional = books.collect();
     if !cli.run_actions.is_empty() && !cli.run_open {
         return Err(fail("--select, --enter, --key and --calculate require run --open"));
