@@ -58,7 +58,8 @@
 //!   or the sheet IDs; dc-86f, Excel 16.0.20527 2026-10-30, tests/fixtures/dc_86f). The formulas
 //!   whose calculation reads a cycle, directly or through others, are in the same sweep, each at
 //!   its own cell's place ([`Sweep`], dc-h25d7.3). The current
-//!   stopping policy compares evaluated scalar values, including downstream readers, after a
+//!   stopping policy compares evaluated scalar values, including downstream readers, and every
+//!   cell of an array on a cycle (Excel 16.0.20729, engine cases ms-dotorder-c*), after a
 //!   complete sweep and stops when the largest change is strictly below MaxChange, or
 //!   MaxIterations sweeps have run. P14's partial 2026-11-03 recordings confirm strict equality,
 //!   downstream amplifier influence and the recorded text/error outputs. Observer counts,
@@ -576,7 +577,7 @@ pub struct RecalcWork {
     below: BTreeSet<NodeId>,
     /// With iteration on, the evaluated formulas' values when the current pass began.
     /// Downstream formulas participate in stopping without becoming cyclic read seeds.
-    pass_start: BTreeMap<NodeId, Option<CalcValue>>,
+    pass_start: BTreeMap<NodeId, PassStart>,
     /// How many passes over the order have ended.
     passes: u32,
     /// The final sweep's stopping decision has run. A yield after its last cell must still
@@ -1493,7 +1494,7 @@ impl RecalcWork {
                 self.iteration_complete = false;
                 let start = starting_value(state, node);
                 self.iterates.add(node, Some(start.clone()));
-                self.pass_start.insert(node, Some(start));
+                self.pass_start.insert(node, PassStart { value: Some(start), fill: starting_fill(state, node) });
             }
         }
     }
@@ -1531,6 +1532,18 @@ fn starting_value(state: &EngineState, node: NodeId) -> CalcValue {
         None => CalcValue::text(calc_value::ExcelText::from_utf16_code_units(Vec::new())),
         Some(FormulaResult::NotModeled { .. }) => CalcValue::number(0.0),
     }
+}
+
+/// The cells an array formula on a cycle fills as the iteration starts, its [`starting_value`] the first of them.
+fn starting_fill(state: &EngineState, node: NodeId) -> Option<Spill> {
+    if state.entered.contains(&node) {
+        return None;
+    }
+    let at = live_anchor(state, node);
+    let stored = || {
+        matches!(state.result(at), Some(FormulaResult::FileCached(_))).then(|| state.cached_arrays.get(at)).flatten()
+    };
+    state.spills.get(at).or_else(stored).cloned()
 }
 
 /// Begins a recalculation of the snapshot `inputs`, at the state's revision, under `mode`.
@@ -7341,7 +7354,8 @@ fn next_pass(state: &EngineState, work: &mut RecalcWork) -> bool {
         .order
         .iter()
         .filter_map(|node| {
-            let before = work.pass_start.get(node).and_then(Option::as_ref);
+            let start = work.pass_start.get(node);
+            let before = start.and_then(|start| start.value.as_ref());
             let after = work
                 .progress
                 .staged(*node)
@@ -7357,6 +7371,8 @@ fn next_pass(state: &EngineState, work: &mut RecalcWork) -> bool {
             {
                 // Preserve the existing non-scalar boundary at MaxChange zero.
                 Some(0.0)
+            } else if let Some(fill) = work.spills.get(live_anchor(state, *node)) {
+                change_of_fill(start, fill)
             } else {
                 change_between(before, after)
             }
@@ -7402,7 +7418,10 @@ fn next_pass(state: &EngineState, work: &mut RecalcWork) -> bool {
     work.pass_start = work
         .progress
         .staged_results()
-        .map(|(node, result)| (node, result.calculated().map(|(value, _)| value.clone())))
+        .map(|(node, result)| {
+            let value = result.calculated().map(|(value, _)| value.clone());
+            (node, PassStart { value, fill: work.spills.get(live_anchor(state, node)).cloned() })
+        })
         .collect();
     for node in &work.order {
         work.progress.schedule(*node);
@@ -7441,6 +7460,35 @@ fn change_between(before: Option<&CalcValue>, after: Option<&CalcValue>) -> Opti
         (None, None) => 0.0,
         _ => f64::INFINITY,
     })
+}
+
+/// What a formula held when a pass began: its value, and the cells it filled.
+#[derive(Debug)]
+struct PassStart {
+    value: Option<CalcValue>,
+    fill: Option<Spill>,
+}
+
+/// The largest change of a cell of `fill` since `start`. Excel counts every cell of an array and not only the
+/// first (Excel 16.0.20729, engine cases ms-dotorder-c*, -err, -word and
+/// -echoarray); a cell not filled before had 0.
+fn change_of_fill(start: Option<&PassStart>, fill: &Spill) -> Option<f64> {
+    let before = start.and_then(|start| start.fill.as_ref());
+    let zero = CalcValue::number(0.0);
+    let first = fill.area().first();
+    let shape = fill.values().shape();
+    (0..shape.rows)
+        .flat_map(|row| (0..shape.cols).map(move |column| (row, column)))
+        .filter_map(|(row, column)| {
+            let at = CellKey::new(first.sheet(), first.row() + row as u32, first.column() + column as u32).ok()?;
+            let held = match before {
+                Some(before) if before.area().contains(at) => before.value_at(at),
+                _ if at == first => start.and_then(|start| start.value.as_ref()).unwrap_or(&zero),
+                _ => &zero,
+            };
+            change_between(Some(held), Some(fill.value_at(at)))
+        })
+        .reduce(calc_value::SameBits::larger)
 }
 
 /// How a wave began, as far as the formulas calculated since have changed it.
@@ -8176,7 +8224,7 @@ fn stage(
     if work.iteration.enabled() {
         work.pass_start
             .entry(node)
-            .or_insert_with(|| Some(starting_value(state, node)));
+            .or_insert_with(|| PassStart { value: Some(starting_value(state, node)), fill: starting_fill(state, node) });
         if let Some(held) = work.iterates.held.get_mut(&node) {
             held.now = done.result.calculated().map(|(value, _)| value.clone());
         }
