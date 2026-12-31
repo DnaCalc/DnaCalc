@@ -218,7 +218,13 @@ fn rule_text(rule: &mut calc_doc_model::ConditionalRuleSource, formula: usize) -
         Some(threshold) => rule.threshold_formulas.get_mut(threshold),
     }
 }
-fn text_at(model: &ModelRoot, source: Source) -> Option<String> {
+/// The texts of the objects on each sheet of one model, copied once for all their sources.
+type DrawnTexts = BTreeMap<(calc_value::SheetId, DrawnKind), Vec<String>>;
+fn drawn_texts(model: &ModelRoot) -> DrawnTexts {
+    let kinds = model.sheets().iter().flat_map(|sheet| Drawn::KINDS.map(|kind| (sheet.id(), kind)));
+    kinds.map(|(sheet, kind)| ((sheet, kind), Drawn::of(model, sheet, kind).texts().into_iter().map(|text| text.clone()).collect())).collect()
+}
+fn text_at(model: &ModelRoot, drawn: &DrawnTexts, source: Source) -> Option<String> {
     match source {
         Source::Cell(at) => match model.cell(at)? {
             CellInput::Formula(text) => String::from_utf16(text.rendered().utf16_code_units()).ok(),
@@ -241,7 +247,7 @@ fn text_at(model: &ModelRoot, source: Source) -> Option<String> {
             let rule = model.definitions().validations(sheet).get(rule)?;
             if second { rule.formula2.clone() } else { rule.formula1.clone() }
         }
-        Source::Drawn(sheet, kind, text) => Drawn::of(model, sheet, kind).texts().get(text).map(|text| (*text).clone()),
+        Source::Drawn(sheet, kind, text) => drawn.get(&(sheet, kind))?.get(text).cloned(),
     }
 }
 impl EngineState {
@@ -344,14 +350,11 @@ impl EngineState {
                 }
             }
         }
-        for sheet in model.sheets() {
-            for kind in Drawn::KINDS {
-                for (index, text) in Drawn::of(model, sheet.id(), kind).texts().into_iter().enumerate() {
-                    if relevant(text) {
-                        let anchor = CellKey::new(sheet.id(), 1, 1).expect("A1 is in the grid");
-                        push_source(&mut sources, (Source::Drawn(sheet.id(), kind, index), anchor))?;
-                    }
-                }
+        let own_texts = drawn_texts(model);
+        for (&(sheet, kind), texts) in &own_texts {
+            for (index, _) in texts.iter().enumerate().filter(|(_, text)| relevant(text)) {
+                let anchor = CellKey::new(sheet, 1, 1).expect("A1 is in the grid");
+                push_source(&mut sources, (Source::Drawn(sheet, kind, index), anchor))?;
             }
         }
         for node in table.nodes() {
@@ -374,6 +377,7 @@ impl EngineState {
         }
         let mut cache = PlanCache::new();
         let analyze = |model: &ModelRoot,
+                       texts: &DrawnTexts,
                        source: Source,
                        anchor: CellKey,
                        cache: &mut PlanCache|
@@ -384,7 +388,7 @@ impl EngineState {
                         Error::NotModelled("A name body cannot be checked in every nested scope")
                     });
             }
-            let text = text_at(model, source)
+            let text = text_at(model, texts, source)
                 .ok_or(Error::NotModelled("A formula source is unavailable"))?;
             let form = match source {
                 Source::Cell(at) => match model.cell(at) {
@@ -410,7 +414,7 @@ impl EngineState {
         let mut occurrences: BTreeMap<Source, BTreeMap<(usize, usize), BTreeSet<Option<NameId>>>> =
             BTreeMap::new();
         for (source, anchor) in sources {
-            let before = analyze(model, source, anchor, &mut cache)?;
+            let before = analyze(model, &own_texts, source, anchor, &mut cache)?;
             for usage in &before.uses {
                 if usage.context.definition == owner(source) {
                     occurrences
@@ -445,7 +449,7 @@ impl EngineState {
         for (source, sites) in occurrences {
             let mut text: Vec<u16> = format!(
                 "={}",
-                text_at(model, source)
+                text_at(model, &own_texts, source)
                     .ok_or(Error::NotModelled("A formula source is unavailable"))?
                     .trim_start_matches('=')
             )
@@ -586,8 +590,9 @@ impl EngineState {
                 operations: operations.clone(),
             })
             .map_err(|_| Error::NotModelled("The name change is not one valid authored batch"))?;
+        let texts = drawn_texts(&candidate);
         for check in checked {
-            let after = analyze(&candidate, check.source, check.anchor, &mut cache)?;
+            let after = analyze(&candidate, &texts, check.source, check.anchor, &mut cache)?;
             let ids = |analysis: &NameAnalysis| {
                 analysis
                     .plan

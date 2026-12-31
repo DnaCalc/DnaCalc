@@ -77,3 +77,6 @@ End With
 With Range("J16:J20").FormatConditions(1)
 r = .Borders(xlEdgeLeft).LineStyle & " " & .Borders(xlRight).LineStyle & " " & .Borders(xlEdgeBottom).LineStyle & " " & .Borders(xlBottom).Color
 End With
+# a rule's formula reads as people write it, also from a file | =LET(a,B1,a>1) =LET(a,B1,a>1)|=LET(a,B1,a>1) =LET(a,B1,a>1)
+Dim i, p, s: Set s = Worksheets("Data"): p = ThisWorkbook.Path & "\rule formulas.xlsm": s.Range("A1").FormatConditions.Add 2, , "=LET(a,B1,a>1)": s.Range("A1").Validation.Add 7, 1, 1, "=LET(a,B1,a>1)"
+r = s.Range("A1").FormatConditions(1).Formula1 & " " & s.Range("A1").Validation.Formula1: ThisWorkbook.SaveCopyAs p: Set s = Workbooks.Open(p).Worksheets("Data"): r = r & "|" & s.Range("A1").FormatConditions(1).Formula1 & " " & s.Range("A1").Validation.Formula1
