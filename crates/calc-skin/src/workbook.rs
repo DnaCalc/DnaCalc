@@ -1801,6 +1801,9 @@ pub struct WorksheetRow {
     /// The original, one-based worksheet row, retained across view sort and filter.
     pub row: u32,
     pub cells: Vec<WorkbookCell>,
+    /// The worksheet doesn't show the row: a filter or a person hides it.
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1814,6 +1817,9 @@ pub struct RowPage {
     pub matched_rows: u32,
     pub offset: u32,
     pub rows: Vec<WorksheetRow>,
+    /// How many of the source's rows of data the worksheet doesn't show.
+    #[serde(default)]
+    pub hidden_rows: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

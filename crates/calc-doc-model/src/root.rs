@@ -1088,6 +1088,9 @@ impl ModelRoot {
                             view_part = Arc::new(next);
                         }
                     }
+                    if let Some(next) = view_part.without_gone_tables(self.definitions.tables(), value) {
+                        view_part = Arc::new(next);
+                    }
                     tables = Some(value.clone());
                 }
                 WorkbookOp::SetValidations { sheet, rules } => {

@@ -2247,6 +2247,8 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             };
             query::Rules::encode(&query::CellRules {
                 refusal,
+                required: validation.as_ref().is_some_and(|rule| !rule.allow_blank),
+                hint: validation.as_ref().and_then(|rule| rule.prompt.as_ref()).map(|(_, text)| text.clone()).filter(|text| !text.is_empty()),
                 validation: validation.map(|rule| format!("{rule:?}")),
                 input_editor,
             })?

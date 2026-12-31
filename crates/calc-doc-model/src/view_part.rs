@@ -475,6 +475,32 @@ impl ViewPart {
         (changed || read).then_some(next)
     }
 
+    /// This part after a table is no more, `None` when nothing in it stands on the table. What stood on it has lost its
+    /// place: another table may get the same name, and must not be taken for this one.
+    pub fn with_table_gone(&self, name: &str) -> Option<Self> {
+        let mut next = self.clone();
+        let mut changed = false;
+        for anchor in next.anchors.values_mut() {
+            if matches!(&anchor.named, Some(NamedTarget::Table { name: own }) if same_name(own, name)) {
+                *anchor = ViewAnchor::orphan(anchor.id, false);
+                changed = true;
+            }
+        }
+        changed.then_some(next)
+    }
+
+    /// This part after an edit that left the tables `after` of those `before`: a table is known by its part of the file, and
+    /// one that moved to another worksheet by its name.
+    pub(crate) fn without_gone_tables(&self, before: &[crate::Table], after: &[crate::Table]) -> Option<Self> {
+        let mut next: Option<Self> = None;
+        for old in before.iter().filter(|old| !after.iter().any(|new| new.part == old.part || same_name(&new.display_name, &old.display_name))) {
+            if let Some(part) = next.as_ref().unwrap_or(self).with_table_gone(&old.display_name) {
+                next = Some(part);
+            }
+        }
+        next
+    }
+
     /// Give the addresses that the documents keep beside one of this part's anchors (`{"anchor": …, "address": …}`, or
     /// `"id"` where the item has the anchor's own ID) as `change` says. Whether any changed.
     fn readdress(&mut self, change: impl Fn(AnchorId, &str) -> Option<String>) -> bool {

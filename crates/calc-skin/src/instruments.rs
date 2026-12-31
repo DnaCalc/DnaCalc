@@ -33,6 +33,17 @@ pub struct TableInfo {
     pub headers: u32,
     pub totals: u32,
     pub columns: Vec<String>,
+    /// Which table and which columns these are, whatever they are called now.
+    #[serde(default)]
+    pub id: u32,
+    #[serde(default)]
+    pub column_ids: Vec<u32>,
+    /// For each column, whether a new row calculates it.
+    #[serde(default)]
+    pub calculated: Vec<bool>,
+    /// The table has no data rows. The one it shows is empty and is filled first.
+    #[serde(default)]
+    pub empty: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

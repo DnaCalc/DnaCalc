@@ -100,8 +100,9 @@ impl PageInput {
 
     pub(super) fn draft_text(self, session: Session, bound: &Bound) -> Option<String> {
         places(session).with(|places| {
-            places.drafts(session, self.slot)?.values.get(&bound.anchor)
-                .filter(|(current, _)| current == bound)
+            let values = &places.drafts(session, self.slot)?.values;
+            values.get(&bound.anchor).filter(|(current, _)| current == bound)
+                .or_else(|| values.values().find(|(other, _)| other.address == bound.address))
                 .map(|(_, text)| text.clone())
         })
     }
@@ -199,6 +200,15 @@ pub fn discard(session: Session, place: &str) {
     });
 }
 
+/// Drops what was typed for these inputs of a place, and keeps the rest.
+pub fn discard_these(session: Session, place: &str, bounds: &[Bound]) {
+    places(session).try_update(|places| {
+        if let Some(slot) = places.known(place) {
+            places.take(slot, |_, (held, _)| !bounds.iter().any(|bound| bound.address == held.address));
+        }
+    });
+}
+
 /// What the places of an installed view's own pages are called.
 pub fn view_place(view: &calc_skin::ViewId, part: &str) -> String {
     format!("view:{}/{part}", view.0)
@@ -219,6 +229,13 @@ pub fn pending(session: Session, place: &str) -> bool {
         places.known(place).and_then(|slot| places.drafts(session, slot))
             .is_some_and(|drafts| !drafts.values.is_empty())
     })
+}
+
+/// Whether any place of this workbook holds input that has not been applied.
+pub(crate) fn any_pending(session: Session) -> bool {
+    places(session).with(|places| places.drafts.keys().any(|slot| {
+        places.drafts(session, *slot).is_some_and(|drafts| !drafts.values.is_empty())
+    }))
 }
 
 /// How many pages are open and how many places hold drafts.
@@ -263,6 +280,8 @@ pub fn draft(session: Session, place: &str, page: &Page, bound: Bound, text: Str
         });
         let slot = places.slot(place);
         let drafts = places.drafts.entry(slot).or_insert_with(|| Drafts { stamp, ..Drafts::default() });
+        // Two fields of one cell show one draft: what was typed last.
+        drafts.values.retain(|_, (other, _)| other.address != bound.address);
         drafts.values.insert(bound.anchor, (bound, text));
     });
     Ok(())

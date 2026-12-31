@@ -836,11 +836,12 @@ impl State {
             return Err("This page has no worksheet inputs".into());
         }
         let session = self.session;
+        let reset = bindings.clone();
         session.submit_then(batch(
             stamp,
             "Reset to opening inputs",
             vec![Change::Model(ModelChange::ResetInputs { inputs: bindings })],
-        ), move || input::discard(session, APP));
+        ), move || input::discard_these(session, APP, &reset));
         Ok(())
     }
 

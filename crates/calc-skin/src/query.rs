@@ -616,6 +616,12 @@ pub struct CellRules {
     pub validation: Option<String>,
     #[serde(default)]
     pub input_editor: InputEditor,
+    /// The cell's data validation doesn't allow it to stay empty ("Ignore blank" is off).
+    #[serde(default)]
+    pub required: bool,
+    /// The input message of the cell's data validation.
+    #[serde(default)]
+    pub hint: Option<String>,
 }
 
 /// A literal editor described by the workbook's validation or a linked form control.

@@ -139,6 +139,7 @@
 
 .dna-page-schedule caption { margin-block-end: var(--dna-gap-1); color: var(--dna-ink-2); font-size: 0.85rem; text-align: start; }
 .dna-page-schedule :is(th, tfoot td) { font-weight: 600; }
+.dna-page-hidden-row td { color: var(--dna-ink-2); font-style: italic; }
 .dna-page-surface :is(td, th).dna-page-words { text-align: start; }
 .dna-page-schedule button { margin: var(--dna-gap-2) var(--dna-gap-2) 0 0; }
 

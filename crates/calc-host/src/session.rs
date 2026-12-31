@@ -4533,6 +4533,9 @@ impl HostSession {
             _ => None,
         });
         crate::tables::follow_moved(&self.host, &mut edits, moved).map_err(IntentError::Workbook)?;
+        for change in coordinates.iter().filter(|change| matches!(change, calc_fml::reference::StructuralEdit::MoveCells { .. })) {
+            crate::tables::column_formulas_follow_move(&self.host, &mut edits, change);
+        }
         if let Some((from, to)) = moved {
             crate::table_formats::left_cells(&self.host, from, to, &mut edits).map_err(IntentError::Workbook)?;
         }

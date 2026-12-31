@@ -243,11 +243,15 @@ pub(crate) fn read(
     )
     .map_err(|error| invalid(error.to_string()))?;
     let mut cells = page.cells().iter();
+    let hidden: BTreeSet<u32> = host.model().definitions()
+        .hidden_rows(bounds.sheet(), source.first_row, (source.first_row + source.length).saturating_sub(1))
+        .map(|(row, _)| row).collect();
     let rows = rows
         .into_iter()
         .map(|row| {
             Ok(WorksheetRow {
                 row,
+                hidden: hidden.contains(&row),
                 cells: show(state, cells.by_ref().take(columns as usize), &mut work)?,
             })
         })
@@ -275,6 +279,7 @@ pub(crate) fn read(
             matched_rows: matched,
             offset: window.offset.min(matched),
             rows,
+            hidden_rows: hidden.len() as u32,
         },
         coverage,
     ))

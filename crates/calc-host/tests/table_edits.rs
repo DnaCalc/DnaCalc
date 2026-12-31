@@ -653,3 +653,29 @@ fn dc_2y7n7__a_filter_keeps_more_than_ten_thousand_values() {
     let again = reopened(&mut book);
     assert_eq!(again.host().model().definitions().auto_filter(again.host().sheets()[0].id()).map(|filter| &filter.columns), Some(&filter.columns));
 }
+
+/// A table that got a row and lost another stands where the file had it, and so do its data validation and a merged area.
+/// The saved file must not have them a row higher (docs/reviews/codex, short-trip.md).
+#[test]
+fn what_is_back_where_the_file_had_it_after_rows_came_and_went_is_saved_there() {
+    let (mut book, sheet, _) = sales();
+    let rule = calc_doc_model::Validation {
+        areas: vec![(2, 1, 3, 1)], kind: "textLength".into(), operator: "lessThan".into(), formula1: Some("9".into()), formula2: None,
+        authored_copy: false, source: None, allow_blank: true, show_input: true, show_error: true, in_cell_dropdown: true,
+        error_style: "stop".into(), error_title: None, error: None, prompt_title: None, prompt: None, ime_mode: None,
+    };
+    done(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::Validations { sheet, rules: vec![rule] }] }));
+    let mut book = session(&saved(&mut book));
+    let sheet = book.host().sheets()[0].id();
+    let part = book.host().model().definitions().tables()[0].part.clone();
+    enter(&mut book, at(sheet, "A4"), "z");
+    done(table_action(&mut book, resize(&part, area(sheet, "A1", "B4"))));
+    done(axis(&mut book, sheet, Axis::Rows, AxisChange::Delete, 2));
+    let seen = |book: &HostSession| {
+        let definitions = book.host().model().definitions();
+        (definitions.tables()[0].area, definitions.validations(sheet).iter().map(|rule| rule.areas.clone()).collect::<Vec<_>>())
+    };
+    let before = seen(&book);
+    assert_eq!(before.0, area(sheet, "A1", "B3"));
+    assert_eq!(seen(&reopened(&mut book)), before);
+}
