@@ -528,6 +528,38 @@ fn the_current_table_reuses_its_formula_and_a_cut_can_only_move_once() {
     assert_eq!(page.shown(page.at(6, 2)), "");
 }
 
+/// Native-only: only the line end after the last row may differ. A row more or less is another text (one-price of the
+/// reviewer's findings).
+#[test]
+fn text_with_fewer_or_more_blank_rows_than_the_copy_is_another_programs() {
+    for (rows, text, expected) in [
+        // Another program's 7 leaves the formula below it alone.
+        (3, "7", ["7", "40", "13", "60"]),
+        (3, "7\r\n", ["7", "40", "13", "60"]),
+        (3, "7\r\n\r\n", ["7", "", "13", "20"]),
+        (1, "7\r\n\r\n", ["7", "", "13", "20"]),
+        // The copy itself, also without the last line end or with another platform's.
+        (3, "7\r\n\r\n\r\n", ["7", "", "", "7"]),
+        (3, "7\n\n\n", ["7", "", "", "7"]),
+        (1, "7", ["7", "40", "13", "60"]),
+    ] {
+        let page = Page::open();
+        let held = clipboard(&page);
+        enter(&page, 1, 1, "7");
+        enter(&page, 2, 2, "=8*5");
+        enter(&page, 3, 2, "13");
+        enter(&page, 5, 2, "=SUM(B1:B4)");
+        select(&page, (1, 1), (rows, 1));
+        assert!(page.press("Ctrl+C", Focus::Stage));
+        assert_eq!(held.borrow().as_deref(), Some(format!("7{}", "\r\n".repeat(rows as usize)).as_str()));
+        select(&page, (1, 2), (1, 2));
+        paste(&page, text);
+        assert_eq!([1, 2, 3, 5].map(|row| page.shown(page.at(row, 2))), expected, "{rows} rows copied, {text:?} pasted");
+        assert!(page.press("Ctrl+z", Focus::Stage));
+        assert_eq!([1, 2, 3, 5].map(|row| page.shown(page.at(row, 2))), ["", "40", "13", "53"]);
+    }
+}
+
 /// Native-only: a menu read answers through the session's asynchronous clipboard bridge.
 #[test]
 fn menu_paste_uses_table_boundaries_and_never_retries_a_refusal_as_text() {
