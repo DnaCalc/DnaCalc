@@ -98,6 +98,14 @@ license = "MIT"
 [profile.dev]
 debug = false
 
+# The compiler's own plugins and the build scripts are not stripped: macOS 27 may refuse to load a plugin that Rust 1.94
+# stripped (.cargo/config.toml), and the settings there do not reach them in a build with `--target`.
+[profile.dev.build-override]
+strip = "none"
+
+[profile.release.build-override]
+strip = "none"
+
 # Speed up dependency parsing and compression without optimising calculation crates.
 [profile.dev.package."*"]
 opt-level = 2

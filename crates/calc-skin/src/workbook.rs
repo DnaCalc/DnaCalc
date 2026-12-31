@@ -3704,6 +3704,9 @@ pub enum Operation {
     /// Move the cells marked as cut in another open workbook here, from the first cell of `to` on. Both workbooks change,
     /// each with a step of its own to undo.
     PasteCut { workbook: WorkbookId, to: Area },
+    /// The page put its copy or cut on the system clipboard. The application's other pages hear it as
+    /// [`Event::ClipboardWritten`]. New in 1.121.
+    WroteCopy { workbook: WorkbookId, written: WrittenCopy },
     /// End the marked copy or cut, whoever made it. The page can still paste its own last copy.
     ClearCopyMark { workbook: WorkbookId },
     /// Pin the current publication for these page bindings without editing the workbook.
@@ -3804,6 +3807,7 @@ impl Operation {
             | Operation::TryOn { .. }
             | Operation::CancelCalculation
             | Operation::CutCells { .. }
+            | Operation::WroteCopy { .. }
             | Operation::ClearCopyMark { .. }
             | Operation::Addin(_)
             | Operation::CheckStructurePassword { .. }
@@ -3826,8 +3830,23 @@ pub enum Event {
     /// The marked copy (the marching ants) changed: a macro's `Range.Copy`/`Cut`, a page's Copy or Cut, or nothing
     /// marked in this workbook any more (`None`). The runtime's clipboard is the one owner.
     CopyMark { mark: Option<CopyMarkArea> },
+    /// What a page of the application put on the system clipboard last, so that every page knows it when it is pasted. It
+    /// stays when the mark ends, and is `None` from a new Copy or Cut until its page has written it. New in 1.121.
+    ClipboardWritten { written: Option<WrittenCopy> },
     /// Whether a debugger can attach and where a macro is stopped (`surfaces`).
     Debug(crate::DebugFacts),
+}
+
+/// A copy or cut on the system clipboard, as the page that made it wrote it there. New in 1.121.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WrittenCopy {
+    /// The page's number for it, which is also in its table.
+    pub copy: u64,
+    /// [`crate::clipboard::text_name`] of its text.
+    pub text: String,
+    /// Its cells move, so they can be pasted once.
+    #[serde(default)]
+    pub cut: bool,
 }
 
 /// The area a copy or cut marked, in 1-based rows and columns.

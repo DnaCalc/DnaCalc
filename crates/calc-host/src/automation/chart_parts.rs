@@ -269,14 +269,19 @@ impl WorkbookAutomation {
         if self.real_chart(target, |chart| chart.looks.style > 48)? { self.change_chart(target, call, |_| Ok(())) } else { Ok(AutoValue::Empty) }
     }
 
-    /// Changes the chart the object denotes, or belongs to, in one step; a chart left as it was is no edit.
+    /// Changes the chart the object denotes, or belongs to, in one step; a chart left as it was is no edit. A step before
+    /// this one, of the same member, may have made the chart anew.
     pub(super) fn change_chart(
         &self, target: &ObjectRef, call: &Call<'_>, change: impl Fn(&mut calc_doc_model::Chart) -> Result<(), AutoError>,
     ) -> Reply {
+        let renewed = self.of_renewed_chart(target);
+        let target = renewed.as_ref().unwrap_or(target);
         let (part, (_, sheet, _)) = (Self::chart_token(target)?, Self::report_key(target)?);
         self.drawing_edits(call, |session| {
-            let mut chart = session.host().model().definitions().charts(sheet).iter().find(|chart| chart.part == part).cloned()
+            let host = session.host();
+            let held = host.model().definitions().charts(sheet).iter().find(|chart| chart.part == part)
                 .ok_or_else(|| AutoError::excel(424, "Object required"))?;
+            let mut chart = host.current_chart(sheet, held).into_owned();
             change(&mut chart)?;
             crate::chart::forget_removed(&mut chart);
             session.prepare_changed_chart(sheet, chart)
@@ -286,6 +291,8 @@ impl WorkbookAutomation {
 
     /// Changes of the Chart Design tab, each on the chart as the one before left it.
     pub(super) fn design_chart(&self, target: &ObjectRef, call: &Call<'_>, changes: &[ChartDesign]) -> Reply {
+        let renewed = self.of_renewed_chart(target);
+        let target = renewed.as_ref().unwrap_or(target);
         let (name, (workbook, sheet, _)) = (self.chart_name_of(target)?, Self::report_key(target)?);
         let part = Self::chart_token(target)?;
         for change in changes {

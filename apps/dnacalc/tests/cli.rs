@@ -815,6 +815,35 @@ End Function
     assert_eq!(cells[1]["value"]["value"], r"D:\Models\");
 }
 
+/// Finder stores a name with its accents apart: `e` and U+0301 for `é`. A macro's text has `é` as one character, as the
+/// names on Windows do, and the workbook must answer to it.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_workbook_whose_name_has_its_accents_apart_is_found_by_macros() {
+    let made = dialog_workbook(
+        "accents.xlsm",
+        r#"Public Function Names() As String
+    Names = Workbooks("Café.xlsm").Name & "|" & (ThisWorkbook.Name = "Café.xlsm") & "|" & Application.Run("'Café.xlsm'!Dialogs.Folder")
+End Function
+Public Function Folder() As String
+    Folder = Mid(ThisWorkbook.Path, InStrRev(ThisWorkbook.Path, "/") + 1)
+End Function
+"#,
+    );
+    let folder = Path::new(&made).with_file_name("Bu\u{308}cher");
+    std::fs::create_dir_all(&folder).unwrap();
+    let book = folder.join("Cafe\u{301}.xlsm");
+    std::fs::rename(&made, &book).unwrap();
+    // The name as Finder or the shell passes it, and as a person types it.
+    for book in [book.clone(), folder.with_file_name("Bücher").join("Café.xlsm")] {
+        let (report, code, text) =
+            dnacalc(&["run", book.to_str().unwrap(), "--macro", "Dialogs.Names", "--macro-level", "unguarded", "--json"]);
+        assert_eq!(code, 0, "{text}");
+        assert_eq!(report["result"]["value"], "Café.xlsm|True|Bücher", "{report}");
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 /// The two ways macros see this computer off Windows: its own paths and libraries, or Windows' with the setting on.
 #[cfg(target_os = "linux")]
 #[test]

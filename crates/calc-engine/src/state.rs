@@ -523,6 +523,8 @@ pub struct EngineState {
     /// The spills of formulas an edit took away: their cells are empty at once, and the next
     /// calculation reports the change.
     pub(crate) released_spills: BTreeMap<CellKey, Spill>,
+    /// The spills that the last move of cells brought onto others and left without a place.
+    pub(crate) crowded_spills: Vec<Spill>,
     /// Complete imported array images, by the anchor of the original formula instance.
     /// They are never calculated spills or producing invocations.
     pub(crate) cached_arrays: SpillIndex,
@@ -943,6 +945,7 @@ impl EngineState {
             filter_reach: self.filter_reach,
             spills: self.spills.clone(),
             released_spills: self.released_spills.clone(),
+            crowded_spills: self.crowded_spills.clone(),
             cached_arrays: self.cached_arrays.clone(),
             blocked_spills: self.blocked_spills.clone(),
             random_seed: self.random_seed,
@@ -1161,6 +1164,7 @@ impl EngineState {
             filter_reach: None,
             spills: SpillIndex::default(),
             released_spills: BTreeMap::new(),
+            crowded_spills: Vec::new(),
             cached_arrays: SpillIndex::default(),
             blocked_spills: BTreeMap::new(),
             random_seed: 0,
@@ -1661,6 +1665,11 @@ impl EngineState {
         self.cached_arrays.get(anchor)
     }
 
+    /// The spills that the last move of cells brought onto others and left without a place, where they would stand.
+    pub fn crowded_spills(&self) -> impl Iterator<Item = &Spill> {
+        self.crowded_spills.iter()
+    }
+
     /// Every array formula's values the file held, as [`Self::cached_array`].
     pub fn cached_arrays(&self) -> impl Iterator<Item = &Spill> {
         self.cached_arrays.iter()
@@ -1995,7 +2004,7 @@ impl EngineState {
                 state.cached_arrays.insert(spill);
             }
         }
-        state.spills.insert_apart(spills);
+        state.crowded_spills = state.spills.insert_apart(spills);
         state
     }
 
@@ -2803,7 +2812,7 @@ impl EngineState {
         self.retired.clear();
         self.released_spills.clear();
         self.spills = SpillIndex::default();
-        self.spills.insert_apart(held_spills);
+        self.crowded_spills = self.spills.insert_apart(held_spills);
         self.cached_arrays = cached_arrays;
         self.blocked_spills.clear();
         self.spill_epoch = self

@@ -67,25 +67,40 @@ pub(crate) struct Between<'a> {
     whole: Option<String>,
     /// The names that the copied worksheet has for itself there, because the workbook means something else by them.
     localised: RefCell<Vec<String>>,
+    /// The other worksheets of `source` that are copied at the same time: what reads them reads their copies in the end.
+    together: Vec<String>,
+    /// The tables of the copied worksheet, each with the name of its copy.
+    tables: Vec<(String, String)>,
 }
 
 impl<'a> Between<'a> {
     pub(crate) fn new(to: &'a HostState, sheet: SheetId, source: &'a ModelRoot, source_name: &'a str, from: SheetId) -> Self {
-        Self { to, sheet, source, source_name, from, moving: None, names: RefCell::default(), bringing: RefCell::default(), whole: None, localised: RefCell::default() }
+        Self { to, sheet, source, source_name, from, moving: None, names: RefCell::default(), bringing: RefCell::default(), whole: None, localised: RefCell::default(), together: Vec::new(), tables: Vec::new() }
     }
 
-    /// The whole worksheet is copied, and is called `name` there. Its own names and tables go with it, not with a formula.
-    pub(crate) fn whole_sheet(mut self, name: &str) -> Self {
+    pub(crate) fn tables(mut self, renamed: &[(String, String)]) -> Self {
+        self.tables = renamed.to_vec();
+        self
+    }
+
+    /// Whether the formula of a name of the source reads one of its worksheets `sheets`.
+    fn reads(&self, formula: &str, sheets: &[String]) -> bool {
+        let found = std::cell::Cell::new(false);
+        let _ = calc_engine::name_for_workbook(self.source, formula, NameScope::Workbook, None, &|written| {
+            let own = written.book.is_none() && written.last.is_none();
+            found.set(found.get() || own && sheets.iter().any(|sheet| workbook_names_equal(&written.sheet, sheet)));
+            written.written(None)
+        });
+        found.get()
+    }
+
+    /// The whole worksheet is copied, and is called `name` there, and the worksheets `together` are copied with it. Its own
+    /// names and tables go with it, not with a formula.
+    pub(crate) fn whole_sheet(mut self, name: &str, together: &[SheetId]) -> Self {
         self.whole = Some(name.to_owned());
-        let own = sheet_name(self.source, self.from);
-        let reads = |formula: &str| {
-            let found = std::cell::Cell::new(false);
-            let _ = calc_engine::name_for_workbook(self.source, formula, NameScope::Workbook, None, &|written| {
-                found.set(found.get() || written.book.is_none() && written.last.is_none() && workbook_names_equal(&written.sheet, &own));
-                written.written(None)
-            });
-            found.get()
-        };
+        self.together = together.iter().filter(|sheet| **sheet != self.from).map(|sheet| sheet_name(self.source, *sheet)).collect();
+        let own = [sheet_name(self.source, self.from)];
+        let reads = |formula: &str| self.reads(formula, &own);
         for name in self.source.definitions().names() {
             if name.scope == NameScope::Workbook && !name.function && !name.vb_procedure && !name.xlm && reads(&name.formula) {
                 self.bring_names(&name.name);
@@ -107,7 +122,7 @@ impl<'a> Between<'a> {
                 with_book(written, split(&book).1, false)
             };
             let text = text.strip_prefix('=').unwrap_or(text);
-            calc_value::fold_workbook_name(&calc_engine::name_for_workbook(model, text, NameScope::Workbook, None, &qualify).unwrap_or_else(|| text.to_owned()))
+            folded(&calc_engine::name_for_workbook(model, text, NameScope::Workbook, None, &qualify).unwrap_or_else(|| text.to_owned()))
         };
         let localised = self.localised.borrow();
         full(self.to.model(), &self.to.full_name(), held) == full(self.to.model(), &self.to.full_name(), formula)
@@ -212,8 +227,9 @@ impl<'a> Between<'a> {
             let formula = self.without_tables(formula, None).unwrap_or_else(|| formula.to_owned());
             let qualify = |written: &WrittenQualifier| self.qualified(written, of_sheet && self.moving.is_none());
             let formula = calc_engine::name_for_workbook(self.source, &formula, name.scope, self.moving.as_ref(), &qualify).unwrap_or(formula);
+            let formula = crate::sheet_copy::of_copied_tables(&formula, &self.tables).unwrap_or(formula);
             let scope = match held {
-                Some(held) if self.same_meaning(&held.definition().formula, &formula) => continue,
+                Some(held) if !self.reads(&name.formula, &self.together) && self.same_meaning(&held.definition().formula, &formula) => continue,
                 // The worksheet has it for itself.
                 Some(_) => {
                     self.localised.borrow_mut().push(name.name.clone());
@@ -279,8 +295,9 @@ pub(crate) fn sheets_leave(host: &HostState, gone: &[(SheetId, &str)], full: &st
 }
 
 /// The worksheets of the workbook at `full` that `came` lists are here now, each under the name given with it: what the
-/// worksheets `readers` read of them there they read here.
-pub(crate) fn sheets_came(host: &HostState, came: &[(String, String)], full: &str, readers: &dyn Fn(SheetId) -> bool) -> Vec<CellEdit> {
+/// worksheets `readers` read of them there they read here, and so do the rules, text boxes and table columns of the
+/// worksheets `added`.
+pub(crate) fn sheets_came(host: &HostState, came: &[(String, String)], full: &str, readers: &dyn Fn(SheetId) -> bool, added: &[SheetId]) -> Vec<CellEdit> {
     let definitions = host.model().definitions();
     let own = host.full_name();
     let qualify = |written: &WrittenQualifier| {
@@ -298,7 +315,47 @@ pub(crate) fn sheets_came(host: &HostState, came: &[(String, String)], full: &st
             (None, _) => written.written(number.map(|number| number.to_string()).as_deref()),
         }
     };
-    rewritten(host, readers, &[], &qualify)
+    let mut edits = rewritten(host, readers, &[], &qualify);
+    edits.extend(rules_rewritten(host, added, &qualify));
+    edits
+}
+
+/// The validation rules, conditional formats, text boxes and table columns of `sheets` with each qualifier as `qualify` writes
+/// it.
+fn rules_rewritten(host: &HostState, sheets: &[SheetId], qualify: &dyn Fn(&WrittenQualifier) -> String) -> Vec<CellEdit> {
+    let model = host.model();
+    let definitions = model.definitions();
+    let follow = |text: &mut String| {
+        let (sign, body) = text.strip_prefix('=').map_or(("", text.as_str()), |body| ("=", body));
+        if let Some(next) = calc_engine::name_for_workbook(model, body, NameScope::Workbook, None, &|written| qualify(written)) {
+            *text = format!("{sign}{next}");
+        }
+    };
+    let mut edits = Vec::new();
+    for sheet in sheets.iter().copied() {
+        let mut rules = definitions.validations(sheet).to_vec();
+        rules.iter_mut().flat_map(|rule| [&mut rule.formula1, &mut rule.formula2]).flatten().for_each(follow);
+        if rules != definitions.validations(sheet) {
+            edits.push(CellEdit::Validations { sheet, rules });
+        }
+        let mut rules = definitions.conditional_rules(sheet).to_vec();
+        rules.iter_mut().flat_map(|rule| rule.formulas.iter_mut().chain(&mut rule.threshold_formulas)).for_each(follow);
+        if rules != definitions.conditional_rules(sheet) {
+            edits.push(CellEdit::ConditionalRules { sheet, rules });
+        }
+        let mut shapes = definitions.shapes(sheet).to_vec();
+        shapes.iter_mut().flat_map(calc_doc_model::Shape::text_links_mut).for_each(follow);
+        if shapes != definitions.shapes(sheet) {
+            edits.push(CellEdit::Shapes { sheet, shapes });
+        }
+    }
+    let mut tables = definitions.tables().to_vec();
+    tables.iter_mut().filter(|table| sheets.contains(&table.sheet))
+        .flat_map(|table| table.column_formulas.iter_mut().chain(&mut table.totals_formulas)).flatten().for_each(follow);
+    if tables != definitions.tables() {
+        edits.push(CellEdit::Tables(tables));
+    }
+    edits
 }
 
 /// The formulas, series and names of the worksheets `readers`, and of the workbook, with each qualifier as `qualify` writes
@@ -537,6 +594,16 @@ pub(crate) fn with_link_numbers(model: &ModelRoot, text: &str, scope: NameScope)
         None => written.written(None),
     };
     calc_engine::name_for_workbook(model, text, scope, None, &number)
+}
+
+/// `formula` with its names, sheets and functions folded, which mean the same in capitals. Its texts are values, and stay
+/// as they are.
+fn folded(formula: &str) -> String {
+    let fold = |token: &calc_fml::syntax::Token| match token.kind() {
+        calc_fml::syntax::TokenKind::StringLiteral => token.text().to_owned(),
+        _ => calc_value::fold_workbook_name(token.text()),
+    };
+    calc_fml::syntax::lex(formula).iter().map(fold).collect()
 }
 
 /// The words of a formula outside its texts and quoted sheet names, without what follows a `!`: its names among them.

@@ -216,22 +216,27 @@ impl VectorShape {
 
 /// The shape of a cell, a range of cells or whole columns or rows (`S!$A:$B`), written as such.
 fn vector_address(text: &str) -> VectorShape {
+    address_axes(text).map_or_else(VectorShape::default, |(rows, columns)| VectorShape::from_axes(rows, columns))
+}
+
+/// Whether the reference written as `text` has more than one row, and more than one column.
+pub(crate) fn address_axes(text: &str) -> Option<(bool, bool)> {
     let address = text.trim().trim_start_matches('=').replace('$', "");
     let (first, last) = address.split_once(':').unwrap_or((&address, &address));
     let alone = |side: &str| side.rsplit('!').next().unwrap_or(side).trim().to_ascii_uppercase();
     let (first, last) = (alone(first), alone(last));
     if let (Some(first), Some(last)) = (cell(&first), cell(&last)) {
-        return VectorShape::from_axes(first.0 != last.0, first.1 != last.1);
+        return Some((first.0 != last.0, first.1 != last.1));
     }
     let row = |side: &str| side.parse().is_ok_and(|row: u32| (1..=calc_func::value::MAX_ROWS).contains(&row));
     if !address.contains(':') {
-        VectorShape::default()
+        None
     } else if crate::reference::a1_column(&first) && crate::reference::a1_column(&last) {
-        VectorShape::from_axes(true, first != last)
+        Some((true, first != last))
     } else if row(&first) && row(&last) {
-        VectorShape::from_axes(first != last, true)
+        Some((first != last, true))
     } else {
-        VectorShape::default()
+        None
     }
 }
 
@@ -297,6 +302,16 @@ pub fn named_books(formula: &str) -> Vec<(String, String, String)> {
     }
     let tree = crate::parse_formula(formula);
     tree.tokens().iter().filter_map(|token| book_of(token)).filter(|(folder, book, _)| !folder.is_empty() || book.parse::<u32>().is_err()).collect()
+}
+
+/// The link and sheet of each workbook that a stored formula names by the number of a link.
+pub fn numbered_books(formula: &str) -> Vec<(u32, String)> {
+    if !formula.contains('[') {
+        return Vec::new();
+    }
+    let tree = crate::parse_formula(formula);
+    let numbered = |(folder, book, sheet): (String, String, String)| Some((folder.is_empty().then(|| book.parse().ok()).flatten()?, sheet));
+    tree.tokens().iter().filter_map(|token| book_of(token)).filter_map(numbered).collect()
 }
 
 /// A stored formula with the workbooks that it names by the number of a link written as Excel shows them, `book` giving

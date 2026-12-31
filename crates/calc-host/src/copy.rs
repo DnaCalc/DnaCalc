@@ -33,7 +33,7 @@
 
 use crate::command::CellEdit;
 use crate::state::HostState;
-use calc_doc_model::value::{CalcValue, CellKey, CoreRef, GridArea, fold_defined_name};
+use calc_doc_model::value::{CalcValue, CellKey, CoreRef, GridArea, SheetId, fold_defined_name};
 use calc_func::locale::DateSystem;
 use calc_func::{FillAsk, FillLine, FillShown, FillValue};
 use calc_doc_model::{ArrayFormula, ArrayKind, CellInput, CellText, FiniteNumber};
@@ -503,6 +503,18 @@ impl CopySnapshot {
         self.model.same_lineage(&host.model)
     }
 
+    /// Whether the cells were copied from the worksheet that `sheet` of `host` stands for: the sheet itself, or for cells of
+    /// another workbook the one at the same tab. A sheet's identity is its own workbook's, and the same tab can have another
+    /// one after the file is opened again.
+    pub fn is_from_tab(&self, host: &HostState, sheet: SheetId) -> bool {
+        let from = self.area().sheet();
+        if self.is_of(host) {
+            return from == sheet;
+        }
+        let tab = |model: &calc_doc_model::ModelRoot, sheet| model.sheets().iter().position(|entry| entry.id() == sheet);
+        tab(&self.model, from).is_some_and(|at| tab(&host.model, sheet) == Some(at))
+    }
+
     /// Whether `host` still holds the workbook as it was when the cells were cut.
     pub(crate) fn is_current(&self, host: &HostState) -> bool {
         host.revision() == self.model.revision()
@@ -630,6 +642,11 @@ impl CopySnapshot {
             .definitions()
             .axis_layouts()
             .get(self.area().sheet(), axis, index)
+    }
+
+    /// Whether `host` still holds in the copied cells what was copied.
+    pub(crate) fn holds_copied(&self, host: &HostState) -> bool {
+        self.is_of(host) && host.model.cells(self.area()).into_iter().flatten().eq(self.model.cells(self.area()).into_iter().flatten())
     }
 
     /// Return the bounds of the worksheet cells captured in this snapshot.
@@ -1543,6 +1560,47 @@ fn show_value_of_source(
     }
 }
 
+/// Where the formulas of a prepared edit come from. Under Manual calculation they show the values of those cells until
+/// they are calculated (dc-brv78).
+#[derive(Clone, Debug)]
+pub struct ShownFrom(Source);
+
+#[derive(Clone, Debug)]
+enum Source {
+    Copied { copied: Copied, target: GridArea },
+    Moved { area: GridArea, rows: BTreeMap<u32, u32> },
+}
+
+impl ShownFrom {
+    /// `copied` is pasted or filled into `target`.
+    pub(crate) fn copied(copied: Copied, target: GridArea) -> Self {
+        Self(Source::Copied { copied, target })
+    }
+
+    /// A sort moves the rows of `area`: the source row to the target row.
+    pub(crate) fn moved(area: GridArea, rows: BTreeMap<u32, u32>) -> Self {
+        Self(Source::Moved { area, rows })
+    }
+
+    /// The values for the formulas in `edits`, which are not made yet.
+    pub(crate) fn values(
+        &self,
+        host: &HostState,
+        edits: &[CellEdit],
+    ) -> (Vec<(CellKey, calc_engine::FormulaResult)>, Vec<calc_engine::Spill>) {
+        match &self.0 {
+            Source::Copied { copied, target } => {
+                // What the edits write beside the target comes from elsewhere.
+                let (mut held, mut spills) = copied.shown(host, edits);
+                held.retain(|(at, _)| target.contains(*at));
+                spills.retain(|spill| target.contains(spill.anchor()));
+                (held, spills)
+            }
+            Source::Moved { area, rows } => (shown_values_of_moved_rows(host, *area, rows, edits), Vec::new()),
+        }
+    }
+}
+
 /// Which cells a paste or a fill copies formulas from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Copied {
@@ -1756,9 +1814,20 @@ fn with_the_sheet_of_its_names(model: &calc_doc_model::ModelRoot, formula: &str,
     let scope = calc_doc_model::NameScope::Sheet(sheet);
     let mut units: Vec<u16> = formula.encode_utf16().collect();
     let tokens = calc_fml::syntax::lex(formula);
-    for token in tokens.iter().rev().filter(|token| token.kind() == TokenKind::Identifier) {
+    // A worksheet, alone or first of a run, and a function can be called as a name.
+    let other = |index: usize| {
+        let after = |count: usize| tokens.get(index + count).map(|token| token.kind());
+        match after(1) {
+            Some(TokenKind::Bang) => true,
+            Some(TokenKind::Colon) => after(3) == Some(TokenKind::Bang),
+            Some(TokenKind::LParen) => calc_catalogue::named(&tokens[index].text().to_ascii_uppercase()).is_some(),
+            _ => false,
+        }
+    };
+    for (index, token) in tokens.iter().enumerate().rev().filter(|(_, token)| token.kind() == TokenKind::Identifier) {
         let at = token.span().start;
         if units[..at].last() != Some(&u16::from(b'!'))
+            && !other(index)
             && !calc_value::defined_names_equal(token.text(), own)
             && names.lookup(scope, token.text()).is_some()
         {

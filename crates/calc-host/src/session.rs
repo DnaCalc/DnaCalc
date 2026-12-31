@@ -536,6 +536,8 @@ fn carried_view_part(
 
 enum SkinHistory {
     Single(calc_session_types::HistoryEntry),
+    /// One entry whose formulas come from other cells.
+    From { entry: calc_session_types::HistoryEntry, sources: Vec<crate::ShownFrom> },
     /// One entry whose edits show `sheet`, a sheet they insert or unhide, with these cells selected or those
     /// it last had.
     Showing {
@@ -557,7 +559,7 @@ enum SkinHistory {
 impl SkinHistory {
     fn single(self) -> Option<calc_session_types::HistoryEntry> {
         match self {
-            Self::Single(entry) | Self::Showing { entry, .. } | Self::Moves { entry, .. } => Some(entry),
+            Self::Single(entry) | Self::From { entry, .. } | Self::Showing { entry, .. } | Self::Moves { entry, .. } => Some(entry),
             Self::Group { .. } => None,
         }
     }
@@ -2094,6 +2096,17 @@ impl HostSession {
         )
     }
 
+    /// [`Self::dispatch_skin_edit`] for edits whose formulas are copied, filled or sorted from `sources`: under Manual
+    /// calculation they show the values of those cells.
+    pub fn dispatch_skin_edit_from(
+        &mut self,
+        edits: Vec<CellEdit>,
+        sources: Vec<crate::ShownFrom>,
+        entry: calc_session_types::HistoryEntry,
+    ) -> IntentReceipt {
+        self.dispatch_with_history(CommandIngress::UserInterface, SkinIntent::Edit { edits }, Some(SkinHistory::From { entry, sources }))
+    }
+
     /// Let the table beside `entered` take in the rows or columns of those cells, which held nothing before they were
     /// typed or pasted (Excel's table AutoExpansion). It is a step of its own in the history after the typing, told by `entry`.
     pub fn dispatch_table_growth(
@@ -2529,6 +2542,11 @@ impl HostSession {
                                     self.host.engine.filter_applied_again(&self.host.model, list);
                                 }
                                 self.calculate_again(&mut receipt);
+                                if self.host.calc_mode() == CalcMode::Manual && (rows_hidden.is_some() || filter_again.is_some()) {
+                                    // Nothing is calculated, but what reads the rows waits from now on.
+                                    let revision = self.host.revision();
+                                    receipt.deltas += self.deliver_changes(DeltaCause::Committed { revision }, false);
+                                }
                             }
                             return Ok(());
                         }
@@ -2673,6 +2691,14 @@ impl HostSession {
                     let edits = self.authored_edits(edits);
                     let anchors = self.spills_entered_into(&edits);
                     let results = self.data_table_results(&edits);
+                    let (mut held, mut spills) = (Vec::new(), Vec::new());
+                    if let Some(SkinHistory::From { sources, .. }) = &history && self.host.calc_mode() == CalcMode::Manual {
+                        for source in sources {
+                            let (values, areas) = source.values(&self.host, &edits);
+                            held.extend(values);
+                            spills.extend(areas);
+                        }
+                    }
                     let shown = history.as_ref().and_then(|history| {
                         if let SkinHistory::Showing { sheet, selection, .. } = history {
                             // A chart sheet that these edits insert is not in the workbook yet.
@@ -2707,6 +2733,7 @@ impl HostSession {
                         &mut receipt,
                     );
                     if done.is_ok() {
+                        self.hold_shown(held, spills, &mut receipt);
                         self.show_zeros(results, &mut receipt);
                         self.collapse_spills(anchors, &mut receipt);
                     }
@@ -3071,15 +3098,12 @@ impl HostSession {
                 "Enter a formula for the selected array.".into(),
             ));
         };
-        for at in cells_of(Some(area)) {
-            if self.host.number_format(at) == Some("@") {
-                return Err(unsupported("Array entry over cells formatted as text"));
-            }
-            if let Err(failure) = self.host.check_entry(at, Some(&input))
-                && failure.style == crate::validation::ErrorStyle::Stop
-            {
-                return Err(IntentError::Validation(failure));
-            }
+        if cells_of(Some(area)).any(|at| self.host.number_format(at) == Some("@")) {
+            return Err(unsupported("Array entry over cells formatted as text"));
+        }
+        let failures = self.host.check_array_entry(area, &input);
+        if let Some(failure) = failures.into_iter().find(|failure| failure.style == crate::validation::ErrorStyle::Stop) {
+            return Err(IntentError::Validation(failure));
         }
         let CellInput::Formula(formula) = input else {
             unreachable!("checked the entry type")
@@ -3309,14 +3333,16 @@ impl HostSession {
         source: calc_value::SheetId,
         before: Option<calc_value::SheetId>,
     ) -> Result<crate::SheetCopy, crate::SheetCopyRefusal> {
-        crate::sheet_copy::prepare(self, None, source, before)
+        crate::sheet_copy::prepare(self, None, source, before, &[])
     }
 
-    /// [`Self::prepare_sheet_copy`] for a sheet of the workbook `from`, or of this one.
+    /// [`Self::prepare_sheet_copy`] for a sheet of the workbook `from`, or of this one. The sheets `together` of `from` are
+    /// copied with it.
     pub(crate) fn prepare_sheet_copy_from(
         &self, from: Option<&Self>, source: calc_value::SheetId, before: Option<calc_value::SheetId>,
+        together: &[calc_value::SheetId],
     ) -> Result<crate::SheetCopy, crate::SheetCopyRefusal> {
-        crate::sheet_copy::prepare(self, from, source, before)
+        crate::sheet_copy::prepare(self, from, source, before, together)
     }
 
     /// [`Self::finish_sheet_copy`] for a sheet of the workbook `from`, or of this one.
@@ -3660,6 +3686,15 @@ impl HostSession {
     /// parser does not read is left as typed, for the edit to refuse.
     pub(crate) fn authored(&self, edit: CellEdit) -> CellEdit {
         Self::authored_with_names(&self.host.model, &self.host.functions, edit, &BTreeMap::new(), &mut Default::default())
+    }
+
+    /// [`Self::authored`] for a formula entered at `at` in the workbook that `host` holds: its text and form in the model.
+    pub(crate) fn authored_formula(host: &HostState, at: CellKey, formula: &FormulaText) -> FormulaText {
+        let edit = CellEdit::Set { at, input: CellInput::Formula(formula.clone()) };
+        match Self::authored_with_names(&host.model, &host.functions, edit, &BTreeMap::new(), &mut Default::default()) {
+            CellEdit::Set { input: CellInput::Formula(formula), .. } | CellEdit::SetArray { formula, .. } => formula,
+            _ => formula.clone(),
+        }
     }
 
     fn authored_edits(&self, edits: Vec<CellEdit>) -> Vec<CellEdit> {
@@ -4073,20 +4108,48 @@ impl HostSession {
             return Vec::new();
         }
         let renamed = Self::renamed(model, edits);
-        // A formula that reads what is renamed only follows it.
-        let follows = |at: &CellKey| match model.cell(*at) {
+        // A formula that reads what is renamed only follows it. Another formula in its place is entered.
+        let follows = |at: CellKey, now: &calc_doc_model::FormulaText| match model.cell(at) {
             Some(CellInput::Formula(held)) if !renamed.is_empty() => {
-                let held = held.text().to_string_lossy().replace('\'', "").to_lowercase();
-                renamed.iter().any(|name| held.contains(name.as_str()))
+                let held = held.text().to_string_lossy();
+                let spelled = held.replace('\'', "").to_lowercase();
+                renamed.iter().any(|name| spelled.contains(name.as_str()))
+                    && (renamed.iter().any(String::is_empty)
+                        || Self::after_table_renames(model, edits, at, &held)
+                            .is_none_or(|after| after.eq_ignore_ascii_case(&now.text().to_string_lossy())))
             }
             _ => false,
         };
         let entered = edits.iter().filter_map(|edit| match edit {
-            CellEdit::Set { at, input: CellInput::Formula(_) } => Some(*at),
-            CellEdit::SetArray { array, .. } => Some(array.area().first()),
+            CellEdit::Set { at, input: CellInput::Formula(now) } => Some((*at, now)),
+            CellEdit::SetArray { array, formula } => Some((array.area().first(), formula)),
             _ => None,
         });
-        entered.filter(|at| !follows(at)).collect()
+        entered.filter(|(at, now)| !follows(*at, now)).map(|(at, _)| at).collect()
+    }
+
+    /// The formula `held` of `at` after `edits`, not made in `model` yet, give tables and their columns other names.
+    /// `None` when it can't be told.
+    fn after_table_renames(model: &calc_doc_model::ModelRoot, edits: &[CellEdit], at: CellKey, held: &str) -> Option<String> {
+        use calc_fml::reference::{change_table_columns, rename_table};
+        let mut text = held.to_owned();
+        for new in edits.iter().filter_map(|edit| if let CellEdit::Tables(tables) = edit { Some(tables) } else { None }).flatten() {
+            let Some(old) = model.definitions().tables().iter().find(|old| old.part == new.part && old.area == new.area) else {
+                continue;
+            };
+            let now = |column: &str| {
+                let place = old.columns.iter().position(|name| calc_value::workbook_names_equal(name, column))?;
+                let name = new.columns.get(place).filter(|name| **name != old.columns[place])?;
+                Some(Some(name.clone()))
+            };
+            if let Some(next) = change_table_columns(&text, &old.display_name, old.area.contains(at), &now).ok()? {
+                text = next;
+            }
+            if old.display_name != new.display_name && let Some(next) = rename_table(&text, &old.display_name, &new.display_name).ok()? {
+                text = next;
+            }
+        }
+        Some(text)
     }
 
     /// What `edits`, not made in `model` yet, give another name, as formulas may spell it, in lower case and without
@@ -4129,7 +4192,7 @@ impl HostSession {
     fn spills_over_content(&self) -> Vec<CellKey> {
         let engine = &self.host.engine;
         let mut anchors = BTreeSet::new();
-        for spill in engine.spills().chain(engine.cached_arrays()).filter(|spill| !spill.is_fixed()) {
+        for spill in engine.spills().chain(engine.cached_arrays()).chain(engine.crowded_spills()).filter(|spill| !spill.is_fixed()) {
             let mut held = self.host.model.cells(spill.area()).into_iter().flatten();
             let merges = self.host.model.definitions().merges(spill.area().sheet()).unwrap_or_default();
             if held.any(|(at, _)| at != spill.anchor()) || merges.iter().any(|area| area.intersection(spill.area()).is_some()) {

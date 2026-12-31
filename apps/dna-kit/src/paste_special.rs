@@ -95,8 +95,12 @@ struct Elsewhere {
 }
 
 impl Elsewhere {
-    /// Whether text without a table is that of these cells: a large copy has no table on the system clipboard.
-    fn fits(&self, text: &str) -> bool {
+    /// Whether text without a table is that of these cells: a large copy has no table on the system clipboard. Until the
+    /// other page says what it wrote there, the text only has to have the size of the cells.
+    fn is(&self, text: &str, written: Option<&calc_skin::WrittenCopy>) -> bool {
+        if let Some(written) = written.filter(|written| self.written.is_none_or(|id| id == written.copy)) {
+            return written.text == calc_skin::clipboard::text_name(text);
+        }
         let rows = crate::system_clipboard::decode_text(text);
         self.area.area().is_some_and(|area| {
             rows.len() as u32 <= area.row_count() && rows.first().is_some_and(|row| row.len() as u32 == area.column_count())
@@ -121,6 +125,8 @@ struct Painter {
 #[derive(Default)]
 struct ClipboardState {
     sequence: u64,
+    /// This page numbers its copies from here on. Another page's numbers say nothing about which copy is older.
+    first: u64,
     last_cut: u64,
     pending: Option<CopySource>,
     copied: Option<CopySource>,
@@ -136,6 +142,8 @@ struct ClipboardState {
     /// The text the last copy or cut put on the system clipboard: `text` is `None` until the
     /// clipboard took it, and stays `None` when it refused.
     system: Option<SystemText>,
+    /// The number of the other page's copy that the clipboard can still hold until it takes this page's.
+    before: Option<u64>,
 }
 
 struct SystemText {
@@ -144,13 +152,25 @@ struct SystemText {
 }
 
 pub(crate) fn number_copies_from(session: Session, first: u64) {
-    session.local::<Clipboard>().0.update(|state| state.sequence = state.sequence.max(first));
+    session.local::<Clipboard>().0.update(|state| {
+        state.sequence = state.sequence.max(first);
+        state.first = state.sequence;
+    });
 }
 
 impl Clipboard {
     fn next_id(self) -> Result<u64, String> {
         self.0.with_untracked(|state| state.sequence.checked_add(1))
             .ok_or_else(|| "The workbook clipboard has no available identity.".into())
+    }
+
+    /// Before a copy or cut made here replaces what this page knows of the system clipboard: remember whose table is there.
+    fn succeed(self, session: Session) {
+        let written = session.written_copy().map(|written| written.copy);
+        self.0.update(|state| {
+            let waiting = state.system.as_ref().filter(|system| system.text.is_none()).and(state.before);
+            state.before = written.or_else(|| state.elsewhere.and_then(|held| held.written)).or(waiting);
+        });
     }
 
     /// The cut to paste next: this page's, or one someone else marked, which moves the cells as they are now.
@@ -291,6 +311,7 @@ impl Clipboard {
             [from] => Operation::CopyCells { workbook, copy: id, from: *from },
             _ => Operation::CopyAreas { workbook, copy: id, from: areas },
         };
+        self.succeed(session);
         self.0.update(|state| {
             state.sequence = id;
             state.pending = Some(copy.clone());
@@ -377,6 +398,7 @@ impl Clipboard {
             return Err("Select one rectangular range of worksheet cells.".into());
         };
         let id = self.next_id()?;
+        self.succeed(session);
         self.0.update(|state| {
             state.sequence = id;
             state.last_cut = id;
@@ -419,6 +441,7 @@ impl Clipboard {
         let names = names.to_vec();
         let id = self.next_id()?;
         let workbook = stamp.workbook;
+        self.succeed(session);
         // The workbook takes the copy before anything asked for after it, so a Paste right behind it finds it.
         let before = self.0.try_update(|state| {
             state.sequence = id;
@@ -460,7 +483,7 @@ impl Clipboard {
                 let drawing = answer.body.drawings.iter().find(|drawing| drawing.name == name);
                 vec![drawing.and_then(|drawing| Some(drawing.text.as_ref()?.join("\n"))).filter(|text| !text.is_empty()).unwrap_or(name)]
             }).collect();
-            crate::system_clipboard::publish_rows(session, id, rows, move |text| self.published(id, text));
+            crate::system_clipboard::publish_rows(session, id, rows, move |text| self.published(session, id, text));
         });
     }
 
@@ -481,17 +504,25 @@ impl Clipboard {
         Ok(true)
     }
 
-    fn published(self, id: u64, text: String) {
-        self.0.update(|state| {
-            if let Some(system) = state.system.as_mut().filter(|system| system.id == id) {
-                system.text = Some(text);
-            }
+    /// The system clipboard took the text of copy or cut `id`. The application's other pages hear of it, unless a newer
+    /// one was made here.
+    fn published(self, session: Session, id: u64, text: String) {
+        let written = self.0.try_update(|state| {
+            let system = state.system.as_mut().filter(|system| system.id == id)?;
+            let name = calc_skin::clipboard::text_name(&text);
+            system.text = Some(text);
+            // The cells cut from grouped worksheets stay with this page: another one can only paste their text.
+            let grouped = state.cut.is_some_and(|cut| cut.id == id && cut.grouped);
+            Some(calc_skin::WrittenCopy { copy: id, text: name, cut: state.last_cut == id && !grouped })
         });
+        if let Some(written) = written.flatten() {
+            session.wrote_copy(written);
+        }
     }
 
     /// Copy and Cut also put the cells' shown text on the system clipboard, for other programs.
     fn publish(self, session: Session, id: u64, areas: Vec<Area>, quiet: bool) {
-        crate::system_clipboard::publish(session, id, areas, quiet, move |text| self.published(id, text));
+        crate::system_clipboard::publish(session, id, areas, quiet, move |text| self.published(session, id, text));
     }
 
     /// Paste the payload captured by the browser. A plain text match, or text received
@@ -506,6 +537,12 @@ impl Clipboard {
         if let Some(reason) = args.get(ERROR_ARG).and_then(|v| v.as_str()) {
             return Err(reason.to_owned());
         }
+        let active = self.objects_for(stamp).or_else(|| self.cut_for(stamp).map(|cut| cut.id)).or_else(|| self.copy_for(stamp).ok());
+        let written = session.written_copy();
+        // A cut that another page wrote there and that is over now: its cells moved, or the mark was ended. This page knows
+        // its own by the whole text.
+        let own = self.0.with_untracked(|state| state.system.as_ref().map(|system| system.id));
+        let spent = written.as_ref().filter(|written| written.cut && active.is_none() && own != Some(written.copy));
         if let Some(table) = args.get(TABLE_ARG) {
             use crate::system_clipboard::{COPY_ARG, STYLES_ARG, copy_text};
             let rows: Vec<Vec<String>> = serde_json::from_value(table.clone()).map_err(|_| "Invalid clipboard table.")?;
@@ -514,15 +551,16 @@ impl Clipboard {
             // workbook snapshot only for our own unaltered table. A consumed
             // cut still goes through paste_all so it cannot be entered twice.
             if let Some(id) = args.get(COPY_ARG).and_then(|v| v.as_u64()) {
-                let active = self.objects_for(stamp).or_else(|| self.cut_for(stamp).map(|cut| cut.id)).or_else(|| self.copy_for(stamp).ok());
-                let ours = self.0.with_untracked(|state| {
+                let ours = spent.is_some_and(|written| written.copy == id) || self.0.with_untracked(|state| {
                     if let Some(held) = state.elsewhere.filter(|held| active == Some(held.id) || state.last_cut == held.id) {
                         return held.written.is_none_or(|written| written == id);
                     }
                     let Some(system) = &state.system else { return false };
-                    // A fast paste can still see this page's previous table
-                    // while the browser is accepting the next Copy or Cut.
-                    if active == Some(system.id) && system.text.is_none() && id < system.id {
+                    // A fast paste can still see the previous table, of this
+                    // page or of another one, while the browser is accepting
+                    // the next Copy or Cut.
+                    let previous = (id > state.first && id < system.id) || state.before == Some(id);
+                    if active == Some(system.id) && system.text.is_none() && previous {
                         return true;
                     }
                     system.id == id && (active == Some(id) || state.last_cut == id)
@@ -539,9 +577,10 @@ impl Clipboard {
             return self.paste_external(session, &rows, &styles);
         }
         let text = args.get(TEXT_ARG).and_then(|v| v.as_str()).ok_or("Missing clipboard text.")?;
-        let internal = self.objects_for(stamp).is_some() || self.cut_for(stamp).is_some() || self.copy_for(stamp).is_ok();
-        let elsewhere = self.0.with_untracked(|state| internal && state.elsewhere.is_some_and(|held| held.fits(text)));
-        let ours = elsewhere || self.0.with_untracked(|state| match &state.system {
+        let internal = active.is_some();
+        let elsewhere = self.0.with_untracked(|state| internal && state.elsewhere.is_some_and(|held| held.is(text, written.as_ref())));
+        let spent = spent.is_some_and(|written| written.text == calc_skin::clipboard::text_name(text));
+        let ours = spent || elsewhere || self.0.with_untracked(|state| match &state.system {
             // The browser can still return our cut text after the move consumed
             // the cut. Treat it as an internal paste so it cannot reinsert the
             // old display value as if another program had copied it.
@@ -569,6 +608,7 @@ impl Clipboard {
             state.objects = None;
             state.system = None;
         });
+        session.forget_written_copy();
         session.clear_copy_mark();
         Ok(())
     }
@@ -835,8 +875,9 @@ pub fn commands(view: &crate::view::Scope, session: Session) -> [ViewCommand; 14
                 }
                 // A button or menu: the system clipboard may hold another program's text.
                 let unread = invocation.args.get(UNREAD_ARG).is_some();
+                // The same goes for cells of another window: that one wrote the clipboard, and another program can have since.
                 let written = clipboard.0.with_untracked(|state| {
-                    state.system.as_ref().is_some_and(|system| system.text.is_some())
+                    state.elsewhere.is_some() || state.system.as_ref().is_some_and(|system| system.text.is_some())
                 });
                 let internal = session.stamp().is_some_and(|stamp| {
                     clipboard.objects_for(stamp).is_some() || clipboard.cut_for(stamp).is_some() || clipboard.copy_for(stamp).is_ok()

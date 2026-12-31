@@ -1,8 +1,8 @@
 //! A sheet's sparklines with their values now (dc-zjsg.7): each group as the file states it, and each sparkline's
 //! cell and the numbers of its data range, read as a chart series reads its data (the reference rewritten through
 //! the session's row and column inserts and deletes, then evaluated). A value that is not a number (text, an
-//! error, a blank cell) is an empty point. A value in a hidden row or column is left out unless the group shows
-//! hidden cells (`displayHidden`), as Excel leaves out a chart's hidden points; on a date axis each point stands at
+//! error, a blank cell) is an empty point. A value in a hidden row or column (by hand, by a filter or in a collapsed
+//! group) is left out unless the group shows hidden cells (`displayHidden`), as Excel leaves out a chart's hidden points; on a date axis each point stands at
 //! its date (the group's own date range, read the same way), a point without a date left out.
 
 use crate::state::HostState;
@@ -22,6 +22,16 @@ pub struct SparklineView {
     pub values: Vec<Option<f64>>,
     /// On a date axis, the date each value stands at (the same length as `values`); empty otherwise.
     pub dates: Vec<Option<f64>>,
+}
+
+/// Whether `cells`, without a sheet, are written as cells (`C5`, `$C$5:$D$6`) or rows (`5:6`). The name `Choice2` is not.
+fn is_address(cells: &str) -> bool {
+    cells.split(':').all(|corner| {
+        let plain = corner.trim_start_matches('$');
+        // With a `$` in front `LOG10` is the cell and not the function.
+        !plain.is_empty() && plain.bytes().all(|b| b.is_ascii_digit())
+            || calc_fml::reference::is_cell_callee(&format!("${plain}"), calc_fml::reference::ReferenceNotation::A1)
+    })
 }
 
 impl HostState {
@@ -55,7 +65,7 @@ impl HostState {
         let stored = area_text(back(area.first())?, back(area.last())?);
         // A name is not one reference: it follows its cells itself.
         let (qualifier, cells) = formula.rsplit_once('!').map_or((None, formula), |(sheet, cells)| (Some(sheet), cells));
-        if !cells.contains(|c: char| c.is_ascii_digit()) || self.current_reference(&stored, area.sheet()) != area_text(
+        if !is_address(cells) || self.current_reference(&stored, area.sheet()) != area_text(
             (area.first().row(), area.first().column()), (area.last().row(), area.last().column()),
         ) {
             return Some(formula.to_owned());
@@ -151,7 +161,7 @@ impl HostState {
             self.resolve_reference_text(cell, &data_text)
             && data.cell_count() <= 10_000
         {
-            let mut values = self.sparkline_numbers(data, group.hidden);
+            let points = self.sparkline_numbers(data, group.hidden);
             let mut dates = Vec::new();
             if group.date_axis
                 && let Some(text) = group.dates.as_deref()
@@ -163,10 +173,11 @@ impl HostState {
                     )
                 && range.cell_count() <= 10_000
             {
-                dates = self.sparkline_numbers(range, group.hidden);
-                dates.resize(values.len(), None);
-                values.truncate(dates.len());
+                // Each point has the date at its own place in the range, whichever other points are hidden.
+                let mut every = self.sparkline_numbers(range, group.hidden).into_iter().map(Option::flatten);
+                dates = points.iter().map(|point| (point, every.next().flatten())).filter(|(point, _)| point.is_some()).map(|(_, date)| date).collect();
             }
+            let values = points.into_iter().flatten().collect();
             return Some(SparklineView {
                 cell,
                 values,
@@ -223,7 +234,7 @@ impl HostState {
     /// rewritten through each of the session's row and column inserts and deletes in order as a formula in the
     /// sparkline's cell (where it was at that edit), as the save moves the stored extension. A relative reference
     /// (`Spark!A3:E3`, as Excel writes a sparkline's data) moves with its cells this way, as Excel moves it.
-    fn sparkline_formula(&self, sheet: SheetId, cell: &str, formula: &str) -> String {
+    pub(crate) fn sparkline_formula(&self, sheet: SheetId, cell: &str, formula: &str) -> String {
         use calc_doc_model::{FormulaRewriter, FormulaText, StructuralChange, value::ExcelText};
         let origin = CellKey::new(sheet, 1, 1).ok();
         let Some(mut at) =
@@ -240,7 +251,8 @@ impl HostState {
             if let Ok(current) = FormulaText::new(ExcelText::from_utf16_code_units(
                 text.encode_utf16().collect(),
             )) && let Some(next) =
-                calc_engine::ReferenceRewriter.formula(self.loaded.model(), &current, at, &change)
+                // The model's text names the sheets as they are called now, with those added since the file was opened.
+                calc_engine::ReferenceRewriter.formula(self.model(), &current, at, &change)
             {
                 text = next.text().to_string_lossy();
             }
@@ -262,33 +274,28 @@ impl HostState {
         text
     }
 
-    /// The numbers of `area` cell by cell in reading order (anything else an empty point), the cells of hidden rows
-    /// and columns left out unless `hidden` (the group's `displayHidden`).
+    /// The numbers of `area` cell by cell in reading order (anything else an empty point); `None` for a cell in a hidden
+    /// row or column unless `hidden` (the group's `displayHidden`).
     fn sparkline_numbers(
         &self,
         area: calc_doc_model::value::GridArea,
         hidden: bool,
-    ) -> Vec<Option<f64>> {
+    ) -> Vec<Option<Option<f64>>> {
         let sheet = sheet_of(area);
-        let layouts = self.model.definitions().axis_layouts();
-        let shown = |axis, index| hidden || !layouts.get(sheet, axis, index).hidden();
+        let definitions = self.model.definitions();
+        let shown = |axis, index| hidden || !definitions.band_hidden(sheet, axis, index);
         let (first, last) = (area.first(), area.last());
         (first.row()..=last.row())
-            .filter(|&row| shown(calc_doc_model::Axis::Rows, row))
-            .flat_map(|row| {
-                (first.column()..=last.column())
-                    .filter(move |&c| shown(calc_doc_model::Axis::Columns, c))
-                    .map(move |column| (row, column))
-            })
+            .flat_map(|row| (first.column()..=last.column()).map(move |column| (row, column)))
             .filter_map(|(row, column)| CellKey::new(sheet, row, column).ok())
             .map(|at| {
-                match crate::conditional::cell_value(self, at)
-                    .as_ref()
-                    .map(|v| v.core_ref())
-                {
-                    Some(CoreRef::Number(n)) => Some(n),
-                    _ => None,
+                if !shown(calc_doc_model::Axis::Rows, at.row()) || !shown(calc_doc_model::Axis::Columns, at.column()) {
+                    return None;
                 }
+                Some(crate::conditional::cell_value(self, at).as_ref().and_then(|v| match v.core_ref() {
+                    CoreRef::Number(n) => Some(n),
+                    _ => None,
+                }))
             })
             .collect()
     }
@@ -921,29 +928,37 @@ fn named_area(name: &str, area: GridArea) -> String {
 
 /// The sparklines of `sheet` for its copy, which is called `name`: those that show its cells show the copy's.
 pub(crate) fn for_sheet_copy(host: &HostState, sheet: SheetId, name: &str) -> Vec<SparklineGroup> {
-    let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
-    let own = |area: Option<GridArea>, text: &str| match area {
-        Some(area) if area.sheet() == sheet => named_area(name, area),
-        _ => text.to_owned(),
-    };
     let mut groups = host.model().definitions().sparklines(sheet).to_vec();
-    for group in &mut groups {
-        for line in &mut group.sparklines {
-            let (data, cell) = (data_of(host, sheet, line), cell_of(host, sheet, line));
-            line.data = own(data, &line.data);
-            if let Some(cell) = cell {
-                line.cell = a1(cell);
-            }
+    for line in groups.iter_mut().flat_map(|group| &mut group.sparklines) {
+        if let Some(cell) = cell_of(host, sheet, line) {
+            line.cell = a1(cell);
         }
-        if let Some(dates) = &mut group.dates {
-            let area = match host.resolve_reference_text(origin, &host.current_reference(dates, sheet)) {
+    }
+    sparklines_read(host, sheet, &mut groups, &|read| (read == sheet).then_some(name));
+    groups
+}
+
+/// Has `groups`, which are those of `sheet` or a copy of them, read the cells of each sheet that `named` gives a name on the
+/// sheet of that name.
+fn sparklines_read<'n>(host: &HostState, sheet: SheetId, groups: &mut [SparklineGroup], named: &dyn Fn(SheetId) -> Option<&'n str>) {
+    let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
+    let read = |area: Option<GridArea>, text: &mut String| {
+        if let Some((area, name)) = area.and_then(|area| Some((area, named(area.sheet())?))) {
+            *text = named_area(name, area);
+        }
+    };
+    for (group, held) in groups.iter_mut().zip(host.model().definitions().sparklines(sheet)) {
+        for (line, held) in group.sparklines.iter_mut().zip(&held.sparklines) {
+            read(data_of(host, sheet, held), &mut line.data);
+        }
+        if let (Some(dates), Some(held)) = (&mut group.dates, &held.dates) {
+            let area = match host.resolve_reference_text(origin, &host.current_reference(held, sheet)) {
                 crate::ReferenceTarget::Area(area) => Some(area),
                 _ => None,
             };
-            *dates = own(area, dates);
+            read(area, dates);
         }
     }
-    groups
 }
 
 /// The cells between two corners, each a row and a column, as a control names them.
@@ -954,25 +969,59 @@ fn area_text(first: (u32, u32), last: (u32, u32)) -> String {
 
 /// The form controls of `sheet` for its copy, which is called `name`: the cells of the sheet they name are the copy's.
 pub(crate) fn controls_for_sheet_copy(host: &HostState, sheet: SheetId, name: &str) -> Vec<FormControl> {
-    let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
-    let own = |text: &mut Option<String>| {
-        let Some(held) = text else { return };
-        let area = match host.resolve_reference_text(origin, &host.current_reference(held, sheet)) {
-            crate::ReferenceTarget::Area(area) if area.sheet() == sheet => area,
-            _ => return,
-        };
-        let range = area_text((area.first().row(), area.first().column()), (area.last().row(), area.last().column()));
-        *text = Some(if held.contains('!') { format!("{}!{range}", calc_fml::reference::format_sheet_qualifier(name)) } else { range });
-    };
     let mut controls = host.model().definitions().controls(sheet).to_vec();
     for control in &mut controls {
         if let Some(anchor) = host.current_anchor(sheet, &control.anchor, control.edit_as.as_deref(), false) {
             control.anchor = anchor;
         }
-        own(&mut control.link);
-        own(&mut control.range);
     }
+    controls_read(host, sheet, &mut controls, &|read| (read == sheet).then_some(name));
     controls
+}
+
+/// Has `controls`, which are those of `sheet` or a copy of them, name the cells of each sheet that `named` gives a name on
+/// the sheet of that name.
+fn controls_read<'n>(host: &HostState, sheet: SheetId, controls: &mut [FormControl], named: &dyn Fn(SheetId) -> Option<&'n str>) {
+    let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
+    let read = |held: &Option<String>, text: &mut Option<String>| {
+        let Some(held) = held else { return };
+        let crate::ReferenceTarget::Area(area) = host.resolve_reference_text(origin, &host.current_reference(held, sheet)) else { return };
+        let Some(name) = named(area.sheet()) else { return };
+        let range = area_text((area.first().row(), area.first().column()), (area.last().row(), area.last().column()));
+        let own = area.sheet() == sheet && !held.contains('!');
+        *text = Some(if own { range } else { format!("{}!{range}", calc_fml::reference::format_sheet_qualifier(name)) });
+    };
+    for (control, held) in controls.iter_mut().zip(host.model().definitions().controls(sheet)) {
+        read(&held.link, &mut control.link);
+        read(&held.range, &mut control.range);
+    }
+}
+
+/// A sheet that came from another workbook together with others: what it was there, and what it is here.
+pub(crate) struct Came {
+    pub(crate) there: SheetId,
+    pub(crate) here: SheetId,
+    pub(crate) name: String,
+}
+
+/// Has the controls and sparklines of the sheets `came`, copied from `source` into `host`, read those sheets here.
+pub(crate) fn read_each_other(host: &HostState, source: &HostState, came: &[Came]) -> Vec<crate::CellEdit> {
+    let named = |sheet: SheetId| came.iter().find(|came| came.there == sheet).map(|came| came.name.as_str());
+    let definitions = host.model().definitions();
+    let mut edits = Vec::new();
+    for sheet in came {
+        let mut controls = definitions.controls(sheet.here).to_vec();
+        controls_read(source, sheet.there, &mut controls, &named);
+        if controls != definitions.controls(sheet.here) {
+            edits.push(crate::CellEdit::Controls { sheet: sheet.here, controls });
+        }
+        let mut groups = definitions.sparklines(sheet.here).to_vec();
+        sparklines_read(source, sheet.there, &mut groups, &named);
+        if groups != definitions.sparklines(sheet.here) {
+            edits.push(crate::CellEdit::Sparklines { sheet: sheet.here, groups });
+        }
+    }
+    edits
 }
 
 pub(crate) fn prepare(

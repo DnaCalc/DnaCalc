@@ -302,12 +302,10 @@ impl Book {
         self.session.try_borrow_mut().map_err(|_| bad("the workbook is calculating"))
     }
 
+    /// The cells of an address. One that names no sheet is on the active sheet, the same one as for `Application.Range`.
     fn area(&self, session: &HostSession, address: &str) -> Done<GridArea> {
         let host = session.host();
-        let sheet = host
-            .loaded()
-            .active_sheet()
-            .or_else(|| host.sheets().first().map(|sheet| sheet.id()));
+        let sheet = WorkbookAutomation::session_active_sheet(session);
         let at =
             CellKey::new(sheet.ok_or_else(|| bad("the workbook has no sheet"))?, 1, 1).expect("A1");
         match host.resolve_reference_text(at, address) {
@@ -608,9 +606,10 @@ pub unsafe extern "system" fn dna_set(
                 )));
             }
             let given = std::slice::from_raw_parts(cells, count as usize);
+            let date_1904 = session.host().declared_date1904();
             let given = given
                 .iter()
-                .map(|cell| cell.calc())
+                .map(|cell| cell.calc_from(date_1904))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(bad)?;
             let given = CalcValue::array(
@@ -878,8 +877,8 @@ pub unsafe extern "system" fn dna_release(book: *mut Book, object: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dnacalc_formulas::functions::value::{Payload, terminated};
-    use dnacalc_formulas::functions::{Settings, dna_engine_free, dna_engine_new, dna_free, dna_processor};
+    use dnacalc_formulas::functions::value::{ARRAY, BOOL, Cells, DATE, NUMBER, Payload, RANGE, terminated};
+    use dnacalc_formulas::functions::{Settings, dna_call, dna_engine_free, dna_engine_new, dna_free, dna_processor};
     use dnacalc_formulas::{CallContext, dna_define, dna_formula_new, dna_formula_set, dna_formula_value};
     use std::ptr::null;
 
@@ -969,6 +968,150 @@ mod tests {
             assert_eq!(dna_get(second.cast(), a1.as_ptr(), &mut answer), 0);
             dna_free(answer);
             dna_engine_free(engine.cast());
+        }
+    }
+
+    /// An address without a sheet is one of the active sheet, as `Application.Range` takes it: after a sheet was added or
+    /// activated, and after the sheet the file was saved on was deleted (split-table of the reviewer's findings).
+    #[test]
+    fn an_address_without_a_sheet_and_the_object_model_mean_the_same_sheet() {
+        unsafe fn member(book: *mut Book, object: u64, name: &str, how: i32, given: &[Value]) -> Payload {
+            let (name, mut answer): (_, *const Table) = (terminated(name), null());
+            unsafe {
+                assert_eq!(dna_member(book, object, name.as_ptr(), how, given.as_ptr(), given.len() as u32, &mut answer), 0);
+                let cells = &(*answer).at;
+                let payload = if cells.rows * cells.columns == 0 { Payload { number: 0.0 } } else { (*cells.cells).payload };
+                dna_free(answer);
+                payload
+            }
+        }
+        unsafe fn both(book: *mut Book) -> [f64; 2] {
+            let (b2, mut answer): (_, *const Table) = (terminated("B2"), null());
+            let given = Value { kind: 2, state: 0, length: 2, payload: Payload { text: b2.as_ptr() } };
+            unsafe {
+                assert_eq!(dna_get(book, b2.as_ptr(), &mut answer), 0);
+                let own = (*(*answer).at.cells).payload.number;
+                dna_free(answer);
+                let range = member(book, 0, "Range", 0, &[given]).object;
+                [own, member(book, range, "Value2", 0, &[]).number]
+            }
+        }
+        unsafe fn enter(book: *mut Book, at: &str, entry: &str) {
+            let (at, entry) = (terminated(at), terminated(entry));
+            unsafe { assert_eq!(dna_enter(book, at.as_ptr(), entry.as_ptr()), 0) }
+        }
+        let (mut engine, mut book) = (std::ptr::null_mut(), std::ptr::null_mut());
+        unsafe {
+            assert_eq!(dna_engine_new(null(), &mut engine), 0);
+            assert_eq!(dna_workbook_new(engine, &mut book), 0);
+            enter(book, "B2", "29");
+            assert_eq!(both(book), [29.0, 29.0]);
+            let first = member(book, 0, "ActiveSheet", 0, &[]).object;
+            let active = member(book, 0, "ActiveWorkbook", 0, &[]).object;
+            let sheets = member(book, active, "Worksheets", 0, &[]).object;
+            let second = member(book, sheets, "Add", 2, &[]).object;
+            enter(book, "B2", "85");
+            assert_eq!(both(book), [85.0, 85.0], "a sheet that was added is active");
+            member(book, first, "Activate", 2, &[]);
+            assert_eq!(both(book), [29.0, 29.0]);
+            member(book, second, "Activate", 2, &[]);
+            assert_eq!(both(book), [85.0, 85.0]);
+            member(book, first, "Activate", 2, &[]);
+            member(book, first, "Delete", 2, &[]);
+            assert_eq!(both(book), [85.0, 85.0], "the sheet the workbook began with is gone");
+            dna_engine_free(engine);
+        }
+    }
+
+    fn typed(kind: u16, number: f64) -> Value {
+        Value { kind, state: 0, length: 0, payload: Payload { number } }
+    }
+
+    fn engine_from(date_1904: bool) -> *mut Engine {
+        let settings = Settings {
+            size: size_of::<Settings>() as u32,
+            date_1904: date_1904.into(),
+            locale: null(),
+            now: 0.0,
+            seed: 0,
+            processor: 0,
+            excel_version: 0,
+        };
+        let mut engine = std::ptr::null_mut();
+        assert_eq!(unsafe { dna_engine_new(&settings, &mut engine) }, 0);
+        engine
+    }
+
+    unsafe fn numbers(answer: *const Table) -> Vec<f64> {
+        unsafe {
+            let table = &(*answer).at;
+            let cells = std::slice::from_raw_parts(table.cells, (table.rows * table.columns) as usize);
+            let numbers = cells.iter().map(|cell| {
+                assert_eq!(cell.kind, NUMBER);
+                cell.payload.number
+            }).collect();
+            dna_free(answer);
+            numbers
+        }
+    }
+
+    /// Noon on 7 February 2026, six in the morning and the first day of 1904, given as dates, and a number.
+    #[test]
+    fn a_date_is_the_same_day_in_a_workbook_that_counts_from_1904() {
+        for date_1904 in [false, true] {
+            // The workbook has a calendar of its own, whatever the engine's is.
+            let engine = engine_from(!date_1904);
+            let mut book = std::ptr::null_mut();
+            let mut answer: *const Table = null();
+            let [cells, dates, days, first] = ["A1:B2", "C1", "D1", "A5"].map(terminated);
+            let given = [typed(DATE, 46_060.5), typed(DATE, 0.25), typed(DATE, 1462.0), typed(NUMBER, 46_060.5)];
+            unsafe {
+                assert_eq!(dna_workbook_new(engine, &mut book), 0);
+                let (active, setting) = (terminated("ActiveWorkbook"), terminated("Date1904"));
+                assert_eq!(dna_member(book, 0, active.as_ptr(), 0, null(), 0, &mut answer), 0);
+                let workbook = (*(*answer).at.cells).payload.object;
+                dna_free(answer);
+                let on = Value { kind: BOOL, state: 0, length: 0, payload: Payload { integer: date_1904.into() } };
+                assert_eq!(dna_member(book, workbook, setting.as_ptr(), 1, &on, 1, std::ptr::null_mut()), 0);
+
+                assert_eq!(dna_set(book, cells.as_ptr(), given.as_ptr(), 4), 0);
+                assert_eq!(dna_enter(book, dates.as_ptr(), terminated("=DATE(2026,2,7)+0.5").as_ptr()), 0);
+                assert_eq!(dna_enter(book, days.as_ptr(), terminated("=A1-C1").as_ptr()), 0);
+                let day = if date_1904 { 1462.0 } else { 0.0 };
+                assert_eq!(dna_get(book, cells.as_ptr(), &mut answer), 0);
+                assert_eq!(numbers(answer), [46_060.5 - day, 0.25, 1462.0 - day, 46_060.5]);
+                assert_eq!(dna_get(book, days.as_ptr(), &mut answer), 0);
+                assert_eq!(numbers(answer), [0.0]);
+                // The last day of 1903.
+                let early = typed(DATE, 1461.0);
+                assert_eq!(dna_set(book, first.as_ptr(), &early, 1), if date_1904 { BAD_ARGUMENT } else { 0 });
+                dna_engine_free(engine);
+            }
+        }
+    }
+
+    #[test]
+    fn a_date_is_the_same_day_for_a_function_that_counts_from_1904() {
+        for date_1904 in [false, true] {
+            let engine = engine_from(date_1904);
+            let mut formula = std::ptr::null_mut();
+            let mut answer: *const Table = null();
+            let [a1, year, text] = ["A1", "YEAR", "=YEAR(A1)"].map(terminated);
+            let date = typed(DATE, 46_060.5);
+            let table = Cells { rows: 1, columns: 1, cells: &date };
+            let range = Value { kind: RANGE, state: 0, length: 0, payload: Payload { array: &table } };
+            let array = Value { kind: ARRAY, state: 0, length: 0, payload: Payload { array: &table } };
+            unsafe {
+                assert_eq!(dna_formula_new(engine, text.as_ptr(), &mut formula), 0);
+                assert_eq!(dna_formula_set(formula, a1.as_ptr(), &date, 1), 0);
+                assert_eq!(dna_formula_value(formula, &mut answer), 0);
+                assert_eq!(numbers(answer), [2026.0]);
+                for given in [date, range, array] {
+                    assert_eq!(dna_call(engine, year.as_ptr(), &given, 1, &mut answer), 0);
+                    assert_eq!(numbers(answer), [2026.0]);
+                }
+                dna_engine_free(engine);
+            }
         }
     }
 }

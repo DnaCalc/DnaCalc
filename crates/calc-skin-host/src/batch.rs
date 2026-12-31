@@ -6,7 +6,7 @@ use calc_host::{
     PasteCellOptions, PasteMode, PasteOptionsRefusal, PasteSource, SeriesRefusal, SeriesStep, SortKey, SortOptions, EntryRoute, TypedEntry,
     prepare_column_visibility, prepare_fill_handle, prepare_fill_handle_choice, prepare_filter_toggle, prepare_paste,
     prepare_paste_column_widths,
-    prepare_numeric_series, prepare_paste_oriented, prepare_row_visibility, prepare_sort_rows,
+    prepare_numeric_series, prepare_paste_oriented, prepare_row_visibility, prepare_sort_rows_from,
     search::entry_text,
 };
 use calc_skin::grid::{Area, Key, Sheet};
@@ -215,6 +215,8 @@ pub(crate) struct Prepared {
     pub unconfirmed: bool,
     /// The cells that a paste on one worksheet writes over.
     pub pasted: Option<GridArea>,
+    /// Where the formulas of [`PreparedChange::Edits`] are copied, filled or sorted from.
+    pub shown_from: Vec<calc_host::ShownFrom>,
 }
 
 /// The sheet a page's tab command names. A very hidden sheet has no tab: only a macro reaches it.
@@ -844,6 +846,7 @@ fn prepare_grouped(
     let before = state.session().host().model().clone();
     let mut edits = Vec::new();
     let mut moves = Vec::new();
+    let mut shown_from = Vec::new();
     let mut preview = Preview {
         base, writes: Vec::new(), properties: Vec::new(), effects: Vec::new(),
         presentation: Vec::new(), warnings: Vec::new(), refusal: None,
@@ -875,6 +878,7 @@ fn prepare_grouped(
             PreparedChange::Paste(_, moved) => moves.push(moved),
             PreparedChange::Moves(_) => unreachable!("one sheet's plan"),
         }
+        shown_from.extend(next.shown_from);
         written.extend(next.preview.writes.iter().map(|write| write.at));
         preview.properties.extend(next.preview.properties);
         for warning in next.preview.warnings {
@@ -886,7 +890,7 @@ fn prepare_grouped(
     }
     preview.writes = crate::proposal::write_diffs(&before, &after, written.into_iter().filter_map(Key::cell));
     let change = if moves.is_empty() { PreparedChange::Edits(edits) } else { PreparedChange::Moves(moves) };
-    Ok(Prepared { change, preview, after, show: None, selection: None, copied: None, unconfirmed: false, pasted: None })
+    Ok(Prepared { change, preview, after, show: None, selection: None, copied: None, unconfirmed: false, pasted: None, shown_from })
 }
 
 /// The rectangle that holds `area` and `at`.
@@ -938,6 +942,7 @@ fn prepare_one(
     let mut warnings = Vec::new();
     let mut paste_plan = None;
     let mut pasted: Option<GridArea> = None;
+    let mut shown_from = Vec::new();
     let mut checked_copy = false;
     let mut names = Vec::new();
     let mut scenario_changes = Vec::new();
@@ -1469,9 +1474,9 @@ fn prepare_one(
                 ModelChange::ShowScenario { scenario } => {
                     require_current_model(request, base.model)?;
                     let held = state.session();
-                    let scenario = crate::inventory::worksheet_scenarios(
-                        held.host(), scenario.sheet,
-                    ).find(|entry| entry.name == scenario.name)
+                    let known: Vec<_> = crate::inventory::worksheet_scenarios(held.host(), scenario.sheet).collect();
+                    let scenario = scenario_place(known.iter().map(|entry| entry.name.as_str()), &scenario.name)
+                        .map(|place| &known[place])
                         .ok_or_else(|| invalid("The worksheet scenario is unavailable"))?;
                     for input in &scenario.inputs {
                         let text = String::from_utf16(input.value.utf16_code_units())
@@ -1590,7 +1595,7 @@ fn prepare_one(
                     let to = grid_area(*to)?;
                     let snapshot = match copied.snapshots.as_ref() {
                         [only] => only,
-                        layers => layers.iter().find(|layer| layer.area().sheet() == to.sheet())
+                        layers => layers.iter().find(|layer| layer.is_from_tab(state.session().host(), to.sheet()))
                             .ok_or_else(|| invalid("Select the worksheets you copied from."))?,
                     };
                     let plain = PasteCellOptions::default();
@@ -1670,6 +1675,7 @@ fn prepare_one(
                     if !ranges_with_metadata.contains(&target) {
                         ranges_with_metadata.push(target);
                     }
+                    shown_from.extend(plan.shown_from());
                     let pasted = plan.into_edits(host).map_err(excel)?;
                     // Format Painter brings the source's lock too (docs/research/protection-2026-12-22).
                     let painted = matches!(contents, PasteContents::Special { part: PastePart::Painted, .. });
@@ -1758,6 +1764,7 @@ fn prepare_one(
                     if !ranges_with_metadata.contains(&target) {
                         ranges_with_metadata.push(target);
                     }
+                    shown_from.extend(plan.shown_from());
                     edits.extend(plan.into_edits(host).map_err(excel)?);
                 }
                 ModelChange::ExtendFill { from, to, .. } | ModelChange::ExtendFillWithChoice { from, to, .. } => {
@@ -1782,6 +1789,7 @@ fn prepare_one(
                     if !ranges_with_metadata.contains(&to) {
                         ranges_with_metadata.push(to);
                     }
+                    shown_from.extend(plan.shown_from());
                     edits.extend(plan.into_edits(host).map_err(|reason| Refusal::Excel { reason })?);
                 }
                 ModelChange::FillSeries { selected, options, lists } => {
@@ -2393,14 +2401,21 @@ fn prepare_one(
                 ModelChange::ReapplyFilter { at } | ModelChange::ClearFilter { at } => {
                     require_current_model(request, base.model)?;
                     let at = cell(*at)?;
+                    if matches!(change, ModelChange::ReapplyFilter { .. }) {
+                        // Reapply sorts the rows of a table again.
+                        let held = state.session();
+                        let sorted = held.host().model().definitions().tables().iter().filter(|table| table.area.contains(at) && !table.sorted.is_empty());
+                        areas.extend(sorted.map(|table| table.area));
+                    }
                     // The Data tab's Clear and Reapply stay grey even where "Use AutoFilter" is ticked (commands.tsv).
                     may_filter(state.session().host(), at, true)?;
-                    let prepare = match change {
-                        ModelChange::ClearFilter { .. } => calc_host::prepare_filter_clear,
-                        _ => calc_host::prepare_filter_reapply,
-                    };
-                    edits.extend(prepare(state.session().host(), at)
-                        .map_err(|reason| Refusal::Excel { reason })?);
+                    let held = state.session(); let host = held.host();
+                    let (filtered, from) = match change {
+                        ModelChange::ClearFilter { .. } => calc_host::prepare_filter_clear(host, at).map(|edits| (edits, None)),
+                        _ => calc_host::prepare_filter_reapply_from(host, at),
+                    }.map_err(|reason| Refusal::Excel { reason })?;
+                    edits.extend(filtered);
+                    shown_from.extend(from);
                     filter_sheets.insert(at.sheet());
                 }
                 ModelChange::FilterByCell { at, by } => {
@@ -3133,11 +3148,14 @@ fn prepare_one(
                         CellFilter::Font => calc_host::MarkKind::Font,
                         CellFilter::Icon => calc_host::MarkKind::Icon,
                     };
-                    let (sorted, area) =
+                    let (sorted, from, area) =
                         calc_host::prepare_sort_on_top(host, selected, at, by, base.model.0)
                             .map_err(|reason| Refusal::Excel { reason })?;
                     edits.extend(sorted);
+                    shown_from.push(from);
                     areas.push(area);
+                    // The list remembers its sort, also when every row stays.
+                    filter_sheets.insert(area.sheet());
                     if !ranges_with_metadata.contains(&area) {
                         ranges_with_metadata.push(area);
                     }
@@ -3165,9 +3183,12 @@ fn prepare_one(
                         })
                     }).collect::<Result<Vec<_>, _>>()?;
                     let options = SortOptions { case_sensitive: *case_sensitive, custom_orders: orders.clone(), ..SortOptions::default() };
-                    edits.extend(prepare_sort_rows(host, selected, &keys, *header, base.model.0, &options)
-                        .map_err(|reason| Refusal::Excel { reason })?);
+                    let (sorted, from) = prepare_sort_rows_from(host, selected, &keys, *header, base.model.0, &options)
+                        .map_err(|reason| Refusal::Excel { reason })?;
+                    edits.extend(sorted);
+                    shown_from.push(from);
                     areas.push(selected);
+                    filter_sheets.insert(selected.sheet());
                     if !ranges_with_metadata.contains(&selected) {
                         ranges_with_metadata.push(selected);
                     }
@@ -3613,7 +3634,7 @@ fn prepare_one(
         }
         None => PreparedChange::Edits(edits),
     };
-    Ok(Prepared { change, preview, after, show, selection, copied: sheet_copy, unconfirmed, pasted })
+    Ok(Prepared { change, preview, after, show, selection, copied: sheet_copy, unconfirmed, pasted, shown_from })
 }
 
 fn prepare_entry(session: &HostSession, at: CellKey, text: &str) -> Result<Vec<CellEdit>, Refusal> {
@@ -3689,12 +3710,20 @@ fn scenario_name(name: &str) -> Result<String, Refusal> {
     Ok(calc_doc_model::value::fold_workbook_name(name))
 }
 
+/// The place of the scenario of this name among those of a worksheet. Capitals don't make another name, but a file may
+/// have two that differ only in them.
+fn scenario_place<'a>(mut names: impl Iterator<Item = &'a str> + Clone, name: &str) -> Option<usize> {
+    let folded = calc_doc_model::value::fold_workbook_name(name);
+    names.clone().position(|known| known == name)
+        .or_else(|| names.position(|known| calc_doc_model::value::fold_workbook_name(known) == folded))
+}
+
 fn edit_scenario(state: &State, scenario: &ScenarioRef, change: &ScenarioChange, edits: &mut Vec<CellEdit>) -> Result<Option<ModelPropertyDiff>, Refusal> {
     let (id, mut records) = scenario_records(state, scenario.sheet, edits)?;
     if records.unread != 0 {
         return Err(unavailable("dc-s2xup", "Editing unread Scenario Manager records"));
     }
-    let i = records.entries.iter().position(|record| record.name == scenario.name)
+    let i = scenario_place(records.entries.iter().map(|record| record.name.as_str()), &scenario.name)
         .ok_or_else(|| invalid("The worksheet scenario is unavailable"))?;
     // Anyone may add a scenario to a protected sheet; "Edit scenarios" is for those that prevent changes.
     if records.entries[i].locked && crate::inventory::scenarios_protected(state.session().host(), id) {
@@ -3702,7 +3731,7 @@ fn edit_scenario(state: &State, scenario: &ScenarioRef, change: &ScenarioChange,
     }
     match change {
         ScenarioChange::Rename { to } => {
-            if to == &scenario.name {
+            if *to == records.entries[i].name {
                 return Ok(None);
             }
             let folded = scenario_name(to)?;

@@ -25,7 +25,7 @@ const AT_ONCE: &[&str] = &[
 ];
 
 /// A person waits for these answers, and they may cover all of the workbook.
-const SURVEY: calc_skin::Budget = calc_skin::Budget {
+pub(super) const SURVEY: calc_skin::Budget = calc_skin::Budget {
     cells: 2_000_000,
     nodes: 32_768,
     edges: 2_000_000,
@@ -1109,8 +1109,20 @@ impl State {
             } else {
                 let stays = columns == 0 || item.lane_columns.is_some_and(|lane| columns <= lane);
                 let place = move |to: Result<Key, String>| {
-                    if let Err(reason) = to.and_then(|to| self.reshape(&item, at, to, columns, entry.text, named)) {
-                        self.session.refuse(calc_skin::Refusal::Invalid { reason });
+                    let refuse = move |reason| self.session.refuse(calc_skin::Refusal::Invalid { reason });
+                    match to {
+                        Ok(to) if to != at => self.label_of(&item.clone(), at, move |label| {
+                            if self.session.edit().is_none_or(|now| now.at != at || now.text != edit.text) {
+                                return;
+                            }
+                            if let Err(reason) = self.reshape(&item, at, label, to, columns, entry.text, named) {
+                                refuse(reason);
+                            }
+                        }),
+                        Ok(to) => if let Err(reason) = self.reshape(&item, at, None, to, columns, entry.text, named) {
+                            refuse(reason);
+                        },
+                        Err(reason) => refuse(reason),
                     }
                 };
                 if stays {
@@ -1123,24 +1135,43 @@ impl State {
         Ok(())
     }
 
-    /// Enters the text at `to` for a result of another shape, and lets the cell's name follow.
-    fn reshape(self, item: &Item, from: Key, to: Key, columns: u32, text: String, after: impl FnOnce() + 'static) -> Result<(), String> {
+    /// The cell that labels the result at `from`: the one to its left, if it still holds the words of the result's name. After
+    /// a column was inserted, or for a result that was named later, another cell can stand there.
+    fn label_of(self, item: &Item, from: Key, done: impl FnOnce(Option<Key>) + 'static) {
+        let Some(name) = item.output_name.clone().filter(|_| item.lane_columns.is_none() && from.3 > 1) else {
+            return done(None);
+        };
+        let left = Key(from.0, from.1, from.2, from.3 - 1);
+        let question = query::Cells { interest: calc_skin::Interest::Area(Area(left, left)) };
+        self.author.asking.set(true);
+        self.session.ask_once(question, move |answer| {
+            self.author.asking.set(false);
+            // Only what the workbook holds now may be cleared.
+            let answer = answer.ok().filter(|answer| self.session.stamp().is_some_and(|now| now.model == answer.stamp.model));
+            let label = answer.and_then(|answer| answer.body.cells.into_iter().find(|cell| cell.at == left))
+                .is_some_and(|cell| dna_kit::named_line::is_label(&cell.input, &name));
+            done(label.then_some(left));
+        });
+    }
+
+    /// Enters the text at `to` for a result of another shape, and lets the cell's name follow. `label` goes with the old place.
+    #[expect(clippy::too_many_arguments, reason = "one move, asked for in one place")]
+    fn reshape(self, item: &Item, from: Key, label: Option<Key>, to: Key, columns: u32, text: String, after: impl FnOnce() + 'static) -> Result<(), String> {
         let snapshot = self.snapshot()?;
         let mut chain = snapshot.chain.clone();
         let own = chain.cells.iter_mut().find(|own| own.id == item.id).ok_or("This cell has been removed from the Notebook.")?;
         if to != from || columns > 0 {
             own.lane_columns = (columns > 0).then_some(columns.max(item.lane_columns.unwrap_or(0)));
         }
+        let name = own.output_name.clone();
         let source = author::target(to, columns);
         let mut changes = Vec::new();
         if to != from {
-            let label = item.output_name.is_some() && item.lane_columns.is_none() && from.3 > 1;
-            let first = if label { Key(from.0, from.1, from.2, from.3 - 1) } else { from };
-            changes.push(Change::Model(ModelChange::ClearContents { areas: vec![Area(first, from)] }));
+            changes.push(Change::Model(ModelChange::ClearContents { areas: vec![Area(label.unwrap_or(from), from)] }));
         }
         changes.push(Change::Model(ModelChange::Enter { at: to, text, over: false }));
         changes.push(bind(item.id, source.clone()));
-        if let Some(name) = &item.output_name {
+        if let Some(name) = &name {
             let sheet = author::sheet_name(self.session, Sheet(to.0, to.1))?;
             changes.push(author::define(name, &sheet, to, columns, true));
         }

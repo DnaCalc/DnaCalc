@@ -333,6 +333,11 @@ fn criterion_text(host: &HostState, at: CellKey, value: &crate::value::CalcValue
 /// Prepares Reapply for the table that holds `at`, or else for the worksheet's AutoFilter. A table sorts the rows that
 /// stay visible once more, as it was sorted last.
 pub fn prepare_filter_reapply(host: &HostState, at: CellKey) -> Result<Vec<CellEdit>, String> {
+    prepare_filter_reapply_from(host, at).map(|(edits, _)| edits)
+}
+
+/// [`prepare_filter_reapply`], and where the formulas of the rows it sorts come from.
+pub fn prepare_filter_reapply_from(host: &HostState, at: CellKey) -> Result<(Vec<CellEdit>, Option<crate::ShownFrom>), String> {
     let mut edits = prepare_filter_at(host, at, FilterChange::Reapply, "reapply")?;
     let tables = host.model().definitions().tables();
     let Some((table, filter)) = tables
@@ -340,7 +345,7 @@ pub fn prepare_filter_reapply(host: &HostState, at: CellKey) -> Result<Vec<CellE
         .filter(|table| table.area.contains(at))
         .find_map(|table| Some((table, table.filter.as_ref()?)))
     else {
-        return Ok(edits);
+        return Ok((edits, None));
     };
     let filtered = edits
         .iter()
@@ -351,11 +356,11 @@ pub fn prepare_filter_reapply(host: &HostState, at: CellKey) -> Result<Vec<CellE
         .unwrap_or(filter)
         .filtered_rows
         .clone();
-    let mut sorted = crate::actions::prepare_sort_again(host, table, &filtered)?;
+    let Some((mut sorted, from)) = crate::actions::prepare_sort_again(host, table, &filtered)? else { return Ok((edits, None)) };
     // The sort leaves the tables' definitions as they are, but for a sort it remembers, which stays the same here.
     sorted.retain(|edit| !matches!(edit, CellEdit::Tables(_)));
     edits.extend(sorted);
-    Ok(edits)
+    Ok((edits, Some(from)))
 }
 
 /// Prepares Clear for the table that holds `at`, or else for the worksheet's AutoFilter: the criteria go, the
@@ -944,17 +949,25 @@ impl<P> CustomTerm<P> {
             return None;
         }
         let own: Vec<char> = own.to_lowercase().chars().collect();
-        Some(if self.typed { own == self.value } else { matches_pattern(&self.value, &own) } == equal)
+        // Without a `*` or `?` a `~` is a `~`, as for COUNTIF.
+        let literal = self.typed || !self.value.iter().any(|unit| matches!(unit, '*' | '?'));
+        Some(if literal { own == self.value } else { matches_pattern(&self.value, &own) } == equal)
     }
 }
 
-/// Whether `text` is as `pattern` says, in which `*` is any characters, `?` is one, and `~` takes the next as it is.
+/// Whether `text` is as `pattern` says, in which `*` is any characters, `?` is one, and `~` takes the next as it is; one at
+/// the end is nothing.
 fn matches_pattern(pattern: &[char], text: &[char]) -> bool {
     // The places in the pattern that the text read so far may lead to.
     let after_stars = |mut places: BTreeSet<usize>| {
         let mut from: Vec<usize> = places.iter().copied().collect();
         while let Some(place) = from.pop() {
-            if pattern.get(place) == Some(&'*') && places.insert(place + 1) {
+            let nothing = match pattern.get(place) {
+                Some('*') => true,
+                Some('~') => place + 1 == pattern.len(),
+                _ => false,
+            };
+            if nothing && places.insert(place + 1) {
                 from.push(place + 1);
             }
         }
@@ -965,7 +978,7 @@ fn matches_pattern(pattern: &[char], text: &[char]) -> bool {
         let next = places.iter().filter_map(|&place| match pattern.get(place)? {
             '*' => Some(place),
             '?' => Some(place + 1),
-            '~' if place + 1 < pattern.len() => (pattern[place + 1] == *unit).then_some(place + 2),
+            '~' => (pattern.get(place + 1) == Some(unit)).then_some(place + 2),
             own => (own == unit).then_some(place + 1),
         });
         places = after_stars(next.collect());
@@ -1484,7 +1497,17 @@ pub fn prepare_filter_header(
         (None, None) => return Err("Select an AutoFilter header first".into()),
     };
     let listed = collect_filter_values(host, filter, table, at.column())?;
-    prepare_filter_criteria(host, at, Some(menu::chosen_criteria(&listed.values, values, blank)))
+    let held = filter.columns.get(&at.column()).filter(|held| {
+        let chosen: BTreeSet<&str> = values.iter().map(String::as_str).collect();
+        // The boxes as the filter ticks them say nothing new. Read as choices they could say more than it does: a date
+        // that it lets through by its text would be chosen as a date, or with its whole year.
+        matches!(held, FilterCriteria::Values { .. } | FilterCriteria::Dates { .. })
+            && listed.values.iter().all(|value| value.chosen == chosen.contains(value.text.as_str()))
+            && chosen.iter().all(|text| listed.values.iter().any(|value| value.text == *text))
+            && (!listed.has_blank || listed.blank == blank)
+    });
+    let criteria = held.cloned().unwrap_or_else(|| menu::chosen_criteria(&listed.values, values.clone(), blank));
+    prepare_filter_criteria(host, at, Some(criteria))
 }
 
 /// Distinct texts the cells show, including rows excluded by other columns. A cell without a
@@ -1586,7 +1609,8 @@ pub(crate) fn read_filter_values(host: &HostState, f: &AutoFilter, column: u32, 
     };
     // A filter does not tell small letters from capitals, so one entry stands for both. Nor does it regard spaces at
     // the end of a text: Excel's slicer has one button for "x" and "x " (16.0.20625, 25 December 2026, dc-p1ef1.11).
-    let mut values: BTreeMap<(u8, String), (f64, FilterValue)> = BTreeMap::new();
+    // The file keeps only the text, so the number 7 and the text 7 are one entry too. A date is another.
+    let mut values: BTreeMap<(bool, String), (u8, f64, FilterValue)> = BTreeMap::new();
     let mut has_blank = false;
     let mut timed = BTreeSet::new();
     let (mut texts, mut numbers, mut dates) = (0, 0, 0);
@@ -1634,13 +1658,18 @@ pub(crate) fn read_filter_values(host: &HostState, f: &AutoFilter, column: u32, 
                     (1, 0.0)
                 }
             };
-            match values.entry((kind, text.to_lowercase())) {
+            match values.entry((!date.is_empty(), text.to_lowercase())) {
                 Entry::Occupied(mut held) => {
-                    held.get_mut().1.chosen |= chosen;
-                    held.get_mut().1.has_data |= has_data;
+                    let (first, size, value) = held.get_mut();
+                    value.chosen |= chosen;
+                    value.has_data |= has_data;
+                    // It stands where the number stands.
+                    if kind < *first {
+                        (*first, *size) = (kind, number);
+                    }
                 }
                 Entry::Vacant(place) => {
-                    place.insert((number, FilterValue { text, label, chosen, date, has_data }));
+                    place.insert((kind, number, FilterValue { text, label, chosen, date, has_data }));
                 }
             }
         } else {
@@ -1649,7 +1678,8 @@ pub(crate) fn read_filter_values(host: &HostState, f: &AutoFilter, column: u32, 
             blank_has_data |= has_data;
         }
     }
-    let mut values: Vec<_> = values.into_iter().collect();
+    let mut values: Vec<_> = values.into_iter().map(|((_, text), (kind, number, value))| ((kind, text), (number, value))).collect();
+    values.sort_by(|(a, _), (b, _)| a.cmp(b));
     // A cell can hold as its text what stands for a date here; the date then gets a text that no other entry has.
     let typed: BTreeSet<String> = values.iter().filter(|(_, (_, value))| value.date.is_empty()).map(|((_, text), _)| text.clone()).collect();
     for (_, (_, value)) in values.iter_mut().filter(|(_, (_, value))| !value.date.is_empty()) {

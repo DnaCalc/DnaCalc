@@ -139,6 +139,54 @@ enum Source {
     Rule(calc_value::SheetId, usize, usize),
     /// A data validation of a sheet; the second formula with `true`.
     Validation(calc_value::SheetId, usize, bool),
+    /// What an object on a sheet shows or is linked to, by its place in [`Drawn::texts`].
+    Drawn(calc_value::SheetId, DrawnKind, usize),
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum DrawnKind {
+    Controls,
+    Sparklines,
+    Shapes,
+}
+/// The objects of one kind on a sheet.
+enum Drawn {
+    Controls(Vec<calc_doc_model::FormControl>),
+    Sparklines(Vec<calc_doc_model::SparklineGroup>),
+    Shapes(Vec<calc_doc_model::Shape>),
+}
+impl Drawn {
+    const KINDS: [DrawnKind; 3] = [DrawnKind::Controls, DrawnKind::Sparklines, DrawnKind::Shapes];
+
+    fn of(model: &ModelRoot, sheet: calc_value::SheetId, kind: DrawnKind) -> Self {
+        let definitions = model.definitions();
+        match kind {
+            DrawnKind::Controls => Self::Controls(definitions.controls(sheet).to_vec()),
+            DrawnKind::Sparklines => Self::Sparklines(definitions.sparklines(sheet).to_vec()),
+            DrawnKind::Shapes => Self::Shapes(definitions.shapes(sheet).to_vec()),
+        }
+    }
+
+    /// The links and lists of the controls, the data and dates of the sparklines, or the links of the text boxes.
+    fn texts(&mut self) -> Vec<&mut String> {
+        match self {
+            Self::Controls(controls) => {
+                controls.iter_mut().flat_map(|control| [&mut control.link, &mut control.range]).flatten().collect()
+            }
+            Self::Sparklines(groups) => groups
+                .iter_mut()
+                .flat_map(|group| group.sparklines.iter_mut().map(|line| &mut line.data).chain(&mut group.dates))
+                .collect(),
+            Self::Shapes(shapes) => shapes.iter_mut().flat_map(calc_doc_model::Shape::text_links_mut).collect(),
+        }
+    }
+
+    fn operation(self, sheet: calc_value::SheetId) -> WorkbookOp {
+        match self {
+            Self::Controls(controls) => WorkbookOp::SetControls { sheet, controls },
+            Self::Sparklines(groups) => WorkbookOp::SetSparklines { sheet, groups },
+            Self::Shapes(shapes) => WorkbookOp::SetShapes { sheet, shapes },
+        }
+    }
 }
 struct Checked {
     source: Source,
@@ -193,6 +241,7 @@ fn text_at(model: &ModelRoot, source: Source) -> Option<String> {
             let rule = model.definitions().validations(sheet).get(rule)?;
             if second { rule.formula2.clone() } else { rule.formula1.clone() }
         }
+        Source::Drawn(sheet, kind, text) => Drawn::of(model, sheet, kind).texts().get(text).map(|text| (*text).clone()),
     }
 }
 impl EngineState {
@@ -291,6 +340,16 @@ impl EngineState {
                         let anchor = rule.areas.first().and_then(|&(row, column, _, _)| CellKey::new(sheet.id(), row, column).ok());
                         let anchor = anchor.ok_or(Error::NotModelled("A data validation has no evaluation anchor"))?;
                         push_source(&mut sources, (Source::Validation(sheet.id(), r, second), anchor))?;
+                    }
+                }
+            }
+        }
+        for sheet in model.sheets() {
+            for kind in Drawn::KINDS {
+                for (index, text) in Drawn::of(model, sheet.id(), kind).texts().into_iter().enumerate() {
+                    if relevant(text) {
+                        let anchor = CellKey::new(sheet.id(), 1, 1).expect("A1 is in the grid");
+                        push_source(&mut sources, (Source::Drawn(sheet.id(), kind, index), anchor))?;
                     }
                 }
             }
@@ -463,6 +522,7 @@ impl EngineState {
         let mut operations = vec![WorkbookOp::RestoreNames(names)];
         let mut rules = BTreeMap::new();
         let mut validations = BTreeMap::new();
+        let mut drawn = BTreeMap::new();
         for (source, text) in rewrites {
             match source {
                 Source::Cell(at) => {
@@ -499,6 +559,13 @@ impl EngineState {
                     let slot = if second { &mut rules[r].formula2 } else { &mut rules[r].formula1 };
                     *slot = Some(text);
                 }
+                Source::Drawn(sheet, kind, index) => {
+                    let objects = drawn.entry((sheet, kind)).or_insert_with(|| Drawn::of(model, sheet, kind));
+                    let mut texts = objects.texts();
+                    let slot = texts.get_mut(index).ok_or(Error::NotModelled("An object on a sheet lost its link"))?;
+                    let sign = if slot.starts_with('=') { "=" } else { "" };
+                    **slot = format!("{sign}{text}");
+                }
                 Source::Name(_) => {}
             }
         }
@@ -512,6 +579,7 @@ impl EngineState {
                 .into_iter()
                 .map(|(sheet, rules)| WorkbookOp::SetValidations { sheet, rules }),
         );
+        operations.extend(drawn.into_iter().map(|((sheet, _), objects)| objects.operation(sheet)));
         let candidate = model
             .apply(&OpBatch {
                 base: model.revision(),

@@ -1,5 +1,73 @@
 use super::*;
-use calc_skin::{Batch, Change, ModelChange, NameChange, NameScope};
+use calc_skin::{Batch, Change, InventoryItem, InventoryKind, ModelChange, NameChange, NameScope};
+
+/// The names that the results of the Notebook have in the workbook. A name can be renamed, deleted or given to
+/// something else outside the Notebook, which keeps only the name it gave.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Current {
+    /// There are too many names to read: the Notebook goes by the names it gave.
+    Unknown,
+    Reading,
+    /// The results whose name is another one now, or none.
+    Changed(BTreeMap<AnchorId, Option<String>>),
+}
+
+impl Current {
+    pub(super) fn correct(&self, chain: &mut Chain) {
+        let Self::Changed(names) = self else { return };
+        for item in &mut chain.cells {
+            if let Some(name) = names.get(&item.id) {
+                item.output_name = name.clone();
+            }
+        }
+    }
+}
+
+pub(super) fn follow(session: Session, part: Watch<query::ViewPartOf>) -> Memo<Current> {
+    let watch = session.watch_with_budget(query::Inventory { kinds: vec![InventoryKind::Names] }, super::commands::SURVEY);
+    Memo::new(move |_| {
+        let snapshot = snapshot(session, part).ok();
+        let named: Vec<_> = snapshot.iter().flat_map(|snapshot| {
+            snapshot.chain.cells.iter()
+                .filter(|item| item.owns_cell())
+                .filter_map(|item| Some((item.id, item.output_name.clone()?, snapshot.source(item.id).and_then(first_cell))))
+        }).collect();
+        if named.is_empty() {
+            return Current::Changed(BTreeMap::new());
+        }
+        let answer = match session.read(watch) {
+            Live::Ready(answer) => answer,
+            Live::Idle | Live::Loading | Live::Outdated => return Current::Reading,
+            Live::Refused(_) => return Current::Unknown,
+        };
+        let names: Vec<(String, String)> = answer.body.into_iter().filter_map(|item| match item {
+            InventoryItem::Name { scope: NameScope::Workbook, name, formula, .. } => Some((name, place(&formula))),
+            _ => None,
+        }).collect();
+        Current::Changed(named.into_iter().filter_map(|(id, given, at)| {
+            let own = names.iter().find(|(name, _)| name.to_lowercase() == given.to_lowercase());
+            let name = match at {
+                Some(at) => {
+                    let sheet = author::sheet_name(session, Sheet(at.0, at.1)).ok()?;
+                    let cell = place(&format!("={sheet}!${}${}", calc_skin::address::column_letters(at.3), at.2));
+                    own.filter(|(_, to)| *to == cell).or_else(|| names.iter().find(|(_, to)| *to == cell))
+                }
+                // The cell was deleted. Its name is kept for the formulas that read it.
+                None => own.filter(|(_, to)| to.contains("#ref!")),
+            }.map(|(name, _)| name.clone());
+            (name.as_ref() != Some(&given)).then_some((id, name))
+        }).collect())
+    })
+}
+
+/// The cell a definition stands for, or whose spill it stands for, without the quotes of the worksheet's name.
+fn place(formula: &str) -> String {
+    let formula = formula.trim_end_matches('#').to_lowercase();
+    match formula.strip_prefix("='").and_then(|rest| rest.rsplit_once("'!")) {
+        Some((sheet, cell)) => format!("={}!{cell}", sheet.replace("''", "'")),
+        None => formula,
+    }
+}
 
 pub(super) fn change(change: NameChange) -> Change {
     Change::Model(ModelChange::Name {

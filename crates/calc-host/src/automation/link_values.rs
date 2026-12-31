@@ -8,6 +8,30 @@ fn refused() -> AutoError {
     AutoError::excel(1004, "Application-defined or object-defined error")
 }
 
+/// Takes in what the workbooks show that `session` is linked to, and calculates what reads it. Whether anything changed.
+fn take_links_in(session: &mut HostSession) -> bool {
+    // What its formulas read is known once they are calculated, as they may not be yet when it was only opened.
+    let calculated = calculate_to_the_end(session);
+    if !session.follow_links() {
+        return calculated;
+    }
+    if session.host().calc_mode() != crate::CalcMode::Manual {
+        let calculate = crate::SkinIntent::Calculate { scope: crate::CalcScope::Workbook, selection: crate::EvalSelection::DirtyAndVolatile };
+        session.dispatch_from(crate::CommandIngress::Automation, calculate);
+        calculate_to_the_end(session);
+    }
+    true
+}
+
+/// Calculates what waits, up to an answer from outside. Whether anything did.
+fn calculate_to_the_end(session: &mut HostSession) -> bool {
+    let waits = session.has_pending_calculation();
+    while session.has_pending_calculation()
+        && matches!(session.advance_calculation(), crate::HostProgress::Calculating { .. } | crate::HostProgress::Published(_))
+    {}
+    waits
+}
+
 impl WorkbookAutomation {
     pub(super) fn register_link_values(handlers: &mut Handlers<Self>) {
         handlers.on("Workbook", "UpdateLink", Method, |m, t, c| {
@@ -60,12 +84,37 @@ impl WorkbookAutomation {
         if !self.runtime().open_providers.has_links(own) {
             return;
         }
+        // Not while a worksheet function runs: nothing can be taken in then.
+        if !self.with_access(|access| Ok(matches!(access, Access::Session(..)))).is_ok_and(|open| open) {
+            return;
+        }
+        self.follow_links_beside(own);
         let behind = self.with_access(|access| Ok(matches!(access, Access::Session(session, _) if session.links_behind())));
         if behind.is_ok_and(|behind| behind) {
             // Where the workbook cannot be written now, as while it calculates, the next call finds it still behind.
             let _ = self.with_write(|session| {
                 if session.follow_links() { self.calculate_volatile(session, call) } else { Ok(AutoValue::Empty) }
             });
+        }
+    }
+
+    /// The same for the other open workbooks: a link of workbook `own` can go through them, and through more than one.
+    fn follow_links_beside(&self, own: u64) {
+        let runtime = self.runtime();
+        let mut linked = runtime.open_beside(Some(own));
+        linked.retain(|book| runtime.open_providers.has_links(book.id));
+        // Each round takes a value one workbook further. Those that read each other end with the last round.
+        for _ in 0..linked.len() {
+            let mut any = false;
+            for book in &linked {
+                // One that is calculating now is left alone; a later call finds it still behind.
+                if book.look(HostSession::links_behind) == Some(true) {
+                    any |= book.change(take_links_in) == Some(true);
+                }
+            }
+            if !any {
+                break;
+            }
         }
     }
 

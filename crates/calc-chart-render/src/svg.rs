@@ -1115,6 +1115,7 @@ fn modern_frame(svg: &mut String, chart: &ChartView, area: Area, [low, high]: [f
         names,
     };
     let Frame { x0, x1, y0, y1, .. } = frame;
+    plot_look(svg, chart, [x0, x1, y0, y1]);
     let ticks = frame.scale.ticks();
     if let Some(axis) = axis {
         let minor = minor_ticks(chart, axis.id, &frame.scale);
@@ -2850,6 +2851,11 @@ fn short_name(name: &str, size: f64, room: f64, rows: usize) -> String {
 /// The plot area's own fill and outline, behind its gridlines.
 fn plot_background(svg: &mut String, chart: &ChartView, (x0, y0): (f64, f64), (x1, y1): (f64, f64)) {
     note("plot-inside", [x0, y0, x1 - x0, y1 - y0]);
+    plot_look(svg, chart, [x0, x1, y0, y1]);
+}
+
+/// The same, for a plot whose place does not follow from the room of its axes' labels.
+fn plot_look(svg: &mut String, chart: &ChartView, [x0, x1, y0, y1]: [f64; 4]) {
     let paint = &chart.plot_paint;
     let fill = paint.fill.as_ref().filter(|_| !paint.no_fill);
     let line = paint.line.as_ref().filter(|_| !paint.no_line);
@@ -3087,13 +3093,16 @@ fn category_marks(
             })
             .collect()
     };
-    // The category axis' own gridlines stand between the categories.
-    if layout.is_none_or(|l| l.names) && let Some(stroke) = gridline_stroke(chart, category_axis, false) {
-        for p in edges_of_bands() {
+    // The minor marks of the category axis stand at the categories themselves.
+    let at_categories = || -> Vec<f64> { if at_edges { Vec::new() } else { (0..count).map(middle_of).collect() } };
+    // Its own gridlines stand between the categories, and the minor ones where its minor marks do.
+    for minor in [true, false] {
+        let Some(stroke) = gridline_stroke(chart, category_axis, minor).filter(|_| layout.is_none_or(|l| l.names)) else { continue };
+        for p in if minor { at_categories() } else { edges_of_bands() } {
             let (from, to) = if horizontal { ((x0, p), (x1, p)) } else { ((p, y0), (p, y1)) };
             let _ = write!(
                 svg,
-                "<line data-dnacalc=\"chart-gridline\" data-axis=\"{category_axis}\" data-minor=\"false\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" {stroke}/>",
+                "<line data-dnacalc=\"chart-gridline\" data-axis=\"{category_axis}\" data-minor=\"{minor}\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" {stroke}/>",
                 from.0, from.1, to.0, to.1
             );
         }
@@ -3207,10 +3216,8 @@ fn category_marks(
     }
     if layout.is_none_or(|l| l.names) {
         let between = edges_of_bands();
-        // The minor marks stand at the categories themselves.
-        let minor: Vec<f64> = if at_edges { Vec::new() } else { (0..count).map(middle_of).collect() };
         let (from, to, outward) = if horizontal { ((zero, y0), (zero, y1), -1.) } else { ((x0, zero), (x1, zero), 1.) };
-        axis_svg(&mut axes_svg, chart, category_axis, from, to, [&between, &minor], outward);
+        axis_svg(&mut axes_svg, chart, category_axis, from, to, [&between, &at_categories()], outward);
     }
     // Lines and their markers lie over the axes; columns, bars and areas stand on them.
     if matches!(plot.kind, ChartKind::Line) {
@@ -3394,7 +3401,7 @@ fn category_marks(
                 let close = if n >= 3 { at(n - 1) } else { None };
                 match (open, close) {
                     (Some(o), Some(c)) if plot.up_down_bars => {
-                        let (top, bottom) = (value_at(o.max(c)), value_at(o.min(c)));
+                        let (top, bottom) = (value_at(o).min(value_at(c)), value_at(o).max(value_at(c)));
                         let (paint, fill) = if c >= o { (&plot.up_paint, "FFFFFF") } else { (&plot.down_paint, "595959") };
                         let edge = up_down_edge(paint);
                         let _ = write!(
@@ -3461,7 +3468,7 @@ fn category_marks(
             if plot.up_down_bars && plot.kind == ChartKind::Line && points.len() > 1
                 && let (Some(open), Some(close)) = (end(points.first()), end(points.last()))
             {
-                let (top, foot, wide) = (value_at(open.max(close)), value_at(open.min(close)), band / 2.5);
+                let (top, foot, wide) = (value_at(open).min(value_at(close)), value_at(open).max(value_at(close)), band / 2.5);
                 let (paint, fill) = if close >= open { (&plot.up_paint, "FFFFFF") } else { (&plot.down_paint, "595959") };
                 let edge = up_down_edge(paint);
                 let _ = write!(svg, "<rect data-dnacalc=\"chart-up-down-bar\" data-point=\"{j}\" x=\"{:.1}\" y=\"{top:.1}\" width=\"{wide:.1}\" height=\"{:.1}\" {}/>", x - wide / 2., (foot - top).max(0.75), filled(&edge, Some(&edge), fill));
@@ -3711,6 +3718,7 @@ fn treemap_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
     let Some(series) = plot.series.first() else { return };
     let roots = hierarchy(series);
     let room = font_pixels(chart) / 11.;
+    plot_look(svg, chart, [area.left, area.right, area.top, area.bottom]);
     /// Draws `tiles` in `rect` under the `above` names that already stand at the head of its first tile.
     #[allow(clippy::too_many_arguments)]
     fn place(svg: &mut String, chart: &ChartView, series: &calc_host::chart::SeriesView, tiles: &[Tile], rect: Rect, root: Option<usize>, above: usize, room: f64) {
@@ -3765,6 +3773,7 @@ fn sunburst_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Ar
     }
     let (cx, cy) = ((area.left + area.right) / 2.0, (area.top + area.bottom) / 2.0);
     let radius = ((area.right - area.left).min(area.bottom - area.top) / 2.0 - 4.0).max(10.0);
+    plot_look(svg, chart, [area.left, area.right, area.top, area.bottom]);
     // Excel (dw3 Windows item 7): centre hole counts as one equal band beside the hierarchy rings.
     let step = radius / (rings + 1) as f64;
     let point = |r: f64, turn: f64| {
@@ -4027,6 +4036,7 @@ fn funnel_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area
     let names = modern_axis(chart, "catAx", "l");
     let room = if names.is_some_and(|id| axis_named(chart, id)) { 60.0 } else { 0.0 };
     let (x0, x1, y0, y1) = (area.left + room, area.right, area.top, area.bottom);
+    plot_look(svg, chart, [x0, x1, y0, y1]);
     // Excel draws no gridlines on a funnel, although its file and its object model can have them.
     if names.is_some_and(|id| axis_drawn(chart, id)) {
         modern_axis_line(svg, [x0, x0, y0, y1]);
@@ -4054,7 +4064,7 @@ fn funnel_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area
         if let Some(text) = label_text(series, j, v, None, &series.name) {
             let _ = write!(
                 svg,
-                "<text data-dnacalc=\"chart-data-label\" data-point=\"{j}\" x=\"{middle:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"#FFFFFF\">{}</text>",
+                "<text data-dnacalc=\"chart-data-label\" data-series=\"0\" data-point=\"{j}\" x=\"{middle:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"#FFFFFF\">{}</text>",
                 y + band / 2.0 + 4.0,
                 escape(&text)
             );
@@ -4091,6 +4101,7 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
     let angle = |j: usize| (-90.0 + 360.0 * j as f64 / count as f64).to_radians();
     let at = |t: f64, j: usize| (cx + radius * t * angle(j).cos(), cy + radius * t * angle(j).sin());
     let fraction = |v: f64| scale.position(v);
+    plot_look(svg, chart, [area.left, area.right, area.top, area.bottom]);
     // Rings and spokes.
     if let Some(stroke) = gridline_stroke(chart, value_axis, true) {
         for t in minor_ticks(chart, value_axis, &scale).into_iter().filter_map(fraction) {
@@ -4189,6 +4200,7 @@ fn pie_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: &Area, 
     let area = &pie_room(chart, area);
     note("pie", [area.left, area.top, area.right - area.left, area.bottom - area.top]);
     if let (Some(second), Some(series)) = (&plot.second, plot.series.first()) {
+        plot_look(svg, chart, [area.left, area.right, area.top, area.bottom]);
         return pie_and_second(svg, chart, plot, (series, second), area, offset);
     }
     let doughnut = plot.kind == ChartKind::Doughnut;
@@ -4209,6 +4221,10 @@ fn pie_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: &Area, 
     let outer = ((area.right - area.left).min(area.bottom - area.top) / 2.0 / (1. + common)).max(1.0);
     let whole = outer * (1. + common);
     note("pie", [cx - whole, cy - whole, 2. * whole, 2. * whole]);
+    // Of several rings in one chart, the first one brings it.
+    if offset == 0 {
+        plot_look(svg, chart, [cx - whole, cx + whole, cy - whole, cy + whole]);
+    }
     let inner = if doughnut { outer * plot.hole } else { 0.0 };
     let ring = (outer - inner) / rings.len().max(1) as f64;
     let mut labels = String::new();
@@ -4299,7 +4315,7 @@ fn pie_and_second(
                 svg.push_str("/>");
                 if let Some(text) = label_text(series, *at, value, Some(shown_share(chart, series, *at, value / whole)), &series.name) {
                     let _ = write!(
-                        labels, "<text data-dnacalc=\"chart-data-label\" data-point=\"{at}\" x=\"{sx:.1}\" y=\"{:.1}\" text-anchor=\"middle\"{}>{}</text>",
+                        labels, "<text data-dnacalc=\"chart-data-label\" data-series=\"{offset}\" data-point=\"{at}\" x=\"{sx:.1}\" y=\"{:.1}\" text-anchor=\"middle\"{}>{}</text>",
                         y + height / 2. + 4., label_look(series, *at), escape(&text)
                     );
                 }
@@ -4369,7 +4385,8 @@ fn pie_ring(
             .map_or((x, y), |[_, _, width, height]| (within(x, half_width, width), within(y, half_height, height)));
         let _ = write!(
             labels,
-            "<text data-dnacalc=\"chart-data-label\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\"{}{}>{}</text>",
+            "<text data-dnacalc=\"chart-data-label\" data-series=\"{}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\"{}{}>{}</text>",
+            k + offset,
             y + letters.0 * 0.34,
             label_look(series, j),
             leader_of(series, j, (cx + reach * middle.cos(), cy + reach * middle.sin()), &[cx, cy, hole, r, angle, sweep]),
@@ -4587,19 +4604,16 @@ fn label_text(series: &calc_host::chart::SeriesView, j: usize, value: f64, share
     // An empty cell of the range leaves its place empty, and one beyond the range has none.
     let cell = || series.label_cells.get(j).map(|cell| cell.clone().unwrap_or_default());
     let size = || series.sizes.get(j).copied().flatten().map(|size| label(size, 0.0));
-    if let Some(mut shown) = shown_cell(series, j) {
-        if labels.fields {
-            for (field, text) in [
-                ("[CELLRANGE]", cell()), ("[SERIESNAME]", Some(name.to_owned())), ("[CATEGORYNAME]", Some(category())), ("[XVALUE]", Some(category())),
-                ("[VALUE]", Some(value())), ("[YVALUE]", Some(value())), ("[BUBBLESIZE]", size()), ("[PERCENTAGE]", share.clone()),
-            ] {
-                // What the chart has nothing for keeps its name, as Excel draws it.
-                if let Some(text) = text {
-                    shown = shown.replace(field, &text);
-                }
-            }
-        }
-        return Some(shown);
+    if let Some(shown) = shown_cell(series, j) {
+        let field = |kind: &str| match kind {
+            "CELLRANGE" => cell(),
+            "SERIESNAME" => Some(name.to_owned()),
+            "CATEGORYNAME" | "XVALUE" => Some(category()),
+            "VALUE" | "YVALUE" => Some(value()),
+            "BUBBLESIZE" => size(),
+            _ => share.clone(),
+        };
+        return Some(if labels.fields { calc_host::label_with_fields(&shown, field) } else { shown });
     }
     let mut parts = Vec::new();
     if labels.cells && let Some(cell) = cell() {
@@ -4631,8 +4645,8 @@ fn shown_value(series: &calc_host::chart::SeriesView, j: usize) -> Option<String
 /// The share of the point `j` of the whole: rounded to a percent, or in the number format of labels that say nothing of
 /// the value, which would have that format.
 fn shown_share(chart: &ChartView, series: &calc_host::chart::SeriesView, j: usize, share: f64) -> String {
-    let own = series.labels.as_ref().map(|all| all.points.iter().find(|(at, _)| *at as usize == j).map_or(all, |(_, own)| own));
-    own.filter(|labels| !labels.value).and_then(|labels| labels.number_format.as_ref()).filter(|(_, linked)| !linked)
+    let own = series.labels.as_ref().map(|all| (all, all.points.iter().find(|(at, _)| *at as usize == j).map_or(all, |(_, own)| own)));
+    own.filter(|(_, own)| !own.value).and_then(|(all, own)| own.number_format.as_ref().or(all.number_format.as_ref())).filter(|(_, linked)| !linked)
         .and_then(|(code, _)| calc_func::cell_text(&chart.format_profile, chart.date_system, &calc_value::CalcValue::number(share), code).ok())
         .unwrap_or_else(|| format!("{}%", (share * 100.0).round()))
 }
@@ -6853,6 +6867,22 @@ mod ui29_chart_tests {
         assert_eq!(lines((0., 40.), true), Vec::<String>::new(), "on its own column");
     }
 
+    /// A slice whose label only stands elsewhere shows its share in the number format of the series' labels.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_moved_label_of_a_slice_keeps_the_format_of_the_shares() {
+        let mut chart = small_chart();
+        chart.plots[0].kind = ChartKind::Pie;
+        let series = &mut chart.plots[0].series[0];
+        series.values = vec![Some(1.), Some(3.)];
+        series.formatted_values.clear();
+        let own = calc_host::ChartLabels { percent: true, position: Some("ctr".into()), ..Default::default() };
+        let all = calc_host::ChartLabels { percent: true, number_format: Some(("0.0%".into(), false)), points: vec![(0, own)], ..Default::default() };
+        series.labels = Some(all);
+        let svg = chart_svg(&chart, 640., 360.);
+        assert!(svg.contains(">25.0%<") && svg.contains(">75.0%<"), "{svg}");
+    }
+
     /// Beside the pie stand the slices of its second plot, and the pie has one slice for them at its right.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -6873,6 +6903,51 @@ mod ui29_chart_tests {
             assert_eq!(svg.matches("chart-series-line").count(), 2, "{svg}");
             assert!(svg.contains(">Other") && !svg.contains("Other, "), "{svg}");
         }
+    }
+
+    /// The labels of each ring of a doughnut are those of its own series: their keys, and where someone moved, turned or
+    /// filled one.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_labels_of_a_ring_are_those_of_its_series() {
+        let mut chart = small_chart();
+        let plot = &mut chart.plots[0];
+        (plot.kind, plot.hole, plot.vary_colors) = (ChartKind::Doughnut, 0.5, false);
+        let mut budget = plot.series[0].clone();
+        (budget.values, budget.color, budget.explicit_color) = (vec![Some(47.), Some(11.)], "FF0000".into(), true);
+        budget.formatted_values.clear();
+        let mut actual = budget.clone();
+        (actual.values, actual.color) = (vec![Some(22.), Some(35.)], "0000FF".into());
+        let keyed = calc_host::ChartLabels { value: true, legend_key: true, ..Default::default() };
+        plot.series = vec![budget, actual];
+        let keys = |chart: &ChartView| -> Vec<String> {
+            chart_svg(chart, 600., 360.).split('<').filter(|tag| tag.contains("chart-label-key"))
+                .map(|tag| tag.split("fill=\"#").nth(1).unwrap()[..6].to_owned()).collect()
+        };
+        for series in &mut chart.plots[0].series {
+            series.labels = Some(keyed.clone());
+        }
+        assert_eq!(keys(&chart), ["FF0000", "FF0000", "0000FF", "0000FF"]);
+        chart.plots[0].series[0].labels = Some(calc_host::ChartLabels { legend_key: false, ..keyed.clone() });
+        assert_eq!(keys(&chart), ["0000FF", "0000FF"]);
+        // Only the second label of the outer ring is moved, turned and filled.
+        let plain = calc_host::ChartLabels { value: true, ..Default::default() };
+        let mut own = calc_host::ChartLabels { moved: Some(("0.1".into(), "0".into())), turn: Some(30 * 60_000), ..plain.clone() };
+        own.paint.fill = Some("CA13DA".into());
+        let label = |chart: &ChartView, text: &str| {
+            let svg = chart_svg(chart, 600., 360.);
+            let place = svg.find(&format!(">{text}</text>")).unwrap_or_else(|| panic!("{text} in {svg}"));
+            svg[svg[..place].rfind("<text ").unwrap()..place].to_owned()
+        };
+        for series in &mut chart.plots[0].series {
+            series.labels = Some(plain.clone());
+        }
+        let before = ["47", "11", "22", "35"].map(|text| label(&chart, text));
+        chart.plots[0].series[1].labels = Some(calc_host::ChartLabels { points: vec![(1, own)], ..plain });
+        let after = ["47", "11", "22", "35"].map(|text| label(&chart, text));
+        assert_eq!(before[..3], after[..3]);
+        assert!((attribute(&after[3], "x") - attribute(&before[3], "x") - 60.).abs() < 0.11 && after[3].contains("rotate(30"), "{after:?}");
+        assert_eq!(chart_svg(&chart, 600., 360.).matches("CA13DA").count(), 1);
     }
 
     /// The slices of a pie and of its second pie stand where Excel 16.0.20729 has them, for 24 sizes and gaps: the answers of
@@ -7247,6 +7322,38 @@ mod ui29_chart_tests {
         }
     }
 
+    /// Up and down bars, and the bodies of a stock chart, reach from one value to the other also where the axis runs down.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn up_and_down_bars_reach_both_values_on_a_reversed_axis() {
+        for (kind, rows, bar) in [
+            (ChartKind::Line, vec![[10., 80.], [90., 30.]], "chart-up-down-bar"),
+            (ChartKind::Stock, vec![[10., 90.], [90., 90.], [10., 30.], [90., 30.]], "chart-mark"),
+        ] {
+            let mut chart = small_chart();
+            let one = chart.plots[0].series[0].clone();
+            let plot = &mut chart.plots[0];
+            (plot.kind, plot.up_down_bars, plot.high_low_lines) = (kind, true, true);
+            plot.series = rows.iter().map(|row| {
+                calc_host::chart::SeriesView { values: row.map(Some).to_vec(), formatted_values: Vec::new(), ..one.clone() }
+            }).collect();
+            for (reversed, base) in [(false, None), (true, None), (false, Some("10")), (true, Some("10"))] {
+                let axis = chart.axes.iter_mut().find(|axis| axis.kind == "valAx").unwrap();
+                (axis.reversed, axis.log_base) = (reversed, base.map(str::to_owned));
+                let svg = chart_svg(&chart, 480., 288.);
+                let tags = |what: &str| svg.split('<').filter(|tag| tag.contains(what)).map(str::to_owned).collect::<Vec<_>>();
+                let bars: Vec<_> = tags(bar).into_iter().filter(|tag| tag.starts_with("rect ")).collect();
+                let spans = tags("chart-high-low");
+                assert_eq!((bars.len(), spans.len()), (2, 2), "{svg}");
+                for (bar, span) in bars.iter().zip(&spans) {
+                    let (one, other) = (attribute(span, "y1"), attribute(span, "y2"));
+                    let (top, tall) = (attribute(bar, "y"), attribute(bar, "height"));
+                    assert!((top - one.min(other)).abs() < 0.11 && (tall - (one - other).abs()).abs() < 0.16, "{reversed} {base:?}: {bar} {span}");
+                }
+            }
+        }
+    }
+
     /// The first chart of the test workbook: columns of North and South over six months.
     fn columns_by_month() -> ChartView {
         let book = opened(include_bytes!("../../../crates/calc-host/tests/fixtures/dc_6yw/charts.xlsx").to_vec());
@@ -7256,6 +7363,40 @@ mod ui29_chart_tests {
 
     fn attribute(tag: &str, name: &str) -> f64 {
         tag.split(&format!(" {name}=\"")).nth(1).unwrap().split('"').next().unwrap().parse().unwrap()
+    }
+
+    /// The minor gridlines of the categories stand at them, where the minor tick marks do, below the major ones.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_categories_have_minor_gridlines_too() {
+        for (kind, across) in [(ChartKind::Column, "x1"), (ChartKind::Bar, "y1"), (ChartKind::Line, "x1")] {
+            let mut chart = small_chart();
+            chart.plots[0].kind = kind;
+            let id = chart.axes.iter().find(|axis| axis.kind == "catAx").unwrap().id;
+            let lines = |chart: &ChartView, minor: bool| -> Vec<f64> {
+                let marks = format!("data-dnacalc=\"chart-gridline\" data-axis=\"{id}\" data-minor=\"{minor}\"");
+                chart_svg(chart, 480., 288.).split('<').filter(|tag| tag.contains(&marks))
+                    .inspect(|tag| assert!(!minor || tag.contains("#CA13DA"), "{tag}")).map(|tag| attribute(tag, across)).collect()
+            };
+            assert_eq!((lines(&chart, true).len(), lines(&chart, false).len()), (0, 0));
+            for reversed in [false, true] {
+                let axis = chart.axes.iter_mut().find(|axis| axis.id == id).unwrap();
+                axis.reversed = reversed;
+                axis.major_gridlines = Some(Default::default());
+                axis.minor_gridlines = Some(Default::default());
+                axis.minor_gridlines.as_mut().unwrap().line = Some("CA13DA".into());
+                let (mut minor, mut major) = (lines(&chart, true), lines(&chart, false));
+                minor.sort_by(f64::total_cmp);
+                major.sort_by(f64::total_cmp);
+                assert_eq!((minor.len(), major.len()), (2, 3), "{minor:?} {major:?}");
+                for (at, ends) in minor.iter().zip(major.windows(2)) {
+                    assert!((at - (ends[0] + ends[1]) / 2.).abs() < 0.11, "{minor:?} {major:?}");
+                }
+                let svg = chart_svg(&chart, 480., 288.);
+                let of = |minor: bool| format!("data-axis=\"{id}\" data-minor=\"{minor}\"");
+                assert!(svg.rfind(&of(true)) < svg.find(&of(false)), "the major ones lie over them");
+            }
+        }
     }
 
     /// The left edges of the columns of the series `series`, by point.
@@ -7312,6 +7453,36 @@ mod ui29_chart_tests {
             series.categories[2] = Some(calc_value::CalcValue::text(calc_value::ExcelText::from_utf16_code_units("later".encode_utf16().collect())));
         }
         assert!(chart_svg(&chart, 680., 440.).contains(">later<"));
+    }
+
+    /// Every kind of chart draws the fill and the outline of its plot, once and behind its marks. A pie's plot is the
+    /// square around it.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn every_plot_shows_its_fill_and_outline() {
+        for kind in ["column", "scatter", "pie", "doughnut", "pie-of-pie", "bar-of-pie", "radar", "waterfall", "funnel", "histogram", "box-whisker", "treemap", "sunburst"] {
+            let (made, second) = kind.split_once("-of-").map_or((kind, None), |(second, _)| ("pie", Some(second == "bar")));
+            let book = newer_chart(made, if matches!(kind, "column" | "scatter" | "doughnut" | "radar") { 3 } else { 2 }, false);
+            let sheet = book.host().sheets()[0].id();
+            let mut chart = book.host().charts(sheet).0.remove(0);
+            let areas = |chart: &ChartView| -> Vec<(usize, String)> {
+                chart_svg(chart, 480., 288.).match_indices("<rect data-dnacalc=\"chart-plot-area\"").map(|(at, _)| at)
+                    .map(|at| (at, chart_svg(chart, 480., 288.)[at..].split('>').next().unwrap().to_owned())).collect()
+            };
+            chart.plots[0].second = second.map(|bar| calc_host::chart::SecondPlot { bar, points: vec![4, 5], size: 0.75, gap: 1., lines: false, line: Default::default() });
+            chart.plot_paint = Default::default();
+            assert!(areas(&chart).is_empty(), "{kind}");
+            (chart.plot_paint.fill, chart.plot_paint.line) = (Some("1254EA".into()), Some("CA13DA".into()));
+            let drawn = areas(&chart);
+            assert_eq!(drawn.len(), 1, "{kind}");
+            let (at, tag) = &drawn[0];
+            assert!(tag.contains("fill=\"#1254EA\"") && tag.contains("stroke=\"#CA13DA\""), "{kind}: {tag}");
+            let svg = chart_svg(&chart, 480., 288.);
+            assert!(svg[..*at].find("chart-mark").is_none() && svg[*at..].contains("chart-mark"), "{kind}");
+            if matches!(kind, "pie" | "doughnut") {
+                assert!((attribute(tag, "width") - attribute(tag, "height")).abs() < 0.11, "{tag}");
+            }
+        }
     }
 
     /// Finding 20: categories in reverse order run from the right, their series with them, and the value axis stands there.
@@ -7658,6 +7829,18 @@ mod ui29_chart_tests {
         assert!((rows[1].1 - rows[0].1 - 19.3).abs() < 0.4, "{rows:?}");
     }
 
+    /// A title in a color of the theme keeps it in the file when it begins to show a cell.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_linked_title_keeps_its_theme_color() {
+        let mut book = opened(include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-by-excel-radar.xlsx").to_vec());
+        let link = calc_host::ChartDesign::Formula(calc_host::ChartPiece::Title, "=$A$2".into());
+        assert_eq!(changed_chart(&mut book, &link), "changed");
+        let picture = one_picture(&opened(written(&mut book).unwrap()));
+        let title = picture.split("data-dnacalc=\"chart-title\"").nth(1).unwrap().split('>').next().unwrap();
+        assert!(title.contains("fill=\"#595959\""), "{title}");
+    }
+
     /// Charts that Excel saved, whose cells go by hidden names and whose colors are the theme's, change as well.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -7691,6 +7874,32 @@ mod ui29_chart_tests {
                     assert_eq!(String::from_utf8(part).unwrap().matches("xmlns:cx=").count(), 1, "{what}: {change:?}");
                 }
             }
+        }
+    }
+
+    /// A chart of 2016 keeps the text its title showed; one of the older kinds shows the cell further.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_linked_title_goes_along_to_another_kind() {
+        use calc_host::ChartDesign;
+        let bytes = &include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-by-excel-radar.xlsx")[..];
+        for (kind, linked) in [("column", true), ("treemap", false)] {
+            let mut book = opened(bytes.to_vec());
+            let sheet = book.host().sheets()[0].id();
+            let name = book.host().model().definitions().charts(sheet)[0].name.clone();
+            let link = ChartDesign::Formula(calc_host::ChartPiece::Title, "=$A$2".into());
+            let edits = book.prepare_chart_design(sheet, &name, &link).unwrap();
+            assert!(book.dispatch(calc_host::SkinIntent::Edit { edits }).accepted());
+            let title = |book: &calc_host::HostSession| {
+                let (host, sheet) = (book.host(), book.host().sheets()[0].id());
+                let chart = &host.model().definitions().charts(sheet)[0];
+                (host.shown_chart_title(sheet, chart), chart.title_formula.is_some())
+            };
+            let (shown, _) = title(&book);
+            assert!(shown.as_ref().is_some_and(|text| !text.is_empty()));
+            assert_eq!(changed_chart(&mut book, &ChartDesign::Kind(kind.into())), "changed", "{kind}");
+            assert_eq!(title(&book), (shown.clone(), linked), "{kind}");
+            assert_eq!(title(&opened(written(&mut book).unwrap())), (shown, linked), "{kind}, saved");
         }
     }
 

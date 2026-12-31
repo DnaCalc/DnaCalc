@@ -207,6 +207,50 @@ fn open(addin: &Rc<StandIn>) -> (PageXll, CallableTable) {
     (xll, functions)
 }
 
+/// A function's bare name can be passed on and called, as with a native add-in. Two add-ins keep their functions apart.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_function_is_called_through_a_name_for_it() {
+    use calc_host::{HostSession, MemorySource, ProjectedValue, ProjectionRequest, SkinIntent, blank_package, project};
+
+    let (first, numbers) = open(&StandIn::new(&[("Echo", "BB")]));
+    let (second, words) = open(&StandIn::new(&[("Words", "QC%"), ("Twin", "BB")]));
+    let mut functions = CallableTable::new();
+    functions.add_from(&numbers).unwrap();
+    functions.add_from(&words).unwrap();
+    let mut book =
+        HostSession::open(std::sync::Arc::new(MemorySource::new(blank_package())), &Default::default(), Default::default()).unwrap();
+    book.set_user_functions(functions);
+    let sheet = book.host().sheets()[0].id();
+    let cases = [
+        ("=ECHO(47)", CalcValue::number(47.)),
+        ("=LET(g,ECHO,g(47))", CalcValue::number(47.)),
+        ("=LAMBDA(f,f(47))(ECHO)", CalcValue::number(47.)),
+        ("=LET(g,LAMBDA(x,ECHO(x)),g(47))", CalcValue::number(47.)),
+        ("=IFERROR(LET(g,ECHO,g(47)),0)", CalcValue::number(47.)),
+        ("=LET(g,ECHO+0,g(47))", CalcValue::number(47.)),
+        ("=INDEX(MAP({1,2},LAMBDA(n,LET(g,ECHO,g(n)))),2)", CalcValue::number(2.)),
+        // The first function of each add-in in one formula: a number and a text.
+        ("=LET(n,ECHO,w,WORDS,TYPE(n(1.5))&TYPE(w(1.5))&w(n(1.5)))", text("121.5")),
+        ("=LET(w,WORDS,n,ECHO,twice,TWIN,TYPE(w(1.5))&TYPE(n(1.5))&twice(3))", text("213")),
+        ("=ISNUMBER(ECHO)", CalcValue::logical(true)),
+        ("=ECHO=TWIN", CalcValue::logical(false)),
+        ("=ERROR.TYPE(INDEX(MAP({1,2},ECHO),1))", CalcValue::number(3.)),
+    ];
+    for (row, (formula, expected)) in (1..).zip(cases) {
+        let at = CellKey::new(sheet, row, 1).unwrap();
+        assert!(book.dispatch(SkinIntent::EnterCell { at, text: formula.into() }).accepted(), "{formula}");
+        while book.has_pending_calculation() {
+            book.advance_calculation();
+        }
+        let page = project(book.host(), &ProjectionRequest { cells: vec![at] }).unwrap();
+        let ProjectedValue::Calculated { value, .. } = page.cells()[0].value() else { panic!("{formula} is not calculated") };
+        assert_eq!(*value, expected, "{formula}");
+    }
+    first.close();
+    second.close();
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn an_add_in_registers_its_functions_and_loses_them_when_it_closes() {

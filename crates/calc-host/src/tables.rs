@@ -606,11 +606,11 @@ fn reach_in_definitions(host: &HostState, on: crate::value::SheetId, reach: &dyn
         let mut charts = own.unwrap_or(held).to_vec();
         let mut any = false;
         for chart in &mut charts {
-            let mut next = chart.clone();
-            // The stored text of a chart from the file still means the cells before rows or columns of the sheet moved,
-            // and one that can't be written again stays as it is.
-            if (chart.made || host.axis_edits.is_empty())
-                && follow(origin(sheet), &mut next.formulas_mut())
+            // The stored text of a chart from the file still means the cells before rows or columns of the sheet moved. One
+            // that can't be written again stays as it is.
+            let mut next = host.current_chart(sheet, chart).into_owned();
+            next.followed_edits = if chart.made { 0 } else { host.axis_edits.len() };
+            if follow(origin(sheet), &mut next.formulas_mut())
                 && host.loaded().check_chart_properties(sheet, &next).is_ok()
             {
                 *chart = next;

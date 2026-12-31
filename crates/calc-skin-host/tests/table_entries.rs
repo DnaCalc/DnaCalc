@@ -1,5 +1,7 @@
-//! A row that an App's form adds to a table, and a heading pasted with a formula, through the workbook port, as the
-//! reviewer of docs/reviews/codex found them wrong (entry-relative.md, entry-formula.md, paste-header.md).
+//! What the reviewer of docs/reviews/codex found wrong through the workbook port: a row that an App's form adds to a
+//! table (entry-relative.md, entry-formula.md), a heading pasted with a formula (paste-header.md), a view bound to a
+//! whole column (whole-binding.md), which way a result goes (feedback-direction.md, undefined-response.md), a clock
+//! that moves (moved-clock.md) and a link to a range that loses a row for a while (undo-linked-total.md).
 
 use calc_host::{HostSession, MemorySource, ValidationStatus, blank_package, value::CellKey};
 use calc_skin::{
@@ -144,6 +146,61 @@ fn a_formula_in_a_new_row_meets_its_rule() {
     assert_eq!(compare("=6+1"), [false, false]);
 }
 
+/// The old formula has the old heading as a word of its own, or reads the column by it. A formula elsewhere that reads
+/// the column only follows, and keeps the value it had.
+/// Native-only: it runs whole sessions through the port.
+#[test]
+fn a_formula_pasted_under_a_heading_that_the_old_one_names_gets_its_own_value() {
+    use calc_skin::query::Query;
+    for (heading, new, old) in [
+        ("Price", "Amount", "=SUBTOTAL(9,C2:D2)"),
+        ("Total", "Amount", "=SUBTOTAL(9,C2:D2)"),
+        ("11", "Amount", "=11+6"),
+        ("11", "61", "=11+6"),
+        ("Price", "Amount", "=17+0*LEN(\"price\")"),
+        ("Price", "Amount", "=17+0*ROWS([Price])"),
+        ("Bob's", "Amount", "=17+0*ROWS([Bob''s])"),
+    ] {
+        let (host, sheet) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut commit = edits(&host, &port);
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let (a1, a2, other) = (at(1, 1), at(2, 1), at(1, 6));
+        let enter = |at, text: &str| Change::Model(ModelChange::Enter { at, text: text.into(), over: false });
+        let paste = |at, text: &str| Change::Model(ModelChange::PasteText { at, text: text.into() });
+        let run = |op| {
+            port.run(op).unwrap();
+            while host.advance() {}
+        };
+        let read = |at| {
+            let query = query::Cells { interest: Interest::Area(Area(at, at)) };
+            let answer = query::Cells::decode(port.ask(query.request(), BUDGET).unwrap()).unwrap();
+            let cell = &answer.body.cells[0];
+            let RawValue::Number { bits } = cell.shown.value else { panic!("{cell:?}") };
+            (cell.input.clone(), f64::from_bits(bits))
+        };
+        commit(vec![enter(a1, heading), enter(at(2, 3), "11"), enter(at(2, 4), "6")]).unwrap();
+        commit(vec![Change::Model(ModelChange::CreateTable {
+            selected: Area(a1, a2), headers: true, style: None, name: None,
+        })]).unwrap();
+        commit(vec![enter(a2, old)]).unwrap();
+        let reader = |name: &str| format!("=ROWS(Table1[{}])+H1", name.replace('\'', "''"));
+        commit(vec![enter(other, &reader(heading))]).unwrap();
+        run(Operation::SetCalculation(CalculationMode::Manual));
+        commit(vec![enter(at(1, 8), "5")]).unwrap();
+        assert_eq!((read(a2).1, read(other).1), (17., 1.), "{heading} {old}");
+
+        commit(vec![paste(a1, new), paste(a2, "=61+6")]).unwrap();
+        let pasted = read(a2);
+        assert_eq!(read(other), (reader(new), 1.), "{heading} {old}: a new heading calculates nothing");
+        run(Operation::Undo);
+        assert_eq!((read(a2), read(other)), ((old.to_owned(), 17.), (reader(heading), 1.)), "{heading} {old}");
+        run(Operation::Redo);
+        assert_eq!((pasted, read(a2)), (("=61+6".to_owned(), 67.), ("=61+6".to_owned(), 67.)), "{heading} {old}");
+        assert_eq!(read(other), (reader(new), 1.), "{heading} {old}");
+    }
+}
+
 /// Native-only: it runs whole sessions through the port.
 #[test]
 fn a_formula_pasted_under_a_new_heading_gets_its_own_value() {
@@ -200,4 +257,246 @@ fn a_formula_pasted_under_a_new_heading_gets_its_own_value() {
         assert_eq!(read(d1, "=A2+1"), 68f64.to_bits());
         assert_eq!([pasted, redone, reader], [67f64.to_bits(), 67f64.to_bits(), 68f64.to_bits()], "{manual} {together} {header} {old}");
     }
+}
+
+#[test]
+fn a_view_bound_to_a_whole_column_follows_an_inserted_one() {
+    use calc_skin::query::Query;
+    use std::num::NonZeroU128;
+
+    let anchor = AnchorId(NonZeroU128::new(1).unwrap());
+    let connect = |host: &SkinHost| host.connect(Origin::User { view: ViewId("app".into()) }, WritePolicy::Commit);
+    let read = |host: &SkinHost| {
+        let port = connect(host);
+        let part = query::ViewPartOf::decode(port.ask(query::ViewPartOf.request(), BUDGET).unwrap()).unwrap();
+        let rows = &part.body.documents[0].body["root"]["bind"]["rows"];
+        assert_eq!(rows["anchor"], anchor.to_string());
+        let address = rows["address"].as_str().unwrap();
+        let resolve = |address: &str| {
+            let query = query::ResolveBound { bound: Bound { anchor, address: address.into() } };
+            port.ask(query.request(), BUDGET).is_ok()
+        };
+        (address.to_owned(), resolve(address), resolve("Sheet1!C:C"))
+    };
+    for original in ["Sheet1!B1:B1048576", "Sheet1!B:B"] {
+        let (host, sheet) = blank();
+        let port = connect(&host);
+        let mut commit = edits(&host, &port);
+        let at = |col| Key(sheet.0, sheet.1, 1, col);
+        commit(vec![Change::Model(ModelChange::Enter { at: at(2), text: "7".into(), over: false })]).unwrap();
+        let resolve = query::Resolve { address: original.into() };
+        let source = query::Resolve::decode(port.ask(resolve.request(), BUDGET).unwrap()).unwrap().body;
+        let mut doc = PresentationChange::CreateDoc {
+            doc: DocId(NonZeroU128::new(9).unwrap()), expect_view_rev: None,
+            view: ViewId("forms".into()), sheet: None, schema: 1, body: Default::default(),
+        };
+        if let PresentationChange::CreateDoc { body, .. } = &mut doc {
+            body["root"]["bind"]["rows"]["anchor"] = anchor.to_string().into();
+            body["root"]["bind"]["rows"]["address"] = original.into();
+        }
+        commit(vec![
+            Change::Presentation(PresentationChange::Bind { anchor, source }),
+            Change::Presentation(doc),
+        ]).unwrap();
+        let before = read(&host);
+        assert_eq!(before, (original.into(), true, false));
+        commit(vec![Change::Model(ModelChange::InsertCells {
+            selected: Area(at(1), at(1)), shift: InsertShift::EntireColumn,
+        })]).unwrap();
+        let after = read(&host);
+        port.run(Operation::Undo).unwrap();
+        while host.advance() {}
+        assert_eq!(read(&host), before);
+        port.run(Operation::Redo).unwrap();
+        while host.advance() {}
+        assert_eq!(read(&host), after);
+        let saved = host.with_session(SelectionCause::Open, |session| {
+            let mut bytes = Vec::new();
+            session.save(&Default::default(), &mut bytes).unwrap();
+            bytes
+        });
+        let reopened = SkinHost::new(HostSession::open(
+            Arc::new(MemorySource::new(saved)), &Default::default(), Default::default(),
+        ).unwrap());
+        let again = read(&reopened);
+        assert!(after.2 && again.2, "the anchor must move to column C");
+        assert!(after.1 && again.1, "the document must still resolve to that anchor");
+    }
+}
+
+#[test]
+fn a_response_does_not_take_the_fallback_for_a_function_that_cannot_be_tried() {
+    use calc_skin::{Response::*, query::Query};
+
+    let (host, sheet) = blank();
+    let port = host.connect(Origin::User { view: ViewId("map".into()) }, WritePolicy::Commit);
+    let mut commit = edits(&host, &port);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    let enter = |row, text: &str| Change::Model(ModelChange::Enter {
+        at: at(row), text: text.into(), over: true,
+    });
+    commit(vec![
+        enter(1, "2"),
+        enter(2, "=IFERROR(2*A1,-A1)"),
+        enter(3, "=IFERROR(DNACALC.UNCERTAIN(\"Price\",1,2,3,0)*A1,-A1)"),
+    ]).unwrap();
+    let check = |expected: f64| {
+        let q = query::Cells { interest: Interest::Area(Area(at(2), at(3))) };
+        let cells = query::Cells::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap().body.cells;
+        assert_eq!(cells.len(), 2);
+        for cell in cells {
+            assert!(matches!(cell.shown.provenance, Provenance::Calculated { .. }));
+            assert_eq!(cell.shown.value, RawValue::Number { bits: expected.to_bits() });
+        }
+    };
+    check(4.0);
+    let ask = query::ResponsesOf { of: vec![(at(2), at(1)), (at(3), at(1))] };
+    let answers = query::ResponsesOf::decode(port.ask(ask.request(), BUDGET).unwrap()).unwrap().body;
+    for (input, product) in [("1.9998", 3.9996), ("2.0002", 4.0004)] {
+        commit(vec![enter(1, input)]).unwrap();
+        check(product);
+    }
+    assert_eq!(answers[0], Rises);
+    assert!(matches!(answers[1], Rises | Unknown), "if the function cannot be tried, say Unknown");
+}
+
+#[test]
+fn a_moved_clock_goes_on() {
+    use calc_skin::query::Query;
+
+    for insert in [2, 1] {
+        let (host, sheet) = blank();
+        host.enable_model_clock();
+        let port = host.connect(Origin::User { view: ViewId("map".into()) }, WritePolicy::Commit);
+        let mut commit = edits(&host, &port);
+        let at = |col| Key(sheet.0, sheet.1, 1, col);
+        let enter = |col, text: &str| Change::Model(ModelChange::Enter {
+            at: at(col), text: text.into(), over: true,
+        });
+        let read = |col| {
+            let q = query::Cells { interest: Interest::Area(Area(at(col), at(col))) };
+            let answer = query::Cells::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap();
+            let cell = &answer.body.cells[0];
+            assert!(matches!(cell.shown.provenance, Provenance::Calculated { .. }));
+            (cell.input.clone(), cell.shown.value.clone())
+        };
+        let number = |n: f64| RawValue::Number { bits: n.to_bits() };
+        let formula = r#"=RTD("DnaCalc.Clock",,"plant","tick",2,FALSE,B1,0)"#;
+        commit(vec![enter(2, "0"), enter(1, formula), enter(3, "=A1+10")]).unwrap();
+        assert_eq!(read(1).1, number(0.0));
+        commit(vec![enter(2, "1")]).unwrap();
+        assert_eq!(read(1).1, number(1.0));
+        commit(vec![Change::Model(ModelChange::InsertCells {
+            selected: Area(at(insert), at(insert)), shift: InsertShift::EntireColumn,
+        })]).unwrap();
+        let clock = if insert == 1 { 2 } else { 1 };
+        assert_eq!(read(clock), (formula.replace("B1", "C1"), number(1.0)));
+        assert_eq!(read(4).1, number(11.0));
+        commit(vec![enter(3, "2")]).unwrap();
+        let result = [read(clock).1, read(4).1];
+        assert_eq!(result, [number(2.0), number(12.0)]);
+    }
+}
+
+#[test]
+fn an_error_neither_rises_nor_falls() {
+    use calc_skin::{Response::*, query::Query};
+
+    let (host, sheet) = blank();
+    let port = host.connect(Origin::User { view: ViewId("map".into()) }, WritePolicy::Commit);
+    let mut commit = edits(&host, &port);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    let enter = |row, text: &str| Change::Model(ModelChange::Enter {
+        at: at(row), text: text.into(), over: true,
+    });
+    commit(vec![enter(1, "1"), enter(2, "=1/A1"), enter(3, "=A1*2")]).unwrap();
+    let number = |n: f64| RawValue::Number { bits: n.to_bits() };
+    let check = |reciprocal, double| {
+        let read = query::Cells { interest: Interest::Area(Area(at(2), at(3))) };
+        let cells = query::Cells::decode(port.ask(read.request(), BUDGET).unwrap()).unwrap().body.cells;
+        assert_eq!(cells.len(), 2);
+        assert!(cells.iter().all(|c| matches!(c.shown.provenance, Provenance::Calculated { .. })));
+        assert_eq!(cells[0].shown.value, reciprocal);
+        assert_eq!(cells[1].shown.value, double);
+        let ask = query::ResponsesOf { of: vec![(at(2), at(1)), (at(3), at(1))] };
+        let answers = query::ResponsesOf::decode(port.ask(ask.request(), BUDGET).unwrap()).unwrap().body;
+        answers
+    };
+    assert_eq!(check(number(1.0), number(2.0)), [Falls, Rises]);
+    commit(vec![enter(1, "0")]).unwrap();
+    let zero = check(RawValue::Error("#DIV/0!".into()), number(0.0));
+    commit(vec![enter(1, "-1")]).unwrap();
+    assert_eq!(check(number(-1.0), number(-2.0)), [Falls, Rises]);
+    assert_eq!(zero, [Unknown, Rises]);
+}
+
+#[test]
+fn a_link_gets_its_whole_range_back_when_the_other_workbook_undoes_a_deletion() {
+    use calc_host::portability::{HostKind, HostProfile};
+    use calc_host::{Axis, AxisChange, AxisEdit, ProjectedValue, ProjectionRequest, SkinIntent, automation::HostRuntime};
+    use calc_skin_host::WireSession;
+    use std::{cell::RefCell, rc::Rc, time::Duration};
+
+    let mut results = Vec::new();
+    for (row, refresh) in [(3, true), (4, false), (4, true), (2, true)] {
+        let runtime = HostRuntime::new();
+        let [source, summary] = ["sales.xlsx", "summary.xlsx"].map(|name| {
+            let bytes = Arc::new(MemorySource::new(blank_package()));
+            let session = HostSession::open_named(bytes, &Default::default(), Default::default(), name).unwrap();
+            let id = runtime.adopt(Rc::new(RefCell::new(session)));
+            let host = SkinHost::attach(runtime.clone(), id, false, HostProfile::new(HostKind::local())).unwrap();
+            let window = WireSession::from_host(host);
+            window.welcome().unwrap();
+            window
+        });
+        let settle = |window: &WireSession| {
+            for _ in 0..100 {
+                if window.tick(Duration::ZERO, 64).is_empty() && !window.host().has_pending_calculation() && !window.has_pending_frame() {
+                    return;
+                }
+            }
+            panic!("window did not settle");
+        };
+        let run = |window: &WireSession, intent| {
+            assert!(window.host().with_session(SelectionCause::Open, |s| s.dispatch(intent).accepted()));
+            settle(window);
+        };
+        let cell = |window: &WireSession, row| {
+            window.host().with_session(SelectionCause::Open, |s| CellKey::new(s.host().sheets()[0].id(), row, 1).unwrap())
+        };
+        for (r, text) in [(2, "7"), (3, "13"), (4, "31")] {
+            run(&source, SkinIntent::EnterCell { at: cell(&source, r), text: text.into() });
+        }
+        let at = cell(&summary, 1);
+        let original = "=SUM([sales.xlsx]Sheet1!A2:A4)";
+        run(&summary, SkinIntent::EnterCell { at, text: original.into() });
+        let read = || {
+            settle(&summary);
+            summary.host().with_session(SelectionCause::Open, |s| {
+                let p = calc_host::project(s.host(), &ProjectionRequest { cells: vec![at] }).unwrap();
+                let value = p.cells()[0].value();
+                assert!(matches!(value, ProjectedValue::Calculated { .. }));
+                let number = value.shown().unwrap().as_number().unwrap();
+                (calc_host::shown_formula(s.host().model(), at).unwrap(), number.to_bits())
+            })
+        };
+        let before = read();
+        assert_eq!(before, (original.into(), 51f64.to_bits()));
+        let delete = AxisEdit::new(cell(&source, 1).sheet(), Axis::Rows, AxisChange::Delete, row, 1).unwrap();
+        run(&source, SkinIntent::EditAxis(delete));
+        if refresh {
+            assert_eq!(read().1, [44f64, 38., 20.][(row - 2) as usize].to_bits());
+        }
+        run(&source, SkinIntent::Undo);
+        let after = read();
+        run(&summary, SkinIntent::Recalculate);
+        assert_eq!(read(), after);
+        let mut file = Vec::new();
+        summary.host().with_session(SelectionCause::Open, |s| s.save(&Default::default(), &mut file).unwrap());
+        let saved = HostSession::open(Arc::new(MemorySource::new(file)), &Default::default(), Default::default()).unwrap();
+        let first = CellKey::new(saved.host().sheets()[0].id(), 1, 1).unwrap();
+        let formula = calc_host::shown_formula(saved.host().model(), first).unwrap();
+        results.push((after == before, formula == original));
+    }
+    assert_eq!(results, [(true, true); 4]);
 }

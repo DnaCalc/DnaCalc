@@ -139,12 +139,19 @@ fn leave_links_out(package: &Package, workbook: &str, broken: &BTreeSet<u32>, ou
         bytes = parts::root_child(&xml, "workbook", "externalReferences", &[], &[])?;
     }
     if !ids.is_empty() {
-        for link in package.relationships_of(Some(workbook)).into_iter().flat_map(|links| links.items()).filter(|link| ids.contains(&link.id)) {
-            let Some(part) = &link.resolved else { continue };
+        for (_, part) in parts::relationship_targets(package, out, workbook, "")?.into_iter().filter(|(id, _)| ids.contains(id)) {
             let links = part.rsplit_once('/').map(|(folder, file)| format!("{folder}/_rels/{file}.rels"));
-            for name in links.iter().filter(|name| package.part(name).is_some()).chain([part]) {
-                out.rewritten.remove(name);
-                controls_edit::remove_part(package, out, name)?;
+            for name in links.into_iter().chain([part]) {
+                // This save may have added it, for a link made since the last one.
+                let count = out.added.len();
+                out.added.retain(|(added, _)| *added != name);
+                let added = out.added.len() < count;
+                if added || package.part(&name).is_some() {
+                    controls_edit::remove_part(package, out, &name)?;
+                }
+                if added {
+                    out.removed.retain(|removed| *removed != name);
+                }
             }
         }
         parts::remove_relationship_ids(package, out, workbook, &ids)?;

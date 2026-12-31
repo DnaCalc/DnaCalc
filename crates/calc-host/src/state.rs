@@ -312,6 +312,8 @@ pub struct HostState {
     /// selects; the workbook's active sheet and its A1 stand in until then.
     pub(crate) user_view: Option<calc_func::UserView>,
     pub(crate) rtd_connected: crate::recalc::ConnectedQueue,
+    /// The moves of cells that the RTD connector knows of.
+    pub(crate) rtd_moves: std::cell::RefCell<Vec<calc_fml::reference::StructuralEdit>>,
     /// The application's calculation mode, one for all its workbooks (`Application.Calculation`, dc-6jt0v); `None`
     /// in a workbook that no application holds, which goes by its own.
     pub(crate) application_mode: std::cell::RefCell<std::rc::Rc<std::cell::Cell<Option<CalcMode>>>>,
@@ -936,6 +938,7 @@ impl HostState {
             rtd_connector: None,
             user_view: None,
             rtd_connected: Default::default(),
+            rtd_moves: Default::default(),
             rtd_admissions: std::collections::VecDeque::new(),
             rtd_receipts: Default::default(),
             observation_clock: None,
@@ -1003,6 +1006,7 @@ impl HostState {
         host.editor = self.editor;
         host.axis_edits = self.axis_edits.clone();
         host.moves = self.moves.clone();
+        host.rtd_moves = self.rtd_moves.clone();
         host.file = self.file.clone();
         host.application = self.application.clone();
         host.formula_policy = std::rc::Rc::new(std::cell::RefCell::new(
@@ -1107,7 +1111,7 @@ impl HostState {
         controls.retain(|control| stands(self.shapes(sheet), control.id) || !stands(opened, control.id));
         for (_, control) in self.active_x.added.iter().filter(|(own, _)| *own == sheet) {
             if let Some(shape) = self.shapes(sheet).iter().find(|shape| shape.id == control.id) {
-                controls.push(calc_doc::SheetActiveXControl { name: shape.name.clone(), ..control.clone() });
+                controls.push(calc_doc::SheetActiveXControl { name: shape.name.clone(), anchor: Some(shape.anchor), ..control.clone() });
             }
         }
         controls

@@ -1496,11 +1496,12 @@ impl WorkbookAutomation {
         let (_, sheet, _) = Self::report_key(target)?;
         // The file has no cells for an object that moves with none, and Excel 16.0.20729 counts the cell its edge touches.
         let free = matches!(self.invoke_named(target, "Placement", Get, &[]), Ok(AutoValue::I4(3)));
+        let moved = self.moved_control(&shape)?;
         self.with_target(target, |access, _| {
             let Access::Session(session, _) = access else {
                 return Err(AutoError::not_modelled("Shape.BottomRightCell inside a worksheet invocation", SHAPES));
             };
-            let [left, top, width, height] = Self::shape_rectangle(session, sheet, &shape)?;
+            let [left, top, width, height] = moved.map_or_else(|| Self::shape_rectangle(session, sheet, &shape), Ok)?;
             if left + width < 0.0 || top + height < 0.0 {
                 return Err(AutoError::not_modelled("Shape.BottomRightCell outside the worksheet", SHAPES));
             }

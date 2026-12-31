@@ -68,9 +68,14 @@ impl WorkbookAutomation {
                 for source in &arriving.sheets {
                     crate::sheet_copy::check_copyable(arriving.source.host(), *source).map_err(super::sheet_copy::copy_refusal)?;
                 }
+                // A copy leaves alone what the names here mean. A formula that comes along and needs another meaning gets a
+                // name of its worksheet.
+                let together: &[SheetId] = if arriving.leave { &[] } else { &arriving.sheets };
+                let held: Vec<_> = session.host().model().definitions().names().iter()
+                    .filter(|name| !arriving.leave && name.scope == NameScope::Workbook).map(|name| name.name.clone()).collect();
                 let (mut names, mut added_here) = (Vec::new(), Vec::new());
                 for source in &arriving.sheets {
-                    let (added, name) = self.copy_one(session, Some(&arriving.source), *source, before, after, call)?;
+                    let (added, name) = self.copy_one(session, Some((&arriving.source, together)), *source, before, after, call)?;
                     names.push(name);
                     added_here.push(added);
                     if after.is_some() {
@@ -82,7 +87,13 @@ impl WorkbookAutomation {
                 let came: Vec<_> = arriving.sheets.iter().zip(&names).filter_map(|(sheet, name)| {
                     Some((there.model().sheet_by_id(*sheet)?.name().text().to_string_lossy(), name.clone()))
                 }).collect();
-                let edits = crate::between_books::sheets_came(session.host(), &came, &there.full_name(), &|sheet| arriving.leave || added_here.contains(&sheet));
+                let edits = crate::between_books::sheets_came(session.host(), &came, &there.full_name(), &|sheet| arriving.leave || added_here.contains(&sheet), &added_here);
+                let kept = |edit: &crate::CellEdit| matches!(edit, crate::CellEdit::SetName { name, scope: NameScope::Workbook, .. }
+                    if held.iter().any(|held| calc_value::workbook_names_equal(held, name)));
+                Self::rewrite(session, edits.into_iter().filter(|edit| !kept(edit)).collect(), call)?;
+                let together: Vec<_> = arriving.sheets.iter().zip(&added_here).zip(&names)
+                    .map(|((there, here), name)| crate::sparklines::Came { there: *there, here: *here, name: name.clone() }).collect();
+                let edits = crate::sparklines::read_each_other(session.host(), there, &together);
                 Self::rewrite(session, edits, call)?;
                 // A name that a later sheet of these took for itself is the workbook's again where that means the same now.
                 let theirs = there.model().definitions();

@@ -944,4 +944,61 @@ mod tests {
             );
         }
     }
+
+    /// A reference field that begins with an address of a returned table names the same cells: `C3` is column 3 there, and
+    /// `R2:R3` rows 2 and 3, though both are addresses in A1 notation too (repeat-reference of the reviewer's findings).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_dialog_given_its_own_answer_keeps_the_reference() {
+        use super::{AddinObjects, AddinWorkbook, DialogScreen, DialogStep};
+        use calc_value::CalcArray;
+        use calc_xll_values::MacroWorkbook;
+        use std::collections::BTreeMap;
+        let file = include_bytes!("../tests/fixtures/dc_09v/formats.xlsx").to_vec();
+        let session = HostSession::open(Arc::new(MemorySource::new(file)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let sheet = session.host().sheets()[0].name().text().to_string_lossy().to_string();
+        let host = Rc::new(Host { session: RefCell::new(session), events: Cell::new(true) });
+        let model = Rc::new(WorkbookAutomation::new(host.clone()));
+        model.context_changed(&host.session.borrow());
+        // What the person types in the next box, and what the box began with.
+        let (typed, began) = (Rc::new(RefCell::new(None::<String>)), Rc::new(RefCell::new(String::new())));
+        let (types, begins) = (typed.clone(), began.clone());
+        model.runtime().set_dialog_box(DialogScreen { files: false, show: Rc::new(move |form, send| {
+            *begins.borrow_mut() = form.to_owned();
+            if let Some(value) = types.borrow_mut().take() {
+                assert!(matches!(send(&serde_json::json!({ "event": "changed", "id": "item1", "value": value }).to_string()), DialogStep::Wait));
+            }
+            matches!(send(r#"{"event":"accept"}"#), DialogStep::Close)
+        }) });
+        let workbook = AddinWorkbook::new(model, Rc::new(AddinObjects::default()), None);
+        let names = RefCell::new(BTreeMap::new());
+        let names = calc_xll_values::OwnNames(&names, |names| names);
+        let text = |text: &str| CalcValue::text(ExcelText::from_interop_assignment(text));
+        let table = |first: &str| {
+            let mut rows = vec![vec![CalcValue::empty(); 7]; 3];
+            (rows[0][3], rows[0][4], rows[0][5]) = (CalcValue::number(300.), CalcValue::number(200.), text("Sales"));
+            (rows[1][0], rows[1][6]) = (CalcValue::number(10.), text(first));
+            (rows[2][0], rows[2][5]) = (CalcValue::number(1.), text("OK"));
+            CalcValue::array(CalcArray::from_rows(rows).unwrap())
+        };
+        let answer = |table: &CalcValue| {
+            let answer = workbook.dialog(table, &names).unwrap();
+            let own = answer.as_array().unwrap().iter_row_major().nth(13).unwrap().as_text().unwrap().to_string_lossy().to_string();
+            (answer, own)
+        };
+        let named = format!("{sheet}!$C:$C");
+        for (chosen, address) in [
+            ("$C$2:$C$3", "R2C3:R3C3".to_owned()), ("$C$1:$C$1048576", "R1C3:R1048576C3".into()), ("$C:$C", "C3".into()), ("$B:$D", "C2:C4".into()),
+            ("$2:$2", "R2".into()), ("$2:$3", "R2:R3".into()), ("C3", "R3C3".into()), ("R2", "R2C18".into()), (&named, format!("{sheet}!C3")),
+        ] {
+            *typed.borrow_mut() = Some(chosen.into());
+            let (first, own) = answer(&table(""));
+            assert_eq!(own, address, "{chosen}");
+            assert_eq!(answer(&first).1, address, "{chosen}, given again: {}", began.borrow());
+        }
+        // An address that is none in R1C1 notation still counts as one in A1.
+        for (given, address) in [("A1", "R1C1"), ("$B$2:$C$4", "R2C2:R4C3"), ("B:D", "C2:C4"), ("2:3", "R2:R3"), ("AB12", "R12C28"), ("R3C2", "R3C2")] {
+            assert_eq!(answer(&table(given)).1, address, "{given}: {}", began.borrow());
+        }
+    }
 }

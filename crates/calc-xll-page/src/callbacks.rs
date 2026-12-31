@@ -581,7 +581,7 @@ impl<'a> Frame<'a> {
                 registration.id
             }
             None => {
-                let id = registrations.keys().next_back().map_or(1, |last| last + 1);
+                let id = new_register_id();
                 let registration = Registration {
                     id,
                     name: name.clone(),
@@ -599,4 +599,11 @@ impl<'a> Frame<'a> {
         names.insert(fold_workbook_name(&name), id);
         Ok(Write::Value(CalcValue::number(id as f64)).into())
     }
+}
+
+/// A register ID that no other function of this program has: a formula finds the function by it alone, whichever add-in
+/// it belongs to.
+fn new_register_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }

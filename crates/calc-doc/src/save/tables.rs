@@ -132,7 +132,7 @@ fn totals_formulas(table: &Table, model: &ModelRoot) -> Vec<Option<String>> {
 }
 
 /// The `tableColumn` `part` with `source` in its child `name`, or without that child.
-fn formula_child(part: &XmlPart, name: &str, source: Option<&str>, after: &[&str], model: &ModelRoot) -> Result<Vec<u8>, SaveRefusal> {
+fn formula_child(part: &XmlPart, name: &str, source: Option<&str>, after: &[&str], model: &ModelRoot, sheet: calc_doc_model::value::SheetId) -> Result<Vec<u8>, SaveRefusal> {
     let old = super::reader::element_sources(part, |e| e.name.is(MAIN_NAMESPACE, name))?;
     let mut formula = Vec::new();
     let Some(source) = source else {
@@ -155,8 +155,7 @@ fn formula_child(part: &XmlPart, name: &str, source: Option<&str>, after: &[&str
     let invalid = |detail: String| SaveRefusal::InvalidPart { part: part.name().into(), detail };
     let text = calc_doc_model::value::ExcelText::from_utf16_code_units(source.encode_utf16().collect());
     let input = calc_doc_model::FormulaText::new(text).map_err(|_| invalid("The formula of a table column is empty".into()))?;
-    let definitions = model.definitions();
-    let form = super::file_form::file_form_with_links(&input, definitions.names(), &definitions.external_file_names())
+    let form = super::file_form::file_form_on_sheet(&input, model, sheet)
         .map_err(|error| invalid(format!("The formula of a table column has no file form: {error:?}")))?;
     super::text::xstring(&form.text, &mut formula);
     // A source prefix can differ from the column's namespace prefix.
@@ -271,9 +270,9 @@ fn columns(xml: &XmlPart, opened: Option<&Table>, table: &Table, model: &ModelRo
         let bytes = splice.finish();
         let part = part.with_bytes(bytes);
         let calculated = table.column_formulas.get(index).and_then(Option::as_deref);
-        let part = part.with_bytes(formula_child(&part, "calculatedColumnFormula", calculated, &["totalsRowFormula", "xmlColumnPr", "extLst"], model)?);
+        let part = part.with_bytes(formula_child(&part, "calculatedColumnFormula", calculated, &["totalsRowFormula", "xmlColumnPr", "extLst"], model, table.sheet)?);
         let total = totals.get(index).and_then(Option::as_deref);
-        out.extend(formula_child(&part, "totalsRowFormula", total, &["xmlColumnPr", "extLst"], model)?);
+        out.extend(formula_child(&part, "totalsRowFormula", total, &["xmlColumnPr", "extLst"], model, table.sheet)?);
     }
     let old = super::reader::element_sources(xml, |e| e.name.is(MAIN_NAMESPACE, "tableColumns"))?
         .into_iter()

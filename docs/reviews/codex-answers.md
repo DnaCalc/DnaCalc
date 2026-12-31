@@ -43,3 +43,7 @@ Excel keeps 26 in every version. It qualifies the inner name when the outer one 
 DNA Calc lost InitialCost and gave `#NAME?`. That was a fault and is repaired: the copied name now points to the first sheet's name.
 
 Not answered: a file whose stored definition is the unqualified `=InitialCost*2`. Excel does not write one itself. DNA Calc keeps 26 there too.
+
+## form-caption.md
+
+Not changed. A `.frm` file says nothing about its encoding, and `D8 B1` is both `Ø±` in Windows-1252 and one Arabic letter in UTF-8. CalcForms takes a file that is valid UTF-8 as UTF-8, because editors and tools other than the VBA editor save it so. The bytes that it writes are right: Excel reads the file with the Windows code page and shows `Ø±0.1 mm`. Another guess would read some UTF-8 files wrong instead. A form within a workbook is not affected, because its project names the code page.

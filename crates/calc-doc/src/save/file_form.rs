@@ -36,7 +36,8 @@
 //! row or column number of 0 and a call of a LAMBDA are dynamic too. A function Excel does not
 //! know is stored as a dynamic array (measured on unknown names).
 
-use calc_doc_model::{DefinedName, FormulaText};
+use calc_doc_model::value::SheetId;
+use calc_doc_model::{DefinedName, FormulaText, ModelRoot, NameScope};
 pub use calc_fml::array_form::FileFormError;
 use calc_fml::array_form::{Question, intersection_edits, walk};
 use calc_fml::syntax::parse_formula;
@@ -52,7 +53,8 @@ pub struct FileForm {
 
 /// The file form of `formula`, which a user authored: its text with the prefixes Excel writes,
 /// and whether Excel stores it as a dynamic array. `names` are the workbook's defined names,
-/// which tell a constant name from one that may hold several values.
+/// which tell a constant name from one that may hold several values; which sheet a name belongs to is not looked at, so a
+/// formula of a workbook takes [`file_form_on_sheet`].
 pub fn file_form(formula: &FormulaText, names: &[DefinedName]) -> Result<FileForm, FileFormError> {
     file_form_with_links(formula, names, &[])
 }
@@ -77,23 +79,42 @@ pub fn file_form_with_links(
     )
 }
 
-/// [`file_form_with_links`] of a formula the model holds, for the save. One entered in this session took its file
+/// The formula of the name that `text` means in a formula on `sheet`: the sheet's own before the workbook's. After a sheet's
+/// name (`Sheet2!Rate`) it is that sheet's own first.
+fn names_from<'d>(model: &'d ModelRoot, sheet: SheetId) -> impl Fn(Option<&str>, &str) -> Option<&'d str> {
+    move |qualifier, text| {
+        let own = match qualifier {
+            None => Some(sheet),
+            Some(name) => model
+                .sheets()
+                .iter()
+                .find(|entry| calc_doc_model::value::workbook_names_equal(&entry.name().text().to_string_lossy(), name))
+                .map(|entry| entry.id()),
+        };
+        let table = model.definitions().name_table();
+        own.and_then(|sheet| table.lookup(NameScope::Sheet(sheet), text))
+            .or_else(|| table.lookup(NameScope::Workbook, text))
+            .map(|node| node.definition().formula.as_str())
+    }
+}
+
+/// [`file_form`] of a formula on `sheet` of `model`, with the names it means there and the workbook's links.
+pub fn file_form_on_sheet(formula: &FormulaText, model: &ModelRoot, sheet: SheetId) -> Result<FileForm, FileFormError> {
+    file_form_with_lookup(formula, &names_from(model, sheet), &model.definitions().external_file_names())
+}
+
+/// [`file_form_on_sheet`] of a formula the model holds, for the save. One entered in this session took its file
 /// form then, so a bare name in it that is a function's too (`Rate`, once the name is deleted) is that name and no
 /// function's value (dc-v3ikr.10).
 pub(super) fn held_file_form(
     formula: &FormulaText,
-    names: &[DefinedName],
-    links: &[(u32, String)],
+    model: &ModelRoot,
+    sheet: SheetId,
 ) -> Result<FileForm, FileFormError> {
     let mut form = walked_file_form(
         formula,
-        &|_, text| {
-            names
-                .iter()
-                .find(|name| calc_doc_model::value::defined_names_equal(&name.name, text))
-                .map(|name| name.formula.as_str())
-        },
-        links,
+        &names_from(model, sheet),
+        &model.definitions().external_file_names(),
         if formula.is_form_explicit() { Question::Held } else { Question::Stored },
     )?;
     // Excel saves a range over every row as its columns (engine case other-copyedge-opened).

@@ -12,7 +12,8 @@ use std::{cell::RefCell, collections::BTreeMap, rc::Rc, time::Duration};
 
 #[derive(Debug)]
 struct Model {
-    caller: CellKey,
+    /// The cell that controls it; None once that is deleted.
+    caller: Option<CellKey>,
     topic: TopicKey,
     ticker: Ticker,
     lease: RtdLease,
@@ -152,7 +153,7 @@ impl ModelClock {
             return None;
         }
         let state = self.state.borrow();
-        let model = state.models.values().find(|model| model.caller == *tick)?;
+        let model = state.models.values().find(|model| model.caller == Some(*tick))?;
         let entry = host.rtd_inputs.entry(&model.topic)?;
         let clock = model.value();
         if entry.lease != model.lease || entry.sequence != model.sequence || entry.value != clock {
@@ -225,7 +226,7 @@ impl RtdConnector for ModelClock {
         let mut state = self.state.borrow_mut();
         let ticker = match state.models.get(name) {
             Some(model) if model.topic == *topic => return Ok(model.connection()),
-            Some(model) if model.caller != caller => {
+            Some(model) if model.caller.is_some_and(|held| held != caller) => {
                 return Err("DnaCalc.Clock model already has a controlling cell".into());
             }
             Some(model) => {
@@ -240,7 +241,7 @@ impl RtdConnector for ModelClock {
             .checked_add(1)
             .ok_or("DnaCalc.Clock leases exhausted")?;
         let model = Model {
-            caller,
+            caller: Some(caller),
             topic: topic.clone(),
             ticker,
             lease: RtdLease(state.last_lease),
@@ -249,5 +250,14 @@ impl RtdConnector for ModelClock {
         let connection = model.connection();
         state.models.insert(name.to_owned(), model);
         Ok(connection)
+    }
+
+    fn cells_moved(&self, to: &dyn Fn(CellKey) -> Option<CellKey>) {
+        for model in self.state.borrow_mut().models.values_mut() {
+            model.caller = model.caller.and_then(to);
+        }
+        if let Some(fallback) = &*self.fallback.borrow() {
+            fallback.cells_moved(to);
+        }
     }
 }

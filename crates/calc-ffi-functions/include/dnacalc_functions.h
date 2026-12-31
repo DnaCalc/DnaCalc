@@ -56,7 +56,7 @@ enum { /* dna_value.kind */
                               as COUNTIF's first does, and when one of them is empty, which only a cell can be. */
     DNA_MISSING = 6,       /* an argument left out, as in PMT(r,n,pv,,1) */
     DNA_INTEGER = 7,       /* DNA_INTEGER to DNA_OBJECT: Excel's object model only, in dnacalc.h */
-    DNA_DATE = 8,
+    DNA_DATE = 8,          /* number: days from 30 December 1899, also where dates count from 1904 */
     DNA_CURRENCY = 9,      /* integer: ten thousandths */
     DNA_OBJECT = 10,
     DNA_RANGE = 11         /* an argument only: values in cells, whatever the parameter */

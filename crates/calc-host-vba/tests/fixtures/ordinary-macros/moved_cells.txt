@@ -147,6 +147,71 @@ Dim ws As Worksheet, wb As Workbook: Set ws = Worksheets(1): Set wb = ActiveWork
 End Function
 Private Function Unused()
 Dim r
+# a cut name reads a worksheet called as another name | 62/62/=Results!$A$1*2
+Dim a As Worksheet, b As Worksheet: Set a = Worksheets("Data"): Set b = Worksheets("Results"): a.Cells.Clear: b.Cells.Clear
+a.Range("A1").Value = 13: b.Range("A1").Value = 31: b.Range("A2").Value = 7
+a.Names.Add "Results", "=Data!$A$1"
+a.Names.Add "TotalCost", "=Results!$A$1*2"
+a.Range("D2").Formula = "=TotalCost": r = a.Range("D2").Text
+a.Range("D2").Cut b.Range("D2")
+r = r & "/" & b.Range("D2").Text & "/" & b.Names("TotalCost").RefersTo
+# a cut name reads a worksheet and the name called so | 44/44/=Results!$A$1+Data!Results
+Dim a As Worksheet, b As Worksheet: Set a = Worksheets("Data"): Set b = Worksheets("Results"): a.Cells.Clear: b.Cells.Clear
+a.Range("A1").Value = 13: b.Range("A1").Value = 31: b.Range("A2").Value = 7
+a.Names.Add "Results", "=Data!$A$1"
+a.Names.Add "TotalCost", "=Results!$A$1+Results"
+a.Range("D2").Formula = "=TotalCost": r = a.Range("D2").Text
+a.Range("D2").Cut b.Range("D2")
+r = r & "/" & b.Range("D2").Text & "/" & b.Names("TotalCost").RefersTo
+# a cut name calls a function called as another name | 38/38/=SUM(Results!$A$1,7)
+Dim a As Worksheet, b As Worksheet: Set a = Worksheets("Data"): Set b = Worksheets("Results"): a.Cells.Clear: b.Cells.Clear
+a.Range("A1").Value = 13: b.Range("A1").Value = 31: b.Range("A2").Value = 7
+a.Names.Add "SUM", "=Data!$A$1"
+a.Names.Add "TotalCost", "=SUM(Results!$A$1,7)"
+a.Range("D2").Formula = "=TotalCost": r = a.Range("D2").Text
+a.Range("D2").Cut b.Range("D2")
+r = r & "/" & b.Range("D2").Text & "/" & b.Names("TotalCost").RefersTo
+# a cut name has a variable called as another name | 3/3
+Dim a As Worksheet, b As Worksheet: Set a = Worksheets("Data"): Set b = Worksheets("Results"): a.Cells.Clear: b.Cells.Clear
+a.Range("A1").Value = 13: b.Range("A1").Value = 31: b.Range("A2").Value = 7
+a.Names.Add "Cost", "=Data!$A$1"
+a.Names.Add "TotalCost", "=LET(Cost,3,Cost)"
+a.Range("D2").Formula = "=TotalCost": r = a.Range("D2").Text
+a.Range("D2").Cut b.Range("D2")
+r = r & "/" & b.Range("D2").Text
+# a cut name calls a function that is a name | 26/26/=Data!Twice(Data!Cost)
+Dim a As Worksheet, b As Worksheet: Set a = Worksheets("Data"): Set b = Worksheets("Results"): a.Cells.Clear: b.Cells.Clear
+a.Range("A1").Value = 13: b.Range("A1").Value = 31: b.Range("A2").Value = 7
+a.Names.Add "Cost", "=Data!$A$1"
+a.Names.Add "Twice", "=LAMBDA(n,n*2)"
+a.Names.Add "TotalCost", "=Twice(Cost)"
+a.Range("D2").Formula = "=TotalCost": r = a.Range("D2").Text
+a.Range("D2").Cut b.Range("D2")
+r = r & "/" & b.Range("D2").Text & "/" & b.Names("TotalCost").RefersTo
+# a cut name reads a run of worksheets called as another name | 44/44/=SUM(Data:Results!$A$1)
+Dim a As Worksheet, b As Worksheet: Set a = Worksheets("Data"): Set b = Worksheets("Results"): a.Cells.Clear: b.Cells.Clear
+a.Range("A1").Value = 13: b.Range("A1").Value = 31
+a.Names.Add "Data", "=Data!$A$1"
+a.Names.Add "TotalCost", "=SUM(Data:Results!$A$1)"
+a.Range("D2").Formula = "=TotalCost": r = a.Range("D2").Text
+a.Range("D2").Cut b.Range("D2")
+r = r & "/" & b.Range("D2").Text & "/" & b.Names("TotalCost").RefersTo
+# a cut name gives another name to an unknown function | 13/13/=IFERROR(NOFN(Data!Cost),Data!Cost)
+Dim a As Worksheet, b As Worksheet: Set a = Worksheets("Data"): Set b = Worksheets("Results"): a.Cells.Clear: b.Cells.Clear
+a.Range("A1").Value = 13: b.Range("A1").Value = 31
+a.Names.Add "Cost", "=Data!$A$1"
+a.Names.Add "TotalCost", "=IFERROR(NOFN(Cost),Cost)"
+a.Range("D2").Formula = "=TotalCost": r = a.Range("D2").Text
+a.Range("D2").Cut b.Range("D2")
+r = r & "/" & b.Range("D2").Text & "/" & b.Names("TotalCost").RefersTo
+# a cut name has a text with another name | 13Cost/13Cost/=Data!Cost&"Cost"
+Dim a As Worksheet, b As Worksheet: Set a = Worksheets("Data"): Set b = Worksheets("Results"): a.Cells.Clear: b.Cells.Clear
+a.Range("A1").Value = 13: b.Range("A1").Value = 31: b.Range("A2").Value = 7
+a.Names.Add "Cost", "=Data!$A$1"
+a.Names.Add "TotalCost", "=Cost&""Cost"""
+a.Range("D2").Formula = "=TotalCost": r = a.Range("D2").Text
+a.Range("D2").Cut b.Range("D2")
+r = r & "/" & b.Range("D2").Text & "/" & b.Names("TotalCost").RefersTo
 # q4_RunWithArguments | 0 ; 1004 Cannot run the macro 'Takes 1, 2'. The macro may not be available in this workbook or all macros may be disabled.; 0 ; Integer 1 / Integer 2; Integer 1 / Integer 2; 
 r = RunWithArguments()
 Body = r

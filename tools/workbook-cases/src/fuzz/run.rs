@@ -708,6 +708,12 @@ fn as_filed(text: &str) -> String {
 
 pub(crate) const SPILL: &str = "e:2045";
 
+/// The number a cell shows.
+fn number(cell: &DnaCell) -> Option<f64> {
+    let bits = cell.value.as_deref()?.strip_prefix("n:")?;
+    u64::from_str_radix(bits, 16).ok().map(f64::from_bits)
+}
+
 /// The first difference of `a` and `b`, or `Err` when two arrays that contend for the same cells came out
 /// the other way round: the first to fill them keeps them, which depends on the order of calculation.
 pub(crate) fn difference(a: &State, b: &State, except: Except) -> Result<Option<Difference>, ()> {
@@ -806,6 +812,14 @@ pub(crate) fn difference(a: &State, b: &State, except: Except) -> Result<Option<
                 },
             };
             if except.uncalculated {
+                // A file has 0 for a subnormal result, as Excel writes it, and shows it until the cell is calculated.
+                let saved_as_zero = |held: Option<&DnaCell>, filed: Option<&DnaCell>| {
+                    filed.is_some_and(|cell| cell.standing == Standing::FileCache && number(cell) == Some(0.0))
+                        && held.and_then(number).is_some_and(f64::is_subnormal)
+                };
+                if saved_as_zero(left, right) || saved_as_zero(right, left) {
+                    continue;
+                }
                 let refused = |cell: Option<&DnaCell>| {
                     cell.is_some_and(|cell| matches!(cell.standing, Standing::Refused(_)))
                 };

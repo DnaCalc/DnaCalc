@@ -350,7 +350,8 @@ fn qualified_table(text: &str, ours: &dyn Fn(&str) -> bool) -> Result<(), &'stat
     let mut pending = vec![tree.root()];
     while let Some(node) = pending.pop() {
         if matches!(node.kind(), SyntaxKind::QualifiedReferenceExpr | SyntaxKind::SheetSpan3DReferenceExpr)
-            && node.tokens().iter().any(|token| ours(token.text()))
+            // A worksheet before the reference may have the table's name.
+            && node.child_nodes().flat_map(|target| target.tokens()).any(|token| ours(token.text()))
         {
             return Err("A reference names the table with a workbook or worksheet before it");
         }
@@ -414,6 +415,8 @@ fn respell(text: &str, change: &mut dyn FnMut(&str) -> Option<String>) -> Option
         .into_iter()
         .filter(|(_, token)| !parameters.iter().any(|name| same_name(name, token)))
         .filter_map(|(span, token)| change(&token).filter(|new| *new != token).map(|new| (span, new)))
+        // `Orders[]` beside a parameter Orders stays: without the brackets it is the parameter when it is entered again.
+        .filter(|(_, new)| !parameters.iter().any(|name| same_name(name, new)))
         .collect();
     if changes.is_empty() {
         return None;
@@ -924,10 +927,15 @@ mod tests {
             ("=INDIRECT(\"Table1[Qty]\")", None),
             ("=LET(Table1,2,Table1*3)", None),
             ("=[Qty]*2", None),
+            // A worksheet may have the table's name.
+            ("=SUM(Table1[Qty])+Table1!A1", Some("=SUM(Orders[Qty])+Table1!A1")),
+            ("=SUM(Table1[Qty],'Table1'!$A$1:$B$2,Table1:Sheet9!A1)", Some("=SUM(Orders[Qty],'Table1'!$A$1:$B$2,Table1:Sheet9!A1)")),
+            ("=Table1!A1+Table1!Rate", None),
         ] {
             assert_eq!(rename_table(before, "Table1", "Orders").unwrap().as_deref(), after, "{before}");
         }
         assert!(rename_table("=SUM(Sheet1!Table1[Qty])", "Table1", "Orders").is_err());
+        assert!(rename_table("=SUM(Table1!Table1[Qty])", "Table1", "Orders").is_err());
     }
 
     /// Convert to Range: "all cell references change to their equivalent absolute A1 style references" (Microsoft,

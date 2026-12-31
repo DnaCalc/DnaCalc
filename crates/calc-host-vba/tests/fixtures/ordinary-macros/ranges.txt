@@ -38,6 +38,65 @@ Call Seed: On Error Resume Next
 Dim c As Range: Set c = Range("A2:A6").SpecialCells(xlCellTypeFormulas): r = Err.Number & " " & Err.Description
 # find_nothing | True
 Call Seed: r = Range("A:A").Find("zzz") Is Nothing
+# a value written to a table heading and the cells above it | 1,1,1,1/1,35,1,1/1,35,Tax,1/1,1,1,1/1,1,1,1/1,1,1,1 35,Tax 1
+Dim s, t, k
+Set s = Worksheets("Data"): s.Cells.Clear
+s.Range("A1:F6").Value2 = 1: s.Range("B3:C3").Value2 = Array("Sales", "Tax")
+Set t = s.ListObjects.Add(1, s.Range("B3:C5"), , 1)
+s.Range("B2:B3").Value2 = 35
+For k = 1 To 6
+ r = r & s.Cells(k, 1).Value2 & "," & s.Cells(k, 2).Value2 & "," & s.Cells(k, 3).Value2 & "," & s.Cells(k, 4).Value2 & IIf(k < 6, "/", " ")
+Next
+r = r & t.ListColumns(1).Name & "," & t.ListColumns(2).Name & " " & s.ListObjects.Count
+# a value written over table headings and all around them | 35,35,35,35/35,35,35,35/35,35,352,35/35,35,35,35/1,1,1,1/1,1,1,1 35,352 1
+Dim s, t, k
+Set s = Worksheets("Data"): s.Cells.Clear
+s.Range("A1:F6").Value2 = 1: s.Range("B3:C3").Value2 = Array("Sales", "Tax")
+Set t = s.ListObjects.Add(1, s.Range("B3:C5"), , 1)
+s.Range("A1:D4").Value2 = 35
+For k = 1 To 6
+ r = r & s.Cells(k, 1).Value2 & "," & s.Cells(k, 2).Value2 & "," & s.Cells(k, 3).Value2 & "," & s.Cells(k, 4).Value2 & IIf(k < 6, "/", " ")
+Next
+r = r & t.ListColumns(1).Name & "," & t.ListColumns(2).Name & " " & s.ListObjects.Count
+# a value written from a table heading to below the table | 1,1,1,1/1,1,1,1/1,35,Tax,1/1,35,1,1/1,35,1,1/1,35,1,1 35,Tax 1
+Dim s, t, k
+Set s = Worksheets("Data"): s.Cells.Clear
+s.Range("A1:F6").Value2 = 1: s.Range("B3:C3").Value2 = Array("Sales", "Tax")
+Set t = s.ListObjects.Add(1, s.Range("B3:C5"), , 1)
+s.Range("B3:B6").Value = 35
+For k = 1 To 6
+ r = r & s.Cells(k, 1).Value2 & "," & s.Cells(k, 2).Value2 & "," & s.Cells(k, 3).Value2 & "," & s.Cells(k, 4).Value2 & IIf(k < 6, "/", " ")
+Next
+r = r & t.ListColumns(1).Name & "," & t.ListColumns(2).Name & " " & s.ListObjects.Count
+# an array written across table headings and beside them | 1,1,1,1/1,1,1,1/19,Sales,Cost,105/1,1,1,1/1,1,1,1/1,1,1,1 Sales,Cost 1
+Dim s, t, k
+Set s = Worksheets("Data"): s.Cells.Clear
+s.Range("A1:F6").Value2 = 1: s.Range("B3:C3").Value2 = Array("Sales", "Tax")
+Set t = s.ListObjects.Add(1, s.Range("B3:C5"), , 1)
+s.Range("A3:D3").Value2 = Array(19, "Sales", "Cost", 105)
+For k = 1 To 6
+ r = r & s.Cells(k, 1).Value2 & "," & s.Cells(k, 2).Value2 & "," & s.Cells(k, 3).Value2 & "," & s.Cells(k, 4).Value2 & IIf(k < 6, "/", " ")
+Next
+r = r & t.ListColumns(1).Name & "," & t.ListColumns(2).Name & " " & s.ListObjects.Count
+# arrays and values written over headings and body, and over two tables | 1,1,1,1/1,1,1,1/1,Net,Tax,1/1,7,8,1/1,9,10,1/1,1,1,1 Net,Tax 1 | 1,1,1,1/1,1,1,1/x,Net,x,x/x,7,x,x/1,9,10,1/1,1,1,1 Net,x 2 x
+Dim s, t, u, k, n
+Set s = Worksheets("Data"): s.Cells.Clear
+s.Range("A1:F6").Value2 = 1: s.Range("B3:C3").Value2 = Array("Sales", "Tax")
+Set t = s.ListObjects.Add(1, s.Range("B3:C5"), , 1)
+s.Range("B3:C4").Value2 = [{"Net","Tax";7,8}]
+s.Range("B5:C5").Value2 = Array(9, 10)
+For n = 1 To 2
+ For k = 1 To 6
+  r = r & s.Cells(k, 1).Value2 & "," & s.Cells(k, 2).Value2 & "," & s.Cells(k, 3).Value2 & "," & s.Cells(k, 4).Value2 & IIf(k < 6, "/", " ")
+ Next
+ r = r & t.ListColumns(1).Name & "," & t.ListColumns(2).Name & " " & s.ListObjects.Count
+ If n = 1 Then
+  r = r & " | "
+  s.Range("D3").Value2 = "Fee": Set u = s.ListObjects.Add(1, s.Range("D3:D5"), , 1)
+  s.Range("A3:A4").Value2 = "x": s.Range("C3:D4").Value2 = "x"
+ End If
+Next
+r = r & " " & u.ListColumns(1).Name
 # find_last | $E$6
 Call Seed: r = Cells.Find("*", SearchOrder:=xlByRows, SearchDirection:=xlPrevious).Address(True, True)
 # find_what_a_cell_holds | $E$4 $B$6 North*
@@ -70,6 +129,19 @@ Range("A1").Value = 1234.5: Range("A1").NumberFormat = "#,##0.00": r = Range("A1
 Range("A1").Value = 1: Range("A2").Value = 2: Range("A1:A2").AutoFill Range("A1:A5"), xlFillDefault: r = Range("A5").Value
 # range_filldown | =B6*C6
 Call Seed: Range("D3:D6").ClearContents: Range("D2:D6").FillDown: r = Range("D6").Formula
+# Validation.Value of several cells is that of the upper left one | True:False:True/False:True/True/True:True
+Dim s
+Set s = ThisWorkbook.Worksheets("Data")
+s.Range("A1:C6").Clear
+s.Range("A1").Value2 = 12: s.Range("A2").Value2 = 40
+s.Range("A1:A2").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlBetween, "1", "17"
+r = s.Range("A1").Validation.Value & ":" & s.Range("A2").Validation.Value & ":" & s.Range("A1:A2").Validation.Value & "/"
+s.Range("A1").Value2 = 40: s.Range("A2").Value2 = 12
+r = r & s.Range("A1:B2").Validation.Value & ":" & s.Range("A2:A1").Cells(2).Validation.Value & "/"
+s.Range("B1:B2").Value2 = 5
+s.Range("B2").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlGreater, "9"
+r = r & s.Range("B1:B2").Validation.Value & "/"
+r = r & s.Range("B:C").Validation.Value & ":" & s.Range("C1:C20000").Validation.Value
 # range_fillright | 4
 Range("A1").Value = 4: Range("A1:C1").FillRight: r = Range("C1").Value
 # range_dataseries | 9
@@ -105,6 +177,27 @@ Range("A1").Value = "a": Rows(1).Copy: Rows(3).Insert Shift:=xlDown: r = Range("
 Range("A1:B2").ClearNotes: Range("A1").ClearHyperlinks: r = "ok"
 # range_noteText | hi
 Range("A1").NoteText "hi": r = Range("A1").NoteText
+# A table with the name of a parameter keeps its rows when its formula is written back | 39/39/36 39/39/36 | 51/51/48 51/51/48 | 51/51/48 51/51/48
+Dim s, c, t, f
+Set s = Worksheets("Data"): Set c = Worksheets("Results"): s.Range("A1:A3").Clear
+s.Range("A1").Value2 = "Amount": s.Range("A2").Value2 = 17: s.Range("A3").Value2 = 19
+Set t = s.ListObjects.Add(1, s.Range("A1:A3"), , 1): t.Name = "Sales"
+c.Range("F1").Formula2 = "=LET(Orders,3,SUM(Sales)+Orders)"
+c.Range("F2").Formula2 = "=LAMBDA(Orders,SUM(Sales)+Orders)(3)"
+c.Range("F3").Formula2 = "=SUM(Sales)"
+t.Name = "Orders"
+r = c.Range("F1").Value2 & "/" & c.Range("F2").Value2 & "/" & c.Range("F3").Value2
+For Each f In c.Range("F1:F3").Cells: f.Formula2 = f.Formula2: Next
+r = r & " " & c.Range("F1").Value2 & "/" & c.Range("F2").Value2 & "/" & c.Range("F3").Value2
+s.Range("A3").Value2 = 31
+r = r & " | " & c.Range("F1").Value2 & "/" & c.Range("F2").Value2 & "/" & c.Range("F3").Value2
+For Each f In c.Range("F1:F3").Cells: f.Formula2R1C1 = f.Formula2R1C1: Next
+r = r & " " & c.Range("F1").Value2 & "/" & c.Range("F2").Value2 & "/" & c.Range("F3").Value2
+c.Range("F1:F3").Replace "SUM", "SUM"
+r = r & " | " & c.Range("F1").Value2 & "/" & c.Range("F2").Value2 & "/" & c.Range("F3").Value2
+f = ThisWorkbook.Path & "\amount.xlsm": ThisWorkbook.SaveCopyAs f
+Set c = Workbooks.Open(f).Worksheets("Results"): Application.CalculateFullRebuild
+r = r & " " & c.Range("F1").Value2 & "/" & c.Range("F2").Value2 & "/" & c.Range("F3").Value2
 # range_name_name | Items
 Range("A1").Name = "Items": r = Range("A1").Name.Name
 # range_createnames | $B$1
@@ -123,6 +216,20 @@ r = Range("A1").Left & "/" & Range("A1").Top
 Rows(1).RowHeight = 30: r = Range("A2").Top
 # range_errors | ok
 Range("A1").Errors(xlNumberAsText).Ignore = True: r = "ok"
+# INDEX of a computed array stays one value when its formula is written back | 3/3/3/3 =@INDEX =@INDEX =@INDEX =INDEX | 3/3/3/3
+Dim s, k, c
+Set s = Worksheets("Data"): s.Range("A1:J6").Clear
+s.Range("A1:B1").Value2 = Array(2, 11): s.Range("A2:B2").Value2 = Array(3, 13)
+s.Range("D1").Formula = "=INDEX(A1:B2+0,2)"
+s.Range("D2").Formula = "=INDEX(A1:B2+N(""Use TRIMRANGE() later""),2)"
+s.Range("D3").Formula = "=INDEX(TRIMRANGE(A1:B3)+0,2)"
+s.Range("D4").Formula = "=INDEX(TRIMRANGE(A1:A3),2)"
+For k = 1 To 4: s.Cells(k, 7).Formula = "=SUM(D" & k & ":E" & k & ")": Next
+For k = 1 To 4: r = r & IIf(k > 1, "/", "") & s.Cells(k, 7).Value2: Next
+For k = 1 To 4: r = r & " " & Left(s.Cells(k, 4).Formula2, InStr(s.Cells(k, 4).Formula2, "(") - 1): Next
+For Each c In s.Range("D1:D4").Cells: c.Formula2 = c.Formula2: Next
+r = r & " | "
+For k = 1 To 4: r = r & IIf(k > 1, "/", "") & s.Cells(k, 7).Value2: Next
 # range_phonetic | False
 r = Range("A1").AllowEdit = False
 # range_id | x
@@ -135,6 +242,22 @@ Range("A1").Style = "Good": r = Range("A1").Style.Name
 Range("A1").Locked = False: Range("A1").FormulaHidden = True: r = Range("A1").Locked & "/" & Range("A1").FormulaHidden
 # range_copyfromarray | 4
 Dim a(1 To 2, 1 To 2): a(2, 2) = 4: Range("A1").Resize(UBound(a, 1), UBound(a, 2)).Value = a: r = Range("B2").Value
+# Validation.Value takes a blank as 0 without Ignore blank | w0 w-1 d0 d<1 w=0 w<>5 L<4 | w1 d>0 w<>0 L>2 list | ok
+Dim s, c, k, good, bad, before
+Set s = ThisWorkbook.Worksheets("Data")
+k = Array("w0", 1, 1, "0", "100", "w1", 1, 1, "1", "100", "w-1", 1, 1, "-1", "1", "d0", 2, 1, "0", "0.5", "d>0", 2, 5, "0", "", "d<1", 2, 6, "1", "", "w=0", 1, 3, "0", "", "w<>0", 1, 4, "0", "", "w<>5", 1, 4, "5", "", "L<4", 6, 6, "4", "", "L>2", 6, 5, "2", "", "list", 3, 1, "0,1", "")
+before = "ok"
+For c = 0 To UBound(k) Step 5
+ s.Range("A1").Clear
+ With s.Range("A1").Validation
+  .Delete
+  If k(c + 4) = "" Then .Add k(c + 1), 1, k(c + 2), k(c + 3) Else .Add k(c + 1), 1, k(c + 2), k(c + 3), k(c + 4)
+  If Not .Value Then before = before & " " & k(c)
+  .IgnoreBlank = False
+  If .Value Then good = good & k(c) & " " Else bad = bad & " " & k(c)
+ End With
+Next
+r = good & "|" & bad & " | " & before
 # range_union_multi | 2/$A$1,$C$3
 Dim u As Range: Set u = Union(Range("A1"), Range("C3")): r = u.Areas.Count & "/" & u.Address
 # range_foreach | 6
@@ -171,6 +294,25 @@ End With
 r = r & "/" & Range("K1").Value & Range("L1").Value & Range("M1").Value
 # every area of one range meets every area of the next | $B$2,$D$2:$D$3 $A$2:$B$2,$D$2:$E$2,$D$5:$E$5
 r = Application.Intersect(Range("A1:B2,D1:E5"), Range("B2:D3")).Address & " " & Application.Intersect(Range("A1:B2,D1:E5"), Range("A2:E2,A5:E5")).Address
+# XLOOKUP with a range of keys stays one amount when its formula is written back | 13 13 13 13 0 | 13 13 13 13 0 | 13 13 13 13 0 =XLOOKUP(@A1:A2,A1:A2,B1:B2) =@XLOOKUP(A2,A1:A2,B1:C2)
+Dim s, k, n
+Set s = Worksheets("Data"): s.Range("A1:J8").Clear
+s.Range("A1:C1").Value2 = Array(2, 11, 5): s.Range("A2:C2").Value2 = Array(3, 13, 7)
+s.Range("E2").Formula = "=XLOOKUP(A2,A1:A2,B1:B2)"
+s.Range("F2").Formula2 = "=XLOOKUP(@A1:A2,A1:A2,B1:B2)"
+s.Range("G2").Formula = "=XLOOKUP(A1:A2,A1:A2,B1:B2)"
+s.Range("B4").Formula = "=XLOOKUP(A2,A1:A2,B1:C2)"
+For n = 1 To 3
+ For Each k In Array("E2", "F2", "G2", "B4")
+  r = r & s.Range(k).Text & " "
+  s.Range(k).Offset(3).Formula = "=FORMULATEXT(" & k & ")"
+ Next
+ r = r & Application.WorksheetFunction.CountA(s.Range("E3:G3"), s.Range("C4")) & IIf(n < 3, " | ", "")
+ For Each k In Array("E2", "F2", "G2", "B4")
+  If n = 1 Then s.Range(k).Formula2 = s.Range(k).Offset(3).Value2 Else s.Range(k).Formula2 = s.Range(k).Formula2
+ Next
+Next
+r = r & " " & s.Range("G2").Formula2 & " " & s.Range("B4").Formula2
 # the table of any of the cells | Table1/False
 Range("F1").Value = "h": Range("G1").Value = "k": ActiveSheet.ListObjects.Add xlSrcRange, Range("F1:G3"), , xlYes
 r = Range("F1:G2").ListObject.Name & "/" & (Range("E1:G2").ListObject Is Nothing)
@@ -211,10 +353,45 @@ r = r & " " & Columns(1).Find("", SearchDirection:=xlPrevious).Address
 Range("B5").Formula = "=""""": r = r & " " & Range("B4:B6").Find("", LookIn:=xlValues).Address
 # find_an_empty_cell_where_none_is | True True
 Call Seed: r = (Range("A1:E6").Find("", LookIn:=xlFormulas) Is Nothing) & " " & (Range("A2").Find("", LookIn:=xlFormulas) Is Nothing)
+# A rule keeps the limit that a macro does not give when it changes the other | 5 17 False/50 70 False/5 70 True/=$B$1 =$B$2 True/=$B$1 =$B$3 False/40 =$B$3 True/40 90 True/40 90 False/2 70 True/3 70 True/3  True/8 9/3 70 False/0/3 70 False
+Dim s As Worksheet, v, b As Workbook, f
+Set s = ThisWorkbook.Worksheets("Data"): s.Cells.Clear
+s.Range("A1").Value2 = 40: s.Range("B1").Value2 = 10: s.Range("B2").Value2 = 50: s.Range("B3").Value2 = 20
+Set v = s.Range("A1").Validation: v.Add xlValidateWholeNumber, xlValidAlertStop, xlBetween, 5, 70
+v.Modify xlValidateWholeNumber, xlValidAlertStop, xlBetween, , 17: r = v.Formula1 & " " & v.Formula2 & " " & v.Value
+v.Modify Formula2:=70: v.Modify Formula1:=50: r = r & "/" & v.Formula1 & " " & v.Formula2 & " " & v.Value
+v.Modify Formula1:=5, Formula2:=70: r = r & "/" & v.Formula1 & " " & v.Formula2 & " " & v.Value
+v.Modify xlValidateWholeNumber, xlValidAlertStop, xlBetween, "=$B$1", "=$B$2": r = r & "/" & v.Formula1 & " " & v.Formula2 & " " & v.Value
+v.Modify Formula2:="=$B$3": r = r & "/" & v.Formula1 & " " & v.Formula2 & " " & v.Value
+v.Modify xlValidateDecimal, , xlNotBetween, 40: s.Range("A1").Value2 = 60: r = r & "/" & v.Formula1 & " " & v.Formula2 & " " & v.Value
+v.Modify xlValidateDecimal, , xlBetween, , 90: r = r & "/" & v.Formula1 & " " & v.Formula2 & " " & v.Value
+v.Modify Operator:=xlNotBetween: r = r & "/" & v.Formula1 & " " & v.Formula2 & " " & v.Value
+v.Modify xlValidateTextLength, , xlBetween, 2, 70: r = r & "/" & v.Formula1 & " " & v.Formula2 & " " & v.Value
+v.Modify xlValidateWholeNumber, , xlBetween, 3: r = r & "/" & v.Formula1 & " " & v.Formula2 & " " & v.Value
+v.Modify xlValidateWholeNumber, , xlGreater, 3: r = r & "/" & v.Formula1 & " " & v.Formula2 & " " & v.Value
+v.Modify xlValidateWholeNumber, , xlBetween, 8, 9: r = r & "/" & v.Formula1 & " " & v.Formula2
+v.Modify Formula1:=3, Formula2:=71: v.Modify Formula2:=70: s.Range("A1").Value2 = 75: r = r & "/" & v.Formula1 & " " & v.Formula2 & " " & v.Value
+If v.Value Then s.Range("C1").Value2 = 75
+f = ThisWorkbook.Path & "\ceiling.xlsm": ThisWorkbook.SaveCopyAs f: Set b = Workbooks.Open(f): Set v = b.Worksheets("Data").Range("A1").Validation
+r = r & "/" & Val(b.Worksheets("Data").Range("C1").Text) & "/" & v.Formula1 & " " & v.Formula2 & " " & v.Value
+# A rule with one limit needs the second one to become a range | 1004 5 /5 9/1004 5 9
+Dim v: Set v = ThisWorkbook.Worksheets("Data").Range("A1").Validation: v.Delete
+v.Add xlValidateWholeNumber, xlValidAlertStop, xlGreater, 5
+On Error Resume Next
+v.Modify xlValidateWholeNumber, , xlBetween, 6: r = Err.Number & " " & v.Formula1 & " " & v.Formula2: Err.Clear
+v.Modify xlValidateWholeNumber, , xlBetween, , 9: r = r & "/" & v.Formula1 & " " & v.Formula2
+v.Modify Formula2:="=$B$1:$B$2": r = r & "/" & Err.Number & " " & v.Formula1 & " " & v.Formula2
 # replace_past_validation | b1 1/a
 Range("A1:A2").Value = "a1": Range("A1:A2").Validation.Add xlValidateList, xlValidAlertStop, xlBetween, "a1,a2"
 Range("A1").Replace "a", "b", xlPart: r = Range("A1").Value
 Range("A2").Replace "a1", "=1&""/a""", xlWhole: r = r & " " & Range("A2").Value
+# replace_keeps_an_ordinary_formula | 38 110 38 38 38|=SUM(A2:A4*2)+N("New")|57
+Range("A2").Value2 = 7: Range("A3").Value2 = 19: Range("A4").Value2 = 29: ActiveWorkbook.Names.Add "Prices", "=" & ActiveSheet.Name & "!$A$2:$A$4"
+Range("C3").Formula = "=SUM(A2:A4*2)+N(""Old"")": Range("D3").Formula2 = "=SUM(A2:A4*2)+N(""Old"")": Range("E3").Formula2 = "=SUM(@A2:A4*2)+N(""Old"")"
+Range("F3").Formula = "=SUM(Prices*2)+N(""Old"")": Range("G3").Formula = "=SUM($A$2:$A$4*2)+N(""Old"")"
+Range("C3:G3").Replace "Old", "New", xlPart: Application.CalculateFull
+r = Range("C3").Value2 & " " & Range("D3").Value2 & " " & Range("E3").Value2 & " " & Range("F3").Value2 & " " & Range("G3").Value2 & "|" & Range("C3").Formula
+Range("C3").Replace "2)", "3)", xlPart: r = r & "|" & Range("C3").Value2
 # volatile formulas wait for an entry or a hidden row, not for a change of looks, but for ClearFormats | same drawn drawn drawn
 Dim a: Range("A1").Formula = "=RAND()": a = Range("A1").Value
 Range("C3").Interior.Color = vbYellow: Range("C3").Font.Bold = True: Range("C3:D9").Borders.LineStyle = xlContinuous: Columns(9).ColumnWidth = 20
@@ -254,3 +431,64 @@ Range("A2").Validation.Add xlValidateInputOnly: Range("A2").Validation.InputMess
 r = Range("A2").Validation.Type & "/" & Range("A2").Validation.InputMessage
 Range("A2:C3").Validation.Delete: Range("A3:C3").Validation.Add xlValidateInputOnly: Range("A3:C3").Validation.InputTitle = "t"
 Range("A2:A3").Validation.Delete: Range("B3:C3").Validation.InputTitle = "u": r = r & "/" & Range("B3").Validation.InputTitle
+# blanks_replaced_beside_a_note | ///8/7/5
+Range("A1").Value = 5: Range("B2").Value = 8: Range("C1").Formula = "=SUM(A1:A2)"
+Range("C3").Value = "note"
+Range("B2:B3").Replace "", 7, xlWhole
+r = Range("A2").Value & "/" & Range("B1").Value & "/" & Range("C2").Value & "/" & Range("B2").Value & "/" & Range("B3").Value & "/" & Range("C1").Value
+# blanks_replaced_where_the_range_meets_the_used_cells_in_one | ///8/7/5
+Range("A1").Value = 5: Range("B2").Value = 8: Range("C1").Formula = "=SUM(A1:A2)"
+Range("B2:B3").Replace "", 7, xlWhole
+r = Range("A2").Value & "/" & Range("B1").Value & "/" & Range("C2").Value & "/" & Range("B2").Value & "/" & Range("B3").Value & "/" & Range("C1").Value
+# and_after_saving | ///8/7/5
+Dim src As String, s As Worksheet
+Range("A1").Value = 5: Range("B2").Value = 8: Range("C1").Formula = "=SUM(A1:A2)"
+Range("B2:B3").Replace "", 7, xlWhole
+src = ThisWorkbook.Path & "\again.xlsm"
+ThisWorkbook.SaveCopyAs src
+Set s = Workbooks.Open(src).Worksheets("Data")
+r = s.Range("A2").Value & "/" & s.Range("B1").Value & "/" & s.Range("C2").Value & "/" & s.Range("B2").Value & "/" & s.Range("B3").Value & "/" & s.Range("C1").Value
+# the_next_blank_after_the_foot_of_a_column | $C$1/$B$3
+Range("D2").Value = "head"
+Range("D3").Value = "note"
+r = Range("A1:C4").Find("", Range("B4"), xlFormulas, xlWhole, xlByColumns, xlNext).Address
+r = r & "/" & Range("A1:C4").Find("", Range("B4"), xlFormulas, xlWhole, xlByColumns, xlPrevious).Address
+# and_under_the_used_rows | $C$1/$B$3
+Range("D2").Value = "head"
+r = Range("A1:C4").Find("", Range("B4"), xlFormulas, xlWhole, xlByColumns, xlNext).Address
+r = r & "/" & Range("A1:C4").Find("", Range("B4"), xlFormulas, xlWhole, xlByColumns, xlPrevious).Address
+# blanks_after_a_cell_under_the_used_rows_by_rows | $A$1/$C$3/$A$1/$C$3
+Range("D2").Value = "head"
+r = Range("A1:C6").Find("", Range("B5"), xlFormulas, xlWhole, xlByRows, xlNext).Address
+r = r & "/" & Range("A1:C6").Find("", Range("B5"), xlFormulas, xlWhole, xlByRows, xlPrevious).Address
+r = r & "/" & Range("A1:C3,A8:C9").Find("", Range("B9"), xlFormulas, xlWhole, xlByRows, xlNext).Address
+r = r & "/" & Range("A1:C3,A8:C9").Find("", Range("B9"), xlFormulas, xlWhole, xlByRows, xlPrevious).Address
+# The rule of some of its cells keeps its limits when a macro sets them again | =B1 =C1 True;=B2 =C2 False;=B3 =C3 True;=B4 =C4 False;=B1 =C1 True;=B2 =C2 False;=B3 =C3 True;=B4 =C4 False;
+Dim s As Worksheet, v, i, round, b As Workbook, f
+Set s = ThisWorkbook.Worksheets("Data"): s.Cells.Clear
+s.Range("A1:A4").Value2 = 40: s.Range("B1:B4").Value2 = 1: s.Range("C1").Value2 = 60: s.Range("C2").Value2 = 17: s.Range("C3").Value2 = 90: s.Range("C4").Value2 = 20
+s.Range("A1:A4").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlBetween, "=B1", "=C1"
+For Each v In Array("A2", "A1", "A3:A4", "A4")
+With s.Range(v).Validation: .Modify .Type, .AlertStyle, .Operator, .Formula1, .Formula2: End With
+Next
+For round = 1 To 2
+For i = 1 To 4
+With s.Cells(i, 1).Validation: r = r & .Formula1 & " " & .Formula2 & " " & .Value & ";": End With
+Next
+If round = 1 Then f = ThisWorkbook.Path & "\limits.xlsm": ThisWorkbook.SaveCopyAs f: Set b = Workbooks.Open(f): Set s = b.Worksheets("Data")
+Next
+# The rule of some of its cells takes a new limit as written and keeps the old one with a new message | =$F$1+B3/=B2 Look 1 False/=B1/=B4/=A5 =B5/=D2 =D3
+Dim s As Worksheet
+Set s = ThisWorkbook.Worksheets("Data"): s.Cells.Clear
+s.Range("A2").Value2 = 40: s.Range("B2").Value2 = 17
+s.Range("A1:A4").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlLessEqual, "=B1"
+s.Range("A3").Validation.Modify xlValidateWholeNumber, xlValidAlertStop, xlLessEqual, "=$F$1+B3"
+s.Range("A2").Validation.InputMessage = "Look": s.Range("A2").Validation.Modify , , xlGreater: s.Range("A2").Validation.Modify , , xlLessEqual
+r = s.Range("A3").Validation.Formula1 & "/" & s.Range("A2").Validation.Formula1 & " " & s.Range("A2").Validation.InputMessage & " " & s.Range("A2").Validation.AlertStyle & " " & s.Range("A2").Validation.Value
+r = r & "/" & s.Range("A1").Validation.Formula1 & "/" & s.Range("A4").Validation.Formula1
+s.Range("A6:C6").Validation.Add xlValidateCustom, xlValidAlertStop, , "=A5>0"
+s.Range("B6").Validation.Modify xlValidateList, xlValidAlertStop, , "=B5"
+r = r & "/" & Replace(s.Range("A6").Validation.Formula1, ">0", "") & " " & s.Range("B6").Validation.Formula1
+s.Range("E1:E3").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlLessEqual, "=D1"
+With s.Range("E2:E3").Validation: .Modify xlValidateWholeNumber, xlValidAlertStop, xlGreater, .Formula1: End With
+r = r & "/" & s.Range("E2").Validation.Formula1 & " " & s.Range("E3").Validation.Formula1

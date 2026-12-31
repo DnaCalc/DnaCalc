@@ -356,6 +356,15 @@ fn prepare_definition(
                 calc_doc_model::WorkbookOp::SetValidations { sheet, rules } => {
                     Ok(CellEdit::Validations { sheet, rules })
                 }
+                calc_doc_model::WorkbookOp::SetControls { sheet, controls } => {
+                    Ok(CellEdit::Controls { sheet, controls })
+                }
+                calc_doc_model::WorkbookOp::SetSparklines { sheet, groups } => {
+                    Ok(CellEdit::Sparklines { sheet, groups })
+                }
+                calc_doc_model::WorkbookOp::SetShapes { sheet, shapes } => {
+                    Ok(CellEdit::Shapes { sheet, shapes })
+                }
                 _ => Err(
                     "The name change returned an unsupported authored operation (dc-hsa5.6)".into(),
                 ),
@@ -493,6 +502,12 @@ impl HostState {
     /// included, which [`Self::dependency_inputs`] leaves out.
     pub fn written_areas(&self, at: CellKey) -> Vec<calc_value::GridArea> {
         calc_engine::DetachedFormula::written_areas(&self.model, at)
+    }
+
+    /// The areas of other workbooks' sheets that the formula in the cell `at` writes, itself or in the names it uses, whether
+    /// it is calculated yet or not.
+    pub(crate) fn written_link_areas(&self, at: CellKey) -> Vec<calc_value::GridArea> {
+        calc_engine::DetachedFormula::written_link_areas(&self.model, at)
     }
 
     /// The single worksheet cell a bare reference formula returns.

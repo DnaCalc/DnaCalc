@@ -153,7 +153,7 @@ pub use filter::{
     AutoFilter, FilterChange, FilterCriteria, FilterOperator, FilterPredicate, MarkKind,
     SelectedCellFilter, ColumnColor, ColumnContent, ColumnIcon, FilterMenu, FilterValue, filter_header_area, filter_menu, filter_operand, filter_protected,
     filter_values, filter_values_for, prepare_filter_criteria, shown_filter_operand,
-    prepare_filter_by_cell, prepare_filter_by_icon, prepare_filter_clear, prepare_filter_header, prepare_filter_reapply,
+    prepare_filter_by_cell, prepare_filter_by_icon, prepare_filter_clear, prepare_filter_header, prepare_filter_reapply, prepare_filter_reapply_from,
     prepare_filter_toggle,
 };
 mod clear;
@@ -236,7 +236,7 @@ pub mod search;
 pub use actions::{
     ChartSeriesSource, ConditionalChange, PivotValueField, SheetChange, SortKey, SortMark, SortOptions,
     StyleChange, WorkbookCommand, conditional_fill, prepare_axis_sizes, prepare_column_visibility, prepare_default_column_width,
-    prepare_row_visibility, prepare_sort_on_top, prepare_sort_rows, stored_axis_size,
+    prepare_row_visibility, prepare_sort_on_top, prepare_sort_rows, prepare_sort_rows_from, stored_axis_size,
 };
 pub use calc_session_types::FillHandleChoice;
 pub use paste::{
@@ -284,7 +284,7 @@ pub mod validation;
 pub use chart::{ChartCorner, ChartKind, ChartPlace, ChartView, PlotView, SeriesView, amounts_text, series_texts, sizes_text};
 pub use command::{CellEdit, CommandError, CommandReceipt, HostCommand, dispatch, dispatch_slice};
 pub use conditional::{BarLook, CellLook, ConditionalFormats, IconLook, LookColor, LookUnderline};
-pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, check_destination, keep_locks, shows_date};
+pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, ShownFrom, check_destination, keep_locks, shows_date};
 pub use shown::{shown_formula, shown_formula_text, shown_name};
 pub use entry_format::{entered, shows_percent, EntryRoute, TypedEntry};
 pub use entry::{EntryRefusal, interpret_entry, interpret_entry_in};
@@ -335,7 +335,7 @@ pub use calc_doc::{
 /// An add-in file's (`.xlam`) VBA project part, for a desktop host that loads VBA add-ins.
 pub use calc_doc::{SessionVba, read_vba_file};
 pub use calc_doc::{
-    blank_package, conditional_rule, convert_binary_workbook, file_form_with_links,
+    blank_package, conditional_rule, convert_binary_workbook, file_form_on_sheet,
     new_conditional_rule, BarFill, VisualRule, VisualThreshold,
 };
 pub use calc_doc_model::pivot::PivotSnapshotOrigin;
@@ -401,7 +401,7 @@ pub use calc_doc_model::preset_geometry;
 mod sparkline_styles;
 mod sparklines;
 pub use calc_doc_model::{
-    ChartAnchor, ChartErrorBars, ChartLabels, ChartTrendline, CustomGeometry, DrawingNode, FormControl,
+    ChartAnchor, ChartErrorBars, ChartLabels, label_with_fields, ChartTrendline, CustomGeometry, DrawingNode, FormControl,
     GeometryCommand, GeometryPath, LineEnd, PictureMedia, Shape, ShapeBody, ShapeColour, ShapeFill,
     ShapeGradient, ShapeKind, ShapeLine, ShapePattern, ShapePicture, ShapeEffects, ShapeEquation, ShapeShadow, ShapeStyle,
     DEFAULT_TEXT_SIZE, ParagraphLook, RunLook, ShapeStyleRef, ShapeTextRun, TextSpace, Sparkline, SparklineGroup,

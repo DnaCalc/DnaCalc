@@ -541,5 +541,22 @@ fn cells_of(reference: &str, sheet: SheetId, spill: bool) -> Option<GridArea> {
     };
     let reference = if spill { reference.trim().strip_suffix('#')? } else { reference };
     let (first, last) = reference.split_once(':').unwrap_or((reference, reference));
+    if let Some((first, last)) = whole_band(first, last) {
+        return GridArea::new(cell(&first)?, cell(&last)?).ok();
+    }
     GridArea::new(cell(first)?, cell(last)?).ok()
+}
+
+/// The corners of whole columns (`$B:C`) or whole rows (`5:6`).
+fn whole_band(first: &str, last: &str) -> Option<(String, String)> {
+    let plain = |text: &str| text.trim().trim_start_matches('$').to_owned();
+    let (first, last) = (plain(first), plain(last));
+    let all = |test: fn(&u8) -> bool| [&first, &last].iter().all(|text| !text.is_empty() && text.as_bytes().iter().all(test));
+    if all(u8::is_ascii_alphabetic) {
+        Some((format!("{first}1"), format!("{last}{}", calc_value::MAX_ROWS)))
+    } else if all(u8::is_ascii_digit) {
+        Some((format!("A{first}"), format!("{}{last}", column_letters(calc_value::MAX_COLUMNS))))
+    } else {
+        None
+    }
 }

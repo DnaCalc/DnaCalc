@@ -472,11 +472,17 @@ fn shifted_objects(
         for shape in &mut held {
             // The stored text of a shape from the file still means the cells before the rows or columns moved.
             let stored = !shape.made && !host.axis_edits.is_empty();
-            for text in shape.text_links_mut() {
-                if let Some(moved) = shifted(text)? {
-                    if stored {
+            if stored {
+                let mut others = shape.clone();
+                others.current_text_links_mut().into_iter().for_each(String::clear);
+                for text in others.text_links_mut().into_iter().filter(|text| !text.is_empty()) {
+                    if shifted(text)?.is_some() {
                         return refuse("a shape shows them after rows or columns were inserted or deleted; save and reopen first");
                     }
+                }
+            }
+            for text in if stored { shape.current_text_links_mut() } else { shape.text_links_mut() } {
+                if let Some(moved) = shifted(text)? {
                     *text = moved;
                     changed = true;
                 }
@@ -583,7 +589,15 @@ pub(crate) fn sorted_objects(
 ) -> Result<Vec<CellEdit>, String> {
     let sheet = data.sheet();
     let carry = |anchor: &calc_doc_model::ChartAnchor, edit_as: Option<&str>| {
-        let under = anchor_area(sheet, anchor).filter(|under| edit_as != Some("absolute") && on_one_line(*under, data, across))?;
+        // One that is stored by its corner and size covers the same cells as one with two corners.
+        let corners = match anchor {
+            calc_doc_model::ChartAnchor::OneCell { .. } => {
+                let (left, top, width, height) = host.anchor_rectangle(sheet, anchor);
+                &host.rectangle_anchor(sheet, [left, top, width, height])
+            }
+            _ => anchor,
+        };
+        let under = anchor_area(sheet, corners).filter(|under| edit_as != Some("absolute") && on_one_line(*under, data, across))?;
         let was = if across { under.first().column() } else { under.first().row() };
         let now = *lines.get(&was).filter(|now| **now != was)?;
         let put = |point: &mut calc_doc_model::DrawingPoint| if across { point.column = now - 1 } else { point.row = now - 1 };

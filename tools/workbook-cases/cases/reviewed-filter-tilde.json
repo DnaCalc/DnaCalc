@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "reviewed-filter-tilde",
+  "description": "A space around a label must not change how many tildes the filter asks for.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Orders",
+        "cells": {
+          "A1": "Code",
+          "B1": "Amount",
+          "A2": "~",
+          "B2": 2,
+          "A3": "~ ",
+          "B3": 4,
+          "A4": "~~",
+          "B4": 8,
+          "A5": "~~ ",
+          "B5": 16,
+          "D1": "=SUBTOTAL(9,B2:B5)",
+          "E1": "=SUBTOTAL(109,B2:B5)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    [
+      "filter",
+      "Orders!A1:B5",
+      1,
+      "=~"
+    ],
+    [
+      "filter",
+      "Orders!A1:B5",
+      1,
+      "=~~*"
+    ],
+    [
+      "filter",
+      "Orders!A1:B5",
+      1,
+      "=~~"
+    ]
+  ]
+}

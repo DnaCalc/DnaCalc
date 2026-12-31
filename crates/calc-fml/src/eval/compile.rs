@@ -2582,8 +2582,11 @@ impl<'c> Lowering<'c> {
             }
             return found;
         }
-        // `North:South!$B$2`, or with a second end `North:South!$B$2:$B$3`.
-        if !matches!(expression.kind(), SyntaxKind::SheetSpan3DReferenceExpr | SyntaxKind::RangeExpr) {
+        // `North:South!$B$2`, in quotes `'North:East End'!$B$2`, or with a second end `North:South!$B$2:$B$3`.
+        if !matches!(
+            expression.kind(),
+            SyntaxKind::SheetSpan3DReferenceExpr | SyntaxKind::QualifiedReferenceExpr | SyntaxKind::RangeExpr
+        ) {
             return None;
         }
         self.lookup_name(name, scope, node.span());

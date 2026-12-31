@@ -627,9 +627,13 @@ impl Build<'_> {
                 return Ok(());
             }
         }
+        let result = self.sample("places.ps1", pwsh(&format!("& '{}'", self.home().join("examples/places.ps1").display())));
+        self.outcome.note("PowerShell places of a table", result);
         let script = |path: &Path| pwsh(&format!("& '{}'", path.display()));
-        let result = self.sample("loan.ps1", script(&self.home().join("examples/loan.ps1")));
-        self.outcome.note("PowerShell loan", result);
+        for sample in ["loan", "tables"] {
+            let result = self.sample(&format!("{sample}.ps1"), script(&self.home().join(format!("examples/{sample}.ps1"))));
+            self.outcome.note(&format!("PowerShell {sample}"), result);
+        }
         for (page, name) in [("powershell.md", "PowerShell guide"), (SITE_PAGE, "PowerShell website page")] {
             let result = self.page(page, "powershell", &format!("'{NEXT}'"), |program| {
                 let path = folder.join("guide.ps1");
@@ -638,6 +642,8 @@ impl Build<'_> {
             });
             self.outcome.note(name, result);
         }
+        let result = self.sample("arguments.ps1", script(&self.home().join("examples/arguments.ps1")));
+        self.outcome.note("PowerShell arguments", result);
         Ok(())
     }
 

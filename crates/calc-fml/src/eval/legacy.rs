@@ -364,8 +364,9 @@ pub(super) fn indirect_spill_anchor(expression: &SyntaxNode) -> Option<bool> {
 struct Readback<F> {
     indirect: bool,
     name_is_range: F,
-    /// The LET variables in scope, the innermost last, and what each holds.
-    variables: Vec<(String, Shape)>,
+    /// The LET variables in scope, the innermost last, what each holds, and whether that is sure to select one row
+    /// or column of INDEX.
+    variables: Vec<(String, Shape, bool)>,
     intersections: Vec<usize>,
 }
 
@@ -393,8 +394,8 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
                 let name = node.text();
                 if name.eq_ignore_ascii_case("TRUE") || name.eq_ignore_ascii_case("FALSE") {
                     Shape::Scalar
-                } else if let Some((_, held)) =
-                    self.variables.iter().rev().find(|(variable, _)| variable.eq_ignore_ascii_case(&name))
+                } else if let Some((_, held, _)) =
+                    self.variables.iter().rev().find(|(variable, ..)| variable.eq_ignore_ascii_case(&name))
                 {
                     *held
                 } else {
@@ -471,9 +472,28 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
         }
         for pair in pairs.chunks_exact(2) {
             let held = self.visit(pair[1], place, Admission::Lift, depth + 1)?;
-            self.variables.push((pair[0].text().trim().to_owned(), held));
+            let one = self.selects_one(pair[1]);
+            self.variables.push((pair[0].text().trim().to_owned(), held, one));
         }
         self.visit(result, place, Admission::Lift, depth + 1)
+    }
+
+    /// Whether the one value `node` gives is sure to be a row or column of its own for INDEX: a number of at least 1,
+    /// what MATCH gives, or a LET variable that holds one of these.
+    fn selects_one(&self, node: &SyntaxNode) -> bool {
+        match node.kind() {
+            SyntaxKind::GroupingExpr => node.child_nodes().next().is_some_and(|inner| self.selects_one(inner)),
+            SyntaxKind::NumberLiteralExpr => {
+                calc_func::number_literal(node.text().trim()).is_some_and(|number| number >= 1.0)
+            }
+            SyntaxKind::IdentifierExpr => {
+                let name = node.text();
+                self.variables.iter().rev().find(|(variable, ..)| variable.eq_ignore_ascii_case(&name)).is_some_and(|held| held.2)
+            }
+            SyntaxKind::CallExpr => matches!(node.children(), [SyntaxChild::Token(name), SyntaxChild::Node(_)]
+                if calc_catalogue::file_shape_rule(&name.text().to_ascii_uppercase()) == calc_catalogue::FileShapeRule::GivesPosition),
+            _ => false,
+        }
     }
 
     /// A call of an add-in's or a VBA function can give an array, and takes its own arguments whole:
@@ -584,24 +604,34 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             // case ms-criteriaform-index).
             if args.len() == 2 && shapes[0] == Shape::Array && args[0].kind() != SyntaxKind::ArrayLiteralExpr
                 // TRIMRANGE gives cells: `=ROW(INDEX(TRIMRANGE(A1:A6),1))` (engine case creator-trim-ref).
-                && !args[0].text().to_ascii_uppercase().contains("TRIMRANGE(")
+                && !gives_trimmed_range(args[0])
             {
                 return Some(Shape::Array);
             }
-            let selectors = args.get(1..)?;
-            let numbers = selectors
-                .iter()
-                .map(|arg| arg.text().parse::<f64>().ok())
-                .collect::<Option<Vec<_>>>();
-            let numbers = match numbers {
-                Some(numbers) => numbers,
-                None if self.indirect => return None,
-                None => return Some(Shape::Untold),
-            };
-            if self.indirect && numbers.iter().any(|n| *n < 1.0) {
-                return None;
+            if self.indirect {
+                let numbers = args
+                    .get(1..)?
+                    .iter()
+                    .map(|arg| arg.text().parse::<f64>().ok())
+                    .collect::<Option<Vec<_>>>()?;
+                if numbers.iter().any(|n| *n < 1.0) {
+                    return None;
+                }
+                return Some(Shape::Scalar);
             }
-            return Some(Shape::reference(numbers.contains(&0.0)));
+            // Only a number of at least 1 and MATCH are sure to select one row or column, as for the form a file
+            // stores (see `array_form`). `=INDEX(B:B,MATCH("k3",A:A,0))/7` shows no `@`, and
+            // `=@INDEX(A1:C3,INDEX(A1:C3,1,2),1)` and `=@INDEX(A1:A4,0)` do (Excel 16.0, capture dc_l10u).
+            let selectors = 1..args.len().min(3);
+            let one = |at: usize| shapes[at] == Shape::Scalar && self.selects_one(args[at]);
+            if selectors.clone().all(one) {
+                return Some(Shape::Scalar);
+            }
+            if selectors.clone().any(|at| shapes[at] == Shape::Array) {
+                return Some(Shape::Untold);
+            }
+            let areas = matches!(args[0].kind(), SyntaxKind::UnionExpr | SyntaxKind::IntersectionExpr | SyntaxKind::GroupingExpr);
+            return Some(if shapes[0] == Shape::Untold && areas { Shape::Range } else { shapes[0] });
         }
         if self.indirect {
             let array = file_form.base(args.len())? || shapes.iter().enumerate().any(|(i, shape)| {
@@ -624,20 +654,70 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             }
             return Some(Shape::Array);
         }
-        if file_form.base(args.len())? {
+        let several = file_form.base(args.len())?;
+        // OFFSET and INDIRECT give cells: `=TYPE(@OFFSET(A101,0,0,3,1))`,
+        // `=SUM(TRANSPOSE(@OFFSET(A101,0,0,3,1)))` (Excel 16.0.20527). An array of rows or of texts gives an array.
+        if gives_reference(node) {
+            let offset = file_shape_rule(&name) == FileShapeRule::OffsetSize;
+            let block = if offset {
+                // One cell where the height and the width are written as 1, or not given over one cell (measured,
+                // see `array_form`).
+                let one = |size: usize| {
+                    args.get(size).map_or(shapes.first() == Some(&Shape::Scalar), |size| written_number(size) == Some(1.0))
+                };
+                !(one(3) && one(4))
+            } else {
+                several
+            };
+            if shapes[usize::from(offset)..].iter().all(|shape| *shape == Shape::Scalar) {
+                return Some(Shape::reference(block));
+            }
+        }
+        if several {
             return Some(Shape::Array);
         }
         let mut lifted = shapes.iter().enumerate().filter(|(index, shape)| {
             **shape != Shape::Scalar && calc_catalogue::file_form_lifts_range(entry, file_form, *index)
+                // TYPE intersects a range there and takes a computed array whole, for one answer.
+                && !(**shape == Shape::Array
+                    && LegacyPlace::for_grouped_position(entry.parameters(), entry.groups(), *index).intersects_reference(false)
+                    && parameter_lifting(entry, *index, LiftingMode::Dynamic, LiftingOrigin::Array) == Some(Lifting::Whole)
+                    && !may_give_reference(args[*index]))
         });
         if let Some((index, first)) = lifted.next() {
-            // XLOOKUP gives one cell or a row of its return array as its two arrays lie, which isn't asked here.
+            // XLOOKUP over a line of keys gives one cell of a line, whichever way the two lie, and a line of a block.
             if index > 0 && calc_catalogue::file_shape_rule(&name) == calc_catalogue::FileShapeRule::LookupRange {
-                return Some(Shape::Untold);
+                let axes = |at: usize| args.get(at).filter(|_| shapes[at] == Shape::Range).and_then(|arg| crate::array_form::address_axes(&arg.text()));
+                return Some(match (axes(1), axes(2)) {
+                    _ if shapes[3..].iter().any(|shape| *shape != Shape::Scalar) => Shape::Untold,
+                    (Some((rows, columns)), Some((down, across))) if rows != columns => Shape::reference(down && across),
+                    _ => Shape::Untold,
+                });
             }
             return Some(if *first == Shape::Untold || lazy { Shape::Untold } else { Shape::Array });
         }
         Some(if lazy && shapes.contains(&Shape::Untold) { Shape::Untold } else { Shape::Scalar })
+    }
+}
+
+/// The number `node` is written as, in parentheses or not.
+fn written_number(node: &SyntaxNode) -> Option<f64> {
+    match node.kind() {
+        SyntaxKind::GroupingExpr => written_number(node.child_nodes().next()?),
+        SyntaxKind::NumberLiteralExpr => calc_func::number_literal(node.text().trim()),
+        _ => None,
+    }
+}
+
+/// Whether `node`, which has more than one value, may be a reference and not a computed array.
+fn may_give_reference(node: &SyntaxNode) -> bool {
+    match (node.kind(), node.children()) {
+        (SyntaxKind::GroupingExpr, _) => node.child_nodes().any(may_give_reference),
+        (SyntaxKind::BinaryExpr | SyntaxKind::PrefixExpr | SyntaxKind::PostfixExpr | SyntaxKind::ArrayLiteralExpr, _) => false,
+        (SyntaxKind::CallExpr, [SyntaxChild::Token(name), SyntaxChild::Node(_)]) => {
+            calc_catalogue::named(name.text()).is_none_or(|entry| entry.result().may_be_reference_or_callable())
+        }
+        _ => true,
     }
 }
 
@@ -646,6 +726,20 @@ fn gives_reference(node: &SyntaxNode) -> bool {
     matches!(node.children(), [SyntaxChild::Token(name), SyntaxChild::Node(_)]
         if node.kind() == SyntaxKind::CallExpr
             && ["OFFSET", "INDIRECT"].iter().any(|function| name.text().eq_ignore_ascii_case(function)))
+}
+
+/// Whether what `node` gives is a range that TRIMRANGE trimmed, also as the choice of a function that hands on a range.
+fn gives_trimmed_range(node: &SyntaxNode) -> bool {
+    match (node.kind(), node.children()) {
+        (SyntaxKind::GroupingExpr, _) => node.child_nodes().any(gives_trimmed_range),
+        (SyntaxKind::CallExpr, [SyntaxChild::Token(name), SyntaxChild::Node(args)]) => {
+            let is = |function: &str| name.text().eq_ignore_ascii_case(function);
+            is("TRIMRANGE")
+                || ["IF", "IFS", "IFERROR", "IFNA", "CHOOSE", "SWITCH", "LET"].into_iter().any(is)
+                    && args.child_nodes().any(gives_trimmed_range)
+        }
+        _ => false,
+    }
 }
 
 /// The range operator of a trimmed range a file stores as a call: `C1:.C20` as `_xlfn._TRO_TRAILING(C1:C20)`.
@@ -789,6 +883,31 @@ pub(super) fn apply_readback_edits(
 mod tests {
     use super::*;
 
+    /// Several keys leave one row or column of the block that XLOOKUP returns from, and one cell of a line. A row of keys
+    /// over a column of results counts as one cell too, as it does where a formula is entered.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn xlookup_gives_one_cell_or_a_line_as_its_ranges_lie() {
+        let shown = |text: &str| explicit_legacy_intersections(text, |_| None);
+        for (text, expected) in [
+            ("XLOOKUP(A2,A1:A2,B1:B2)", "XLOOKUP(A2,A1:A2,B1:B2)"),
+            ("XLOOKUP(A1:A2,A1:A2,B1:B2)", "XLOOKUP(@A1:A2,A1:A2,B1:B2)"),
+            ("XLOOKUP(A1:A2,$A$1:$A$2,Data!B1:B2,0)*2", "XLOOKUP(@A1:A2,$A$1:$A$2,Data!B1:B2,0)*2"),
+            ("XLOOKUP(A1:B1,A1:B1,A2:B2)", "XLOOKUP(@A1:B1,A1:B1,A2:B2)"),
+            ("XLOOKUP(E2,C1:E1,$C$7:C11)", "XLOOKUP(E2,C1:E1,$C$7:C11)"),
+            ("XLOOKUP(A2,A1:A3,B1:D1)", "XLOOKUP(A2,A1:A3,B1:D1)"),
+            ("XLOOKUP(A1:A2,A1:A2,B1:C2)", "@XLOOKUP(@A1:A2,A1:A2,B1:C2)"),
+            ("XLOOKUP(A1:B1,A1:B1,A2:B3)", "@XLOOKUP(@A1:B1,A1:B1,A2:B3)"),
+            ("SUM(XLOOKUP(A2,A1:A2,B1:C2))", "SUM(XLOOKUP(A2,A1:A2,B1:C2))"),
+        ] {
+            assert_eq!(shown(text).as_deref(), Some(expected), "{text}");
+        }
+        // One key gives the whole of either direction, and a computed range has no direction here.
+        for text in ["XLOOKUP(A2,A1,B1:B2)", "XLOOKUP(A2,A1:A2*1,B1:B2)", "XLOOKUP(A2,A1:B2,C1:D2)"] {
+            assert_eq!(shown(text), None, "{text}");
+        }
+    }
+
     /// See [`Readback::call`]: a range where a ToolPak function takes one value is not intersected.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -799,6 +918,49 @@ mod tests {
         }
         assert_eq!(shown("ABS(A1:A3)").as_deref(), Some("ABS(@A1:A3)"));
         assert_eq!(shown("EDATE(ABS(A1:A3),B1)").as_deref(), Some("EDATE(ABS(@A1:A3),B1)"));
+    }
+
+    /// One position of a computed array gives a row, so INDEX is marked. TRIMRANGE gives cells, and its name in a text or
+    /// below an operator changes nothing.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn index_is_marked_over_a_computed_array_and_not_over_a_trimmed_range() {
+        let shown = |text: &str| explicit_legacy_intersections(text, |_| None);
+        for text in [
+            "INDEX(D1:D3+0,2)",
+            "INDEX(D1:D3+N(\"Use TRIMRANGE() later\"),2)",
+            "INDEX(TRIMRANGE(D1:D3)+0,2)",
+            "INDEX(-TRIMRANGE(D1:D3),2)",
+            "INDEX(D1:D3*ROWS(TRIMRANGE(D1:D3)),2)",
+            "INDEX((TRIMRANGE(D1:D3)&\"\"),2)",
+        ] {
+            assert_eq!(shown(text), Some(format!("@{text}")));
+        }
+        for text in [
+            "INDEX(TRIMRANGE(D1:D3),2)",
+            "INDEX((TRIMRANGE(D1:D3)),2)",
+            "INDEX(IF(TRUE,TRIMRANGE(D1:D3)),2)",
+            "ROW(INDEX(TRIMRANGE(A1:A6),1))",
+        ] {
+            assert_eq!(shown(text).as_deref(), Some(text));
+        }
+    }
+
+    /// TYPE takes a computed array whole and answers with one number: `=TYPE(VSTACK(B1,2))` (Excel 16.0.20729, engine
+    /// case ms-histedit-stack-direct). It intersects a range, and the condition of COUNTIF runs once for each value.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn type_of_a_computed_array_is_one_value() {
+        let shown = |text: &str| explicit_legacy_intersections(text, |_| None);
+        for text in [
+            "TYPE(VSTACK(B1,2))", "TYPE((HSTACK(B1,2)))", "TYPE(SEQUENCE(3))", "TYPE({1,2})", "TYPE({1,2}+1)",
+            "TYPE(TRANSPOSE({1,2}))", "TYPE(VSTACK(B1,2))+1", "ABS(TYPE(SEQUENCE(3)))", "IF(TYPE(VSTACK(B1,2))=64,1,2)", "TYPE(B1)",
+        ] {
+            assert_eq!(shown(text).as_deref(), Some(text));
+        }
+        assert_eq!(shown("TYPE(B1:B3)").as_deref(), Some("TYPE(@B1:B3)"));
+        assert_eq!(shown("COUNTIF(A1:A3,SEQUENCE(2))").as_deref(), Some("@COUNTIF(A1:A3,SEQUENCE(2))"));
+        assert_eq!(shown("LEN(VSTACK(B1,2))").as_deref(), Some("LEN(@VSTACK(B1,2))"));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

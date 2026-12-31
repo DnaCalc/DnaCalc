@@ -384,6 +384,8 @@ impl WorkbookAutomation {
             if blank {
                 // Empty cells are found down to the row under the used range, in every column (Excel 16.0.20729).
                 let under = host.used_extent(sheet).map_or(1, |used| used.last().row() + 1).min(calc_value::MAX_ROWS);
+                let asked = areas.iter().position(|area| area.contains(start)).expect("After is one of the cells");
+                let (before, below) = (areas[..asked].iter().filter(|area| area.first().row() <= under).count(), areas[asked].first().row() > under);
                 let areas: Vec<GridArea> = areas.iter().filter(|area| area.first().row() <= under).map(|area| {
                     let last = CellKey::new(sheet, area.last().row().min(under), area.last().column()).expect("a cell of the area");
                     GridArea::new(area.first(), last).expect("one sheet")
@@ -391,10 +393,24 @@ impl WorkbookAutomation {
                 if areas.is_empty() {
                     return Ok(AutoValue::Empty);
                 }
-                let pivot = match areas.iter().position(|area| area.contains(start)) {
-                    Some(area) => key(area, start),
-                    None if previous => key(0, areas[0].first()),
-                    None => key(areas.len() - 1, areas[areas.len() - 1].last()),
+                // From a cell under the searched rows the way goes on where it stands: down the columns in its own column,
+                // along the rows after the last row.
+                let by_rows = state.order == XL_BY_ROWS;
+                let pivot = if below {
+                    // Its whole area is under them: from the areas beside it.
+                    if previous {
+                        let next = before % areas.len();
+                        key(next, areas[next].first())
+                    } else {
+                        let last = before.checked_sub(1).unwrap_or(areas.len() - 1);
+                        key(last, areas[last].last())
+                    }
+                } else if start.row() <= under || !by_rows {
+                    key(before, start)
+                } else if previous {
+                    (before, areas[before].last().row() + 1, areas[before].first().column())
+                } else {
+                    key(before, areas[before].last())
                 };
                 let areas = &areas[..];
                 let mut full = BTreeSet::new();
@@ -414,7 +430,7 @@ impl WorkbookAutomation {
                         full.extend(areas.iter().enumerate().filter(|(_, area)| area.contains(at)).map(|(number, _)| (number, line, place)));
                     }
                 }
-                hits.extend(first_gap(areas, state.order == XL_BY_ROWS, pivot, previous, &full).map(to_cell));
+                hits.extend(first_gap(areas, by_rows, pivot, previous, &full).map(to_cell));
                 return Ok(AutoValue::Empty);
             }
             // Projection answers in the order asked; match each cell's text.
@@ -459,7 +475,7 @@ impl WorkbookAutomation {
     }
 }
 
-/// The first place that is not in `full`, on the way through the areas from `start`, which comes last.
+/// The first place that is not in `full`, on the way through the areas from `start`, which comes last or lies under them.
 fn first_gap(
     areas: &[GridArea],
     by_rows: bool,
@@ -474,7 +490,8 @@ fn first_gap(
         if by_rows { (rows, columns) } else { (columns, rows) }
     };
     let mut at = start;
-    loop {
+    let cells: u64 = areas.iter().map(|area| area.cell_count()).sum();
+    for _ in 0..cells {
         let (area, line, place) = at;
         let (lines, places) = spans(area);
         at = if previous {
@@ -499,8 +516,6 @@ fn first_gap(
         if !full.contains(&at) {
             return Some(at);
         }
-        if at == start {
-            return None;
-        }
     }
+    None
 }

@@ -2,3 +2,9 @@
 # default target/, shared with builds and tests run by hand in this clone.
 [alias]
 xtask = "run --package xtask --locked --target-dir target/xtask --"
+
+# Rust 1.94 strips a library so that macOS 27 may refuse to load it ("mis-aligned LINKEDIT string pool"). It depends on the
+# number of its symbols: libdnacalc.dylib was refused. So nothing is stripped on a Mac; deploy/mac/package.sh uses Apple's
+# strip. Rust 1.98 is said to have this repaired. `RUSTFLAGS` in the environment takes the place of this setting.
+[target.'cfg(target_os = "macos")']
+rustflags = ["-Cstrip=none"]

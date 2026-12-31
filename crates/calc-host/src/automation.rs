@@ -59,7 +59,7 @@ pub(crate) mod clipboard;
 mod copy_marks;
 pub use crate::automation::clipboard::PageCopy;
 pub use crate::automation::find::FindSettings;
-pub use crate::runtime::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, MousePointer, RuntimeEvent, Subscription};
+pub use crate::runtime::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, MousePointer, RuntimeEvent, Subscription, WrittenCopy};
 mod formatting;
 pub use formatting::{set_autofit_measurement, with_autofit_measurement};
 mod protection;
@@ -224,6 +224,10 @@ pub trait AutomationHost: ApplicationHost {
 
     /// Get a control by its VBA code name on a worksheet owned by this scope.
     fn worksheet_control(&self, _sheet: SheetId, _name: &str) -> Option<Reply> {
+        None
+    }
+    /// Left, top, width and height in points of the running ActiveX control `name` of `sheet`, once code moved or sized it.
+    fn moved_control(&self, _sheet: SheetId, _name: &str) -> Option<[f64; 4]> {
         None
     }
 

@@ -22,6 +22,34 @@ v.Worksheets("Kept").Activate: ActiveSheet.Range("A2").Value = "later": ActiveSh
 Dim s As Shape: Range("A1").Value = "x": Set s = ActiveSheet.Shapes.AddTextbox(1, 10, 10, 100, 40): s.Select: Selection.Formula = "=Data!$A$1": r = Selection.Formula
 ActiveSheet.Copy , ActiveSheet: ActiveSheet.Range("A1").Value = "changed": ActiveSheet.Shapes(1).Select: r = r & "/" & Selection.Formula & "/" & ActiveSheet.Shapes(1).TextFrame.Characters.Text
 
+# box_of_the_file_linked_after_rows_moved | Data!$A$2 /42/Data!$A$3 /42/Data!$A$3 /42/Data!$A$3 /42
+Dim b, s, t: Range("A1").Value = 42: Range("A2").Value = 93: ActiveSheet.TextBoxes.Add 180, 90, 80, 20
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\n1.xlsm": Set b = Workbooks.Open(ThisWorkbook.Path & "\n1.xlsm"): Set s = b.Worksheets("Data"): Set t = s.TextBoxes(1)
+s.Rows(1).Insert: t.Formula = "=Data!$A$2": r = t.Formula & "/" & t.Text
+s.Rows(1).Insert: r = r & "/" & t.Formula & "/" & t.Text
+b.SaveCopyAs ThisWorkbook.Path & "\n2.xlsm": Set t = Workbooks.Open(ThisWorkbook.Path & "\n2.xlsm").Worksheets("Data").TextBoxes(1): r = r & "/" & t.Formula & "/" & t.Text
+b.SaveCopyAs ThisWorkbook.Path & "\n3.xlsb": Set t = Workbooks.Open(ThisWorkbook.Path & "\n3.xlsb").Worksheets("Data").TextBoxes(1): r = r & "/" & t.Formula & "/" & t.Text
+
+# box_of_the_file_linked_to_a_new_row | Data!$A$1 /new/Data!$A$1 /new/Data!$A$1 /42
+Dim b, s, t, u: Range("A1").Value = 42: Range("A2").Value = 93: ActiveSheet.TextBoxes.Add 180, 90, 80, 20
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\n4.xlsm": Set b = Workbooks.Open(ThisWorkbook.Path & "\n4.xlsm"): Set s = b.Worksheets("Data"): Set t = s.TextBoxes(1)
+s.Rows(1).Insert: s.Range("A1").Value = "new": t.Formula = "=Data!$A$1": r = t.Formula & "/" & t.Text
+b.SaveCopyAs ThisWorkbook.Path & "\n5.xlsm": Set u = Workbooks.Open(ThisWorkbook.Path & "\n5.xlsm").Worksheets("Data").TextBoxes(1): r = r & "/" & u.Formula & "/" & u.Text
+b.Activate: s.Activate: s.Rows(1).Delete: t.Formula = "=Data!$A$1": r = r & "/" & t.Formula & "/" & t.Text
+
+# box_of_the_file_linked_on_another_sheet | Data!$A$1 /new/Data!$A$1 /new
+Dim b, s, t: Range("A1").Value = 42: Worksheets("Results").TextBoxes.Add(180, 90, 80, 20).Formula = "=Data!$A$1"
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\n6.xlsm": Set b = Workbooks.Open(ThisWorkbook.Path & "\n6.xlsm"): Set s = b.Worksheets("Data"): Set t = b.Worksheets("Results").TextBoxes(1)
+s.Rows(1).Insert: s.Range("A1").Value = "new": t.Formula = "=Data!$A$1": r = t.Formula & "/" & t.Text
+b.SaveCopyAs ThisWorkbook.Path & "\n7.xlsm": Set t = Workbooks.Open(ThisWorkbook.Path & "\n7.xlsm").Worksheets("Results").TextBoxes(1): r = r & "/" & t.Formula & "/" & t.Text
+
+# linked_box_of_the_file_copied_after_rows_moved | Data!$A$2 /42/Data!$A$2 /42/'Data (2)'!$A$2 /42
+Dim b, s, t: Range("A1").Value = 42: ActiveSheet.TextBoxes.Add(180, 90, 80, 20).Formula = "=Data!$A$1"
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\n8.xlsm": Set b = Workbooks.Open(ThisWorkbook.Path & "\n8.xlsm"): Set s = b.Worksheets("Data")
+s.Rows(1).Insert: s.Shapes(1).Duplicate: Set t = s.TextBoxes(2): r = t.Formula & "/" & t.Text
+b.SaveCopyAs ThisWorkbook.Path & "\n9.xlsm": Set t = Workbooks.Open(ThisWorkbook.Path & "\n9.xlsm").Worksheets("Data").TextBoxes(2): r = r & "/" & t.Formula & "/" & t.Text
+s.Copy , s: Set t = b.Worksheets("Data (2)").TextBoxes(1): r = r & "/" & t.Formula & "/" & t.Text
+
 # shape_of_a_file_gets_a_macro | True
 Dim w As Workbook, v As Workbook: ActiveSheet.Shapes.AddShape(1, 10, 10, 100, 40).Name = "B"
 ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\m1.xlsm": Set w = Workbooks.Open(ThisWorkbook.Path & "\m1.xlsm")

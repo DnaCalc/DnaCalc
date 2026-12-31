@@ -255,7 +255,7 @@ impl Formula {
                 cells.len()
             )));
         }
-        session::set(&mut session, first, columns, cells)
+        session::set(&mut session, self.engine().date_1904, first, columns, cells)
     }
 }
 

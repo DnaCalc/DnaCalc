@@ -92,6 +92,17 @@ impl MarkedCopy {
     }
 }
 
+/// A copy or cut that a page put on the system clipboard, for the application's other pages to know it by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WrittenCopy {
+    /// The number its page gave it.
+    pub id: u64,
+    /// A name for its text, as the pages make it.
+    pub text: String,
+    /// Whether it was a cut, whose cells can be pasted once.
+    pub cut: bool,
+}
+
 /// The marked area of a copy or cut, in 1-based rows and columns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MarkedArea {
@@ -276,6 +287,22 @@ impl HostRuntime {
         self.app.clipboard.borrow().as_ref()?.marked()
     }
 
+    /// A page put this copy or cut on the system clipboard. A page that is told late that the clipboard took its older
+    /// copy changes nothing once another page's is marked.
+    pub fn wrote_copy(&self, written: WrittenCopy) {
+        let newer = self.app.clipboard.borrow().as_ref()
+            .is_some_and(|clip| clip.marked().is_some() && clip.page().is_some_and(|page| page.id != written.id));
+        if !newer {
+            *self.app.written.borrow_mut() = Some(written);
+        }
+    }
+
+    /// What a page put on the system clipboard last. It stays when the mark ends. `None` from a new Copy or Cut until
+    /// its page has written it.
+    pub fn written_copy(&self) -> Option<WrittenCopy> {
+        self.app.written.borrow().clone()
+    }
+
     pub(crate) fn publish(&self, actor: Actor, event: RuntimeEvent) {
         for subscription in self.feed.borrow().iter().filter_map(std::rc::Weak::upgrade) {
             if let RuntimeEvent::ScreenUpdating(enabled) = &event {
@@ -348,6 +375,7 @@ impl HostRuntime {
             AppCommand::MarkCopy(MarkedCopy { area, mut clip }) => {
                 clip.mark(area);
                 *self.app.clipboard.borrow_mut() = Some(clip);
+                self.app.written.borrow_mut().take();
                 self.app.copied_objects.borrow_mut().take();
                 Some(RuntimeEvent::CopyMark(Some(area)))
             }

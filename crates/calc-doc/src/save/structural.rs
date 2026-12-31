@@ -2372,11 +2372,12 @@ pub(super) fn sheet_changes(
 /// A sheet's sparkline groups as a save after row or column inserts and deletes writes them (dc-zjsg.7): `groups`, an
 /// `x14:sparklineGroups` element in the loaded workbook's positions (as the model holds them), moved by each edit in
 /// order through the same pass that moves a worksheet's stored extensions: every data formula rewritten, and on the
-/// edited sheet every sparkline's cell moved (one whose cell an edit deletes is refused, as a stored one is).
+/// edited sheet every sparkline's cell moved (one whose cell an edit deletes is refused, as a stored one is). The data
+/// names the sheets as `names` does.
 pub(super) fn moved_sparklines(
     groups: &[u8],
     sheet: SheetId,
-    base: &ModelRoot,
+    names: &ModelRoot,
     structural: &StructuralEdits,
     part: &str,
 ) -> Result<Vec<u8>, SaveRefusal> {
@@ -2390,7 +2391,7 @@ pub(super) fn moved_sparklines(
     let mut current = XmlPart::from_bytes(part, whole);
     for &edit in structural.edits() {
         let rewrite = Rewrite {
-            root: base,
+            root: names,
             rewriter: structural.rewriter.as_ref(),
             change: StructuralChange::Axis(edit),
         };
@@ -2403,16 +2404,16 @@ pub(super) fn moved_sparklines(
 }
 
 /// A sheet's form controls, which the model holds in the loaded workbook's positions, as the edits leave them: each where
-/// its cells went, with the cells that it is linked to and lists.
+/// its cells went, with the cells that it is linked to and lists. Those name the sheets as `names` does.
 pub(super) fn moved_controls(
     controls: &[calc_doc_model::FormControl],
     sheet: SheetId,
-    base: &ModelRoot,
+    names: &ModelRoot,
     structural: &StructuralEdits,
 ) -> Vec<calc_doc_model::FormControl> {
     let mut controls = controls.to_vec();
     for &edit in structural.edits() {
-        let rewrite = Rewrite { root: base, rewriter: structural.rewriter.as_ref(), change: StructuralChange::Axis(edit) };
+        let rewrite = Rewrite { root: names, rewriter: structural.rewriter.as_ref(), change: StructuralChange::Axis(edit) };
         for control in &mut controls {
             for formula in [&mut control.link, &mut control.range].into_iter().flatten() {
                 if let Some(moved) = rewrite.relative(formula, anchor_of(sheet, None)) {

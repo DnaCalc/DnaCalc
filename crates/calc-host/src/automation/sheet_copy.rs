@@ -316,12 +316,13 @@ impl WorkbookAutomation {
     pub(super) fn copy_one(
         &self,
         session: &mut HostSession,
-        from: Option<&HostSession>,
+        from: Option<(&HostSession, &[SheetId])>,
         source: SheetId,
         before: Option<SheetId>,
         after: Option<SheetId>,
         call: &Call<'_>,
     ) -> Result<(SheetId, String), AutoError> {
+        let (from, together) = from.map_or((None, &[][..]), |(from, together)| (Some(from), together));
         let before = match (before, after) {
             (Some(before), _) => Some(before),
             (_, after) => {
@@ -336,11 +337,11 @@ impl WorkbookAutomation {
             // The copies of running controls are as those are now.
             session.keep_controls();
         }
-        let mut copy = session.prepare_sheet_copy_from(from, source, before).map_err(copy_refusal)?;
+        let mut copy = session.prepare_sheet_copy_from(from, source, before, together).map_err(copy_refusal)?;
         if from.is_some() {
             // The links that its formulas make number the sheets of the other workbook too, so they come first.
             session.link_entered(&crate::SkinIntent::Edit { edits: copy.edits().to_vec() });
-            copy = session.prepare_sheet_copy_from(from, source, before).map_err(copy_refusal)?;
+            copy = session.prepare_sheet_copy_from(from, source, before, together).map_err(copy_refusal)?;
         }
         let added = copy.sheet();
         let receipt = session.execute(SessionCommand::Edit { edits: copy.edits().to_vec() });

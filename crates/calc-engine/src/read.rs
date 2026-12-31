@@ -2735,12 +2735,9 @@ impl ReferenceReader for WorkbookReader<'_> {
         // Where reading a spill's own anchor makes the formula wait on itself, the anchor is not
         // read as zero here: it stays a cell not read yet, read alone if an element that holds it
         // is used (`=INDEX(B2:E3*1,1,0)` in E3 spills B2:E2's values on a Manual calculation,
-        // batch c11 of 2026-12-17). On entry it reads as zero, as a used element would.
-        let anchor = if self.lazy_anchor {
-            self.spill_anchor_read.take()
-        } else {
-            None
-        };
+        // batch c11 of 2026-12-17). On entry too: a SUMIF copied into a row that its criteria leave out does not
+        // use its own cell.
+        let anchor = self.spill_anchor_read.take();
         self.read_area(request, area, sink);
         if anchor.is_some() {
             crate::work_count::add(|work| work.lazy_anchor_reads += 1);

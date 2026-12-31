@@ -51,6 +51,6 @@ With several rounds, each must give the first round's answers. Only where add-in
 
 Use the PC's own processor model (3 for an AMD) when the values are compared with that PC's Excel, and the default when only time matters.
 
-Each case leaves `<case>.times.json` and `<case>.answers.tsv`. `model-drive compare <folder> <folder> [--markdown <file>]` compares them, names the first values whose bits differ, and fails when there is one.
+Each case leaves `<case>.times.json` and `<case>.answers.tsv`. `model-drive compare <folder> <folder> [--markdown <file>]` compares them, names the first values whose bits differ, and fails when there is one, when an answer is missing or when a round of either run failed. A run first removes what an earlier one left for its cases.
 
 Excel's reference values come from one thread. A run with several is compared with them.

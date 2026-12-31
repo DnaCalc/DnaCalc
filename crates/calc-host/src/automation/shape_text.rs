@@ -686,7 +686,11 @@ impl Letters {
     fn units_at(&self, unit: TextUnit, place: Range<usize>) -> Vec<Range<usize>> {
         match unit {
             TextUnit::Whole => vec![place],
-            TextUnit::Characters => place.map(|at| at..at + 1).collect(),
+            // One for each UTF-16 unit, as `Start` and `Length` count. The first of a letter of two has the letter, and
+            // the second has the empty place after it, as [`Self::place`] reads them.
+            TextUnit::Characters => place.flat_map(|at| {
+                std::iter::once(at..at + 1).chain((1..self.letters[at].units()).map(move |_| at + 1..at + 1))
+            }).collect(),
             TextUnit::Runs => self.runs(place),
             TextUnit::Paragraphs => {
                 let all = self.paragraphs();

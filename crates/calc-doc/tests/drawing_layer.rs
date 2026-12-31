@@ -2008,6 +2008,26 @@ fn a_legacy_caption_with_a_line_break_is_read() {
     assert_eq!(load(&saved).sheets()[0].shapes().controls, controls);
 }
 
+/// Only the spaces and line ends of the markup join into one space. Every other space of a caption is part of its text.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_legacy_caption_keeps_its_nonbreaking_spaces() {
+    let captions = ["5\u{a0}kg", "5\u{202f}kg\u{3000}net", "\u{a0}\u{a0}5 kg\u{a0}\nnet\u{2003}\u{2003}weight", "\u{a0}"];
+    let loaded = load(&with_part(LEGACY_CONTROLS, "xl/drawings/vmlDrawing1.vml", LEGACY_2007.as_bytes()));
+    let sheet = first_sheet(&loaded);
+    for caption in captions {
+        let mut controls = loaded.model().definitions().controls(sheet).to_vec();
+        for control in &mut controls[..2] {
+            control.caption = Some(caption.into());
+        }
+        let (saved, _) = save_model(&loaded, &edited(&loaded, vec![WorkbookOp::SetControls { sheet, controls: controls.clone() }]));
+        assert_eq!(load(&saved).sheets()[0].shapes().controls, controls, "{caption:?}");
+    }
+    let drawing = LEGACY_2007.replacen("Make the\n", "\t Make\u{a0}the \r\n ", 1);
+    let loaded = load(&with_part(LEGACY_CONTROLS, "xl/drawings/vmlDrawing1.vml", drawing.as_bytes()));
+    assert_eq!(loaded.sheets()[0].shapes().controls[0].caption.as_deref(), Some("Make\u{a0}the report"));
+}
+
 /// dc-wgh7b: the first change of such a sheet states all its controls in the worksheet too, as Excel does, and removing
 /// them leaves the other shapes of the legacy drawing.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

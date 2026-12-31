@@ -211,7 +211,6 @@ impl WorkbookAutomation {
                 "Unable to get the DataLabels property of the Series class",
             ));
         }
-        let (place, _) = self.series_at(target)?;
         let part = Self::chart_token(target)?;
         let (workbook, sheet, _) = Self::report_key(target)?;
         if call.arg(0).is_missing() {
@@ -222,8 +221,7 @@ impl WorkbookAutomation {
                 ReportItem::DataLabels(part, Self::held_series(target)?),
             ));
         }
-        let count = self.point_count(target, place)?;
-        let point = Self::point_index(call.arg(0), count)?;
+        let point = Self::point_index(call.arg(0), self.points_there(target)?)?;
         Ok(report(
             workbook,
             sheet,
@@ -260,7 +258,7 @@ impl WorkbookAutomation {
         })
     }
 
-    /// `DataLabel.Text` of a label that shows the point's value alone, as its cell shows it.
+    /// `DataLabel.Text`, with the point's value in the label's own number format, else as its cell shows it.
     pub(super) fn label_text(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         if matches!(&target.key, ObjectKey::Report { item: calc_object_model::ReportItem::Trendline(..), .. }) {
@@ -273,7 +271,12 @@ impl WorkbookAutomation {
         let (part, (place, _)) = (Self::chart_token(target)?, self.series_at(target)?);
         let text = self.read_host(target, |s, sheet, _| {
             let view = s.host().chart_view_by_part(sheet, &part, true).ok_or_else(|| AutoError::excel(424, "Object required"))?;
-            let plots = view.plots.into_iter().flat_map(|plot| {
+            // A number in the format of the label, where it has one of its own.
+            let own_format = |number: f64| {
+                let (code, _) = labels.number_format.as_ref().filter(|(_, linked)| !linked)?;
+                calc_func::cell_text(&view.format_profile, view.date_system, &calc_value::CalcValue::number(number), code).ok()
+            };
+            let plots = view.plots.iter().cloned().flat_map(|plot| {
                 let round = matches!(plot.kind, crate::chart::ChartKind::Pie | crate::chart::ChartKind::Doughnut);
                 plot.series.into_iter().map(move |series| (round, series))
             });
@@ -300,25 +303,23 @@ impl WorkbookAutomation {
                         },
                         None => (point + 1).to_string(),
                     },
-                    "VALUE" | "YVALUE" => series.label_values.get(point)?.clone()?,
+                    "VALUE" | "YVALUE" => match series.values.get(point).copied().flatten().and_then(own_format) {
+                        Some(text) => text,
+                        None => series.label_values.get(point)?.clone()?,
+                    },
                     "BUBBLESIZE" => series.sizes.get(point).copied().flatten()?.to_string(),
                     _ if !round => return None,
                     _ => {
                         let total: f64 = series.values.iter().flatten().filter(|value| **value > 0.).sum();
-                        format!("{}%", (series.values.get(point).copied().flatten()? / total * 100.).round())
+                        let share = series.values.get(point).copied().flatten()? / total;
+                        // The format is that of the value where the label says both.
+                        Some(share).filter(|_| !labels.value).and_then(own_format).unwrap_or_else(|| format!("{}%", (share * 100.).round()))
                     }
                 });
                 if labels.source.is_some() {
                     let own = &series.labels.as_ref()?.points.iter().find(|(at, _)| *at as usize == point)?.1;
-                    let mut text = own.source.as_ref()?.cache.first().cloned().flatten()?;
-                    for name in calc_doc_model::LABEL_FIELDS.iter().filter(|_| own.fields) {
-                        let held = format!("[{name}]");
-                        // What the chart has nothing for keeps its name (Excel 16.0.20729).
-                        if text.contains(&held) && let Some(said) = field(name) {
-                            text = text.replace(&held, &said);
-                        }
-                    }
-                    return Some(text);
+                    let text = own.source.as_ref()?.cache.first().cloned().flatten()?;
+                    return Some(if own.fields { calc_doc_model::label_with_fields(&text, field) } else { text });
                 }
                 // A cell beyond the range or a size that is not there leaves no room; an empty cell does.
                 let there = |name: &&str| match *name {
@@ -395,16 +396,9 @@ impl WorkbookAutomation {
             let own = labels.source.as_ref().filter(|source| source.formula.is_none()).and_then(|source| source.cache.first().cloned().flatten());
             // The first field takes the place of what the label showed by itself.
             let mut text = own.unwrap_or_default();
-            // A field counts as one letter, and is never cut.
-            let mut at = 0;
-            let mut left = usize::try_from(place).unwrap_or(usize::MAX);
-            while left > 0 && let Some(next) = text[at..].chars().next() {
-                let field = calc_doc_model::LABEL_FIELDS.iter().map(|name| name.len() + 2)
-                    .find(|length| text[at..].get(1..length - 1).is_some_and(|name| calc_doc_model::LABEL_FIELDS.contains(&name)) && text[at..].get(..*length).is_some_and(|field| field.starts_with('[') && field.ends_with(']')));
-                at += field.filter(|_| labels.fields).unwrap_or(next.len_utf8());
-                left -= 1;
-            }
-            text.insert_str(at, &format!("[{name}]"));
+            // A field counts as one letter.
+            let at = usize::try_from(place).ok().and_then(|place| text.char_indices().nth(place)).map_or(text.len(), |(at, _)| at);
+            text.insert(at, calc_doc_model::label_field_mark(name).expect("one of the fields"));
             labels.source = Some(calc_doc_model::ChartData { cache: vec![Some(text)], ..Default::default() });
             labels.fields = true;
         })?;

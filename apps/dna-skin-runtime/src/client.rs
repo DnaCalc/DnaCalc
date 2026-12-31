@@ -22,7 +22,7 @@ use calc_skin::{
     Capability, Offer, SurfaceAnswer, SurfaceEnd, SurfaceFault, SurfaceId, SurfaceInput, SurfaceMessage, SurfaceRequest,
     Event, FormulaReply, Frame, LookOffer, Message, ModelChange, Operation, Packet, Preview, PreviewDepth, Refusal,
     RawValue, Revision, Selection, SourceRef, Stamp, Target, ViewRequest, WatchId, WorkbookId, WorkbookQuery, WorkbookReply,
-    WorkbookRequest,
+    WorkbookRequest, WrittenCopy,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::marker::PhantomData;
@@ -296,6 +296,7 @@ pub struct Client {
     look_offer: Option<LookOffer>,
     application_status: Option<String>,
     copy_mark: Option<CopyMarkArea>,
+    written_copy: Option<WrittenCopy>,
     macro_views: Vec<ViewRequest>,
     completions: Vec<Box<dyn FnOnce()>>,
     accepted: Vec<Accepted>,
@@ -738,6 +739,23 @@ impl Client {
         self.copy_mark
     }
 
+    /// What a page of the application put on the system clipboard last, as far as this page heard.
+    pub fn written_copy(&self) -> Option<&WrittenCopy> {
+        self.written_copy.as_ref()
+    }
+
+    /// Tell the application's other pages what this one put on the system clipboard.
+    pub fn wrote_copy(&mut self, written: WrittenCopy) {
+        if let Some(stamp) = self.stamp() {
+            self.mark(Operation::WroteCopy { workbook: stamp.workbook, written }, || {});
+        }
+    }
+
+    /// Another program has the system clipboard: what a page wrote there is gone.
+    pub fn forget_written_copy(&mut self) {
+        self.written_copy = None;
+    }
+
     /// Mark one rectangle as cut for macros and other faces. `complete` runs once the host holds the mark; a host
     /// that cannot hold it changes nothing on this page.
     pub fn cut_cells(&mut self, workbook: WorkbookId, copy: u64, from: Area, complete: impl FnOnce() + 'static) {
@@ -1073,6 +1091,7 @@ impl Client {
             changes.status = self.application_status.take().is_some();
             changes.copy_mark = true;
             self.copy_mark = None;
+            self.written_copy = None;
             changes.stamp = true;
             changes.selection = true;
         }
@@ -1967,6 +1986,10 @@ impl Client {
             Event::StatusBar { text } => Some(text.clone()),
             _ => None,
         });
+        let written = frame.events.iter().rev().find_map(|event| match event {
+            Event::ClipboardWritten { written } => Some(written.clone()),
+            _ => None,
+        });
         let copy_mark = frame.events.iter().rev().find_map(|event| match event {
             Event::CopyMark { mark } => Some(*mark),
             _ => None,
@@ -2042,6 +2065,9 @@ impl Client {
         if let Some(text) = status {
             changes.status = true;
             self.application_status = text;
+        }
+        if let Some(written) = written {
+            self.written_copy = written;
         }
         if let Some(mark) = copy_mark {
             changes.copy_mark = true;

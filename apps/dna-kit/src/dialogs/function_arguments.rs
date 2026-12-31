@@ -17,14 +17,15 @@ use std::collections::BTreeMap;
 const ID: &str = "function-arguments";
 const PART: FieldId = "function-arguments.part";
 const HELP: FieldId = "function-arguments.help";
-/// Never shown: the function, the formula before and after its call, the first box on show, and whether the formula
-/// was being typed when the dialog opened.
+/// Never shown: the function, the formula before and after its call, how many arguments the call came with, the first box
+/// on show, and whether the formula was being typed when the dialog opened.
 const NAME: FieldId = "function-arguments.name";
 /// The bar at the bottom, about calling macros and add-in functions for the values in the dialog.
 const CALLS: FieldId = "function-arguments.calls";
 const FACTS: FieldId = "function-arguments.facts";
 const BEFORE: FieldId = "function-arguments.before";
 const AFTER: FieldId = "function-arguments.after";
+const GIVEN: FieldId = "function-arguments.given";
 const TOP: FieldId = "function-arguments.top";
 const TYPED: FieldId = "function-arguments.typed";
 
@@ -40,6 +41,8 @@ pub(crate) struct Call {
     pub before: String,
     pub after: String,
     pub arguments: Vec<String>,
+    /// Whether the call has its closing bracket. In one without it, an empty argument at the end is still to be typed.
+    pub closed: bool,
 }
 
 /// The call that the dialog opens on, its cell, and the text that was being typed there.
@@ -193,10 +196,12 @@ fn call(text: &str, caret: Option<usize>) -> Option<Call> {
     }?;
     let units: Vec<u16> = text.encode_utf16().collect();
     let part = |span: std::ops::Range<usize>| units.get(span).map(String::from_utf16_lossy).unwrap_or_default();
+    let end = site.call_span.end();
     Some(Call {
+        closed: assist::call_at(&tree, end).is_none_or(|at_end| at_end.call_span != site.call_span),
         name: site.target.map_or(site.callee, |function| function.spelling().to_owned()),
         before: part(0..site.call_span.start),
-        after: part(site.call_span.end()..units.len()),
+        after: part(end..units.len()),
         arguments: assist::argument_spans(&tree, site.call_span).into_iter()
             .map(|TextSpan { start, len }| part(start..start + len).trim().to_owned()).collect(),
     })
@@ -257,7 +262,7 @@ fn fields(facts: &FunctionFacts, count: usize) -> Vec<Field> {
     fields.push(Field::new(PART, "", Kind::Own(&OWN)));
     fields.push(Field::new(HELP, "&Help on this function", Kind::Button));
     fields.push(Field::new(CALLS, "", Kind::Own(&BAR)));
-    fields.extend([NAME, FACTS, BEFORE, AFTER, TOP, TYPED].map(|id| Field::new(id, "", Kind::Edit { max_length: 0 })));
+    fields.extend([NAME, FACTS, BEFORE, AFTER, GIVEN, TOP, TYPED].map(|id| Field::new(id, "", Kind::Edit { max_length: 0 })));
     fields
 }
 
@@ -277,6 +282,7 @@ fn fill(state: &mut State, call: &Call, typed: bool, own: &FunctionList) {
     state.set_text(FACTS, serde_json::to_string(&facts).unwrap_or_default());
     state.set_text(BEFORE, &call.before);
     state.set_text(AFTER, &call.after);
+    state.set_text(GIVEN, &if call.closed { given } else { 0 }.to_string());
     state.set_text(TOP, "0");
     state.set_text(TYPED, if typed { "yes" } else { "" });
 }
@@ -319,10 +325,12 @@ fn meant(state: &State, at: usize) -> String {
     if unknown || text.starts_with(['<', '>', '=', '*', '?', '~']) && !reads(text) { format!("\"{text}\"") } else { text.to_owned() }
 }
 
-/// The call with what the boxes hold.
+/// The call with what the boxes hold. The empty ones at the end are left out, except an argument that the call came with
+/// empty and that nobody cleared: `AVERAGE(2,)` is not `AVERAGE(2)`.
 fn built(state: &State, text: impl Fn(usize) -> String) -> String {
     let mut arguments: Vec<String> = (0..count(state)).map(text).collect();
-    while arguments.last().is_some_and(|last| last.is_empty()) {
+    let given = state.text(GIVEN).parse().unwrap_or(0);
+    while arguments.last().is_some_and(|last| last.is_empty()) && (arguments.len() > given || state.changed(argument_id(arguments.len() - 1))) {
         arguments.pop();
     }
     format!("{}({})", state.text(NAME), arguments.join(","))
@@ -636,6 +644,37 @@ mod tests {
             write(&mut state, 1, wrong);
             assert!(entered(&state).starts_with("Check "), "{wrong}");
         }
+    }
+
+    /// `AVERAGE(2,)` is not `AVERAGE(2)`, so OK leaves an empty argument that nobody cleared (empty-argument of the
+    /// reviewer's findings).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn an_empty_argument_at_the_end_stays_unless_it_is_cleared() {
+        let none = FunctionList::default();
+        for text in [
+            "=AVERAGE(2,)", "=IF(FALSE,1,)", "=VLOOKUP(2,{1,12;3,8},2,)", "=SUM(1,,)", "=1+IF(A1,,)*2", "=IF(TRUE,,19)", "=SUM()", "=NotDescribed(1,)",
+        ] {
+            assert_eq!(formula(&dialog(text, None, &none)), text);
+        }
+        // Also in a formula that is being typed, where the call itself is finished.
+        assert_eq!(formula(&dialog("=AVERAGE(2,)", Some(10), &none)), "=AVERAGE(2,)");
+        assert_eq!(formula(&dialog("=IF(A1,SUM(2,)", Some(12), &none)), "=IF(A1,SUM(2,)");
+        // Another argument changes, and the last one gets a value and loses it.
+        let mut state = dialog("=IF(FALSE,1,)", None, &none);
+        write(&mut state, 0, "A1>5");
+        assert_eq!(formula(&state), "=IF(A1>5,1,)");
+        write(&mut state, 2, "7");
+        assert_eq!(formula(&state), "=IF(A1>5,1,7)");
+        write(&mut state, 2, "");
+        assert_eq!(formula(&state), "=IF(A1>5,1,)");
+        write(&mut state, 1, "");
+        assert_eq!(formula(&state), "=IF(A1>5,,)");
+        // What the person clears goes, and so does the place of one that was still to be typed.
+        let mut state = dialog("=SUM(1,2,3)", None, &none);
+        write(&mut state, 2, "");
+        assert_eq!(formula(&state), "=SUM(1,2)");
+        assert_eq!(formula(&dialog("=IF(A1,2,", Some(9), &none)), "=IF(A1,2)");
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

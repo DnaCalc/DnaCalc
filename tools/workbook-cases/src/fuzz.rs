@@ -148,11 +148,9 @@ fn command(args: &[String]) -> Result<bool, String> {
         }
         "values" => {
             quiet_panics();
-            let kept: Vec<(String, Case)> = (given.plain.iter())
-                .map(|path| {
-                    let name = std::path::Path::new(path).file_stem().unwrap_or_default();
-                    Ok((name.to_string_lossy().into_owned(), read_case(path)?))
-                })
+            let names = values::names(&given.plain)?;
+            let kept: Vec<(String, Case)> = (names.into_iter().zip(&given.plain))
+                .map(|(name, path)| Ok((name, read_case(path)?)))
                 .collect::<Result<_, String>>()?;
             let out = given.all("out").last().ok_or("values needs --out")?;
             let file = std::fs::File::create(out).map_err(|error| format!("{out}: {error}"))?;
@@ -308,6 +306,26 @@ mod tests {
         });
         let trouble = trouble.into_inner().expect("no judge panics");
         assert!(trouble.is_empty(), "\n{}", trouble.join("\n"));
+    }
+
+    /// A file holds 0 for a subnormal result, as Excel writes it. The saved workbook is still calculated, and shows the
+    /// result again.
+    #[test]
+    fn a_saved_zero_for_a_subnormal_result_is_what_the_writer_owes() {
+        quiet_panics();
+        let compared = |formula: &str| {
+            let cells = serde_json::json!({"A1": 1, "B1": formula, "C1": "=B1*2^1022"});
+            let case = serde_json::json!({"workbook": {"sheets": [{"name": "Grid", "cells": cells}]}, "steps": []});
+            let checked = check(&Case::read(&case).expect("a case"), &[Property::Save, Property::Loaded]);
+            let failures: Vec<_> = checked.failures.iter().map(|failure| &failure.detail).collect();
+            assert!(failures.is_empty(), "{formula}: {failures:?}");
+            checked.compared
+        };
+        let ordinary = compared("=1.5*2^-1021-2^-1021");
+        assert!(ordinary > 2);
+        for formula in ["=1.5*2^-1022-2^-1022", "=2^-1022-1.5*2^-1022"] {
+            assert_eq!(compared(formula), ordinary, "{formula}");
+        }
     }
 
     #[test]

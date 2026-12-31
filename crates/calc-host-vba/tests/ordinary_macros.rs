@@ -1226,6 +1226,12 @@ fn chart_elements() {
     all_run(include_str!("fixtures/ordinary-macros/chart_elements.txt"));
 }
 
+/// A title that shows a cell still does so once the chart is of another type.
+#[test]
+fn linked_titles_of_a_chart_of_another_type() {
+    all_run(include_str!("fixtures/ordinary-macros/chart_title_links.txt"));
+}
+
 /// Custom properties of sheets, settings of the workbook, hyperlinks and Excel 4.0 expressions (dc-3zb90).
 #[test]
 fn workbook_settings() {
@@ -1248,6 +1254,12 @@ fn chart_parts() {
 #[test]
 fn title_answers() {
     all_run(include_str!("fixtures/ordinary-macros/title_answers.txt"));
+}
+
+/// A macro goes on with a chart of the file that a change of its type made anew, also within one statement.
+#[test]
+fn charts_of_a_file_get_another_type() {
+    all_run(include_str!("fixtures/ordinary-macros/charts_of_file.txt"));
 }
 
 /// `Series.PlotOrder` and the number in `Series.Formula`, as Excel 16.0.20729 answered on 25 December 2026 (dc-3zb90).

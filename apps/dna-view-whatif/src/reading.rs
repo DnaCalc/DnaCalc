@@ -20,8 +20,9 @@ pub(crate) const SHOWN: usize = 8;
 /// How many results are looked at for the first picture, and the most that stand beside each other.
 const LOOKED: usize = 60;
 pub(crate) const RESULTS: usize = 3;
-/// The most worksheets whose scenarios are read.
-const SHEETS: usize = 4;
+/// The most worksheets whose scenarios are read. Inputs on others are not offered: a case could keep a value there that
+/// is not read back.
+const SHEETS: usize = 24;
 
 /// A cell with what a person calls it.
 #[derive(Clone, Debug, PartialEq)]
@@ -213,6 +214,14 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
         let draft = state.draft.get();
         add(&mut found.inputs, &draft.inputs);
         add(&mut found.results, &draft.results);
+        let mut sheets: Vec<(u32, u32)> = Vec::new();
+        found.inputs.retain(|driver| {
+            let sheet = (driver.at.0, driver.at.1);
+            if !sheets.contains(&sheet) && sheets.len() < SHEETS {
+                sheets.push(sheet);
+            }
+            sheets.contains(&sheet)
+        });
         Some(found)
     });
     let now = asking::follow(session, Memo::new(move |_| {
@@ -420,6 +429,11 @@ fn plan(told: &Told<Offer>, setting: &crate::state::Setting, every: bool, waits:
     })
 }
 
+/// Whether two scenarios have one name: capitals make no other name, in any language.
+pub(crate) fn same_name(one: &str, other: &str) -> bool {
+    one.to_lowercase() == other.to_lowercase()
+}
+
 /// The scenarios of the worksheets that hold inputs. One name on several worksheets is one case.
 fn cases(session: Session, offer: Memo<Option<Offer>>) -> Memo<Vec<Case>> {
     let reads: Vec<_> = (0..SHEETS).map(|_| session.following_with_budget::<query::ScenarioCasesOf>(BUDGET)).collect();
@@ -440,7 +454,7 @@ fn cases(session: Session, offer: Memo<Option<Offer>>) -> Memo<Vec<Case>> {
             match read.at(sheets.get(at).map(|sheet| query::ScenarioCasesOf { sheet: *sheet })) {
                 Live::Ready(answer) => for found in answer.body {
                     let (name, sheet, fixed) = (found.scenario.name, found.scenario.sheet, found.scenario.fixed);
-                    match cases.iter_mut().find(|case| case.name.eq_ignore_ascii_case(&name)) {
+                    match cases.iter_mut().find(|case| same_name(&case.name, &name)) {
                         Some(case) => { case.values.extend(found.values); case.sheets.push(sheet); case.fixed |= fixed; }
                         None => cases.push(Case { name, values: found.values, sheets: vec![sheet], fixed }),
                     }
@@ -525,6 +539,12 @@ fn draw(told: &Told<About>, labels: &BTreeMap<Key, String>, sure: Option<Arc<Sur
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capitals_make_no_other_case() {
+        assert!(same_name("Best", "best") && same_name("ÉTÉ", "Été"));
+        assert!(!same_name("Best", "Best 2") && !same_name("Été", "Ete"));
+    }
 
     #[test]
     fn cells_with_the_same_text_are_told_apart() {
