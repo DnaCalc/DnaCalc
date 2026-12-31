@@ -3169,6 +3169,8 @@ fn prepare_one(
                             .map_err(|reason| Refusal::Excel { reason })?;
                     edits.extend(sorted);
                     areas.push(area);
+                    // The list remembers its sort, also when every row stays.
+                    filter_sheets.insert(area.sheet());
                     if !ranges_with_metadata.contains(&area) {
                         ranges_with_metadata.push(area);
                     }
@@ -3199,6 +3201,7 @@ fn prepare_one(
                     edits.extend(prepare_sort_rows(host, selected, &keys, *header, base.model.0, &options)
                         .map_err(|reason| Refusal::Excel { reason })?);
                     areas.push(selected);
+                    filter_sheets.insert(selected.sheet());
                     if !ranges_with_metadata.contains(&selected) {
                         ranges_with_metadata.push(selected);
                     }
