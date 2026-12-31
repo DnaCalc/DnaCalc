@@ -215,6 +215,13 @@ Call Seed: r = (Range("A1:E6").Find("", LookIn:=xlFormulas) Is Nothing) & " " & 
 Range("A1:A2").Value = "a1": Range("A1:A2").Validation.Add xlValidateList, xlValidAlertStop, xlBetween, "a1,a2"
 Range("A1").Replace "a", "b", xlPart: r = Range("A1").Value
 Range("A2").Replace "a1", "=1&""/a""", xlWhole: r = r & " " & Range("A2").Value
+# replace_keeps_an_ordinary_formula | 38 110 38 38 38|=SUM(A2:A4*2)+N("New")|57
+Range("A2").Value2 = 7: Range("A3").Value2 = 19: Range("A4").Value2 = 29: ActiveWorkbook.Names.Add "Prices", "=" & ActiveSheet.Name & "!$A$2:$A$4"
+Range("C3").Formula = "=SUM(A2:A4*2)+N(""Old"")": Range("D3").Formula2 = "=SUM(A2:A4*2)+N(""Old"")": Range("E3").Formula2 = "=SUM(@A2:A4*2)+N(""Old"")"
+Range("F3").Formula = "=SUM(Prices*2)+N(""Old"")": Range("G3").Formula = "=SUM($A$2:$A$4*2)+N(""Old"")"
+Range("C3:G3").Replace "Old", "New", xlPart: Application.CalculateFull
+r = Range("C3").Value2 & " " & Range("D3").Value2 & " " & Range("E3").Value2 & " " & Range("F3").Value2 & " " & Range("G3").Value2 & "|" & Range("C3").Formula
+Range("C3").Replace "2)", "3)", xlPart: r = r & "|" & Range("C3").Value2
 # volatile formulas wait for an entry or a hidden row, not for a change of looks, but for ClearFormats | same drawn drawn drawn
 Dim a: Range("A1").Formula = "=RAND()": a = Range("A1").Value
 Range("C3").Interior.Color = vbYellow: Range("C3").Font.Bold = True: Range("C3:D9").Borders.LineStyle = xlContinuous: Columns(9).ColumnWidth = 20

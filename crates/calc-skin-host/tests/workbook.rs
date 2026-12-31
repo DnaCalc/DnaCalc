@@ -14719,3 +14719,60 @@ fn a_new_table_row_with_its_entries_is_one_change_that_a_view_of_the_table_follo
     while host.advance() {}
     assert_eq!((texts(6), under("Sheet1!A6"), kept()), (vec!["Note".to_owned()], true, page("Sheet1!A6")));
 }
+
+/// Find looks in a formula as the formula bar shows it, with the `@` of an ordinary one, and Replace leaves what stands
+/// around the text it changes (find-total and replace-price of the reviewer's findings).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn find_and_replace_work_on_the_formula_that_is_shown() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let (one, all) = (at(3, 6), at(3, 7));
+    let scope = FindScope { sheet, areas: vec![Area(at(1, 6), at(20, 8))] };
+    let options = |text: &str, whole| FindOptions {
+        text: text.into(), order: FindOrder::ByRows, within: FindWithin::Sheet,
+        look_in: FindLookIn::Formulas, match_case: true, entire_cell: whole,
+    };
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let found = |text: &str, whole| {
+        let list = ask(&operator, query::FindIn { offset: 0, scope: scope.clone(), options: options(text, whole) });
+        list.cells.into_iter().map(|cell| (cell.at, cell.formula, cell.value)).collect::<Vec<_>>()
+    };
+    let entries = [(2, "7"), (3, "19"), (4, "29")].map(|(row, text)| enter(at(row, 1), text)).to_vec();
+    operator.commit(batch(1, entries)).unwrap();
+    let mut id = 1;
+    let mut commit = |changes: Vec<ModelChange>| {
+        id += 1;
+        let mut next = revised(id, stamp(), changes[0].clone());
+        next.changes = changes.into_iter().map(Change::Model).collect();
+        operator.commit(next).unwrap();
+        while host.advance() {}
+    };
+    let typed = |at, text: &str| ModelChange::Enter { at, text: text.into(), over: false };
+    for (own, own_shown, every, every_shown) in [
+        ("=SUM(@A2:A4*2)+N(\"Old\")", "38", "=SUM(A2:A4*2)+N(\"Old\")", "110"),
+        ("=SUM(@$A$2:$A$4*2)+N(\"Old\")", "38", "=SUM($A$2:$A$4*2)+N(\"Old\")", "110"),
+        ("=@A2:A4*2+N(\"Old\")", "38", "=SUM(A2:A4)+N(\"Old\")", "55"),
+    ] {
+        commit(vec![typed(one, own), typed(all, every)]);
+        let list = [(one, own.to_owned(), own_shown.to_owned()), (all, every.to_owned(), every_shown.to_owned())];
+        assert_eq!(found("Old", false), list);
+        assert_eq!(found(own, true), list[..1], "{own}");
+        assert_eq!(found(every, true), list[1..], "{every}");
+        // The list, one cell after another, then both at once.
+        for only in [Some(one), Some(all), None] {
+            commit(vec![typed(one, own), typed(all, every)]);
+            commit(vec![ModelChange::Replace { scope: scope.clone(), options: options("Old", false), replacement: "New".into(), only }]);
+            let expected = list.clone().map(|(at, formula, value)| {
+                let changed = only.is_none_or(|only| only == at);
+                (at, if changed { formula.replace("Old", "New") } else { formula }, value)
+            });
+            assert_eq!(found("N(", false), expected, "{only:?}");
+        }
+    }
+    // A spill is found by its `#` and an `@` by itself.
+    commit(vec![typed(one, "=SEQUENCE(3)"), typed(at(9, 6), "=SUM(F3#)"), typed(all, "=SUM(@A2:A4*2)")]);
+    assert_eq!(found("=SUM(F3#)", true), [(at(9, 6), "=SUM(F3#)".to_owned(), "6".to_owned())]);
+    assert_eq!(found("@", false), [(all, "=SUM(@A2:A4*2)".to_owned(), "38".to_owned())]);
+}
