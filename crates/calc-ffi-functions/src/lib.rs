@@ -192,7 +192,7 @@ impl Engine {
                     let (table, values) = unsafe { argument.table() }.map_err(bad)?;
                     let values = values
                         .iter()
-                        .map(|value| unsafe { value.cell() })
+                        .map(|value| unsafe { value.cell_from(self.date_1904) })
                         .collect::<Result<_, _>>()
                         .map_err(bad)?;
                     cells
@@ -200,7 +200,7 @@ impl Engine {
                         .ok_or_else(|| bad("a range is larger than a sheet"))?
                 }
                 // SAFETY: as above.
-                _ => unsafe { argument.calc() }
+                _ => unsafe { argument.calc_from(self.date_1904) }
                     .map_err(|why| bad(format!("argument {}: {why}", position + 1)))?,
             });
         }
