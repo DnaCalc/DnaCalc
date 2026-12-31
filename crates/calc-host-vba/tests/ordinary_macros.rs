@@ -1226,6 +1226,12 @@ fn chart_elements() {
     all_run(include_str!("fixtures/ordinary-macros/chart_elements.txt"));
 }
 
+/// A title that shows a cell still does so once the chart is of another type.
+#[test]
+fn linked_titles_of_a_chart_of_another_type() {
+    all_run(include_str!("fixtures/ordinary-macros/chart_title_links.txt"));
+}
+
 /// Custom properties of sheets, settings of the workbook, hyperlinks and Excel 4.0 expressions (dc-3zb90).
 #[test]
 fn workbook_settings() {
