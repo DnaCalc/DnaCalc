@@ -389,19 +389,19 @@ pub struct SecondPlot {
 pub fn second_plot_points(settings: &std::collections::BTreeMap<String, String>, values: &[Option<f64>]) -> Vec<usize> {
     let count = values.len();
     let split = settings.get("splitPos").and_then(|text| text.trim().parse::<f64>().ok());
-    let below = |limit: f64, scale: f64| {
-        (0..count).filter(|at| values[*at].is_some_and(|value| value * scale < limit)).collect::<Vec<_>>()
-    };
+    let below = |test: &dyn Fn(f64) -> bool| (0..count).filter(|at| values[*at].is_some_and(test)).collect::<Vec<_>>();
     let last = |points: usize| (count - points.min(count)..count).collect::<Vec<_>>();
     match settings.get("splitType").map(String::as_str) {
         Some("cust") => {
             let points = settings.get("custSplit").map(String::as_str).unwrap_or_default();
             points.split(',').filter_map(|point| point.parse().ok()).filter(|point| *point < count).collect()
         }
-        Some("val") => below(split.unwrap_or(0.), 1.),
+        Some("val") => below(&|value| value < split.unwrap_or(0.)),
         Some("percent") => {
             let total: f64 = values.iter().flatten().filter(|value| **value > 0.).sum();
-            below(split.unwrap_or(0.), if total > 0. { 100. / total } else { 0. })
+            let limit = split.unwrap_or(0.);
+            // Without a quotient, which would be rounded: 194 of 776 is 25 percent.
+            below(&|value| if total > 0. { value * 100. < limit * total } else { 0. < limit })
         }
         Some("pos") if split.is_some() => last(split.unwrap_or(0.).max(0.) as usize),
         _ => last(count.div_ceil(3)),
