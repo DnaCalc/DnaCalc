@@ -3866,6 +3866,76 @@ fn notebook_preview_moves_a_named_spill_obstruction_without_overwriting() {
     assert!(has_note("$A$12"));
 }
 
+/// Native-only: a result that moves because its shape changed takes its label along, and no other cell. The cell to its left
+/// need not be the label: a column can have been inserted, or the name given later (notebook-column of the reviewer's
+/// findings).
+#[test]
+fn notebook_a_result_that_moves_clears_its_label_and_no_other_cell() {
+    let run = |page: &Page, command, args| {
+        page.session.run(&dna_kit::Invocation { command: dna_kit::commands::CommandId::new(command), args }).unwrap();
+        page.settle();
+    };
+    let write = |page: &Page, at: Key, text: &str| {
+        page.session.select_cell(at);
+        page.settle();
+        page.session.begin_edit(at, Some(text.into()));
+        page.session.commit_edit();
+        page.settle();
+    };
+    // What is authored, the name given to it later, whether a column is inserted before it, what is then typed to its left,
+    // and what stands there after the move.
+    for (typed, name, inserted, left, stays) in [
+        ("Quotes = 7*6", None, false, None, ""),
+        ("Unit  price = 7*6", None, false, None, ""),
+        ("Quotes = 7*6", None, true, Some("=17+8"), "25"),
+        ("Quotes = 7*6", None, true, Some("Offers"), "Offers"),
+        ("Quotes = 7*6", None, true, None, ""),
+        ("=7*6", Some("Quotes"), false, Some("=17+8"), "25"),
+        ("=7*6", Some("Quotes"), false, Some("Offers"), "Offers"),
+        ("=7*6", None, false, Some("Quotes"), "Quotes"),
+        // A formula that shows the name is no label either.
+        ("=7*6", Some("Quotes"), false, Some("=\"Quo\"&\"tes\""), "Quotes"),
+    ] {
+        let case = format!("{typed}, {name:?}, {inserted}, {left:?}");
+        let page = Page::open();
+        let session = page.session;
+        run(&page, "view.notebook", serde_json::Value::Null);
+        run(&page, "notebook.new-formula", serde_json::Value::Null);
+        run(&page, "notebook.author", serde_json::json!(typed));
+        let mut at = session.active().unwrap();
+        assert_eq!(page.shown(at), "42", "{case}");
+        if let Some(name) = name {
+            run(&page, "notebook.name-output", serde_json::json!(name));
+        }
+        run(&page, "notebook.show-sheet", serde_json::Value::Null);
+        run(&page, "view.classic", serde_json::Value::Null);
+        if inserted {
+            session.select_cell(at);
+            page.settle();
+            run(&page, "classic.insert-columns", serde_json::Value::Null);
+            at.3 += 1;
+        }
+        let beside = Key(at.0, at.1, at.2, at.3 - 1);
+        if let Some(left) = left {
+            write(&page, beside, left);
+        }
+        let before = page.shown(beside);
+        run(&page, "view.notebook", serde_json::Value::Null);
+        assert!(page.press("Enter", Focus::Stage));
+        assert_eq!(session.edit().unwrap().at, at, "{case}");
+        session.edit_text("=SEQUENCE(2)".into());
+        assert!(page.press("Ctrl+Enter", Focus::Editor));
+        page.settle();
+        assert!(session.edit().is_none(), "{case}: {}", session.notice());
+        assert_eq!([at, Key(at.0, at.1, 10, 1), Key(at.0, at.1, 11, 1)].map(|at| page.shown(at)), ["", "1", "2"], "{case}");
+        assert_eq!(page.shown(beside), stays, "{case}");
+        run(&page, "edit.undo", serde_json::Value::Null);
+        assert_eq!([page.shown(beside), page.shown(at)], [before, "42".into()], "{case}: one Undo");
+        run(&page, "edit.redo", serde_json::Value::Null);
+        assert_eq!(page.shown(beside), stays, "{case}: Redo");
+    }
+}
+
 /// Native-only: verifies a moved spill's name, backing anchor and Undo through the workbook packets.
 #[test]
 fn notebook_moving_a_lane_moves_the_spill_and_the_notebook_anchor() {
