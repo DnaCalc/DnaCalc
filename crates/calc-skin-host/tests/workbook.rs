@@ -10908,6 +10908,55 @@ fn dc_971p_57__form_controls_print() {
     assert!(ask(&operator, query::PrintPreviewOf { sheet }).controls.is_empty());
 }
 
+/// A sparkline leaves out what a filter or a collapsed group hides, as what is hidden by hand, unless it shows hidden
+/// data ([MS-XLSX] `displayHidden`; docs/reviews/codex/sparkline-filter.md).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_sparkline_leaves_out_filtered_and_collapsed_cells() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let one = |row, column| Area(at(row, column), at(row, column));
+    let commit = |id, change| {
+        let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        operator.commit(revised(id, stamp, change)).unwrap();
+    };
+    // The same counts down column A and across row 7.
+    let counts = ["8", "97", "19", "23"];
+    let mut entries = vec![enter(at(1, 1), "Count")];
+    entries.extend((2..).zip(counts).flat_map(|(place, count)| [enter(at(place, 1), count), enter(at(7, place), count)]));
+    operator.commit(batch(1, entries)).unwrap();
+    let kind = calc_skin::SparklineKind::Line;
+    commit(2, ModelChange::InsertSparklines { data: Area(at(2, 1), at(5, 1)), cells: one(1, 8), kind });
+    commit(3, ModelChange::InsertSparklines { data: Area(at(7, 2), at(7, 5)), cells: one(7, 8), kind });
+    let line = |row| {
+        let shown = ask(&operator, query::Cells { interest: Interest::Area(one(row, 8)) }).cells;
+        let line = shown[0].mark.as_ref().unwrap().sparkline.as_deref().unwrap();
+        (line.values.iter().map(|value| value.unwrap()).collect::<Vec<_>>(), line.max)
+    };
+    let (all, visible) = ((vec![8., 97., 19., 23.], 97.), (vec![8., 19., 23.], 23.));
+    assert_eq!((line(1), line(7)), (all.clone(), all.clone()));
+
+    commit(4, ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(5, 1)) });
+    let values = ["8", "19", "23"].map(String::from).to_vec();
+    commit(5, ModelChange::SetColumnFilter { at: at(1, 1), values, blank: false, clear: false });
+    assert_eq!(line(1), visible, "filtered");
+    commit(6, ModelChange::EditSparklines { active: at(1, 8), selected: vec![one(1, 8)], change: SparklineEdit::HiddenData(true) });
+    assert_eq!(line(1), all, "filtered, with hidden data");
+    commit(7, ModelChange::EditSparklines { active: at(1, 8), selected: vec![one(1, 8)], change: SparklineEdit::HiddenData(false) });
+    commit(8, ModelChange::SetColumnFilter { at: at(1, 1), values: Vec::new(), blank: false, clear: true });
+    assert_eq!(line(1), all, "every row again");
+
+    for (id, rows, row) in [(9, true, 1), (12, false, 7)] {
+        commit(id, ModelChange::GroupBands { sheet, rows, first: 3, last: 3, group: true });
+        assert_eq!(line(row), all, "a group that is open");
+        commit(id + 1, ModelChange::OutlineDetail { sheet, rows, first: 3, last: 3, show: false });
+        assert_eq!(line(row), visible, "collapsed, rows {rows}");
+        commit(id + 2, ModelChange::OutlineDetail { sheet, rows, first: 3, last: 3, show: true });
+        assert_eq!(line(row), all, "open again");
+    }
+}
+
 /// Each sparkline comes with its cell, on the sheet and in print, with the ends of its axis and its group's colors, and
 /// it follows a number that changes elsewhere.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
