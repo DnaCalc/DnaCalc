@@ -328,6 +328,17 @@ fn prepare_shift(
             }
         }
     }
+    // The looks of parts of a text go with it.
+    let texts: BTreeMap<_, _> = model
+        .definitions()
+        .text_sources()
+        .iter()
+        .filter(|(at, _)| tail.contains(**at) && matches!(model.cell(**at), Some(CellInput::Text(_))))
+        .filter_map(|(at, look)| Some((edit.cell(*at)?, look.clone())))
+        .collect();
+    if !texts.is_empty() {
+        edits.push(CellEdit::TextSources(texts));
+    }
     // A what-if table outside the shifted cells follows its input cell, or loses it.
     for held in model.definitions().data_tables().iter().filter(|held| held.area().sheet() == area.sheet()) {
         edits.extend(held.moved(Some, |at| edit.cell(at)).filter(|moved| moved != held).map(CellEdit::SetDataTable));

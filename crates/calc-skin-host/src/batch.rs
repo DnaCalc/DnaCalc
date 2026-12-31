@@ -1419,13 +1419,14 @@ fn prepare_one(
                             require_current_model(request, base.model)?;
                             let held = state.session();
                             let written = crate::names::facts(held.host(), &scope, &name)?.definition.formula;
+                            let formula = crate::names::entered_formula(held.host(), &written, text);
                             drop(held);
                             // A page input changes a value somebody typed, never a formula.
                             if crate::names::constant_entry(&written).is_none() {
                                 return Err(Refusal::Protected(SourceRef::Name { scope, name }));
                             }
                             let change = NameChange::SetFormula {
-                                name, formula: crate::names::constant_formula(text)?, comment: None,
+                                name, formula: formula?, comment: None,
                             };
                             let (plan, prepared, _) = crate::names::prepare(state, scope, &change, &request.changes)?;
                             edits.extend(prepared);
@@ -3811,6 +3812,7 @@ fn save_scenario(
         // Prevent changes is on for a new scenario (Scenarios.Add: Locked is True when omitted).
         locked: true,
         inputs: changing,
+        serial: Default::default(),
     });
     edits.push(CellEdit::Scenarios { sheet: id, records: Some(records) });
     Ok(ModelPropertyDiff::AddedScenario { scenario: scenario.clone(), values })

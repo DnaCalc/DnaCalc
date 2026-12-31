@@ -912,6 +912,7 @@ impl HostSession {
             }
         }
         self.file_location = Some(full_name);
+        self.place_links();
         self.host.publish_project(self.file_full_name());
         self.notify_workbook_context();
     }
@@ -3534,6 +3535,7 @@ impl HostSession {
             }));
         }
         let program = matches!(entry, CellEntry::Program { .. });
+        let person = matches!(entry, CellEntry::Typed(_));
         let mut edits = Vec::new();
         let mut seen = BTreeSet::new();
         // Ctrl+Enter targets each merged cell once. Exclude covered addresses
@@ -3625,6 +3627,12 @@ impl HostSession {
                     other => other.clone(),
                 };
                 let input = half(at).or(input);
+                // What was shown and is entered as it was stays the formula that it was: the text shows the @ of an
+                // ordinary formula and the name of a linked file, and read again it could be another one.
+                let input = match text {
+                    Some(text) if person && matches!(input, Some(CellInput::Formula(_) | CellInput::Text(_))) => self.host.as_shown(at, text).or(input),
+                    _ => input,
+                };
                 // A cell formatted as text (`@`) keeps what is typed as text, a formula's or a
                 // number's spelling too (Excel 16.0.20527, 2026-11-16, Touchstone sheet cases:
                 // =GROUPBY(...) entered over a text cell reads back as its own text). An entry

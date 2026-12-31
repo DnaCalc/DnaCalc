@@ -2574,8 +2574,9 @@ pub(crate) fn conditional_edits(
                 staged_styles = Some(styles);
             }
         }
-        (source.priority, source.stop, source.authored) = (priority, stop, true);
-        rules[index.expect("a rule was found there") as usize] = source;
+        let held = &mut rules[index.expect("a rule was found there") as usize];
+        (source.priority, source.stop, source.authored, source.serial) = (priority, stop, true, held.serial);
+        *held = source;
     } else if let Some(mut source) = added {
         source.priority = rules
             .iter()

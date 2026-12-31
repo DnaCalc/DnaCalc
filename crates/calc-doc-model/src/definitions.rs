@@ -213,9 +213,23 @@ pub struct ModelMeasure {
     pub expression: String,
 }
 
+const UNNUMBERED: u32 = 1 << 31;
+
 impl Table {
     /// The id of a new column, one that no column of this table has had: a record of the file that a deleted column left
     /// goes to no other one.
+    /// What tells the column at `index` from the others while columns come, go and are renamed.
+    pub fn column_key(&self, index: u32) -> u32 {
+        match self.column_ids.get(index as usize) {
+            Some(id) if *id != 0 && *id < UNNUMBERED => *id,
+            // A file that doesn't number its columns: the place has to do.
+            _ => UNNUMBERED | index,
+        }
+    }
+    /// Where the column with that [`Table::column_key`] is now.
+    pub fn column_place(&self, key: u32) -> Option<u32> {
+        (0..self.columns.len() as u32).find(|index| self.column_key(*index) == key)
+    }
     pub fn new_column_id(&mut self) -> u32 {
         let last = self.column_ids.iter().copied().fold(self.last_column_id, u32::max);
         self.last_column_id = last.saturating_add(1);
@@ -1261,10 +1275,20 @@ impl Definitions {
     }
 
     /// Each link's number and the file name of the book it targets, for a typed formula's
-    /// reference that names the book by file name (dc-ylr).
+    /// reference that names the book by file name (dc-ylr). The folder stands before it as far as the link says it: two
+    /// links can go to files with one name.
     pub fn external_file_names(&self) -> Vec<(u32, String)> {
+        let folder = |book: &ExternalBook| {
+            let target = book.target.as_deref().unwrap_or_default();
+            let path = target.strip_prefix("file:///").filter(|path| path.get(1..2) == Some(":"));
+            let path = path.or_else(|| target.strip_prefix("file://")).unwrap_or(target);
+            path[..path.rfind(['/', '\\']).map_or(0, |at| at + 1)].to_owned()
+        };
         self.external_books()
-            .filter_map(|(number, book)| Some((number, book.file_name.clone()?)))
+            .filter_map(|(number, book)| {
+                let place = book.folder.clone().unwrap_or_else(|| folder(book));
+                Some((number, place + book.file_name.as_deref()?))
+            })
             .collect()
     }
 
@@ -1390,6 +1414,11 @@ impl Definitions {
     }
 
     /// These definitions with `names` as the defined names.
+    /// The names of `before` as an edit left them: each keeps the identity that a macro or a dependent holds it by.
+    pub(crate) fn with_names_of(mut self, before: &Definitions, names: Vec<DefinedName>) -> Self {
+        self.names = before.names.replaced(names);
+        self
+    }
     pub fn with_names(mut self, names: Vec<DefinedName>) -> Self {
         self.names = self.names.replaced(names);
         self

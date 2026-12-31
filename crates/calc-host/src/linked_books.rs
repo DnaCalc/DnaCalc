@@ -334,7 +334,20 @@ impl HostSession {
 
     fn link_book(&mut self, folder: &str, file: &str, sheet: &str) {
         let mut books = self.host.model.definitions().all_external_books().to_vec();
+        let own = self.file_full_name().to_owned();
+        let mut path = full_path(&format!("{folder}{file}"), &own).unwrap_or_else(|| file.to_owned());
         let held = self.host.model.definitions().external_book_named(file);
+        // A file with the same name in another folder is another workbook.
+        let elsewhere = |book: &ExternalBook| {
+            let target = book.target.as_deref().or(book.absolute_target.as_deref());
+            target.and_then(|target| full_path(target, &own)).is_some_and(|held| !workbook_names_equal(&held, &path))
+        };
+        let held = held.filter(|number| folder.is_empty() || !books[*number as usize - 1].as_ref().is_some_and(&elsewhere)).or_else(|| {
+            let mut same = books.iter().enumerate().filter_map(|(index, book)| Some((index as u32 + 1, book.as_ref()?)));
+            (!folder.is_empty()).then(|| same.find(|(_, book)| {
+                book.file_name.as_deref().is_some_and(|name| same_name(name, file)) && !elsewhere(book)
+            }))?.map(|(number, _)| number)
+        });
         if let Some(book) = held.and_then(|number| books[number as usize - 1].as_ref())
             && book.sheets.iter().any(|own| own.cached && same_name(&own.name, sheet))
         {
@@ -346,9 +359,7 @@ impl HostSession {
                 same_name(name, file) && (folder.is_empty() || workbook_names_equal(place, folder))
             }) == Some(true)
         });
-        let own = self.file_full_name().to_owned();
         let mut fresh = None;
-        let mut path = full_path(&format!("{folder}{file}"), &own).unwrap_or_else(|| file.to_owned());
         let mut stamp = None;
         let mut sheets = Vec::new();
         if let Some(open) = &open {
@@ -462,6 +473,24 @@ impl HostSession {
     /// Whether the link names the workbook that it named when its values were taken.
     fn names_as_then(&self, number: u32, book: &ExternalBook) -> bool {
         self.followed.named.get(&number).is_some_and(|named| named.as_ref() == written_target(book))
+    }
+
+    /// Gives each link the folder of its workbook, which formulas show while that one is closed.
+    pub(crate) fn place_links(&mut self) {
+        let mut books = self.host.model.definitions().all_external_books().to_vec();
+        let mut placed = false;
+        for (index, book) in books.iter_mut().enumerate() {
+            let Some(book) = book.as_mut().filter(|book| book.folder.is_none()) else { continue };
+            let target = book.target.as_deref().or(book.absolute_target.as_deref());
+            let path = target.and_then(|target| full_path(target, self.file_full_name()));
+            if let Some(path) = path.filter(|_| !self.followed.taken.contains_key(&(index as u32 + 1))) {
+                book.folder = Some(split(&path).0.to_owned());
+                placed = true;
+            }
+        }
+        if placed {
+            self.set_external_books(books, &BTreeSet::new());
+        }
     }
 
     /// Takes in what the open workbooks that this one is linked to show since the last time. Whether values changed, so that
