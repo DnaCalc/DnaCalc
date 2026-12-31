@@ -12117,6 +12117,64 @@ fn dc_2y7n7__a_filter_keeps_the_text_of_the_region_without_padding() {
     }
 }
 
+/// OK in a filter's list with the boxes as they were leaves the filter as it was. A date that the filter let through by
+/// its text did not become a whole year (docs/reviews/codex/filter-code-ticks.md).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_unchanged_filter_list_keeps_its_filter() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let hidden = || ask(&operator, query::Geometry { sheet }).rows.into_iter().filter(|row| row.2).map(|row| row.0).collect::<Vec<_>>();
+    let commit = |id, change| { operator.commit(revised(id, stamp(), change)).unwrap(); };
+    // 31 December 2025, a Wednesday, and 1 January 2026.
+    let cells = [["Seen", "46022", "=\"Wed\"", "46023"], ["Day", "46022", "46023", "46024"]];
+    let entries = (1..).zip(cells).flat_map(|(column, texts)| (1..).zip(texts).map(move |(row, text)| enter(at(row, column), text))).collect();
+    operator.commit(batch(1, entries)).unwrap();
+    let days = |id, column, format: &str| {
+        let format = CellFormatting { number_format: Some(format.into()), ..Default::default() };
+        operator.commit(format_cells(id, stamp(), vec![Area(at(2, column), at(4, column))], format)).unwrap();
+    };
+    days(2, 1, "ddd");
+    days(3, 2, "yyyy-mm-dd");
+    commit(4, ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(4, 2)) });
+    let criteria = |column| host.with_session(SelectionCause::Open, |session| {
+        let id = calc_host::value::CellKey::new(sheet.id(), 1, column).unwrap();
+        calc_host::filter_menu(session.host(), id).unwrap().criteria
+    });
+    let confirm = |id, column| {
+        let list = ask(&operator, query::ColumnEntries { at: at(1, column), use_validation: true }).filter.unwrap().values;
+        let values = list.into_iter().filter_map(|(text, ticked)| ticked.then_some(text)).collect();
+        commit(id, ModelChange::SetColumnFilter { at: at(1, column), values, blank: false, clear: false });
+    };
+    // The search found only the text.
+    commit(5, ModelChange::SetColumnFilter { at: at(1, 1), values: vec!["Wed".into()], blank: false, clear: false });
+    let chosen = criteria(1);
+    assert_eq!(chosen, Some(calc_host::FilterCriteria::Values { values: vec!["Wed".into()], blank: false }));
+    assert_eq!(hidden(), [4]);
+    confirm(6, 1);
+    assert_eq!(criteria(1), chosen);
+    // On Monday 29 December only the text is left.
+    commit(7, ModelChange::Enter { at: at(2, 1), text: "46020".into(), over: false });
+    commit(8, ModelChange::ReapplyFilter { at: at(1, 1) });
+    assert_eq!(hidden(), [2, 4]);
+    commit(9, ModelChange::SetColumnFilter { at: at(1, 1), values: Vec::new(), blank: false, clear: true });
+
+    // The same after Filter by Selected Cell's Value, which keeps the date's text.
+    commit(10, ModelChange::FilterByCell { at: at(2, 2), by: CellFilter::Value });
+    let chosen = criteria(2);
+    assert_eq!(chosen, Some(calc_host::FilterCriteria::Values { values: vec!["2025-12-31".into()], blank: false }));
+    confirm(11, 2);
+    assert_eq!(criteria(2), chosen);
+    // Another choice is a new filter: 2026 is ticked whole.
+    let values = ["2026-01-01 00:00:00", "2026-01-02 00:00:00"].map(String::from).to_vec();
+    commit(12, ModelChange::SetColumnFilter { at: at(1, 2), values, blank: false, clear: false });
+    assert_eq!(criteria(2), Some(calc_host::FilterCriteria::Dates { groups: vec![vec![2026]], values: Vec::new(), blank: false }));
+    confirm(13, 2);
+    assert_eq!(hidden(), [2]);
+}
+
 /// The colors a filter arrow offers are those of the cells: a white fill counts, a table's style does not.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
