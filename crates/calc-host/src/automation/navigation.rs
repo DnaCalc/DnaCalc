@@ -777,6 +777,8 @@ impl WorkbookAutomation {
             let member = call.member.name.as_str();
             let region = meta.formats.profile.filter(|_| member.ends_with("Local"));
             let text = |text: String| Ok(AutoValue::text(&super::local_text::shown(region, text)));
+            // As people write it: the document keeps the function prefixes of a file.
+            let written = calc_fml::assist::display_formula(&format!("={}", definition.formula.strip_prefix('=').unwrap_or(&definition.formula)));
             if matches!(member, "RefersToR1C1" | "RefersToR1C1Local") {
                 use calc_fml::reference::ReferenceNotation::{A1, R1C1};
 
@@ -791,12 +793,12 @@ impl WorkbookAutomation {
                 // regardless of the active cell where the name is evaluated.
                 let origin = CellKey::new(sheet, 1, 1).expect("A1 is within the sheet");
                 let formula = calc_engine::convert_formula_notation(
-                    &meta.model, &definition.formula, origin, A1, R1C1,
+                    &meta.model, &written[1..], origin, A1, R1C1,
                 )
                 .ok_or_else(|| AutoError::not_modelled(format!("{} formula syntax", call.label()), OWNER))?;
                 return text(crate::shown_name(&meta.model, &formula));
             }
-            text(crate::shown_name(&meta.model, &definition.formula))
+            text(crate::shown_name(&meta.model, &written))
         })
     }
     fn name_application(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
