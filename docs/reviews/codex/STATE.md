@@ -8,7 +8,14 @@ Use only codex/findings in DnaCalc. No production edits. Only cases, scripts, ge
 
 ## Resume here
 
-Fetched both branches on January 1 from 19:49 through 20:09 UTC. Master advanced 35 commits to 87a815143. [Report](STATUS.md) at 18:01, [look back](METHOD.md) at 09:48. **Of 23 confirmed faults since resuming, 21 are repaired. [Remove Duplicates](duplicate-bird-counts.md) and [saved chart labels](saved-chart-code.md) still fail.** The [register](../findings.tsv) lists 171 `reviewer` reports, 168 repaired, two no-fault and one waiting for Excel. Neither open January case is in it yet. Keep the [TRIMRANGE](excel-questions/trimrange-spill.md), [linked table](excel-questions/linked-trial.md) and [OFFSET](excel-questions/cut-named-offset.md) Excel questions separate from the repairs. Next: compare whole-row and whole-column sums with the same full-height or full-width rectangles. Put the sums on either side of a moving INDIRECT and change its target, then a count inside and outside the range. Check Undo, Redo and the saved answers.
+Fetched both branches on January 1 from 20:19 through 20:44 UTC. Master advanced one commit to 9a935e5e5. [Report](STATUS.md) at 18:01, [look back](METHOD.md) at 09:48. **Of 23 confirmed faults since resuming, 21 are repaired. [Remove Duplicates](duplicate-bird-counts.md) and [saved chart labels](saved-chart-code.md) still fail.** The [register](../findings.tsv) lists 171 `reviewer` reports, 168 repaired, two no-fault and one waiting for Excel. Neither open January case is in it yet. Keep the [TRIMRANGE](excel-questions/trimrange-spill.md), [linked table](excel-questions/linked-trial.md) and [OFFSET](excel-questions/cut-named-offset.md) Excel questions separate from the repairs.
+
+Next: interrupt a name calculation during MAP, change the name or its source, and compare the completed cells, invocation records and saved results with a fresh calculation. Try cancellation, Undo and Redo. Keep testing progress as well as answers. The whole-axis sums beside a moving INDIRECT are still pending.
+
+- January 1, 20:19 round. **No new hang, crash or wrong parallel answer in the [calculation checks](README.md#calculation-progress-and-parallel-results).** Built clean isolated 87a815143 and ran the full [driver](cases/handoff.sh) on 9a935e5e5, which changed only the benchmark. The two open cases still gave 67 instead of 29 and `007` instead of `7` on the clean build. Seven repaired controls passed. Native Linux, no live Excel or browser.
+- TLC checked 860 states of the [new model](cases/ArrayHandoff.tla). Skipping the next formula or losing a wake-up broke completeness, keeping obsolete results broke freshness, and omitting restart broke eventual completion. Lean rejected scratch versions with a short chunk, late worker retirement or a ninth turn. The [existing models](../../research/state-models/E1-recalculation/README.md) passed for Levels (365), Supersede (520), Waves (34,626) and SpillsAfterFix (3,219). [Recursion](../../research/state-models/E4-plan-cache/README.md) passed both depth-first and budget-first limits (604 and 187,006 states). Four broken Levels and four broken Recursion variants failed as expected.
+- All 24 layouts, 96 observed pool runs and 576 interruptions agreed. Switched INDIRECT to a later formula under Manual and verified the transfer back to the owner. Checked 80,640 scalar results, 4,365 nested LAMBDA results and all 256 changing-view schedules. Finite calculation budgets did not use the pool, already tracked in `dc-f4ueu.2`. On the clean build all 2,196 further interrupted spill trials agreed with rebuilding, including 240 with early publication and 403 with reuse. In 768 trials two spills competed for D4. All 3,840 states gave consistent totals. Allowed either winner when both wanted D4.
+- Counted name invocations for IF with and without LET and inside and outside MAP. All 384 counts matched Lean, even the 84 beyond the record limit. With one evaluation per step, after an edit the four-row MAP at depth 13 needed 513 further steps. With 64 per step it needed eight. Both gave 65,532 calls and the same answers. The [benchmark](../../../tools/scale-suite/NAMES.md) already reported the slowdown. This confirms repeated evaluation, not another fault.
 
 - January 1, 19:49 round. No new confirmed fault. On clean isolated builds of 2940993ea and e4398b163, Remove Duplicates left 67 instead of 29 and the saved chart kept `007` instead of `7`. Seven repaired controls passed on each. No native worksheet crate changed between e4398b163 and 87a815143. No live Excel. The browser build hit the orb's 6 GiB memory limit twice, including with one thread and the WebAssembly names removed. No browser result.
 - Compared COUNTIF, SUMIF, AVERAGEIF and their plural forms on 827b66f59 and 2940993ea. Changed equivalent and unmatched criteria, wildcards including a literal question mark, repeated and distinct bird IDs, flags and counts. Tried rows and columns of 16, 17, 64 and 65 entries with and without gaps. All 69,888 calculated readings in 3,328 states across 128 trials agreed per build. Checked 60,608 inputs, 2,624 blanks and 10,752 formulas and saved results per build. All 512 XLSX pairs matched part for part.
@@ -608,10 +615,10 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in Dna
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | 87a815143507bebe546bf32a1f616fef8345bee4 | 87a815143 | 1385 | 506 |
+| DnaCalc | 9a935e5e59657b909d147062bec052d977bf26c2 | 9a935e5e5 | 1386 | 506 |
 | CalcVBA | 5d7083fb84148762dcb0fcd52b08416243b6150e | 5d7083fb8 | 53 | 0 |
 
-Of 1,952 DnaCalc commits, 61 exclusions sit outside both columns. See the completed groups below.
+Of 1,953 DnaCalc commits, 61 exclusions sit outside both columns. See the completed groups below.
 
 ## Work and proof
 
@@ -629,7 +636,9 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 
 ### DnaCalc
 
-618 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only`. These are mechanical checks. Keep both parents separate. January 1 added 287 to the previous 331. In `09dd44037..87a815143`, 76 other merges and 430 of 550 non-merges remain to classify or review. Do not treat a review of one change in a mixed commit as clearing the rest.
+618 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only`. These are mechanical checks. Keep both parents separate. January 1 added 287 to the previous 331. In `09dd44037..9a935e5e5`, 76 other merges and 430 of 551 non-merges remain to classify or review. Do not treat a review of one change in a mixed commit as clearing the rest.
+
+- January 1, 20:19: checked the defined-name benchmark 9a935e5e5 against its CSV. Eight commands, 185 distinct configurations and 191 pairs of summaries representing 573 paired trials. All 574 numbers in 70 table rows matched. Verified formula counts, dimensions and timing and memory bounds. The largest reported median process peak was 56.71 MiB. No independent Windows timings.
 
 - January 1, 19:49: 16 clean merges and the three worksheet checks above for 78360eb7a. Verified the [conditional aggregates](../../../tools/scale-suite/CRITERIA.md) in 2940993ea and [grouping](../../../tools/scale-suite/GROUPING.md) in 22304ad92 against the CSVs. Respectively six and seven commands, 140 and 86 distinct configurations, 144 and 93 pairs of summaries representing 432 and 279 paired trials. Checked all 313 and 376 table figures, dimensions, timing and memory bounds. No independent Windows timings. The CSVs give median peaks, not the largest individual peaks. Keep the fill handle 1c5bfc9d7 and Safari cbc7b8b4d pending. Excluded installer merge 999f2fb39, the twelve non-merges outside worksheet work in `827b66f59..e2b2ffe0f` and tracker update 87a815143.
 

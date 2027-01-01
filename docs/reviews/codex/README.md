@@ -2,6 +2,8 @@
 
 **For current repair status see [master's register](../findings.tsv), source `reviewer`.** This index records what the independent review reproduced at the revision shown. An old Open label means the reviewer had not retested a repair then. It does not override the register. See [the January 1 checks](STATE.md#resume-here) for what ran again.
 
+The [calculation checks](#calculation-progress-and-parallel-results) compare TLA+ and Lean predictions with native worksheet runs. They count work as well as checking answers.
+
 Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md) covers the VBA engines. See [status](STATUS.md) and the [combined checkpoint](STATE.md).
 
 | State | What goes wrong | Reproduced on |
@@ -173,6 +175,29 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 [batch]: https://github.com/DnaCalc/DnaCalc/commit/7b845bb04f371de796e6b7da8dcb590050d599cc
 [january]: https://github.com/DnaCalc/DnaCalc/commit/11da31b5c7795be03e29b6997f5bdc89b24977bd
 [evening]: https://github.com/DnaCalc/DnaCalc/commit/f580643ebf865068d6eea6a7ed7e1891b1838888
+
+## Calculation progress and parallel results
+
+**One edit changed the work for one result from 14 name calls to 16,383.** The [benchmark](../../../tools/scale-suite/NAMES.md) predicted this from timings. We checked it against [DNA Calc's invocation records](../../../crates/calc-host/src/names.rs#L483-L512), adding the count beyond the first 1,024 records. All 384 counts matched [Lean's prediction](cases/NameVisits.lean) on `9a935e5e5`, including after Undo and Redo. The answers were correct. This explains a slowdown, not a permanent hang.
+
+`Step_0` reads A1. Each of the next 13 names uses `IF(previous=1,1,previous+1)`. Changing A1 from 1 to 2 makes both the test and the chosen branch read the preceding name. Binding it once with `LET(term,previous,IF(term=1,1,term+1))` kept the count at 14. Reading the final name inside MAP over four rows took 65,532 calls. Moving the read outside MAP took 16,383. With the desktop budget of 64 evaluations, those two edits needed eight and two further calculation steps respectively. A step is not a time limit.
+
+| Question | What we checked |
+|---|---|
+| Does work finish when a spill needs a later formula? | [ArrayHandoff](cases/ArrayHandoff.tla) checks one chain of four formulas, all 24 orders, worker attempts and a return to the owner. With finite steps it allows one edit or cancellation followed by restart. Assuming enabled work continues to run, all 860 states satisfied freshness, completeness and eventual completion. Four deliberate faults broke those checks. |
+| Can workers skip or double-claim a formula? | [WorkerSlots](cases/WorkerSlots.lean) proves unique coverage of every slot by the [32-cell claims](../../../crates/calc-engine/src/recalc.rs#L3584-L3672), bounds, progress and a sufficient condition for the counter not to wrap. This assumes ordered atomic claims and workers returning from their evaluations. It is a proof about the model, not the Rust program. |
+| Can scrolling starve an off-screen formula? | While both classes remain eligible and A stays the oldest off-screen candidate, Lean predicts A on the eighth contested turn. The [evaluator trace](cases/handoff.rs#L87) agreed on all 256 ways to choose B or C for eight turns. |
+| Can an interruption or nested call change the answer? | [Worksheet cases](cases/handoff.rs) check spill members and cleared cells, command endings, save and rebuild, recursive LAMBDA with a long inner calculation, and scalar batches around 32, 64 and 1,024. They reject stale or cached answers and bound the number of advances. |
+
+**Four configured threads do not establish parallel execution.** The checks require worker entries in the execution trace on eligible runs. This shows dispatch, not simultaneous CPU use. The [engine](../../../crates/calc-engine/src/recalc.rs#L2709-L2717) uses the pool only with an unlimited budget. The [desktop](../../../apps/dna-calc-desktop/src/app.rs#L1172) and [wire session](../../../crates/calc-skin-host/src/wire_session.rs#L56) normally use finite steps (`dc-f4ueu.2`). Interruptions test those steps, not cancellation inside a worker join.
+
+Run the [driver](cases/handoff.sh) from the checkout under test. On Linux we used Rust 1.94.1, Bash, jq, GNU coreutils, Lean 4.29.1 without extra libraries, Java 21 and [TLC 2.19](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4). Set `TLA2TOOLS_JAR` if the jar is not at `/usr/local/share/tla2tools.jar`.
+
+```sh
+bash docs/reviews/codex/cases/handoff.sh target/handoff
+```
+
+The driver runs both Lean files, TLC and four negative controls, then the six native checks. It saves the orders, predictions and counterexamples under `target/handoff/handoff.*`. It uses the model orders as worksheet layouts, not as a claim about the engine's actual evaluation order. A timeout calls for investigation. These runs do not establish a wall-clock guarantee, general crash freedom or agreement with live Excel.
 
 ## Follow-ups to recorded differences
 

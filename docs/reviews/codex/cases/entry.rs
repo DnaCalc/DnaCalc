@@ -3618,3 +3618,5 @@ fn saved_chart_code() {
     });
     for (cache, code) in results { assert_eq!(cache, [Some(code.to_owned())]); }
 }
+
+mod handoff;
