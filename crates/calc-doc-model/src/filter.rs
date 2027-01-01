@@ -104,6 +104,61 @@ impl FilterOperator {
         }
     }
 }
+/// What a key of a remembered sort looks at instead of values, as [`FilterCriteria`] says it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum SortedLook {
+    Color { dxf_id: u32, cell_color: bool },
+    /// Without a place in the set, the cells with no icon.
+    Icon { set: String, index: Option<u32> },
+}
+
+/// A key of the last sort that a table or a filter remembers, for Reapply.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct SortedKey {
+    /// Counted from the table's first column, or from the first of the worksheet for its own filter.
+    pub column: u32,
+    /// From high to low.
+    pub descending: bool,
+    /// The texts of a custom list in their order; empty without one.
+    pub list: Vec<String>,
+    /// The color or icon that it looks at instead of values.
+    pub look: Option<SortedLook>,
+    /// Upper case counts. The same for all keys of a sort.
+    pub case_sensitive: bool,
+    /// Texts that read as numbers count as those.
+    pub texts_as_numbers: bool,
+}
+
+impl SortedKey {
+    /// A key that compares the values.
+    pub fn values(column: u32, descending: bool) -> Self {
+        Self { column, descending, ..Self::default() }
+    }
+
+    /// Whether the file's record of a sort is written for this key. Not for texts as numbers, nor for the icon sets of
+    /// Excel 2010, which have a record of their own.
+    pub fn in_files(&self) -> bool {
+        let newer = |set: &str| ["3Stars", "3Triangles", "5Boxes"].contains(&set);
+        !self.texts_as_numbers && !matches!(&self.look, Some(SortedLook::Icon { set, .. }) if newer(set))
+    }
+
+    /// The differential format with its color.
+    pub fn format(&self) -> Option<u32> {
+        match self.look {
+            Some(SortedLook::Color { dxf_id, .. }) => Some(dxf_id),
+            _ => None,
+        }
+    }
+
+    /// The place of [`Self::format`], for a workbook that numbers its formats otherwise.
+    pub fn format_mut(&mut self) -> Option<&mut u32> {
+        match &mut self.look {
+            Some(SortedLook::Color { dxf_id, .. }) => Some(dxf_id),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct AutoFilter {
     pub area: GridArea,
@@ -112,8 +167,8 @@ pub struct AutoFilter {
     /// Absolute worksheet column numbers, independent of the selected cell.
     pub columns: BTreeMap<u32, FilterCriteria>,
     pub filtered_rows: BTreeSet<u32>,
-    /// The columns the list was last sorted by, the first key first, and whether from high to low.
-    pub sorted: Vec<(u32, bool)>,
+    /// The list's last sort, the first key first.
+    pub sorted: Vec<SortedKey>,
     /// The columns whose arrow a macro took away (`VisibleDropDown`).
     pub hidden_buttons: BTreeSet<u32>,
     /// The columns without an arrow because their header is merged with the one before.
@@ -145,6 +200,15 @@ impl AutoFilter {
         CellKey::new(last.sheet(), row, last.column()).and_then(|last| GridArea::new(first, last)).unwrap_or(self.area)
     }
 
+    /// The differential formats with the colors it filters and sorts by.
+    pub fn formats_mut(&mut self) -> impl Iterator<Item = &mut u32> {
+        let criteria = self.columns.values_mut().filter_map(|criteria| match criteria {
+            FilterCriteria::Color { dxf_id, .. } => Some(dxf_id),
+            _ => None,
+        });
+        criteria.chain(self.sorted.iter_mut().filter_map(SortedKey::format_mut))
+    }
+
     /// Whether it only shows its arrows: no column has a criterion and it hides no row.
     pub fn arrows_alone(&self) -> bool {
         self.columns.is_empty() && self.filtered_rows.is_empty() && !self.unsupported
@@ -161,7 +225,10 @@ impl AutoFilter {
             .into_iter()
             .filter_map(|(column, criteria)| Some((place(column)?, criteria)))
             .collect();
-        self.sorted = self.sorted.iter().filter_map(|&(column, descending)| Some((place(column)?, descending))).collect();
+        self.sorted = std::mem::take(&mut self.sorted)
+            .into_iter()
+            .filter_map(|key| Some(SortedKey { column: place(key.column)?, ..key }))
+            .collect();
         for buttons in [&mut self.hidden_buttons, &mut self.merged_buttons] {
             *buttons = buttons.iter().filter_map(|&column| place(column)).collect();
         }

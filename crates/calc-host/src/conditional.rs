@@ -84,6 +84,23 @@ impl ConditionalFormats {
         self.refused.get()
     }
 
+    /// The first cell in use that a rule could not decide about, because its formula could not be calculated.
+    pub fn undecided(&self, host: &HostState) -> Option<CellKey> {
+        let used = host.used_area(self.sheet)?;
+        let areas = self.rules.iter().flat_map(|rule| &rule.areas).filter_map(|area| area.intersection(used));
+        let saved = self.refused.get();
+        let found = areas.flat_map(|area| {
+            let (first, last) = (area.first(), area.last());
+            (first.row()..=last.row()).flat_map(move |row| (first.column()..=last.column()).map(move |column| (row, column)))
+        }).filter_map(|(row, column)| CellKey::new(self.sheet, row, column).ok()).find(|at| {
+            let before = self.refused.get();
+            self.look(host, *at);
+            self.refused.get() != before
+        });
+        self.refused.set(saved);
+        found
+    }
+
     /// What the conditional formats give the cell `at`, reading `host` (the revision they were
     /// prepared for); `None` when no rule changes its look.
     pub fn look(&self, host: &HostState, at: CellKey) -> Option<CellLook> {

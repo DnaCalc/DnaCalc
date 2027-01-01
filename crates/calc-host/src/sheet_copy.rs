@@ -249,7 +249,7 @@ pub(crate) fn prepare(
     let moved = |at: CellKey| CellKey::new(added, at.row(), at.column()).expect("a cell of a sheet");
 
     let source_name = host.full_name();
-    let (tables, renamed) = tables(host, own, source, added);
+    let (mut tables, renamed) = tables(host, own, source, added);
     let between = from.map(|_| crate::between_books::Between::new(own, added, model, &source_name, source).tables(&renamed).whole_sheet(&name, together));
     let of_tables = |text: &str| of_copied_tables(text, &renamed);
     let copied = |text: &str| {
@@ -264,6 +264,12 @@ pub(crate) fn prepare(
     }
 
     let looks = styles(host, own, source, added, &mut edits)?;
+    if let Some(looks) = &looks {
+        for table in &mut tables {
+            let sorted = table.sorted.iter_mut().filter_map(calc_doc_model::SortedKey::format_mut);
+            sorted.chain(table.filter.iter_mut().flat_map(|filter| filter.formats_mut())).for_each(|format| looks.renumber(format));
+        }
+    }
 
     // Cells: a formula reads the copy where it read the source. A legacy array is entered once, over its area.
     for (at, input) in model.sheet_cells(source).into_iter().flatten() {
@@ -374,6 +380,9 @@ pub(crate) fn prepare(
     }
     if let Some(mut filter) = defs.auto_filter(source).cloned() {
         filter.area = on_sheet(filter.area, added);
+        if let Some(looks) = &looks {
+            filter.formats_mut().for_each(|format| looks.renumber(format));
+        }
         edits.push(CellEdit::AutoFilter { sheet: added, filter: Some(filter) });
     }
     if let Some(panes) = defs.frozen_panes(source) {
@@ -573,14 +582,14 @@ struct Looks {
     table: calc_doc_model::StyleTable,
     /// Where each cell format went.
     cells: Vec<u32>,
-    /// Where the formats of the conditional rules went.
+    /// Where the formats of the conditional rules went, and those of the colors that filters and sorts go by.
     rules: std::collections::BTreeMap<u32, u32>,
 }
 
 impl Looks {
     fn new(
         before: &calc_doc_model::StyleTable, after: &calc_doc_model::StyleTable, used: &std::collections::BTreeSet<u32>,
-        conditions: &[calc_doc_model::ConditionalRuleSource],
+        conditions: &[calc_doc_model::ConditionalRuleSource], colors: &[u32],
     ) -> Result<Self, SheetCopyRefusal> {
         let (mut table, cells) = crate::copy::styles_of_another_book(before, after, &|format| used.contains(&format)).map_err(refused)?;
         let mut rules = std::collections::BTreeMap::new();
@@ -592,7 +601,19 @@ impl Looks {
                 table.differential_formats.len() as u32 - 1
             });
         }
+        for &id in colors {
+            let Some(value) = before.differential_formats.get(id as usize) else { continue };
+            rules.entry(id).or_insert_with(|| {
+                table.differential_formats.push(value.clone());
+                table.differential_formats.len() as u32 - 1
+            });
+        }
         Ok(Self { table, cells, rules })
+    }
+
+    /// The differential format of the other workbook as it is numbered here.
+    fn renumber(&self, format: &mut u32) {
+        *format = self.rules.get(format).copied().unwrap_or(*format);
     }
 
     /// The conditional rule as a new one of this workbook.
@@ -607,6 +628,18 @@ impl Looks {
     }
 }
 
+/// The differential formats with the colors that the filters and the remembered sorts of `source` go by.
+fn colors(host: &HostState, source: SheetId) -> Vec<u32> {
+    let definitions = host.model().definitions();
+    let mut found = Vec::new();
+    for table in definitions.tables().iter().filter(|table| table.sheet == source) {
+        found.extend(table.sorted.iter().filter_map(calc_doc_model::SortedKey::format));
+        found.extend(table.filter.clone().iter_mut().flat_map(|filter| filter.formats_mut()).map(|format| *format));
+    }
+    found.extend(definitions.auto_filter(source).cloned().iter_mut().flat_map(|filter| filter.formats_mut()).map(|format| *format));
+    found
+}
+
 /// Row and column formats become style runs; a cell with a format record keeps one of its own.
 fn styles(host: &HostState, own: &HostState, source: SheetId, added: SheetId, edits: &mut Vec<CellEdit>) -> Result<Option<Looks>, SheetCopyRefusal> {
     let (defaults, cells) = crate::format::sheet_format_records(host, source);
@@ -616,7 +649,7 @@ fn styles(host: &HostState, own: &HostState, source: SheetId, added: SheetId, ed
         None
     } else {
         let used: std::collections::BTreeSet<u32> = runs.iter().map(|run| run.format).chain(cells.iter().map(|&at| host.cell_style(at))).collect();
-        Some(Looks::new(host.model().definitions().styles(), own.styles(), &used, host.model().definitions().conditional_rules(source))?)
+        Some(Looks::new(host.model().definitions().styles(), own.styles(), &used, host.model().definitions().conditional_rules(source), &colors(host, source))?)
     };
     let format = |format: u32| looks.as_ref().and_then(|looks| looks.cells.get(format as usize).copied()).unwrap_or(format);
     if !runs.is_empty() || looks.is_some() {
