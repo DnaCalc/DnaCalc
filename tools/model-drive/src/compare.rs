@@ -160,6 +160,13 @@ mod tests {
         assert_eq!(crate::run::main(&run), Ok(false));
         assert!(!at.join("reused/total.answers.tsv").exists());
         assert_eq!(compared("good", "reused"), Ok(false));
+
+        // The same for a case that this run leaves out.
+        std::fs::write(at.join("total.drive.json"), r#"{"format": "dnacalc-drive/1", "case": "total", "workbook": "none.xlsx",
+            "each": [["read", "S!A1"]], "whole": ["S!A1"], "addins": ["fixture.xll"]}"#).unwrap();
+        keep("reused", good);
+        assert_eq!(crate::run::main(&run), Ok(true));
+        assert!(!at.join("reused/total.answers.tsv").exists());
         std::fs::remove_dir_all(&at).unwrap();
     }
 }

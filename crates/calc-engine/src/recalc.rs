@@ -8691,8 +8691,8 @@ impl ReferenceReader for Observed<'_, '_> {
         self.cells.read_denial()
     }
 
-    fn rows_hold_a_cell(&mut self, sheet: SheetId, first_row: u32, last_row: u32) -> Option<bool> {
-        self.cells.rows_hold_a_cell(sheet, first_row, last_row)
+    fn holds_a_cell(&mut self, area: GridArea) -> Option<bool> {
+        self.cells.holds_a_cell(area)
     }
 
     fn read_fact(&mut self, fact: calc_fml::FactRead) {

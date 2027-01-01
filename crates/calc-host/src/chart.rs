@@ -1625,28 +1625,29 @@ impl HostState {
         if held.made || self.axis_edits.is_empty() {
             return Ok(now);
         }
-        let known: Vec<_> = held.formulas().map(|stored| (self.reference_since(0, stored, sheet), stored)).collect();
+        let known: Vec<_> = held.formulas().map(|stored| (self.reference_since(held.followed_edits, stored, sheet), stored)).collect();
         for (place, formula) in now.formulas_mut().enumerate() {
             let same = known.get(place).into_iter().chain(&known).find(|(current, _)| current == formula);
             *formula = match same {
                 Some((_, stored)) => (*stored).clone(),
-                None => self.reference_in_file(formula, sheet)?,
+                None => self.reference_in_file(held, formula, sheet)?,
             };
         }
         Ok(now)
     }
 
-    /// The reference that [`Self::current_chart`] reads as `formula`. A cell inserted since the file was opened has none.
-    pub(crate) fn reference_in_file(&self, formula: &str, sheet: SheetId) -> Result<String, String> {
+    /// The reference that [`Self::current_chart`] of `held` reads as `formula`. A cell inserted since the file was opened, or
+    /// since the chart followed its table, has none.
+    pub(crate) fn reference_in_file(&self, held: &calc_doc_model::Chart, formula: &str, sheet: SheetId) -> Result<String, String> {
         use calc_doc_model::{FormulaRewriter, NameScope, StructuralChange};
         let mut stored = formula.to_owned();
-        for edit in self.axis_edits.iter().rev() {
+        for edit in self.axis_edits.iter().skip(held.followed_edits).rev() {
             let back = StructuralChange::Axis(crate::history::inverse_axis(edit));
             if let Some(next) = calc_engine::ReferenceRewriter.name(self.model(), &stored, NameScope::Sheet(sheet), &back) {
                 stored = next;
             }
         }
-        if self.reference_since(0, &stored, sheet) == formula {
+        if self.reference_since(held.followed_edits, &stored, sheet) == formula {
             Ok(stored)
         } else {
             Err("Save and reopen before a chart of the file shows cells inserted since it was opened (dc-zjsg)".into())

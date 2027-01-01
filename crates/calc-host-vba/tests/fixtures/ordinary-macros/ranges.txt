@@ -353,6 +353,12 @@ r = r & " " & Columns(1).Find("", SearchDirection:=xlPrevious).Address
 Range("B5").Formula = "=""""": r = r & " " & Range("B4:B6").Find("", LookIn:=xlValues).Address
 # find_an_empty_cell_where_none_is | True True
 Call Seed: r = (Range("A1:E6").Find("", LookIn:=xlFormulas) Is Nothing) & " " & (Range("A2").Find("", LookIn:=xlFormulas) Is Nothing)
+# A macro enters an array formula over cells whose rule does not allow its values | 77/79/110 130
+Dim s: Set s = ThisWorkbook.Worksheets("Data"): s.Cells.Clear
+s.Range("C1:C3").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlBetween, "1", "10"
+s.Range("C1").Value2 = 77: r = s.Range("C1").Value2
+s.Range("C1").FormulaArray = "=SUM(A1:A3)+79": r = r & "/" & s.Range("C1").Value2
+s.Range("C1:C3").FormulaArray = "=ROW(A11:A13)*10": r = r & "/" & s.Range("C1").Value2 & " " & s.Range("C3").Value2
 # A rule keeps the limit that a macro does not give when it changes the other | 5 17 False/50 70 False/5 70 True/=$B$1 =$B$2 True/=$B$1 =$B$3 False/40 =$B$3 True/40 90 True/40 90 False/2 70 True/3 70 True/3  True/8 9/3 70 False/0/3 70 False
 Dim s As Worksheet, v, b As Workbook, f
 Set s = ThisWorkbook.Worksheets("Data"): s.Cells.Clear
@@ -492,3 +498,33 @@ r = r & "/" & Replace(s.Range("A6").Validation.Formula1, ">0", "") & " " & s.Ran
 s.Range("E1:E3").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlLessEqual, "=D1"
 With s.Range("E2:E3").Validation: .Modify xlValidateWholeNumber, xlValidAlertStop, xlGreater, .Formula1: End With
 r = r & "/" & s.Range("E2").Validation.Formula1 & " " & s.Range("E3").Validation.Formula1
+# Find and Replace look in the text of Range.Formula, not in that of a file | True True False/=SUM(G3#)=10/=LET(Cost,5,Cost*3)=15/=SUM(SEQUENCE(3))/7
+Range("F3").Formula2 = "=SEQUENCE(3)": Range("G3").Formula2 = "=SEQUENCE(4)": Range("A1").Formula2 = "=SUM(F3#)": Range("A2").Formula2 = "=LET(Cost,2,Cost*3)": Range("A3").Formula2 = "=SUM(SEQUENCE(3))"
+r = (Not Range("A1:A3").Find("F3#", , xlFormulas, xlPart) Is Nothing) & " " & (Not Range("A1:A3").Find("=LET(Cost,2,Cost*3)", , xlFormulas, xlWhole) Is Nothing) & " " & (Not Range("A1:A3").Find("_xl", , xlFormulas, xlPart) Is Nothing)
+Range("A1").Replace "F3#", "G3#", xlPart: r = r & "/" & Range("A1").Formula & "=" & Range("A1").Value
+Range("A2").Replace "LET(Cost,2", "LET(Cost,5", xlPart: r = r & "/" & Range("A2").Formula & "=" & Range("A2").Value
+Range("A3").Replace "fn", "zz", xlPart: r = r & "/" & Range("A3").Formula
+Range("A3").Replace "=SUM(SEQUENCE(3))", "7", xlWhole: r = r & "/" & Range("A3").Formula
+# The formula of a rule has no prefixes of a file | =LET(q,A1,q>2) =LET(q,A1,q>2)
+Dim s: Range("A1").Validation.Add xlValidateCustom, xlValidAlertStop, xlBetween, "=LET(q,A1,q>2)"
+Range("A2").FormatConditions.Add xlExpression, , "=LET(q,A1,q>2)": ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\again.xlsm"
+Set s = Workbooks.Open(ThisWorkbook.Path & "\again.xlsm").Worksheets("Data"): r = s.Range("A1").Validation.Formula1 & " " & s.Range("A2").FormatConditions(1).Formula1
+# A formula with whole columns keeps its value when it is written back | =VLOOKUP(@A1:A3,A:B,2,FALSE) 13 13 =SUM(@A:A*2) 6 6
+Dim c
+Range("A1:B1").Value2 = Array(2, 11): Range("A2:B2").Value2 = Array(3, 13): Range("A3:B3").Value2 = Array(5, 17)
+Range("F2").Formula = "=VLOOKUP(A1:A3,A:B,2,FALSE)": Range("H2").Formula = "=SUM(A:A*2)"
+For Each c In Array(Range("F2"), Range("H2"))
+r = r & IIf(IsEmpty(r), "", " ") & c.Formula2 & " " & c.Value2: c.Formula2 = c.Formula2: r = r & " " & c.Value2
+Next
+# FormulaR1C1 has no prefixes of a file either | =SUM(SEQUENCE(3)) =SUM(R[1]C[5]#) =LET(Cost,2,Cost*3)
+Range("A1").Formula2 = "=SUM(SEQUENCE(3))": Range("F3").Formula2 = "=SEQUENCE(3)": Range("A2").Formula2 = "=SUM(F3#)": Range("A3").Formula2 = "=LET(Cost,2,Cost*3)"
+r = Range("A1").FormulaR1C1 & " " & Range("A2").FormulaR1C1 & " " & Range("A3").FormulaR1C1
+# blank_cells_skipped_by_a_paste_keep_their_note_and_link | 1 1 Invoice/1 1 Invoice 7/2 2 Paid Invoice 3
+Dim s, t: Set s = ThisWorkbook.Worksheets("Data"): Set t = ThisWorkbook.Worksheets("Results")
+s.Hyperlinks.Add s.Range("B2"), "", "Data!F8", , "Invoice": s.Range("B2").AddComment "Approved": s.Range("A2").Copy: s.Range("B2").PasteSpecial xlPasteAll, , True
+r = s.Comments.Count & " " & s.Hyperlinks.Count & " " & s.Range("B2").Value2
+s.Range("A1").Value2 = 7: s.Range("B1").Value2 = 20: s.Range("A1:A2").Copy: s.Range("B1").PasteSpecial xlPasteAll, , True
+r = r & "/" & s.Comments.Count & " " & s.Hyperlinks.Count & " " & s.Range("B2").Value2 & " " & s.Range("B1").Value2
+t.Hyperlinks.Add t.Range("A1"), "", "Data!A1", , "Paid": t.Range("A1").AddComment "New": t.Range("A3").Value2 = 3: s.Hyperlinks.Add s.Range("B1"), "", "Data!A1", , "Old": s.Range("B1").AddComment "Old"
+t.Range("A1:A3").Copy: s.Range("B1").PasteSpecial xlPasteAll, , True
+r = r & "/" & s.Comments.Count & " " & s.Hyperlinks.Count & " " & s.Range("B1").Value2 & " " & s.Range("B2").Value2 & " " & s.Range("B3").Value2

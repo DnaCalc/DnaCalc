@@ -375,3 +375,7 @@ fn change(session: Session, ranges: &Ranges, input: Option<Input>, at: Key, side
     };
     ranges::set(session, ranges, at, &[(side, value)])
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "reviewed.rs"]
+mod reviewed;

@@ -281,3 +281,34 @@ Next
         }
     }
 }
+
+/// The rules, colors and text boxes of a sheet read the copy of another one also where no cell of theirs does, and after the
+/// two sheets were moved one by one.
+///
+/// Native-only: it runs whole macro projects for seconds.
+#[test]
+fn rules_read_a_sheet_that_came_with_theirs_or_after_it() {
+    let body = r#"
+Dim s, t, a, b, how, c
+For how = 1 To 2
+Set a = Workbooks.Add(xlWBATWorksheet): a.Worksheets(1).Name = "Rules": Set s = a.Worksheets(1): Set t = a.Worksheets.Add(After:=s): t.Name = "Limits": a.Worksheets.Add After:=t
+t.Range("D5").Value2 = 50: s.Range("A1").Value2 = 40
+s.Range("A1").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlBetween, "1", "=Limits!$D$5"
+s.Range("A1").FormatConditions.Add(xlExpression, , "=A1<=Limits!$D$5").Interior.Color = 65280
+Set c = s.Range("B1:B3").FormatConditions.AddColorScale(2)
+c.ColorScaleCriteria(1).Type = xlConditionValueFormula: c.ColorScaleCriteria(1).Value = "=Limits!$D$5"
+s.TextBoxes.Add(180, 90, 80, 20).Formula = "=Limits!$D$5"
+Set b = Workbooks.Add(xlWBATWorksheet)
+If how = 1 Then
+a.Worksheets(Array("Rules", "Limits")).Copy Before:=b.Worksheets(1)
+Else
+s.Move Before:=b.Worksheets(1): t.Move Before:=b.Worksheets(1)
+End If
+Set s = b.Worksheets("Rules"): b.Worksheets("Limits").Range("D5").Value2 = 15: Application.CalculateFull
+r = r & s.Range("A1").Validation.Formula2 & " " & s.Range("A1").Validation.Value & " " & s.Range("A1").FormatConditions(1).Formula1 & " "
+r = r & s.Range("B1").FormatConditions(1).ColorScaleCriteria(1).Value & " " & s.TextBoxes(1).Text & ";"
+Next
+"#;
+    let once = "=Limits!$D$5 False =A1<=Limits!$D$5 =Limits!$D$5 15;";
+    assert_eq!(super::ordinary_macros::run_with("", body, calc_vba::Backend::Jit), once.repeat(2));
+}

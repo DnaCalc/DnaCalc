@@ -97,7 +97,7 @@ impl Letters {
         held
     }
 
-    /// The letters that UTF-16 units `part` stands for.
+    /// The letters that UTF-16 units `part` stands for. One that it holds in part is there whole (Excel 16.0.20729).
     fn place(&self, part: Option<TextPart>) -> Range<usize> {
         let Some(part) = part else { return 0..self.letters.len() };
         let at = |units: usize| {
@@ -108,7 +108,12 @@ impl Letters {
                 here
             }).unwrap_or(self.letters.len())
         };
-        at(part.start as usize)..at(part.start as usize + part.length as usize)
+        let (start, end) = (at(part.start as usize), at(part.start as usize + part.length as usize));
+        let within = part.length > 0 && start > 0 && {
+            let before: usize = self.letters[..start].iter().map(|letter| letter.units()).sum();
+            before > part.start as usize
+        };
+        start - usize::from(within)..end
     }
 
     fn text(&self, place: Range<usize>) -> String {
@@ -389,12 +394,13 @@ impl WorkbookAutomation {
         Ok(report(workbook, sheet, class, ReportItem::ShapeTextPart(Self::text_shape(target)?, part)))
     }
 
-    /// `Characters(Start, Length)` of the older frame: to the end where it says no length, or none (Excel 16.0.20729).
+    /// `Characters(Start, Length)` of the older frame: to the end where it says no length, or none. Letters behind the
+    /// last one are refused, and the place for more text behind it is not (Excel 16.0.20729).
     pub(super) fn older_characters(&self, target: &ObjectRef, start: Option<i64>, length: Option<i64>) -> Reply {
         let part = self.letters(target, |letters, place| {
             let all = letters.part(place, TextUnit::Characters);
             let from = (start.unwrap_or(1) - 1).max(0);
-            if from > i64::from(all.length) {
+            if from > i64::from(all.length) || from > 0 && from == i64::from(all.length) && length.is_some_and(|length| length > 0) {
                 return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
             }
             let from = from as u32;
@@ -686,11 +692,9 @@ impl Letters {
     fn units_at(&self, unit: TextUnit, place: Range<usize>) -> Vec<Range<usize>> {
         match unit {
             TextUnit::Whole => vec![place],
-            // One for each UTF-16 unit, as `Start` and `Length` count. The first of a letter of two has the letter, and
-            // the second has the empty place after it, as [`Self::place`] reads them.
-            TextUnit::Characters => place.flat_map(|at| {
-                std::iter::once(at..at + 1).chain((1..self.letters[at].units()).map(move |_| at + 1..at + 1))
-            }).collect(),
+            // One for each UTF-16 unit, as `Start` and `Length` count. Both of a letter of two are the whole letter
+            // (Excel 16.0.20729).
+            TextUnit::Characters => place.flat_map(|at| std::iter::repeat_n(at..at + 1, self.letters[at].units())).collect(),
             TextUnit::Runs => self.runs(place),
             TextUnit::Paragraphs => {
                 let all = self.paragraphs();

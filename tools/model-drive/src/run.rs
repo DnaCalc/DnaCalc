@@ -276,15 +276,7 @@ pub fn main(args: &[String]) -> Result<bool, String> {
     let options = options(args)?;
     std::fs::create_dir_all(&options.out).map_err(|why| format!("{}: {why}", options.out.display()))?;
     let mut cases = cases(&options.cases)?.iter().map(|path| case::read(path)).collect::<Result<Vec<_>, _>>()?;
-    if options.addins.is_none() {
-        cases.retain(|case| {
-            if !case.addins.is_empty() {
-                eprintln!("{}: left out, it needs --addins with {}", case.name, case.addins.join(", "));
-            }
-            case.addins.is_empty()
-        });
-    }
-    // What an earlier run left in the folder is not this run's, however this one ends.
+    // What an earlier run left in the folder is not this run's, however this one ends, also where this run leaves the case out.
     for case in &cases {
         for ending in [".times.json", ".answers.tsv"] {
             let path = options.out.join(format!("{}{ending}", case.name));
@@ -293,6 +285,14 @@ pub fn main(args: &[String]) -> Result<bool, String> {
                 _ => {}
             }
         }
+    }
+    if options.addins.is_none() {
+        cases.retain(|case| {
+            if !case.addins.is_empty() {
+                eprintln!("{}: left out, it needs --addins with {}", case.name, case.addins.join(", "));
+            }
+            case.addins.is_empty()
+        });
     }
     let mut runs: BTreeMap<&str, Vec<Value>> = BTreeMap::new();
     let mut answers: BTreeMap<&str, String> = BTreeMap::new();

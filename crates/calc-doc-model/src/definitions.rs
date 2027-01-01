@@ -1069,11 +1069,24 @@ impl Definitions {
 
     /// Whether one row or column is hidden, by hand, by a filter or in a collapsed group.
     pub fn band_hidden(&self, sheet: SheetId, axis: crate::Axis, index: u32) -> bool {
-        let format = self.axis_layouts.get(sheet, axis, index);
-        format.hidden()
-            || (axis == crate::Axis::Rows && self.hidden_rows.get(&(sheet, index)) == Some(&RowHidden::Filtered))
-            || (format.outline_level() > 0
-                && self.axis_layouts.outline_groups(sheet, axis).iter().any(|group| group.collapsed && (group.first..=group.last).contains(&index)))
+        self.bands_hidden(sheet, axis, index, index)[0]
+    }
+
+    /// [`Self::band_hidden`] of each row or column from `first` to `last`. The groups are looked for once.
+    pub fn bands_hidden(&self, sheet: SheetId, axis: crate::Axis, first: u32, last: u32) -> Vec<bool> {
+        let collapsed = std::cell::LazyCell::new(|| {
+            let mut groups = self.axis_layouts.outline_groups(sheet, axis);
+            groups.retain(|group| group.collapsed);
+            groups
+        });
+        (first..=last)
+            .map(|index| {
+                let format = self.axis_layouts.get(sheet, axis, index);
+                format.hidden()
+                    || (axis == crate::Axis::Rows && self.hidden_rows.get(&(sheet, index)) == Some(&RowHidden::Filtered))
+                    || (format.outline_level() > 0 && collapsed.iter().any(|group| (group.first..=group.last).contains(&index)))
+            })
+            .collect()
     }
 
     /// Physical visibility and dimensions for one sheet.

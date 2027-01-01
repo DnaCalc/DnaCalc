@@ -194,10 +194,14 @@ impl WorkbookAutomation {
         }
         let (sheet, address) = text.rsplit_once('!').map_or((None, text), |(sheet, address)| (Some(sheet), address));
         let corner = |corner: &str| {
-            let digits = corner.trim_start_matches('$').trim_start_matches(|letter: char| letter.is_ascii_alphabetic()).trim_start_matches('$');
-            digits.is_empty() || digits.bytes().all(|byte| byte.is_ascii_digit())
+            let own = corner.trim_start_matches('$');
+            let rest = own.trim_start_matches(|letter: char| letter.is_ascii_alphabetic());
+            let digits = rest.trim_start_matches('$');
+            own.len() - rest.len() <= 3 && (digits.is_empty() || digits.bytes().all(|byte| byte.is_ascii_digit()))
         };
-        let address = if address.split(':').all(corner) { address.to_ascii_uppercase() } else { address.to_owned() };
+        // A name keeps its letters as they are. It has no colon, and one corner without a row is a name.
+        let cells = address.contains(':') || address.ends_with(|last: char| last.is_ascii_digit());
+        let address = if cells && address.split(':').all(corner) { address.to_ascii_uppercase() } else { address.to_owned() };
         Ok(match sheet {
             Some(sheet) => {
                 let plain = sheet.strip_prefix('\'').and_then(|sheet| sheet.strip_suffix('\''));

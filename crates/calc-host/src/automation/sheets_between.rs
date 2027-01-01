@@ -87,7 +87,7 @@ impl WorkbookAutomation {
                 let came: Vec<_> = arriving.sheets.iter().zip(&names).filter_map(|(sheet, name)| {
                     Some((there.model().sheet_by_id(*sheet)?.name().text().to_string_lossy(), name.clone()))
                 }).collect();
-                let edits = crate::between_books::sheets_came(session.host(), &came, &there.full_name(), &|sheet| arriving.leave || added_here.contains(&sheet), &added_here);
+                let edits = crate::between_books::sheets_came(session.host(), &came, &there.full_name(), &|sheet| arriving.leave || added_here.contains(&sheet));
                 let kept = |edit: &crate::CellEdit| matches!(edit, crate::CellEdit::SetName { name, scope: NameScope::Workbook, .. }
                     if held.iter().any(|held| calc_value::workbook_names_equal(held, name)));
                 Self::rewrite(session, edits.into_iter().filter(|edit| !kept(edit)).collect(), call)?;

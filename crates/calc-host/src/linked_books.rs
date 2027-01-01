@@ -485,9 +485,9 @@ impl HostSession {
             let path = full_path(&target, &own).unwrap_or(target);
             // The workbook it came from may have another name now, unless the link was given another workbook.
             let same = self.names_as_then(number, book);
-            let source = open.iter().find(|open| {
-                before.is_some_and(|(held, ..)| same && held == open.id)
-                    || open.look(|session| workbook_names_equal(session.file_full_name(), &path)) == Some(true)
+            // Another one can have that name since, and stand before it in the list.
+            let source = open.iter().find(|open| before.is_some_and(|(held, ..)| same && held == open.id)).or_else(|| {
+                open.iter().find(|open| open.look(|session| workbook_names_equal(session.file_full_name(), &path)) == Some(true))
             });
             let Some(open) = source else {
                 self.followed.taken.remove(&number);

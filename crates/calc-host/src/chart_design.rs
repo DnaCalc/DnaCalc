@@ -1917,7 +1917,7 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
             }
             let formula = chart::one_cell(host, sheet, text.trim())?;
             let shown = host.linked_title(sheet, Some(&formula)).unwrap_or_default();
-            let formula = if held.made { formula } else { host.reference_in_file(&formula, sheet)? };
+            let formula = if held.made { formula } else { host.reference_in_file(held, &formula, sheet)? };
             if let ChartPiece::AxisTitle(id) = piece {
                 return with_axis(*id, &|axis| (axis.title, axis.title_formula) = (Some(shown.clone()), Some(formula.clone())));
             }
