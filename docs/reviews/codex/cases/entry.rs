@@ -3521,3 +3521,57 @@ fn table_after_shrink() {
     }
     assert_eq!(accepted, [true; 4]);
 }
+
+// Remove Duplicates must remove a whole record or leave the sheet alone if it cannot split a spill.
+#[test]
+fn duplicate_bird_counts() {
+    use calc_skin::query::Query;
+    let mut finished = Vec::new();
+    for spill in [None, Some(1), Some(2)] {
+        let (host, sheet) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&host, &port);
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        let mut entries = vec![put(1, 4, "=SUM(A1:A2)"), put(2, 4, "=SUM(B1:B2)")];
+        if spill == Some(1) {
+            entries.push(put(1, 1, "=SEQUENCE(2,1,11,0)"));
+        } else {
+            entries.extend([put(1, 1, "11"), put(2, 1, "11")]);
+        }
+        if spill == Some(2) {
+            entries.push(put(1, 2, "=SEQUENCE(2,1,29,9)"));
+        } else {
+            entries.extend([put(1, 2, "29"), put(2, 2, "38")]);
+        }
+        edit(entries).unwrap();
+        let sums = |h: &SkinHost| h.with_session(SelectionCause::Open, |b| {
+            [1, 2].map(|r| calculated(b, CellKey::new(b.host().sheets()[0].id(), r, 4).unwrap()))
+        });
+        let selected = Area(at(1, 1), at(2, 2));
+        let q = query::DuplicatesIn { selected, columns: vec![0], header: Some(false) };
+        let before = sums(&host);
+        assert_eq!(before, [22., 67.]);
+        let result = port.ask(q.request(), BUDGET).and_then(|reply| {
+            let found = query::DuplicatesIn::decode(reply).unwrap().body;
+            assert_eq!((found.area, found.removed, found.remaining), (selected, 1, 1));
+            edit(vec![Change::Model(ModelChange::RemoveDuplicates { selected, columns: vec![0], header: Some(false) })])
+        });
+        let after = sums(&host);
+        println!("Spill column {spill:?}: {result:?}, sums {before:?} to {after:?}");
+        assert_eq!(sums(&reopen_survey(&host)), after);
+        if spill.is_some() && matches!(result, Err(Refusal::Excel { .. })) {
+            assert_eq!(after, before);
+            continue;
+        }
+        result.unwrap();
+        port.run(Operation::Undo).unwrap();
+        while host.advance() {}
+        assert_eq!(sums(&host), before);
+        port.run(Operation::Redo).unwrap();
+        while host.advance() {}
+        assert_eq!(sums(&host), after);
+        finished.push(after);
+    }
+    for sums in finished { assert_eq!(sums, [11., 29.]); }
+}

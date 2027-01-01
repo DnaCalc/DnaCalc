@@ -8,7 +8,11 @@ Use only codex/findings in DnaCalc. No production edits. Only cases, scripts, ge
 
 ## Resume here
 
-Fetched both branches on January 1 from 17:19 through 17:32 UTC. Master advanced eleven commits to 76681e5c6. [Report](STATUS.md) at 14:01, [look back](METHOD.md) at 09:48. **Twenty-one confirmed faults since resuming, eight repaired and thirteen still reproducible.** Excluded the [comma in the saved list](saved-site-order.md) after the Windows Excel answer. The saved spill follow-up is repaired. Keep the [linked table](excel-questions/linked-trial.md) and [OFFSET](excel-questions/cut-named-offset.md) questions separate. The [register](../findings.tsv) lists 158 `reviewer` reports, 155 repaired, two no-fault and one waiting for Excel. It includes follow-ups and questions but not the thirteen open January faults. Next: does Cut or Copy of a shortened sequence and the entries below it preserve both in the destination? Check the four-hour report next round.
+Fetched both branches on January 1 from 17:49 through 18:01 UTC. Master advanced two commits to e29244f4d. [Report](STATUS.md) at 18:01, [look back](METHOD.md) at 09:48. **Twenty-two confirmed faults since resuming, eight repaired and fourteen still reproducible.** Excluded the [comma in the saved list](saved-site-order.md) after the Windows Excel answer. The saved spill follow-up is repaired. Keep the [linked table](excel-questions/linked-trial.md) and [OFFSET](excel-questions/cut-named-offset.md) questions separate. The [register](../findings.tsv) lists 158 `reviewer` reports, 155 repaired, two no-fault and one waiting for Excel. It includes follow-ups and questions but not the fourteen open January faults. Next: does Advanced Filter → Unique records only copy every distinct pair when a formula supplies the counts? Compare explicit lists with and without pasted values.
+
+- January 1, 17:49 round. [Remove Duplicates cleared half a record](duplicate-bird-counts.md), saving 67 instead of 29. In 180 previews and 60 edits, 36 edits left 84 incomplete records. Checked 504 values and 36 result ranges in the 60 files. In 12 smaller trials the two-cell case saved an unchanged file, moving a row of the formula refused, and clearing a row beyond it worked. All 16 Paste Values controls kept one complete record. The [new case](cases/entry.rs#L3525-L3577), the thirteen other open cases and the Count, filter and Create Table follow-ups failed their final comparisons on clean isolated 34206e4b0 and e29244f4d. The duplicate 7, saved filter, Solver and saved spill repairs passed on both. No browser or live Excel run.
+- On 34206e4b0, [SORTBY and UNIQUE](../../../tools/scale-suite/RANK.md) used calculated keys selected through INDIRECT and OFFSET, including ties, reversed keys, a change to the unused column and a result that shrank and grew. All 120,000 readings agreed across 1,600 states in 64 workbooks. Compared Automatic and Manual with Calculate, Undo, Redo, full calculation, rebuild and reopening. Verified 47,568 values, 752 vacated positions and 1,280 array ranges in 320 files.
+- All 360 transfers of a shortened SEQUENCE, a new number, label or formula, and a later count preserved the records. Tested Cut, dragging a copy, Paste Values, Formulas and All before and after reopening. All 30,240 checks agreed. A direct reference to the destination [became #REF! on Cut](../../../crates/calc-fml/src/reference/transform.rs#L1324-L1332), so I used INDIRECT to read those addresses. Checked 3,510 values and 576 array ranges in 360 files. The 48 empty formula texts in copies correctly named a shared formula. Of 120 pairs with and without reopening after the new entry, 96 matched part for part and 24 differed only in the worksheet.
 
 - January 1, 17:19 round. [Shifting cells erased a typed 29](shifted-bird-count.md), saving 11 instead of 40. Creating a table above a blank separator did the same. In 216 trials, 20 numbers and 20 labels disappeared. All 72 formula entries survived. Checked 1,454 other cells, 432 results and all 216 files. In 16 smaller trials a blocked formula could also replace the 29 with 20. Checked the saved cells, Undo, Redo and rebuilding.
 - The [same remembered spill](shifted-bird-count.md#the-same-old-range-can-prevent-create-table) prevented Create Table in 32 of 192 trials. All 32 had a successful counterpart with an identical file before the command. Checked 352 files. This is part of the shift finding. Both new cases, the twelve earlier open cases and the Count and filter follow-ups failed their final comparisons on clean isolated 976334e0f and 76681e5c6. The Solver, duplicate 7, saved filter and saved spill repairs passed. No browser or live Excel run.
@@ -586,10 +590,10 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in Dna
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | 76681e5c6ff8c066c4e1719b2122b48beea720fb | 76681e5c6 | 1354 | 500 |
+| DnaCalc | e29244f4d2b8e80f665d24d0abeab3b2ffcbd3b3 | 34206e4b0 | 1355 | 500 |
 | CalcVBA | 5d7083fb84148762dcb0fcd52b08416243b6150e | 5d7083fb8 | 53 | 0 |
 
-Of 1,896 DnaCalc commits, 42 exclusions sit outside both columns. See the completed groups below.
+Of 1,898 DnaCalc commits, 43 exclusions sit outside both columns. See the completed groups below.
 
 ## Work and proof
 
@@ -607,7 +611,9 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 
 ### DnaCalc
 
-597 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only`. These are mechanical checks. Keep both parents separate. January 1 added 266 to the previous 331. In `09dd44037..76681e5c6`, 76 other merges and 424 of 516 non-merges remain to classify or review. Do not treat a review of one change in a mixed commit as clearing the rest.
+597 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only`. These are mechanical checks. Keep both parents separate. January 1 added 266 to the previous 331. In `09dd44037..e29244f4d`, 76 other merges and 424 of 518 non-merges remain to classify or review. Do not treat a review of one change in a mixed commit as clearing the rest.
+
+- January 1, 17:49: checked [sorting before the keys calculate](../../../tools/scale-suite/RANK.md) in 34206e4b0. Verified the 13 commands, 161 distinct configurations, 165 pairs of summaries representing 495 paired trials, formula counts, timing and memory bounds and 79 table figures against the CSV. No independent Windows timings. Excluded the unrelated register entry e29244f4d.
 
 - January 1, 17:19: four clean merges and 30d7a694e. The dependency check found no normal path to wasm-bindgen for the three libraries on wasm32. Checked the Solver time limit and the prior spill repair beside bcc688a9b and traced the compatibility sign selector in fc2bc36cb. Both mixed commits remain in the queue. Excluded tracker and packaging notes 2b4d18d93 and 976334e0f and the add-in change and tracker 59d01c187 and 4ed7ef8ba. No browser or library load claim.
 
