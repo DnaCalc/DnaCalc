@@ -1,7 +1,6 @@
 //! Workbook commands shared by every host client. Excel rules are prepared here before
 //! the session commits one transaction, records history and recalculates.
 use crate::filter::MarkKind;
-pub use calc_doc_model::SortMark;
 use calc_doc_model::SortedKey;
 use crate::value::{CalcValue, CellKey, GridArea, SheetId};
 use crate::{Axis, CellEdit, HostState, SheetEdit, SheetKey, SheetName, SheetVisibility};
@@ -49,6 +48,17 @@ pub struct SortOptions {
     pub marks: Vec<Option<SortMark>>,
     /// The keys that take texts that read as numbers for those numbers.
     pub texts_as_numbers: Vec<bool>,
+}
+
+/// What the rows of a color or icon key show. Colors are texts such as `#FF0000`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SortMark {
+    /// This fill, a conditional one included, or none.
+    Fill(Option<String>),
+    /// This font color, a conditional one included.
+    Font(Option<String>),
+    /// The icon of a conditional format: the name of its set and its place there, from zero.
+    Icon(Option<(String, usize)>),
 }
 
 /// What `mark` looks at.
@@ -262,6 +272,8 @@ fn used_beside_rules(host: &HostState, id: u32) -> bool {
         .chain(definitions.auto_filters().map(|(_, filter)| filter))
         .flat_map(|filter| filter.columns.values())
         .any(|criteria| matches!(criteria, calc_doc_model::FilterCriteria::Color { dxf_id, .. } if *dxf_id == id))
+        || tables.iter().flat_map(|table| &table.sorted).chain(definitions.auto_filters().flat_map(|(_, filter)| &filter.sorted))
+            .any(|key| key.format() == Some(id))
         || tables.iter().any(|table| table.column_formats.contains(&Some(id)))
         || host
             .styles()
@@ -2892,7 +2904,7 @@ fn sort_body_again(
     let options = SortOptions {
         case_sensitive: sorted.iter().any(|key| key.case_sensitive),
         custom_orders: sorted.iter().map(|key| key.list.clone()).collect(),
-        marks: sorted.iter().map(|key| key.mark.clone()).collect(),
+        marks: sorted.iter().map(|key| key.look.as_ref().map(|look| crate::filter::mark_of(host, look)).transpose()).collect::<Result<_, _>>()?,
         texts_as_numbers: sorted.iter().map(|key| key.texts_as_numbers).collect(),
     };
     let corner = |row, column| CellKey::new(area.sheet(), row, column).map_err(|e| e.to_string());
@@ -3332,17 +3344,25 @@ fn sort_rows(
             }),
             _ => None,
         };
+        let mut styles = None;
+        let mut looks = Vec::with_capacity(keys.len());
+        for index in 0..keys.len() {
+            let mark = first_mark.as_ref().or_else(|| options.mark(index));
+            let styles = mark.map(|_| &mut **styles.get_or_insert_with(|| Box::new((**host.styles()).clone())));
+            looks.push(mark.zip(styles).map(|(mark, styles)| crate::filter::remembered_look(styles, mark)).transpose()?);
+        }
         let remembered = |left: u32| -> Vec<SortedKey> {
             let key = |(index, key): (usize, &SortKey)| SortedKey {
                 column: key.column - left,
                 descending: key.descending,
                 list: options.custom_orders.get(index).cloned().unwrap_or_default(),
-                mark: first_mark.clone().or_else(|| options.mark(index).cloned()),
+                look: looks[index].clone(),
                 case_sensitive: options.case_sensitive,
                 texts_as_numbers: options.texts_as_numbers.get(index) == Some(&true),
             };
             keys.iter().enumerate().map(key).collect()
         };
+        let unchanged = edits.len();
         let mut tables = host.model().definitions().tables().to_vec();
         for table in tables.iter_mut().filter(|table| table.area.intersection(data).is_some()) {
             table.sorted = remembered(table.area.first().column());
@@ -3361,6 +3381,10 @@ fn sort_rows(
             if now != *filter {
                 edits.push(CellEdit::AutoFilter { sheet: data.sheet(), filter: Some(now) });
             }
+        }
+        // The formats of the colors, where something remembers them.
+        if let Some(styles) = styles.filter(|styles| edits.len() > unchanged && **styles != **host.styles()) {
+            edits.insert(unchanged, CellEdit::Styles(std::sync::Arc::new(*styles)));
         }
     }
     Ok((edits, rows))

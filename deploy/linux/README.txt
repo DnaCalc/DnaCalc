@@ -10,7 +10,10 @@ Open an Excel workbook, recalculate it with the DNA Calc engine, and compare, re
   dnacalc serve                       open the printed URL in Firefox or Chromium; Ctrl+C stops it
   dnacalc --help | --version
 
-Add --json for one JSON document on stdout. The macros in a workbook run
+At a prompt, put an address with a sheet's name in single quotes ('Sheet1!A1'), because the shell has a
+meaning of its own for the exclamation mark.
+
+Add --json for one JSON document on stdout (not for serve). The macros in a workbook run
 only when you allow them: with --macro-level guarded they can work on the workbook but cannot reach
 your files or other programs, and with --macro-level unguarded they can do anything you can. Without
 the option macro security is Off and no macro runs. https://dnacalc.com/help/macros/
@@ -22,7 +25,8 @@ serve carries the workbook page inside the executable. Its WebSocket uses the na
 worker. Open and save use your browser's file picker and downloads. It binds only to 127.0.0.1,
 chooses a free port and a fresh private URL each run; keep that URL private. --port N selects a
 port. Macros do not run until you allow them in the page.
-Add-ins written in VBA load as they are; .xll files and COM add-ins are Windows programs and do not.
+Add-ins written in VBA load as they are. .xll files and COM add-ins are Windows programs: those made
+with .NET (Excel-DNA) can be tried with --windows-compatibility, and the others do not load.
 https://dnacalc.com/help/add-ins/
 --addin FILE loads one: also an Office Add-in, or an XLL add-in that was built again for Linux.
 The guide: https://github.com/DnaCalc/DnaCalc/blob/master/docs/guide/LINUX.md

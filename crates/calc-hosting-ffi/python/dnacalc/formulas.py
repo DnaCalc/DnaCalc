@@ -83,6 +83,9 @@ class Formulas(Functions):
             made.name(name, f"='(values of names)'!$A${index}")
         return made
 
+    #: The last exception in a function of your own; None before there was one.
+    failure = None
+
     def function(self, python):
         """A decorator: the Python function becomes a worksheet function of the same name. A parameter's annotation
         (float, int, str, bool, date, datetime, numpy.ndarray) converts what the cell holds, by Excel's rules and with the

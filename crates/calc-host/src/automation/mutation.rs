@@ -1104,7 +1104,7 @@ impl WorkbookAutomation {
                     });
                     if let (Some(input), Some((text, format))) = (&input, format) {
                         let edits = vec![CellEdit::Set { at, input: input.clone() }];
-                        formatted.insert(at, crate::TypedEntry { text, format, edits, route: crate::EntryRoute::Entered });
+                        formatted.insert(at, crate::TypedEntry { text, format, edits, route: crate::EntryRoute::Entered, alert: None });
                     }
                     let edit = match input {
                         // A formula is entered as Range.Formula enters it: it takes one value where it could give

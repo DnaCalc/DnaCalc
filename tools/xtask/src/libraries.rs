@@ -593,6 +593,7 @@ impl Build<'_> {
         let result = self.cases(project("Cases", &format!("#nullable enable\n{program}")));
         self.outcome.note("C# cases", result);
         // A program published for one system has all its files in one folder.
+        if !self.quick {
         let published = run(Command::new("dotnet")
             .current_dir(folder.join("Mortgage"))
             .env("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
@@ -600,6 +601,7 @@ impl Build<'_> {
             .args(["publish", "-c", "Release", "--nologo", "-v", "quiet", "-r", "win-x64", "--no-self-contained", "-p:UseAppHost=false", "-o", "windows"]))
         .and_then(|_| one_name_each(&fs::read_dir(folder.join("Mortgage/windows")).map_err(|e| e.to_string())?.flatten().map(|file| file.file_name().to_string_lossy().into_owned()).collect::<Vec<_>>()));
         self.outcome.note("C# published for 64-bit Windows", published);
+        }
         for (page, name) in [("csharp.md", "C# guide"), (SITE_PAGE, "C# website page")] {
             let result = self.page(page, "csharp", &format!("Console.WriteLine({NEXT:?});"), |program| project("Guide", program));
             self.outcome.note(name, result);

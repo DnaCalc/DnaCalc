@@ -204,7 +204,7 @@ pub use calc_engine::{
     Change, Domain, FastCalc, FormulaInspection, Input, InspectionRefusal, Obstacle, Point, Slope, SlopeSources, Source, Survey, Work,
 };
 pub use calc_fml::{Warning, Why};
-pub use names::{inspection_reason, NameDiagnosticEvaluation, NameEdit, NameTogether, NameInvocationView, lambda_parameters};
+pub use names::{calculation_reason, inspection_reason, NameDiagnosticEvaluation, NameEdit, NameTogether, NameInvocationView, lambda_parameters};
 pub mod chart;
 mod chart_design;
 mod drawing_edit;

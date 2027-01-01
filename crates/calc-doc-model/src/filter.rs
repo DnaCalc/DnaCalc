@@ -104,15 +104,12 @@ impl FilterOperator {
         }
     }
 }
-/// What the rows of a color or icon key of a sort show. Colors are texts such as `#FF0000`.
+/// What a key of a remembered sort looks at instead of values, as [`FilterCriteria`] says it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum SortMark {
-    /// This fill, a conditional one included, or none.
-    Fill(Option<String>),
-    /// This font color, a conditional one included.
-    Font(Option<String>),
-    /// The icon of a conditional format: the name of its set and its place there, from zero.
-    Icon(Option<(String, usize)>),
+pub enum SortedLook {
+    Color { dxf_id: u32, cell_color: bool },
+    /// Without a place in the set, the cells with no icon.
+    Icon { set: String, index: Option<u32> },
 }
 
 /// A key of the last sort that a table or a filter remembers, for Reapply.
@@ -125,7 +122,7 @@ pub struct SortedKey {
     /// The texts of a custom list in their order; empty without one.
     pub list: Vec<String>,
     /// The color or icon that it looks at instead of values.
-    pub mark: Option<SortMark>,
+    pub look: Option<SortedLook>,
     /// Upper case counts. The same for all keys of a sort.
     pub case_sensitive: bool,
     /// Texts that read as numbers count as those.
@@ -138,10 +135,27 @@ impl SortedKey {
         Self { column, descending, ..Self::default() }
     }
 
-    /// Whether the file's record of a sort is written for this key. Not for a color or an icon, whose record names a
-    /// differential format, nor for texts as numbers.
+    /// Whether the file's record of a sort is written for this key. Not for texts as numbers, nor for the icon sets of
+    /// Excel 2010, which have a record of their own.
     pub fn in_files(&self) -> bool {
-        self.mark.is_none() && !self.texts_as_numbers
+        let newer = |set: &str| ["3Stars", "3Triangles", "5Boxes"].contains(&set);
+        !self.texts_as_numbers && !matches!(&self.look, Some(SortedLook::Icon { set, .. }) if newer(set))
+    }
+
+    /// The differential format with its color.
+    pub fn format(&self) -> Option<u32> {
+        match self.look {
+            Some(SortedLook::Color { dxf_id, .. }) => Some(dxf_id),
+            _ => None,
+        }
+    }
+
+    /// The place of [`Self::format`], for a workbook that numbers its formats otherwise.
+    pub fn format_mut(&mut self) -> Option<&mut u32> {
+        match &mut self.look {
+            Some(SortedLook::Color { dxf_id, .. }) => Some(dxf_id),
+            _ => None,
+        }
     }
 }
 
@@ -184,6 +198,15 @@ impl AutoFilter {
         let (first, last) = (self.area.first(), self.area.last());
         let row = last.row().saturating_sub(self.taken_in).max(first.row());
         CellKey::new(last.sheet(), row, last.column()).and_then(|last| GridArea::new(first, last)).unwrap_or(self.area)
+    }
+
+    /// The differential formats with the colors it filters and sorts by.
+    pub fn formats_mut(&mut self) -> impl Iterator<Item = &mut u32> {
+        let criteria = self.columns.values_mut().filter_map(|criteria| match criteria {
+            FilterCriteria::Color { dxf_id, .. } => Some(dxf_id),
+            _ => None,
+        });
+        criteria.chain(self.sorted.iter_mut().filter_map(SortedKey::format_mut))
     }
 
     /// Whether it only shows its arrows: no column has a criterion and it hides no row.
