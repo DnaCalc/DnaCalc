@@ -27523,6 +27523,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 const edge = Number(document.querySelector('[data-dnacalc=customize-edge]').getAttribute('aria-valuenow'));
                 return Math.abs(document.querySelector('.dna-customize').getBoundingClientRect().width - edge) < 1;
             })()"#)),
+            // The panel has its width at once and its content some 50 ms later: until then the button is past the edge.
+            Action::Wait(Check::Js("the content has the panel's width", r#"(() => {
+                const close = document.querySelector('[data-dnacalc=customize-close]').getBoundingClientRect();
+                return close.right <= document.querySelector('.dna-customize').getBoundingClientRect().right;
+            })()"#)),
             Action::Click("customize-close"),
             Action::Wait(Check::Absent("customize")),
             // The text takes the panel's place. Escape in its field closes it, where the sheet doesn't have the keys.
