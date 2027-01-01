@@ -1226,7 +1226,7 @@ impl WorkbookEvents {
         // What the project itself does not have may be an add-in's (Excel 16.0.20729: the workbook's own comes first).
         if bare
             && !renewed.as_deref().unwrap_or(self).has_procedure(request)
-            && let Some(answer) = self.automation.run_registered_by_addin(name, arguments)?
+            && let Some(answer) = Handover::outside_vba(|| self.automation.run_registered_by_addin(name, arguments))?
         {
             return Ok(answer);
         }
@@ -1599,11 +1599,21 @@ End Sub
     fn application_run_reaches_what_an_add_in_registered() {
         use calc_value::CalcValue;
         let (mut session, owner) = project();
-        owner.automation.runtime().set_addin_calls(Rc::new(|name: &str, arguments: &[CalcValue]| match name {
+        let model = Rc::downgrade(&owner.automation);
+        owner.automation.runtime().set_addin_calls(Rc::new(move |name: &str, arguments: &[CalcValue]| match name {
             "AddIn.Count" | "Answer" => Some(Ok(CalcValue::number(arguments.len() as f64))),
             "AddIn.Nothing" => Some(Ok(CalcValue::missing())),
+            // It runs another macro of the workbook, with an argument of its own.
+            "AddIn.Twice" => {
+                let inner = model.upgrade().unwrap().run_workbook_macro("Inner", &[AutoValue::R8(5.0)]);
+                assert!(matches!(inner, Ok(Some(AutoValue::R8(10.0)))), "{inner:?}");
+                Some(Ok(CalcValue::text(calc_value::ExcelText::from_utf16_code_units("42.0".encode_utf16().collect::<Vec<u16>>()))))
+            }
             _ => None,
         }));
+        owner.automation.runtime().activate_workbook(owner.automation.workbook_identity().unwrap());
+        let outer = run(&mut session, &owner, &[AutoValue::text("Outer")]).unwrap();
+        assert_eq!(outer.as_text().as_deref(), Some("42.0"), "the add-in's answer, not the inner macro's");
         let counted = run(&mut session, &owner, &[AutoValue::text("AddIn.Count"), AutoValue::I4(1), AutoValue::text("b"), AutoValue::Missing]);
         assert!(matches!(counted, Ok(AutoValue::R8(2.0))), "{counted:?}");
         let nothing = run(&mut session, &owner, &[AutoValue::text("AddIn.Nothing")]);
@@ -2505,6 +2515,12 @@ Public Function EchoText(ByVal value As String) As String
 End Function
 Private Function PrivateAnswer() As Double
  PrivateAnswer = 1
+End Function
+Public Function Inner(ByVal x)
+ Inner = x * 2
+End Function
+Public Function Outer()
+ Outer = Application.Run("AddIn.Twice", 21)
 End Function
 Public Property Get PropertyAnswer() As Double
  PropertyAnswer = 2
