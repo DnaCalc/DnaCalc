@@ -2904,12 +2904,17 @@ fn load_as_it_is(
                         .map(|row| (id, *row, loaded.auto_filter)),
                 );
                 if let Some(mut filter) = loaded.filter {
+                    let unknown = |key: &calc_doc_model::SortedKey| key.format().is_some_and(|id| styles.differential_formats.get(id as usize).is_none());
+                    filter.unsupported |= filter.sorted.iter().any(unknown);
                     filter.unsupported |= filter.columns.values().any(|c|matches!(c,calc_doc_model::FilterCriteria::Color{dxf_id,..} if styles.differential_formats.get(*dxf_id as usize).is_none()));
                     let manual = loaded.filter_manual;
                     auto_filters.push((id, filter, manual));
                 }
                 unloaded.extend(loaded.unloaded);
                 for (mut table, manual) in sheet_tables {
+                    if table.sorted.iter().any(|key| key.format().is_some_and(|id| styles.differential_formats.get(id as usize).is_none())) {
+                        table.sorted.clear();
+                    }
                     if let Some(f) = &mut table.filter {
                         f.unsupported|=f.columns.values().any(|c|matches!(c,calc_doc_model::FilterCriteria::Color{dxf_id,..}if styles.differential_formats.get(*dxf_id as usize).is_none()));
                         table_visibility.push((id, f.clone(), manual));

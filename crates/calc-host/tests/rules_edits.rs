@@ -511,13 +511,13 @@ fn dc_971p_40__reapply_repeats_the_sort_of_a_table() {
 }
 
 /// Reapply sorts a table and a sheet's own list as they were sorted last: by values, by a list, with upper case or by a
-/// color; all but the color also after the file is opened again.
+/// color, also after the file is opened again.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn dc_971p_40__reapply_sorts_in_the_way_of_the_last_sort() {
     let red = |book: &mut HostSession, cell: &str| {
         let areas = vec![area(book, cell, cell)];
-        command(book, W::FormatCells { areas, patch: FormatPatch { fill: Some("#FF0000".into()), ..Default::default() } });
+        command(book, W::FormatCells { areas, patch: FormatPatch { fill: Some("#FF0000".into()), font_color: Some("#FF0000".into()), ..Default::default() } });
     };
     let order = vec!["low".to_owned(), "mid".into(), "high".into()];
     let cases = [
@@ -525,6 +525,8 @@ fn dc_971p_40__reapply_sorts_in_the_way_of_the_last_sort() {
         ("list", ["high", "low", "mid"], "low mid high", [("A2", "high"), ("A4", "low")], "low mid high",
             SortOptions { custom_orders: vec![order], ..Default::default() }),
         ("case", ["b", "A", "a"], "a A b", [("A2", "A"), ("A3", "a")], "a A b", SortOptions { case_sensitive: true, ..Default::default() }),
+        ("font", ["x", "y", "z"], "y x z", [("A3", "x"), ("A4", "z")], "y z x",
+            SortOptions { marks: vec![Some(SortMark::Font(Some("#FF0000".into())))], ..Default::default() }),
         ("color", ["x", "y", "z"], "y x z", [("A3", "x"), ("A4", "z")], "y z x",
             SortOptions { marks: vec![Some(SortMark::Fill(Some("#FF0000".into())))], ..Default::default() }),
     ];
@@ -543,14 +545,9 @@ fn dc_971p_40__reapply_sorts_in_the_way_of_the_last_sort() {
             let W::SortRowsWithOptions { area, keys, header, revision, .. } = sort(&book, "A2", "B4", 1, false) else { unreachable!() };
             command(&mut book, W::SortRowsWithOptions { area, keys, header, revision, options });
             assert_eq!(shown(&book, "A2 A3 A4"), first, "{name}, table: {table}");
-            let mut later = vec![];
-            if name != "color" {
-                later.push(again(&mut book));
-            }
-            later.push(book);
-            for mut book in later {
+            for mut book in [again(&mut book), book] {
                 put(&mut book, &changes);
-                if name == "color" {
+                if matches!(name, "font" | "color") {
                     red(&mut book, "A4");
                 }
                 let edits = prepare_filter_reapply(book.host(), at(&book, "A1")).unwrap();

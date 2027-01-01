@@ -9366,11 +9366,11 @@ fn a_sort_that_moves_no_row_is_remembered() {
             let model = book.host().model();
             let definitions = model.definitions();
             if table {
-                definitions.tables()[0].sorted.iter().map(|key| (key.column, key.descending, key.mark.clone())).collect::<Vec<_>>()
+                definitions.tables()[0].sorted.iter().map(|key| (key.column, key.descending, key.look.clone())).collect::<Vec<_>>()
             } else {
                 // The sheet's filter counts its columns from A as 1.
                 let filter = definitions.auto_filter(book.host().sheets()[0].id()).unwrap();
-                filter.sorted.iter().map(|key| (key.column - 1, key.descending, key.mark.clone())).collect()
+                filter.sorted.iter().map(|key| (key.column - 1, key.descending, key.look.clone())).collect()
             }
         }).unwrap();
         sort(&[(0, false)]);
@@ -9385,7 +9385,8 @@ fn a_sort_that_moves_no_row_is_remembered() {
         assert_eq!(remembered(), [(0, false, None)], "table: {table}");
         // A sort by color is remembered with the color: here none.
         commit(vec![Change::Model(ModelChange::SortOnTop { selected: Area(at(2, 1), at(3, 2)), at: at(2, 1), by: CellFilter::Fill })]);
-        assert_eq!(remembered(), [(0, false, Some(calc_host::SortMark::Fill(None)))], "table: {table}");
+        let [(0, false, Some(look))] = &remembered()[..] else { panic!("{:?}, table: {table}", remembered()) };
+        assert!(format!("{look:?}").ends_with("cell_color: true }"), "{look:?}, table: {table}");
     }
 }
 
