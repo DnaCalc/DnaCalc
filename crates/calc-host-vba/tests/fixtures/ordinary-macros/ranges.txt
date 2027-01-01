@@ -492,3 +492,12 @@ r = r & "/" & Replace(s.Range("A6").Validation.Formula1, ">0", "") & " " & s.Ran
 s.Range("E1:E3").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlLessEqual, "=D1"
 With s.Range("E2:E3").Validation: .Modify xlValidateWholeNumber, xlValidAlertStop, xlGreater, .Formula1: End With
 r = r & "/" & s.Range("E2").Validation.Formula1 & " " & s.Range("E3").Validation.Formula1
+# blank_cells_skipped_by_a_paste_keep_their_note_and_link | 1 1 Invoice/1 1 Invoice 7/2 2 Paid Invoice 3
+Dim s, t: Set s = ThisWorkbook.Worksheets("Data"): Set t = ThisWorkbook.Worksheets("Results")
+s.Hyperlinks.Add s.Range("B2"), "", "Data!F8", , "Invoice": s.Range("B2").AddComment "Approved": s.Range("A2").Copy: s.Range("B2").PasteSpecial xlPasteAll, , True
+r = s.Comments.Count & " " & s.Hyperlinks.Count & " " & s.Range("B2").Value2
+s.Range("A1").Value2 = 7: s.Range("B1").Value2 = 20: s.Range("A1:A2").Copy: s.Range("B1").PasteSpecial xlPasteAll, , True
+r = r & "/" & s.Comments.Count & " " & s.Hyperlinks.Count & " " & s.Range("B2").Value2 & " " & s.Range("B1").Value2
+t.Hyperlinks.Add t.Range("A1"), "", "Data!A1", , "Paid": t.Range("A1").AddComment "New": t.Range("A3").Value2 = 3: s.Hyperlinks.Add s.Range("B1"), "", "Data!A1", , "Old": s.Range("B1").AddComment "Old"
+t.Range("A1:A3").Copy: s.Range("B1").PasteSpecial xlPasteAll, , True
+r = r & "/" & s.Comments.Count & " " & s.Hyperlinks.Count & " " & s.Range("B1").Value2 & " " & s.Range("B2").Value2 & " " & s.Range("B3").Value2
