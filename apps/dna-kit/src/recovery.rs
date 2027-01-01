@@ -281,7 +281,7 @@ impl Restore {
             } else if front.stopped.is_none()
                 && let Some(selection) = front.book.selection.clone()
             {
-                session.select(selection);
+                select_in_view(session, selection);
             }
         }
         let (restored, lost): (Vec<_>, Vec<_>) = done.into_iter().partition(|one| one.now.is_some());
@@ -304,6 +304,21 @@ impl Restore {
         state.outcome.set(Some(outcome.text()));
         state.busy.set(false);
     }
+}
+
+/// Goes back to what was selected. Work in a Notebook can leave the selection on its hidden sheet, where the next entry
+/// would replace a formula that nobody sees: then it is the first sheet that has a tab.
+fn select_in_view(session: Session, selection: calc_skin::Selection) {
+    session.ask_once(calc_skin::query::Summary, move |answer| {
+        let hidden = |at: &calc_skin::grid::Key| answer.as_ref().is_ok_and(|answer| {
+            answer.body.sheets.iter().any(|own| !own.visible && own.sheet == calc_skin::grid::Sheet(at.0, at.1))
+        });
+        let first = answer.as_ref().ok().and_then(|answer| answer.body.sheets.iter().find(|own| own.visible)).map(|own| own.sheet);
+        match (selection.active.as_ref().is_some_and(hidden), first) {
+            (true, Some(sheet)) => session.select_cell(calc_skin::grid::Key(sheet.0, sheet.1, 1, 1)),
+            _ => session.select(selection),
+        }
+    });
 }
 
 /// Forgets the recovered work.

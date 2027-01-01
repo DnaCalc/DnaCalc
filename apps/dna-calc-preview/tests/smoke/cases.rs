@@ -3040,6 +3040,18 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "document.querySelectorAll('[data-dnacalc=app-print-schedule-page]').length === 10",
             ),
             Check::TextContains("[data-dnacalc='app-print-schedule-page']:last-child caption", "Rows 325–360 of 360"),
+            Check::Js(
+                "the paper has the report and nothing that stands beside it",
+                "(() => { \
+                    const report = document.querySelector('.dna-page-print-report'); \
+                    const gone = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules]) \
+                        .filter(rule => rule.media?.mediaText === 'print').flatMap(rule => [...rule.cssRules]) \
+                        .filter(rule => rule.style?.display === 'none').map(rule => rule.selectorText); \
+                    const printed = at => !gone.some(selector => at.matches(selector)); \
+                    return printed(report) && [...document.body.querySelectorAll('*')] \
+                        .every(at => at.contains(report) || report.contains(at) || !printed(at) || !printed(at.parentElement)); \
+                })()",
+            ),
         ],
     },
     Case {
@@ -29822,6 +29834,23 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=A1]", "Region"), Check::Text("[data-cell=A2]", "West"), Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "A second tab keeps its unsaved work in a place of its own",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Wait(Check::Js(
+                "the first tab holds the first place",
+                "(navigator.locks.query().then(all => window.__places = all.held.map(lock => lock.name)), window.__places?.includes('dna-journal-0'))",
+            )),
+            Action::Wait(Check::Js(
+                "a page that starts in the same browser takes the next place",
+                "(window.__second ??= document.body.appendChild(Object.assign(document.createElement('iframe'), { src: location.href })), \
+                 navigator.locks.query().then(all => window.__places = all.held.map(lock => lock.name)), \
+                 ['dna-journal-0', 'dna-journal-1'].every(name => window.__places?.includes(name)))",
+            )),
+        ],
+        checks: &[Check::Rendered("[data-cell=B2]", true)],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -29834,7 +29863,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 756;
+const DIALOG_CASES: usize = 757;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -34621,4 +34650,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("app-pages", 753),
     dialog_single_case("views-follow", 754),
     dialog_single_case("filter-keys-behind", 755),
+    dialog_single_case("recovery-two-tabs", 756),
 ];
