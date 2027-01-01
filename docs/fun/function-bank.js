@@ -40,7 +40,7 @@
 
   function rate(rows, matched) { return matched / Math.max(1, rows); }
   function closenessOf(rows, matched) { var miss = 1 - rate(rows, matched); if (miss <= 0) return 1; return 1 - Math.max(0, Math.min(1, (Math.log10(miss) + 5) / 5)); }
-  function pct(rows, matched) { var r = rate(rows, matched) * 100; return r === 100 ? '100%' : (r >= 99.99 ? r.toFixed(3) : r.toFixed(2)) + '%'; }
+  function pct(rows, matched) { return matchShare(matched, rows); }
   function ulpText(u) { if (!u) return '-'; if (u < 1e6) return fmt(Math.round(u)) + ' ulp'; var e = Math.floor(Math.log10(u)); return (u / Math.pow(10, e)).toFixed(1) + '×10^' + e + ' ulp'; }
   function dayValue(d, i) { return i === LAST ? [d.rows, d.matched] : d.hist[i]; }
   function fillOf(d) {
@@ -69,7 +69,7 @@
     CLASS_MAP[f].forEach(function (L) { if (/^hard\/INTEL-/.test(L[1]) || L[1] === 'soft-intel') awaitingIntel += Math.max(0, L[5] - L[6]); });
   });
   document.getElementById('totals').innerHTML = [
-    [fmt(data.length), 'functions'], [fmt(total), 'Excel answers'], [(matched / total * 100).toFixed(2) + '%', 'matched exactly'],
+    [fmt(data.length), 'functions'], [fmt(total), 'Excel answers'], [matchShare(matched, total), 'matched exactly'],
     [fmt(data.filter(function (d) { return d.cls === 'exact'; }).length), 'with no miss at all'],
     [fmt(fuzzedFns), 'functions fuzzed'], [fmt(canaryRows), 'canary rows'], [fmt(batchDistinct), 'distinct batch invocations'], [fmt(awaitingIntel), 'awaiting an Intel reading']
   ].map(function (t) { return '<div><b>' + t[0] + '</b><span>' + t[1] + '</span></div>'; }).join('');
@@ -82,7 +82,7 @@
   var tbars = TL.append('g').selectAll('g').data(HIST.totals).join('g').style('cursor', 'pointer').on('click', function (e, t) { setDay(HIST.totals.indexOf(t)); });
   tbars.append('rect').attr('x', function (t, i) { return tx(i); }).attr('width', tx.bandwidth()).attr('y', function (t) { return ty(t[0]); }).attr('height', function (t) { return ty(0) - ty(t[0]); }).attr('fill', C.bad).attr('rx', 2);
   tbars.append('rect').attr('class', 'm').attr('x', function (t, i) { return tx(i); }).attr('width', tx.bandwidth()).attr('y', function (t) { return ty(t[1]); }).attr('height', function (t) { return ty(0) - ty(t[1]); }).attr('fill', C.exact).attr('rx', 2);
-  tbars.append('title').text(function (t, i) { return DAYS[i] + ': ' + fmt(t[1]) + ' of ' + fmt(t[0]) + ' answers matched (' + (t[1] / t[0] * 100).toFixed(2) + '%), ' + t[2] + ' functions'; });
+  tbars.append('title').text(function (t, i) { return DAYS[i] + ': ' + fmt(t[1]) + ' of ' + fmt(t[0]) + ' answers matched (' + matchShare(t[1], t[0]) + '), ' + t[2] + ' functions'; });
   var fline = d3.line().x(function (t, i) { return tx(i) + tx.bandwidth() / 2; }).y(function (t) { return tf(t[2]); }).curve(d3.curveMonotoneX);
   TL.append('path').attr('d', fline(HIST.totals)).attr('fill', 'none').attr('stroke', C.accent).attr('stroke-width', 2);
   TL.append('g').selectAll('circle').data(HIST.totals).join('circle').attr('cx', function (t, i) { return tx(i) + tx.bandwidth() / 2; }).attr('cy', function (t) { return tf(t[2]); }).attr('r', 2.6).attr('fill', C.accent);
@@ -132,7 +132,7 @@
     .attr('paint-order', 'stroke').attr('stroke', 'rgba(14,19,34,.9)').attr('stroke-width', 5).attr('stroke-linejoin', 'round').text(function (d) { return d.data.name; });
   famLabel.append('text').attr('class', 'c').attr('text-anchor', 'middle').style('font', '400 12px "IBM Plex Mono", monospace').attr('fill', C.muted)
     .attr('paint-order', 'stroke').attr('stroke', 'rgba(14,19,34,.9)').attr('stroke-width', 4)
-    .text(function (d) { var s = famStats(d.data.name); return s.n + ' functions · ' + (s.matched / s.rows * 100).toFixed(2) + '%'; });
+    .text(function (d) { var s = famStats(d.data.name); return s.n + ' functions · ' + matchShare(s.matched, s.rows); });
   svg.on('click', function () { zoomTo(root); });
   document.getElementById('up').addEventListener('click', function () { zoomTo(root); });
 
@@ -226,7 +226,7 @@
     if (i !== LAST && state.color === 'ulp') { state.color = 'match'; document.querySelectorAll('#colorMode button').forEach(function (x) { x.setAttribute('aria-pressed', String(x.dataset.m === 'match')); }); legend(); }
     var t = HIST.totals[i];
     document.getElementById('when').textContent = DAYS[i] + (i === LAST ? ' (today)' : '');
-    document.getElementById('what').textContent = t[2] + ' functions · ' + fmt(t[0]) + ' answers · ' + (t[1] / t[0] * 100).toFixed(2) + '% matched';
+    document.getElementById('what').textContent = t[2] + ' functions · ' + fmt(t[0]) + ' answers · ' + matchShare(t[1], t[0]) + ' matched';
     tcursor.attr('x', tx(i) - 3).attr('y', tm.t - 2).attr('width', tx.bandwidth() + 6).attr('height', TH - tm.b - tm.t + 4);
     styleDots(); if (state.selected) select(state.selected, true);
   }
