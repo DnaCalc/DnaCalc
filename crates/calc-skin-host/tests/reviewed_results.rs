@@ -89,7 +89,8 @@ fn reopen_survey(host: &SkinHost) -> SkinHost {
     SkinHost::new(back)
 }
 
-// Reapplying the last sort without editing either row should leave the first sighting first.
+// Reapplying the last sort without editing either row leaves the first sighting first. After a file, an entry with a comma
+// is two entries, as in Excel 16.0.20729 (set 27), so that the site is not in the list any more.
 #[test]
 fn saved_site_order() {
     use calc_skin::query::Query;
@@ -131,7 +132,12 @@ fn saved_site_order() {
                 edits(h, &p)(vec![Change::Model(ModelChange::ReapplyFilter { at: at(1, 1) })]).unwrap();
                 let after = read(h);
                 assert_eq!(read(&reopen_survey(h)), after);
-                if after != sorted { differences.push((table, site, reopened, after)); }
+                let expected = if reopened && site.contains(',') {
+                    (["Hill".to_owned(), site.to_owned()], 11.)
+                } else {
+                    sorted.clone()
+                };
+                if after != expected { differences.push((table, site, reopened, after)); }
             }
         }
     }
@@ -638,4 +644,23 @@ fn an_array_that_cannot_reach_a_sum_bends_nothing() {
     };
     let answer = book.host().solve(&model, &mut || true).unwrap();
     assert!(!matches!(answer.end, SolverEnd::NotLinear(_)), "{:?}", answer.end);
+}
+
+/// A workbook that Excel 16.0.20729 saved: a filter on A1:B2 took in row 3, and hides it. A table over the three rows has
+/// no condition then, and both rows show.
+#[test]
+fn a_file_of_excel_says_which_range_its_filter_was_given() {
+    let file = include_bytes!("fixtures/filter-with-a-row-taken-in.xlsx").to_vec();
+    let host = SkinHost::new(HostSession::open(Arc::new(MemorySource::new(file)), &Default::default(), Default::default()).unwrap());
+    let sheet = host.with_session(SelectionCause::Open, |b| Sheet::of(b.host().sheets()[0].id()));
+    let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let hidden = || {
+        use calc_skin::query::Query;
+        let rows = query::Geometry::decode(port.ask(query::Geometry { sheet }.request(), BUDGET).unwrap()).unwrap().body.rows;
+        rows.into_iter().filter(|row| row.2).map(|row| row.0).collect::<Vec<_>>()
+    };
+    assert_eq!(hidden(), [3]);
+    let selected = Area(Key(sheet.0, sheet.1, 1, 1), Key(sheet.0, sheet.1, 3, 2));
+    edits(&host, &port)(vec![Change::Model(ModelChange::CreateTable { selected, headers: true, style: None, name: None })]).unwrap();
+    assert_eq!(hidden(), [0; 0]);
 }

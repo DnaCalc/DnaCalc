@@ -2,8 +2,8 @@
 
 See the measurements and reproduction commands for
 [spills and navigation](FINDINGS.md), [repeated aggregates](AGGREGATES.md),
-[UNIQUE on mixed keys](UNIQUE.md), [sparse range selection](SLICE.md)
-and [shared text lookups](LOOKUP.md).
+[UNIQUE on mixed keys](UNIQUE.md), [sparse range selection](SLICE.md),
+[shared text lookups](LOOKUP.md) and [runs of blank cells](GAPS.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own single-sheet, macro-free workbooks and never needs a user workbook.
@@ -147,6 +147,47 @@ after first calculation, plus lifetime private and working set peaks through
 the saved-file checks. These counters also apply to UNIQUE and slice tests.
 Older builds only have the sampled memory limit for this worker. Use
 `meta.json` to identify the checkout and binary separately.
+
+### Changing the arrangement of blanks
+
+Use the same `-Aggregate` command with a method and a gap layout. See
+[measurements and full commands](GAPS.md). A run is a contiguous group
+of blanks in the order the range is read, from left to right across each row.
+
+```powershell
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Aggregate -Shapes 'sum-g32,sum-g33,source-g32,source-g33' -Readers '32,128' -Inputs '256,1024' -Runs 3 -Excel
+```
+
+The source starts at C1. Column A has the same values and gaps before
+the edit. B contains the readers. The `source` method sums A, including
+the edited cell. All other methods read the range starting at C1 and add
+A1 separately. The reader formulas subtract the expected constant and
+add ROW() for the same checks as above. DNA must publish one result per
+reader per calculation.
+
+| Method | Expression or input |
+| --- | --- |
+| sum, source | SUM of the fixed range or the edited range |
+| average, max, median, countblank | Corresponding function on the fixed range |
+| countif, sumif | Criterion 1, which matches every number |
+| filled | SUM with a literal zero in every gap |
+| match, front | Exact MATCH of 2 at the end or 1 at the start of the same data |
+
+Except in the MATCH pair the numbers are all 1 before the edit, with
+zeros added only for `filled`.
+
+| Layout | Where the gaps go |
+| --- | --- |
+| g1 through g64 | 64 blanks in G runs. Leave G − 1 isolated blanks at positions 2, 4, … and the rest together starting at 2G |
+| tail32, tail33 | Reverse the g32 or g33 pattern |
+| row32, row33 | Same sequence in one row, for sum and average |
+| box32, box33 | Same sequence in a 16-column rectangle, for sum and average |
+| packed, alternating | Half the inputs minus one are blank, either together after the first value or at every even position except the last |
+
+Choose 4–8,192 readers and 130–65,536 input positions, with at most
+8,388,608 reader × input pairs. A single row allows 16,382 inputs and
+a rectangle needs a multiple of 16. The packed and alternating layouts
+require even lengths and at most 1,048,576 pairs.
 
 ## UNIQUE with mixed numeric and text keys
 

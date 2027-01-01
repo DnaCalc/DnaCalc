@@ -275,7 +275,7 @@ impl WorkbookAutomation {
                             _ => shown,
                         }
                     } else {
-                        let shown = legacy_source(&text, root, at);
+                        let shown = legacy_source(&text, formula.form(), root, at);
                         match root {
                             Some(root) if r1c1 => convert_text(root, &shown, at, false)?,
                             _ => shown,
@@ -744,7 +744,7 @@ fn formula_while_calculating(
             } else if r1c1 {
                 convert_text(root, &text, at, false)?
             } else {
-                crate::shown::table_references(root, at, calc_fml::assist::display_formula_functions(&calc_fml::eval::display_legacy_formula(&text)))
+                legacy_source(&text, formula.form(), Some(root), at)
             };
             Ok(AutoValue::text(&shown))
         }
@@ -783,8 +783,12 @@ fn texts_while_calculating(context: &mut dyn calc_func::UserFunctionContext, are
 
 /// The text `text` of a cell's formula ([`formula_entry_text`]) as `Range.Formula` gives it: without the prefixes and the
 /// calls that only a file has.
-fn legacy_source(text: &str, root: Option<&calc_doc_model::ModelRoot>, at: CellKey) -> String {
+fn legacy_source(text: &str, form: FormulaForm, root: Option<&calc_doc_model::ModelRoot>, at: CellKey) -> String {
     let shown = calc_fml::assist::display_formula_functions(&calc_fml::eval::display_legacy_formula(text));
+    let shown = match form {
+        FormulaForm::Legacy => calc_fml::eval::without_lambda_intersections(&shown).unwrap_or(shown),
+        FormulaForm::Dynamic => shown,
+    };
     match root {
         Some(root) => crate::shown::table_references(root, at, shown),
         None => shown,
@@ -799,7 +803,7 @@ pub(crate) fn sought_by_macros(host: &crate::HostState, at: CellKey, input: Opti
     let model = host.model();
     let second = if formula2 { formula2_source(&text, formula.form(), Some(model), at).ok() } else { None };
     let known = second.is_some();
-    (crate::shown::book_names(model, second.unwrap_or_else(|| legacy_source(&text, Some(model), at))), known)
+    (crate::shown::book_names(model, second.unwrap_or_else(|| legacy_source(&text, formula.form(), Some(model), at))), known)
 }
 
 /// Show the authored formula through Excel's array-evaluation readback.
