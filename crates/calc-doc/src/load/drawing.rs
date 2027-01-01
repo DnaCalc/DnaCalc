@@ -56,21 +56,45 @@ const LINE_BREAK: char = '\u{b}';
 const KEPT_SPACE: char = '\u{1f}';
 
 /// The text of a legacy drawing's `textbox`. The line ends and indents of the markup are one space, and a `<br>` ends a
-/// line. Office keeps several spaces in a `span` with the style `mso-spacerun:yes`.
-/// Any other space, such as a nonbreaking one, is text.
+/// line. Excel writes several spaces as nonbreaking ones and a last plain one, in a `span` with the style
+/// `mso-spacerun:yes`, and a single space at the end of the text as it is.
+/// Any other space, such as a nonbreaking one outside such a `span`, is text.
 fn legacy_text(textbox: &Node) -> Option<String> {
-    fn text(node: &Node, out: &mut String) {
+    /// Whether the last text in a `font` ends with a space, which is no indent of the markup.
+    fn text(node: &Node, in_font: bool, out: &mut String, ends: &mut bool) {
+        let in_font = in_font || node.local == "font";
         out.push_str(&node.text);
+        if in_font && !node.text.is_empty() {
+            *ends = node.text.ends_with(|letter: char| letter.is_ascii_whitespace());
+        }
         for child in &node.children {
-            text(child, out);
+            text(child, in_font, out, ends);
         }
     }
-    let mut whole = String::new();
-    text(textbox, &mut whole);
+    let (mut whole, mut ends) = (String::new(), false);
+    text(textbox, false, &mut whole, &mut ends);
     let lines: Vec<String> =
         whole.split(LINE_BREAK).map(|line| line.split_ascii_whitespace().collect::<Vec<_>>().join(" ")).collect();
-    let text = lines.join("\n").replace(KEPT_SPACE, " ");
-    (!text.trim_ascii().is_empty()).then_some(text)
+    if lines.iter().all(String::is_empty) {
+        return None;
+    }
+    let last = if ends && lines.last().is_some_and(|line| !line.is_empty()) { " " } else { "" };
+    Some(lines.join("\n").replace(KEPT_SPACE, " ") + last)
+}
+
+/// The text of a `span` that keeps its spaces: a nonbreaking one is a space, and plain ones, with the line end and the
+/// indent that Excel may put in their place, are one together.
+fn kept_spaces(text: &str) -> String {
+    let mut kept = String::new();
+    let mut plain = false;
+    for letter in text.chars() {
+        let space = letter.is_ascii_whitespace();
+        if !(space && plain) {
+            kept.push(if space || letter == '\u{a0}' { KEPT_SPACE } else { letter });
+        }
+        plain = space;
+    }
+    kept
 }
 
 fn tree(events: &mut Events<'_>, start: crate::xml::XmlElement) -> Result<Node, LoadError> {
@@ -108,7 +132,7 @@ fn tree(events: &mut Events<'_>, start: crate::xml::XmlElement) -> Result<Node, 
                 let child = tree(events, child)?;
                 let style = child.attribute("style").unwrap_or_default().replace(' ', "").to_ascii_lowercase();
                 if style.contains("mso-spacerun:yes") {
-                    node.text.extend(child.text.chars().map(|letter| if letter == ' ' { KEPT_SPACE } else { letter }));
+                    node.text.push_str(&kept_spaces(&child.text));
                 } else {
                     node.children.push(child);
                 }
