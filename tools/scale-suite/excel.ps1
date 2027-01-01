@@ -54,7 +54,7 @@ foreach($job in (Get-Content "$Folder/jobs.json" -Raw|ConvertFrom-Json)){
         $xl.Calculation=-4105
         $sheet=$book.Worksheets.Item(1)
         $a1=$sheet.Range('A1')
-        if($job.aggregate){
+        if($job.aggregate -or $job.unique){
             $block=$sheet.Range("B1:B$n")
             $phases=[ordered]@{}
             foreach($phase in 'warmup','full','edit'){
@@ -64,6 +64,7 @@ foreach($job in (Get-Content "$Folder/jobs.json" -Raw|ConvertFrom-Json)){
                 if($xl.CalculationState -ne 0){throw 'Calculation still pending'}
                 $first=if($phase -eq 'edit'){3}else{2}
                 [ScaleCheck]::Verify($block.Value2,$n,1,$first,$false)
+                if($job.unique -and $null -ne $sheet.Range("B$($n+1)").Value2){throw 'Unexpected extra result'}
             }
             [ordered]@{shape=$job.shape;rows=$n;cols=$c;sample=$job.sample
                 version=$xl.Version;build=$xl.Build;threads=$xl.MultiThreadedCalculation.ThreadCount

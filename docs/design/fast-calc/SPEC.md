@@ -258,7 +258,6 @@ pub struct Work {
     pub formulas: usize, pub cells_read: u64,
     pub largest: Vec<(CellKey, u64)>,   // the formulas that read the most cells
     pub calls: usize,                   // of user functions
-    pub time_of_calls: Duration,        // the same calls, by the time each took last (5.5)
     pub slopes: SlopeSources,           // how many formulas by rule, by sum, by steps and without a slope
 }
 ```
@@ -276,9 +275,10 @@ pub struct Work {
 | `Volatile` | F20 calls GetPrice, which makes itself volatile | Remove `Application.Volatile` if the function doesn't need it |
 | `ReadsOtherCells` | F20 calls GetPrice, which reads B7. B7 isn't one of its arguments | Pass B7 as an argument |
 | `AsksTheWorkbook` | F20 calls GetPrice, which asks for the active sheet or uses other parts of the workbook | Pass what it needs as arguments |
-| `HeldBack` | F20: GetPrice asks not to be called now, with its own reason | What the function says |
+| `HeldBack` | F20 calls GetPrice, which asks not to be called now: it asks the bank | What the function says |
 | `Asynchronous` | F20 waits for GetPrice, which answers later | Enter its last value |
 | `NotCalled` | F20 calls GetPrice, which isn't called at the moment | Begin to explore, or go on (5.5) |
+| `UnlikeTheSheet` | F20 shows another value than GetPrice gives here for the same cells | Remark: Calculate it anyway (5.5) |
 | `UserFunction` | F20 calls GetPrice, a macro or add-in function | Remark: it is called in each trial, and no trouble is known |
 | `LiveData` | F20 gets live data with RTD, or calls GetPrice, which does | Enter its last value, if it needn't follow the inputs |
 | `DataTable` | F20 belongs to a data table that the inputs change | Read the formula that the table repeats, not the table |
@@ -360,19 +360,20 @@ Function Arguments has a small status bar of its own at the bottom with the same
    - `DNACALC.PURPOSE()` gives the purpose as one of the four words.
    - `DNACALC.HOLDBACK(reason)` says that this call gives no result. Whatever the function returns is thrown away, and the obstacle carries the function's own reason: "F20: GetPrice asks not to be called while exploring".
 
-   In Excel neither exists. The call fails there, and the function goes on as usual, so one add-in serves both programs.
+   A thread-safe function may call both too. In Excel neither exists. The call fails there, and the function goes on as usual, so one add-in serves both programs. In a macro that no formula calls, both fail in DNA Calc as well.
 
-**When a function held back without saying so.** A function that sees the wizard often returns `#N/A` or a text, and that looks like a result. So the first trial of an exploration is made with the values that the cells hold now. If a formula with a user function then gives something else than its cell shows, the function treats exploring differently, or depends on something hidden. The view says so and offers **Calculate it anyway**, which repeats the calls without the hidden window. It isn't offered after `HOLDBACK`.
+**When a function held back without saying so.** A function that sees the wizard often returns `#N/A` or a text, and that looks like a result. So the first trial of an exploration is made with the values that the cells hold now. If a formula with a user function then gives something else than its cell shows, the function treats exploring differently, or depends on something hidden. The view says so and offers **Calculate it anyway**, which repeats the calls as in a search: without the hidden window, and with the purpose `search`. It isn't offered after `HOLDBACK`. In the code it is `FastCalc::unlike_the_sheet` with the remark `UnlikeTheSheet`; numbers that agree to nine digits count as the same, because another program may have calculated what the file holds.
 
 **Slow functions.** Nobody should start a thousand calls without knowing it and then find the program hanging.
 
-- **The time is known beforehand.** The engine keeps how long each user function took in its last call. The survey multiplies it by the calls of one trial (`Work::calls`, `Work::time_of_calls`). It is the only measured time in it.
-- **Before a search.** If one trial takes more than a tenth of a second in user functions, the line under the cells says so: "Each trial takes about 1.2 s, because of GetPrice. Goal Seek needs up to 101." The person can still press OK.
-- **During it.** A search gives control back after each trial, and also between the calls of one trial once these took longer than a tenth of a second. So the window stays alive and shows the number of trials, the time so far, and **Stop**. Goal Seek also has **Pause**, as Excel's dialog does. After Stop the person chooses the best value so far or the first one.
-- **In What-if** the answer that the person is waiting for comes first: the present point, then the ends of each curve, then the points between. A newer move makes the older questions void. With slow functions it stops at the ends and offers the rest: "8 of 300 states. Calculate all, about 6 minutes."
+- **The first trial shows how long one takes.** No time is known before it, because a function can take longer with other arguments, or the first time it is called.
+- **Goal Seek in the dialog** goes on in turns of a tenth of a second once the goal follows from user functions (`HostSession::goal_seek_turn`, asked with `WorkbookQuery::GoalSeek`). Each turn makes at least one new trial. It gives back every value so far, and the next turn goes over those again without a call, so the host keeps nothing between turns and the trials are those of a search in one go. Its own window shows the number of trials, the nearest value, the time of a trial, **Pause** and **Stop**. After Stop, OK enters the nearest number and Cancel leaves the first one. If the workbook changes meanwhile, the search ends and says so.
+- **What-if** also asks in turns and shows how many values it has. After each turn it works out the time for the rest. If that is more than five seconds, it stops and says "What-if has calculated 8 of 300 values. The rest takes about 6 minutes", with the button **Calculate the rest**. What it has is kept. A newer move makes the older questions void, and Suspend ends them.
+- **Between the calls of one trial** nothing stops. Stop works when the running trial ends.
+- **A search that needs sheet-calc** runs in one go. The window says so first, and the person decides.
 - **One call that doesn't return** can't be stopped from outside, in Excel neither. A function that asks `xlAbort` hears of Esc at once. A thread-safe function runs on another thread, so the window stays alive meanwhile.
 
-The tenth of a second and the 8 states are first values, to be tried with real add-ins.
+The tenth of a second and the five seconds are first values, to be tried with real add-ins.
 
 ## 6. Gradients
 
@@ -392,7 +393,7 @@ The values always come from the ordinary evaluator. The tape adds only the slope
 Three sources, tried in this order:
 
 1. **A rule.** For formulas over single numbers with arithmetic, `IF` and functions whose derivative is known. The first set: the operators, `EXP`, `LN`, `LOG10`, `SQRT`, `SIN`, `COS`, `ABS`, `MIN`, `MAX`, `NORM.S.DIST` and `NORM.S.INV`. The formula is walked once, and the value found on the way must have the bits of the evaluator's. If not, the rule isn't used.
-2. **A sum.** `SUM`, `SUMPRODUCT` and `AVERAGE` over ranges, where the slope is 1, the other factor, or one part of the count. The range can be cells of a spill. An array elsewhere in the calculation doesn't switch off rules or sums.
+2. **A sum.** `SUM`, `SUMPRODUCT` and `AVERAGE` over ranges, where the slope is 1, the other factor, or one part of the count. The range can be cells of a spill. The sums can stand inside a formula that only adds, subtracts, and multiplies or divides by what doesn't move, as in `=SUM(A1:A2)-C1` and `=SUMPRODUCT(A1:A2,C1:C2)/D1`. An array elsewhere in the calculation doesn't switch off rules or sums.
 3. **Small steps in one formula.** For everything else, that one formula is evaluated again by the ordinary evaluator with one number it reads moved a little up and then down. Nothing else is calculated. So every function works, and a rule only makes it faster and more exact.
 
 The steps are 6.055E-6 of the number's size, the cube root of 2⁻⁵². If the slopes to both sides differ by more than a thousandth, steps 100 and 10,000 times as large are tried. A gap that grows with the step only means that the formula is strongly curved, and the slope of the smaller step stands. This matters: near the minimum of a square every step looks uneven, and that is where a search ends. A gap that stays is a kink or a jump. A jump that is as high to both sides leaves no gap, so where both agree on a slope the upper side is asked once more, with a hundredth of the step: a slope leaves a hundredth of the change, a jump all of it. Functions that solve an equation themselves (`IRR`, `RATE`, `XIRR`, `YIELD`) stop when they are near enough, so they begin with the larger step.
@@ -438,8 +439,9 @@ impl Point {
     pub fn backward(&self, weights: &[f64]) -> Vec<Slope>;
     /// The results for each neighbouring value of an input that is a whole number or a choice (6.5).
     pub fn changes(&self, input: usize) -> Vec<Change>;
-    /// Whether every step on the way is a sum or a product with something that doesn't move.
-    pub fn is_linear(&self) -> bool;
+    /// Whether this result is a sum of the inputs, each times something that doesn't move, so that its slopes hold
+    /// everywhere.
+    pub fn is_linear(&self, result: usize) -> bool;
 }
 
 pub enum Slope {
@@ -466,7 +468,7 @@ How near two choices are, and which combinations to try, is the solver's busines
 | Method | What it takes |
 |---|---|
 | Solver, GRG | One `backward` for the objective and one for each constraint that is near its limit. To follow Excel's path exactly it uses whole trials with Excel's step instead, and that stays possible |
-| Simplex LP | The slopes at one point are the coefficients. `is_linear` says whether they hold everywhere. The final answer is still checked in the sheet's own values |
+| Simplex LP | The slopes at one point are the coefficients. `is_linear` says for each result whether they hold everywhere. A condition or lookup that depends on an input gives no, also far from its border, and so does an obstacle; neither changes the answer for another result. The final answer is still checked in the sheet's own values |
 | Least squares, calibration | The whole table of slopes, by the shorter way |
 | Quasi-Newton and interior point methods, also from other libraries | A function that gives value and gradient, which is one `point` and one `backward` |
 | Second derivatives | The difference of two gradients along a direction. No code of its own |
@@ -503,7 +505,7 @@ Trying the 3,002 inputs one at a time takes at least 3,002 trials, about 12 s. T
 ### 7.1 Two callers
 
 - **A macro or program** (`HostSession::goal_seek`) searches in the live workbook, with the events held back until the end.
-- **The dialog** (`HostSession::prepare_goal_seek`) searches in a copy and gives back an edit, which is entered later. The copy has no VBA or add-in functions. With fast-calc it searches in the live workbook, where nothing is written, and only sheet-calc needs a copy.
+- **The dialog** (`HostSession::prepare_goal_seek`) searches in a copy and gives back an edit, which is entered later. The copy has no VBA or add-in functions. With fast-calc it searches in the live workbook, where nothing is written, and only sheet-calc needs a copy. A goal that follows from user functions is sought in turns instead (5.5), and the number is entered with the edit `GoalSeek { found }`.
 
 Both use one `search` in `goal_seek.rs`. It gets its values from a closure, so fast-calc and sheet-calc are a closure each.
 
@@ -564,8 +566,9 @@ These are rules about numbers, and the repository adds none without fresh Excel 
 
 | Missing | Where it belongs |
 |---|---|
-| `HeldBack`, `DNACALC.PURPOSE` and `DNACALC.HOLDBACK`, the hidden wizard window, and what What-if says when a function held back | 5.5 |
-| `Work::time_of_calls`, and stopping a slow search | 5.5 |
+| Our runtime for Excel-DNA off Windows asks `DNACALC.PURPOSE` for `IsInFunctionWizard` | 5.5 |
+| Stopping between the calls of one trial, and stopping a search that needs sheet-calc | 5.5 |
+| What-if beginning with the ends of each curve, and drawing what it has | 5.5 |
 | A click on the line in Goal Seek that goes to the cell, and a list if there are more obstacles | 5.4 |
 | The last report kept with a set-up, to compare with | 5.4, once the Solver keeps its set-up |
 | The search with Excel's own trials in every case | 7.4 |
