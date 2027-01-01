@@ -15,6 +15,8 @@ pub(super) struct MacroCard {
     workbook: RwSignal<Option<WorkbookId>>,
     procedure: RwSignal<String>,
     review: RwSignal<Option<MacroReview>>,
+    /// The macros of the workbook that the last review listed.
+    macros: RwSignal<Vec<String>>,
     report: RwSignal<Option<MacroRun>>,
     busy: RwSignal<bool>,
     error: RwSignal<Option<String>>,
@@ -37,6 +39,7 @@ impl MacroCard {
             workbook: RwSignal::new(None),
             procedure: RwSignal::new(String::new()),
             review: RwSignal::new(None),
+            macros: RwSignal::new(Vec::new()),
             report: RwSignal::new(None),
             busy: RwSignal::new(false),
             error: RwSignal::new(None),
@@ -121,6 +124,14 @@ impl MacroCard {
         });
     }
 
+    /// Reviews the macro whose name stands in the field.
+    fn review_named(self, session: Session) {
+        let procedure = self.procedure.get_untracked().trim().to_owned();
+        if !procedure.is_empty() {
+            let _ = session.run(&Invocation { command: COMMAND.into(), args: procedure.into() });
+        }
+    }
+
     fn is_open(self, session: Session) -> bool {
         self.workbook.get_untracked().is_some_and(|workbook| {
             session
@@ -142,7 +153,16 @@ impl MacroCard {
             let show = move |result: Result<MacroReview, Refusal>| {
                 self.busy.set(false);
                 match result {
-                    Ok(review) => self.review.set(Some(review)),
+                    Ok(review) => {
+                        if self.macros.with_untracked(|macros| *macros != review.macros) {
+                            self.macros.set(review.macros.clone());
+                        }
+                        // A name without its module has one now.
+                        if let Some(procedure) = review.procedure.as_ref().filter(|_| self.procedure.with_untracked(|typed| !typed.contains('.'))) {
+                            self.procedure.set(procedure.clone());
+                        }
+                        self.review.set(Some(review));
+                    }
                     Err(error) => self.error.set(Some(refusal_text(error))),
                 }
             };
@@ -285,13 +305,7 @@ impl MacroCard {
                     </header>
                     <form on:submit=move |event: leptos::ev::SubmitEvent| {
                         event.prevent_default();
-                        let procedure = self.procedure.get_untracked().trim().to_owned();
-                        if !procedure.is_empty() {
-                            let _ = session.run(&Invocation {
-                                command: COMMAND.into(),
-                                args: procedure.into(),
-                            });
-                        }
+                        self.review_named(session);
                     }>
                         <label>
                             "Name of the macro"
@@ -301,6 +315,24 @@ impl MacroCard {
                         </label>
                         <button type="submit" disabled=move || self.busy.get()>"Review"</button>
                     </form>
+                    {move || Some(self.macros.get()).filter(|macros| !macros.is_empty()).map(|macros| {
+                    let rows = macros.len().clamp(2, 7).to_string();
+                    view! {
+                        // As in Excel's Macro box, a click or an arrow chooses one, and a double click or Enter goes on.
+                        <select class="dna-macro-list" aria-label="Macros in this workbook" size=rows
+                            data-dnacalc="macro-list" data-dna-action-field=""
+                            on:change=move |event| self.procedure.set(event_target_value(&event))
+                            on:dblclick=move |_| self.review_named(session)
+                            on:keydown=move |event| if event.key() == "Enter" {
+                                event.prevent_default();
+                                self.review_named(session);
+                            }>
+                            {macros.into_iter().map(|name| {
+                                let own = name.clone();
+                                view! { <option value=name.clone() selected=move || self.procedure.get() == own>{name.clone()}</option> }
+                            }).collect_view()}
+                        </select>
+                    }})}
                     {move || self.review.get().map(|review| {
                         let level = review.policy.default_level();
                         // Where Unguarded is offered, or a level is set for the whole run or for this workbook, the dialog

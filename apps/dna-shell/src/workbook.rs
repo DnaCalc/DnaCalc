@@ -21,6 +21,7 @@ use std::rc::Rc;
 
 mod arrangement;
 mod arranging;
+mod regions;
 mod quick_access;
 pub mod bridge;
 mod customize;
@@ -440,6 +441,11 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         }) {
             return Ok(());
         }
+        // A menu over the worksheet goes before a side panel that was open when it came.
+        let in_menu = cfg!(target_arch = "wasm32") && dna_kit::session::focused_in(".dna-worksheet-menu").is_some();
+        if in_menu && chrome.views.with_value(|views| views.iter().any(|view| view.cancel_interaction(session))) {
+            return Ok(());
+        }
         if chrome.search.get_untracked() {
             chrome.search.set(false);
         } else if session.mode().editing() || !matches!(session.seam(), Seam::Idle) {
@@ -534,6 +540,8 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         session.bind(Layer::Shell, When::ALWAYS, chord, CommandId::new(command));
     }
     session.bind(Layer::Shell, When::ALWAYS, "F1", CommandId::new("shell.help"));
+    session.bind(Layer::Shell, When::parse("!editing").expect("a built-in condition parses"), "Alt+F8", CommandId::new(macros::COMMAND));
+    regions::install(session);
     let step_sheet = move |forward| {
         let bar = session.local::<dna_kit::formula_bar::FormulaBar>();
         let editing = session.mode().editing();
@@ -1260,6 +1268,9 @@ pub fn workbook(
         let path = (focus == Focus::KeyTip).then(|| session.key_tip_path()).flatten();
         let component = keyboard_component(&event);
         let input = key_input(&event);
+        if matches!(focus, Focus::Field | Focus::ActionField) && regions::leaves_field(session, &input) {
+            return event.prevent_default();
+        }
         let editor = if focus == Focus::Editor { EditorField::at(&event) } else { None };
         let handled = if let Some((field, selection)) = editor.and_then(|field| {
             let selection = field.selection()?;
@@ -1322,7 +1333,15 @@ pub fn workbook(
                 }
             }
             on:pointerdown=move |event: leptos::ev::PointerEvent| sheet_tab_menu.outside(&event)
-            on:keydown=workbook_key on:keyup=key_let_go>
+            on:click=move |_| regions::give_back(stage_node, 600)
+            on:keydown=move |event| {
+                // These can close what has the keys.
+                let closes = matches!(event.key().as_str(), "Escape" | "Enter");
+                workbook_key(event);
+                if closes {
+                    regions::give_back(stage_node, 0);
+                }
+            } on:keyup=key_let_go>
             <header class="dna-book-mast">
                 <span class="dna-fe-mark" aria-hidden="true"><i></i><i></i></span>
                 <strong>{calc_identity::THIS.name}</strong>
