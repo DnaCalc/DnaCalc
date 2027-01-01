@@ -2,7 +2,7 @@
 # Makes the installers for tools/release/Try-OneFolder.ps1 from small stand-in programs, on Linux:
 #   ide-alone.msi    the IDE alone, whose programs have a newer version than those in DNA Calc's
 #   dna-calc.msi     what `cargo xtask package installer` makes of a package with the IDE
-#   dna-calc-compares.msi   the same without REINSTALLMODE: what would happen
+#   dna-calc-compares.msi   the same without REINSTALLMODE, to see whether it is needed
 # Needs wixl, msitools and gcc-mingw-w64-x86-64. Each program says its own name and version.
 #   tools/release/stand-ins/make.sh OUT
 set -euo pipefail

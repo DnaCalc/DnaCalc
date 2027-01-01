@@ -5,8 +5,8 @@ installed before it. For a Windows machine without DNA Calc, such as one of GitH
   .\Try-OneFolder.ps1 -StandIns folder -Before published.msi
 
 -StandIns is what stand-ins/make.sh made: small programs that say their version, in installers with the real folders and identities.
-The IDE alone has newer files than DNA Calc's. Windows Installer passes over a file that is newer on the disk, and the removal of
-the old installation then takes it away.
+The IDE alone has newer files than DNA Calc's. Where Windows Installer passed over a file that is newer on the disk, and the removal
+of the old installation then took it away, files of DNA Calc would be missing.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$StandIns,
@@ -98,12 +98,12 @@ Check 'DNA Calc over the published 0.3.0: nothing is left in the old folder' {
 }
 try { Remove-All } catch { Write-Host "$_" }
 
-# Not a check: why the installer has REINSTALLMODE.
+# Not a check: whether the installer needs REINSTALLMODE for this. On 1 January 2027 it did not.
 try {
     Invoke-Installer '/i' $alone
     Invoke-Installer '/i' $compares
     $lost = Compare-Object ($held -split "`n") ((Get-Hashes $folder) -split "`n") | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }
-    Write-Host "INSTALLER note    without REINSTALLMODE the files would differ so:`n$($lost -join "`n")"
+    Write-Host "INSTALLER note    without REINSTALLMODE $(@($lost).Count) lines differ: $($lost -join "`n")"
     Write-Host "INSTALLER note    and the IDE's key would be '$(Get-Key 'IDE')'"
     Remove-All
 } catch { Write-Host "INSTALLER note    the trial without REINSTALLMODE: $_" }

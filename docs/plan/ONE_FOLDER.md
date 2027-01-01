@@ -122,11 +122,11 @@ does not name `DnaCalc`.
 
 ## What is agreed with the IDE's project, 1 January 2027
 
-1. **CalcVBA** in DNA Calc's installer is built from the commit that DNA Calc uses itself. A newer one of the IDE alone is replaced, because
-   the installer has `REINSTALLMODE` `amus`. Without it Windows Installer passes over a file that is newer on the disk, and then
-   removes it with the old installation.
+1. **CalcVBA** in DNA Calc's installer is built from the commit that DNA Calc uses itself. A newer one of the IDE alone is replaced. Tried on
+   Windows Server 2025 on 1 January: every file is then DNA Calc's, and none is missing, with `REINSTALLMODE` `amus` in the installer and
+   also without it. Each component has a registry value as its key, so Windows Installer does not skip one for a newer file. The setting stays as a safeguard.
 2. **`InstallDir`** in the IDE's key is the full path of the folder `IDE`. DNA Calc's installer writes it (5000) after the IDE alone is removed
-   (1501), which takes the key away. Folders in the MSI end with a backslash.
+   (1501), which takes the key away. Tried too: the key is there afterwards. Folders in the MSI end with a backslash.
 3. **The first version** of the new layout is 0.3.1 at least. The IDE's own installer stops where any DNA Calc is installed, and below
    0.3.1 points to DNA Calc's new installer.
 
@@ -139,7 +139,8 @@ into an empty workbook when a workbook of the same name is open in another windo
 
 On the branch `one-folder`:
 - the installer, with a trial on GitHub's Windows machine (`program.yml`, part `one-folder`): small stand-in programs in installers with the
-  real folders and identities, made by `tools/release/stand-ins/make.sh`, and `tools/release/Try-OneFolder.ps1`;
+  real folders and identities, made by `tools/release/stand-ins/make.sh`, and `tools/release/Try-OneFolder.ps1`. It passed on 1 January (run 53133582018), also where the
+  installation over the IDE alone fails near its end: the IDE is then as it was;
 - its first run showed that Windows Installer refuses an MSI whose table `Upgrade` has the codes of two products in the wrong order, which
   wixl writes and no tool on Linux complains about. `put_upgrades_in_order` in `installer.rs` repairs it. So every change of the MSI is
   tried on Windows before it is published;

@@ -10,8 +10,8 @@
     <!-- Version is MAJOR.MINOR.PATCH.BUILD and the ProductCode is new per build (installer.rs).
          MSI compares three fields, so same-version upgrades let each build replace the last. -->
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer DNA Calc is installed. Uninstall it first." />
-    <!-- Every file is written, whatever version is there. Windows Installer compares before it removes the old installation: a
-         file that is newer there would be passed over, and then go with the old one. -->
+    <!-- Every file is written, whatever version is there. Files of an old installation are gone by then, and the trial passes
+         without this too (ONE_FOLDER.md). It is for a newer file that stays all the same, such as one that an update brought. -->
     <Property Id="REINSTALLMODE" Value="amus" />
     <Media Id="1" Cabinet="dnacalc.cab" EmbedCab="yes" />
     <Icon Id="AppIcon" SourceFile="$(var.Icon)" />
