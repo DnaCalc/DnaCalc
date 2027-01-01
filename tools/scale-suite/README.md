@@ -2,7 +2,8 @@
 
 See the measurements and reproduction commands for
 [spills and navigation](FINDINGS.md), [repeated aggregates](AGGREGATES.md),
-[UNIQUE on mixed keys](UNIQUE.md) and [sparse range selection](SLICE.md).
+[UNIQUE on mixed keys](UNIQUE.md), [sparse range selection](SLICE.md)
+and [shared text lookups](LOOKUP.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own single-sheet, macro-free workbooks and never needs a user workbook.
@@ -217,3 +218,41 @@ far corner in the used area for all methods.
 Horizontal results are transposed before adding A1. Each sheet has one
 formula. The runner applies the same publication and cell checks as UNIQUE.
 The A1 edit changes every output value while leaving the source untouched.
+
+## Looking up text identifiers in a shared table
+
+Use `-Lookup` with `-Readers` (4–8,192 formulas) and `-Inputs` (4–16,384
+table rows). The product is capped at 1,048,576. These axes appear as
+`rows` and `cols` in the suite output. See [results and commands](LOOKUP.md).
+
+```powershell
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Lookup -Shapes 'match-plain,match-key,match-other,match-pipe' -Readers '16,64' -Inputs '64,256' -Runs 3 -Excel
+```
+
+Column C holds unique text IDs such as `Kz00001` and D holds three times
+the row number. Column B searches this fixed table. Editing A1 from 1 to
+2 changes each query from column E to F, the key one position later. The
+formula converts the position or returned value to the expected `ROW()+A1`
+by subtracting a fixed offset after dividing return values by three where
+needed. The [fan checks](#repeated-totals-and-reference-placement) apply.
+DNA also has to publish exactly one result per reader in each measured phase.
+
+Names combine a method and a variation, for example `xmatch-headplain`.
+`match`, `xmatch`, `vlookup` and `xlookup` use exact forward search.
+`reverse` and `binary` use exact XMATCH with search mode −1 or 2.
+`smaller` and `larger` use forward XMATCH with match mode −1 or 1.
+Every query has an exact hit, including in these last two modes.
+
+| Variation | Table and query |
+| --- | --- |
+| plain, pipe | Separator z or vertical bar, query the final two positions |
+| headplain, head | Same separators, query the first two positions |
+| manyplain, many | Same separators, stagger queries backwards from the end over half the table |
+| key, other | Vertical bars only in the final two positions, or everywhere except those two |
+| enter, leave | Only the new query key or only the old query key contains a vertical bar |
+| one, quarter | Vertical bars only in row 1 or every fourth row before the final two positions |
+| dash, brace, close, accent | Replace z with a hyphen, opening brace, closing brace or é |
+| suffixplain, suffix | Move z or the vertical bar after the digits |
+
+Only the first three pairs are available with `binary`, `smaller` and
+`larger`. They keep the same prefix throughout the sorted table.
