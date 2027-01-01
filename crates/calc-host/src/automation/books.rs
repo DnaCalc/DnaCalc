@@ -1273,11 +1273,19 @@ impl WorkbookAutomation {
             (None, _) => runner.run(name, &request, given).map(Some),
         }
     }
+    /// `Application.Run` from this workbook's VBA of what an add-in registered, a function or a macro. `None` when no add-in
+    /// has `name`, and in a Guarded macro, which runs no native code.
+    pub fn run_registered_by_addin(&self, name: &str, given: &[AutoValue]) -> Result<Option<AutoValue>, AutoError> {
+        if self.host.runs_guarded() { Ok(None) } else { self.run_of_addin(name, given_arguments(given)) }
+    }
     /// `Application.Run` of what an add-in registered. `None` when no add-in has `name`.
     fn run_of_addin(&self, name: &str, given: &[AutoValue]) -> Result<Option<AutoValue>, AutoError> {
         let arguments = given.iter().map(|value| self.addin_argument(value)).collect::<Result<Vec<_>, _>>()?;
         let Some(answer) = self.runtime().call_addin(name, &arguments) else { return Ok(None) };
         let answer = answer.map_err(|why| AutoError::excel(1004, why))?;
+        if answer.is_missing() {
+            return Ok(Some(AutoValue::Null));
+        }
         match answer.as_reference() {
             Some(cells) => self.with_access(|mut access| self.acquire(&mut access, cells, super::RangeAxis::Cells)),
             None => calc_object_model::profile::worksheet_function::from_calc(&answer),

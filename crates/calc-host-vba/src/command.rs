@@ -1200,6 +1200,7 @@ impl WorkbookEvents {
         if let Some((owner, request)) = calc_vba::stand_in::called_project(name) {
             return self.run_in(owner, name, request, arguments);
         }
+        let bare = macro_and_book(name).0.is_none();
         let request = match macro_and_book(name) {
             (Some(book), request) => {
                 let book = unquote_book(book);
@@ -1221,9 +1222,15 @@ impl WorkbookEvents {
         let workbook = self.automation.workbook_identity()?;
         let renewed = self.automation.runtime().renewed_code(workbook, module.as_deref())
             .map_err(|why| AutoError::excel(1004, format!("Cannot run the macro '{name}'. {why}")))?;
-        if let Some(renewed) = renewed.and_then(|project| project.downcast::<Self>().ok())
-            && !std::ptr::eq(&*renewed, self)
+        let renewed = renewed.and_then(|project| project.downcast::<Self>().ok()).filter(|project| !std::ptr::eq(&**project, self));
+        // What the project itself does not have may be an add-in's (Excel 16.0.20729: the workbook's own comes first).
+        if bare
+            && !renewed.as_deref().unwrap_or(self).has_procedure(request)
+            && let Some(answer) = self.automation.run_registered_by_addin(name, arguments)?
         {
+            return Ok(answer);
+        }
+        if let Some(renewed) = renewed {
             return self.run_beside(&renewed, name, request, arguments);
         }
         self.run_here(name, request, arguments)
@@ -1585,6 +1592,29 @@ End Sub
         assert!(matches!(unquoted, Err(AutoError::Excel { number: 1004, .. })), "{unquoted:?}");
         let boom = run(&mut session, &owner, &[AutoValue::text("Boom")]);
         assert!(matches!(boom, Err(AutoError::Excel { number: 11, .. })), "{boom:?}");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn application_run_reaches_what_an_add_in_registered() {
+        use calc_value::CalcValue;
+        let (mut session, owner) = project();
+        owner.automation.runtime().set_addin_calls(Rc::new(|name: &str, arguments: &[CalcValue]| match name {
+            "AddIn.Count" | "Answer" => Some(Ok(CalcValue::number(arguments.len() as f64))),
+            "AddIn.Nothing" => Some(Ok(CalcValue::missing())),
+            _ => None,
+        }));
+        let counted = run(&mut session, &owner, &[AutoValue::text("AddIn.Count"), AutoValue::I4(1), AutoValue::text("b"), AutoValue::Missing]);
+        assert!(matches!(counted, Ok(AutoValue::R8(2.0))), "{counted:?}");
+        let nothing = run(&mut session, &owner, &[AutoValue::text("AddIn.Nothing")]);
+        assert!(matches!(nothing, Ok(AutoValue::Null)), "{nothing:?}");
+        // The workbook's own procedure comes first, and a name with a workbook is no add-in's.
+        let own = run(&mut session, &owner, &[AutoValue::text("Answer"), AutoValue::Missing, AutoValue::I4(8)]);
+        assert!(matches!(own, Ok(AutoValue::R8(45.0))), "{own:?}");
+        for name in ["AddIn.Other", "'TEST BOOK.xlsm'!AddIn.Count"] {
+            let missing = run(&mut session, &owner, &[AutoValue::text(name)]);
+            assert!(matches!(missing, Err(AutoError::Excel { number: 1004, .. })), "{name}: {missing:?}");
+        }
     }
 
     /// A second workbook the application owns: its own session, project and automation.
