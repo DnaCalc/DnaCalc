@@ -186,8 +186,9 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 ## Waiting for Excel
 
-The named OFFSET and linked table questions are new. Of the earlier questions below, only the trend question is still pending in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
+The TRIMRANGE, named OFFSET and linked table questions are new. Of the earlier questions below, only the trend question is still pending in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [What does TRIMRANGE show for two trim choices?](excel-questions/trimrange-spill.md)
 - [Does a name in OFFSET select the offset in the caller's row?](excel-questions/cut-named-offset.md)
 - [When does the second what-if table update after Undo or reopening?](excel-questions/linked-trial.md)
 - [Does Skip Blanks keep the invoice note and internal link?](excel-questions/skip-note.md)
