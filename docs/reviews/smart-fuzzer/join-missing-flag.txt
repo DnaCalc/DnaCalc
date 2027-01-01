@@ -1,0 +1,11 @@
+A1 = "North"
+A3 = "Box"
+B1 = "North-Box"
+C1 = 12
+=SUMIF(B1,TEXTJOIN("-",,A1:A3),C1)
+=TEXTJOIN("-",,A1:A3)
+=TEXTJOIN("-",,"North","","Box")
+=TEXTJOIN("-",,,"Box")
+=TEXTJOIN("-",TRUE,A1:A3)
+=TEXTJOIN("-",FALSE,A1:A3)
+=TEXTJOIN("-",A2,A1:A3)
