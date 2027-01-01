@@ -439,13 +439,13 @@ fn dc_p1ef1__a_rule_beside_a_table_stays_one_when_rows_come_or_go() {
 fn dc_p1ef1__a_sort_that_the_model_does_not_hold_stays_with_its_column() {
     let (mut book, sheet, part) = sales();
     let bytes = package_with_part_from(&saved(&mut book), &part, |xml| {
-        xml.replace("<tableColumns ", r#"<sortState ref="A2:B3" caseSensitive="1"><sortCondition descending="1" ref="B2:B3"/></sortState><tableColumns "#)
+        xml.replace("<tableColumns ", r#"<sortState ref="A2:B3"><sortCondition sortBy="icon" ref="B2:B3" iconSet="3Arrows" iconId="0"/></sortState><tableColumns "#)
     });
     let sort = |book: &mut HostSession| {
         let xml = part_text(&saved(book), &part).replace(" xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"", "");
         xml.find("<sortState").map(|from| xml[from..xml.find("</sortState>").unwrap()].to_owned())
     };
-    let state = |body: &str, key: &str| Some(format!(r#"<sortState ref="{body}" caseSensitive="1"><sortCondition descending="1" ref="{key}"/>"#));
+    let state = |body: &str, key: &str| Some(format!(r#"<sortState ref="{body}"><sortCondition sortBy="icon" ref="{key}" iconSet="3Arrows" iconId="0"/>"#));
     let mut book = session(&bytes);
     done(table_action(&mut book, resize(&part, area(sheet, "A1", "B4"))));
     assert_eq!(sort(&mut book), state("A2:B4", "B2:B4"));

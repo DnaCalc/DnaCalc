@@ -1244,7 +1244,7 @@ impl State {
             .collect();
         let clear_cell = clear_owned && item.owns_cell();
         let name = clear_owned.then(|| match &item.kind {
-            Kind::Function { name, owns_name: true } => Some(name.clone()),
+            Kind::Function { name, owns_name: true, .. } => Some(name.clone()),
             _ if clear_cell => item.output_name.clone(),
             _ => None,
         }).flatten();

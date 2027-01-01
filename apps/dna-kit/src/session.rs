@@ -221,6 +221,8 @@ struct TypeAhead {
     editor: RefCell<Option<leptos::web_sys::HtmlElement>>,
     /// A menu or list that has opened: the selector of its element.
     menu: Cell<Option<&'static str>>,
+    /// Parts of the page that are about to take the keyboard, [`Session::keys_wait`].
+    drawing: Cell<usize>,
 }
 
 impl TypeAhead {
@@ -585,7 +587,17 @@ impl Session {
             }
         }
         if cfg!(target_arch = "wasm32") {
-            look(60, ready, self.before_next_input(|()| ()));
+            let drawing = move |by: isize| {
+                let inner = self.inner();
+                let drawing = &inner.type_ahead.drawing;
+                drawing.set(drawing.get().saturating_add_signed(by));
+            };
+            drawing(1);
+            let go_on = self.before_next_input(|()| ());
+            look(60, ready, move |()| {
+                drawing(-1);
+                go_on(());
+            });
         }
     }
 
@@ -1994,6 +2006,15 @@ impl Session {
     pub(crate) fn key_in_turn(self, input: KeyInput) {
         let inner = self.inner();
         inner.type_ahead.pending.borrow_mut().push_back(AfterEntry::Key(input));
+        self.replay_type_ahead(&inner);
+    }
+
+    /// Keys that a menu held until its entries were drawn: they come before those that wait for the menu.
+    pub fn held_keys(self, keys: Vec<KeyInput>) {
+        let inner = self.inner();
+        for key in keys.into_iter().rev() {
+            inner.type_ahead.pending.borrow_mut().push_front(AfterEntry::Key(key));
+        }
         self.replay_type_ahead(&inner);
     }
 
@@ -3449,11 +3470,13 @@ impl Session {
         input.excel_keys().into_iter().find(|key| taken.contains(key))
     }
 
-    /// A menu that has the keyboard gets the keys that waited for it a moment later. A new key comes after those: `true`
-    /// when it waits too, and then neither the menu nor the browser may act on it now.
+    /// A menu that has the keyboard gets the keys that waited for it a moment later, and a submenu that opens from it
+    /// takes the keyboard a moment later. A new key comes after those: `true` when it waits too, and then neither the
+    /// menu nor the browser may act on it now.
     pub fn menu_key_waits(self, input: &KeyInput) -> bool {
         let inner = self.inner();
-        let waits = !inner.type_ahead.replaying.get() && !inner.type_ahead.pending.borrow().is_empty()
+        let waits = !inner.type_ahead.replaying.get()
+            && (inner.type_ahead.drawing.get() > 0 || !inner.type_ahead.pending.borrow().is_empty())
             && inner.type_ahead.menu.get().and_then(focused_in).is_some()
             && !matches!(input.key.as_str(), "Alt" | "Control" | "Meta" | "Shift" | "AltGraph" | "CapsLock");
         if waits {

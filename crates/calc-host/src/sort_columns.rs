@@ -4,11 +4,11 @@
 use crate::actions::{evaluate_shown, file_call_name, sort_formula_supported, sort_label};
 use crate::{CellEdit, HostState};
 use calc_value::{CellKey, CoreRef, GridArea};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The edits that sort `area` by `keys`, each a cell of its row and whether it goes downwards. With `header` the first
-/// column stays.
-pub(crate) fn prepare(host: &HostState, area: GridArea, keys: &[(CellKey, bool)], header: bool) -> Result<Vec<CellEdit>, String> {
+/// column stays. Under Manual calculation the formulas keep the values they show.
+pub(crate) fn prepare(host: &HostState, area: GridArea, keys: &[(CellKey, bool)], header: bool) -> Result<(Vec<CellEdit>, crate::ShownFrom), String> {
     let sheet = area.sheet();
     let first = area.first().column() + u32::from(header);
     if first > area.last().column() {
@@ -27,12 +27,12 @@ pub(crate) fn prepare(host: &HostState, area: GridArea, keys: &[(CellKey, bool)]
     keeps_nothing_else(host, data)?;
     let width = data.column_count();
     if width < 2 {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), crate::ShownFrom::moved_columns(data, BTreeMap::new())));
     }
     let sources = order(host, data, keys)?;
     let band = |column| GridArea::new(corner(data.first().row(), column)?, corner(data.last().row(), column)?).map_err(|error| error.to_string());
     let mut edits = Vec::new();
-    let columns = sources.iter().copied().zip(first..).collect();
+    let columns: BTreeMap<u32, u32> = sources.iter().copied().zip(first..).collect();
     for (from, to) in sources.into_iter().zip(first..) {
         if from == to {
             continue;
@@ -49,7 +49,7 @@ pub(crate) fn prepare(host: &HostState, area: GridArea, keys: &[(CellKey, bool)]
     }
     crate::copy::keep_borders(host, &mut edits);
     crate::copy_metadata::permute_lines(host, data, &columns, true, &mut edits).map_err(|error| error.to_string())?;
-    Ok(edits)
+    Ok((edits, crate::ShownFrom::moved_columns(data, columns)))
 }
 
 fn unavailable(detail: &str) -> String {

@@ -124,3 +124,37 @@ fn a_case_never_takes_the_place_of_a_formula() {
     page.settle();
     assert_eq!([page.shown(rate), page.shown(total)], ["4", "40"]);
 }
+
+/// docs/reviews/findings.tsv, whatif-part-of-case: a worksheet with no input that is looked at kept its part to itself.
+#[test]
+fn a_case_is_whole_on_worksheets_whose_inputs_are_not_offered() {
+    let _ = Executor::init_futures_executor();
+    let page = Page::open();
+    let session = page.session;
+    let site = new_sheet(&page, "Site2");
+    let (first, total) = (page.at(1, 1), page.at(1, 2));
+    let mut cells: Vec<(Key, String)> = (1..=45).map(|row| (page.at(row, 1), row.to_string())).collect();
+    let sum = (1..=45).map(|row| format!("A{row}")).collect::<Vec<_>>().join("+");
+    cells.extend([(site, "11".into()), (total, format!("={sum}+Site2!A1"))]);
+    fill(&page, &cells.iter().map(|(at, text)| (*at, text.as_str())).collect::<Vec<_>>());
+    let state = State::default();
+    edits::keep(session, state, "Busy", &vec![(first, number(10.)), (site, number(50.))], &[]).unwrap();
+    page.settle();
+    let view = reading::follow(session, state);
+    let drawn = read(&page, view);
+    assert!(!view.offer.get_untracked().unwrap().inputs.iter().any(|input| input.at == site));
+    assert_eq!(drawn.now.results[0].number, Some(1046.));
+    assert_eq!(drawn.cases[0].results[0].number, Some(1094.));
+    assert_eq!(drawn.cases[0].changes.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["A1, Sheet1", "A1, Site2"]);
+
+    let case = view.cases.get_untracked()[0].clone();
+    edits::enter_case(session, state, view, &case.name, &case.values).unwrap();
+    page.settle();
+    assert_eq!([page.shown(site), page.shown(total)], ["50", "1094"]);
+    edits::remove(session, state, &case).unwrap();
+    read(&page, view);
+    assert_eq!(view.cases.get_untracked(), []);
+    let left = session.watch(calc_skin::query::ScenarioCasesOf { sheet: calc_skin::grid::Sheet(site.0, site.1) });
+    page.settle();
+    assert!(matches!(session.read(left), dna_kit::Live::Ready(answer) if answer.body.is_empty()));
+}

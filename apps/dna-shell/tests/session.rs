@@ -3873,6 +3873,54 @@ fn notebook_result_goes_by_its_name_in_the_workbook() {
     assert_eq!(sums(), ["7", "63"]);
 }
 
+/// Native-only: the cell of a function takes its name away with it, but not one that has become something else.
+#[test]
+fn notebook_function_leaves_a_name_that_is_no_longer_its_own() {
+    use calc_skin::{NameChange, NameScope};
+
+    for (reused, left) in [(None, "#NAME?"), (Some("=99"), "100"), (Some("=LAMBDA(x,x*3)"), "43")] {
+        let page = Page::open();
+        let session = page.session;
+        let run = |command, args| {
+            session.run(&dna_kit::Invocation { command: dna_kit::commands::CommandId::new(command), args }).unwrap();
+            page.settle();
+        };
+        session.command("view.notebook").unwrap();
+        page.settle();
+        run("notebook.author-lambda", serde_json::json!(("DoubleIt", "= lambda(x, x * 2)")));
+        session.command("view.classic").unwrap();
+        page.settle();
+        if let Some(formula) = reused {
+            assert!(page.press("Ctrl+F3", Focus::Stage));
+            for change in [
+                NameChange::Rename { name: "DoubleIt".into(), to: "Twice".into() },
+                NameChange::Define { name: "DoubleIt".into(), formula: formula.into(), comment: None },
+            ] {
+                run("classic.change-name", serde_json::json!((session.stamp().unwrap().model, NameScope::Workbook, change)));
+            }
+            assert!(page.press("Escape", Focus::ActionField));
+        }
+        let call = if reused == Some("=99") { "=DoubleIt+1" } else { "=DoubleIt(14)+1" };
+        for (at, text) in [(page.at(1, 1), call), (page.at(1, 2), "=Twice(21)")] {
+            session.select_cell(at);
+            page.settle();
+            session.edit_text(text.into());
+            session.commit_edit();
+            page.settle();
+        }
+        session.command("view.notebook").unwrap();
+        page.settle();
+        session.command("notebook.delete").unwrap();
+        page.settle();
+        if matches!(session.seam(), Seam::Review(_)) {
+            session.command("edit.apply-review").unwrap();
+            page.settle();
+        }
+        assert_eq!(page.shown(page.at(1, 1)), left, "{reused:?}");
+        assert_eq!(page.shown(page.at(1, 2)), if reused.is_some() { "42" } else { "#NAME?" });
+    }
+}
+
 /// Native-only: exercises a named spill obstruction through the preview and undo route.
 #[test]
 fn notebook_preview_moves_a_named_spill_obstruction_without_overwriting() {

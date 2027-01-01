@@ -136,6 +136,11 @@ Set lo = ActiveSheet.ListObjects.Add(1, Range("A1:E6"), , 1): r = lo.Range.Addre
 r = r & "/" & ActiveSheet.AutoFilterMode & "/" & ActiveSheet.ListObjects.Count
 For i = 1 To 8: If Rows(i).Hidden Then r = r & " " & i
 Next
+# table_over_the_filter_after_a_row_below_it_went_or_came | True True
+Dim lo, edit: For Each edit In Array("delete", "insert")
+Call Seed: Range("A1:E4").AutoFilter Field:=5, Criteria1:="North": If edit = "delete" Then Rows(6).Delete Else Rows(6).Insert
+Set lo = ActiveSheet.ListObjects.Add(1, Range("A1:E4"), , 1): r = Trim(r & " " & lo.AutoFilter.Filters(5).On): lo.Delete
+Next
 # table_without_headers_over_a_filter | $A$1:$E$7 False Column1 Part/False/1
 Dim i, lo: Call Seed: Range("A1:E6").AutoFilter Field:=5, Criteria1:="North"
 Set lo = ActiveSheet.ListObjects.Add(1, Range("A1:E6"), , 2): r = lo.Range.Address & " " & lo.AutoFilter.Filters(5).On & " " & Range("A1").Value & " " & Range("A2").Value

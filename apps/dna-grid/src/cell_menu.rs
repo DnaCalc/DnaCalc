@@ -262,6 +262,11 @@ fn expand(session: Session, parent: &'static str, keyboard: bool) {
         y: button.get_bounding_client_rect().top().floor() as i32,
     };
     branch.set(Some(submenu));
+    // The next key is the submenu's.
+    if keyboard && let Some((first, _)) = submenu.items(session).into_iter().find(|item| disabled(session, item.0).is_none()) {
+        let shown = move || branch.try_get_untracked().flatten().is_some_and(|open| open.parent == parent);
+        session.keys_wait(move || !shown() || focused().as_deref() == Some(first));
+    }
     request_animation_frame(move || {
         if branch
             .try_get_untracked()

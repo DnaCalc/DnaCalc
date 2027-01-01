@@ -26,7 +26,8 @@ wrong area, add a pattern above that line. The browser's cases are the package `
 
 The quick group is `tools/xtask/quick-tests.tsv`. Put a test there when it reaches far for its seconds: a comparison with
 recorded answers of Excel rather than one corner. Every area has some, and all together stay below 5 minutes on four cores
-once they are built. A test that repeats a finding belongs to its area, not to the quick group.
+once they are built. A test that repeats a finding belongs to its area, not to the quick group. The exception is a
+fault of `tools/planted-faults` that no other test of the group sees.
 
 ## With Excel and without
 
