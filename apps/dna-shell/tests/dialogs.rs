@@ -5249,6 +5249,15 @@ fn dc_qwlhk__sheet_commands_follow_the_host_and_unhide_never_lists_a_very_hidden
         let sheet = session.active_sheet().unwrap();
         session.summary().unwrap().sheets.into_iter().find(|entry| entry.sheet == sheet).unwrap().name
     };
+    // Go To stays where it is when the cells are on a hidden sheet, as the Name Box does.
+    let here = active();
+    assert!(page.press("F5", Focus::Stage));
+    dialog::poll(session);
+    set(&page, "go-to.reference", Value::Text("Away!B2".into()));
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert_eq!(active(), here);
+    assert!(session.notice().contains("hidden sheet Away"), "{}", session.notice());
     // The host picks the sheet. The page asks for no selection of its own.
     let command = |name: &'static str| {
         session.command(name).unwrap();
