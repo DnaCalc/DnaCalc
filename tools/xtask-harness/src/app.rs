@@ -3539,6 +3539,8 @@ fn run_case(ws: &Workspace, app: &App, session: &Session, case: &Case) -> Vec<St
         note_slow_step(app, session, case, "action", index + 1, step_started);
         if let Err(e) = acted {
             failures.push(format!("action {} failed: {e}", index + 1));
+            // A fault before it can be why.
+            failures.extend(faults(app, session).unwrap_or_default().into_iter().map(|fault| format!("page fault: {fault}")));
             if matches!(action, Action::Keys(..) | Action::Wait(Check::Focused(_))) {
                 if let Ok(state) = session.script(r#"return {focus:document.activeElement?.getAttribute('data-dnacalc'),tag:document.activeElement?.tagName,dialogs:Array.from(document.querySelectorAll('dialog[open]')).map(e=>e.getAttribute('data-dnacalc')),grids:Array.from(document.querySelectorAll('[data-dnacalc=grid]')).map(e=>({active:e.dataset.gridActive,inert:e.inert,tabindex:e.tabIndex,rect:e.getBoundingClientRect().toJSON()})),status:document.querySelector('[data-dnacalc=status]')?.textContent};"#) {
                     failures.push(format!("keyboard page state: {state}"));
@@ -4350,7 +4352,8 @@ struct Interrupted {
 }
 
 /// Whether `error` is the WebDriver session failing (the driver not answering, the browser or its
-/// page gone, a script the page did not run in the driver's time), not the app failing a step.
+/// page gone, a script the page did not run in the driver's time) or a page whose own files did not arrive,
+/// not the app failing a step.
 fn session_failure(error: &str) -> bool {
     const TRANSPORT: [&str; 4] = [
         "cannot reach the driver",
@@ -4367,6 +4370,12 @@ fn session_failure(error: &str) -> bool {
         "unknown error",
     ];
     if TRANSPORT.iter().any(|prefix| error.starts_with(prefix)) {
+        return true;
+    }
+    // A request for one of the page's own files that didn't get through, as each browser words it.
+    const FETCH: [&str; 3] =
+        ["Failed to fetch", "NetworkError when attempting to fetch", "TypeError: Load failed"];
+    if error.starts_with("the app did not start within") && FETCH.iter().any(|text| error.contains(text)) {
         return true;
     }
     // `webdriver` reports a driver error as "<METHOD> /session<path>: <code>: <message>".
@@ -4779,6 +4788,7 @@ mod tests {
             "cannot reach the driver on port 4444: Connection refused (os error 111)",
             "cannot read the driver's answer: Resource temporarily unavailable (os error 11)",
             "the driver's answer ended inside its header",
+            "the app did not start within 30 s; faults [\"TypeError: Failed to fetch\"]",
         ] {
             assert!(session_failure(error), "{error}");
         }
