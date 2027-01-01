@@ -21465,6 +21465,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the entry is in", "[...document.querySelectorAll('[data-dnacalc=grid] td')].some((cell) => cell.textContent === '14')")),
             // The excerpt scrolls by key, reads as it goes and leaves the selection alone.
             Action::Wait(Check::Js("the selection is known", "(window.__was = JSON.stringify(__dnaProbe().active), document.querySelector('[data-dnacalc=sheet-excerpt]').focus(), true)")),
+            Action::Wait(Check::Js("the excerpt has the keys", "(() => { const excerpt = document.querySelector('[data-dnacalc=sheet-excerpt]'); if (document.activeElement === excerpt) return true; excerpt.focus(); return false; })()")),
             Action::KeyChord("", "\u{e00f}"),
             Action::KeyChord("", "\u{e00f}"),
             Action::Wait(Check::Js("a key scrolls the excerpt", "!document.querySelector('[data-dnacalc=sheet-excerpt] [data-cell=A1]')")),

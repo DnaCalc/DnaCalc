@@ -1524,8 +1524,35 @@ fn binary_value(path: Option<String>) -> serde_json::Value {
 
 /// Like [`open_locale`]; with `attach` (a `host:port` DevTools address) the driver attaches to the
 /// browser already running there, as the WebView2 of `dna-calc-desktop --app --debug-port` is,
-/// instead of starting a headless one.
+/// instead of starting a headless one. A Safari that does not start is tried again, each time with
+/// its own driver and after a longer pause: in an hour on a hosted Mac it opens some hundred times,
+/// and one of them fails.
 pub(crate) fn open_attached(
+    browser: &Browser,
+    download_root: &Path,
+    locale: Option<&str>,
+    attach: Option<&str>,
+    save_dir: Option<&Path>,
+) -> Result<(DriverProcess, Session), String> {
+    let mut pauses = [5, 20, 60].into_iter();
+    loop {
+        let opened = open_once(browser, download_root, locale, attach, save_dir);
+        let (Err(error), "safari") = (&opened, browser.name) else {
+            return opened;
+        };
+        let Some(pause) = pauses.next().filter(|_| session_failure(error)) else {
+            return opened;
+        };
+        println!("SMOKE safari did not start, again in {pause} s: {error}");
+        // The Safari that hangs holds the next one up. Only on a hosted machine: elsewhere it can be a person's own.
+        if std::env::var_os("GITHUB_ACTIONS").is_some() {
+            let _ = Command::new("killall").args(["-KILL", "Safari"]).stderr(Stdio::null()).status();
+        }
+        thread::sleep(Duration::from_secs(pause));
+    }
+}
+
+fn open_once(
     browser: &Browser,
     download_root: &Path,
     locale: Option<&str>,
