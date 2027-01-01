@@ -2280,7 +2280,7 @@ fn prepare_one(
                     if request.changes.len() != 1 {
                         return Err(invalid("Remove duplicates as one workbook change"));
                     }
-                    let (prepared, found) = state.session()
+                    let (prepared, found, from) = state.session()
                         .prepare_remove_duplicates(grid_area(*selected)?, columns, *header)
                         .map_err(|reason| Refusal::Excel { reason })?;
                     if !prepared.is_empty() {
@@ -2292,6 +2292,7 @@ fn prepare_one(
                             _ => found.area,
                         };
                         edits.extend(prepared);
+                        shown_from.extend(from);
                         areas.push(changed);
                         ranges_with_metadata.push(changed);
                         filter_sheets.insert(changed.sheet());

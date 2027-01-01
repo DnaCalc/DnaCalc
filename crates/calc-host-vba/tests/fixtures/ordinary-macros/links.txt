@@ -328,6 +328,16 @@ Dim s, k, p, t: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
 Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.Worksheets(1).Range("A2").Value2 = 29: s.Worksheets(1).Range("A3").Value2 = 43: s.SaveAs p & "first.xlsx"
 Set k = Workbooks.Add(xlWBATWorksheet): Set t = k.Worksheets(1): t.Range("A1").Formula = "=[first.xlsx]Sheet1!A1*2": k.SaveAs p & "k.xlsx": s.Close False
 t.Range("A1").AutoFill t.Range("A1:A3"): r = t.Range("A1").Value2 & " " & t.Range("A2").Value2 & " " & t.Range("A3").Value2
+# change_link_to_a_linked_workbook_leaves_one_link | 1 new.xlsx 86 43 =[new.xlsx]Sheet1!A1*2 =[new.xlsx]Sheet1!A1 52/1 86 43 52/1 86 43 52 58
+Dim a, n, k, t, p, i, x: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
+Set a = Workbooks.Add(xlWBATWorksheet): a.Worksheets(1).Range("A1").Value2 = 17: a.SaveAs p & "old.xlsx"
+Set n = Workbooks.Add(xlWBATWorksheet): n.Worksheets(1).Range("A1").Value2 = 43: n.Worksheets(1).Range("B2").Value2 = 52: n.Worksheets(1).Range("B3").Value2 = 58: n.SaveAs p & "new.xlsx"
+Set k = Workbooks.Add(xlWBATWorksheet): Set t = k.Worksheets(1): t.Range("A1").Formula = "='[old.xlsx]Sheet1'!A1*2": t.Range("A2").Formula = "='[new.xlsx]Sheet1'!A1": k.Names.Add "Far", "='[old.xlsx]Sheet1'!$B$2": t.Range("A3").Formula = "=Far"
+k.ChangeLink p & "old.xlsx", p & "new.xlsx": x = k.LinkSources(1)
+r = UBound(x) & " " & Mid(x(1), InStrRev(x(1), "\") + 1) & " " & t.Range("A1").Value2 & " " & t.Range("A2").Value2 & " " & t.Range("A1").Formula & " " & t.Range("A2").Formula & " " & t.Range("A3").Value2
+k.SaveAs p & "k.xlsx": k.Close False: a.Close False: n.Close False: Set k = Workbooks.Open(p & "k.xlsx", 0): Set t = k.Worksheets(1)
+r = r & "/" & UBound(k.LinkSources(1)) & " " & t.Range("A1").Value2 & " " & t.Range("A2").Value2 & " " & t.Range("A3").Value2
+t.Range("B1").Formula = "='" & p & "[new.xlsx]Sheet1'!B3": r = r & "/" & UBound(k.LinkSources(1)) & " " & t.Range("A1").Value2 & " " & t.Range("A2").Value2 & " " & t.Range("A3").Value2 & " " & t.Range("B1").Value2
 # manual_save_keeps_unread_cells_out | 34 #REF! 34
 Dim s, k, p, t: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
 Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.Worksheets(1).Range("D9").Value2 = "unread": s.SaveAs p & "sales.xlsx"

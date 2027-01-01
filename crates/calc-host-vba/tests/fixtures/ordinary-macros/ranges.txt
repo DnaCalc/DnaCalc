@@ -168,6 +168,10 @@ s.Range("A1:B2").Copy: s.Range("A1").Value = 31: s.Range("A1").Interior.Color = 
 If i = 3 Then d.Range("C4").PasteSpecial xlPasteValues Else d.Paste Destination:=d.Range("C4")
 r = r & IIf(i > 1, "/", "") & d.Range("C4").Text & " " & d.Range("C5").Text & " " & d.Range("D4").Text & " " & d.Range("D4").Formula & " " & d.Range("C4").Interior.Color
 Next
+# an_operation_with_a_spilled_source_gives_ordinary_formulas | 61 81 =60+(@SEQUENCE(2)) =80+(@SEQUENCE(2)) False False False 1 2
+Range("A1").Formula2 = "=SEQUENCE(2)": Range("C1").Value = 60: Range("C2").Value = 80: Range("A1:A2").Copy
+Range("C1").PasteSpecial xlPasteAll, xlPasteSpecialOperationAdd: Application.CutCopyMode = False
+r = Range("C1").Text & " " & Range("C2").Text & " " & Range("C1").Formula2 & " " & Range("C2").Formula2 & " " & Range("C1").HasArray & " " & Range("C1").HasSpill & " " & Range("C2").HasSpill & " " & Range("A1").Value2 & " " & Range("A2").Value2
 # range_paste_formats | True
 Range("A1").Font.Bold = True: Range("A1").Copy: Range("B1").PasteSpecial xlPasteFormats: r = Range("B1").Font.Bold
 # range_paste_widths | 20
@@ -305,6 +309,16 @@ End With
 r = Trim(r) & "/"
 For Each c In Array("K1", "K2", "L1", "L2", "M1", "M2"): r = r & Range(c).Value & " ": Next
 Application.Calculation = xlCalculationAutomatic: r = Trim(r)
+# Remove Duplicates takes the results along under manual calculation | 1 10 2 20 3 30 / 1 10 2 20 3 30
+Dim i, table: For Each table In Array(False, True)
+Range("K1").Value = 1: Range("K2").Value = 1: Range("K3").Value = 2: Range("K4").Value = 3: Range("L1:L4").Formula = "=K1*10"
+If table Then Range("K1:L1").Insert xlShiftDown: Range("K1").Value = "No": Range("L1").Value = "Ten": ActiveSheet.ListObjects.Add 1, Range("K1:L5"), , 1
+Application.Calculation = xlCalculationManual
+If table Then Range("K1:L5").RemoveDuplicates 1, xlYes Else Range("K1:L4").RemoveDuplicates 1, xlNo
+For i = 1 To 3: r = r & Range("K" & i - table).Value & " " & Range("L" & i - table).Value & " ": Next
+Application.Calculation = xlCalculationAutomatic: If Not table Then r = r & "/ "
+Next
+r = Trim(r)
 # Fill Down under a filter leaves the rules and notes of hidden rows | 5 1 5/0 1/0 1/True False
 Range("K1:L5").Value = 1: Range("K3").Value = 2: Range("L2").Value = 5: Range("L2").AddComment "Checked"
 Range("L2").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlBetween, "1", "9": Range("L2").FormatConditions.Add xlCellValue, xlGreater, "3"

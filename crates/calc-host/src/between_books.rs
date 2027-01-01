@@ -100,7 +100,12 @@ impl<'a> Between<'a> {
         self.whole = Some(name.to_owned());
         self.together = together.iter().filter(|sheet| **sheet != self.from).map(|sheet| sheet_name(self.source, *sheet)).collect();
         let own = [sheet_name(self.source, self.from)];
-        let reads = |formula: &str| self.reads(formula, &own);
+        let tables: Vec<_> = self.source.definitions().tables().iter().filter(|table| table.sheet == self.from).collect();
+        // Through a table of the sheet as well: `=Prices[[#Data],[Amount]]` (Excel 16.0.20729, 1 January 2027).
+        let reads = |formula: &str| {
+            self.reads(formula, &own)
+                || !tables.is_empty() && words(formula).iter().any(|word| tables.iter().any(|table| workbook_names_equal(&table.display_name, word)))
+        };
         for name in self.source.definitions().names() {
             if name.scope == NameScope::Workbook && !name.function && !name.vb_procedure && !name.xlm && reads(&name.formula) {
                 self.bring_names(&name.name);
@@ -323,6 +328,31 @@ pub(crate) fn sheets_leave(host: &HostState, gone: &[(SheetId, &str)], full: &st
         })
     };
     edits.extend(rules_rewritten(host, &sheets, &without, &qualify));
+    edits
+}
+
+/// Whatever names the links `gone` names the link `kept` instead: formulas, names, rules, series, text boxes and controls.
+pub(crate) fn links_join(host: &HostState, gone: &[u32], kept: u32) -> Vec<CellEdit> {
+    let qualify = |written: &WrittenQualifier| match &written.book {
+        None => written.written(None),
+        Some(ExternalBookRef::Number(number)) => written.written(Some(&if gone.contains(number) { kept } else { *number }.to_string())),
+        Some(ExternalBookRef::File(name)) => written.written(Some(name)),
+    };
+    let mut edits = rewritten(host, &|_| true, &[], &qualify);
+    let model = host.model();
+    let sheets: Vec<_> = model.sheets().iter().map(|sheet| sheet.id()).collect();
+    edits.extend(rules_rewritten(host, &sheets, &|_| None, &qualify));
+    for sheet in sheets {
+        let mut controls = model.definitions().controls(sheet).to_vec();
+        for reference in controls.iter_mut().flat_map(|control| [&mut control.link, &mut control.range]).flatten() {
+            if let Some(next) = calc_engine::name_for_workbook(model, reference, NameScope::Workbook, None, &|written| qualify(written)) {
+                *reference = next;
+            }
+        }
+        if controls != model.definitions().controls(sheet) {
+            edits.push(CellEdit::Controls { sheet, controls });
+        }
+    }
     edits
 }
 
