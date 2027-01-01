@@ -239,6 +239,7 @@ fn run() -> Result<(), String> {
     )?;
     let session = std::rc::Rc::new(std::cell::RefCell::new(book));
     let runtime = calc_host::automation::HostRuntime::thread_default();
+    runtime.set_linked_files(std::rc::Rc::new(calc_skin_host::read_linked_file));
     let workbook = runtime.adopt(session.clone());
     let (_automation, observer) = automation::bind_automation(
         &addins,
