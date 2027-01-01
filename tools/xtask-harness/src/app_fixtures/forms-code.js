@@ -30,3 +30,21 @@ self.setTimeout = (task, ...rest) => timer((...given) => {
     throw told(error);
   }
 }, ...rest);
+// Safari lets timers come while the program waits for a file. Every browser does so here.
+const ticks = [];
+const every = self.setInterval.bind(self);
+self.setInterval = (task, ...rest) => {
+  ticks.push(task);
+  return every(task, ...rest);
+};
+const send = XMLHttpRequest.prototype.send;
+XMLHttpRequest.prototype.send = function (...given) {
+  for (const tick of ticks) {
+    try {
+      tick();
+    } catch (error) {
+      self.reportError(error);
+    }
+  }
+  return send.apply(this, given);
+};
