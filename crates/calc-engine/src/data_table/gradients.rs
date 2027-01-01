@@ -253,12 +253,21 @@ impl Taping<'_, '_, '_> {
     /// The tape of these formulas.
     fn formulas(mut self, order: Vec<NodeId>) {
         let mut seen = HashSet::new();
+        let state = self.what_if.state;
+        let arrays: Vec<CellKey> = order
+            .iter()
+            .filter(|node| matches!(state.bindings.get(node), Some(Binding::Placed(_, ArrayRole::Spill))))
+            .map(|node| live_anchor(state, *node))
+            .collect();
         for node in order.into_iter().filter(|node| seen.insert(*node)) {
             let state = self.what_if.state;
             let Some(Binding::Placed(instance, role)) = state.bindings.get(&node) else { continue };
             // A formula without a value stands in no result's way that has one, or was not on the way.
             let Ok(held) = self.what_if.outcome(node) else { continue };
             let at = live_anchor(state, node);
+            if arrays.iter().any(|anchor| *anchor != at && self.can_grow_into(*anchor, node)) {
+                self.bent.insert(at);
+            }
             if !(*role == ArrayRole::Cell && matches!(held, SpillOutcome::Scalar(_)) && (self.by_rule(at, instance, &held) || self.by_sum(at, instance) || self.by_total(at, instance, &held))) {
                 match &held {
                     SpillOutcome::Fills(array) => self.bent.extend(cells_of(array.area())),
@@ -270,6 +279,30 @@ impl Taping<'_, '_, '_> {
                 self.filled.push(array.area());
             }
         }
+    }
+
+    /// Whether the array at `anchor`, which an input moves, can fill cells that the formula `node` reads and that are
+    /// blank now: `=SUM(B2:B3)` beside `=SEQUENCE(A1+1)` in B1 has no slope at 0 and one from 1 on.
+    fn can_grow_into(&self, anchor: CellKey, node: NodeId) -> bool {
+        let (state, inputs) = (self.what_if.state, self.what_if.inputs);
+        let Some(reads) = state.node(node) else { return false };
+        let placed = reads.prerequisites().unwrap_or_default();
+        placed.iter().chain(reads.dynamic_prerequisites()).any(|read| {
+            let area = match *read {
+                crate::Prerequisite::Name(_) => return false,
+                crate::Prerequisite::Cell(cell) => GridArea::cell(cell),
+                crate::Prerequisite::Area(area) => area,
+                crate::Prerequisite::AxisValue(interval) => interval.area(),
+                crate::Prerequisite::SheetSpan(span) => span.target(),
+            };
+            // What the array needs free to reach its nearest cell of the area, it needs for every other.
+            let Some(nearest) = crate::recalc::unknown_shape_reach(anchor).intersection(area).map(|both| both.first()) else {
+                return false;
+            };
+            let way = GridArea::new(anchor, nearest).expect("one sheet");
+            !self.filled.iter().any(|filled| filled.contains(nearest))
+                && !inputs.cells(way).into_iter().flatten().any(|(at, _)| at != anchor)
+        })
     }
 
     fn by_rule(&mut self, at: CellKey, instance: &FormulaInstance, held: &SpillOutcome) -> bool {
