@@ -1,59 +1,6 @@
-Cases of the review of copying and links on 1 January 2027, for the open lines of findings.tsv with source `review` and for
-pr-33. They are in the form of crates/calc-host-vba/tests/fixtures/ordinary-macros: after the bar stands what is right.
+Cases of the review of copying and links on 1 January 2027, for the open lines of findings.tsv with source `review`. They are in the form of crates/calc-host-vba/tests/fixtures/ordinary-macros: after the bar stands what is right.
 Take a case into links.txt or sheet_objects.txt there with the repair, and out of this file.
 
-## new-linked-cell. DNA Calc gives 34 0 58, 34 0 58, 34 0 0 / 0 0, 34 0 0 and 34 0 0.
-# new_cell_of_an_open_source_after_reopening | 34 58 58
-Dim s, k, p, t: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
-Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.Worksheets(1).Range("A2").Value2 = 29: s.SaveAs p & "first.xlsx"
-Set k = Workbooks.Add(xlWBATWorksheet): Set t = k.Worksheets(1): t.Range("A1").Formula = "=[first.xlsx]Sheet1!A1*2": k.SaveAs p & "k.xlsx": k.Close False
-Set k = Workbooks.Open(p & "k.xlsx", 0): Set t = k.Worksheets(1): r = t.Range("A1").Value2
-t.Range("B1").Formula = "=[first.xlsx]Sheet1!A2*2": r = r & " " & CStr(t.Range("B1").Value2): Application.CalculateFullRebuild: r = r & " " & CStr(t.Range("B1").Value2)
-
-# new_name_of_an_open_source_after_reopening | 34 58 58
-Dim s, k, p, t: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
-Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.Worksheets(1).Range("A2").Value2 = 29: s.SaveAs p & "first.xlsx"
-Set k = Workbooks.Add(xlWBATWorksheet): Set t = k.Worksheets(1): t.Range("A1").Formula = "=[first.xlsx]Sheet1!A1*2": k.SaveAs p & "k.xlsx": k.Close False
-Set k = Workbooks.Open(p & "k.xlsx", 0): Set t = k.Worksheets(1): r = t.Range("A1").Value2
-k.Names.Add "Price", "=[first.xlsx]Sheet1!$A$2": t.Range("B1").Formula = "=Price*2": r = r & " " & CStr(t.Range("B1").Value2): Application.CalculateFullRebuild: r = r & " " & CStr(t.Range("B1").Value2)
-
-# fill_down_after_reopening_source_open | 34 58 86 / 58 58
-Dim s, k, p, t: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
-Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.Worksheets(1).Range("A2").Value2 = 29: s.Worksheets(1).Range("A3").Value2 = 43: s.SaveAs p & "first.xlsx"
-Set k = Workbooks.Add(xlWBATWorksheet): Set t = k.Worksheets(1): t.Range("A1").Formula = "=[first.xlsx]Sheet1!A1*2": k.SaveAs p & "k.xlsx": k.Close False
-Set k = Workbooks.Open(p & "k.xlsx", 0): Set t = k.Worksheets(1): t.Range("A1").AutoFill t.Range("A1:A3"): r = t.Range("A1").Value2 & " " & t.Range("A2").Value2 & " " & t.Range("A3").Value2
-k.Save: k.Close False: s.Close False: Set k = Workbooks.Open(p & "k.xlsx", 0): Set t = k.Worksheets(1): r = r & " / " & t.Range("A2").Value2: Application.CalculateFullRebuild: r = r & " " & t.Range("A2").Value2
-
-# new_cell_of_a_closed_source_after_a_save | 34 58 58
-Dim s, k, p, t: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
-Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.Worksheets(1).Range("A2").Value2 = 29: s.SaveAs p & "first.xlsx"
-Set k = Workbooks.Add(xlWBATWorksheet): Set t = k.Worksheets(1): t.Range("A1").Formula = "=[first.xlsx]Sheet1!A1*2": r = t.Range("A1").Value2
-k.SaveAs p & "k.xlsx": s.Close False: t.Range("B1").Formula = "='" & p & "[first.xlsx]Sheet1'!A2*2": r = r & " " & CStr(t.Range("B1").Value2): Application.CalculateFullRebuild: r = r & " " & CStr(t.Range("B1").Value2)
-
-# fill_down_after_a_save_source_closed | 34 58 86
-Dim s, k, p, t: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
-Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.Worksheets(1).Range("A2").Value2 = 29: s.Worksheets(1).Range("A3").Value2 = 43: s.SaveAs p & "first.xlsx"
-Set k = Workbooks.Add(xlWBATWorksheet): Set t = k.Worksheets(1): t.Range("A1").Formula = "=[first.xlsx]Sheet1!A1*2": k.SaveAs p & "k.xlsx": s.Close False
-t.Range("A1").AutoFill t.Range("A1:A3"): r = t.Range("A1").Value2 & " " & t.Range("A2").Value2 & " " & t.Range("A3").Value2
-
-## unread-cells-in-manual. DNA Calc gives 34 unread 34. A file that is gone can't give the text.
-# manual_save_keeps_unread_cells_out | 34 Error 2023 34
-Dim s, k, p, t: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
-Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.Worksheets(1).Range("D9").Value2 = "unread": s.SaveAs p & "sales.xlsx"
-Set k = Workbooks.Add(xlWBATWorksheet): Set t = k.Worksheets(1): t.Range("A1").Formula = "=[sales.xlsx]Sheet1!A1*2": r = t.Range("A1").Value2
-Application.Calculation = xlCalculationManual: Application.CalculateBeforeSave = False: s.Worksheets(1).Rows(1).Insert: k.SaveAs p & "k.xlsx": k.Close False: s.Close False: Kill p & "sales.xlsx"
-Application.Calculation = xlCalculationAutomatic: Set k = Workbooks.Open(p & "k.xlsx", 0): Set t = k.Worksheets(1): t.Range("B1").Formula = "='" & p & "[sales.xlsx]Sheet1'!D10": r = r & " " & CStr(t.Range("B1").Value2) & " " & t.Range("A1").Value2
-
-## linked-books-time. It gives the seconds of 200 reads beside 20, 40 and 80 linked workbooks: 0.6, 1.6 and 5.7 in a debug build. They should be alike.
-# time_of_reads_beside_linked_books | alike
-Dim s, k(90), i, n, p, t0, x, j: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
-Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.SaveAs p & "sales.xlsx"
-For n = 1 To 80
- Set k(n) = Workbooks.Add(xlWBATWorksheet): k(n).Worksheets(1).Range("A1").Formula = "=[sales.xlsx]Sheet1!A1*2"
- If n = 20 Or n = 40 Or n = 80 Then
-  t0 = Timer: For i = 1 To 200: x = k(1).Worksheets(1).Range("A1").Value2: Next: r = r & n & ":" & Format(Timer - t0, "0.000") & " "
- End If
-Next
 
 ## activex-copied-link. DNA Calc gives [macros.xlsm]Results!C5.
 # activex_linked_cell | 'Results (2)'!C5 / Results (2) / =6*7
@@ -63,40 +10,6 @@ Set o = s.OLEObjects.Add("Forms.CheckBox.1", , False, False, , , , 10, 10, 80, 2
 Set b = Workbooks.Add(xlWBATWorksheet): Set a = b.Worksheets(1): a.Name = "Results": a.Range("C5").Formula = "=6*7"
 ThisWorkbook.Worksheets(Array("Data", "Results")).Copy After:=a
 Set s = b.Worksheets("Data"): Set t = b.Worksheets(s.Index + 1): r = s.OLEObjects(1).LinkedCell & " / " & t.Name & " / " & a.Range("C5").Formula
-
-## copied-name-means-another. Excel's answers of 1 January 2027 (question 38). DNA Calc gives 66 55 and 7 55, with a name Price on each copied sheet.
-# price_linked_both | 66 66 | Price =[macros.xlsm]Results!$A$1
-Dim a, b, n
-Set a = ThisWorkbook: a.Worksheets("Results").Range("A1").Value2 = 55: a.Names.Add "Price", "=Results!$A$1": a.Worksheets("Data").Range("B1").Formula = "=Price"
-Set b = Workbooks.Add(xlWBATWorksheet): b.Worksheets(1).Name = "Own": b.Names.Add "Price", "=[" & a.Name & "]Results!$A$1": b.Worksheets(1).Range("B1").Formula = "=Price"
-a.Worksheets(Array("Data", "Results")).Copy After:=b.Worksheets(1): a.Worksheets("Results").Range("A1").Value2 = 66
-r = b.Worksheets("Own").Range("B1").Value2 & " " & b.Worksheets("Data").Range("B1").Value2
-For Each n In b.Names: r = r & " | " & n.Name & " " & n.RefersTo: Next
-
-# price_own | 7 7 | Price =Own!$A$1
-Dim a, b, n: Application.DisplayAlerts = False
-Set a = ThisWorkbook: a.Worksheets("Results").Range("A1").Value2 = 55: a.Names.Add "Price", "=Results!$A$1": a.Worksheets("Data").Range("B1").Formula = "=Price"
-Set b = Workbooks.Add(xlWBATWorksheet): b.Worksheets(1).Name = "Own": b.Worksheets(1).Range("A1").Value2 = 7: b.Names.Add "Price", "=Own!$A$1": b.Worksheets(1).Range("B1").Formula = "=Price"
-a.Worksheets(Array("Data", "Results")).Copy After:=b.Worksheets(1): a.Worksheets("Results").Range("A1").Value2 = 66
-r = b.Worksheets("Own").Range("B1").Value2 & " " & b.Worksheets("Data").Range("B1").Value2
-For Each n In b.Names: r = r & " | " & n.Name & " " & n.RefersTo: Next
-
-## pr-33. Excel's answers of 1 January 2027 (question 33). DNA Calc links to Results!$C$5: it writes 3 into the target's own cell, and without such a sheet it stops with error 1004.
-# control_alone_own | '[macros.xlsm]Results'!$C$5 '[macros.xlsm]Results'!$E$1:$E$3 3 A 3 B 1
-Dim s, there, b, a, d
-Set s = ThisWorkbook.Worksheets("Data"): Set there = ThisWorkbook.Worksheets("Results"): there.Range("C5").Value2 = 2: there.Range("E1").Value2 = "one": there.Range("E2").Value2 = "two": there.Range("E3").Value2 = "three"
-Set d = s.DropDowns.Add(20, 20, 90, 18): d.ListFillRange = "Results!$E$1:$E$3": d.LinkedCell = "Results!$C$5"
-Set b = Workbooks.Add(xlWBATWorksheet): Set a = b.Worksheets(1): a.Name = "Results": a.Range("C5").Value2 = 1
-s.Copy After:=a: Set d = b.Worksheets("Data").DropDowns(1): r = d.LinkedCell & " " & d.ListFillRange & " " & d.ListCount
-d.Value = 3: r = r & " A " & there.Range("C5").Value2 & " B " & a.Range("C5").Value2
-
-# control_alone_none | '[macros.xlsm]Results'!$C$5 '[macros.xlsm]Results'!$E$1:$E$3 3 A 3 B 1
-Dim s, there, b, a, d
-Set s = ThisWorkbook.Worksheets("Data"): Set there = ThisWorkbook.Worksheets("Results"): there.Range("C5").Value2 = 2: there.Range("E1").Value2 = "one": there.Range("E2").Value2 = "two": there.Range("E3").Value2 = "three"
-Set d = s.DropDowns.Add(20, 20, 90, 18): d.ListFillRange = "Results!$E$1:$E$3": d.LinkedCell = "Results!$C$5"
-Set b = Workbooks.Add(xlWBATWorksheet): Set a = b.Worksheets(1): a.Name = "Other": a.Range("C5").Value2 = 1
-s.Copy After:=a: Set d = b.Worksheets("Data").DropDowns(1): r = d.LinkedCell & " " & d.ListFillRange & " " & d.ListCount
-d.Value = 3: r = r & " A " & there.Range("C5").Value2 & " B " & a.Range("C5").Value2
 
 ## change-link-twice. Excel is to be asked whether one link or two are left; DNA Calc leaves two.
 # change_link_to_one_already_linked | 86 43 ? / 100 50

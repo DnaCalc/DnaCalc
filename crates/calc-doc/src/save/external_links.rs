@@ -225,13 +225,15 @@ fn with_values(xml: &XmlPart, part: &str, book: &ExternalBook) -> Result<Vec<u8>
     for (index, sheet) in book.sheets.iter().enumerate().filter(|(_, sheet)| sheet.cached) {
         let failed = if sheet.refresh_error { r#" refreshError="1""# } else { "" };
         data.push_str(&format!(r#"<sheetData sheetId="{index}"{failed}>"#));
-        let mut places: Vec<_> = sheet.cells.keys().chain(&sheet.blanks).copied().collect();
+        let mut places: Vec<_> = sheet.cells.keys().chain(&sheet.blanks).chain(&sheet.unsupported).copied().collect();
         places.sort_unstable();
         for row in places.chunk_by(|one, other| one.0 == other.0) {
             data.push_str(&format!(r#"<row r="{}">"#, row[0].0));
             for at in row {
                 let place = text::a1(at.0, at.1);
                 let (kind, text) = match sheet.cells.get(at) {
+                    // A file can say no more than that there is no value.
+                    None if sheet.unsupported.contains(at) => (r#" t="e""#, "#N/A".to_owned()),
                     None => {
                         data.push_str(&format!(r#"<cell r="{place}"/>"#));
                         continue;

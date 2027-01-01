@@ -256,7 +256,8 @@ impl App {
 
     /// Has the page open the file at `path`, as Open does once the person chose it.
     fn open_path(&self, path: &Path) -> Result<(), String> {
-        let opened = super::read_open_file(path)?;
+        let path = calc_host_vba::macro_files::whole_name(path.to_owned());
+        let opened = super::read_open_file(&path)?;
         let window = self.window();
         let skin = window.skin.try_borrow().map_err(|_| busy())?;
         let primary = skin.primary().ok_or_else(busy)?;
@@ -284,7 +285,7 @@ impl App {
                 self.tell(&why);
                 Vec::new()
             });
-            let paths = chosen.iter().map(|path| path.to_string_lossy().into_owned()).collect::<Vec<_>>();
+            let paths = chosen.into_iter().map(|path| calc_host_vba::macro_files::whole_name(path).to_string_lossy().into_owned()).collect::<Vec<_>>();
             // The dialog's message loop is over, so nothing holds the workbook.
             self.with_shown_host(|host| host.choose_files((!paths.is_empty()).then_some(paths)));
             self.post_primary_packets();

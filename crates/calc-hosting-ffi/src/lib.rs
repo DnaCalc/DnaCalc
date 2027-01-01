@@ -12,8 +12,8 @@ use calc_host::automation::{
 };
 use calc_host::value::{ArrayShape, CalcArray, CalcValue, CellKey, GridArea, ReferenceLike};
 use calc_host::{
-    FormulaPolicy, HostOptions, HostProgress, HostSession, MemorySource, OpenPolicy,
-    ProjectedValue, ProjectionRequest, ReferenceTarget, SavePolicy, SessionCommand, project_values,
+    FormulaPolicy, HostOptions, HostProgress, HostSession, MemorySource, OpenPolicy, ProjectedValue,
+    ProjectionRequest, ReferenceTarget, SaveFormat, SavePolicy, SessionCommand, project_values,
 };
 use calc_host_vba::{ApplicationOptions, Outcome, Placement, ProjectGrant, WorkbookEvents};
 use calc_macro_security::MacroSecurity;
@@ -52,6 +52,24 @@ struct Application {
     reader: Cell<Option<(Reader, *mut c_void)>>,
     runtime: RefCell<Option<Rc<HostRuntime>>>,
     books: RefCell<BTreeMap<usize, Box<Book>>>,
+    /// How many new workbooks were made: as in Excel, no name such as Book1 comes twice.
+    made: Cell<usize>,
+    /// The objects the program holds, with the workbook through which it got each. Any workbook of the engine takes them.
+    objects: RefCell<BTreeMap<u64, (ObjectRef, std::rc::Weak<WorkbookAutomation>)>>,
+}
+
+/// The number of the last object that was given out. No two engines give the same one, so that an object of another engine is
+/// refused and not taken for one of this engine.
+static LAST_OBJECT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+thread_local! {
+    /// The fixed time of the engine at work on this thread.
+    static FIXED_TIME: Cell<Option<f64>> = const { Cell::new(None) };
+}
+
+/// What VBA's Now reads: the time that the worksheets have.
+fn vba_clock() -> f64 {
+    FIXED_TIME.get().unwrap_or_else(system_clock)
 }
 
 impl Part for Application {
@@ -70,8 +88,8 @@ pub struct Book {
     session: Rc<RefCell<HostSession>>,
     project: Rc<WorkbookEvents>,
     model: Rc<WorkbookAutomation>,
-    objects: RefCell<BTreeMap<u64, ObjectRef>>,
-    last_object: Cell<u64>,
+    /// Whether what the file left to calculate, such as NOW, is calculated.
+    calculated: Cell<bool>,
     saved: RefCell<Vec<u8>>,
 }
 
@@ -158,14 +176,34 @@ fn application(engine: &Engine) -> Done<Rc<Application>> {
             reader: Default::default(),
             runtime: Default::default(),
             books: Default::default(),
+            made: Default::default(),
+            objects: Default::default(),
         })
     })
 }
 
 impl Application {
+    /// The time goes on between two calls: the next calculation of any workbook has it.
+    fn wind(&self, engine: &Engine) {
+        FIXED_TIME.set(engine.now);
+        if engine.now.is_none() {
+            for book in self.books.borrow().values() {
+                if let Ok(mut session) = book.session.try_borrow_mut() {
+                    session.set_clock(Some(system_clock()));
+                }
+            }
+        }
+    }
+
+    fn object(&self, number: u64) -> Done<ObjectRef> {
+        let held = self.objects.borrow().get(&number).map(|(object, _)| object.clone());
+        held.ok_or_else(|| bad("the object was released, or belongs to another engine"))
+    }
+
     fn runtime(&self, engine: &Engine, locale: FormatProfile) -> Rc<HostRuntime> {
         let mut held = self.runtime.borrow_mut();
         held.get_or_insert_with(|| {
+            calc_host_vba::files::set_local_clock(vba_clock);
             let runtime = HostRuntime::new();
             runtime.set_regional_options(&HostOptions {
                 locale: Some(locale),
@@ -223,6 +261,8 @@ impl Application {
             session.set_random_seed(seed);
         }
         session.set_file_location(name.to_owned());
+        session.select_saved();
+        FIXED_TIME.set(engine.now);
         let session = Rc::new(RefCell::new(session));
         let id = runtime.adopt(session.clone());
         let placement = Placement::in_runtime(&runtime, id);
@@ -282,8 +322,7 @@ impl Application {
             session,
             project,
             model,
-            objects: Default::default(),
-            last_object: Cell::new(0),
+            calculated: Default::default(),
             saved: Default::default(),
         }))
     }
@@ -332,41 +371,52 @@ impl Book {
         Ok(())
     }
 
+    /// Calculate what waits here and in the other open workbooks, and take in the values of those that this one is linked to.
+    fn bring_up_to_date(&self, session: &mut HostSession) -> Done<()> {
+        for other in application(self.engine_ref())?.books.borrow().values() {
+            if let Ok(mut other) = other.session.try_borrow_mut() {
+                // Whatever is wrong there, a call on that workbook tells it.
+                let _ = Self::settle(&mut other);
+            }
+        }
+        Self::settle(session)?;
+        self.model.with_event_session(session, false, || self.model.follow_open_workbooks());
+        Self::settle(session)
+    }
+
     fn member(&self, object: u64, member: &str, how: &str, args: Vec<AutoValue>) -> Done<Table> {
         let model = self.model.as_ref();
-        application(self.engine_ref())?
-            .runtime
-            .borrow()
-            .as_ref()
-            .expect("it has a workbook")
-            .activate_workbook(self.id);
+        let application = application(self.engine_ref())?;
+        if object == 0 {
+            // This workbook's Application. An object keeps to what the program activated since.
+            application
+                .runtime
+                .borrow()
+                .as_ref()
+                .expect("it has a workbook")
+                .activate_workbook(self.id);
+        }
         let mut session = self.session()?;
+        if !self.calculated.replace(true) {
+            Self::settle(&mut session)?;
+        }
         let answer =
             self.model
                 .with_event_session(&mut session, false, || -> Done<AutoValue> {
                     let target = if object == 0 {
                         model.application()
                     } else {
-                        self.object(object)?
+                        application.object(object)?
                     };
                     Ok(AddinObjects::member(model, &target, member, how, args)
                         .map_err(model_fault)?)
                 })?;
         value::table_of(answer, &mut |object| {
-            let number = self.last_object.get() + 1;
-            self.last_object.set(number);
-            self.objects.borrow_mut().insert(number, object);
+            let number = LAST_OBJECT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            application.objects.borrow_mut().insert(number, (object, Rc::downgrade(&self.model)));
             number
         })
         .map_err(|why| Fault(NOT_MODELLED, why))
-    }
-
-    fn object(&self, number: u64) -> Done<ObjectRef> {
-        self.objects
-            .borrow()
-            .get(&number)
-            .cloned()
-            .ok_or_else(|| bad("the object was released"))
     }
 
     fn engine_ref(&self) -> &Engine {
@@ -379,7 +429,12 @@ unsafe fn on_book(book: *const Book, call: impl FnOnce(&Book) -> Done<()>) -> i3
     let Some(book) = (unsafe { book.as_ref() }) else {
         return BAD_ARGUMENT;
     };
-    unsafe { on(book.engine, |_| call(book)) }
+    unsafe {
+        on(book.engine, |engine| {
+            application(engine)?.wind(engine);
+            call(book)
+        })
+    }
 }
 
 fn before_books(engine: &Engine) -> Done<Rc<Application>> {
@@ -442,7 +497,8 @@ pub unsafe extern "system" fn dna_workbook_new(engine: *mut Engine, book: *mut *
         on(engine, |engine| {
             place(book)?;
             let books = application(engine)?;
-            let name = format!("Book{}", books.books.borrow().len() + 1);
+            books.made.set(books.made.get() + 1);
+            let name = format!("Book{}", books.made.get());
             *book = books.keep(books.open(engine, &name, calc_host::blank_package())?);
             Ok(())
         })
@@ -461,6 +517,7 @@ pub unsafe extern "system" fn dna_workbook_open(
             let path = text(path)?;
             let bytes = std::fs::read(&path).map_err(|why| refused(format!("{path}: {why}")))?;
             let books = application(engine)?;
+            let path = std::path::absolute(&path).map_or(path, |path| path.to_string_lossy().into_owned());
             *book = books.keep(books.open(engine, &path, bytes)?);
             Ok(())
         })
@@ -497,9 +554,47 @@ fn place<T>(to: *mut T) -> Done<()> {
     if to.is_null() { Err(bad("there is no place for the answer")) } else { Ok(()) }
 }
 
+/// Saves the workbook as the file `path`, which is its file from then on, as Save As does. Links to other files keep their
+/// targets, and a formula that reads the name of the workbook's file has the new one.
+fn save_as(book: &Book, path: &str) -> Done<()> {
+    let format = SaveFormat::of_file(path).unwrap_or_default();
+    let mut session = book.session()?;
+    book.bring_up_to_date(&mut session)?;
+    let relocation = session.relocation_to(path).filter(|_| std::path::Path::new(session.file_full_name()).is_absolute());
+    let before = session.file_full_name().to_owned();
+    let had_macros = session.host().model().definitions().macro_enabled();
+    let name = |session: &mut HostSession, path: &str, macros: bool| {
+        session.set_file_identity(path.rsplit(['/', '\\']).next().unwrap_or(path), macros);
+        session.set_file_location(path.to_owned());
+        if session.calc_mode() != calc_host::CalcMode::Manual {
+            session.execute(SessionCommand::Recalculate);
+        }
+        Book::settle(session)
+    };
+    let another = before != path;
+    let save = |session: &mut HostSession| {
+        let mut bytes = Vec::new();
+        session.save(&SavePolicy { format, relocation, ..SavePolicy::default() }, &mut bytes).map_err(refused)?;
+        std::fs::write(path, bytes).map_err(|why| refused(format!("{path}: {why}")))
+    };
+    if another {
+        name(&mut session, path, !matches!(format, SaveFormat::Spreadsheet(format) if !format.macro_enabled()))?;
+    }
+    let saved = save(&mut session);
+    if saved.is_err() && another {
+        name(&mut session, &before, had_macros)?;
+    }
+    if saved.is_ok() {
+        session.set_saved(true);
+    }
+    // The other workbooks find it under its new name.
+    book.model.with_event_session(&mut session, false, || ());
+    saved
+}
+
 fn saved(book: &Book) -> Done<Vec<u8>> {
     let mut session = book.session()?;
-    Book::settle(&mut session)?;
+    book.bring_up_to_date(&mut session)?;
     let mut bytes = Vec::new();
     session
         .save(&SavePolicy::default(), &mut bytes)
@@ -512,7 +607,7 @@ pub unsafe extern "system" fn dna_workbook_save(book: *mut Book, path: *const u1
     unsafe {
         on_book(book, |book| {
             let path = text(path)?;
-            std::fs::write(&path, saved(book)?).map_err(|why| refused(format!("{path}: {why}")))
+            save_as(book, &std::path::absolute(&path).map_or(path, |path| path.to_string_lossy().into_owned()))
         })
     }
 }
@@ -536,9 +631,9 @@ pub unsafe extern "system" fn dna_workbook_save_bytes(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn dna_workbook_close(book: *mut Book) {
+pub unsafe extern "system" fn dna_workbook_close(book: *mut Book) -> i32 {
     if book.is_null() {
-        return;
+        return 0;
     }
     // No reference to the book, for it goes while the call still runs.
     unsafe {
@@ -563,7 +658,7 @@ pub unsafe extern "system" fn dna_workbook_close(book: *mut Book) {
                     .detach_workbook(gone.id);
             }
             Ok(())
-        });
+        })
     }
 }
 
@@ -576,11 +671,17 @@ pub unsafe extern "system" fn dna_enter(
     unsafe {
         on_book(book, |book| {
             let mut session = book.session()?;
-            let at = book.area(&session, &text(address)?)?.first();
-            let receipt = session.execute(SessionCommand::EnterCell {
-                at,
-                text: text(entry)?,
-            });
+            let (area, text) = (book.area(&session, &text(address)?)?, text(entry)?);
+            let command = if area.cell_count() == 1 {
+                SessionCommand::EnterCell { at: area.first(), text }
+            } else {
+                // In each cell, as Ctrl+Enter does: relative references go along.
+                let typed = session.prepare_typed(area.first(), &text, &[area]).map_err(refused)?;
+                let mut edits = session.prepare_entry_formats(std::slice::from_ref(&typed)).map_err(refused)?;
+                edits.extend(typed.edits);
+                SessionCommand::EnterValues { edits, entered: area }
+            };
+            let receipt = session.execute(command);
             receipt.error.map_or(Ok(()), |why| Err(refused(why)))
         })
     }
@@ -596,20 +697,15 @@ pub unsafe extern "system" fn dna_set(
     unsafe {
         on_book(book, |book| {
             let mut session = book.session()?;
-            let area = book.area(&session, &text(address)?)?;
-            let rows = (area.last().row() - area.first().row() + 1) as usize;
-            let cols = (area.last().column() - area.first().column() + 1) as usize;
-            if rows as u64 * cols as u64 != u64::from(count) || cells.is_null() {
-                return Err(bad(format!(
-                    "{rows} rows of {cols} cells take {} values, and {count} were given",
-                    rows as u64 * cols as u64
-                )));
-            }
-            let given = std::slice::from_raw_parts(cells, count as usize);
+            let address = text(address)?;
+            let area = book.area(&session, &address)?;
+            let (rows, cols) = (area.row_count(), area.column_count());
+            let given = dnacalc_formulas::fitting(&address, (rows, cols), values(cells, count)?)?;
+            let (rows, cols) = (rows as usize, cols as usize);
             let date_1904 = session.host().declared_date1904();
             let given = given
                 .iter()
-                .map(|cell| cell.calc_from(date_1904))
+                .map(|cell| cell.cell_from(date_1904))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(bad)?;
             let given = CalcValue::array(
@@ -624,6 +720,8 @@ pub unsafe extern "system" fn dna_set(
                     )
                 })
                 .map_err(model_fault)?;
+            // Beside a table it takes the cells in, as when they are entered.
+            session.grow_table_beside(area);
             Ok(())
         })
     }
@@ -631,7 +729,7 @@ pub unsafe extern "system" fn dna_set(
 
 fn projected(book: &Book, address: &str) -> Done<(u32, u32, Vec<ProjectedValue>)> {
     let mut session = book.session()?;
-    Book::settle(&mut session)?;
+    book.bring_up_to_date(&mut session)?;
     let area = book.area(&session, address)?;
     let (first, last) = (area.first(), area.last());
     let (rows, columns) = (
@@ -709,10 +807,7 @@ pub unsafe extern "system" fn dna_calculate(book: *mut Book, everything: i32) ->
     unsafe {
         on_book(book, |book| {
             let mut session = book.session()?;
-            Book::settle(&mut session)?;
-            if book.engine_ref().now.is_none() {
-                session.set_clock(Some(system_clock()));
-            }
+            book.bring_up_to_date(&mut session)?;
             let selection = if everything != 0 {
                 calc_host::EvalSelection::ForceAll
             } else {
@@ -725,7 +820,7 @@ pub unsafe extern "system" fn dna_calculate(book: *mut Book, everything: i32) ->
             if let Some(why) = receipt.error {
                 return Err(refused(why));
             }
-            Book::settle(&mut session)
+            book.bring_up_to_date(&mut session)
         })
     }
 }
@@ -737,7 +832,7 @@ fn formula(
     look: impl FnOnce(&str, calc_host::FormulaInspection<'_>) -> Done<Table>,
 ) -> Done<Table> {
     let mut session = book.session()?;
-    Book::settle(&mut session)?;
+    book.bring_up_to_date(&mut session)?;
     let at = book.area(&session, address)?.first();
     let host = session.host();
     let Some(calc_doc_model::CellInput::Formula(held)) = host.model().cell(at) else {
@@ -824,9 +919,10 @@ pub unsafe extern "system" fn dna_member(
                 2 => "call",
                 _ => return Err(bad("how is DNA_GET, DNA_PUT or DNA_CALL")),
             };
+            let application = application(book.engine_ref())?;
             let given = values(arguments, count)?
                 .iter()
-                .map(|given| value::auto(given, &|number| book.object(number).ok()));
+                .map(|given| value::auto(given, &|number| application.object(number).ok()));
             let given = given.collect::<Result<Vec<_>, _>>().map_err(bad)?;
             let table = book.member(object, &text(member)?, how, given)?;
             if !answer.is_null() {
@@ -848,7 +944,7 @@ pub unsafe extern "system" fn dna_class(
             let object = if object == 0 {
                 book.model.application()
             } else {
-                book.object(object)?
+                application(book.engine_ref())?.object(object)?
             };
             let mut made = Builder::default();
             made.text(
@@ -866,8 +962,9 @@ pub unsafe extern "system" fn dna_class(
 pub unsafe extern "system" fn dna_release(book: *mut Book, object: u64) {
     unsafe {
         on_book(book, |book| {
-            if let Some(object) = book.objects.borrow_mut().remove(&object) {
-                book.model.released(&object);
+            let gone = application(book.engine_ref())?.objects.borrow_mut().remove(&object);
+            if let Some((object, model)) = gone {
+                model.upgrade().unwrap_or_else(|| book.model.clone()).released(&object);
             }
             Ok(())
         });
@@ -968,6 +1065,36 @@ mod tests {
             assert_eq!(dna_get(second.cast(), a1.as_ptr(), &mut answer), 0);
             dna_free(answer);
             dna_engine_free(engine.cast());
+        }
+    }
+
+    /// A macro has the engine's fixed time, as NOW has, also in a workbook that counts its dates from 1904 (macro-date).
+    #[test]
+    fn a_macro_has_the_fixed_time_of_the_engine() {
+        let source = "Public Sub Stamp()\r\nRange(\"A1\").Value2 = CDbl(Now)\r\nRange(\"A2\").Value2 = CDbl(Date)\r\nEnd Sub\r\n";
+        let bytes = calc_doc::source_vba_package(&[calc_doc::SourceModule {
+            name: "Stamps",
+            kind: calc_doc::SourceModuleKind::Standard,
+            source,
+        }])
+        .unwrap();
+        let settings = Settings { size: size_of::<Settings>() as u32, date_1904: 0, locale: null(), now: 46387.25, seed: 0, processor: 0, excel_version: 0 };
+        let [name, cells, run] = ["stamps.xlsm", "A1:A2", "Run"].map(terminated);
+        let stamp = terminated("Stamp");
+        let given = [Value { kind: 2, state: 0, length: 5, payload: Payload { text: stamp.as_ptr() } }];
+        let [mut engine, mut book] = [std::ptr::null_mut::<c_void>(); 2];
+        let mut answer: *const Table = null();
+        unsafe {
+            assert_eq!(dna_engine_new(&settings, (&raw mut engine).cast()), 0);
+            assert_eq!(dna_allow_macros(engine.cast(), 1), 0);
+            assert_eq!(dna_workbook_open_bytes(engine.cast(), name.as_ptr(), bytes.as_ptr(), bytes.len(), (&raw mut book).cast()), 0);
+            assert_eq!(dna_member(book.cast(), 0, run.as_ptr(), 2, given.as_ptr(), 1, &mut answer), 0);
+            dna_free(answer);
+            assert_eq!(dna_get(book.cast(), cells.as_ptr(), &mut answer), 0);
+            let read = std::slice::from_raw_parts((*answer).at.cells, 2);
+            assert_eq!([read[0].payload.number, read[1].payload.number], [46387.25, 46387.0]);
+            dna_free(answer);
+            assert_eq!(dna_engine_free(engine.cast()), 0);
         }
     }
 

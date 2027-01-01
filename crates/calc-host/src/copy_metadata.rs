@@ -472,6 +472,8 @@ pub(crate) fn keep_attached(host: &HostState, target: GridArea, skipped: &[GridA
         }
     }
     edits.retain(|edit| match edit {
+        // The cell of a sparkline is most often a blank one.
+        CellEdit::Sparklines { .. } => false,
         CellEdit::ReviewNotes { sheet, notes } if *sheet == on => notes != model.definitions().review_notes(on),
         CellEdit::ReviewLinks { sheet, links } if *sheet == on => links != model.definitions().review_links(on),
         CellEdit::ConditionalRules { sheet, rules } if *sheet == on => rules != model.definitions().conditional_rules(on),
@@ -845,6 +847,12 @@ pub(crate) fn append(
     }
     if mode == PasteMode::All {
         append_links(host, source, shape, to, cut, transpose, edits)?;
+        if !cut && source.same_lineage(host.model()) {
+            let places = |at| copied_areas(&[GridArea::cell(at)], shape, to, transpose);
+            if let Some(groups) = crate::sparklines::with_copies(host, shape.bounds.sheet(), to.sheet(), &places)? {
+                edits.push(CellEdit::Sparklines { sheet: to.sheet(), groups });
+            }
+        }
     }
     for (sheet, mut rules) in cf {
         if rules.len() > crate::command::MOST_RULES {

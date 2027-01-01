@@ -146,6 +146,9 @@ pub struct ExternalSheet {
     /// blank and not #REF!: a public workbook that Excel saved holds
     /// `=SUM(F57+F74+[1]Second!F57)` as 0 where the link has `<cell r="F57"/>`.
     pub blanks: BTreeSet<(u32, u32)>,
+    /// The cells whose formula DNA Calc cannot calculate in the open workbook the link reads. A formula that
+    /// reads one cannot be calculated either.
+    pub unsupported: BTreeSet<(u32, u32)>,
 }
 
 /// A workbook's connections and data model, as `xl/connections.xml` and `xl/model/item.data` hold

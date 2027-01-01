@@ -556,3 +556,95 @@ fn a_link_gets_its_whole_range_back_when_the_other_workbook_undoes_a_deletion() 
     }
     assert_eq!(results, [(true, true); 4]);
 }
+
+/// A total over two other workbooks, and one that moved in its own workbook, get their whole ranges back with each Undo there.
+#[test]
+fn a_total_over_two_workbooks_comes_back_with_each_undo_also_after_it_moved() {
+    use calc_host::portability::{HostKind, HostProfile};
+    use calc_host::{Axis, AxisChange, AxisEdit, ProjectionRequest, SkinIntent, automation::HostRuntime};
+    use calc_skin_host::WireSession;
+    use std::{cell::RefCell, rc::Rc, time::Duration};
+
+    // What happens, to sales (0), costs (1) or the summary (2), and what the total is then.
+    enum Step { Delete(usize), Undo(usize), Redo, InsertAbove, DeleteTotal }
+    use Step::*;
+    let cases: [(Vec<Step>, Vec<f64>); 7] = [
+        (vec![Delete(0), Delete(1), Undo(0), Undo(1)], vec![-82., -20., -51. + 62., -51.]),
+        (vec![Delete(0), Delete(1), Undo(1), Undo(0)], vec![-82., -20., -82., -51.]),
+        (vec![Delete(0), InsertAbove, Undo(0)], vec![-82., -82., -51.]),
+        (vec![Delete(0), InsertAbove, Delete(1), Undo(2), Undo(0), Undo(1)], vec![-82., -82., -20., -20., 11., -51.]),
+        (vec![Delete(0), DeleteTotal, Undo(2), Undo(0)], vec![-82., f64::NAN, -82., -51.]),
+        // The formula that Redo enters again was written before.
+        (vec![Delete(0), Undo(0), Undo(2), Redo], vec![-82., -51., f64::NAN, -51.]),
+        (vec![Delete(0), Delete(1), Undo(2), Redo, Undo(0), Undo(1)], vec![-82., -20., f64::NAN, -20., 11., -51.]),
+    ];
+    for (case, (steps, totals)) in cases.into_iter().enumerate() {
+        let runtime = HostRuntime::new();
+        let windows = ["sales.xlsx", "costs.xlsx", "summary.xlsx"].map(|name| {
+            let bytes = Arc::new(MemorySource::new(blank_package()));
+            let session = HostSession::open_named(bytes, &Default::default(), Default::default(), name).unwrap();
+            let id = runtime.adopt(Rc::new(RefCell::new(session)));
+            let window = WireSession::from_host(SkinHost::attach(runtime.clone(), id, false, HostProfile::new(HostKind::local())).unwrap());
+            window.welcome().unwrap();
+            window
+        });
+        let settle = |window: &WireSession| {
+            for _ in 0..100 {
+                if window.tick(Duration::ZERO, 64).is_empty() && !window.host().has_pending_calculation() && !window.has_pending_frame() {
+                    return;
+                }
+            }
+            panic!("window did not settle");
+        };
+        let run = |window: &WireSession, intent| {
+            assert!(window.host().with_session(SelectionCause::Open, |s| s.dispatch(intent).accepted()));
+            settle(window);
+        };
+        let cell = |window: &WireSession, row| {
+            window.host().with_session(SelectionCause::Open, |s| CellKey::new(s.host().sheets()[0].id(), row, 1).unwrap())
+        };
+        let row = |window: &WireSession, change, row| {
+            run(window, SkinIntent::EditAxis(AxisEdit::new(cell(window, 1).sheet(), Axis::Rows, change, row, 1).unwrap()));
+        };
+        for source in &windows[..2] {
+            for (r, text) in [(2, "7"), (3, "13"), (4, "31")] {
+                run(source, SkinIntent::EnterCell { at: cell(source, r), text: text.into() });
+            }
+        }
+        let summary = &windows[2];
+        let original = "=SUM([sales.xlsx]Sheet1!A2:A4)-SUM([costs.xlsx]Sheet1!A2:A4)*2";
+        run(summary, SkinIntent::EnterCell { at: cell(summary, 1), text: original.into() });
+        let mut at = 1;
+        for (index, (step, total)) in steps.iter().zip(totals).enumerate() {
+            match step {
+                Delete(source) => row(&windows[*source], AxisChange::Delete, 4),
+                Undo(2) => {
+                    run(summary, SkinIntent::Undo);
+                    at = 1;
+                }
+                Redo => run(summary, SkinIntent::Redo),
+                Undo(source) => run(&windows[*source], SkinIntent::Undo),
+                InsertAbove => {
+                    row(summary, AxisChange::Insert, 1);
+                    at = 2;
+                }
+                DeleteTotal => row(summary, AxisChange::Delete, 1),
+            }
+            settle(summary);
+            if total.is_nan() {
+                continue;
+            }
+            summary.host().with_session(SelectionCause::Open, |s| {
+                let page = calc_host::project(s.host(), &ProjectionRequest { cells: vec![cell_of(s, at)] }).unwrap();
+                let shown = calc_host::shown_formula(s.host().model(), cell_of(s, at)).unwrap();
+                assert_eq!(page.cells()[0].value().shown().and_then(|value| value.as_number()), Some(total), "case {case}, step {index}: {shown}");
+                if index + 1 == steps.len() {
+                    assert_eq!(shown, original, "case {case}");
+                }
+            });
+        }
+    }
+    fn cell_of(session: &HostSession, row: u32) -> CellKey {
+        CellKey::new(session.host().sheets()[0].id(), row, 1).unwrap()
+    }
+}

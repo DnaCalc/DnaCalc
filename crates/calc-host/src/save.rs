@@ -362,7 +362,7 @@ pub(crate) fn prepare_save_operation(
     let effective = effective_save_policy(host, policy);
     prepare_image(
         &host.loaded,
-        &host.model,
+        &crate::linked_books::to_save(host),
         &host.engine,
         &host.axis_edits,
         host.own_calc_mode(),

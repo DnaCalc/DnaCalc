@@ -39,7 +39,7 @@ output. `dnacalc --help` lists all options.
 
 | To | Run |
 |---|---|
-| see everything a file holds, one line a cell | `dnacalc text book.xlsx` |
+| see what a file holds as lines of text: cells with their saved results, names, filters, hidden rows and columns, validation rules, links, scenarios and macros | `dnacalc text book.xlsx` |
 | read cells, calculated now | `dnacalc get book.xlsx A1 'My Sheet'!B2 --json` |
 | change cells and save a new file | `dnacalc set book.xlsx B2 1200 C2 '=B2*1.15' --out new.xlsx --json` |
 | keep the macros of a workbook | end the `--out` name in `.xlsm`: an `.xlsx` holds none, and the report then says `macros_left_out` |
@@ -51,12 +51,16 @@ output. `dnacalc --help` lists all options.
 ## Rules
 
 - A cell without a sheet name is on the first sheet. Quote a sheet name with spaces for the shell too: `"'My Sheet'!B2"`.
-- `set` takes each entry as a person types it: `=SUM(A1:A9)` is a formula, `12%` a percentage, `'007` text. Formulas are in English with
-  commas, unless `--locale` says otherwise.
+- `set` takes each entry as a person types it: `=SUM(A1:A9)` is a formula, `12%` a percentage, `'007` text. Formulas are always in English,
+  with commas between arguments and a point in numbers. `--locale de-DE` changes how a typed number or date is read and how results are
+  shown, not how a formula is written: `=SUM(1,5)` has two arguments there too.
+- Without `--locale` these commands read and show numbers as in US English, whatever the computer's own region is, so that a script gives
+  the same result everywhere. `dnacalc tui` follows the computer's region. Give both the same `--locale` when a person works in one and you in the other.
 - Without `--out` nothing is saved. Write to a new file, look at the result, and then replace the original if you were asked to.
 - Files written by openpyxl or similar libraries hold formulas without values. Run `recalc` on them before anything reads the values.
 - Exit code 0: done. 1: done, but some cells differ or could not be calculated; `dnacalc diff book.xlsx --json` names
   them. 2: refused, with the reason.
+- `diff` compares every cell that a formula fills. A formula whose result spills counts once, and `spilled` names its cells that differ.
 - `refused` counts formulas that DNA Calc does not calculate. Report them. Do not write a value of your own in their place.
 - Macros are off. Turn them on with `--macro-level guarded` only when the task needs the macro and the user trusts the file.
 - After a change, `get` the cells that depend on it and tell the user their old and new values.
@@ -69,6 +73,10 @@ This shows the changes of a workbook cell by cell in `git diff`, `git log -p` an
 git config --global diff.dnacalc.textconv "dnacalc text"
 echo '*.xls[xmb] diff=dnacalc' >> .gitattributes
 ```
+
+Colors, fonts, number formats, conditional formats, charts, pictures, comments and page setup are not in these lines, so two files with the
+same lines can still look or print differently. The workbook's text table can also keep a text that no cell uses any more.
+Before a workbook with something confidential goes out, write what may be seen to a new file.
 
 Where git still says "Binary files differ", it runs no such programs. Compare the two texts yourself:
 

@@ -947,6 +947,7 @@ name = "calc-hosting-ffi"
 version = "0.3.0"
 dependencies = [
  "calc-com-host",
+ "calc-doc",
  "calc-doc-model",
  "calc-ffi-formulas",
  "calc-ffi-functions",

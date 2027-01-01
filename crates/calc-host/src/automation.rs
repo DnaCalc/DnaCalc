@@ -84,7 +84,7 @@ mod form_design;
 pub(crate) mod macro_code;
 pub(crate) mod macro_editor;
 mod module_text;
-mod link_values;
+pub(crate) mod link_values;
 mod local_text;
 mod mail_links;
 mod more_members;

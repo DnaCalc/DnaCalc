@@ -1656,6 +1656,7 @@ impl HostSession {
             lost: taken.cells().collect(),
             taken,
             rounded: false,
+            links: Vec::new(),
         });
     }
 
@@ -1667,6 +1668,20 @@ impl HostSession {
     /// The selection `sheet` gets when it is next activated.
     pub(crate) fn remember_selection(&self, sheet: SheetId, selection: Selection) {
         self.view.borrow().borrow_mut().remembered.insert(sheet, selection);
+    }
+
+    /// Selects the cell that was active when the file was saved, on the sheet that was, or on the first visible sheet.
+    pub fn select_saved(&mut self) {
+        let host = self.host();
+        let shown = |id: &SheetId| host.sheets().iter().any(|sheet| sheet.id() == *id && sheet.visibility() == crate::SheetVisibility::Visible);
+        let at = host.loaded().active_sheet().filter(shown).and_then(|sheet| {
+            let (row, column) = host.sheet_view(sheet)?.active_cell.unwrap_or((1, 1));
+            CellKey::new(sheet, row, column).ok()
+        });
+        match at {
+            Some(at) => drop(self.dispatch(SkinIntent::Select(Selection::cell(at)))),
+            None => self.select_default(),
+        }
     }
 
     /// Sets the clock NOW and TODAY read ([`HostState::set_clock`]).
@@ -1837,7 +1852,6 @@ impl HostSession {
         policy: &SavePolicy,
         context: crate::ExcelSaveContext<'_>,
     ) -> Result<crate::OrdinarySave, SaveFailed> {
-        self.trim_links();
         let save_copy = context.operation == crate::SaveOperation::SaveCopyAs;
         let demand = self.normalize_save_context(context)?;
         let mut policy = policy.clone();
@@ -2117,6 +2131,24 @@ impl HostSession {
         typed: &mut IntentReceipt,
     ) -> Option<IntentReceipt> {
         self.grow_table(entered, Some(entry), typed)
+    }
+
+    /// Let the table beside `entered` take in those cells, which a program has just given values, as
+    /// [`SkinIntent::EnterValues`] does.
+    pub fn grow_table_beside(&mut self, entered: GridArea) {
+        let mut receipt = IntentReceipt {
+            ingress: CommandIngress::Automation,
+            seq: self.next_seq,
+            parent: None,
+            error: None,
+            committed: None,
+            recalc: None,
+            revision: self.host.revision(),
+            deltas: 0,
+        };
+        if self.any_filled(&[entered]) {
+            self.grow_table(entered, None, &mut receipt);
+        }
     }
 
     /// The cells of `entered` outside the table it starts in, which a table may take in once something stands there. A
@@ -3933,6 +3965,14 @@ impl HostSession {
                     .or_else(|| Some(format!("{equals}{}", numbered.as_deref()?)));
                 CellEdit::SetName { name, scope, formula: Some(written.unwrap_or(formula)) }
             }
+            CellEdit::Controls { sheet, mut controls } => {
+                for text in controls.iter_mut().flat_map(|control| [&mut control.link, &mut control.range]).flatten() {
+                    if let Some(numbered) = crate::between_books::with_link_numbers(model, text, calc_doc_model::NameScope::Sheet(sheet)) {
+                        *text = numbered;
+                    }
+                }
+                CellEdit::Controls { sheet, controls }
+            }
             edit => edit,
         }
     }
@@ -4396,6 +4436,7 @@ impl HostSession {
                 lost: taken.cells().collect(),
                 taken,
                 rounded: false,
+                links: Vec::new(),
             });
             moves.extend(unit.coordinates);
             if let Some(chosen) = unit.selection {
@@ -4653,6 +4694,7 @@ impl HostSession {
             lost: taken.cells().collect(),
             taken,
             rounded: false,
+            links: Vec::new(),
         });
         if let Some(before) = earlier {
             let step = self.history.step();
@@ -4708,7 +4750,9 @@ impl HostSession {
         let filled = self.filled_by_new_rows(edits);
         let base = self.host.revision();
         self.host.replaying = shown.is_some();
-        let committed = dispatch_slice(&mut self.host, base, edits);
+        let mut moving: Vec<SheetId> = edits.iter().filter_map(|edit| if let CellEdit::Axis(edit) = edit { Some(edit.sheet()) } else { None }).collect();
+        moving.dedup();
+        let committed = self.moving_controls(&moving, |session| dispatch_slice(&mut session.host, base, edits));
         self.host.replaying = false;
         let committed = committed.map_err(IntentError::Command)?;
         self.unshown.extend(filled);
@@ -4865,6 +4909,7 @@ impl HostSession {
             taken: Default::default(),
             lost: Vec::new(),
             rounded: false,
+            links: Vec::new(),
         });
         self.after_commit(receipt, None);
         Ok(())
@@ -5003,7 +5048,11 @@ impl HostSession {
         let committed = if let Some(source) = &source {
             crate::command::restore_package_source(&mut self.host, &model, source)
         } else {
-            crate::command::restore(&mut self.host, &model, way.clone(), shown[0])
+            let same = self.host.axis_edits.iter().zip(&way.axis_edits).take_while(|(now, then)| now == then).count();
+            let apart = self.host.axis_edits[same..].iter().chain(&way.axis_edits[same..]);
+            let sheets: BTreeSet<SheetId> = apart.map(|edit| edit.sheet()).collect();
+            let sheets: Vec<SheetId> = sheets.into_iter().collect();
+            self.moving_controls(&sheets, |session| crate::command::restore(&mut session.host, &model, way.clone(), shown[0]))
         }
         .map_err(IntentError::Command)?;
         if self.host.calc_mode() == calc_doc::CalcMode::Manual {

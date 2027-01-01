@@ -63,6 +63,10 @@ pub fn define(engine: &Engine, name: &str, function: Rc<dyn UserFunction>) -> Do
     CallableTable::new()
         .register(name, function.clone())
         .map_err(refused)?;
+    let built_in = calc_func::catalogue().resolve_surface(calc_func::Notation::Call, &name.to_uppercase());
+    if built_in.is_ok() {
+        return Err(bad(format!("{name} is a worksheet function of Excel, which a formula would call instead: give yours another name")));
+    }
     if engine.calculating() {
         return Err(bad("the engine is calculating"));
     }

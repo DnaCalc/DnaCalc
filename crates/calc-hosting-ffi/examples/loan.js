@@ -1,10 +1,10 @@
 // A workbook as the model, a function of ours in it, its formula looked into, and Excel's object model for the looks. The same as
 // loan.c, loan.py and Loan/Program.cs.
 import { writeFile } from "node:fs/promises";
-import { Engine } from "dnacalc";
+import { CellError, Engine } from "dnacalc";
 
 const engine = new Engine();
-engine.define("RATE_FOR", (score) => (score >= 700 ? 0.0925 : 0.115));
+engine.define("RATE_FOR", (score) => (typeof score !== "number" ? CellError.NA : score >= 700 ? 0.0925 : 0.115));
 
 const book = engine.newWorkbook();
 book.set("A1:B3", [["Amount", 250_000], ["Months", 240], ["Score", 712]]);

@@ -379,9 +379,7 @@ impl WorkbookEvents {
             self.project.draw_sheet_controls(module, known)
         })?;
         for control in &mut drawing.controls {
-            let place = places.iter().find(|(name, _)| name.eq_ignore_ascii_case(&control.name));
-            // The controls keep their places as Single. One without a place in the file was moved before it was made.
-            control.moved = place.is_none_or(|(_, place)| place.iter().zip(control.place).any(|(own, now)| (own - f64::from(now)).abs() > 0.1));
+            control.moved = !crate::stands_in_file(places, &control.name, control.place);
         }
         Some((drawing, copied))
     }
