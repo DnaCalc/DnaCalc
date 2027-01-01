@@ -23,7 +23,7 @@
 .dna-board-gap { flex: 1; }
 .dna-board-more { color: var(--dna-ink-2); font-variant-numeric: tabular-nums; }
 .dna-workbook .dna-board .dna-board-chip { border-radius: 1rem; border-color: var(--dna-accent-ink); }
-.dna-board-note { margin: 0; padding: 0.6rem 0.8rem; color: var(--dna-ink-2); }
+.dna-board-note, .dna-board-waits { margin: 0; padding: 0.6rem 0.8rem; color: var(--dna-ink-2); }
 .dna-board-card-menu { position: relative; }
 .dna-board-card-menu > summary {
     padding: 0.25rem 0.6rem;
@@ -211,6 +211,7 @@
 .dna-row-fields { display: grid; gap: 0.5rem; }
 .dna-row-field { display: grid; gap: 0.15rem; padding-inline-start: 0.5rem; border-inline-start: 3px solid transparent; }
 .dna-row-field > span { color: var(--dna-ink-2); font-size: 0.8rem; }
+.dna-row-field textarea { width: 100%; resize: vertical; font: inherit; }
 .dna-row-field :is(input[type="text"], select) { width: 100%; min-height: 1.75rem; }
 .dna-row-field input[type="checkbox"] { justify-self: start; }
 .dna-row-field output { min-height: 1.4rem; font-variant-numeric: tabular-nums; }

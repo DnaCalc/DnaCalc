@@ -530,6 +530,8 @@ pub struct CopySnapshot {
     /// The cells whose format shows a date or a time.
     shown: BTreeMap<CellKey, FillShown>,
     spills: Vec<GridArea>,
+    /// What had moved in the workbook until then.
+    moves: Vec<calc_fml::reference::StructuralEdit>,
     /// The results that the values came from.
     results: calc_engine::contract::ReadViewId,
 }
@@ -538,6 +540,12 @@ impl CopySnapshot {
     /// Whether nothing of the workbook changed since the copy, no result either.
     pub(crate) fn is_as_copied(&self, host: &HostState) -> bool {
         Arc::ptr_eq(&self.model, &host.model) && self.results == host.engine.result_view()
+    }
+
+    /// Where the copied cell `at` of the workbook of `host` stands now: `None` when it was deleted since.
+    pub(crate) fn stands_at(&self, host: &HostState) -> impl Fn(CellKey) -> Option<CellKey> + use<> {
+        let moves = crate::command::moves_between(&self.moves, &host.moves);
+        move |at| moves.iter().try_fold(at, |at, change| change.cell(at))
     }
 
     /// Whether the cells are of the workbook `host` holds.
@@ -712,6 +720,7 @@ impl CopySnapshot {
             styles,
             shown,
             spills: spill_areas(host).collect(),
+            moves: host.moves.clone(),
             results: host.engine.result_view(),
         })
     }
@@ -740,6 +749,26 @@ impl CopySnapshot {
 
     pub(crate) fn shape(&self) -> &CopyShape {
         &self.shape
+    }
+
+    /// The cells of `target` that take a copied formula which fills more than its own cell, each such formula's own first.
+    pub(crate) fn spilled_in(&self, target: GridArea) -> Vec<Vec<CellKey>> {
+        let (rows, columns) = self.shape.size();
+        let mut found = Vec::new();
+        for spill in self.spills.iter().filter(|area| area.cell_count() > 1 && area.sheet() == self.area().sheet()) {
+            let places = || (0..rows).flat_map(|row| (0..columns).map(move |column| (row, column)));
+            if !places().any(|(row, column)| self.shape.source(row, column) == spill.first()) {
+                continue;
+            }
+            let parts: Vec<_> = places().filter(|&(row, column)| spill.contains(self.shape.source(row, column))).collect();
+            for down in (0..target.row_count()).step_by(rows as usize) {
+                for along in (0..target.column_count()).step_by(columns as usize) {
+                    let at = |&(row, column): &(u32, u32)| CellKey::new(target.sheet(), target.first().row() + down + row, target.first().column() + along + column).ok();
+                    found.push(parts.iter().filter_map(at).collect());
+                }
+            }
+        }
+        found
     }
 
     /// The bounds of the cells that were copied, whole columns and rows included.
@@ -1849,6 +1878,14 @@ pub(crate) fn move_outside_references(
             }
         }
     }
+    // A what-if table follows its input cells too. They stand on its own worksheet, so one that leaves it is lost.
+    for held in definitions.data_tables().iter().filter(|held| !from.contains(held.area().first()) && held.area().sheet() == from.sheet()) {
+        let moved = held.moved(Some, |at| moving.cell(at).filter(|to| to.sheet() == at.sheet()));
+        edits.extend(moved.filter(|moved| moved != held).map(CellEdit::SetDataTable));
+    }
+    crate::tables::kept_formulas_follow(host, &[from, to], edits, |at, formula| {
+        Ok(calc_engine::move_references(model, formula, at, moving).map(|formula| formula.text().to_string_lossy()))
+    })?;
     // Definition edits rebind their graph users through scoped name watches.
     let mut moved_names: Vec<(String, calc_doc_model::NameScope, String)> = Vec::new();
     for name in definitions.name_table().definitions() {

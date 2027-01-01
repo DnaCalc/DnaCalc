@@ -124,6 +124,17 @@ fn quick_sort(session: Session, descending: bool) -> Result<(), String> {
         return Ok(());
     }
 
+    // One cell of a list with a filter: the filter's range, and no row under or beside it.
+    let listed = match untrack(|| session.worksheet_geometry()) {
+        crate::Live::Ready(shown) => shown.body.auto_filter_areas.into_iter().find(|Area(from, to)| {
+            (from.0, from.1) == (first.0, first.1) && (from.2..=to.2).contains(&first.2) && (from.3..=to.3).contains(&first.3)
+        }),
+        _ => None,
+    };
+    if let Some(area) = listed {
+        return sort_column(session, target, area, descending);
+    }
+
     // When only a cell was selected, confirm the expanded region and the
     // header choice in Sort before offering the same review as an explicit range.
     let stamp = session.stamp();

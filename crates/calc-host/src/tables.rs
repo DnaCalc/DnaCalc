@@ -658,6 +658,44 @@ fn column_formulas_follow(host: &HostState, tables: &mut [Table], own: usize, ce
     }
     Ok(())
 }
+/// Lets what the tables keep of their own follow cells that move elsewhere on the worksheets: the formulas of their
+/// calculated columns, which new rows get, and those of a total row that is switched off (Excel 16.0.20729, 1 January
+/// 2027). `follow` gives the new text of a formula in a cell, or nothing where it stays; the tables in `moved` went
+/// along with the cells and are right already.
+pub(crate) fn kept_formulas_follow(
+    host: &HostState,
+    moved: &[GridArea],
+    edits: &mut Vec<CellEdit>,
+    mut follow: impl FnMut(CellKey, &FormulaText) -> Result<Option<String>, String>,
+) -> Result<(), String> {
+    let held = edits.iter().rposition(|edit| matches!(edit, CellEdit::Tables(_)));
+    let mut tables = match held.map(|at| &edits[at]) {
+        Some(CellEdit::Tables(tables)) => tables.clone(),
+        _ => host.model().definitions().tables().to_vec(),
+    };
+    let mut any = false;
+    for table in tables.iter_mut().filter(|table| !moved.iter().any(|area| area.contains(table.area.first()))) {
+        let (first, sheet) = (table.area.first(), table.sheet);
+        let (top, bottom, hidden) = (first.row() + table.header_rows, table.area.last().row(), table.totals_rows == 0);
+        let columns = table.column_formulas.iter_mut().enumerate().map(|(index, slot)| (top, index, slot));
+        let totals = table.totals_formulas.iter_mut().enumerate().filter(|_| hidden).map(|(index, slot)| (bottom, index, slot));
+        for (row, index, slot) in columns.chain(totals) {
+            let Some(source) = slot else { continue };
+            let Ok(at) = CellKey::new(sheet, row, first.column() + index as u32) else { continue };
+            if let Some(next) = follow(at, &formula_text(source.trim_start_matches('='))?)? {
+                *source = next.trim_start_matches('=').to_owned();
+                any = true;
+            }
+        }
+    }
+    if any {
+        match held {
+            Some(at) => edits[at] = CellEdit::Tables(tables),
+            None => edits.push(CellEdit::Tables(tables)),
+        }
+    }
+    Ok(())
+}
 fn relocated(host: &HostState, source: &str, from: CellKey, to: CellKey) -> Result<String, String> {
     let source = source.trim_start_matches('=');
     if from == to {
@@ -2164,6 +2202,73 @@ fn column_rules(host: &HostState, old: &Table, bottom: u32) -> Result<Vec<CellEd
         edits.push(CellEdit::ConditionalRules { sheet: old.sheet, rules });
     }
     Ok(edits)
+}
+
+/// Whether a row that an entry form or a card adds to `table` calculates the column `index`: the column has a formula of its
+/// own, or none is recorded and its last rows (five at most) all hold the same one.
+pub fn new_row_calculates(host: &HostState, table: &Table, index: usize) -> bool {
+    table.column_formulas.get(index).is_some_and(Option::is_some) || repeated_formula(host, table, index).is_some()
+}
+
+/// The formula that the last rows of a column without a formula of its own have in common, as the last row holds it.
+fn repeated_formula(host: &HostState, table: &Table, index: usize) -> Option<(CellKey, FormulaText)> {
+    let (first, last) = (table.area.first().row() + table.header_rows, table.area.last().row().checked_sub(table.totals_rows)?);
+    let at = |row| CellKey::new(table.sheet, row, table.area.first().column() + index as u32).ok();
+    let formula = |at: CellKey| match host.model().cell(at) {
+        Some(CellInput::Formula(formula)) if host.model().definitions().array(at).is_none() => Some(formula),
+        _ => None,
+    };
+    if first > last {
+        return None;
+    }
+    let end = at(last)?;
+    let model = formula(end)?;
+    let same = |row| Some(calc_engine::relocate_formula(host.model(), model, end, at(row)?)?.text() == formula(at(row)?)?.text());
+    (first.max(last.saturating_sub(4))..last).all(|row| same(row) == Some(true)).then(|| (end, model.clone()))
+}
+
+/// What the new last row of `table`, which `edits` add and fill, takes from the row above it where the table itself says
+/// nothing: a formula that the column repeats, the number format, and the data validation of a rule that covers only a part
+/// of the column. With `joined` the row was there already and only joined the table; one that was inserted has its format.
+/// A row that a person types under a table is Excel's own case, not this one.
+pub fn new_row_follows(host: &HostState, table: &Table, joined: bool, edits: &mut Vec<CellEdit>) {
+    let last = table.area.last().row() - table.totals_rows;
+    let mut rules = edits.iter().rev().find_map(|edit| match edit {
+        CellEdit::Validations { sheet, rules } if *sheet == table.sheet => Some(rules.clone()),
+        _ => None,
+    }).unwrap_or_else(|| host.model().definitions().validations(table.sheet).to_vec());
+    let held = rules.clone();
+    for index in 0..table.columns.len() {
+        let column = table.area.first().column() + index as u32;
+        let (Ok(like), Ok(at)) = (CellKey::new(table.sheet, last, column), CellKey::new(table.sheet, last + 1, column)) else { continue };
+        if table.column_formulas[index].is_none()
+            && put(edits, at).flatten().is_none()
+            && let Some((from, formula)) = repeated_formula(host, table, index)
+            && let Some(formula) = calc_engine::relocate_formula(host.model(), &formula, from, at)
+        {
+            edits.push(CellEdit::Set { at, input: CellInput::Formula(formula) });
+        }
+        let general = |code: Option<&str>| code.is_none_or(|code| code.eq_ignore_ascii_case("General"));
+        let own = table.column_formats.get(index).copied().flatten()
+            .and_then(|id| host.styles().differential_formats.get(id as usize)).is_some_and(|format| format.number_format.is_some());
+        if joined && !own && general(host.number_format(at)) && !general(host.number_format(like)) {
+            edits.push(CellEdit::SetFormat { at, format: Some(host.cell_style(like)) });
+        }
+        let covers = |rule: &calc_doc_model::Validation, at: CellKey| rule.areas.iter()
+            .any(|&(top, left, bottom, right)| (top..=bottom).contains(&at.row()) && (left..=right).contains(&at.column()));
+        if !rules.iter().any(|rule| covers(rule, at))
+            && let Some(rule) = rules.iter_mut().find(|rule| covers(rule, like))
+        {
+            let longer = rule.areas.iter_mut().find(|area| (area.1, area.2, area.3) == (column, like.row(), column));
+            match longer {
+                Some(area) => area.2 = at.row(),
+                None => rule.areas.push((at.row(), column, at.row(), column)),
+            }
+        }
+    }
+    if rules != held {
+        edits.push(CellEdit::Validations { sheet: table.sheet, rules });
+    }
 }
 
 /// The table that `entered` stands under or beside, and the rows or the columns that would join it: `entered` starts

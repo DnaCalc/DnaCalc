@@ -1000,6 +1000,7 @@
     {"id":"notebook.move-obstruction","args":{},"label":"Review spill obstruction move","enabled_when":"block:notebook && mode:notebook-command && writable"},
     {"id":"notebook.move-up","args":{},"label":"Move cell up","enabled_when":"block:notebook && mode:notebook-command && writable","chords":[{"chord":"Alt+ArrowUp","when":"block:notebook && mode:notebook-command && writable","layer":"view"}]},
     {"id":"notebook.name-output","args":{},"label":"Name formula output","enabled_when":"block:notebook && mode:notebook-command && writable"},
+    {"id":"notebook.name-whole","args":{},"label":"Let the name stand for the whole list","enabled_when":"block:notebook && writable"},
     {"id":"notebook.new-formula","args":{},"label":"New formula","enabled_when":"block:notebook && mode:notebook-command && writable"},
     {"id":"notebook.new-function","args":{},"label":"New function","enabled_when":"block:notebook && mode:notebook-command && writable"},
     {"id":"notebook.next","args":{},"label":"Next cell","enabled_when":"block:notebook && mode:notebook-command","chords":[{"chord":"ArrowDown","when":"block:notebook && mode:notebook-command","layer":"view"},{"chord":"J","when":"block:notebook && mode:notebook-command","layer":"view"}]},

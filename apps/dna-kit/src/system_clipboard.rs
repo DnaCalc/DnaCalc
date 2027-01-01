@@ -263,14 +263,22 @@ pub(crate) fn publish(session: Session, id: u64, areas: Vec<Area>, quiet: bool, 
 }
 
 /// These rows of text go to the system clipboard as the page's copy or cut `id`.
-pub(crate) fn publish_rows(session: Session, id: u64, rows: Vec<Vec<String>>, written: impl FnOnce(String) + 'static) {
+pub(crate) fn publish_rows(session: Session, id: u64, mut rows: Vec<Vec<String>>, written: impl FnOnce(String) + 'static) {
     let Some(bridge) = bridge(session) else { return };
     let text = copy_text(&rows);
+    // The line for hidden rows is of the text alone.
+    rows.retain(|row| !row.is_empty());
     (bridge.write)(Output { id, text: text.clone(), rows }, Box::new(move |taken| {
         if taken {
             written(text);
         }
     }));
+}
+
+/// Whether `written` is the text we wrote beside the table with these `rows`: it can have one more line, for hidden rows.
+pub(crate) fn is_text_of(written: &str, rows: &[Vec<String>]) -> bool {
+    let text = copy_text(rows);
+    written == text || written.strip_prefix("\r\n") == Some(&text)
 }
 
 const ROWS: u32 = 1_048_576;
@@ -324,6 +332,12 @@ fn shown_bands(bands: Vec<(u32, u32)>, hidden: &[(u32, u32)]) -> Vec<(u32, u32)>
         }
     }
     shown
+}
+
+/// Whether hidden rows come before the first of `bands` that shows.
+fn begins_hidden(bands: Vec<(u32, u32)>, hidden: &[(u32, u32)]) -> bool {
+    let first = bands.first().map(|band| band.0);
+    shown_bands(bands, hidden).first().is_some_and(|band| Some(band.0) != first)
 }
 
 /// The hidden rows and the hidden columns of a sheet.
@@ -383,7 +397,22 @@ fn read_cells(
     // Excel gives another program only the cells that are not hidden.
     session.ask_once(query::Geometry { sheet: calc_skin::grid::Sheet(slot, generation) }, move |answer| {
         match answer {
-            Ok(answer) => read_shown(session, &placed, hidden_bands(&answer.body), done),
+            Ok(answer) => {
+                // Excel's text has one empty line for hidden rows before the first that shows, and none for rows that a
+                // filter hides (Excel 16.0.20729, 1 January 2027).
+                let filtered = !answer.body.filtered_headers.is_empty();
+                let hidden = hidden_bands(&answer.body);
+                let bands = crate::dialogs::axis_size::area_bands(&placed, true);
+                let line = !filtered && begins_hidden(bands, &hidden[0]);
+                read_shown(session, &placed, hidden, move |rows| {
+                    done(rows.map(|mut rows| {
+                        if line {
+                            rows.insert(0, Vec::new());
+                        }
+                        rows
+                    }));
+                });
+            }
             Err(refusal) => done(Err(crate::refusal_text(refusal))),
         }
     });
@@ -401,7 +430,8 @@ fn read_shown(
     let row_bands = shown_bands(crate::dialogs::axis_size::area_bands(placed, true), &hidden_rows);
     let column_bands = shown_bands(crate::dialogs::axis_size::area_bands(placed, false), &hidden_columns);
     if row_bands.is_empty() || column_bands.is_empty() {
-        return done(Ok(Vec::new()));
+        // Cells that are all hidden give the text of one empty cell (Excel 16.0.20729, 1 January 2027).
+        return done(Ok(vec![vec![String::new()]]));
     }
     let count = |bands: &[(u32, u32)]| bands.iter().map(|(a, b)| (b - a + 1) as usize).sum::<usize>();
     let (rows, columns) = (count(&row_bands), count(&column_bands));
@@ -519,6 +549,17 @@ mod tests {
         let hidden: Vec<_> = (1..=500_000).map(|row| (row * 2, row * 2)).collect();
         let areas: Vec<_> = (0..8192).map(|row| (row * 2 + 1, row * 2 + 1)).collect();
         assert_eq!(shown_bands(areas.clone(), &hidden), areas);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn hidden_rows_before_the_first_one_that_shows_are_one_line() {
+        assert!(begins_hidden(vec![(1, 3)], &[(1, 2)]));
+        assert!(!begins_hidden(vec![(1, 3)], &[(2, 2)]));
+        assert!(!begins_hidden(vec![(1, 3)], &[(1, 3)]));
+        let row = vec!["23".to_owned(), "z".to_owned()];
+        assert_eq!(copy_text(&[Vec::new(), row.clone()]), "\r\n23\tz\r\n");
+        assert!(is_text_of("\r\n23\tz\r\n", &[row.clone()]) && is_text_of("23\tz\r\n", &[row]));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

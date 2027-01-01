@@ -8,7 +8,7 @@ use calc_skin::grid::{Direction, Key};
 use calc_skin::query;
 use dna_skin_runtime::client::Client;
 use dna_skin_runtime::commands::InputMode;
-use dna_skin_runtime::movement::{rectangle, step};
+use dna_skin_runtime::movement::{next_cell, rectangle};
 
 /// The reference that the arrow keys move, and where it stands in the draft.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -151,13 +151,9 @@ impl Window {
             });
             return true;
         }
-        let (rows, columns) = match direction {
-            Direction::Up => (-1, 0),
-            Direction::Down => (1, 0),
-            Direction::Left => (0, -1),
-            Direction::Right => (0, 1),
-        };
-        self.point_to(from, step(from.cursor, rows, columns), extend);
+        let Some(layout) = self.layout() else { return true };
+        // Past hidden rows and columns, as in Excel.
+        self.point_to(from, next_cell(from.cursor, direction, &layout.metrics, &layout.merges), extend);
         true
     }
 

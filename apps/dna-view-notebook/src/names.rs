@@ -166,13 +166,53 @@ pub(super) fn name_output(state: State, name: String) -> Result<(), String> {
             formula,
         }
     };
+    let renamed = match &action {
+        NameChange::Rename { name, to } => Some((name.clone(), to.clone())),
+        _ => None,
+    };
+    let before = item.clone();
     item.output_name = (!name.is_empty()).then_some(name);
-    let mut batch = state.prepare_batch(
-        &snapshot,
-        &chain,
-        vec![change(action)],
-        "Name Notebook output",
-    )?;
+    let send = move |snapshot: &Snapshot, chain: &Chain, changes| {
+        let mut batch = state.prepare_batch(snapshot, chain, changes, "Name Notebook output")?;
+        pin_workbook_revision(state.session, snapshot, &mut batch)?;
+        state.send(batch, |_| {});
+        Ok::<_, String>(())
+    };
+    let Some(((from, to), at)) = renamed.zip(snapshot.source(before.id).and_then(first_cell)) else {
+        return send(&snapshot, &chain, vec![change(action)]);
+    };
+    super::prose_links::rename(&mut chain, &from, &to);
+    // The label beside the formula says the same as the name.
+    state.label_of(&before, at, move |label| {
+        let label = label.map(|at| Change::Model(ModelChange::Enter { at, text: format!("'{}", to.replace('_', " ")), over: false }));
+        let changes = [change(action)].into_iter().chain(label).collect();
+        dna_kit::changes::told(state.session, send(&snapshot, &chain, changes));
+    });
+    Ok(())
+}
+
+/// A name that stands for the first value of a result alone, when the result has become a list.
+pub(super) fn for_one(state: State, id: AnchorId, at: Key) -> Memo<bool> {
+    let names = state.session.following::<query::DefinedName>();
+    Memo::new(move |_| {
+        let Some(name) = own_name(state, id) else { return false };
+        matches!(names.at(Some(query::DefinedName { scope: NameScope::Workbook, name })),
+            Live::Ready(answer) if matches!(&answer.body.source, Some(SourceRef::Cells { areas, .. }) if *areas == [Area(at, at)]))
+    })
+}
+
+fn own_name(state: State, id: AnchorId) -> Option<String> {
+    let snapshot = state.snapshot().ok()?;
+    snapshot.chain.cells.iter().find(|item| item.id == id && item.owns_cell())?.output_name.clone()
+}
+
+/// Lets the name of a result stand for the whole list that the result has become.
+pub(super) fn name_whole(state: State, id: AnchorId) -> Result<(), String> {
+    let snapshot = state.snapshot()?;
+    let name = untrack(|| own_name(state, id)).ok_or("This result has no name.")?;
+    let at = snapshot.source(id).and_then(first_cell).ok_or("The worksheet source is unavailable.")?;
+    let sheet = author::sheet_name(state.session, Sheet(at.0, at.1))?;
+    let mut batch = state.prepare_batch(&snapshot, &snapshot.chain, vec![author::define(&name, &sheet, at, 1, true)], "Name the whole Notebook result")?;
     pin_workbook_revision(state.session, &snapshot, &mut batch)?;
     state.send(batch, |_| {});
     Ok(())

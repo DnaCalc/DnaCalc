@@ -25,7 +25,7 @@ pub(crate) fn bar(session: Session, state: State, reading: Reading) -> impl Into
     let own = Memo::new(move |_| reading.read.with(|read| read.as_ref().map(|read| read.source.name.clone())));
     // The choices are made anew for another list or other columns, and stay while cards move.
     let read = Memo::new(move |_| reading.read.with(|read| read.as_ref().map(|read| {
-        (read.source.name.clone(), read.source.columns.clone(), read.facts.iter().map(|fact| (fact.date, fact.lanes(), fact.number())).collect::<Vec<_>>())
+        (read.source.name.clone(), read.source.columns.clone(), read.facts.iter().map(|fact| (fact.date, fact.lanes(), fact.adds())).collect::<Vec<_>>())
     })));
     let search = NodeRef::<leptos::html::Input>::new();
     Effect::new(move |before: Option<u32>| {
@@ -58,8 +58,9 @@ pub(crate) fn bar(session: Session, state: State, reading: Reading) -> impl Into
                     }>
                         {move || lists.get().into_iter().map(|(name, _)| {
                             let selected = own.get().as_ref() == Some(&name);
-                            view! { <option value=name.clone() selected=selected>{name.clone()}</option> }
+                            view! { <option value=name.clone() prop:selected=selected>{name.clone()}</option> }
                         }).collect_view()}
+                        {move || reading.gone.get().map(|name| view! { <option value=name.clone() prop:selected=true>{name.clone()}</option> })}
                         <option value="">"New list…"</option>
                     </select>
                 </label>
@@ -102,14 +103,20 @@ fn choices(session: Session, state: State, reading: Reading) -> impl IntoView {
     let Read { source, facts, .. } = now(reading)?;
     let axes: Vec<_> = facts.iter().enumerate().filter(|(_, fact)| fact.date || fact.different <= model::VALUES)
         .map(|(column, fact)| (column, value(&source, column, fact))).collect();
-    let numbers: Vec<_> = model::numbers(&facts).into_iter().map(|column| source.columns[column].clone()).collect();
     let plan = reading.plan;
+    // The column that is added up is always among them.
+    let mut numbers = model::numbers(&facts);
+    if let Some(own) = plan.with_untracked(|plan| plan.as_ref().and_then(|plan| plan.total)) && !numbers.contains(&own) {
+        numbers.push(own);
+        numbers.sort_unstable();
+    }
+    let numbers: Vec<_> = numbers.into_iter().map(|column| source.columns[column].clone()).collect();
     let lanes = Memo::new(move |_| plan.with(|plan| plan.as_ref().map(|plan| plan.lanes)));
     let bands = Memo::new(move |_| plan.with(|plan| plan.as_ref().and_then(|plan| plan.bands)));
     let options = move |axes: Vec<(usize, (String, String))>, chosen: Memo<Option<model::Axis>>, without: Option<Memo<Option<model::Axis>>>| move || {
         axes.iter().filter(|(column, _)| without.is_none_or(|without| without.get().is_none_or(|axis| axis.column != *column)))
             .map(|(column, (value, text))| view! {
-                <option value=value.clone() selected=chosen.get().is_some_and(|axis| axis.column == *column)>{text.clone()}</option>
+                <option value=value.clone() prop:selected=chosen.get().is_some_and(|axis| axis.column == *column)>{text.clone()}</option>
             }).collect_view()
     };
     let (for_lanes, for_bands, for_total) = (source.clone(), source.clone(), source.clone());
@@ -123,7 +130,7 @@ fn choices(session: Session, state: State, reading: Reading) -> impl IntoView {
                 state.overview.set(false);
                 state.set(session, &for_lanes, |setting| { setting.lanes = named; setting.added.clear(); });
             }>
-                {move || lanes.get().is_none().then(|| view! { <option value="" selected=true>"Choose a column"</option> })}
+                {move || lanes.get().is_none().then(|| view! { <option value="" prop:selected=true>"Choose a column"</option> })}
                 {options(axes.clone(), lanes, None)}
             </select>
         </label>
@@ -132,7 +139,7 @@ fn choices(session: Session, state: State, reading: Reading) -> impl IntoView {
                 let named = named(&event_target_value(&event));
                 state.set(session, &for_bands, |setting| setting.bands = named);
             }>
-                <option value="" selected=move || bands.get().is_none()>"None"</option>
+                <option value="" prop:selected=move || bands.get().is_none()>"None"</option>
                 {options(axes, bands, Some(lanes))}
             </select>
         </label>
@@ -145,7 +152,7 @@ fn choices(session: Session, state: State, reading: Reading) -> impl IntoView {
                     <option value="">"None"</option>
                     {numbers.into_iter().map(|name| {
                         let own = name.clone();
-                        view! { <option value=name.clone() selected=move || total.get().as_ref() == Some(&own)>{name.clone()}</option> }
+                        view! { <option value=name.clone() prop:selected=move || total.get().as_ref() == Some(&own)>{name.clone()}</option> }
                     }).collect_view()}
                 </select>
             </label>
@@ -164,7 +171,7 @@ fn fields(session: Session, state: State, reading: Reading) -> impl IntoView {
     let set = move |change: Box<dyn FnOnce(&mut crate::state::Setting)>| source.with_value(|source| state.set(session, source, change));
     let titles = columns.iter().map(|(column, name)| {
         let column = *column;
-        view! { <option value=name.clone() selected=move || title.get() == Some(column)>{name.clone()}</option> }
+        view! { <option value=name.clone() prop:selected=move || title.get() == Some(column)>{name.clone()}</option> }
     }).collect_view();
     let boxes = columns.into_iter().map(|(column, name)| view! {
         <label class="dna-board-check"><input type="checkbox" data-board-field=name.clone() disabled=move || { title.get() == Some(column) }

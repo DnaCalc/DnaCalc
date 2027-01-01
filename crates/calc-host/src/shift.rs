@@ -328,9 +328,26 @@ fn prepare_shift(
             }
         }
     }
+    // The looks of parts of a text go with it.
+    let texts: BTreeMap<_, _> = model
+        .definitions()
+        .text_sources()
+        .iter()
+        .filter(|(at, _)| tail.contains(**at) && matches!(model.cell(**at), Some(CellInput::Text(_))))
+        .filter_map(|(at, look)| Some((edit.cell(*at)?, look.clone())))
+        .collect();
+    if !texts.is_empty() {
+        edits.push(CellEdit::TextSources(texts));
+    }
     // A what-if table outside the shifted cells follows its input cell, or loses it.
     for held in model.definitions().data_tables().iter().filter(|held| held.area().sheet() == area.sheet()) {
         edits.extend(held.moved(Some, |at| edit.cell(at)).filter(|moved| moved != held).map(CellEdit::SetDataTable));
+    }
+    // A table's own command keeps its formulas itself.
+    if !of_table {
+        crate::tables::kept_formulas_follow(host, &[], &mut edits, |at, formula| {
+            calc_engine::shift_formula(model, &formula.text().to_string_lossy(), at, area, down, insert, false).map_err(str::to_owned)
+        })?;
     }
     for name in model.definitions().name_table().definitions() {
         let sheet = match name.scope {
@@ -635,6 +652,20 @@ pub(crate) fn sorted_objects(
     }
     if charts != definitions.charts(sheet) {
         edits.push(CellEdit::Charts { sheet, charts });
+    }
+    // What a scenario changes goes with its row (Excel 16.0.20729, 1 January 2027).
+    if let Some(held) = definitions.scenarios(sheet) {
+        let mut records = held.clone();
+        for input in records.entries.iter_mut().flat_map(|entry| &mut entry.inputs).filter(|input| data.contains(input.at)) {
+            let (row, column) = (input.at.row(), input.at.column());
+            if let Some(now) = lines.get(if across { &column } else { &row }) {
+                let (row, column) = if across { (row, *now) } else { (*now, column) };
+                input.at = CellKey::new(sheet, row, column).map_err(|error| format!("{error:?}"))?;
+            }
+        }
+        if records != *held {
+            edits.push(CellEdit::Scenarios { sheet, records: Some(records) });
+        }
     }
     Ok(edits)
 }

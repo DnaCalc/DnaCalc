@@ -265,6 +265,8 @@ mod history;
 mod project;
 mod recalc;
 mod response;
+mod reset;
+pub use reset::reset_inputs;
 mod trials;
 mod save;
 mod save_calculation;
@@ -395,7 +397,7 @@ pub use calc_engine::contract::{AsyncDisposition, AsyncRejection, AsyncToken, Re
 
 mod table_formats;
 mod tables;
-pub use tables::{TableChange, TableTyping, follow_edges, in_total_row, total_choices, totals_give_way};
+pub use tables::{TableChange, TableTyping, follow_edges, in_total_row, new_row_calculates, new_row_follows, total_choices, totals_give_way};
 /// DrawingML colour modifiers.
 pub mod shape_colour;
 mod shapes;

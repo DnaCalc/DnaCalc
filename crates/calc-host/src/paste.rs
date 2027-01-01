@@ -251,6 +251,8 @@ pub struct PastePlan {
     select_target: bool,
     /// The cells of this workbook whose formulas the paste copies.
     copied: Option<crate::copy::Copied>,
+    /// The cells that a pasted formula fills, its own first.
+    spilled: Vec<Vec<CellKey>>,
     edits: Vec<CellEdit>,
 }
 impl PastePlan {
@@ -323,6 +325,7 @@ impl PastePlan {
         if let Some(arithmetic) = options.arithmetic {
             // Its formulas are others than those copied.
             self.copied = None;
+            arrays_apart(host, &mut self.edits, &std::mem::take(&mut self.spilled))?;
             apply_paste_arithmetic(host, &mut self.edits, arithmetic)?;
         }
         Ok(self)
@@ -509,33 +512,57 @@ impl HostSession {
     }
 }
 
-fn apply_paste_arithmetic(
-    host: &HostState,
-    edits: &mut Vec<CellEdit>,
-    operation: PasteArithmetic,
-) -> Result<(), PasteOptionsRefusal> {
-    let refuse = PasteOptionsRefusal::NotModelled;
-    // Each cell of an array formula gets an ordinary one, `=60+(5+2)` and `=80+(5+2)` (Excel 16.0.20729, 1 January 2027).
-    // What becomes of references that differ from cell to cell, or of a list for the cells, is not recorded.
+/// The formula at `anchor` as an ordinary one in each of `cells`, with its relative references moved along.
+fn in_each(host: &HostState, formula: &calc_doc_model::FormulaText, anchor: CellKey, cells: impl IntoIterator<Item = CellKey>) -> Result<Vec<CellEdit>, PasteOptionsRefusal> {
+    let refused = || PasteOptionsRefusal::NotModelled("with a formula that cannot be copied from cell to cell");
+    let each = |at: CellKey| {
+        let moved = if at == anchor { formula.clone() } else { calc_engine::relocate_formula(host.model(), formula, anchor, at).ok_or_else(refused)? };
+        let ordinary = calc_doc_model::FormulaText::with_form(moved.text().clone(), calc_doc_model::FormulaForm::Legacy).map_err(|_| refused())?;
+        Ok(CellEdit::Set { at, input: CellInput::Formula(ordinary) })
+    };
+    cells.into_iter().map(each).collect()
+}
+
+/// An operation leaves no array and no spill, but an ordinary formula in each cell: `=60+(SEQUENCE(2))` and
+/// `=80+(SEQUENCE(2))`, `=60+(G1:G2*2)` and `=80+(G2:G3*2)` (Excel 16.0.20729, 1 January 2027). Excel shows 0 for the
+/// spilled ones until they are entered again; here they give what such formulas give in a file, the first value.
+fn arrays_apart(host: &HostState, edits: &mut Vec<CellEdit>, spilled: &[Vec<CellKey>]) -> Result<(), PasteOptionsRefusal> {
     let mut apart = Vec::with_capacity(edits.len());
     for edit in edits.drain(..) {
         let CellEdit::SetArray { array, formula } = edit else {
             apart.push(edit);
             continue;
         };
-        let (anchor, area) = (array.anchor(), array.area());
-        if area.cell_count() > 1 && formula.text().utf16_code_units().iter().any(|unit| [b':', b'{'].map(u16::from).contains(unit)) {
-            return Err(refuse("with an array formula that gives several cells their own values"));
-        }
-        for (row, column) in (area.first().row()..=area.last().row()).flat_map(|row| (area.first().column()..=area.last().column()).map(move |column| (row, column))) {
-            let at = CellKey::new(area.sheet(), row, column).expect("a cell of the array");
-            if at != anchor && calc_engine::relocate_formula(host.model(), &formula, anchor, at).is_none_or(|moved| moved.text() != formula.text()) {
-                return Err(refuse("with an array formula over several cells that has relative references"));
-            }
-            apart.push(CellEdit::Set { at, input: CellInput::Formula(formula.clone()) });
-        }
+        let area = array.area();
+        let cells = (area.first().row()..=area.last().row()).flat_map(|row| (area.first().column()..=area.last().column()).map(move |column| (row, column)));
+        let cells = cells.map(|(row, column)| CellKey::new(area.sheet(), row, column).expect("a cell of the array"));
+        apart.extend(in_each(host, &formula, array.anchor(), cells)?);
     }
     *edits = apart;
+    for cells in spilled {
+        let Some(anchor) = cells.first().copied() else { continue };
+        let Some(formula) = edits.iter().find_map(|edit| match edit {
+            CellEdit::Set { at, input: CellInput::Formula(formula) } if *at == anchor => Some(formula.clone()),
+            _ => None,
+        }) else {
+            continue;
+        };
+        edits.retain(|edit| match edit {
+            CellEdit::Set { at, .. } => !cells.contains(at),
+            CellEdit::Clear { area } => !cells.contains(&area.first()),
+            _ => true,
+        });
+        edits.extend(in_each(host, &formula, anchor, cells.iter().copied())?);
+    }
+    Ok(())
+}
+
+fn apply_paste_arithmetic(
+    host: &HostState,
+    edits: &mut Vec<CellEdit>,
+    operation: PasteArithmetic,
+) -> Result<(), PasteOptionsRefusal> {
+    let refuse = PasteOptionsRefusal::NotModelled;
     let cells = edits
         .iter()
         .filter_map(|edit| match edit {
@@ -672,7 +699,14 @@ fn prepare_paste_links(
         return Err("The paste area must be a whole multiple of the source size".into());
     }
     let own = snapshot.is_of(host);
-    if own && shape.project(target).is_some() {
+    // The links follow what moved between the copy and now, like any other reference to those cells.
+    let stands_at = own.then(|| snapshot.stands_at(host));
+    let now = |at: CellKey| match &stands_at {
+        Some(stands_at) => stands_at(at).ok_or("The copied cells were deleted. Copy the cells again."),
+        None => Ok(at),
+    };
+    let all = (0..rows).flat_map(|row| (0..columns).map(move |column| (row, column)));
+    if own && all.into_iter().any(|(row, column)| now(shape.source(row, column)).is_ok_and(|at| target.contains(at))) {
         return Err("Paste Link over its source cells is unavailable (dc-s2xup)".into());
     }
     crate::check_destination(host, target, PasteMode::Formulas)
@@ -683,10 +717,10 @@ fn prepare_paste_links(
     let mut edits = Vec::with_capacity(target.cell_count() as usize);
     for row in target.first().row()..=target.last().row() {
         for column in target.first().column()..=target.last().column() {
-            let source = shape.source(
+            let source = now(shape.source(
                 (row - target.first().row()) % rows,
                 (column - target.first().column()) % columns,
-            );
+            ))?;
             let source_row = source.row();
             let letters = column_letters(source.column());
             let formula = format!("={qualifier}{fixed}{letters}{fixed}{source_row}");
@@ -733,14 +767,10 @@ pub fn prepare_fill(host: &HostState, selected: GridArea, down: bool, back: bool
     let mut rows = (selected.first().row(), selected.last().row());
     let columns = (selected.first().column(), selected.last().column());
     let definitions = host.model().definitions();
-    let mut hidden: HashSet<u32> = HashSet::new();
-    if definitions.hidden_rows_count_as_filtered(sheet) {
-        hidden.extend(definitions.hidden_rows(sheet, rows.0, rows.1).map(|(row, _)| row));
-        let shows = |row: &u32| !hidden.contains(row);
-        match ((rows.0..=rows.1).find(shows), (rows.0..=rows.1).rev().find(shows)) {
-            (Some(first), Some(last)) => rows = (first, last),
-            _ => hidden.clear(),
-        }
+    let hidden = rows_left_out(host, selected);
+    let shows = |row: &u32| !hidden.contains(row);
+    if let (Some(first), Some(last)) = ((rows.0..=rows.1).find(shows), (rows.0..=rows.1).rev().find(shows)) {
+        rows = (first, last);
     }
     let (first, last) = if down { rows } else { columns };
     let (from, to) = match (first == last, back) {
@@ -759,11 +789,7 @@ pub fn prepare_fill(host: &HostState, selected: GridArea, down: bool, back: bool
         }
         plan => plan,
     }?;
-    plan.edits.retain(|edit| match edit {
-        CellEdit::Set { at, .. } | CellEdit::SetFormat { at, .. } => !hidden.contains(&at.row()),
-        CellEdit::Clear { area } => area.row_count() > 1 || !hidden.contains(&area.first().row()),
-        _ => true,
-    });
+    leave_rows(&mut plan.edits, &hidden);
     // The rules, notes and links of hidden cells stay too.
     let mut runs: Vec<(u32, u32)> = Vec::new();
     for row in (to.first().row()..=to.last().row()).filter(|row| hidden.contains(row)) {
@@ -775,6 +801,43 @@ pub fn prepare_fill(host: &HostState, selected: GridArea, down: bool, back: bool
     let skipped: Vec<GridArea> = runs.into_iter().filter_map(|rows| area(rows, (to.first().column(), to.last().column()))).collect();
     crate::copy_metadata::keep_attached(host, to, &skipped, &mut plan.edits).map_err(|why| why.to_string())?;
     Ok(Some(plan))
+}
+
+/// The rows of `area` that a filter hides: one entry, copied cell or fill over them goes into those that show. None when all
+/// are hidden, and then all are written.
+pub(crate) fn rows_left_out(host: &HostState, area: GridArea) -> HashSet<u32> {
+    let (sheet, rows) = (area.sheet(), (area.first().row(), area.last().row()));
+    let definitions = host.model().definitions();
+    if rows.0 == rows.1 || !definitions.hidden_rows_count_as_filtered(sheet) {
+        return HashSet::new();
+    }
+    let hidden: HashSet<u32> = definitions.hidden_rows(sheet, rows.0, rows.1).map(|(row, _)| row).collect();
+    if (rows.0..=rows.1).all(|row| hidden.contains(&row)) { HashSet::new() } else { hidden }
+}
+
+/// Whether a filter hides some of the rows of `area`.
+pub(crate) fn hides_rows(host: &HostState, area: GridArea) -> bool {
+    !rows_left_out(host, area).is_empty()
+}
+
+/// Takes what goes into the `hidden` rows out of the edits.
+fn leave_rows(edits: &mut Vec<CellEdit>, hidden: &HashSet<u32>) {
+    if hidden.is_empty() {
+        return;
+    }
+    let shown = |area: GridArea| {
+        let line = move |row| {
+            let at = |column| CellKey::new(area.sheet(), row, column).expect("inside the area");
+            GridArea::new(at(area.first().column()), at(area.last().column())).expect("one row")
+        };
+        (area.first().row()..=area.last().row()).filter(|row| !hidden.contains(row)).map(line).collect::<Vec<_>>()
+    };
+    let all = std::mem::take(edits);
+    edits.extend(all.into_iter().flat_map(|edit| match edit {
+        CellEdit::Set { at, .. } | CellEdit::SetFormat { at, .. } if hidden.contains(&at.row()) => Vec::new(),
+        CellEdit::Clear { area } => shown(area).into_iter().map(|area| CellEdit::Clear { area }).collect(),
+        edit => vec![edit],
+    }));
 }
 
 /// Prepare a Fill Handle drag, with the default copy or series behavior inverted by Control.
@@ -895,8 +958,19 @@ fn prepare_paste_plan(
         PasteSource::Fill { from, .. } => Some((*from, Some(from.first()))),
         _ => None,
     };
+    // Over a filtered list a fill, and one row that is copied to several, go into the rows that show.
+    let spreads = match &source {
+        PasteSource::Fill { .. } => true,
+        PasteSource::Snapshot { snapshot, cut } => !cut && !transpose && snapshot.named_area().row_count() == 1,
+        PasteSource::External(rows) => !transpose && rows.len() == 1,
+        PasteSource::Link(_) | PasteSource::FlashFill => false,
+    };
     let from = from.filter(|_| matches!(mode.base(), PasteMode::All | PasteMode::Formulas));
-    let (edits, target) = match source {
+    let spilling = match &source {
+        PasteSource::Snapshot { snapshot, cut: false } if !transpose && matches!(mode.base(), PasteMode::All | PasteMode::Formulas) => Some(*snapshot),
+        _ => None,
+    };
+    let (mut edits, target) = match source {
         PasteSource::Snapshot { snapshot, cut } => {
             if cut && mode.base() != PasteMode::All {
                 return Err(
@@ -1002,6 +1076,9 @@ fn prepare_paste_plan(
     {
         return Err(crate::CopyRefusal::TransposeTable.to_string());
     }
+    if spreads {
+        leave_rows(&mut edits, &rows_left_out(host, target));
+    }
     let replaces = if flash || !mode.writes_contents() {
         0
     } else {
@@ -1021,6 +1098,7 @@ fn prepare_paste_plan(
             start: start.unwrap_or(target.first()),
             transposed: transpose,
         }),
+        spilled: spilling.map(|snapshot| snapshot.spilled_in(target)).unwrap_or_default(),
         edits,
     })
 }

@@ -52,7 +52,7 @@ fn a_value_cleared_in_a_case_is_gone_on_every_worksheet() {
         assert_eq!(read(&page, view).cases[0].results[0].number, Some(17.));
         let case = view.cases.get_untracked()[0].clone();
         assert_eq!(case.values, [(first, number(10.))]);
-        edits::enter_case(session, state, &case.name, &case.values).unwrap();
+        edits::enter_case(session, state, view, &case.name, &case.values).unwrap();
         page.settle();
         assert_eq!([page.shown(other), page.shown(total)], ["7", "17"]);
     }
@@ -77,7 +77,7 @@ fn a_case_over_five_worksheets_comes_back_whole() {
     edits::keep(session, state, "Busy", &values, &[]).unwrap();
     assert_eq!(read(&page, view).cases[0].results[0].number, Some(75.));
     let case = view.cases.get_untracked()[0].clone();
-    edits::enter_case(session, state, &case.name, &case.values).unwrap();
+    edits::enter_case(session, state, view, &case.name, &case.values).unwrap();
     page.settle();
     assert_eq!([page.shown(sites[3]), page.shown(total)], ["50", "75"]);
 }
@@ -104,6 +104,27 @@ fn an_error_in_the_first_label_leaves_the_other_ranges() {
     assert!(found.sound().any(|row| row.at == at(2, 8) && [row.low, row.likely, row.high] == [16., 18., 23.]), "{found:?}");
 }
 
+/// An input of a case became a formula since: entering the case would lose the calculation.
+#[test]
+fn a_case_never_takes_the_place_of_a_formula() {
+    let _ = Executor::init_futures_executor();
+    let page = Page::open();
+    let session = page.session;
+    let (rate, total) = (page.at(1, 1), page.at(1, 2));
+    fill(&page, &[(rate, "2"), (page.at(5, 5), "3"), (total, "=A1*10")]);
+    let state = State::default();
+    let view = reading::follow(session, state);
+    read(&page, view);
+    edits::keep(session, state, "Busy", &vec![(rate, number(10.))], &[]).unwrap();
+    page.settle();
+    fill(&page, &[(rate, "=E5+1")]);
+    read(&page, view);
+    let case = view.cases.get_untracked()[0].clone();
+    assert!(edits::enter_case(session, state, view, &case.name, &case.values).is_err());
+    page.settle();
+    assert_eq!([page.shown(rate), page.shown(total)], ["4", "40"]);
+}
+
 /// docs/reviews/findings.tsv, whatif-part-of-case: a worksheet with no input that is looked at kept its part to itself.
 #[test]
 fn a_case_is_whole_on_worksheets_whose_inputs_are_not_offered() {
@@ -127,7 +148,7 @@ fn a_case_is_whole_on_worksheets_whose_inputs_are_not_offered() {
     assert_eq!(drawn.cases[0].changes.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["A1, Sheet1", "A1, Site2"]);
 
     let case = view.cases.get_untracked()[0].clone();
-    edits::enter_case(session, state, &case.name, &case.values).unwrap();
+    edits::enter_case(session, state, view, &case.name, &case.values).unwrap();
     page.settle();
     assert_eq!([page.shown(site), page.shown(total)], ["50", "1094"]);
     edits::remove(session, state, &case).unwrap();

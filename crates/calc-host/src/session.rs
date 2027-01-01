@@ -923,6 +923,7 @@ impl HostSession {
             }
         }
         self.file_location = Some(full_name);
+        self.place_links();
         self.host.publish_project(self.file_full_name());
         self.notify_workbook_context();
     }
@@ -1114,6 +1115,7 @@ impl HostSession {
         if let Some(provider) = &self.host.rtd_connector {
             clock.set_fallback(provider.clone());
         }
+        clock.resume(&self.host);
         self.set_rtd_connector(clock.clone());
         clock
     }
@@ -2657,7 +2659,8 @@ impl HostSession {
             SkinIntent::EnterCell { at, text } => {
                 let was_blank = self.host.model().cell(at).is_none();
                 let done = self
-                    .prepare_typed(at, &text, &[GridArea::cell(at)])
+                    .open_to_entry(&[GridArea::cell(at)])
+                    .and_then(|()| self.prepare_typed(at, &text, &[GridArea::cell(at)]))
                     .and_then(|mut typed| {
                         self.finish_entry(at, &mut typed)?;
                         self.enter(typed.edits, &mut receipt)
@@ -2720,7 +2723,8 @@ impl HostSession {
             }
             SkinIntent::EnterSelection { text } => match self.selection().active {
                 Some(at) => self
-                    .prepare_typed(at, &text, &self.selection().areas)
+                    .open_to_entry(&self.selection().areas)
+                    .and_then(|()| self.prepare_typed(at, &text, &self.selection().areas))
                     .and_then(|mut typed| {
                         self.finish_entry(at, &mut typed)?;
                         self.enter(typed.edits, &mut receipt)
@@ -3268,18 +3272,19 @@ impl HostSession {
         selected: calc_value::GridArea,
         kind: &str,
         shown: calc_value::GridArea,
+        by_rows: Option<bool>,
     ) -> Result<Vec<CellEdit>, String> {
-        crate::chart::prepare_insert(&self.host, selected, kind, shown)
+        crate::chart::prepare_insert(&self.host, selected, kind, shown, by_rows)
     }
 
     /// Plan Data > Remove Duplicates (see [`crate::find_duplicates`] for the arguments): no edits when no row shows
-    /// the same as one above it.
+    /// the same as one above it. Also where the formulas of the edits come from.
     pub fn prepare_remove_duplicates(
         &self,
         selected: calc_value::GridArea,
         columns: &[u32],
         header: Option<bool>,
-    ) -> Result<(Vec<CellEdit>, crate::Duplicates), String> {
+    ) -> Result<(Vec<CellEdit>, crate::Duplicates, Option<crate::ShownFrom>), String> {
         crate::duplicates::prepare(self, selected, columns, header)
     }
 
@@ -3522,6 +3527,13 @@ impl HostSession {
         self.prepare_entries_from(origin, areas, CellEntry::Typed(text))
     }
 
+    /// [`HostSession::prepare_typed`] for one cell of several that go in together. The rules of data validation are not
+    /// asked yet: they judge all the entries at once ([`HostState::check_entries_in`]), so that a limit in one field
+    /// counts for the amount in another.
+    pub fn prepare_typed_together(&self, at: CellKey, text: &str) -> Result<TypedEntry, IntentError> {
+        self.prepare_entries_from_with(at, &[GridArea::cell(at)], CellEntry::Typed(text), false)
+    }
+
     /// What Excel makes of `text` typed over the cell `at` (not begun with F2, nor pasted): in a percent cell a text
     /// that starts with a digit, or a sign and a digit, gets a percent sign ([`crate::entry_format::percent_entry`]).
     pub fn typed_over<'a>(&self, at: CellKey, text: &'a str) -> std::borrow::Cow<'a, str> {
@@ -3534,6 +3546,16 @@ impl HostSession {
         let forced = text.starts_with('\'').then(|| format!("'{text}"));
         let entry = CellEntry::Pasted(forced.as_deref().unwrap_or(text));
         self.prepare_entries_from(at, &[GridArea::cell(at)], entry)
+    }
+
+    /// Refuses an entry in a locked cell of a protected sheet, whoever types it: a page, a command line or a program
+    /// that uses the library.
+    fn open_to_entry(&self, areas: &[GridArea]) -> Result<(), IntentError> {
+        let refuses = |area: &GridArea| self.host.protection_refuses(area.sheet(), crate::ProtectedEdit::Cells(&[*area])).unwrap_or(true);
+        if areas.iter().any(refuses) {
+            return Err(IntentError::Workbook("The cell is on a protected sheet. To make a change, unprotect the sheet.".into()));
+        }
+        Ok(())
     }
 
     /// What an entry in one cell changes beside the cell: its format, or in the header or total row of a table the
@@ -3581,11 +3603,32 @@ impl HostSession {
         Ok(self.prepare_entries_from(origin, areas, CellEntry::Literal(input))?.edits)
     }
 
+    /// [`HostSession::prepare_literal_entries`] for one cell of several that go in together, as
+    /// [`HostSession::prepare_typed_together`].
+    pub fn prepare_literal_together(&self, at: CellKey, input: CellInput) -> Result<Vec<CellEdit>, IntentError> {
+        if matches!(input, CellInput::Formula(_)) {
+            return Err(IntentError::Workbook("Choose a literal cell value.".into()));
+        }
+        Ok(self.prepare_entries_from_with(at, &[GridArea::cell(at)], CellEntry::Literal(input), false)?.edits)
+    }
+
     fn prepare_entries_from(
         &self,
         origin: CellKey,
         areas: &[GridArea],
         entry: CellEntry<'_>,
+    ) -> Result<TypedEntry, IntentError> {
+        // Excel's rules are for what a person enters: a macro writes what it likes, and nothing pasted is judged.
+        let checked = !matches!(entry, CellEntry::Program { .. } | CellEntry::Pasted(_));
+        self.prepare_entries_from_with(origin, areas, entry, checked)
+    }
+
+    fn prepare_entries_from_with(
+        &self,
+        origin: CellKey,
+        areas: &[GridArea],
+        entry: CellEntry<'_>,
+        checked: bool,
     ) -> Result<TypedEntry, IntentError> {
         let count = areas.iter().map(|area| area.cell_count()).sum::<u64>();
         if count == 0 {
@@ -3597,6 +3640,7 @@ impl HostSession {
             }));
         }
         let program = matches!(entry, CellEntry::Program { .. });
+        let person = matches!(entry, CellEntry::Typed(_));
         let mut edits = Vec::new();
         let mut seen = BTreeSet::new();
         // Ctrl+Enter targets each merged cell once. Exclude covered addresses
@@ -3688,6 +3732,12 @@ impl HostSession {
                     other => other.clone(),
                 };
                 let input = half(at).or(input);
+                // What was shown and is entered as it was stays the formula that it was: the text shows the @ of an
+                // ordinary formula and the name of a linked file, and read again it could be another one.
+                let input = match text {
+                    Some(text) if person && matches!(input, Some(CellInput::Formula(_) | CellInput::Text(_))) => self.host.as_shown(at, text).or(input),
+                    _ => input,
+                };
                 // A cell formatted as text (`@`) keeps what is typed as text, a formula's or a
                 // number's spelling too (Excel 16.0.20527, 2026-11-16, Touchstone sheet cases:
                 // =GROUPBY(...) entered over a text cell reads back as its own text). An entry
@@ -3729,7 +3779,7 @@ impl HostSession {
             })
             .collect();
         // Excel's rules are for what a person enters; a macro writes what it likes.
-        if program {
+        if program || !checked {
             return Ok(TypedEntry { text: text.unwrap_or_default().to_owned(), format, edits, route, alert: None });
         }
         let mut alert = None;
@@ -4522,7 +4572,12 @@ impl HostSession {
     ) -> Result<(), IntentError> {
         let mut edits = edits;
         self.map_view_part(&mut edits, coordinates.as_ref());
-        self.record_edit(edits, coordinates.into_iter().collect(), after_shown, skin, receipt)
+        let done = self.record_edit(edits, coordinates.into_iter().collect(), after_shown, skin, receipt);
+        if done.is_err() {
+            // Refused before its commit: the next one must not take its values.
+            self.brought = Default::default();
+        }
+        done
     }
 
     /// Commit `edits`, which already carry the view part through each of `coordinates`, as one history step.
@@ -4743,7 +4798,7 @@ impl HostSession {
         self.unshown.extend(filled);
         self.moved |= !coordinates.is_empty() || edits.iter().any(|edit| matches!(edit, CellEdit::Axis(_)));
         // Under Automatic calculation the calculation that follows fills them.
-        if let Some(shown) = shown.filter(|_| self.host.calc_mode() == calc_doc::CalcMode::Manual) {
+        if let Some(shown) = shown.filter(|_| self.formulas_bring_values()) {
             self.host.engine.hold_deleted(shown);
         }
         for edit in coordinates {
@@ -4763,7 +4818,7 @@ impl HostSession {
 
     /// Whether a copied, filled or sorted formula brings the value it shows along: under Manual calculation it shows that
     /// until it is calculated, and a formula on a circle goes on from it (Excel 16.0.20729, engine cases ms-sortkeys-copy,
-    /// -move and others).
+    /// -move and others). One that Undo or Redo brings back does too.
     fn formulas_bring_values(&self) -> bool {
         self.host.calc_mode() == CalcMode::Manual || self.host.model.definitions().iteration().enabled()
     }
@@ -5027,7 +5082,7 @@ impl HostSession {
             let steps = self.history.undo_depth();
             self.owed.retain(|_, made| *made < steps);
         }
-        self.show_quietly(shown, receipt);
+        self.show_again(shown, receipt);
         self.after_commit(receipt, None);
         self.show_zeros(self.data_tables_without_values(), receipt);
         Ok(())
@@ -5058,7 +5113,7 @@ impl HostSession {
             self.moving_controls(&sheets, |session| crate::command::restore(&mut session.host, &model, way.clone(), shown[0]))
         }
         .map_err(IntentError::Command)?;
-        if self.host.calc_mode() == calc_doc::CalcMode::Manual {
+        if self.formulas_bring_values() {
             self.host.engine.hold_deleted(shown[1]);
         }
         if let Some(source) = source {
@@ -5171,7 +5226,7 @@ impl HostSession {
         step.taken = taken;
         let shown = step.after.clone();
         self.history.redone(step);
-        self.show_quietly(shown, receipt);
+        self.show_again(shown, receipt);
         self.after_commit(receipt, None);
         self.show_zeros(self.data_tables_without_values(), receipt);
         Ok(())
@@ -5331,6 +5386,21 @@ impl HostSession {
     /// Moves the selection and delivers the selection interests' new cells.
     fn select_quietly(&mut self, selection: Selection, receipt: &mut IntentReceipt) {
         self.show_quietly(selection.into(), receipt);
+    }
+
+    /// After Undo or Redo.
+    fn show_again(&mut self, shown: Shown, receipt: &mut IntentReceipt) {
+        // A change on a hidden sheet, as the Notebook's own, is taken back where it stands: the person stays on the
+        // sheet they look at, and the next entry goes there.
+        let model = self.host.model.clone();
+        let hidden = |sheet: SheetId| model.sheet_by_id(sheet)
+            .is_some_and(|entry| entry.visibility() != calc_doc_model::SheetVisibility::Visible);
+        let on = |chart: Option<SheetId>, active: Option<CellKey>| chart.or_else(|| active.map(|at| at.sheet()));
+        let now = on(self.active_chart(), self.selection().active);
+        if on(shown.chart, shown.selection.active).is_some_and(hidden) && now.is_some_and(|sheet| model.sheet_by_id(sheet).is_some() && !hidden(sheet)) {
+            return;
+        }
+        self.show_quietly(shown, receipt);
     }
 
     fn show_quietly(&mut self, shown: Shown, receipt: &mut IntentReceipt) {

@@ -1450,6 +1450,12 @@ impl Session {
         inner.client.borrow().read(watch)
     }
 
+    /// Whether the workbook waits for F9: what a view shows or adds up can be of before the last change.
+    pub fn waits_for_f9(self) -> Memo<bool> {
+        let status = self.following::<query::CalcState>();
+        Memo::new(move |_| matches!(status.at(Some(query::CalcState)), Live::Ready(answer) if answer.body.word() == "Calculate"))
+    }
+
     /// A watch that follows a query which changes: the cells under a viewport, the geometry of
     /// the sheet on show. It is dropped with the component that made it.
     pub fn following<Q: Query>(self) -> Following<Q> {

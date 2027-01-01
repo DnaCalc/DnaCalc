@@ -408,6 +408,19 @@ impl HostState {
         Some((points, saved))
     }
 
+    /// Whether a cell that a chart's source reads has a formula that could not be calculated. Its point is no blank.
+    pub(crate) fn chart_reads_refused(&self, formula: &str, origin: CellKey) -> bool {
+        let Some(value) = self.chart_formula(formula, origin) else { return false };
+        let CoreRef::Reference(reference) = value.core_ref() else { return false };
+        reference.areas().iter().any(|area| {
+            let cells: Vec<_> = self.formula_cells(area.sheet()).into_iter().filter(|at| area.contains(*at)).collect();
+            cells.chunks(LIST_LIMIT).any(|cells| {
+                project(self, &ProjectionRequest { cells: cells.to_vec() })
+                    .is_ok_and(|page| page.cells().iter().any(|cell| matches!(cell.value(), crate::ProjectedValue::NotModeled { .. })))
+            })
+        })
+    }
+
     /// The values a formula gives at `at` (relative to `origin`), evaluated by the one evaluator
     /// ([`calc_engine::DetachedFormula`], in its dynamic-array form): a reference's cells in
     /// order, area by area and row by row (`None` for a blank cell or one without a value; at most
@@ -450,7 +463,8 @@ impl HostState {
                 calc_fml::FormulaForm::Dynamic,
             )
             .ok()?;
-        let value = compiled.evaluate_in(context, at).ok()?;
+        // A reference as itself: among its values a blank cell would read as 0, which the list does not have.
+        let value = compiled.with_reference_result().evaluate_in(context, at).ok()?;
         match value.core_ref() {
             CoreRef::Reference(reference) => {
                 if !caches
@@ -664,10 +678,13 @@ impl HostState {
         }
         let fail = || failure_of(validation);
         // The check of what a cell holds takes a blank as 0 where the rule does not ignore it, and as no length at all;
-        // in a list it is wrong (Microsoft's remarks on Validation.Value). An entry form still asks for a value.
+        // in a list of cells it is right beside a 0 (Excel 16.0.20729, 1 January 2027). An entry form still asks for a value.
         let blank = match validation.kind.as_str() {
             _ if alerts || validation.allow_blank => None,
             "whole" | "decimal" | "date" | "time" => calc_doc_model::FiniteNumber::new(0.).map(CellInput::Number),
+            "list" if validation.formula1.as_deref().is_some_and(|list| literal_items(list).is_none()) => {
+                calc_doc_model::FiniteNumber::new(0.).map(CellInput::Number)
+            }
             "textLength" => calc_doc_model::CellText::new(calc_doc_model::value::ExcelText::from_interop_assignment("")).map(CellInput::Text),
             _ => None,
         };
@@ -1352,7 +1369,7 @@ impl CandidateValues<'_> {
                 calc_fml::FormulaForm::Dynamic,
             )
             .ok()?;
-        let value = formula.evaluate_in(&self.context, at).ok()?;
+        let value = formula.with_reference_result().evaluate_in(&self.context, at).ok()?;
         match value.core_ref() {
             CoreRef::Reference(r) => {
                 let mut values = Vec::new();
@@ -1362,8 +1379,7 @@ impl CandidateValues<'_> {
                     }
                     for row in area.first().row()..=area.last().row() {
                         for col in area.first().column()..=area.last().column() {
-                            values
-                                .push(Some(self.cell(CellKey::new(area.sheet(), row, col).ok()?)?));
+                            values.push(Some(self.cell(CellKey::new(area.sheet(), row, col).ok()?)?));
                         }
                     }
                 }

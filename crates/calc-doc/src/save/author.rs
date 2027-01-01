@@ -621,6 +621,10 @@ pub(super) fn plan(
         || base.definitions().arrays().any(|array| {
             spills.get(&array.anchor()).is_some_and(|area| *area != array.area())
         });
+    // The structural writer has moved every place in the parts of such a sheet. What the model holds there is then compared
+    // with moved places, and one that came back to where the file had it (a table with one row more and one less) is a
+    // change as well.
+    let shifted = |sheet: calc_doc_model::value::SheetId| structural.iter().flat_map(|s| s.edits()).any(|edit| edit.sheet() == sheet);
     let mut layout = layout_changes(package, edit)?;
     let mut out = Changes::default();
     super::external_links::rewrite(package, workbook_part, base, model, &mut out.rewritten)?;
@@ -1067,8 +1071,18 @@ pub(super) fn plan(
             && strings.changed()
         {
             let xml = read_part(package, part)?;
+            let mut used = (strings.removed > 0).then(BTreeSet::new);
+            if let Some(used) = &mut used {
+                for sheet in sheets {
+                    let name = sheet.part().name();
+                    match out.rewritten.get(name) {
+                        Some(bytes) => strings::used_in(bytes, used),
+                        None => strings::used_in(super::sheets::read_sheet(package, name)?.bytes(), used),
+                    }
+                }
+            }
             out.rewritten
-                .insert(part.to_owned(), strings.rewrite(&xml)?);
+                .insert(part.to_owned(), strings.rewrite(&xml, used.as_ref())?);
         }
         new_strings = (strings.part().is_none() && strings.appended() > 0)
             .then(|| new_part_name(package, workbook_part, "sharedStrings"));
@@ -1562,7 +1576,7 @@ pub(super) fn plan(
             out.rewritten.insert(sheet.part().name().to_owned(), bytes);
         }
     }
-    if filters_changed || dimensions_changed {
+    if filters_changed || dimensions_changed || structural.is_some() {
         for sheet in sheets.iter().filter(|s| {
             !model
                 .definitions()
@@ -1570,6 +1584,7 @@ pub(super) fn plan(
                 .is_some_and(|f| f.unsupported)
                 && (base.definitions().auto_filter(s.id())
                     != model.definitions().auto_filter(s.id())
+                    || shifted(s.id()) && model.definitions().auto_filter(s.id()).is_some()
                     || (model.definitions().auto_filter(s.id()).is_some()
                         && base.definitions().axis_layouts() != model.definitions().axis_layouts()))
         }) {
@@ -1719,10 +1734,11 @@ pub(super) fn plan(
             out.rewritten.insert(sheet.part().name().to_owned(), xml.bytes().to_vec());
         }
     }
-    if conditional_changed {
+    if conditional_changed || structural.is_some() {
         for sheet in sheets.iter().filter(|s| model.sheet_by_id(s.id()).is_some()).filter(|s| {
             base.definitions().conditional_rules(s.id())
                 != model.definitions().conditional_rules(s.id())
+                || shifted(s.id()) && !model.definitions().conditional_rules(s.id()).is_empty()
         }) {
             let original = super::sheets::read_sheet(package, sheet.part().name())?;
             let current = out
@@ -1736,9 +1752,9 @@ pub(super) fn plan(
             out.rewritten.insert(sheet.part().name().to_owned(), bytes);
         }
     }
-    if merges_changed {
+    if merges_changed || structural.is_some() {
         for sheet in sheets.iter().filter(|s| model.sheet_by_id(s.id()).is_some()).filter(|s| {
-            base.definitions().merges(s.id()) != model.definitions().merges(s.id())
+            base.definitions().merges(s.id()) != model.definitions().merges(s.id()) || shifted(s.id())
         }) {
             let Some(areas) = model.definitions().merges(sheet.id()) else {
                 continue;
@@ -1753,9 +1769,10 @@ pub(super) fn plan(
             out.rewritten.insert(sheet.part().name().to_owned(), bytes);
         }
     }
-    if watches_changed {
+    if watches_changed || structural.is_some() {
         for sheet in sheets.iter().filter(|s| model.sheet_by_id(s.id()).is_some()).filter(|s| {
             base.definitions().watches(s.id()) != model.definitions().watches(s.id())
+                || shifted(s.id()) && !model.definitions().watches(s.id()).is_empty()
         }) {
             let original = super::sheets::read_sheet(package, sheet.part().name())?;
             let current = out
@@ -1769,9 +1786,10 @@ pub(super) fn plan(
             out.rewritten.insert(sheet.part().name().to_owned(), bytes);
         }
     }
-    if validation_changed {
+    if validation_changed || structural.is_some() {
         for sheet in sheets.iter().filter(|s| model.sheet_by_id(s.id()).is_some()).filter(|s| {
             base.definitions().validations(s.id()) != model.definitions().validations(s.id())
+                || shifted(s.id()) && !model.definitions().validations(s.id()).is_empty()
         }) {
             let original = super::sheets::read_sheet(package, sheet.part().name())?;
             let current = out
@@ -1808,8 +1826,8 @@ pub(super) fn plan(
             out.rewritten.insert(sheet.part().name().to_owned(), bytes);
         }
     }
-    if tables_changed || dimensions_changed {
-        super::tables::finish(package, workbook_part, &sheets, base, model, &mut out)?;
+    if tables_changed || dimensions_changed || structural.is_some() {
+        super::tables::finish(package, workbook_part, &sheets, base, model, &shifted, &mut out)?;
     }
     super::external_links::add(package, workbook_part, base, model, &mut out)?;
     if links_changed || structural.is_some() {

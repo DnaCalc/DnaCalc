@@ -1,6 +1,6 @@
-//! A form that adds a row to a table of the workbook: a field for each column, and Submit. What a field is comes
-//! from the last row of the table: a column with a formula has none, a list of allowed values gives a list to choose
-//! from, and what must be filled in is data validation without "Ignore blank".
+//! A form that adds a row to a table of the workbook: a field for each column, and Submit. A column that calculates its
+//! new rows has no field. What a field is comes from the last row of the table: a list of allowed values gives a list to
+//! choose from, and what must be filled in is data validation without "Ignore blank".
 //!
 //! The row goes to the workbook as one change of ordinary cells. Only [`send`] knows that.
 
@@ -11,44 +11,48 @@ use calc_skin::grid::{Area, Key};
 use calc_skin::query::{self, InputChoice, InputEditor};
 use calc_skin::{
     Budget, Change, Interest, InventoryItem, InventoryKind, ModelChange, Refusal, SourceRef, TableEdit, TableInfo, TableShift,
-    ValidationAllow, WorkbookCell, WorkbookId,
+    WorkbookCell, WorkbookId,
 };
 use leptos::prelude::*;
 use std::collections::BTreeMap;
 
 const BUDGET: Budget = Budget { cells: 16_384, nodes: 4096, edges: 16_384, bytes: 1024 * 1024, millis: 1000 };
 
-/// What is typed and not submitted, by part and column. It stays while the person looks at another page.
+/// What is typed and not submitted, by the part with the table it fills, and by column. A table and a column are known by
+/// their numbers in the file, so a new name keeps what was typed, and a form for another table never gets it. It stays while
+/// the person looks at another page or another open workbook.
 #[derive(Clone, Copy, Default)]
-struct Drafts(RwSignal<(Option<WorkbookId>, BTreeMap<String, BTreeMap<String, String>>)>);
+struct Drafts(RwSignal<BTreeMap<(WorkbookId, String, u32), BTreeMap<u32, String>>>);
+
+/// Whether a form of this workbook holds something that was typed and not submitted.
+pub fn pending(session: Session) -> bool {
+    let Some(stamp) = session.stamp() else { return false };
+    session.local::<Drafts>().0.with(|parts| {
+        parts.iter().any(|((own, ..), texts)| *own == stamp.workbook && texts.values().any(|text| !text.trim().is_empty()))
+    })
+}
 
 #[derive(Clone, Copy)]
 struct Draft {
     session: Session,
     part: StoredValue<String>,
+    table: Memo<Option<Table>>,
 }
 
 impl Draft {
-    fn workbook(self) -> Option<WorkbookId> {
-        self.session.stamp().map(|stamp| stamp.workbook)
+    /// `None` while the form has no table.
+    fn key(self) -> Option<(WorkbookId, String, u32)> {
+        Some((self.session.stamp()?.workbook, self.part.get_value(), self.table.with(|table| table.as_ref().map(|table| table.info.id))?))
     }
 
-    fn get(self, column: &str) -> String {
-        let workbook = self.workbook();
-        self.session.local::<Drafts>().0.with(|(own, parts)| {
-            (*own == workbook).then(|| self.part.with_value(|part| parts.get(part)?.get(column).cloned())).flatten().unwrap_or_default()
-        })
+    fn get(self, column: u32) -> String {
+        let Some(key) = self.key() else { return String::new() };
+        self.session.local::<Drafts>().0.with(|parts| parts.get(&key)?.get(&column).cloned()).unwrap_or_default()
     }
 
-    fn change(self, change: impl FnOnce(&mut BTreeMap<String, String>)) {
-        let workbook = untrack(|| self.workbook());
-        self.session.local::<Drafts>().0.update(|(own, parts)| {
-            if *own != workbook {
-                *own = workbook;
-                parts.clear();
-            }
-            change(parts.entry(self.part.get_value()).or_default());
-        });
+    fn change(self, change: impl FnOnce(&mut BTreeMap<u32, String>)) {
+        let Some(key) = untrack(|| self.key()) else { return };
+        self.session.local::<Drafts>().0.update(|parts| change(parts.entry(key).or_default()));
     }
 }
 
@@ -63,6 +67,7 @@ struct Table {
 #[derive(Clone, PartialEq)]
 struct Column {
     offset: u32,
+    id: u32,
     name: String,
     checkbox: bool,
 }
@@ -85,20 +90,27 @@ impl Table {
     fn columns(&self) -> Vec<Column> {
         (0..).zip(&self.info.columns).filter_map(|(offset, name)| {
             let cell = self.cell(self.last(), offset);
-            let formula = cell.is_some_and(|cell| cell.input.starts_with('=') || cell.spill.is_some());
-            (!formula).then(|| Column {
+            let calculated = self.info.calculated.get(offset as usize) == Some(&true) || cell.is_some_and(|cell| cell.spill.is_some());
+            (!calculated).then(|| Column {
                 offset,
+                id: self.info.column_ids.get(offset as usize).copied().unwrap_or(offset),
                 name: name.clone(),
                 checkbox: cell.and_then(|cell| cell.mark.as_ref()?.checkbox).is_some(),
             })
         }).collect()
     }
 
-    /// Where the next row goes, and what makes room for it. A new table has an empty row, which is used first.
+    /// Where the next row goes, and what makes room for it. An empty last row is used first. A ticked box is an entry; a box
+    /// that is not ticked says nothing.
     fn next(&self) -> (u32, Option<ModelChange>) {
         let last = self.last();
         let blank = |cell: Option<&WorkbookCell>| cell.is_none_or(|cell| cell.input.is_empty());
-        if self.columns().iter().filter(|column| !column.checkbox).all(|column| blank(self.cell(last, column.offset))) {
+        let unticked = |cell: Option<&WorkbookCell>| cell.is_none_or(|cell| cell.input.is_empty() || cell.input.eq_ignore_ascii_case("FALSE"));
+        let vacant = |column: &Column| {
+            let cell = self.cell(last, column.offset);
+            if column.checkbox { unticked(cell) } else { blank(cell) }
+        };
+        if self.info.empty || self.columns().iter().all(vacant) {
             return (last, None);
         }
         let Area(top, end) = self.info.area;
@@ -164,11 +176,16 @@ pub(super) fn form(mut part: PagePart) -> AnyView {
     let source = resolve_bound(session, bound);
     let table = find(session, source);
     let columns = Memo::new(move |_| table.with(|table| table.as_ref().map(Table::columns)));
-    let draft = Draft { session, part: StoredValue::new(part.id.clone()) };
+    let draft = Draft { session, part: StoredValue::new(part.id.clone()), table };
     let form = NodeRef::<leptos::html::Form>::new();
     // The row that was sent, until it is in the workbook.
     let sent = RwSignal::new(None::<u32>);
-    let note = RwSignal::new(None::<Result<String, String>>);
+    // What became of the last row, with its number: when Undo takes the row back, nothing is said of it.
+    let note = RwSignal::new(None::<Result<(u32, String), String>>);
+    let told = Memo::new(move |_| match note.get()? {
+        Ok((number, text)) => table.with(|table| table.as_ref().is_some_and(|table| table.number(table.last()) >= number)).then_some(Ok(text)),
+        Err(text) => Some(Err(text)),
+    });
     let refusal = Memo::new(move |_| sent.get().and_then(|row| Some((row, session.last_refusal()?))));
     // A refusal of the data validation stands under its field.
     let refused = move |offset: u32| refusal.with(|refusal| match refusal {
@@ -183,7 +200,7 @@ pub(super) fn form(mut part: PagePart) -> AnyView {
         let Some(table) = table.get_untracked() else { return };
         let columns = table.columns();
         let mut entries: Vec<_> = columns.iter().filter_map(|column| {
-            let text = untrack(|| draft.get(&column.name));
+            let text = untrack(|| draft.get(column.id));
             (!text.trim().is_empty()).then_some((column.offset, text))
         }).collect();
         if entries.is_empty() {
@@ -197,12 +214,13 @@ pub(super) fn form(mut part: PagePart) -> AnyView {
             }
         }
         let (row, room) = table.next();
-        let done = format!("Added to {} as row {}.", table.info.name, table.number(row));
+        let number = table.number(row);
+        let done = format!("Added to {} as row {number}.", table.info.name);
         note.set(None);
         sent.set(Some(row));
         let sending = send(session, &table, row, room, entries, move || {
             sent.set(None);
-            note.set(Some(Ok(done)));
+            note.set(Some(Ok((number, done))));
             draft.change(BTreeMap::clear);
             let first = form.get_untracked().and_then(|form| form.query_selector("input, select").ok().flatten());
             if let Some(first) = first.and_then(|first| leptos::wasm_bindgen::JsCast::dyn_into::<leptos::web_sys::HtmlElement>(first).ok()) {
@@ -238,8 +256,8 @@ pub(super) fn form(mut part: PagePart) -> AnyView {
                 submit();
             }>
                 {fields}
-                <p role="status" class:dna-page-error=move || note.with(|note| matches!(note, Some(Err(_)))) data-page-entry-note="">
-                    {move || note.get().map(|(Ok(text) | Err(text))| text).or_else(|| match refusal.get() {
+                <p role="status" class:dna-page-error=move || told.with(|told| matches!(told, Some(Err(_)))) data-page-entry-note="">
+                    {move || told.get().map(|(Ok(text) | Err(text))| text).or_else(|| match refusal.get() {
                         Some((_, Refusal::Validation { target: SourceRef::Cells { .. }, .. })) | None => None,
                         Some((_, reason)) => Some(refusal_text(reason)),
                     })}
@@ -250,12 +268,12 @@ pub(super) fn form(mut part: PagePart) -> AnyView {
 }
 
 fn field(session: Session, table: Memo<Option<Table>>, draft: Draft, column: Column, refused: Signal<Option<String>>) -> impl IntoView {
-    let Column { offset, name, checkbox } = column;
+    let Column { offset, id, name, checkbox } = column;
     let like = Memo::new(move |_| table.with(|table| table.as_ref().map(|table| table.at(table.last(), offset))));
     let rules = session.following::<query::Rules>();
-    let rule = session.following::<query::ValidationRuleFor>();
+    let answer = Memo::new(move |_| rules.at(like.get().map(|at| query::Rules { at })));
     // The last answer stays while the next row is asked about, so that the field under the keyboard is not made anew.
-    let choices = Memo::new(move |before: Option<&Vec<InputChoice>>| match rules.at(like.get().map(|at| query::Rules { at })) {
+    let choices = Memo::new(move |before: Option<&Vec<InputChoice>>| match answer.get() {
         Live::Ready(answer) => match answer.body.input_editor {
             // The form has an empty choice of its own.
             InputEditor::Choices(choices) => choices.into_iter().filter(|choice| !choice.entry.is_empty()).collect(),
@@ -263,22 +281,13 @@ fn field(session: Session, table: Memo<Option<Table>>, draft: Draft, column: Col
         },
         _ => before.cloned().unwrap_or_default(),
     });
-    // A rule is told for the cells that it stands on, which are those of the column.
-    let data = Memo::new(move |_| table.with(|table| table.as_ref().map(|table| {
-        Area(table.at(table.info.area.0.2 + table.info.headers, offset), table.at(table.last(), offset))
-    })));
-    let facts = Memo::new(move |before: Option<&(bool, Option<String>)>| match rule.at(data.get().map(|selected| query::ValidationRuleFor { selected })) {
-        Live::Ready(answer) => {
-            let rule = answer.body;
-            let hint = (rule.show_input_message && !rule.input_message.is_empty()).then_some(rule.input_message);
-            (rule.allow != ValidationAllow::AnyValue && !rule.ignore_blank, hint)
-        }
+    let facts = Memo::new(move |before: Option<&(bool, Option<String>)>| match answer.get() {
+        Live::Ready(answer) => (answer.body.required, answer.body.hint),
         _ => before.cloned().unwrap_or_default(),
     });
     let required = move || facts.with(|facts| facts.0);
-    let key = StoredValue::new(name.clone());
-    let text = Memo::new(move |_| key.with_value(|name| draft.get(name)));
-    let write = move |text: String| draft.change(|fields| { fields.insert(key.get_value(), text); });
+    let text = Memo::new(move |_| draft.get(id));
+    let write = move |text: String| draft.change(|fields| { fields.insert(id, text); });
     let control = move || if checkbox {
         view! {
             <input type="checkbox" prop:checked=move || text.get() == "TRUE"
@@ -299,8 +308,9 @@ fn field(session: Session, table: Memo<Option<Table>>, draft: Draft, column: Col
             </select>
         }.into_any()
     };
+    let entry = name.clone();
     view! {
-        <label class="dna-page-entry-field" data-page-entry=key.get_value()>
+        <label class="dna-page-entry-field" data-page-entry=entry>
             <strong>{name}{move || required().then_some(" (required)")}</strong>
             {control}
             {move || facts.with(|facts| facts.1.clone()).map(|hint| view! { <small>{hint}</small> })}

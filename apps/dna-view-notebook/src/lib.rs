@@ -10,6 +10,7 @@ mod links;
 mod markdown;
 mod panel;
 mod preview;
+mod prose_links;
 mod spill;
 mod stage;
 
@@ -62,7 +63,7 @@ impl Default for Held {
 }
 
 /// The Notebooks of a workbook. Each keeps its own formulas on a worksheet of its own.
-const NOTEBOOKS: dna_kit::kept::Kept = dna_kit::kept::Kept { view: ID, schema: SCHEMA, noun: "Notebook", copies: false };
+pub const NOTEBOOKS: dna_kit::kept::Kept = dna_kit::kept::Kept { view: ID, schema: SCHEMA, noun: "Notebook", copies: false };
 
 fn state(session: Session) -> State {
     let held = session.local::<Held>();
@@ -233,7 +234,7 @@ enum Kind {
         formula: Option<String>,
     },
     Table { name: Option<String> },
-    Prose { markdown: String },
+    Prose { markdown: String, #[serde(default, skip_serializing_if = "Vec::is_empty")] links: Vec<prose_links::Link> },
 }
 
 #[derive(Clone, Copy)]
@@ -471,7 +472,8 @@ impl State {
         };
         let saved = untrack(|| self.snapshot()).is_ok_and(|snapshot| {
             snapshot.chain.cells.iter().find(|item| item.id == open).is_none_or(|item| {
-                matches!(&item.kind, Kind::Prose { markdown } if self.prose_text.with_untracked(|text| text == markdown))
+                untrack(|| prose_links::words(self.session, &snapshot, &item.kind))
+                    .is_some_and(|words| self.prose_text.with_untracked(|text| *text == words))
             })
         });
         if saved {

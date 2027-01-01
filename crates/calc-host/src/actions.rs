@@ -2580,8 +2580,9 @@ pub(crate) fn conditional_edits(
                 staged_styles = Some(styles);
             }
         }
-        (source.priority, source.stop, source.authored) = (priority, stop, true);
-        rules[index.expect("a rule was found there") as usize] = source;
+        let held = &mut rules[index.expect("a rule was found there") as usize];
+        (source.priority, source.stop, source.authored, source.serial) = (priority, stop, true, held.serial);
+        *held = source;
     } else if let Some(mut source) = added {
         source.priority = rules
             .iter()
@@ -2836,11 +2837,12 @@ pub(crate) fn has_header(host: &HostState, region: GridArea) -> bool {
         })
 }
 
-/// Put the data rows of `area` in the order of `rows`, their present row numbers: a sort without keys.
-pub(crate) fn prepare_row_order(host: &HostState, area: GridArea, header: bool, rows: &[u32]) -> Result<Vec<CellEdit>, String> {
+/// Put the data rows of `area` in the order of `rows`, their present row numbers: a sort without keys. With the source row of
+/// each target row, as [`prepare_sort_rows_moving`] gives them.
+pub(crate) fn prepare_row_order(host: &HostState, area: GridArea, header: bool, rows: &[u32]) -> Result<(Vec<CellEdit>, BTreeMap<u32, u32>), String> {
     let keys = [SortKey { column: area.first().column(), descending: false }];
     let order = RowOrder::Given(rows);
-    sort_rows(host, area, &keys, header, host.revision().get(), &SortOptions::default(), order).map(|(edits, _)| edits)
+    sort_rows(host, area, &keys, header, host.revision().get(), &SortOptions::default(), order)
 }
 
 /// [`prepare_sort_rows`], with the rows the sort moves: the source row of each target row. Under Manual

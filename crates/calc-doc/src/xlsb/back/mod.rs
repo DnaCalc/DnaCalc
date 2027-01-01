@@ -445,15 +445,23 @@ impl Kind {
     }
 }
 
-/// The shared strings with those that were added: a save only adds plain ones.
+/// The shared strings with those that were added, which are plain ones, and without the text of those that no cell shows.
 fn strings(part: &[u8], old: &[u8], new: &[u8]) -> Written<Vec<u8>> {
     const BRT_SST_ITEM: u16 = 19;
     const BRT_BEGIN_SST: u16 = 159;
     const BRT_END_SST: u16 = 160;
     let (old, new) = (Node::document(old)?, Node::document(new)?);
-    if new.children.len() < old.children.len() || new.children[..old.children.len()] != old.children {
+    if new.children.len() < old.children.len() {
         return Err("a shared string that changed".to_owned());
     }
+    let mut blank = Vec::with_capacity(old.children.len());
+    for (was, is) in old.children.iter().zip(&new.children) {
+        if was != is && !(is.only(&[], &["t"]).is_ok() && is.child("t").is_some_and(|text| text.text.is_empty())) {
+            return Err("a shared string that changed".to_owned());
+        }
+        blank.push(was != is);
+    }
+    let mut items = 0;
     let spans = super::write::spans(part)?;
     let mut out = Vec::with_capacity(part.len() + 1024);
     // A new item goes after the last one, before what may follow the items.
@@ -466,9 +474,14 @@ fn strings(part: &[u8], old: &[u8], new: &[u8]) -> Written<Vec<u8>> {
             let mut body = Body::default();
             body.u32(new.number("count")?.unwrap_or(0)).u32(new.children.len() as u32);
             out.extend(body.record(BRT_BEGIN_SST));
+        } else if span.kind == BRT_SST_ITEM && blank.get(items) == Some(&true) {
+            let mut body = Body::default();
+            body.u8(0).wide("");
+            out.extend(body.record(BRT_SST_ITEM));
         } else {
             out.extend_from_slice(&part[span.start..span.end]);
         }
+        items += usize::from(span.kind == BRT_SST_ITEM);
         if index == last {
             for item in &new.children[old.children.len()..] {
                 item.only(&[], &["t"])?;

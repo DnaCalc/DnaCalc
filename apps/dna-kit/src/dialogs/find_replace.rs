@@ -8,6 +8,7 @@
 use crate::dialog::piece::{Piece, known, picked};
 use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Own, Spec, State, Tab, Target, Value};
 use crate::{Live, Session, ViewCommand};
+use calc_skin::grid::{Area, Key};
 use calc_skin::{
     FindLookIn, FindMatches, FindOptions, FindOrder, FindScope, FindWithin, ModelChange,
     Refusal, Stamp, WorkbookId, query,
@@ -36,7 +37,11 @@ pub static FIND_FAMILY: Family = Family {
     when: "mode:ready",
     target: Target::selection,
     spec: |_| spec("find", "Find and Replace"),
-    begin: |session, _| session.local::<Found>().matches.set(None),
+    begin: |session, _| {
+        let found = session.local::<Found>();
+        found.matches.set(None);
+        found.went.set(None);
+    },
     poll: |_, _, state| ready(state, false),
     end: end_search,
     enabled,
@@ -57,7 +62,11 @@ pub static REPLACE_FAMILY: Family = Family {
     when: "mode:ready && writable",
     target: Target::selection,
     spec: |_| spec("replace", "Find and Replace"),
-    begin: |session, _| session.local::<Found>().matches.set(None),
+    begin: |session, _| {
+        let found = session.local::<Found>();
+        found.matches.set(None);
+        found.went.set(None);
+    },
     poll: |_, _, state| ready(state, true),
     end: end_search,
     enabled,
@@ -168,6 +177,8 @@ struct Found {
     request: RwSignal<u64>,
     /// Options of the last search made in this workbook.
     options: RwSignal<Option<(WorkbookId, FindOptions)>>,
+    /// The found cell that this dialog went to last, and what was searched then.
+    went: RwSignal<Option<(WorkbookId, Key, FindScope)>>,
 }
 
 #[derive(Clone)]
@@ -191,8 +202,19 @@ pub(super) fn repeat_command(view: &crate::view::Scope, session: Session) -> Vie
     .when("mode:ready")
 }
 
-fn scope(target: &Target) -> FindScope {
-    FindScope { sheet: target.sheet, areas: target.areas.clone() }
+/// Where to search: the selection. When this dialog went to a found cell, it is still the selection that was searched.
+fn scope(session: Session, target: &Target) -> FindScope {
+    let came_from = session.local::<Found>().went.get_untracked();
+    match came_from {
+        Some((workbook, at, scope)) if workbook == target.workbook && target.active == at && target.areas == [Area(at, at)] => scope,
+        _ => FindScope { sheet: target.sheet, areas: target.areas.clone() },
+    }
+}
+
+/// Goes to a found cell and keeps in mind what was searched.
+fn go(session: Session, workbook: WorkbookId, at: Key, scope: FindScope) {
+    session.local::<Found>().went.set(Some((workbook, at, scope)));
+    session.navigate_cell(at);
 }
 
 fn act(session: Session, state: &State, id: FieldId) {
@@ -205,9 +227,10 @@ fn act(session: Session, state: &State, id: FieldId) {
         Err(message) => return dialog::say(session, message),
     };
     if id == EVERY {
-        let every = query::FindIn { offset: 0, scope: scope(&target), options: options.clone() };
+        let scope = scope(session, &target);
+        let every = query::FindIn { offset: 0, scope: scope.clone(), options: options.clone() };
         let batch = target.batch("Replace All", ModelChange::Replace {
-            scope: scope(&target),
+            scope,
             options,
             replacement: state.text(WITH).to_owned(),
             only: None,
@@ -294,10 +317,11 @@ fn turn_page(session: Session, forward: bool) {
 fn search(session: Session, target: Target, options: FindOptions, id: FieldId, replacement: Option<String>) {
     let found = session.local::<Found>();
     if id == ALL {
-        let query = query::FindIn { offset: 0, scope: scope(&target), options };
+        let query = query::FindIn { offset: 0, scope: scope(session, &target), options };
         return list(session, target, query, None);
     }
-    let step = query::FindNext { scope: scope(&target), options: options.clone(), active: target.active };
+    let within = scope(session, &target);
+    let step = query::FindNext { scope: within.clone(), options: options.clone(), active: target.active };
     session.ask_once_with_budget(step, crate::LIST_BUDGET, move |answer| {
         // The bar is modeless. A late reply must not apply an old match to a new selection.
         if Target::selection(session).as_ref() != Ok(&target) {
@@ -316,19 +340,19 @@ fn search(session: Session, target: Target, options: FindOptions, id: FieldId, r
         if let Some(replacement) = replacement && step.active_matches {
             session.submit_then(
                 target.batch("Replace", ModelChange::Replace {
-                    scope: scope(&target),
+                    scope: within.clone(),
                     options,
                     replacement,
                     only: Some(target.active),
                 }),
                 move || {
                     if next != target.active {
-                        session.navigate_cell(next);
+                        go(session, target.workbook, next, within);
                     }
                 },
             );
         } else {
-            session.navigate_cell(next);
+            go(session, target.workbook, next, within);
         }
     });
 }
@@ -397,17 +421,18 @@ static LISTED: Own = Own {
 };
 
 fn go_to_match(session: Session, row: usize) {
-    let at = session.local::<Found>().matches.with_untracked(|page| page.as_ref().and_then(|page| page.matches.cells.get(row)).map(|cell| cell.at));
-    if let Some(at) = at {
-        session.navigate_cell(at);
+    let found = session.local::<Found>().matches.with_untracked(|page| {
+        let page = page.as_ref()?;
+        Some((page.stamp.workbook, page.matches.cells.get(row)?.at, page.query.scope.clone()))
+    });
+    if let Some((workbook, at, scope)) = found {
+        go(session, workbook, at, scope);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    use calc_skin::grid::Key;
 
     fn opened(replace: bool) -> State {
         let target = Target {

@@ -84,6 +84,11 @@ pub(crate) struct State {
     pub calling: RwSignal<Calling>,
     /// While values are tried: how many states have an answer, of how many.
     pub trying: RwSignal<Option<(usize, usize)>>,
+    /// Which workbook and which of its models all this belongs to. It is kept here, because the view goes and comes
+    /// back while another workbook is opened.
+    owner: StoredValue<Option<(WorkbookId, Option<DocId>)>>,
+    /// What each cell with a tried value was called then.
+    pub called: StoredValue<BTreeMap<Key, String>>,
 }
 
 /// The two ways the view shows one what-if model.
@@ -109,6 +114,8 @@ impl Default for State {
             calls: RwSignal::default(),
             calling: RwSignal::default(),
             trying: RwSignal::default(),
+            owner: StoredValue::new(None),
+            called: StoredValue::default(),
         }
     }
 }
@@ -153,6 +160,7 @@ impl State {
     pub(crate) fn go(self, case: Option<String>) {
         self.naming.set(false);
         self.trial.update(BTreeMap::clear);
+        self.called.update_value(BTreeMap::clear);
         self.case.set(case);
     }
 
@@ -207,18 +215,20 @@ fn kept(session: Session) -> Option<(DocId, Setting)> {
 /// Shows the choices of the model that is open, also after Undo and after another one was chosen.
 pub(crate) fn follow(session: Session, state: State) {
     let kept = Memo::new(move |_| (session.stamp().map(|stamp| stamp.workbook), kept(session)));
-    Effect::new(move |before: Option<(Option<WorkbookId>, Option<DocId>)>| {
+    Effect::new(move |_| {
         let (workbook, kept) = kept.get();
+        // Between two workbooks there is none.
+        let Some(workbook) = workbook else { return };
         let doc = kept.as_ref().map(|(doc, _)| *doc);
         // The first choice in a workbook makes the document. That is no other model.
-        let other = before.is_some_and(|(own, open)| own != workbook || open.is_some() && open != doc);
+        let other = state.owner.get_value().is_some_and(|(own, open)| own != workbook || open.is_some() && open != doc);
         if other {
             state.clear();
         }
         if let Some((_, setting)) = kept && state.setting.with_untracked(|own| *own != setting) {
             state.setting.set(setting);
         }
-        (workbook, doc)
+        state.owner.set_value(Some((workbook, doc)));
     });
 }
 

@@ -577,7 +577,8 @@ impl ModelRoot {
                     Some((sheet, row, why))
                 }
             });
-        let mut next = Definitions::new(arrays, names, tables, unloaded)
+        let mut next = Definitions::new(arrays, vec![], tables, unloaded)
+            .with_names_of(definitions, names)
             .with_unmoved(definitions)
             .with_pivots(pivots.unwrap_or_else(|| Arc::clone(definitions.pivots())))
             .with_styles(if definitions.styles().runs.iter().next().is_some() {
@@ -860,6 +861,7 @@ impl ModelRoot {
                 moved_area(edit, area)
             }
         }).map(Arc::new).unwrap_or(parts.view_part);
+        let view_part = view_part.without_gone_tables(definitions.tables(), next.tables()).map(Arc::new).unwrap_or(view_part);
         self.rebuilt(
             Parts {
                 sheets: parts.sheets,
@@ -1075,6 +1077,11 @@ impl ModelRoot {
                 parts.sheets.remove(at);
                 if let Some(view_part) = parts.view_part.mapped(self.sheets(), |area, _| (area.sheet() != *sheet).then_some(area)) {
                     parts.view_part = Arc::new(view_part);
+                }
+                for table in self.definitions().tables().iter().filter(|table| table.sheet == *sheet) {
+                    if let Some(view_part) = parts.view_part.with_table_gone(&table.display_name) {
+                        parts.view_part = Arc::new(view_part);
+                    }
                 }
                 parts.layout = parts
                     .layout

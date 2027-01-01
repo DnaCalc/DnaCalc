@@ -168,6 +168,10 @@ s.Range("A1:B2").Copy: s.Range("A1").Value = 31: s.Range("A1").Interior.Color = 
 If i = 3 Then d.Range("C4").PasteSpecial xlPasteValues Else d.Paste Destination:=d.Range("C4")
 r = r & IIf(i > 1, "/", "") & d.Range("C4").Text & " " & d.Range("C5").Text & " " & d.Range("D4").Text & " " & d.Range("D4").Formula & " " & d.Range("C4").Interior.Color
 Next
+# an_operation_with_a_spilled_source_gives_ordinary_formulas | 61 81 =60+(@SEQUENCE(2)) =80+(@SEQUENCE(2)) False False False 1 2
+Range("A1").Formula2 = "=SEQUENCE(2)": Range("C1").Value = 60: Range("C2").Value = 80: Range("A1:A2").Copy
+Range("C1").PasteSpecial xlPasteAll, xlPasteSpecialOperationAdd: Application.CutCopyMode = False
+r = Range("C1").Text & " " & Range("C2").Text & " " & Range("C1").Formula2 & " " & Range("C2").Formula2 & " " & Range("C1").HasArray & " " & Range("C1").HasSpill & " " & Range("C2").HasSpill & " " & Range("A1").Value2 & " " & Range("A2").Value2
 # range_paste_formats | True
 Range("A1").Font.Bold = True: Range("A1").Copy: Range("B1").PasteSpecial xlPasteFormats: r = Range("B1").Font.Bold
 # range_paste_widths | 20
@@ -305,6 +309,16 @@ End With
 r = Trim(r) & "/"
 For Each c In Array("K1", "K2", "L1", "L2", "M1", "M2"): r = r & Range(c).Value & " ": Next
 Application.Calculation = xlCalculationAutomatic: r = Trim(r)
+# Remove Duplicates takes the results along under manual calculation | 1 10 2 20 3 30 / 1 10 2 20 3 30
+Dim i, table: For Each table In Array(False, True)
+Range("K1").Value = 1: Range("K2").Value = 1: Range("K3").Value = 2: Range("K4").Value = 3: Range("L1:L4").Formula = "=K1*10"
+If table Then Range("K1:L1").Insert xlShiftDown: Range("K1").Value = "No": Range("L1").Value = "Ten": ActiveSheet.ListObjects.Add 1, Range("K1:L5"), , 1
+Application.Calculation = xlCalculationManual
+If table Then Range("K1:L5").RemoveDuplicates 1, xlYes Else Range("K1:L4").RemoveDuplicates 1, xlNo
+For i = 1 To 3: r = r & Range("K" & i - table).Value & " " & Range("L" & i - table).Value & " ": Next
+Application.Calculation = xlCalculationAutomatic: If Not table Then r = r & "/ "
+Next
+r = Trim(r)
 # Fill Down under a filter leaves the rules and notes of hidden rows | 5 1 5/0 1/0 1/True False
 Range("K1:L5").Value = 1: Range("K3").Value = 2: Range("L2").Value = 5: Range("L2").AddComment "Checked"
 Range("L2").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlBetween, "1", "9": Range("L2").FormatConditions.Add xlCellValue, xlGreater, "3"
@@ -575,6 +589,24 @@ s.Range("A3").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlEqual, "
 r = s.Range("A1").Validation.Formula1 & " " & s.Range("A1").Validation.Value
 ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\newer.xlsm": Set s = Workbooks.Open(ThisWorkbook.Path & "\newer.xlsm").Worksheets("Data")
 r = r & "/" & s.Range("A1").Validation.Formula1 & " " & s.Range("A1").Validation.Value & "/" & s.Range("A2").Validation.Formula1 & "/" & s.Range("A3").Validation.Formula1 & " " & s.Range("A3").Validation.Value
+# traced_through_a_filled_area | E2:F4,F6:F7 E2:E4/D3:F4,A2:C4 F3:F4/D3:E3,A2:C4 D3:E3
+Range("A2:D4").Value = 2: Range("E2").Formula2 = "=XLOOKUP(C2:C4,A2:A4,B2:B4)": Range("F2:F4").Formula = "=D2*E2": Range("F6").Formula = "=F2": Range("F7").Formula = "=SUM(F3:F4)"
+r = Range("B2").Dependents.Address(0, 0) & " " & Range("B2").DirectDependents.Address(0, 0)
+r = r & "/" & Range("F7").Precedents.Address(0, 0) & " " & Range("F7").DirectPrecedents.Address(0, 0) & "/" & Range("F3").Precedents.Address(0, 0) & " " & Range("F3").DirectPrecedents.Address(0, 0)
+# dependents_of_several_cells | C2:D4 C2:D4,D6
+Range("B2:B4").Value = 2: Range("C2:C4").Formula = "=B2*2": Range("D2:D4").Formula = "=B2+C2": Range("D6").Formula = "=SUM(D2:D4)"
+r = Range("B2:B4").DirectDependents.Address(0, 0) & " " & Range("B2:B4").Dependents.Address(0, 0)
+# find_among_hidden_rows | $B$3 $B$3 /- $B$3 /- - 
+Range("B1").Value = "Item": Range("B2").Value = "milk": Range("B3").Value = "tea": Range("B4").Value = "jam": Dim n As Long, c As Range, k As Variant
+For n = 1 To 3
+If n = 2 Then Rows(3).Hidden = True
+If n = 3 Then Rows(3).Hidden = False: Range("B1:B4").AutoFilter 1, "<>tea"
+If n > 1 Then r = r & "/"
+For Each k In Array(xlValues, xlFormulas)
+Set c = Cells.Find("tea", LookIn:=k, LookAt:=xlWhole)
+If c Is Nothing Then r = r & "- " Else r = r & c.Address & " "
+Next
+Next
 # a_filled_series_of_dates_keeps_the_time_only_where_it_shows | 46364.75 46366.75/46364 46366
 Dim s, a: Set s = ThisWorkbook.Worksheets("Data"): Set a = s.Range("H2"): a.Value2 = 46363.75: a.NumberFormat = "dd mmm yyyy hh:mm": a.AutoFill s.Range("H2:H5"), xlFillSeries
 r = s.Range("H3").Value2 & " " & s.Range("H5").Value2: Set a = s.Range("J2"): a.Value2 = 46363.75: a.NumberFormat = "dd mmm yyyy": a.AutoFill s.Range("J2:J5"), xlFillSeries

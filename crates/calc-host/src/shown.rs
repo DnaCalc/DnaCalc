@@ -60,6 +60,22 @@ impl crate::HostState {
         self.own_add_in_names(shown_formula_text(&self.model, at, stored))
     }
 
+    /// The formula of the cell `at` when `text` is what it shows, and shows more than is stored: the `@` of an ordinary
+    /// formula, or a linked workbook by its file. An error such as #CALC! too, whose text is no entry for one.
+    pub(crate) fn as_shown(&self, at: CellKey, text: &str) -> Option<CellInput> {
+        if let Some(CellInput::Error(code)) = self.model.cell(at) {
+            return (code.excel_spelling() == text).then_some(CellInput::Error(*code));
+        }
+        let input @ Some(CellInput::Formula(formula)) = self.model.cell(at) else { return None };
+        if !text.contains(['@', '[']) || self.model.array_containing(at).is_some() || self.shown_formula(at).as_deref() != Some(text) {
+            return None;
+        }
+        let more = book_names(&self.model, shown_without_intersections(&self.model, at, &crate::search::entry_text(input))) != text
+            || !calc_fml::array_form::numbered_books(&format!("={}", formula.text().to_string_lossy())).is_empty();
+        let held = FormulaText::with_form(formula.text().clone(), formula.form()).ok()?;
+        more.then_some(CellInput::Formula(held))
+    }
+
     /// A formula without the `_xll.` that the model and a file write before a loaded XLL's functions.
     pub(crate) fn own_add_in_names(&self, shown: String) -> String {
         let loaded = |name: &str| self.functions.xll_function(name).is_some();

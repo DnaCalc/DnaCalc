@@ -636,6 +636,36 @@ fn what_a_first_restore_brought_back_comes_back_with_the_rest() {
     }
 }
 
+/// A Notebook works on a hidden worksheet. Restore never leaves a person there, where no tab tells them.
+#[test]
+fn restored_work_on_a_hidden_worksheet_is_not_what_grid_opens_at() {
+    use calc_skin::{Change, ModelChange, grid::{Key, Sheet}};
+    use dna_kit::changes::{on_new_sheet, submit};
+    let store = Rc::new(MemoryStore::default());
+    let first = started(&store);
+    let session = first.session;
+    on_new_sheet(session, "Notes", "Add sheet", |_, _| vec![], || {}).unwrap();
+    first.settle();
+    let notes = leptos::prelude::untrack(|| session.summary().unwrap().sheets).iter().find(|sheet| sheet.name == "Notes").unwrap().sheet;
+    submit(session, "Hide", vec![Change::Model(ModelChange::SetSheetHidden { sheet: notes, hidden: true })], || {}).unwrap();
+    first.settle();
+    let at = Key(notes.0, notes.1, 2, 2);
+    session.select_cell(at);
+    first.settle();
+    session.begin_edit(at, Some("=16*150".into()));
+    session.commit_edit();
+    first.settle();
+    assert_eq!(first.shown(at), "2400");
+    drop(first);
+
+    let second = started(&store);
+    second.session.command(recovery::RESTORE).unwrap();
+    second.settle();
+    assert_eq!(second.shown(at), "2400");
+    let active = second.session.active().unwrap();
+    assert_eq!(Sheet(active.0, active.1), second.sheet);
+}
+
 /// A restore brought one of two workbooks back. Whatever ends the session then, a crash or a stopped workbook service, the
 /// other one still waits, with its file, and each comes back once.
 #[test]

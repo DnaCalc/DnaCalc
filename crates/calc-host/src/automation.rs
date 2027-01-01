@@ -2071,6 +2071,20 @@ impl WorkbookAutomation {
     }
 
     fn change_link(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let changed = self.retarget_link(target, call)?;
+        let Some(replacement) = call.arg(1).as_text() else { return Ok(changed) };
+        self.with_write(|session| {
+            let path = crate::linked_books::full_path(&replacement, session.file_full_name()).unwrap_or_else(|| replacement.clone());
+            if let Some(receipt) = session.join_links(&path) {
+                Self::settle(session, receipt.recalc, call)?;
+                self.context_changed(session);
+            }
+            Ok(AutoValue::Empty)
+        })?;
+        Ok(changed)
+    }
+
+    fn retarget_link(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if !(2..=3).contains(&call.args.len()) {
             return Err(geometry::bad_count());
         }
@@ -2675,7 +2689,8 @@ impl ObjectModel for WorkbookAutomation {
         | ObjectKey::Characters { reference, .. }
         | ObjectKey::RangeEdge { reference, .. }
         | ObjectKey::RangeView { reference, .. }
-        | ObjectKey::Areas(reference) = &target.key
+        | ObjectKey::Areas(reference)
+        | ObjectKey::Report { item: calc_object_model::ReportItem::ListRow(_, reference), .. } = &target.key
         {
             self.release_stored(reference);
         }
