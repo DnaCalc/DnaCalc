@@ -18,6 +18,8 @@ pub(crate) struct Clipboard {
     pub out: Option<String>,
     /// The last text this window gave it: when that comes back, the cells are pasted and not the text.
     given: Option<String>,
+    /// That copy is over: its text pastes nothing.
+    over: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -33,6 +35,7 @@ impl Window {
         let workbook = self.stamp().filter(|_| !areas.is_empty()).ok_or("Select worksheet cells first.")?.workbook;
         let copy = self.view(|view| {
             view.clipboard.sequence += 1;
+            view.clipboard.over = false;
             view.clipboard.cut = None;
             view.clipboard.copied = Some((workbook, view.clipboard.sequence));
             view.clipboard.sequence
@@ -52,6 +55,7 @@ impl Window {
         };
         let copy = self.view(|view| {
             view.clipboard.sequence += 1;
+            view.clipboard.over = false;
             view.clipboard.copied = None;
             view.clipboard.cut = Some(Cut { workbook: stamp.workbook, revision: stamp.model, from: *from });
             view.clipboard.sequence
@@ -164,6 +168,21 @@ impl Window {
         });
     }
 
+    /// Typing an entry ends the copy or cut, whoever made it (Excel 16.0.20729, 1 January 2027).
+    pub(crate) fn end_copy(&self) {
+        let held = self.view(|view| {
+            let held = view.clipboard.cut.take().is_some() | view.clipboard.copied.take().is_some();
+            view.clipboard.over |= held;
+            held
+        });
+        if held || self.peek(|client| client.copy_mark().is_some()) {
+            self.update(|client| {
+                client.end_copy();
+                Changes::default()
+            });
+        }
+    }
+
     /// Text that the terminal pasted: into the draft, or over the cells from the active one on.
     pub(crate) fn paste_text(&self, text: &str) -> Result<(), String> {
         if self.mode().editing() {
@@ -175,6 +194,9 @@ impl Window {
         let ours = self.view(|view| view.clipboard.given.as_deref().is_some_and(|given| ends(given) == ends(text)));
         if ours && self.paste_cells("Paste", special(PastePart::All))? {
             return Ok(());
+        }
+        if ours && self.view(|view| view.clipboard.over) {
+            return Err("Copy worksheet cells before pasting.".into());
         }
         let rows = decode_text(text);
         let width = rows.iter().map(Vec::len).max().unwrap_or(0);

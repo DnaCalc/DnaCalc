@@ -281,7 +281,9 @@ impl HostSession {
                 let ended = if calls {
                     let unheard = std::mem::replace(&mut self.workbook_events.unheard, crate::events::Unheard::All);
                     let ended = self.seek_in_sheet(&sought);
+                    self.host.numbers_as_they_were = true;
                     let back = self.calculate_trial(&sought, sought.start);
+                    self.host.numbers_as_they_were = false;
                     self.workbook_events.unheard = unheard;
                     let revision = self.host().revision();
                     self.deliver_changes(DeltaCause::Committed { revision }, false);
@@ -303,8 +305,7 @@ impl HostSession {
             }
             None => return Err("Reference isn't valid.".into()),
         }
-        let edits = if ended.last == sought.start { Vec::new() } else { vec![sought.edit(ended.last)] };
-        Ok((edits, SearchReport { way, because, trials: ended.trials, survey }))
+        Ok((self.entered(&sought, ended.last), SearchReport { way, because, trials: ended.trials, survey }))
     }
 
     /// The edit that enters `found`, which a search in turns has found or a person was content with.
@@ -313,7 +314,19 @@ impl HostSession {
         if !found.is_finite() {
             return Err("Enter a number for the value to reach.".into());
         }
-        Ok(if sought.start == Some(found) { Vec::new() } else { vec![sought.edit(Some(found))] })
+        Ok(self.entered(&sought, Some(found)))
+    }
+
+    /// The edit that gives the changing cell the number `found`; none when it holds that already. With precision as
+    /// displayed a trial is rounded as an entry is, so a cell that holds more than it shows gets what was tried.
+    fn entered(&self, sought: &Sought, found: Option<f64>) -> Vec<CellEdit> {
+        let mut edits = vec![sought.edit(found)];
+        crate::command::as_displayed(self.host(), &[], &mut edits);
+        let holds = match &edits[0] {
+            CellEdit::Set { input: CellInput::Number(number), .. } => Some(number.get()),
+            _ => None,
+        };
+        if holds == sought.start { Vec::new() } else { edits }
     }
 
     /// The same search as [`Self::prepare_goal_seek`], in turns: `gave` is what the turns before have returned, and this one

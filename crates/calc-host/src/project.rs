@@ -280,10 +280,11 @@ pub fn project(
             let input = host.model.cell(at).cloned();
             let value = values.read(at, input.as_ref());
             // A stale array keeps the range it last calculated, as Excel shows it under Manual
-            // calculation until the array is calculated again (dc-jxqs7).
+            // calculation until the array is calculated again (dc-jxqs7), and so does one that still shows the values
+            // of its file after an edit elsewhere.
             let held = matches!(
                 &value,
-                ProjectedValue::Stale(stale) if stale.last_value.is_some()
+                ProjectedValue::Stale(stale) if stale.last_value.is_some() || stale.cause == StaleCause::FileCacheUnverified
             ) || matches!(&value, ProjectedValue::FileCached(_));
             let spill = if held {
                 host.engine

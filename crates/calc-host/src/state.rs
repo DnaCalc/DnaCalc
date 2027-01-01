@@ -336,6 +336,8 @@ pub struct HostState {
     pub(crate) transformed_calculation_scope: Option<calc_engine::CalcScope>,
     /// Whether the edits being committed are an undo's or a redo's.
     pub(crate) replaying: bool,
+    /// An undo, and a search that is over, bring numbers back as the cells held them, also more exact ones than displayed precision would enter.
+    pub(crate) numbers_as_they_were: bool,
     pub(crate) requested_calculation: Option<(calc_engine::CalcScope, calc_engine::EvalSelection)>,
     pub(crate) observe_requested_calculation: bool,
     pub(crate) calculation_source: Option<calc_engine::contract::CommandId>,
@@ -963,6 +965,7 @@ impl HostState {
             full_calculate_requested: false,
             transformed_calculation_scope: None,
             replaying: false,
+            numbers_as_they_were: false,
             calculation_endings: Default::default(),
             requested_calculation: None,
             observe_requested_calculation: false,

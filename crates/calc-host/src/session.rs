@@ -3058,8 +3058,9 @@ impl HostSession {
             // Excel permanently changes the stored constants. Keep those changes on
             // the authored document and graph, through the ordinary edit transaction.
             self.commit_coordinates(&edits, None, receipt)?;
-            self.history.rounded();
         }
+        // Also for a number that no cell holds now and an undo would bring back.
+        self.history.rounded();
         self.host.revoke_calculation_handles();
         self.host.options.precision_as_displayed = Some(true);
         if self.host.calc_mode() == CalcMode::Manual {
@@ -5115,7 +5116,10 @@ impl HostSession {
                 let coordinates = step.coordinates.iter().rev()
                     .map(crate::history::inverse_coordinates)
                     .collect::<Vec<_>>();
-                self.commit_moves(&edits, &coordinates, Some(&step.taken), receipt)
+                self.host.numbers_as_they_were = !step.rounded;
+                let undone = self.commit_moves(&edits, &coordinates, Some(&step.taken), receipt);
+                self.host.numbers_as_they_were = false;
+                undone
             }
             Inverse::Restore {
                 model,

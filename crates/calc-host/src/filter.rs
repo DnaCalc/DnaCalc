@@ -37,7 +37,7 @@ fn region(host: &HostState, area: GridArea) -> GridArea {
 
 /// `area` of a worksheet's filter with the rows right below it, as far down as the block of cells around it reaches:
 /// setting a condition and Reapply take those in (Excel 16.0.20729, engine cases ms-fillrows-remote-*).
-fn with_rows_below(host: &HostState, area: GridArea) -> GridArea {
+pub(crate) fn with_rows_below(host: &HostState, area: GridArea) -> GridArea {
     let last = region(host, area).last().row().max(area.last().row());
     let end = CellKey::new(area.sheet(), last, area.last().column()).expect("inside the grid");
     let longer = GridArea::new(area.first(), end).expect("an ordered area");
@@ -197,8 +197,12 @@ fn selected_filter(host: &HostState, at: CellKey) -> Result<(GridArea, Option<&s
         Some(table) => table.filter.as_ref().map(|filter| filter.area)
             .or_else(|| table_filter_area(table))
             .ok_or("The table must have a header and data rows")?,
-        None => definitions.auto_filter(sheet).map(|filter| filter.area)
-            .unwrap_or_else(|| current_region(host.model(), at)),
+        // The menu offers the colors of the rows right below too, and these come in with the condition.
+        None => match definitions.auto_filter(sheet).map(|filter| filter.area) {
+            Some(own) if own.contains(at) => own,
+            Some(own) => with_rows_below(host, own),
+            None => current_region(host.model(), at),
+        },
     };
     if !area.contains(at) || at.row() == area.first().row() {
         return Err(refusal("needs a selected cell inside the filter's data rows"));

@@ -30,7 +30,7 @@ The [15 follow-up cases](#questions-that-followed) run with the full engine corp
 
 ## Where the differences stand
 
-This snapshot covers all 2773 workbooks on 1 January 2027. 2546 agree with Excel and 227 differ: the last rows under "Open" count them by group. Three cases (`countblank-blocks`, `whole-column`, `outside-countblank`) are an older fault of Excel's own COUNTBLANK. The figures under [further experiments](#further-experiments) are from the day each round was made.
+This snapshot covers all 2776 workbooks on 1 January 2027. 2550 agree with Excel and 226 differ: the last rows under "Open" count them by group. Three cases (`countblank-blocks`, `whole-column`, `outside-countblank`) are an older fault of Excel's own COUNTBLANK. The figures under [further experiments](#further-experiments) are from the day each round was made.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -121,7 +121,8 @@ This snapshot covers all 2773 workbooks on 1 January 2027. 2546 agree with Excel
 | Labels of GROUPBY and PIVOTBY | A group shows the spelling of its first row in the order of the fields, before any sorting by an amount. Subtotals and parents stand in the order of the data. | `ms-groupedit-*` |
 | A copy of a filtered list | Takes only the rows that show. Rows hidden by hand are copied too. | `ms-pastegrid-*` |
 | TAKE, DROP, IFS and SWITCH inside an aggregate | They are taken whole and get no `@`. CHOOSE, IF and TRIMRANGE give a range, which gets one. | `ms-typehash-*` |
-| A spilled range inside an ordinary formula | `=SUM(B2#*D2#)` and `=TYPE(B2#)` take the whole spill, and the shown text has no `@` before `B2#`. Alone in the cell it is a range, `=@B2#`. | `ms-typehash-*` |
+| A spilled range inside an ordinary formula | `=SUM(B2#*D2#)` and `=TYPE(B2#)` take the whole spill, and the shown text has no `@` before `B2#`. Alone in the cell it is a range, `=@B2#`. Inside IF and IFERROR it goes through whole and the function gets the `@`, `=@IF(B2#>0,1,0)`, while a range is intersected where it stands. A criterion takes one value, `=COUNTIF(B2#,@B2#)`. | `ms-typehash-*`, `shown-spill` |
+| The body of a LAMBDA in an ordinary formula | A parameter stands for a range, so it gets an `@` where one value is taken: `=@LAMBDA(x,SUM(@x+1))(B2:B4)`, `=LET(x,B2#,@x+1)`. The value follows that. | `shown-spill`, `ms-typehash-*` |
 | A cell inside a spill that is cleared under manual calculation | The formula shows `#SPILL!` at once and the other cells it filled are empty, though nothing is in its way. The next calculation shows it again. | `ms-rankties-*` |
 | Delimiters and padding in an ordinary formula | TEXTBEFORE, TEXTAFTER and TEXTSPLIT take one cell of a range, and one value of what IF or CHOOSE gives: `=TEXTBEFORE(A1,@IF(A2,{"-",":"},":"))`. Brackets around the delimiters in a list keep them all. TEXTSPLIT, SEQUENCE, MUNIT, RANDARRAY and REGEXEXTRACT take one value of a list where they need one. | `ms-delimgrid-*`, `ms-matchgrid-*` |
 | Later keys of SORTBY | They are read only for rows that are equal in all keys before, so an error in the other rows does no harm. A later key that holds the formula's own cells is a circle only when such a row is read. | `ms-rankties-*` |
@@ -137,7 +138,6 @@ This snapshot covers all 2773 workbooks on 1 January 2027. 2546 agree with Excel
 | Very large rates in PRICE, DURATION, MDURATION and ODDFPRICE | A hundred times the rate past the range is a coupon of 0 when one coupon is left, and `#NUM!` with more. A sum that goes past the range with its last coupon is 0. | `ms-cpdays-*` |
 | FORECAST.ETS with a year or a month missing | Gaps of whole years are filled in whole periods. Monthly dates with one missing are still read as months. A distance of exactly nine or eleven tenths of the step counts. | `ms-fitedit-*` |
 | Range.Calculate on a formula that can read its own cell, with iteration on | The formula is worked out, and keeps its old value only when this time it does read its own cell. | `ms-distedit-*`, `ms-flowedit-partial`, `ms-rankties-manualone`, `cw-loopoff-range` |
-| A spill given to LET, LAMBDA or IFERROR in an ordinary formula | `=LET(x,B2#,SUM(x+1))` shows `SUM(@x+1)` and takes the cell in its row, `=@LAMBDA(x,TYPE(@x))(B2#)` too. `=@IFERROR(B2#,99)` gives the first value. | `ms-typehash-*` |
 | A name of `={"-",":"}` as the delimiter in an ordinary formula | `=TEXTBEFORE(A1,@SepHere)` uses the first delimiter. | `ms-delimgrid-named` |
 | A name that gives several references | Between `:`, a space or a comma it gives its first one, so `=SUM(B1:TipHere)` works where the name holds INDEX or IFERROR of an array. OFFSET over a range of offsets in a name takes the offset in the formula's row. | `ms-lastrows-*` |
 | A spill that grows over a cell it reads | It fills its cells once and then stands on a circle, whatever calculates it: it and what reads it keep their values. It is the same when it reads the cell through another formula. An entry into the spill ends it, and the formula is calculated anew. | `ms-spillturn-*` |

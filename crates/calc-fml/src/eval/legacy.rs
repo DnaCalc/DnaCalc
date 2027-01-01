@@ -54,7 +54,7 @@
 //! IF, IFERROR and the other lazy functions intersect a range there again. Every other place is
 //! [`Place::Unknown`], where a range or an array that meets a single-value place is refused,
 //! since the measurements above do not say what Excel does there. A LAMBDA's body is a
-//! [`Place::Lambda`]: no legacy reading reaches into it.
+//! [`Place::Lambda`]: no legacy reading reaches into it, unless the LAMBDA is called where it is written.
 
 use super::Admission;
 use crate::syntax::{SyntaxChild, SyntaxKind, SyntaxNode};
@@ -143,7 +143,11 @@ impl Place {
             // no `@` (Excel 16.0.20729, engine cases ms-emptybranch-positions and -size).
             return match self {
                 Place::Array if index == 1 && ["IFERROR", "IFNA"].contains(&spelling) => Place::Array,
-                Place::Array => Place::Aggregate,
+                // At the root too an array, and what fills from a cell, goes through them whole and the result is
+                // intersected: `=@IF(B2#>0,1,0)`, `=@IFERROR(B2#,99)`, `=@IF({TRUE,FALSE},1,2)`, while a range is
+                // intersected where it stands, `=IFERROR(@B2:B4,99)` (Excel 16.0.20729, engine cases shown-spill and
+                // ms-typehash-fallback).
+                Place::Array | Place::Value => Place::Aggregate,
                 other => other,
             };
         }
@@ -483,7 +487,7 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
                 return Some(shape);
             }
             CallExpr => self.call(node, place, depth)?,
-            InvokeExpr if !self.indirect => self.called_at_once(node, place, admission, depth)?,
+            InvokeExpr if !self.indirect => self.invoked(node, place, depth)?,
             PrefixExpr if matches!(node.children().first(), Some(SyntaxChild::Token(op)) if op.text() == "@") =>
             {
                 self.visit(
@@ -532,31 +536,41 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
         self.visit(result, place, Admission::Lift, depth + 1)
     }
 
-    /// The shape of what a LAMBDA gives that is called with a range where it is written: an array, for the formula as a
-    /// whole takes one value of it, and its parameters are intersected as LET's variables are:
-    /// `=@LAMBDA(x,SUM(@x+1))(B2#)`, `=@LAMBDA(x,TYPE(@x))(B2#)` (Excel 16.0.20729, engine cases ms-typehash-lambda and
-    /// -parameter). What it gives inside another function, and called with single values, isn't asked.
-    fn called_at_once(&mut self, node: &SyntaxNode, place: Place, admission: Admission, depth: usize) -> Option<Shape> {
-        let [SyntaxChild::Node(callee), SyntaxChild::Node(given)] = node.children() else { return None };
-        let [SyntaxChild::Token(name), SyntaxChild::Node(list)] = callee.children() else { return None };
-        let list: Vec<_> = list.child_nodes().collect();
-        let (body, parameters) = list.split_last()?;
-        let given: Vec<_> = given.child_nodes().collect();
-        if !name.text().eq_ignore_ascii_case("LAMBDA") || admission != Admission::IntersectAll || given.len() != parameters.len() {
+    /// What a LAMBDA called where it is written gives: several values for all that is known, `=@LAMBDA(x,@x+1)(B2#)`.
+    /// Its body is read as the formula around it, with each parameter a range: `=@LAMBDA(x,SUM(@x+1))(B2:B4)` and
+    /// `=@LAMBDA(x,TYPE(@x))(B2#)` (Excel 16.0.20729, engine cases shown-spill, ms-typehash-parameter and -lambda).
+    fn invoked(&mut self, node: &SyntaxNode, place: Place, depth: usize) -> Option<Shape> {
+        let [SyntaxChild::Node(callee), SyntaxChild::Node(args)] = node.children() else {
             return None;
+        };
+        if !self.lambda_body(callee, place, depth)? {
+            self.visit(callee, Place::Unknown, Admission::Lift, depth + 1)?;
         }
+        for argument in args.child_nodes() {
+            self.visit(argument, place, Admission::Lift, depth + 1)?;
+        }
+        Some(Shape::Array)
+    }
+
+    /// Read the body of the LAMBDA `node` at `place`; false when `node` is no LAMBDA.
+    fn lambda_body(&mut self, node: &SyntaxNode, place: Place, depth: usize) -> Option<bool> {
+        let [SyntaxChild::Token(name), SyntaxChild::Node(args)] = node.children() else {
+            return Some(false);
+        };
+        if node.kind() != SyntaxKind::CallExpr || !name.text().eq_ignore_ascii_case("LAMBDA") {
+            return Some(false);
+        }
+        let args: Vec<_> = args.child_nodes().collect();
+        let (body, parameters) = args.split_last()?;
         let scope = self.variables.len();
-        let mut held = Vec::with_capacity(given.len());
-        for (parameter, argument) in parameters.iter().zip(&given) {
-            held.push((parameter.text().trim().to_owned(), self.visit(argument, place, Admission::Lift, depth + 1)?, false));
+        for parameter in parameters {
+            let name = parameter.text();
+            let name = name.trim().trim_start_matches('[').trim_end_matches(']').to_owned();
+            self.variables.push((name, Shape::Range, false));
         }
-        if held.iter().all(|(_, shape, _)| *shape == Shape::Scalar) {
-            return None;
-        }
-        self.variables.append(&mut held);
-        let shape = self.visit(body, place, Admission::Lift, depth + 1);
+        let read = self.visit(body, place, Admission::Lift, depth + 1);
         self.variables.truncate(scope);
-        shape.map(|_| Shape::Array)
+        read.map(|_| true)
     }
 
     /// Whether the one value `node` gives is sure to be a row or column of its own for INDEX: a number of at least 1,
@@ -615,6 +629,15 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
                 shapes.push(self.visit(argument, Place::Array, Admission::Lift, depth + 1)?);
                 continue;
             }
+            // What these hand to a LAMBDA is a parameter there: `=@REDUCE(0,A1:A3,LAMBDA(a,b,@a+@b))`,
+            // `=CONCAT(MAP({1,2,3},LAMBDA(x,@x*2)))` (Excel 16.0, captures f3_arrays and dc_10y).
+            if position + 1 == args.len()
+                && reads_body(&name)
+                && self.lambda_body(argument, Place::Value, depth + 1)?
+            {
+                shapes.push(Shape::Scalar);
+                continue;
+            }
             let class = entry.parameter(position).map(|parameter| parameter.class);
             let under = place.argument(&name, position, class, lazy);
             let legacy =
@@ -628,14 +651,15 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
                     position >= 2 && (position % 2 == 0 || position + 1 == args.len())
                 }
             };
-            // `=@IFERROR(B2#,99)` (Excel 16.0.20729, engine case ms-typehash-fallback).
-            let whole = lazy && position == 0 && matches!(&*name, "IFERROR" | "IFNA") && is_spill(argument);
-            let admission = if chosen && matches!(place, Place::Aggregate | Place::Array) || whole {
+            let admission = if chosen && matches!(place, Place::Aggregate | Place::Array) {
                 Admission::Lift
             } else if is_xlookup(argument) && class != Some(ParameterClass::Value) {
                 // `=TYPE(XLOOKUP(A2,A1:A3,B1:C3))` is 64 and `=SUM(TRANSPOSE(XLOOKUP(A2,A1:A3,B1:C3)))` adds both
                 // (Excel 16.0.20729, both without `@`).
                 Admission::Lift
+            } else if legacy == LegacyPlace::IntersectReference && place != Place::Array && fills_from_cell(argument) {
+                // `=COUNTIF(B2#,@B2#)` (Excel 16.0.20729, engine case shown-spill).
+                Admission::IntersectAll
             } else if !lazy && legacy.intersects_reference(place == Place::Array) {
                 Admission::IntersectReferences
             } else if class == Some(ParameterClass::Value) {
@@ -655,7 +679,6 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             let shape = self.visit(argument, under, if refused || one_choice { Admission::Lift } else { admission }, depth + 1)?;
             shapes.push(match shape {
                 Shape::Range if refused => Shape::Scalar,
-                Shape::Range if whole => Shape::Array,
                 // Nor before a call that gives a range: `=EDATE(OFFSET(A1,0,0,3),B1)` (engine case toolpak-shown).
                 Shape::Array if refused && gives_reference(argument) => Shape::Scalar,
                 Shape::Array if refused && shape.intersects(admission)? => {
@@ -793,13 +816,14 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             if index > 0 && calc_catalogue::file_shape_rule(&name) == calc_catalogue::FileShapeRule::LookupRange {
                 let axes = |at: usize| args.get(at).filter(|_| shapes[at] == Shape::Range).and_then(|arg| crate::array_form::address_axes(&arg.text()));
                 return Some(match (axes(1), axes(2)) {
-                    _ if shapes[3..].iter().any(|shape| *shape != Shape::Scalar) => Shape::Untold,
+                    // `=@XLOOKUP(A1,A1:A4,D1:D4,E1:E4)` (Excel 16.0.20729, engine case shown-kinds).
+                    _ if shapes[3..].iter().any(|shape| matches!(shape, Shape::Range | Shape::Array)) => Shape::Array,
+                    _ if shapes[3..].contains(&Shape::Untold) => Shape::Untold,
                     (Some((rows, columns)), Some((down, across))) if rows != columns => Shape::reference(down && across),
                     _ => Shape::Untold,
                 });
             }
-            let spill = index == 0 && *first == Shape::Array && matches!(&*name, "IFERROR" | "IFNA") && is_spill(args[0]);
-            return Some(if *first == Shape::Untold || lazy && !spill { Shape::Untold } else { Shape::Array });
+            return Some(if *first == Shape::Untold || lazy && *first != Shape::Array { Shape::Untold } else { Shape::Array });
         }
         Some(if lazy && shapes.contains(&Shape::Untold) { Shape::Untold } else { Shape::Scalar })
     }
@@ -826,21 +850,28 @@ fn may_give_reference(node: &SyntaxNode) -> bool {
     }
 }
 
+/// Whether an ordinary formula reads the body of the LAMBDA that the function `name` is given as a formula of its own,
+/// with `@` where it takes one value.
+pub(super) fn reads_body(name: &str) -> bool {
+    ["MAP", "SCAN", "REDUCE", "MAKEARRAY"].iter().any(|helper| name.eq_ignore_ascii_case(helper))
+}
+
+/// Whether `node` is the spill of a cell, `B2#`.
+pub(super) fn fills_from_cell(node: &SyntaxNode) -> bool {
+    match node.kind() {
+        SyntaxKind::GroupingExpr => node.child_nodes().next().is_some_and(fills_from_cell),
+        SyntaxKind::PostfixExpr => node.text().ends_with('#'),
+        SyntaxKind::CallExpr => matches!(node.children(), [SyntaxChild::Token(name), SyntaxChild::Node(_)]
+            if name.text().to_ascii_uppercase().ends_with("ANCHORARRAY")),
+        _ => false,
+    }
+}
+
 /// Whether `node` is a call of XLOOKUP. Its range is taken as an array is where another function intersects references.
 fn is_xlookup(node: &SyntaxNode) -> bool {
     matches!(node.children(), [SyntaxChild::Token(name), SyntaxChild::Node(_)]
         if node.kind() == SyntaxKind::CallExpr
             && super::without_prefix(name.text(), calc_catalogue::FUTURE_FUNCTION_PREFIX).unwrap_or(name.text()).eq_ignore_ascii_case("XLOOKUP"))
-}
-
-/// Whether `node` is what fills from a cell, `B2#`, which a file writes as `_xlfn.ANCHORARRAY(B2)`.
-pub(super) fn is_spill(node: &SyntaxNode) -> bool {
-    node.kind() == SyntaxKind::PostfixExpr && node.text().ends_with('#')
-        || matches!(node.children(), [SyntaxChild::Token(name), SyntaxChild::Node(_)]
-            if node.kind() == SyntaxKind::CallExpr
-                && super::without_prefix(name.text(), calc_catalogue::FUTURE_FUNCTION_PREFIX)
-                    .unwrap_or(name.text())
-                    .eq_ignore_ascii_case("ANCHORARRAY"))
 }
 
 /// Whether `node` is a call of IF or CHOOSE.
@@ -1055,7 +1086,8 @@ mod tests {
             ("SUM(TAKE(A1:A3,2)*2)", "SUM(TAKE(A1:A3,2)*2)"),
             ("SUM(TRIMRANGE(A1:A3)*2)", "SUM(@TRIMRANGE(A1:A3)*2)"),
             ("SUM(Unknown*2)+SUM(A1:A3*2)", "SUM(Unknown*2)+SUM(@A1:A3*2)"),
-            ("SUM(A1:A3*2)+SUM(MAP(B1:B3,LAMBDA(x,x+A1:A3)))", "SUM(@A1:A3*2)+SUM(MAP(B1:B3,LAMBDA(x,x+A1:A3)))"),
+            ("SUM(A1:A3*2)+SUM(BYROW(B1:B3,LAMBDA(x,x+A1)))", "SUM(@A1:A3*2)+SUM(BYROW(B1:B3,LAMBDA(x,x+A1)))"),
+            ("SUM(A1:A3*2)+SUM(MAP(B1:B3,LAMBDA(x,x+A1:A3)))", "SUM(@A1:A3*2)+SUM(MAP(B1:B3,LAMBDA(x,@x+@A1:A3)))"),
             ("SUM(A1:A3*2)+XLOOKUP(1,Keys,Values)", "SUM(@A1:A3*2)+XLOOKUP(1,Keys,Values)"),
             ("Unknown+1", "Unknown+1"),
         ] {
