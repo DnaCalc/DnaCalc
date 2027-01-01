@@ -1678,6 +1678,16 @@ impl HostSession {
         self.view.borrow().borrow().remembered.get(&sheet).cloned()
     }
 
+    /// The table with a filter that holds the active cell of `sheet`, by its part: `Worksheet.AutoFilter` is that table's
+    /// filter where the sheet has none of its own (Excel 16.0.20729, engine case ms-sortkeys-tableagain).
+    pub fn filtered_table_at_active_cell(&self, sheet: SheetId) -> Option<String> {
+        let here = self.selection().active.filter(|at| at.sheet() == sheet);
+        let left = || self.remembered_selection(sheet).and_then(|selection| selection.active);
+        let at = here.or_else(left).or_else(|| self.worksheet_start(sheet).active)?;
+        let mut tables = self.host.model().definitions().tables().iter();
+        tables.find(|table| table.filter.is_some() && table.area.contains(at)).map(|table| table.part.clone())
+    }
+
     /// The selection `sheet` gets when it is next activated.
     pub(crate) fn remember_selection(&self, sheet: SheetId, selection: Selection) {
         self.view.borrow().borrow_mut().remembered.insert(sheet, selection);

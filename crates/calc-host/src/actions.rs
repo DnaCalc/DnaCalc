@@ -2872,6 +2872,16 @@ enum RowOrder<'a> {
     Refiltered(Option<&'a str>, &'a BTreeSet<u32>),
 }
 
+/// Whether the filter of the table with this part, or without one the worksheet's own, has a condition.
+fn filter_decides(host: &HostState, sheet: SheetId, part: Option<&str>) -> bool {
+    let definitions = host.model().definitions();
+    let filter = match part {
+        Some(part) => definitions.tables().iter().find(|table| table.part == part).and_then(|table| table.filter.as_ref()),
+        None => definitions.auto_filter(sheet),
+    };
+    filter.is_some_and(|filter| !filter.columns.is_empty())
+}
+
 /// Sort the rows of `table` that `filtered` leaves visible once more as they were sorted last: the second half of
 /// Reapply. None when nothing remembers a sort.
 pub(crate) fn prepare_sort_again(
@@ -3069,8 +3079,8 @@ fn sort_rows(
         }
     }
     let geometry = match order {
-        // The filters' rows are counted above.
-        RowOrder::Refiltered(..) => host.own_sheet_geometry(area.sheet()),
+        // The filters' rows are counted above. A filter with conditions has shown what others hide in its range.
+        RowOrder::Refiltered(part, _) if filter_decides(host, area.sheet(), part) => host.own_sheet_geometry(area.sheet()),
         _ => host.sheet_geometry(area.sheet()),
     };
     // A filter's own sort leaves its line of totals last, as the filter leaves it visible (Excel 16.0.20729).

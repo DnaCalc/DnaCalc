@@ -653,6 +653,28 @@ fn tables_below_follow(tables: &mut [Table], old: &Table, cells: GridArea, inser
     Ok(())
 }
 
+/// The format that shows a total in `at` as the number above it; none where that has no format of its own.
+fn number_format_above(host: &HostState, styles: &mut calc_doc_model::StyleTable, at: CellKey) -> Result<Option<u32>, String> {
+    let above = CellKey::new(at.sheet(), at.row() - 1, at.column()).ok().and_then(|above| host.number_format(above));
+    above.filter(|code| !matches!(*code, "General" | "@")).map(|code| {
+        let patch = crate::FormatPatch { number_format: Some(code.to_owned()), ..Default::default() };
+        crate::format::patched_style(styles, 0, &patch)
+    }).transpose()
+}
+
+/// What a total row shows that was never there before: the sum of the last column, and a label in the first.
+fn default_totals(table: &mut Table) {
+    if table.totals_functions.iter().any(Option::is_some) || table.totals_labels.iter().any(Option::is_some) {
+        return;
+    }
+    if let Some(last) = table.totals_functions.last_mut() {
+        *last = Some("sum".into());
+    }
+    if table.columns.len() > 1 {
+        table.totals_labels[0] = Some("Total".into());
+    }
+}
+
 /// The row of the totals of `tables[own]` is put in below its data, or taken out: what stands below within the table's
 /// columns gives way or moves up (Excel 16.0.20729, 1 January 2027). The formulas that the tables keep follow, in
 /// `tables`, and the edits move the cells. Nothing has changed when the cells can't move.
@@ -670,23 +692,19 @@ fn total_row_shifts(host: &HostState, tables: &mut Vec<Table>, own: usize, old: 
     tables_below_follow(&mut next, old, cells, insert)?;
     let mut edits = crate::shift::shift_table_cells(host, cells, old, true, insert)?;
     if insert {
-        // The cells of the totals show numbers as their column does. They have no rule of the data above and nothing else
-        // of its looks.
+        // A cell that gets a total shows numbers as its column does (Excel 16.0.20729.20116, 1 January 2027). They have no
+        // rule of the data above and nothing else of its looks.
+        let mut totals = old.clone();
+        default_totals(&mut totals);
         let mut styles = edits.iter().find_map(|edit| match edit {
             CellEdit::Styles(styles) => Some(calc_doc_model::StyleTable::clone(styles)),
             _ => None,
         }).unwrap_or_else(|| calc_doc_model::StyleTable::clone(host.styles()));
         let mut formats = BTreeMap::new();
         for at in (first.column()..=last.column()).filter_map(|column| CellKey::new(old.sheet, row, column).ok()) {
-            let above = CellKey::new(old.sheet, last.row(), at.column()).ok().and_then(|above| host.number_format(above));
-            let format = match above.filter(|code| !matches!(*code, "General" | "@")) {
-                Some(code) => {
-                    let patch = crate::FormatPatch { number_format: Some(code.to_owned()), ..Default::default() };
-                    crate::format::patched_style(&mut styles, 0, &patch)?
-                }
-                None => 0,
-            };
-            formats.insert(at, format);
+            let counts = totals.totals_functions[(at.column() - first.column()) as usize].is_some();
+            let format = if counts { number_format_above(host, &mut styles, at)? } else { None };
+            formats.insert(at, format.unwrap_or(0));
         }
         let data_alone = |areas: Vec<GridArea>| -> Vec<GridArea> {
             areas.into_iter().flat_map(|area| {
@@ -1950,16 +1968,7 @@ pub(crate) fn prepare(
                                 .checked_add(1)
                                 .filter(|r| *r <= calc_value::MAX_ROWS)
                                 .ok_or_else(|| refusal("There is no row available for totals"))?;
-                            if table.totals_functions.iter().all(Option::is_none)
-                                && table.totals_labels.iter().all(Option::is_none)
-                            {
-                                if let Some(last) = table.totals_functions.last_mut() {
-                                    *last = Some("sum".into());
-                                }
-                                if table.columns.len() > 1 {
-                                    table.totals_labels[0] = Some("Total".into());
-                                }
-                            }
+                            default_totals(&mut table);
                         } else {
                             for col in (old.area.first().column()..=old.area.last().column()).filter(|_| !total_row_given) {
                                 edits.push(CellEdit::Clear {
@@ -2011,6 +2020,15 @@ pub(crate) fn prepare(
                     }
                     rewrite_totals = true;
                     total_column = Some(i);
+                    // A cell without a format gets its column's, as one of a new total row does.
+                    let at = CellKey::new(old.sheet, old.area.last().row(), column).expect("a cell of the table");
+                    if !function.is_empty() && host.cell_style(at) == 0 {
+                        let mut styles = calc_doc_model::StyleTable::clone(host.styles());
+                        if let Some(format) = number_format_above(host, &mut styles, at)? {
+                            edits.push(CellEdit::Styles(std::sync::Arc::new(styles)));
+                            edits.push(CellEdit::SetFormat { at, format: Some(format) });
+                        }
+                    }
                     table.totals_functions[i] = (!function.is_empty()).then_some(function);
                     table.totals_labels[i] = None;
                     table.totals_formulas[i] = None;

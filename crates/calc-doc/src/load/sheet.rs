@@ -1136,7 +1136,9 @@ impl Sheet<'_> {
                 return Err(events.invalid("a row that is not after the row before it"));
             }
             previous_row = number;
-            self.load.last_row = number;
+            // A row whose cells all show a spill reaches as far as the spill, which the engine knows (Excel 16.0.20729,
+            // engine case ms-dbedit-frommany).
+            let (mut cells, mut spilled) = (0u32, 0u32);
             if super::manifest::is_true(row.attribute("hidden")) {
                 self.load.hidden_rows.push(number);
             }
@@ -1151,6 +1153,8 @@ impl Sheet<'_> {
                 match events.next()? {
                     Some(XmlEvent::Start(element)) if element.name.is(MAIN_NAMESPACE, "c") => {
                         previous_column = self.cell(events, &element, number, previous_column)?;
+                        cells += 1;
+                        spilled += u32::from(self.filled_at(number, previous_column).is_some_and(|filled| filled.dynamic_array));
                     }
                     Some(XmlEvent::Start(element)) if element.name.is(MAIN_NAMESPACE, "extLst") => {
                         events.skip()?;
@@ -1163,6 +1167,9 @@ impl Sheet<'_> {
                     Some(XmlEvent::End(_)) => break,
                     None => return Err(events.invalid("the part ends inside a row")),
                 }
+            }
+            if cells == 0 || spilled < cells {
+                self.load.last_row = number;
             }
         }
     }
