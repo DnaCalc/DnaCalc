@@ -3160,3 +3160,11 @@ fn shortcut_time() {
     assert_eq!(clock_entry("sv-SE", true, "11:59"), [719.; 2]);
     assert_eq!(clock_entry("fi-FI", true, "11:59"), [719.; 2]);
 }
+
+#[test]
+fn shortcut_date() {
+    assert_eq!(clock_entry("de-DE", false, "29.02.2028"), [1.; 2]);
+    let counts = [("hr-HR", "29.02.2028"), ("hu-HU", "2028. 02. 29"), ("ko-KR", "2028/2/29")]
+        .map(|(region, control)| clock_entry(region, false, control));
+    assert_eq!(counts, [[1.; 2]; 3]);
+}
