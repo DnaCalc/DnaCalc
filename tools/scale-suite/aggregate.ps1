@@ -85,7 +85,7 @@ function New-AggregateBook($Job){
     } finally {$zip.Dispose()}
 }
 
-function Read-AggregatePoint($Job,[string]$Line,$Threads){
+function Read-FanPoint($Job,[string]$Line,$Threads){
     $prefix='dnacalc-growth/1 '
     if(!$Line.StartsWith($prefix)){throw 'Expected one growth result'}
     $r=$Line.Substring($prefix.Length)|ConvertFrom-Json
@@ -99,6 +99,10 @@ function Read-AggregatePoint($Job,[string]$Line,$Threads){
         if($null -eq $seconds){throw "Missing $phase"}
         $phases[$phase]=1e6*$seconds
         if($phase -ne 'save'){$phases[$phase+'_published']=$r.($phase+'_published')}
+    }
+    # The raw growth record describes the fan oracle. UNIQUE has one actual anchor.
+    if($Job.unique -and ($r.first_published -ne 1 -or $r.full_published -ne 1 -or $r.edit_published -ne 1)){
+        throw 'Expected one published anchor per phase'
     }
     [pscustomobject]@{shape=$Job.shape;rows=$Job.rows;cols=$Job.cols;threads=$r.threads
         open=1e6*$r.open_s;phases=$phases;growth=$r}

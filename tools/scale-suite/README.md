@@ -1,7 +1,8 @@
 # Calculation and navigation at scale
 
 See the measurements and reproduction commands for
-[spills and navigation](FINDINGS.md) and [repeated aggregates](AGGREGATES.md).
+[spills and navigation](FINDINGS.md), [repeated aggregates](AGGREGATES.md)
+and [UNIQUE on mixed keys](UNIQUE.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own single-sheet, macro-free workbooks and never needs a user workbook.
@@ -143,3 +144,42 @@ and automatic edit. These probes omit navigation and restore. The DNA process
 has the usual sampled memory limit, but this worker reports no Windows peak
 private memory. Use `meta.json` to identify the checkout and binary separately
 when reusing an earlier build.
+
+## UNIQUE with mixed numeric and text keys
+
+See the [measurements and source explanation](UNIQUE.md). Use `-Unique`
+with `-Distinct` for the number of distinct numeric IDs and `-Copies` for
+the number of repetitions of the input block. The CSV columns `rows` and
+`cols` record those axes. ID count ranges from 4 to 8,192. Copies range
+from 1 to 64, with IDs² × copies capped at 67,108,864. The output is one
+vertical spill regardless of the number of input columns.
+
+```powershell
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Unique -Shapes 'shadda,medial' -Distinct '512,2048,8192' -Copies 1 -Runs 3 -Excel
+```
+
+C:D holds an ID and a label per row. Each input block repeats IDs 1 to N.
+Labels are B except for the last ID unless noted. The code uses literal
+Unicode code points. These test names select the label or operation.
+
+| Shape | Change |
+| --- | --- |
+| latin, shadda, medial | A, U+0651, U+FE7D |
+| expanded, ligature | U+064E followed by U+0651, or U+FC60 |
+| medial-first | U+FE7D on the first ID instead of the last |
+| id-only | Keep U+FE7D on the sheet, pass only IDs to UNIQUE |
+| text-shadda, text-medial | Put text first, then IDs |
+| axis-shadda, axis-medial | Transpose, deduplicate by column, transpose the IDs back |
+| once-shadda, once-medial | Return only rows seen exactly once, one copy required |
+| paired-shadda, paired-medial, paired-expanded, paired-ligature, paired-distinct | Compare two spellings of the last label and check the group count, two copies required |
+
+A tiny generated spill workbook supplies the dynamic array metadata. The
+suite replaces the sheet data before either engine opens a measured file.
+The regular variants project the numeric IDs from UNIQUE. The paired ones
+encode the difference between actual and expected group counts in the
+starting value of SEQUENCE. A1 is added to the result, then edited from
+1 to 2. The same [fan checks](#repeated-totals-and-reference-placement)
+apply. The raw growth record's `shape` and `formulas` describe the fan
+oracle. Each measured workbook actually has one formula in B1 and the
+runner requires one published anchor per phase. All N expected numbers
+are checked in both engines. Excel also checks that B(N+1) is empty.
