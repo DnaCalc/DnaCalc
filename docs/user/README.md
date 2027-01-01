@@ -25,6 +25,12 @@ refuses the formula and says what is missing. We call that a refusal. It never a
 whole text that would go to dnacalc.com. Nothing is sent until you press **Submit**, and your workbook is never part of it. You need no
 account. Add your email address only if you want a reply; DNA Calc remembers the address on your computer only if you tick the box for it.
 
+Something went wrong? Tick **Add what I was doing** in the same box. DNA Calc then shows the view you are in and its last message, and you can
+take out any line before you send it. It knows no more than that unless you also tick **Keep my next steps for a report, until DNA Calc closes**. From then on
+it keeps your last 20 steps, such as "Entered a formula" or "Sort", in memory only. Do again what went wrong, and open the box to add them.
+While this is on, a small amber **(i)** stands at the end of the status bar. It shows the steps, and there you can forget them or stop.
+A step never holds what you typed, or the name of a file, a sheet or a macro.
+
 **Saving in the browser.** The workbook stays on your computer. A web page cannot write to your folders, so Save As downloads a new copy, and
 you will find it with your other downloads.
 

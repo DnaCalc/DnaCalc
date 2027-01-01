@@ -1277,6 +1277,8 @@ pub(crate) struct DnaBook {
     /// Whether the calculation mode is manual, in which a stale value of an earlier calculation
     /// is what Excel shows too.
     pub(crate) manual: bool,
+    /// Whether the values of the file count, for a workbook opened with them ([`Setup::saved`]).
+    pub(crate) saved: bool,
 }
 
 impl DnaBook {
@@ -1425,6 +1427,7 @@ pub(crate) fn read_dna(host: &HostState, published: &BTreeSet<CellKey>) -> Resul
     Ok(DnaBook {
         sheets,
         manual: host.calc_mode() == CalcMode::Manual,
+        saved: false,
     })
 }
 
@@ -2080,6 +2083,8 @@ struct Setup {
     /// The file Excel had the workbook open as (its full name, or its name alone), which CELL
     /// reads; `book.xlsx` when the reading records none.
     file: String,
+    /// The workbook keeps the values of its file, as one saved under manual calculation does.
+    saved: bool,
 }
 
 /// Opens the workbook as the application opens a file (dna-calc-worker's `Workbook::open`): the
@@ -2104,7 +2109,9 @@ fn open_book(
     session.set_file_location(setup.file.clone());
     session.set_clock(Some(setup.clock));
     drive.addins = AddIns::install(&mut session, xll)?;
-    send(&mut session, SkinIntent::Recalculate, drive)?;
+    if !setup.saved {
+        send(&mut session, SkinIntent::Recalculate, drive)?;
+    }
     reconcile(&mut session, drive);
     Ok(session)
 }
@@ -2151,7 +2158,7 @@ fn replay(
     };
     let addins = drive.addins.clone();
     states.push(Replayed::Read {
-        book: read_dna(session.host(), &drive.published)?,
+        book: DnaBook { saved: setup.saved, ..read_dna(session.host(), &drive.published)? },
         trouble: drive.trouble,
         refused_as_excel: None,
     });
@@ -2196,7 +2203,7 @@ fn replay(
             }
         };
         states.push(Replayed::Read {
-            book: read_dna(session.host(), &drive.published)?,
+            book: DnaBook { saved: setup.saved, ..read_dna(session.host(), &drive.published)? },
             trouble: drive.trouble,
             refused_as_excel,
         });
@@ -2383,6 +2390,7 @@ struct SheetPair<'a> {
     /// Whether values are compared by type and change only (`change_only_sheets`).
     change_only: bool,
     manual: bool,
+    saved: bool,
 }
 
 impl SheetPair<'_> {
@@ -2431,6 +2439,7 @@ impl SheetPair<'_> {
             Standing::Held(cause) => Some(format!(
                 "stale in automatic calculation ({cause}): not recalculated"
             )),
+            Standing::FileCache if self.saved => None,
             Standing::FileCache => Some("a file cache, not calculated".to_owned()),
             Standing::Stale(cause) => Some(format!("no calculated value ({cause})")),
             Standing::Constant => Some("a constant, not a calculated value".to_owned()),
@@ -2569,6 +2578,7 @@ fn compare_state(
             dna_before: dna_before.map(|book| book.sheet(name)),
             change_only: change_only.contains(name),
             manual: dna.manual,
+            saved: dna.saved,
         };
         compare_sheet(&pair, &mut judged);
     }
@@ -2790,6 +2800,7 @@ fn judge_case(
     scenario: &[u8],
     book: &[u8],
     excel: &[u8],
+    saved: bool,
 ) -> Result<CaseResult, Unjudged> {
     let script = parse_scenario(text_of(scenario, "scenario.json")?)?;
     let record = read_excel(text_of(excel, "excel.json")?)?;
@@ -2859,6 +2870,7 @@ fn judge_case(
             .and_then(serial_of)
             .unwrap_or(DEFAULT_CLOCK),
         file: record.file.clone().unwrap_or_else(|| BOOK_NAME.to_owned()),
+        saved,
     };
     let excel_refused = |state: usize| record.states[state].error.is_some();
     let replayed = replay(&script, book, &setup, &excel_refused)?;
@@ -2967,7 +2979,7 @@ fn built_book(scenario: &[u8]) -> Result<Vec<u8>, String> {
 
 /// Judges the named cases under `root`, or every case when none is named, against `build` of Excel where that answered
 /// differently.
-fn run_cases(root: &Path, only: &[String], build: Option<u32>) -> Result<RunResult, String> {
+fn run_cases(root: &Path, only: &[String], build: Option<u32>, saved: bool) -> Result<RunResult, String> {
     let names = if only.is_empty() {
         case_names(root)?
     } else {
@@ -3003,7 +3015,7 @@ fn run_cases(root: &Path, only: &[String], build: Option<u32>) -> Result<RunResu
                 Ok((book, excel))
             })
             .map_err(Unjudged::from)
-            .and_then(|(book, excel)| judge_case(&name, &scenario, &book, &excel));
+            .and_then(|(book, excel)| judge_case(&name, &scenario, &book, &excel, saved));
         match judged {
             Ok(case) => run.cases.push(case),
             Err(why) => run.unjudged.push((name, why)),
@@ -3281,6 +3293,7 @@ struct Request {
     out: Option<PathBuf>,
     record: bool,
     build: Option<u32>,
+    saved: bool,
 }
 
 fn parse_args(args: &[String]) -> Result<Request, String> {
@@ -3290,6 +3303,7 @@ fn parse_args(args: &[String]) -> Result<Request, String> {
         out: None,
         record: false,
         build: None,
+        saved: false,
     };
     let mut rest = args.iter();
     while let Some(flag) = rest.next() {
@@ -3303,12 +3317,16 @@ fn parse_args(args: &[String]) -> Result<Request, String> {
             "--root" => request.root = Some(PathBuf::from(value()?)),
             "--out" => request.out = Some(PathBuf::from(value()?)),
             "--record" => request.record = true,
+            "--saved" => request.saved = true,
             "--build" => request.build = Some(value()?.parse().map_err(|_| "--build takes a number such as 20729")?),
             other => return Err(format!("unknown argument {other:?}")),
         }
     }
     if request.record && request.build.is_some() {
         return Err("--record records the newest answers, so it takes no --build".to_owned());
+    }
+    if request.record && request.saved {
+        return Err("--record records workbooks calculated as they open, so it takes no --saved".to_owned());
     }
     if request.record && !request.cases.is_empty() {
         return Err("--record records every case, so it takes no --case".to_owned());
@@ -3338,7 +3356,7 @@ fn run_code(args: &[String]) -> u8 {
         }
     };
     let root = request.root.clone().unwrap_or_else(default_root);
-    let run = match run_cases(&root, &request.cases, request.build) {
+    let run = match run_cases(&root, &request.cases, request.build, request.saved) {
         Ok(run) => run,
         Err(why) => {
             eprintln!("xtask scenario: {why}");
@@ -3916,6 +3934,7 @@ mod tests {
             &DnaBook {
                 sheets: vec![dna],
                 manual,
+                saved: false,
             },
             None,
             &BTreeSet::new(),
@@ -4273,6 +4292,7 @@ mod tests {
                 ],
             )],
             manual: false,
+            saved: false,
         };
         let change_only = BTreeSet::from(["Rand".to_owned()]);
         let judge = |excel: [&BookReading; 2], dna: [&DnaBook; 2], sheets: &BTreeSet<String>| {
@@ -4347,6 +4367,7 @@ mod tests {
                 dna_sheet("C", vec![("A1", formula("n:4008000000000000", "=3"))]),
             ],
             manual: false,
+            saved: false,
         };
         let judged = compare_state(&excel, None, &dna, None, &BTreeSet::new(), at_state(2));
         assert_eq!(
@@ -4431,6 +4452,7 @@ mod tests {
             locale,
             clock: DEFAULT_CLOCK,
             file: BOOK_NAME.to_owned(),
+            saved: false,
         }
     }
 
@@ -4698,7 +4720,7 @@ mod tests {
     fn a_case_made_from_its_own_states_matches_and_one_changed_value_is_found() {
         let (scenario, book, books, ops) = made_case();
         let excel = excel_json(&ops, &books).to_string();
-        let case = judge_case("made", &scenario, &book, excel.as_bytes()).unwrap();
+        let case = judge_case("made", &scenario, &book, excel.as_bytes(), false).unwrap();
         let counts = case.counts();
         assert_eq!(case.states.len(), 22);
         assert!(counts.formulas > 40, "{counts:?}");
@@ -4737,7 +4759,7 @@ mod tests {
         let mut bare = excel_json(&ops, &books);
         bare["environment"] = json!({"user_culture": "en-ZA"});
         let unlocalised =
-            judge_case("made", &scenario, &book, bare.to_string().as_bytes()).unwrap();
+            judge_case("made", &scenario, &book, bare.to_string().as_bytes(), false).unwrap();
         assert_eq!(
             (
                 unlocalised.locale.clone(),
@@ -4769,7 +4791,7 @@ mod tests {
             .cells
             .insert((1, 2), "n:4014000000000001".to_owned());
         let excel = excel_json(&ops, &changed).to_string();
-        let case = judge_case("made", &scenario, &book, excel.as_bytes()).unwrap();
+        let case = judge_case("made", &scenario, &book, excel.as_bytes(), false).unwrap();
         assert_eq!(case.counts().mismatched, 1);
         let difference = &case.differences[0];
         assert_eq!(
@@ -4859,7 +4881,7 @@ mod tests {
             json!(["formula"]),
         ];
         let excel = excel_json(&ops, &books).to_string();
-        let case = judge_case("t", scenario.as_bytes(), &book, excel.as_bytes()).unwrap();
+        let case = judge_case("t", scenario.as_bytes(), &book, excel.as_bytes(), false).unwrap();
         let per_state: Vec<(u64, u64, u64)> = case
             .states
             .iter()
@@ -4900,7 +4922,7 @@ mod tests {
         let mut both: Value = serde_json::from_str(&excel).unwrap();
         both["states"][2]["error"] = "Input cell reference is not valid.".into();
         let case =
-            judge_case("t", scenario.as_bytes(), &book, both.to_string().as_bytes()).unwrap();
+            judge_case("t", scenario.as_bytes(), &book, both.to_string().as_bytes(), false).unwrap();
         let counts = case.counts();
         assert_eq!((counts.formulas, counts.matched, counts.refused), (4, 4, 0));
         assert!(case.states[2].refused_as_excel.is_some());
@@ -4914,6 +4936,7 @@ mod tests {
             scenario.as_bytes(),
             &book,
             other.to_string().as_bytes(),
+            false,
         );
         assert!(
             refused
@@ -4928,12 +4951,13 @@ mod tests {
             scenario.as_bytes(),
             &book,
             other.to_string().as_bytes(),
+            false,
         );
         assert!(refused.unwrap_err().message.contains("another book.xlsx"));
         let short = excel_json(&ops[..3], &books[..3]).to_string();
-        let refused = judge_case("t", scenario.as_bytes(), &book, short.as_bytes());
+        let refused = judge_case("t", scenario.as_bytes(), &book, short.as_bytes(), false);
         assert!(refused.unwrap_err().message.contains("holds 3 states"));
-        let refused = judge_case("elsewhere", scenario.as_bytes(), &book, excel.as_bytes());
+        let refused = judge_case("elsewhere", scenario.as_bytes(), &book, excel.as_bytes(), false);
         assert!(refused.unwrap_err().message.contains("its folder is"));
     }
 
@@ -4972,6 +4996,7 @@ mod tests {
                 out: Some("o".into()),
                 record: false,
                 build: None,
+                saved: false,
             })
         );
         assert_eq!(
@@ -5234,15 +5259,35 @@ mod tests {
         }
         // An answer that can't be read shows which file was taken.
         fs::write(case.join("excel-20625.json"), "{}").unwrap();
-        let unjudged = |build| run_cases(&root, &[], build).unwrap().unjudged.len();
+        let unjudged = |build| run_cases(&root, &[], build, false).unwrap().unjudged.len();
         assert_eq!((unjudged(None), unjudged(Some(20800)), unjudged(Some(20625))), (0, 0, 1));
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A workbook saved under manual calculation keeps its values as it opens. What is calculated then goes on from
+    /// them, and finds the spills of the file in place.
+    #[test]
+    fn a_workbook_that_keeps_its_saved_values_goes_on_from_them() {
+        let cases = [
+            "ms-dotorder-weighted",
+            "ms-dotorder-held",
+            "ms-dotorder-newcol",
+            "ms-dotorder-whole",
+            "ms-rankties-nonempty",
+            "ms-rankties-check",
+            "ms-sortkeys-childkey",
+        ];
+        let run = run_cases(&default_root(), &cases.map(String::from), None, true).unwrap();
+        assert!(run.unjudged.is_empty());
+        for case in &run.cases {
+            assert!(case.differences.is_empty(), "{}: {:#?}", case.name, case.differences.first());
+        }
     }
 
     #[test]
     fn committed_cases_are_no_worse_than_the_recorded_summary() {
         let root = default_root();
-        let run = run_cases(&root, &[], None).unwrap();
+        let run = run_cases(&root, &[], None, false).unwrap();
         let Ok(recorded) = fs::read(root.join("summary.json")) else {
             return;
         };

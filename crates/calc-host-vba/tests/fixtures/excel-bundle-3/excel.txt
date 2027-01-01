@@ -1,0 +1,103 @@
+## GroupByOneAmount
+groupby-amount-then-more | {-3,-2}: #VALUE!
+groupby-amount-then-more | {-3,2}: #VALUE!
+## FilteredPasteFormulas
+filtered-paste-formulas | way -4123 row 2: [2 = 2] [=H2*10 = 20]
+filtered-paste-formulas | way -4123 row 3: [4 = 4] [=H3*10 = 40]
+filtered-paste-formulas | way -4123 row 4: [6 = 6] [=H4*10 = 60]
+filtered-paste-formulas | way -4123 row 5: [7 = 7] [=H5*10 = 70]
+filtered-paste-formulas | way -4123 row 6: [8 = 8] [=H6*10 = 80]
+filtered-paste-formulas | way 7 row 2: [2 = 2] [=H2*10 = 20]
+filtered-paste-formulas | way 7 row 3: [4 = 4] [=H3*10 = 40]
+filtered-paste-formulas | way 7 row 4: [6 = 6] [=H4*10 = 60]
+filtered-paste-formulas | way 7 row 5: [7 = 7] [=H5*10 = 70]
+filtered-paste-formulas | way 7 row 6: [8 = 8] [=H6*10 = 80]
+filtered-paste-formulas | way 11 row 2: [2 = 2] [=H2*10 = 20]
+filtered-paste-formulas | way 11 row 3: [4 = 4] [=H3*10 = 40]
+filtered-paste-formulas | way 11 row 4: [6 = 6] [=H4*10 = 60]
+filtered-paste-formulas | way 11 row 5: [7 = 7] [=H5*10 = 70]
+filtered-paste-formulas | way 11 row 6: [8 = 8] [=H6*10 = 80]
+## InsertCopiedFiltered
+insert-copied-filtered | row 2: [ = ] [ = ] [ = ]
+insert-copied-filtered | row 3: [below = below] [ = ] [ = ]
+insert-copied-filtered | row 4: [ = ] [ = ] [ = ]
+insert-copied-filtered | row 5: [ = ] [ = ] [ = ]
+insert-copied-filtered | row 6: [ = ] [ = ] [ = ]
+insert-copied-filtered | row 7: [ = ] [ = ] [ = ]
+insert-copied-filtered | row 8: [ = ] [ = ] [ = ]
+## FallbackPrice
+fallback-price | E2 25 B6 =SUMPRODUCT(D2:D4,XLOOKUP(C2:C4,A2:A3,B2:B3,E2)) = 275
+fallback-price | E2 25 B7 =SUMPRODUCT(D2:D4,XLOOKUP(C2:C4,A2:A3,B2:B3,E2+0)) = 525
+fallback-price | E2 25 B8 =SUM(E6:E8) = 525
+fallback-price | E2 25 B9 =2*B2+B3+10*E2 = 525
+fallback-price | E2 25 B10 =SUM(XLOOKUP(C2:C4,A2:A3,B2:B3,E2)) = 200
+fallback-price | E2 50 B6 =SUMPRODUCT(D2:D4,XLOOKUP(C2:C4,A2:A3,B2:B3,E2)) = 275
+fallback-price | E2 50 B7 =SUMPRODUCT(D2:D4,XLOOKUP(C2:C4,A2:A3,B2:B3,E2+0)) = 775
+fallback-price | E2 50 B8 =SUM(E6:E8) = 775
+fallback-price | E2 50 B9 =2*B2+B3+10*E2 = 775
+fallback-price | E2 50 B10 =SUM(XLOOKUP(C2:C4,A2:A3,B2:B3,E2)) = 225
+fallback-price | E2 =NA() B6 =SUMPRODUCT(D2:D4,XLOOKUP(C2:C4,A2:A3,B2:B3,E2)) = 275
+fallback-price | E2 =NA() B7 =SUMPRODUCT(D2:D4,XLOOKUP(C2:C4,A2:A3,B2:B3,E2+0)) = #N/A
+fallback-price | E2 =NA() B8 =SUM(E6:E8) = #N/A
+fallback-price | E2 =NA() B9 =2*B2+B3+10*E2 = #N/A
+fallback-price | E2 =NA() B10 =SUM(XLOOKUP(C2:C4,A2:A3,B2:B3,E2)) = #N/A
+## SheetActivateOtherBook
+sheet-activate-other-book | without Activate: formula [Limits!$D$5 ] text [100] the other workbook is active False
+sheet-activate-other-book | after Activate of its worksheet: the other workbook is active True
+## TextUnderConditionalFormat
+cf-text | Text [EUR 5.00] DisplayFormat.NumberFormat ["USD "0.00]
+## AutoFillNumberThenEmpty
+autofill-number-empty | [17] [] [18] [] [19] [] [20] [] [21]
+## FormulaInMerged
+merged-formula | C2 [] B2 []
+merged-formula | after Unmerge C2 []
+## RemoveDuplicateDates
+duplicate-dates | A1 [2027-01-01] A2 [1 January 2027]
+## ChartTwoColumns
+chart-two-columns | A3 filled: [East Pens] [West Ink]
+chart-two-columns | A3 empty: [East Pens] [East Ink]
+## GoToLockedCell
+goto-locked | Goto: error 1004 Method 'Goto' of object '_Application' failed
+goto-locked | Application.Goto: active $A$1
+goto-locked | FORMULA.GOTO: active $A$1
+## AtTextsplit
+at-textsplit | Formula =TEXTSPLIT(A1,IF(A2,{"-",":"},":")) | Formula2 =@TEXTSPLIT(A1,@IF(A2,{"-",":"},":")) | a
+at-textsplit | entered again: =@TEXTSPLIT(A1,@IF(A2,{"-",":"},":")) HasArray False
+at-textsplit | COUNTIFS Formula =SUM(COUNTIFS(A1:A4,D1:D3,C1:C4,E1:E3,B1:B4,D1:D3)) | Formula2 =SUM(COUNTIFS(A1:A4,@D1:D3,C1:C4,@E1:E3,B1:B4,@D1:D3))
+## TotalsRowFormats
+totals-row-formats | A4 bold False fill 16777215 format General | no rule | conditions 0
+totals-row-formats | B4 bold False fill 16777215 format 0.00 | no rule | conditions 0
+## TotalsRowReferences
+totals-row-references | shown: F1 =B4 = 30 | F2 =SUM(B2:B4) = 60
+totals-row-references | hidden: F1 =#REF! = #REF! | F2 =SUM(B2:B3) = 30
+totals-row-references | shown again: F1 =#REF! = #REF! | F2 =SUM(B2:B3) = 30
+## ActiveListName
+activex-list-name | set Kinds: ListFillRange [Kinds] ListCount 2
+activex-list-name | set Results!A1:A2: ListFillRange [Results!A1:A2] ListCount 2
+## TwoThirds
+two-thirds | Formula2: the same double True, reads as String 0.666666666666667
+two-thirds | Formula: the same double True, reads as String
+two-thirds | FormulaR1C1: the same double True
+two-thirds | an array by Formula2: the same double True
+## ErrorWords
+error-words | #CALC!: error False, type #N/A
+error-words | #SPILL!: error False, type #N/A
+error-words | #N/A: error True, type 7
+error-words | #DIV/0!: error True, type 2
+error-words | #GETTING_DATA: error True, type 8
+error-words | #FIELD!: error False, type #N/A
+error-words | #BUSY!: error False, type #N/A
+error-words | #calc!: error False, type #N/A
+## GroupBySorts
+groupby | -3,,1: [y][c][20][x][a][10][z][e][10][x][b][10][z][f][10][y][d][5]
+groupby | -2,,1: [z][f][10][z][e][10][y][d][5][y][c][20][x][b][10][x][a][10]
+groupby | {-3;-2},,1: [#VALUE!]
+groupby | {-3,-2}: [#VALUE!]
+groupby | {-3,2}: [#VALUE!]
+groupby | -3: [y][c][20][y][d][5][x][a][10][x][b][10][z][e][10][z][f][10]
+groupby | {1,-3},,1: [#VALUE!]
+groupby | {-3},,1: [y][c][20][x][a][10][z][e][10][x][b][10][z][f][10][y][d][5]
+## FixedText
+fixed-text | longer text [long]
+fixed-text | shorter text [x   ]
+fixed-text | a number [12  ]

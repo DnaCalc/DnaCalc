@@ -1512,8 +1512,7 @@ impl HostState {
         }
         for spill in self
             .engine
-            .spills()
-            .chain(self.engine.cached_arrays())
+            .standing_spills()
             .filter(|spill| spill.anchor().sheet() == sheet)
         {
             let area = spill.area();
@@ -1695,9 +1694,14 @@ impl HostState {
         (areas, false)
     }
 
-    /// Returns the area of the spill published at this anchor.
+    /// Returns the area of the spill at this anchor: the published one or, while the formula keeps the values of its
+    /// file, the one these fill.
     pub fn spill_area(&self, anchor: CellKey) -> Option<GridArea> {
-        self.engine.spill(anchor).map(|spill| spill.area())
+        let of_file = || {
+            let kept = self.engine.cached_array_covering(anchor)?;
+            (kept.anchor() == anchor && !kept.is_fixed() && kept.area().cell_count() > 1).then_some(kept)
+        };
+        self.engine.spill(anchor).or_else(of_file).map(|spill| spill.area())
     }
 
     /// What the formula in the cell `at` reads (dc-gf0, a skin's dependency trace): each placed
@@ -1785,7 +1789,7 @@ impl HostState {
     /// Every formula whose result fills a cell of an area: those in it, and those outside it whose
     /// spill or array formula reaches into it. One can be named twice.
     pub fn dependency_producers(&self, area: GridArea) -> impl Iterator<Item = CellKey> + '_ {
-        let spills = self.engine.spills().filter(move |spill| spill.area().intersection(area).is_some());
+        let spills = self.engine.standing_spills().filter(move |spill| spill.area().intersection(area).is_some());
         let arrays = self.model.definitions().arrays_meeting(area).map(|array| array.area().first());
         self.engine.anchors_in(area).chain(spills.map(|spill| spill.anchor())).chain(arrays)
     }
@@ -1793,7 +1797,7 @@ impl HostState {
     /// The cells of `area` that show a result without an input of their own: those that a spill, a what-if table
     /// or a PivotTable fills. One can be named twice.
     pub(crate) fn filled_cells(&self, area: GridArea) -> Vec<CellKey> {
-        let spills = self.engine.spills().chain(self.engine.cached_arrays()).map(|spill| spill.area());
+        let spills = self.engine.standing_spills().map(|spill| spill.area());
         let tables = self.model.definitions().data_tables().iter().map(|table| table.area());
         let mut cells = Vec::new();
         for part in spills.chain(tables).filter_map(|filled| filled.intersection(area)) {
@@ -1873,8 +1877,7 @@ impl HostState {
         );
         areas.extend(
             self.engine
-                .spills()
-                .chain(self.engine.cached_arrays())
+                .standing_spills()
                 .filter(|spill| spill.anchor().sheet() == sheet)
                 .map(|spill| spill.area()),
         );

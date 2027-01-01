@@ -176,6 +176,7 @@ impl std::error::Error for PrepareError {}
 pub struct PreparedEngineChange<'s, 'r> {
     /// The cells of what-if tables whose own formulas, or row or column values, change.
     tables_touched: Vec<NodeId>,
+    tables_behind: Vec<NodeId>,
     state: &'s mut EngineState,
     invalidated: Vec<NodeId>,
     /// Those of the reached formulas that the edit reaches only through others; `invalidated` has the rest.
@@ -343,6 +344,7 @@ pub fn prepare_edit_showing<'s, 'r>(
         let pivot_results = moved_pivot_results(&state.pivot_results, change);
         return Ok(PreparedEngineChange {
             tables_touched: Vec::new(),
+            tables_behind: Vec::new(),
             invalidated,
             downstream: Vec::new(),
             reached,
@@ -933,6 +935,9 @@ pub fn prepare_edit_showing<'s, 'r>(
         });
         set.into_iter().chain(changed).collect()
     });
+    let tables_touched = areas.as_deref().map_or_else(Vec::new, |areas| crate::table_waits::touched(state, inputs, areas));
+    // Every calculation of a table that reads itself gives all its cells other values.
+    roots.extend(crate::table_waits::of_own_readers(state, inputs, &tables_touched));
     let everything = schema_changed || dimensions_pending.is_some();
     let reached = if !relinked_books.is_empty() {
         state.nodes().map(|n| n.id()).collect()
@@ -951,6 +956,9 @@ pub fn prepare_edit_showing<'s, 'r>(
     };
     let members = members.members().to_vec();
     let reached = if everything { reached } else { members.clone() };
+    let tables_behind = areas.as_deref().filter(|_| !everything).map_or_else(Vec::new, |areas| {
+        crate::table_waits::behind_another(state, inputs, areas, &roots, &reached)
+    });
     let (mut invalidated, downstream): (Vec<_>, Vec<_>) =
         members.into_iter().partition(|node| roots.contains(node));
     invalidated.extend(node_changes.iter().filter_map(|change| {
@@ -960,9 +968,9 @@ pub fn prepare_edit_showing<'s, 'r>(
             None
         }
     }));
-    let tables_touched = areas.as_deref().map_or_else(Vec::new, |areas| crate::table_waits::touched(state, inputs, areas));
     Ok(PreparedEngineChange {
         tables_touched,
+        tables_behind,
         invalidated,
         reached,
         downstream,
@@ -1562,6 +1570,7 @@ pub fn commit_edit(mut change: PreparedEngineChange<'_, '_>) -> CommitReceipt {
         };
     }
     crate::table_waits::touch(state, std::mem::take(&mut change.tables_touched));
+    state.table_waits.wait_behind(std::mem::take(&mut change.tables_behind));
     let mut added = Vec::new();
     let mut replaced = Vec::new();
     let mut removed = Vec::new();

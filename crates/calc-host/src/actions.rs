@@ -3242,7 +3242,7 @@ fn sort_rows(
             }
         }
     }
-    for spill in host.engine.spills() {
+    for spill in host.engine.standing_spills() {
         let extent = spill.area();
         if extent.row_count() > 1 && extent.intersection(data).is_some() {
             require_stationary(extent, false)?;

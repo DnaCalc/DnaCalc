@@ -1652,7 +1652,7 @@ impl<'a> RecalcView<'a> {
             && let Some(spill) = self.spills.covering(at).or_else(|| {
                 // A formula entered now has filled nothing, and one evaluated in an earlier pass what it filled there.
                 (!self.state.entered.contains(&caller) && self.progress.staged(caller).is_none())
-                    .then(|| self.state.spills.covering(at))?
+                    .then(|| self.state.spills.covering(at).or_else(|| self.file_spill(at)))?
             })
             && own(spill.anchor())
         {
@@ -1723,14 +1723,24 @@ impl<'a> RecalcView<'a> {
             }
         }
         // An iterating circle starts from what the file stores, of the cells of a spill too.
-        if let Some(spill) = self.state.cached_arrays.covering(at)
+        if let Some(spill) = self.file_spill(at)
             && let Some(node) = self.state.node_at(spill.anchor())
             && self.iterates.is_some_and(|sweep| sweep.contains(node))
-            && matches!(self.shape_standing(node, spill.anchor()), NodeStanding::Published(Some(FormulaResult::FileCached(_))))
         {
             return Ok(Some(spill));
         }
         Ok(None)
+    }
+
+    /// The array over the cell `at` as the opened file stores it, while its formula has not been calculated since.
+    fn file_spill(&self, at: CellKey) -> Option<&'a Spill> {
+        let spill = self.state.cached_arrays.covering(at)?;
+        let node = self.state.node_at(spill.anchor())?;
+        let stored = matches!(
+            self.shape_standing(node, spill.anchor()),
+            NodeStanding::Published(Some(FormulaResult::FileCached(_)))
+        );
+        stored.then_some(spill)
     }
 }
 
