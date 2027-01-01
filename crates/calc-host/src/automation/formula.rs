@@ -1,7 +1,7 @@
 //! Range formula and text properties. Formula writes select the Excel dialect and
 //! share the session's typed-entry path, range relocation and recalculation.
 use super::*;
-use crate::{CellInput, SessionCommand};
+use crate::{CellInput, ProgramEntry, SessionCommand};
 use calc_doc_model::{ArrayKind, FormulaForm};
 
 const FORMULA_OWNER: &str = "dc-17spk.12";
@@ -250,7 +250,11 @@ impl WorkbookAutomation {
                             match (cell.spill(), cell.value()) {
                                 (Some(crate::ProjectedSpill::Filled(_)), _)
                                 | (_, ProjectedValue::Empty) => Ok(AutoValue::text("")),
-                                (_, ProjectedValue::Literal(value)) => auto_value(value),
+                                // A constant reads as text here too (Excel 16.0.20729).
+                                (_, ProjectedValue::Literal(_)) => Ok(match input {
+                                    Some(CellInput::Text(text)) => AutoValue::Text(text.text().clone()),
+                                    input => AutoValue::text(&constant_entry_text(input)),
+                                }),
                                 _ => Err(AutoError::not_modelled(
                                     "Range.Formula2 of a spill cell",
                                     FORMULA_OWNER,
@@ -367,6 +371,7 @@ impl WorkbookAutomation {
             };
             let host = session.host();
             let mut shared: Option<String> = None;
+            let ruled = host.ruled_number_formats(area);
             let width = area.column_count() as usize;
             for (i, cell) in cells.iter().enumerate() {
                 if *strict && let Some(provenance) = observed_provenance(cell.value()) {
@@ -382,7 +387,14 @@ impl WorkbookAutomation {
                     area.first().column() + (i % width) as u32,
                 )
                 .expect("cell in valid area");
-                let text = Self::text_of_cell(host, cell, at)?;
+                let look = ruled.as_ref().and_then(|ruled| ruled.look(host, at));
+                let text = match look.and_then(|look| look.number_format) {
+                    // The number format of a conditional format shows (Excel 16.0.20729).
+                    Some(code) if !host.checkbox(at) => {
+                        Self::text_in_format(host, cell, Some(&code), Some(host.column_characters(at.sheet(), at.column())))?
+                    }
+                    _ => Self::text_of_cell(host, cell, at)?,
+                };
                 match &shared {
                     None => shared = Some(text),
                     Some(first) if *first == text => {}
@@ -413,6 +425,16 @@ impl WorkbookAutomation {
         at: CellKey,
         width: Option<f64>,
     ) -> Result<String, AutoError> {
+        Self::text_in_format(host, cell, host.number_format(at), width)
+    }
+
+    /// The same in the number format `code`.
+    fn text_in_format(
+        host: &crate::HostState,
+        cell: &crate::ProjectedCell,
+        code: Option<&str>,
+        width: Option<f64>,
+    ) -> Result<String, AutoError> {
         let value = match cell.value() {
             ProjectedValue::Empty => return Ok(String::new()),
             ProjectedValue::Literal(v) | ProjectedValue::Calculated { value: v, .. } => v.clone(),
@@ -428,7 +450,7 @@ impl WorkbookAutomation {
                 ));
             }
         };
-        Self::value_in_width(host, &value, at, width)
+        Self::value_in_format(host, &value, code, width)
     }
 
     /// The text the cell `at` would show for `value`, by its number format.
@@ -594,14 +616,25 @@ impl WorkbookAutomation {
             let areas = range.areas();
             let region = session.host().entry_environment().profile.filter(|_| call.member.name.ends_with("Local"));
             // A value that is no text has no separators of the region yet.
-            let entry_of = |value: &AutoValue| -> Result<String, AutoError> {
-                let entry = Self::entry_of(value)?;
-                Ok(match region {
+            let entry_of = |value: &AutoValue| -> Result<ProgramEntry, AutoError> {
+                // A Double or a Single is stored whole, as Range.Value stores it (Excel 16.0.20729).
+                let number = match value {
+                    AutoValue::R8(number) => Some(*number),
+                    AutoValue::R4(number) => Some(f64::from(*number)),
+                    _ => None,
+                };
+                let number = number.map(super::mutation::put_number).transpose()?;
+                let entry = match number {
+                    Some(number) => number_text_15(number.get()),
+                    None => Self::entry_of(value)?,
+                };
+                let text = match region {
                     Some(region) if matches!(value, AutoValue::R4(_) | AutoValue::R8(_) | AutoValue::Currency(_)) => {
                         entry.replace('.', region.decimal_separator)
                     }
                     _ => entry,
-                })
+                };
+                Ok(ProgramEntry { text, number })
             };
             // The entries that repeat another cell's formula, with that cell.
             let mut moved = Vec::new();
@@ -619,14 +652,14 @@ impl WorkbookAutomation {
                             let entry = match laid(rows, columns, one_dimension, index, row, column) {
                                 Some([(from, across), (down, right)]) => {
                                     let entry = entry_of(&a.values[(from * columns + across) as usize])?;
-                                    if entry.starts_with('=') && !r1c1 && (down, right) != (row, column) {
+                                    if entry.text.starts_with('=') && !r1c1 && (down, right) != (row, column) {
                                         let first = CellKey::new(at.sheet(), area.first().row() + down, area.first().column() + right)
                                             .map_err(|_| geometry::type_mismatch())?;
                                         moved.push((entries.len(), first));
                                     }
                                     entry
                                 }
-                                None => "#N/A".to_owned(),
+                                None => "#N/A".into(),
                             };
                             entries.push((GridArea::cell(at), entry));
                         }
@@ -639,18 +672,18 @@ impl WorkbookAutomation {
                 }
             };
             if call.member.name.ends_with("Local") {
-                for (_, entry) in &mut entries {
-                    *entry = local_text::read(region, entry)
+                for (_, ProgramEntry { text, .. }) in &mut entries {
+                    *text = local_text::read(region, text)
                         .ok_or_else(|| AutoError::excel(1004, "Application-defined or object-defined error"))?;
                 }
             }
             for (index, first) in moved {
-                let (cells, entry) = &mut entries[index];
+                let (cells, ProgramEntry { text: entry, .. }) = &mut entries[index];
                 let relative = convert_text(session.host().model(), entry, first, false)?;
                 *entry = convert_text(session.host().model(), &relative, cells.first(), true)?;
             }
             if r1c1 {
-                for (cells, entry) in &mut entries {
+                for (cells, ProgramEntry { text: entry, .. }) in &mut entries {
                     if entry.starts_with('=') {
                         // What looks like an A1 reference is a name here: `=RC[-1]+A1` becomes `=B5+'A1'` (Excel 16.0.20729).
                         let read = calc_engine::read_entry_in_r1c1(session.host().model(), &entry[1..], cells.first());
@@ -663,7 +696,7 @@ impl WorkbookAutomation {
                 }
             } else if !matches!(call.arg(0), AutoValue::Array(_)) {
                 // One text for several areas is relative to the first cell of the first one.
-                for (cells, entry) in entries.iter_mut().skip(1).filter(|(_, entry)| entry.starts_with('=')) {
+                for (cells, ProgramEntry { text: entry, .. }) in entries.iter_mut().skip(1).filter(|(_, entry)| entry.text.starts_with('=')) {
                     let relative = convert_text(session.host().model(), entry, areas[0].first(), false)?;
                     *entry = convert_text(session.host().model(), &relative, cells.first(), true)?;
                 }

@@ -439,6 +439,11 @@ impl WorkbookAutomation {
         let [_] = &*snapshots else {
             return Err(AutoError::not_modelled(format!("{} of cells copied from several areas", call.label()), OWNER));
         };
+        // Cells copied from a list with filtered rows among them are not put in: Insert makes its own room, blank, and the
+        // copy ends (Excel 16.0.20729.20116, 1 January 2027, asked with Range.Insert).
+        if !clip.is_cut() && snapshots[0].leaves_out_rows() {
+            return Ok(None);
+        }
         // The rows of whole columns that hold nothing are not among the copied cells.
         let area = marked.area();
         let cut = clip.is_cut();

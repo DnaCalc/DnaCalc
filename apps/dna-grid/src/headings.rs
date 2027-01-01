@@ -134,7 +134,7 @@ mod tests {
     /// rows up to 999 clipped: Firefox refused to click button 2). Hidden outline symbols take no gutter.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn the_worksheet_outline_groups_widen_the_heading_strips() {
+    fn outline_groups_widen_the_headings_and_home_passes_over_what_is_hidden() {
         use calc_skin::{OutlineBand, WorksheetGeometry};
         let band = |level| OutlineBand { first: 2, last: 3, level, summary: 4, collapsed: false };
         let geometry = |rows: Vec<OutlineBand>, columns: Vec<OutlineBand>, symbols: Option<bool>| WorksheetGeometry {
@@ -155,6 +155,16 @@ mod tests {
         let hidden = |geometry| strips(&WorksheetGeometry { hide_headings: true, ..geometry });
         assert_eq!(hidden(geometry(Vec::new(), Vec::new(), None)), (0., 0.));
         assert_eq!(hidden(geometry(vec![band(1)], Vec::new(), None)), (16., 0.));
+
+        // Ctrl+Home goes to the first cell behind the frozen panes that shows.
+        let home = |rows, rows_hidden, columns, (frozen_rows, frozen_columns)| {
+            let plain = geometry(Vec::new(), Vec::new(), None);
+            WorksheetGeometry { rows, rows_hidden, columns, frozen_rows, frozen_columns, ..plain }.home()
+        };
+        assert_eq!(home(vec![], false, vec![], (0, 0)), (1, 1));
+        assert_eq!(home(vec![(1, None, true), (2, Some(0.), false)], false, vec![(1, 2, None, true)], (0, 0)), (3, 3));
+        assert_eq!(home(vec![(1, None, true)], false, vec![(1, 1, None, true), (4, 4, None, true)], (2, 3)), (3, 5));
+        assert_eq!(home(vec![(5, None, false), (9, None, false)], true, vec![], (5, 0)), (9, 1));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

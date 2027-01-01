@@ -879,7 +879,8 @@ impl UdfVolatility {
 pub struct UserFunctionEffects {
     pub(crate) calls: usize,
     pub(crate) volatility: UdfVolatility,
-    /// Whether `volatility` was last set by running a defined name (an event, no callback).
+    /// Whether `volatility` was last set by running a defined name or by the shape of SUMIF's ranges (an event, no
+    /// callback).
     pub(crate) volatility_from_name: bool,
     pub(crate) invocations: Vec<UserCallRecord>,
     pub(crate) reevaluation: Option<calc_func::UserReevaluationReason>,
