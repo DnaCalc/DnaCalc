@@ -102,7 +102,7 @@ namespace Microsoft.Office.Interop.Excel
         public global::Microsoft.Office.Interop.Excel.Borders Borders { get => To<global::Microsoft.Office.Interop.Excel.Borders>(Get("Borders")); }
         public global::Microsoft.Office.Interop.Excel.Font Font { get => To<global::Microsoft.Office.Interop.Excel.Font>(Get("Font")); }
         public int Type { get => To<int>(Get("Type")); }
-        public dynamic NumberFormat { get => (Get("NumberFormat")); set => Put("NumberFormat", value); }
+        public dynamic NumberFormat { get => (Get("NumberFormat")); set => Put("NumberFormat", (object)value); }
         public void SetFirstPriority() => Call("SetFirstPriority");
         public void SetLastPriority() => Call("SetLastPriority");
         public void Delete() => Call("Delete");
@@ -324,7 +324,7 @@ namespace Microsoft.Office.Interop.Excel
         public string StandardFont { get => To<string>(Get("StandardFont")); set => Put("StandardFont", value); }
         public double StandardFontSize { get => To<double>(Get("StandardFontSize")); set => Put("StandardFontSize", value); }
         public string StartupPath { get => To<string>(Get("StartupPath")); }
-        public dynamic StatusBar { get => (Get("StatusBar")); set => Put("StatusBar", value); }
+        public dynamic StatusBar { get => (Get("StatusBar")); set => Put("StatusBar", (object)value); }
         public string TemplatesPath { get => To<string>(Get("TemplatesPath")); }
         public bool ShowToolTips { get => To<bool>(Get("ShowToolTips")); set => Put("ShowToolTips", value); }
         public double Top { get => To<double>(Get("Top")); set => Put("Top", value); }
@@ -371,8 +371,8 @@ namespace Microsoft.Office.Interop.Excel
         public global::Microsoft.Office.Core.MsoFeatureInstall FeatureInstall { get => To<global::Microsoft.Office.Core.MsoFeatureInstall>(Get("FeatureInstall")); set => Put("FeatureInstall", value); }
         public bool Ready { get => To<bool>(Get("Ready")); }
         public dynamic Dummy13(object @Arg1, [global::System.Runtime.InteropServices.Optional] object @Arg2, [global::System.Runtime.InteropServices.Optional] object @Arg3, [global::System.Runtime.InteropServices.Optional] object @Arg4, [global::System.Runtime.InteropServices.Optional] object @Arg5, [global::System.Runtime.InteropServices.Optional] object @Arg6, [global::System.Runtime.InteropServices.Optional] object @Arg7, [global::System.Runtime.InteropServices.Optional] object @Arg8, [global::System.Runtime.InteropServices.Optional] object @Arg9, [global::System.Runtime.InteropServices.Optional] object @Arg10, [global::System.Runtime.InteropServices.Optional] object @Arg11, [global::System.Runtime.InteropServices.Optional] object @Arg12, [global::System.Runtime.InteropServices.Optional] object @Arg13, [global::System.Runtime.InteropServices.Optional] object @Arg14, [global::System.Runtime.InteropServices.Optional] object @Arg15, [global::System.Runtime.InteropServices.Optional] object @Arg16, [global::System.Runtime.InteropServices.Optional] object @Arg17, [global::System.Runtime.InteropServices.Optional] object @Arg18, [global::System.Runtime.InteropServices.Optional] object @Arg19, [global::System.Runtime.InteropServices.Optional] object @Arg20, [global::System.Runtime.InteropServices.Optional] object @Arg21, [global::System.Runtime.InteropServices.Optional] object @Arg22, [global::System.Runtime.InteropServices.Optional] object @Arg23, [global::System.Runtime.InteropServices.Optional] object @Arg24, [global::System.Runtime.InteropServices.Optional] object @Arg25, [global::System.Runtime.InteropServices.Optional] object @Arg26, [global::System.Runtime.InteropServices.Optional] object @Arg27, [global::System.Runtime.InteropServices.Optional] object @Arg28, [global::System.Runtime.InteropServices.Optional] object @Arg29, [global::System.Runtime.InteropServices.Optional] object @Arg30) => (Call("Dummy13", @Arg1, @Arg2, @Arg3, @Arg4, @Arg5, @Arg6, @Arg7, @Arg8, @Arg9, @Arg10, @Arg11, @Arg12, @Arg13, @Arg14, @Arg15, @Arg16, @Arg17, @Arg18, @Arg19, @Arg20, @Arg21, @Arg22, @Arg23, @Arg24, @Arg25, @Arg26, @Arg27, @Arg28, @Arg29, @Arg30));
-        public dynamic FindFormat { get => (Get("FindFormat")); set => Put("FindFormat", value); }
-        public dynamic ReplaceFormat { get => (Get("ReplaceFormat")); set => Put("ReplaceFormat", value); }
+        public dynamic FindFormat { get => (Get("FindFormat")); set => Put("FindFormat", (object)value); }
+        public dynamic ReplaceFormat { get => (Get("ReplaceFormat")); set => Put("ReplaceFormat", (object)value); }
         public dynamic UsedObjects { get => (Get("UsedObjects")); }
         public global::Microsoft.Office.Interop.Excel.XlCalculationState CalculationState { get => To<global::Microsoft.Office.Interop.Excel.XlCalculationState>(Get("CalculationState")); }
         public global::Microsoft.Office.Interop.Excel.XlCalculationInterruptKey CalculationInterruptKey { get => To<global::Microsoft.Office.Interop.Excel.XlCalculationInterruptKey>(Get("CalculationInterruptKey")); set => Put("CalculationInterruptKey", value); }
@@ -557,7 +557,7 @@ namespace Microsoft.Office.Interop.Excel
         public global::Microsoft.Office.Interop.Excel.XlAxisGroup AxisGroup { get => To<global::Microsoft.Office.Interop.Excel.XlAxisGroup>(Get("AxisGroup")); }
         public global::Microsoft.Office.Interop.Excel.AxisTitle AxisTitle { get => To<global::Microsoft.Office.Interop.Excel.AxisTitle>(Get("AxisTitle")); }
         public global::Microsoft.Office.Interop.Excel.Border Border { get => To<global::Microsoft.Office.Interop.Excel.Border>(Get("Border")); }
-        public dynamic CategoryNames { get => (Get("CategoryNames")); set => Put("CategoryNames", value); }
+        public dynamic CategoryNames { get => (Get("CategoryNames")); set => Put("CategoryNames", (object)value); }
         public global::Microsoft.Office.Interop.Excel.XlAxisCrosses Crosses { get => To<global::Microsoft.Office.Interop.Excel.XlAxisCrosses>(Get("Crosses")); set => Put("Crosses", value); }
         public double CrossesAt { get => To<double>(Get("CrossesAt")); set => Put("CrossesAt", value); }
         public dynamic Delete() => (Call("Delete"));
@@ -626,15 +626,15 @@ namespace Microsoft.Office.Interop.Excel
         public dynamic Characters { get => (Get("Characters")); }
         public dynamic get_Characters([global::System.Runtime.InteropServices.Optional] object @Start, [global::System.Runtime.InteropServices.Optional] object @Length) => (Get("Characters", @Start, @Length));
         public global::Microsoft.Office.Interop.Excel.Font Font { get => To<global::Microsoft.Office.Interop.Excel.Font>(Get("Font")); }
-        public dynamic HorizontalAlignment { get => (Get("HorizontalAlignment")); set => Put("HorizontalAlignment", value); }
+        public dynamic HorizontalAlignment { get => (Get("HorizontalAlignment")); set => Put("HorizontalAlignment", (object)value); }
         public double Left { get => To<double>(Get("Left")); set => Put("Left", value); }
-        public dynamic Orientation { get => (Get("Orientation")); set => Put("Orientation", value); }
+        public dynamic Orientation { get => (Get("Orientation")); set => Put("Orientation", (object)value); }
         public bool Shadow { get => To<bool>(Get("Shadow")); set => Put("Shadow", value); }
         public string Text { get => To<string>(Get("Text")); set => Put("Text", value); }
         public double Top { get => To<double>(Get("Top")); set => Put("Top", value); }
-        public dynamic VerticalAlignment { get => (Get("VerticalAlignment")); set => Put("VerticalAlignment", value); }
+        public dynamic VerticalAlignment { get => (Get("VerticalAlignment")); set => Put("VerticalAlignment", (object)value); }
         public int ReadingOrder { get => To<int>(Get("ReadingOrder")); set => Put("ReadingOrder", value); }
-        public dynamic AutoScaleFont { get => (Get("AutoScaleFont")); set => Put("AutoScaleFont", value); }
+        public dynamic AutoScaleFont { get => (Get("AutoScaleFont")); set => Put("AutoScaleFont", (object)value); }
         public bool IncludeInLayout { get => To<bool>(Get("IncludeInLayout")); set => Put("IncludeInLayout", value); }
         public global::Microsoft.Office.Interop.Excel.XlChartElementPosition Position { get => To<global::Microsoft.Office.Interop.Excel.XlChartElementPosition>(Get("Position")); set => Put("Position", value); }
         public global::Microsoft.Office.Interop.Excel.ChartFormat Format { get => To<global::Microsoft.Office.Interop.Excel.ChartFormat>(Get("Format")); }
@@ -659,12 +659,12 @@ namespace Microsoft.Office.Interop.Excel
         public global::Microsoft.Office.Interop.Excel.Application Application { get => To<global::Microsoft.Office.Interop.Excel.Application>(Get("Application")); }
         public global::Microsoft.Office.Interop.Excel.XlCreator Creator { get => To<global::Microsoft.Office.Interop.Excel.XlCreator>(Get("Creator")); }
         public dynamic Parent { get => (Get("Parent")); }
-        public dynamic Color { get => (Get("Color")); set => Put("Color", value); }
-        public dynamic ColorIndex { get => (Get("ColorIndex")); set => Put("ColorIndex", value); }
-        public dynamic LineStyle { get => (Get("LineStyle")); set => Put("LineStyle", value); }
-        public dynamic Weight { get => (Get("Weight")); set => Put("Weight", value); }
-        public dynamic ThemeColor { get => (Get("ThemeColor")); set => Put("ThemeColor", value); }
-        public dynamic TintAndShade { get => (Get("TintAndShade")); set => Put("TintAndShade", value); }
+        public dynamic Color { get => (Get("Color")); set => Put("Color", (object)value); }
+        public dynamic ColorIndex { get => (Get("ColorIndex")); set => Put("ColorIndex", (object)value); }
+        public dynamic LineStyle { get => (Get("LineStyle")); set => Put("LineStyle", (object)value); }
+        public dynamic Weight { get => (Get("Weight")); set => Put("Weight", (object)value); }
+        public dynamic ThemeColor { get => (Get("ThemeColor")); set => Put("ThemeColor", (object)value); }
+        public dynamic TintAndShade { get => (Get("TintAndShade")); set => Put("TintAndShade", (object)value); }
     }
 
     public sealed class Border : BorderMembers
@@ -681,8 +681,8 @@ namespace Microsoft.Office.Interop.Excel
         public global::Microsoft.Office.Interop.Excel.Application Application { get => To<global::Microsoft.Office.Interop.Excel.Application>(Get("Application")); }
         public global::Microsoft.Office.Interop.Excel.XlCreator Creator { get => To<global::Microsoft.Office.Interop.Excel.XlCreator>(Get("Creator")); }
         public dynamic Parent { get => (Get("Parent")); }
-        public dynamic Color { get => (Get("Color")); set => Put("Color", value); }
-        public dynamic ColorIndex { get => (Get("ColorIndex")); set => Put("ColorIndex", value); }
+        public dynamic Color { get => (Get("Color")); set => Put("Color", (object)value); }
+        public dynamic ColorIndex { get => (Get("ColorIndex")); set => Put("ColorIndex", (object)value); }
         public int Count { get => To<int>(Get("Count")); }
         public global::Microsoft.Office.Interop.Excel.Border get_Item(global::Microsoft.Office.Interop.Excel.XlBordersIndex @Index) => To<global::Microsoft.Office.Interop.Excel.Border>(Get("Item", @Index));
         public ItemOf Item => new ItemOf(this);
@@ -692,11 +692,11 @@ namespace Microsoft.Office.Interop.Excel
             internal ItemOf(ExcelObject of) => _of = of;
             public global::Microsoft.Office.Interop.Excel.Border this[global::Microsoft.Office.Interop.Excel.XlBordersIndex @Index] { get => To<global::Microsoft.Office.Interop.Excel.Border>(_of.Get("Item", @Index)); }
         }
-        public dynamic LineStyle { get => (Get("LineStyle")); set => Put("LineStyle", value); }
-        public dynamic Value { get => (Get("Value")); set => Put("Value", value); }
-        public dynamic Weight { get => (Get("Weight")); set => Put("Weight", value); }
-        public dynamic ThemeColor { get => (Get("ThemeColor")); set => Put("ThemeColor", value); }
-        public dynamic TintAndShade { get => (Get("TintAndShade")); set => Put("TintAndShade", value); }
+        public dynamic LineStyle { get => (Get("LineStyle")); set => Put("LineStyle", (object)value); }
+        public dynamic Value { get => (Get("Value")); set => Put("Value", (object)value); }
+        public dynamic Weight { get => (Get("Weight")); set => Put("Weight", (object)value); }
+        public dynamic ThemeColor { get => (Get("ThemeColor")); set => Put("ThemeColor", (object)value); }
+        public dynamic TintAndShade { get => (Get("TintAndShade")); set => Put("TintAndShade", (object)value); }
     }
 
     public sealed class Borders : BordersMembers
@@ -767,7 +767,7 @@ namespace Microsoft.Office.Interop.Excel
         public int GapDepth { get => To<int>(Get("GapDepth")); set => Put("GapDepth", value); }
         public dynamic GroupBoxes([global::System.Runtime.InteropServices.Optional] object @Index) => (Call("GroupBoxes", @Index));
         public dynamic GroupObjects([global::System.Runtime.InteropServices.Optional] object @Index) => (Call("GroupObjects", @Index));
-        public dynamic HasAxis { get => (Get("HasAxis")); set => Put("HasAxis", value); }
+        public dynamic HasAxis { get => (Get("HasAxis")); set => Put("HasAxis", (object)value); }
         public dynamic get_HasAxis([global::System.Runtime.InteropServices.Optional] object @Index1, [global::System.Runtime.InteropServices.Optional] object @Index2) => (Get("HasAxis", @Index1, @Index2));
         public void set_HasAxis([global::System.Runtime.InteropServices.Optional] object @Index1, [global::System.Runtime.InteropServices.Optional] object @Index2, object value) => Put("HasAxis", @Index1, @Index2, value);
         public bool HasDataTable { get => To<bool>(Get("HasDataTable")); set => Put("HasDataTable", value); }
@@ -794,8 +794,8 @@ namespace Microsoft.Office.Interop.Excel
         public bool PlotVisibleOnly { get => To<bool>(Get("PlotVisibleOnly")); set => Put("PlotVisibleOnly", value); }
         public dynamic RadarGroups([global::System.Runtime.InteropServices.Optional] object @Index) => (Call("RadarGroups", @Index));
         public dynamic Rectangles([global::System.Runtime.InteropServices.Optional] object @Index) => (Call("Rectangles", @Index));
-        public dynamic RightAngleAxes { get => (Get("RightAngleAxes")); set => Put("RightAngleAxes", value); }
-        public dynamic Rotation { get => (Get("Rotation")); set => Put("Rotation", value); }
+        public dynamic RightAngleAxes { get => (Get("RightAngleAxes")); set => Put("RightAngleAxes", (object)value); }
+        public dynamic Rotation { get => (Get("Rotation")); set => Put("Rotation", (object)value); }
         public dynamic ScrollBars([global::System.Runtime.InteropServices.Optional] object @Index) => (Call("ScrollBars", @Index));
         public dynamic SeriesCollection([global::System.Runtime.InteropServices.Optional] object @Index) => (Call("SeriesCollection", @Index));
         public bool SizeWithWindow { get => To<bool>(Get("SizeWithWindow")); set => Put("SizeWithWindow", value); }
@@ -837,7 +837,7 @@ namespace Microsoft.Office.Interop.Excel
         public void ApplyChartTemplate(string @Filename) => Call("ApplyChartTemplate", @Filename);
         public void SaveChartTemplate(string @Filename) => Call("SaveChartTemplate", @Filename);
         public void SetDefaultChart(object @Name) => Call("SetDefaultChart", @Name);
-        public dynamic ChartStyle { get => (Get("ChartStyle")); set => Put("ChartStyle", value); }
+        public dynamic ChartStyle { get => (Get("ChartStyle")); set => Put("ChartStyle", (object)value); }
         public void ClearToMatchStyle() => Call("ClearToMatchStyle");
         public int PrintedCommentPages { get => To<int>(Get("PrintedCommentPages")); }
         public bool Dummy24 { get => To<bool>(Get("Dummy24")); set => Put("Dummy24", value); }
@@ -852,7 +852,7 @@ namespace Microsoft.Office.Interop.Excel
         public global::Microsoft.Office.Interop.Excel.XlSeriesNameLevel SeriesNameLevel { get => To<global::Microsoft.Office.Interop.Excel.XlSeriesNameLevel>(Get("SeriesNameLevel")); set => Put("SeriesNameLevel", value); }
         public bool HasHiddenContent { get => To<bool>(Get("HasHiddenContent")); }
         public void DeleteHiddenContent() => Call("DeleteHiddenContent");
-        public dynamic ChartColor { get => (Get("ChartColor")); set => Put("ChartColor", value); }
+        public dynamic ChartColor { get => (Get("ChartColor")); set => Put("ChartColor", (object)value); }
         public void ClearToMatchColorStyle() => Call("ClearToMatchColorStyle");
         public bool ShowExpandCollapseEntireFieldButtons { get => To<bool>(Get("ShowExpandCollapseEntireFieldButtons")); set => Put("ShowExpandCollapseEntireFieldButtons", value); }
         public void ExportAsFixedFormat(global::Microsoft.Office.Interop.Excel.XlFixedFormatType @Type, [global::System.Runtime.InteropServices.Optional] object @Filename, [global::System.Runtime.InteropServices.Optional] object @Quality, [global::System.Runtime.InteropServices.Optional] object @IncludeDocProperties, [global::System.Runtime.InteropServices.Optional] object @IgnorePrintAreas, [global::System.Runtime.InteropServices.Optional] object @From, [global::System.Runtime.InteropServices.Optional] object @To, [global::System.Runtime.InteropServices.Optional] object @OpenAfterPublish, [global::System.Runtime.InteropServices.Optional] object @FixedFormatExtClassPtr, [global::System.Runtime.InteropServices.Optional] object @WorkIdentity) => Call("ExportAsFixedFormat", @Type, @Filename, @Quality, @IncludeDocProperties, @IgnorePrintAreas, @From, @To, @OpenAfterPublish, @FixedFormatExtClassPtr, @WorkIdentity);
@@ -887,7 +887,7 @@ namespace Microsoft.Office.Interop.Excel
         public double Left { get => To<double>(Get("Left")); set => Put("Left", value); }
         public double Top { get => To<double>(Get("Top")); set => Put("Top", value); }
         public double Width { get => To<double>(Get("Width")); set => Put("Width", value); }
-        public dynamic AutoScaleFont { get => (Get("AutoScaleFont")); set => Put("AutoScaleFont", value); }
+        public dynamic AutoScaleFont { get => (Get("AutoScaleFont")); set => Put("AutoScaleFont", (object)value); }
         public global::Microsoft.Office.Interop.Excel.ChartFormat Format { get => To<global::Microsoft.Office.Interop.Excel.ChartFormat>(Get("Format")); }
         public bool RoundedCorners { get => To<bool>(Get("RoundedCorners")); set => Put("RoundedCorners", value); }
         public dynamic ClearContents() => (Call("ClearContents"));
@@ -974,7 +974,7 @@ namespace Microsoft.Office.Interop.Excel
         public bool Locked { get => To<bool>(Get("Locked")); set => Put("Locked", value); }
         public string Name { get => To<string>(Get("Name")); set => Put("Name", value); }
         public string OnAction { get => To<string>(Get("OnAction")); set => Put("OnAction", value); }
-        public dynamic Placement { get => (Get("Placement")); set => Put("Placement", value); }
+        public dynamic Placement { get => (Get("Placement")); set => Put("Placement", (object)value); }
         public bool PrintObject { get => To<bool>(Get("PrintObject")); set => Put("PrintObject", value); }
         public dynamic Select([global::System.Runtime.InteropServices.Optional] object @Replace) => (Call("Select", @Replace));
         public dynamic SendToBack() => (Call("SendToBack"));
@@ -1016,7 +1016,7 @@ namespace Microsoft.Office.Interop.Excel
         public double Left { get => To<double>(Get("Left")); set => Put("Left", value); }
         public bool Locked { get => To<bool>(Get("Locked")); set => Put("Locked", value); }
         public string OnAction { get => To<string>(Get("OnAction")); set => Put("OnAction", value); }
-        public dynamic Placement { get => (Get("Placement")); set => Put("Placement", value); }
+        public dynamic Placement { get => (Get("Placement")); set => Put("Placement", (object)value); }
         public bool PrintObject { get => To<bool>(Get("PrintObject")); set => Put("PrintObject", value); }
         public dynamic Select([global::System.Runtime.InteropServices.Optional] object @Replace) => (Call("Select", @Replace));
         public dynamic SendToBack() => (Call("SendToBack"));
@@ -1057,15 +1057,15 @@ namespace Microsoft.Office.Interop.Excel
         public dynamic Characters { get => (Get("Characters")); }
         public dynamic get_Characters([global::System.Runtime.InteropServices.Optional] object @Start, [global::System.Runtime.InteropServices.Optional] object @Length) => (Get("Characters", @Start, @Length));
         public global::Microsoft.Office.Interop.Excel.Font Font { get => To<global::Microsoft.Office.Interop.Excel.Font>(Get("Font")); }
-        public dynamic HorizontalAlignment { get => (Get("HorizontalAlignment")); set => Put("HorizontalAlignment", value); }
+        public dynamic HorizontalAlignment { get => (Get("HorizontalAlignment")); set => Put("HorizontalAlignment", (object)value); }
         public double Left { get => To<double>(Get("Left")); set => Put("Left", value); }
-        public dynamic Orientation { get => (Get("Orientation")); set => Put("Orientation", value); }
+        public dynamic Orientation { get => (Get("Orientation")); set => Put("Orientation", (object)value); }
         public bool Shadow { get => To<bool>(Get("Shadow")); set => Put("Shadow", value); }
         public string Text { get => To<string>(Get("Text")); set => Put("Text", value); }
         public double Top { get => To<double>(Get("Top")); set => Put("Top", value); }
-        public dynamic VerticalAlignment { get => (Get("VerticalAlignment")); set => Put("VerticalAlignment", value); }
+        public dynamic VerticalAlignment { get => (Get("VerticalAlignment")); set => Put("VerticalAlignment", (object)value); }
         public int ReadingOrder { get => To<int>(Get("ReadingOrder")); set => Put("ReadingOrder", value); }
-        public dynamic AutoScaleFont { get => (Get("AutoScaleFont")); set => Put("AutoScaleFont", value); }
+        public dynamic AutoScaleFont { get => (Get("AutoScaleFont")); set => Put("AutoScaleFont", (object)value); }
         public bool IncludeInLayout { get => To<bool>(Get("IncludeInLayout")); set => Put("IncludeInLayout", value); }
         public global::Microsoft.Office.Interop.Excel.XlChartElementPosition Position { get => To<global::Microsoft.Office.Interop.Excel.XlChartElementPosition>(Get("Position")); set => Put("Position", value); }
         public global::Microsoft.Office.Interop.Excel.ChartFormat Format { get => To<global::Microsoft.Office.Interop.Excel.ChartFormat>(Get("Format")); }
@@ -1125,28 +1125,28 @@ namespace Microsoft.Office.Interop.Excel
         public dynamic Characters { get => (Get("Characters")); }
         public dynamic get_Characters([global::System.Runtime.InteropServices.Optional] object @Start, [global::System.Runtime.InteropServices.Optional] object @Length) => (Get("Characters", @Start, @Length));
         public global::Microsoft.Office.Interop.Excel.Font Font { get => To<global::Microsoft.Office.Interop.Excel.Font>(Get("Font")); }
-        public dynamic HorizontalAlignment { get => (Get("HorizontalAlignment")); set => Put("HorizontalAlignment", value); }
+        public dynamic HorizontalAlignment { get => (Get("HorizontalAlignment")); set => Put("HorizontalAlignment", (object)value); }
         public double Left { get => To<double>(Get("Left")); set => Put("Left", value); }
-        public dynamic Orientation { get => (Get("Orientation")); set => Put("Orientation", value); }
+        public dynamic Orientation { get => (Get("Orientation")); set => Put("Orientation", (object)value); }
         public bool Shadow { get => To<bool>(Get("Shadow")); set => Put("Shadow", value); }
         public string Text { get => To<string>(Get("Text")); set => Put("Text", value); }
         public double Top { get => To<double>(Get("Top")); set => Put("Top", value); }
-        public dynamic VerticalAlignment { get => (Get("VerticalAlignment")); set => Put("VerticalAlignment", value); }
+        public dynamic VerticalAlignment { get => (Get("VerticalAlignment")); set => Put("VerticalAlignment", (object)value); }
         public int ReadingOrder { get => To<int>(Get("ReadingOrder")); set => Put("ReadingOrder", value); }
-        public dynamic AutoScaleFont { get => (Get("AutoScaleFont")); set => Put("AutoScaleFont", value); }
+        public dynamic AutoScaleFont { get => (Get("AutoScaleFont")); set => Put("AutoScaleFont", (object)value); }
         public bool AutoText { get => To<bool>(Get("AutoText")); set => Put("AutoText", value); }
         public string NumberFormat { get => To<string>(Get("NumberFormat")); set => Put("NumberFormat", value); }
         public bool NumberFormatLinked { get => To<bool>(Get("NumberFormatLinked")); set => Put("NumberFormatLinked", value); }
-        public dynamic NumberFormatLocal { get => (Get("NumberFormatLocal")); set => Put("NumberFormatLocal", value); }
+        public dynamic NumberFormatLocal { get => (Get("NumberFormatLocal")); set => Put("NumberFormatLocal", (object)value); }
         public bool ShowLegendKey { get => To<bool>(Get("ShowLegendKey")); set => Put("ShowLegendKey", value); }
-        public dynamic Type { get => (Get("Type")); set => Put("Type", value); }
+        public dynamic Type { get => (Get("Type")); set => Put("Type", (object)value); }
         public global::Microsoft.Office.Interop.Excel.XlDataLabelPosition Position { get => To<global::Microsoft.Office.Interop.Excel.XlDataLabelPosition>(Get("Position")); set => Put("Position", value); }
         public bool ShowSeriesName { get => To<bool>(Get("ShowSeriesName")); set => Put("ShowSeriesName", value); }
         public bool ShowCategoryName { get => To<bool>(Get("ShowCategoryName")); set => Put("ShowCategoryName", value); }
         public bool ShowValue { get => To<bool>(Get("ShowValue")); set => Put("ShowValue", value); }
         public bool ShowPercentage { get => To<bool>(Get("ShowPercentage")); set => Put("ShowPercentage", value); }
         public bool ShowBubbleSize { get => To<bool>(Get("ShowBubbleSize")); set => Put("ShowBubbleSize", value); }
-        public dynamic Separator { get => (Get("Separator")); set => Put("Separator", value); }
+        public dynamic Separator { get => (Get("Separator")); set => Put("Separator", (object)value); }
         public global::Microsoft.Office.Interop.Excel.ChartFormat Format { get => To<global::Microsoft.Office.Interop.Excel.ChartFormat>(Get("Format")); }
         public string Formula { get => To<string>(Get("Formula")); set => Put("Formula", value); }
         public string FormulaR1C1 { get => To<string>(Get("FormulaR1C1")); set => Put("FormulaR1C1", value); }
@@ -1178,25 +1178,25 @@ namespace Microsoft.Office.Interop.Excel
         public global::Microsoft.Office.Interop.Excel.Interior Interior { get => To<global::Microsoft.Office.Interop.Excel.Interior>(Get("Interior")); }
         public global::Microsoft.Office.Interop.Excel.ChartFillFormat Fill { get => To<global::Microsoft.Office.Interop.Excel.ChartFillFormat>(Get("Fill")); }
         public global::Microsoft.Office.Interop.Excel.Font Font { get => To<global::Microsoft.Office.Interop.Excel.Font>(Get("Font")); }
-        public dynamic HorizontalAlignment { get => (Get("HorizontalAlignment")); set => Put("HorizontalAlignment", value); }
-        public dynamic Orientation { get => (Get("Orientation")); set => Put("Orientation", value); }
+        public dynamic HorizontalAlignment { get => (Get("HorizontalAlignment")); set => Put("HorizontalAlignment", (object)value); }
+        public dynamic Orientation { get => (Get("Orientation")); set => Put("Orientation", (object)value); }
         public bool Shadow { get => To<bool>(Get("Shadow")); set => Put("Shadow", value); }
-        public dynamic VerticalAlignment { get => (Get("VerticalAlignment")); set => Put("VerticalAlignment", value); }
+        public dynamic VerticalAlignment { get => (Get("VerticalAlignment")); set => Put("VerticalAlignment", (object)value); }
         public int ReadingOrder { get => To<int>(Get("ReadingOrder")); set => Put("ReadingOrder", value); }
-        public dynamic AutoScaleFont { get => (Get("AutoScaleFont")); set => Put("AutoScaleFont", value); }
+        public dynamic AutoScaleFont { get => (Get("AutoScaleFont")); set => Put("AutoScaleFont", (object)value); }
         public bool AutoText { get => To<bool>(Get("AutoText")); set => Put("AutoText", value); }
         public string NumberFormat { get => To<string>(Get("NumberFormat")); set => Put("NumberFormat", value); }
         public bool NumberFormatLinked { get => To<bool>(Get("NumberFormatLinked")); set => Put("NumberFormatLinked", value); }
-        public dynamic NumberFormatLocal { get => (Get("NumberFormatLocal")); set => Put("NumberFormatLocal", value); }
+        public dynamic NumberFormatLocal { get => (Get("NumberFormatLocal")); set => Put("NumberFormatLocal", (object)value); }
         public bool ShowLegendKey { get => To<bool>(Get("ShowLegendKey")); set => Put("ShowLegendKey", value); }
-        public dynamic Type { get => (Get("Type")); set => Put("Type", value); }
+        public dynamic Type { get => (Get("Type")); set => Put("Type", (object)value); }
         public global::Microsoft.Office.Interop.Excel.XlDataLabelPosition Position { get => To<global::Microsoft.Office.Interop.Excel.XlDataLabelPosition>(Get("Position")); set => Put("Position", value); }
         public bool ShowSeriesName { get => To<bool>(Get("ShowSeriesName")); set => Put("ShowSeriesName", value); }
         public bool ShowCategoryName { get => To<bool>(Get("ShowCategoryName")); set => Put("ShowCategoryName", value); }
         public bool ShowValue { get => To<bool>(Get("ShowValue")); set => Put("ShowValue", value); }
         public bool ShowPercentage { get => To<bool>(Get("ShowPercentage")); set => Put("ShowPercentage", value); }
         public bool ShowBubbleSize { get => To<bool>(Get("ShowBubbleSize")); set => Put("ShowBubbleSize", value); }
-        public dynamic Separator { get => (Get("Separator")); set => Put("Separator", value); }
+        public dynamic Separator { get => (Get("Separator")); set => Put("Separator", (object)value); }
         public int Count { get => To<int>(Get("Count")); }
         public global::Microsoft.Office.Interop.Excel.DataLabel Item(object @Index) => To<global::Microsoft.Office.Interop.Excel.DataLabel>(Call("Item", @Index));
         public global::Microsoft.Office.Interop.Excel.ChartFormat Format { get => To<global::Microsoft.Office.Interop.Excel.ChartFormat>(Get("Format")); }
@@ -1347,10 +1347,10 @@ namespace Microsoft.Office.Interop.Excel
         public global::Microsoft.Office.Interop.Excel.AutoFilter AutoFilter { get => To<global::Microsoft.Office.Interop.Excel.AutoFilter>(Get("AutoFilter")); }
         public dynamic Sort { get => (Get("Sort")); }
         public dynamic NamedSheetViews { get => (Get("NamedSheetViews")); }
-        public dynamic DefaultButton { get => (Get("DefaultButton")); set => Put("DefaultButton", value); }
+        public dynamic DefaultButton { get => (Get("DefaultButton")); set => Put("DefaultButton", (object)value); }
         public dynamic DialogFrame { get => (Get("DialogFrame")); }
         public dynamic EditBoxes([global::System.Runtime.InteropServices.Optional] object @Index) => (Call("EditBoxes", @Index));
-        public dynamic Focus { get => (Get("Focus")); set => Put("Focus", value); }
+        public dynamic Focus { get => (Get("Focus")); set => Put("Focus", (object)value); }
         public bool Hide([global::System.Runtime.InteropServices.Optional] object @Cancel) => To<bool>(Call("Hide", @Cancel));
         public bool Show() => To<bool>(Call("Show"));
     }
@@ -1434,22 +1434,22 @@ namespace Microsoft.Office.Interop.Excel
         public global::Microsoft.Office.Interop.Excel.Application Application { get => To<global::Microsoft.Office.Interop.Excel.Application>(Get("Application")); }
         public global::Microsoft.Office.Interop.Excel.XlCreator Creator { get => To<global::Microsoft.Office.Interop.Excel.XlCreator>(Get("Creator")); }
         public dynamic Parent { get => (Get("Parent")); }
-        public dynamic Background { get => (Get("Background")); set => Put("Background", value); }
-        public dynamic Bold { get => (Get("Bold")); set => Put("Bold", value); }
-        public dynamic Color { get => (Get("Color")); set => Put("Color", value); }
-        public dynamic ColorIndex { get => (Get("ColorIndex")); set => Put("ColorIndex", value); }
-        public dynamic FontStyle { get => (Get("FontStyle")); set => Put("FontStyle", value); }
-        public dynamic Italic { get => (Get("Italic")); set => Put("Italic", value); }
-        public dynamic Name { get => (Get("Name")); set => Put("Name", value); }
-        public dynamic OutlineFont { get => (Get("OutlineFont")); set => Put("OutlineFont", value); }
-        public dynamic Shadow { get => (Get("Shadow")); set => Put("Shadow", value); }
-        public dynamic Size { get => (Get("Size")); set => Put("Size", value); }
-        public dynamic Strikethrough { get => (Get("Strikethrough")); set => Put("Strikethrough", value); }
-        public dynamic Subscript { get => (Get("Subscript")); set => Put("Subscript", value); }
-        public dynamic Superscript { get => (Get("Superscript")); set => Put("Superscript", value); }
-        public dynamic Underline { get => (Get("Underline")); set => Put("Underline", value); }
-        public dynamic ThemeColor { get => (Get("ThemeColor")); set => Put("ThemeColor", value); }
-        public dynamic TintAndShade { get => (Get("TintAndShade")); set => Put("TintAndShade", value); }
+        public dynamic Background { get => (Get("Background")); set => Put("Background", (object)value); }
+        public dynamic Bold { get => (Get("Bold")); set => Put("Bold", (object)value); }
+        public dynamic Color { get => (Get("Color")); set => Put("Color", (object)value); }
+        public dynamic ColorIndex { get => (Get("ColorIndex")); set => Put("ColorIndex", (object)value); }
+        public dynamic FontStyle { get => (Get("FontStyle")); set => Put("FontStyle", (object)value); }
+        public dynamic Italic { get => (Get("Italic")); set => Put("Italic", (object)value); }
+        public dynamic Name { get => (Get("Name")); set => Put("Name", (object)value); }
+        public dynamic OutlineFont { get => (Get("OutlineFont")); set => Put("OutlineFont", (object)value); }
+        public dynamic Shadow { get => (Get("Shadow")); set => Put("Shadow", (object)value); }
+        public dynamic Size { get => (Get("Size")); set => Put("Size", (object)value); }
+        public dynamic Strikethrough { get => (Get("Strikethrough")); set => Put("Strikethrough", (object)value); }
+        public dynamic Subscript { get => (Get("Subscript")); set => Put("Subscript", (object)value); }
+        public dynamic Superscript { get => (Get("Superscript")); set => Put("Superscript", (object)value); }
+        public dynamic Underline { get => (Get("Underline")); set => Put("Underline", (object)value); }
+        public dynamic ThemeColor { get => (Get("ThemeColor")); set => Put("ThemeColor", (object)value); }
+        public dynamic TintAndShade { get => (Get("TintAndShade")); set => Put("TintAndShade", (object)value); }
         public global::Microsoft.Office.Interop.Excel.XlThemeFont ThemeFont { get => To<global::Microsoft.Office.Interop.Excel.XlThemeFont>(Get("ThemeFont")); set => Put("ThemeFont", value); }
     }
 
@@ -1476,7 +1476,7 @@ namespace Microsoft.Office.Interop.Excel
         public string Text { get => To<string>(Get("Text")); set => Put("Text", value); }
         public global::Microsoft.Office.Interop.Excel.XlContainsOperator TextOperator { get => To<global::Microsoft.Office.Interop.Excel.XlContainsOperator>(Get("TextOperator")); set => Put("TextOperator", value); }
         public global::Microsoft.Office.Interop.Excel.XlTimePeriods DateOperator { get => To<global::Microsoft.Office.Interop.Excel.XlTimePeriods>(Get("DateOperator")); set => Put("DateOperator", value); }
-        public dynamic NumberFormat { get => (Get("NumberFormat")); set => Put("NumberFormat", value); }
+        public dynamic NumberFormat { get => (Get("NumberFormat")); set => Put("NumberFormat", (object)value); }
         public int Priority { get => To<int>(Get("Priority")); set => Put("Priority", value); }
         public bool StopIfTrue { get => To<bool>(Get("StopIfTrue")); set => Put("StopIfTrue", value); }
         public global::Microsoft.Office.Interop.Excel.Range AppliesTo { get => To<global::Microsoft.Office.Interop.Excel.Range>(Get("AppliesTo")); }
@@ -1634,7 +1634,7 @@ namespace Microsoft.Office.Interop.Excel
         public bool PercentileValues { get => To<bool>(Get("PercentileValues")); set => Put("PercentileValues", value); }
         public bool ShowIconOnly { get => To<bool>(Get("ShowIconOnly")); set => Put("ShowIconOnly", value); }
         public string Formula { get => To<string>(Get("Formula")); set => Put("Formula", value); }
-        public dynamic IconSet { get => (Get("IconSet")); set => Put("IconSet", value); }
+        public dynamic IconSet { get => (Get("IconSet")); set => Put("IconSet", (object)value); }
         public dynamic IconCriteria { get => (Get("IconCriteria")); }
     }
 
@@ -1649,16 +1649,16 @@ namespace Microsoft.Office.Interop.Excel
         public global::Microsoft.Office.Interop.Excel.Application Application { get => To<global::Microsoft.Office.Interop.Excel.Application>(Get("Application")); }
         public global::Microsoft.Office.Interop.Excel.XlCreator Creator { get => To<global::Microsoft.Office.Interop.Excel.XlCreator>(Get("Creator")); }
         public dynamic Parent { get => (Get("Parent")); }
-        public dynamic Color { get => (Get("Color")); set => Put("Color", value); }
-        public dynamic ColorIndex { get => (Get("ColorIndex")); set => Put("ColorIndex", value); }
-        public dynamic InvertIfNegative { get => (Get("InvertIfNegative")); set => Put("InvertIfNegative", value); }
-        public dynamic Pattern { get => (Get("Pattern")); set => Put("Pattern", value); }
-        public dynamic PatternColor { get => (Get("PatternColor")); set => Put("PatternColor", value); }
-        public dynamic PatternColorIndex { get => (Get("PatternColorIndex")); set => Put("PatternColorIndex", value); }
-        public dynamic ThemeColor { get => (Get("ThemeColor")); set => Put("ThemeColor", value); }
-        public dynamic TintAndShade { get => (Get("TintAndShade")); set => Put("TintAndShade", value); }
-        public dynamic PatternThemeColor { get => (Get("PatternThemeColor")); set => Put("PatternThemeColor", value); }
-        public dynamic PatternTintAndShade { get => (Get("PatternTintAndShade")); set => Put("PatternTintAndShade", value); }
+        public dynamic Color { get => (Get("Color")); set => Put("Color", (object)value); }
+        public dynamic ColorIndex { get => (Get("ColorIndex")); set => Put("ColorIndex", (object)value); }
+        public dynamic InvertIfNegative { get => (Get("InvertIfNegative")); set => Put("InvertIfNegative", (object)value); }
+        public dynamic Pattern { get => (Get("Pattern")); set => Put("Pattern", (object)value); }
+        public dynamic PatternColor { get => (Get("PatternColor")); set => Put("PatternColor", (object)value); }
+        public dynamic PatternColorIndex { get => (Get("PatternColorIndex")); set => Put("PatternColorIndex", (object)value); }
+        public dynamic ThemeColor { get => (Get("ThemeColor")); set => Put("ThemeColor", (object)value); }
+        public dynamic TintAndShade { get => (Get("TintAndShade")); set => Put("TintAndShade", (object)value); }
+        public dynamic PatternThemeColor { get => (Get("PatternThemeColor")); set => Put("PatternThemeColor", (object)value); }
+        public dynamic PatternTintAndShade { get => (Get("PatternTintAndShade")); set => Put("PatternTintAndShade", (object)value); }
         public dynamic Gradient { get => (Get("Gradient")); }
     }
 
@@ -1688,7 +1688,7 @@ namespace Microsoft.Office.Interop.Excel
         public double Left { get => To<double>(Get("Left")); set => Put("Left", value); }
         public double Top { get => To<double>(Get("Top")); set => Put("Top", value); }
         public double Width { get => To<double>(Get("Width")); set => Put("Width", value); }
-        public dynamic AutoScaleFont { get => (Get("AutoScaleFont")); set => Put("AutoScaleFont", value); }
+        public dynamic AutoScaleFont { get => (Get("AutoScaleFont")); set => Put("AutoScaleFont", (object)value); }
         public bool IncludeInLayout { get => To<bool>(Get("IncludeInLayout")); set => Put("IncludeInLayout", value); }
         public global::Microsoft.Office.Interop.Excel.ChartFormat Format { get => To<global::Microsoft.Office.Interop.Excel.ChartFormat>(Get("Format")); }
         public void SetProperty(string @ID, object @Value) => Call("SetProperty", @ID, @Value);
@@ -1780,7 +1780,7 @@ namespace Microsoft.Office.Interop.Excel
         public dynamic XmlMap { get => (Get("XmlMap")); }
         public string DisplayName { get => To<string>(Get("DisplayName")); set => Put("DisplayName", value); }
         public bool ShowHeaders { get => To<bool>(Get("ShowHeaders")); set => Put("ShowHeaders", value); }
-        public dynamic TableStyle { get => (Get("TableStyle")); set => Put("TableStyle", value); }
+        public dynamic TableStyle { get => (Get("TableStyle")); set => Put("TableStyle", (object)value); }
         public bool ShowTableStyleFirstColumn { get => To<bool>(Get("ShowTableStyleFirstColumn")); set => Put("ShowTableStyleFirstColumn", value); }
         public bool ShowTableStyleLastColumn { get => To<bool>(Get("ShowTableStyleLastColumn")); set => Put("ShowTableStyleLastColumn", value); }
         public bool ShowTableStyleRowStripes { get => To<bool>(Get("ShowTableStyleRowStripes")); set => Put("ShowTableStyleRowStripes", value); }
@@ -1898,14 +1898,14 @@ namespace Microsoft.Office.Interop.Excel
         public void Delete() => Call("Delete");
         public global::Microsoft.Office.Interop.Excel.XlXLMMacroType MacroType { get => To<global::Microsoft.Office.Interop.Excel.XlXLMMacroType>(Get("MacroType")); set => Put("MacroType", value); }
         public string Name { get => To<string>(Get("Name")); set => Put("Name", value); }
-        public dynamic RefersTo { get => (Get("RefersTo")); set => Put("RefersTo", value); }
+        public dynamic RefersTo { get => (Get("RefersTo")); set => Put("RefersTo", (object)value); }
         public string ShortcutKey { get => To<string>(Get("ShortcutKey")); set => Put("ShortcutKey", value); }
         public string Value { get => To<string>(Get("Value")); set => Put("Value", value); }
         public bool Visible { get => To<bool>(Get("Visible")); set => Put("Visible", value); }
         public string NameLocal { get => To<string>(Get("NameLocal")); set => Put("NameLocal", value); }
-        public dynamic RefersToLocal { get => (Get("RefersToLocal")); set => Put("RefersToLocal", value); }
-        public dynamic RefersToR1C1 { get => (Get("RefersToR1C1")); set => Put("RefersToR1C1", value); }
-        public dynamic RefersToR1C1Local { get => (Get("RefersToR1C1Local")); set => Put("RefersToR1C1Local", value); }
+        public dynamic RefersToLocal { get => (Get("RefersToLocal")); set => Put("RefersToLocal", (object)value); }
+        public dynamic RefersToR1C1 { get => (Get("RefersToR1C1")); set => Put("RefersToR1C1", (object)value); }
+        public dynamic RefersToR1C1Local { get => (Get("RefersToR1C1Local")); set => Put("RefersToR1C1Local", (object)value); }
         public global::Microsoft.Office.Interop.Excel.Range RefersToRange { get => To<global::Microsoft.Office.Interop.Excel.Range>(Get("RefersToRange")); }
         public string Comment { get => To<string>(Get("Comment")); set => Put("Comment", value); }
         public bool WorkbookParameter { get => To<bool>(Get("WorkbookParameter")); set => Put("WorkbookParameter", value); }
@@ -1965,8 +1965,8 @@ namespace Microsoft.Office.Interop.Excel
         public global::Microsoft.Office.Interop.Excel.XlObjectSize ChartSize { get => To<global::Microsoft.Office.Interop.Excel.XlObjectSize>(Get("ChartSize")); set => Put("ChartSize", value); }
         public bool Draft { get => To<bool>(Get("Draft")); set => Put("Draft", value); }
         public int FirstPageNumber { get => To<int>(Get("FirstPageNumber")); set => Put("FirstPageNumber", value); }
-        public dynamic FitToPagesTall { get => (Get("FitToPagesTall")); set => Put("FitToPagesTall", value); }
-        public dynamic FitToPagesWide { get => (Get("FitToPagesWide")); set => Put("FitToPagesWide", value); }
+        public dynamic FitToPagesTall { get => (Get("FitToPagesTall")); set => Put("FitToPagesTall", (object)value); }
+        public dynamic FitToPagesWide { get => (Get("FitToPagesWide")); set => Put("FitToPagesWide", (object)value); }
         public double FooterMargin { get => To<double>(Get("FooterMargin")); set => Put("FooterMargin", value); }
         public double HeaderMargin { get => To<double>(Get("HeaderMargin")); set => Put("HeaderMargin", value); }
         public string LeftFooter { get => To<string>(Get("LeftFooter")); set => Put("LeftFooter", value); }
@@ -1979,7 +1979,7 @@ namespace Microsoft.Office.Interop.Excel
         public bool PrintGridlines { get => To<bool>(Get("PrintGridlines")); set => Put("PrintGridlines", value); }
         public bool PrintHeadings { get => To<bool>(Get("PrintHeadings")); set => Put("PrintHeadings", value); }
         public bool PrintNotes { get => To<bool>(Get("PrintNotes")); set => Put("PrintNotes", value); }
-        public dynamic PrintQuality { get => (Get("PrintQuality")); set => Put("PrintQuality", value); }
+        public dynamic PrintQuality { get => (Get("PrintQuality")); set => Put("PrintQuality", (object)value); }
         public dynamic get_PrintQuality([global::System.Runtime.InteropServices.Optional] object @Index) => (Get("PrintQuality", @Index));
         public void set_PrintQuality([global::System.Runtime.InteropServices.Optional] object @Index, object value) => Put("PrintQuality", @Index, value);
         public string PrintTitleColumns { get => To<string>(Get("PrintTitleColumns")); set => Put("PrintTitleColumns", value); }
@@ -1988,7 +1988,7 @@ namespace Microsoft.Office.Interop.Excel
         public string RightHeader { get => To<string>(Get("RightHeader")); set => Put("RightHeader", value); }
         public double RightMargin { get => To<double>(Get("RightMargin")); set => Put("RightMargin", value); }
         public double TopMargin { get => To<double>(Get("TopMargin")); set => Put("TopMargin", value); }
-        public dynamic Zoom { get => (Get("Zoom")); set => Put("Zoom", value); }
+        public dynamic Zoom { get => (Get("Zoom")); set => Put("Zoom", (object)value); }
         public global::Microsoft.Office.Interop.Excel.XlPrintLocation PrintComments { get => To<global::Microsoft.Office.Interop.Excel.XlPrintLocation>(Get("PrintComments")); set => Put("PrintComments", value); }
         public global::Microsoft.Office.Interop.Excel.XlPrintErrors PrintErrors { get => To<global::Microsoft.Office.Interop.Excel.XlPrintErrors>(Get("PrintErrors")); set => Put("PrintErrors", value); }
         public global::Microsoft.Office.Interop.Excel.Graphic CenterHeaderPicture { get => To<global::Microsoft.Office.Interop.Excel.Graphic>(Get("CenterHeaderPicture")); }
@@ -2040,7 +2040,7 @@ namespace Microsoft.Office.Interop.Excel
         public global::Microsoft.Office.Interop.Excel.XlCreator Creator { get => To<global::Microsoft.Office.Interop.Excel.XlCreator>(Get("Creator")); }
         public dynamic Parent { get => (Get("Parent")); }
         public bool BackgroundQuery { get => To<bool>(Get("BackgroundQuery")); set => Put("BackgroundQuery", value); }
-        public dynamic Connection { get => (Get("Connection")); set => Put("Connection", value); }
+        public dynamic Connection { get => (Get("Connection")); set => Put("Connection", (object)value); }
         public bool EnableRefresh { get => To<bool>(Get("EnableRefresh")); set => Put("EnableRefresh", value); }
         public int Index { get => To<int>(Get("Index")); }
         public int MemoryUsed { get => To<int>(Get("MemoryUsed")); }
@@ -2050,17 +2050,17 @@ namespace Microsoft.Office.Interop.Excel
         public global::System.DateTime RefreshDate { get => To<global::System.DateTime>(Get("RefreshDate")); }
         public string RefreshName { get => To<string>(Get("RefreshName")); }
         public bool RefreshOnFileOpen { get => To<bool>(Get("RefreshOnFileOpen")); set => Put("RefreshOnFileOpen", value); }
-        public dynamic Sql { get => (Get("Sql")); set => Put("Sql", value); }
+        public dynamic Sql { get => (Get("Sql")); set => Put("Sql", (object)value); }
         public bool SavePassword { get => To<bool>(Get("SavePassword")); set => Put("SavePassword", value); }
-        public dynamic SourceData { get => (Get("SourceData")); set => Put("SourceData", value); }
-        public dynamic CommandText { get => (Get("CommandText")); set => Put("CommandText", value); }
+        public dynamic SourceData { get => (Get("SourceData")); set => Put("SourceData", (object)value); }
+        public dynamic CommandText { get => (Get("CommandText")); set => Put("CommandText", (object)value); }
         public global::Microsoft.Office.Interop.Excel.XlCmdType CommandType { get => To<global::Microsoft.Office.Interop.Excel.XlCmdType>(Get("CommandType")); set => Put("CommandType", value); }
         public global::Microsoft.Office.Interop.Excel.XlQueryType QueryType { get => To<global::Microsoft.Office.Interop.Excel.XlQueryType>(Get("QueryType")); }
         public bool MaintainConnection { get => To<bool>(Get("MaintainConnection")); set => Put("MaintainConnection", value); }
         public int RefreshPeriod { get => To<int>(Get("RefreshPeriod")); set => Put("RefreshPeriod", value); }
-        public dynamic Recordset { get => (Get("Recordset")); set => Put("Recordset", value); }
+        public dynamic Recordset { get => (Get("Recordset")); set => Put("Recordset", (object)value); }
         public void ResetTimer() => Call("ResetTimer");
-        public dynamic LocalConnection { get => (Get("LocalConnection")); set => Put("LocalConnection", value); }
+        public dynamic LocalConnection { get => (Get("LocalConnection")); set => Put("LocalConnection", (object)value); }
         public global::Microsoft.Office.Interop.Excel.PivotTable CreatePivotTable(object @TableDestination, [global::System.Runtime.InteropServices.Optional] object @TableName, [global::System.Runtime.InteropServices.Optional] object @ReadData, [global::System.Runtime.InteropServices.Optional] object @DefaultVersion) => To<global::Microsoft.Office.Interop.Excel.PivotTable>(Call("CreatePivotTable", @TableDestination, @TableName, @ReadData, @DefaultVersion));
         public bool UseLocalConnection { get => To<bool>(Get("UseLocalConnection")); set => Put("UseLocalConnection", value); }
         public dynamic ADOConnection { get => (Get("ADOConnection")); }
@@ -2118,7 +2118,7 @@ namespace Microsoft.Office.Interop.Excel
         public bool RowGrand { get => To<bool>(Get("RowGrand")); set => Put("RowGrand", value); }
         public global::Microsoft.Office.Interop.Excel.Range RowRange { get => To<global::Microsoft.Office.Interop.Excel.Range>(Get("RowRange")); }
         public bool SaveData { get => To<bool>(Get("SaveData")); set => Put("SaveData", value); }
-        public dynamic SourceData { get => (Get("SourceData")); set => Put("SourceData", value); }
+        public dynamic SourceData { get => (Get("SourceData")); set => Put("SourceData", (object)value); }
         public global::Microsoft.Office.Interop.Excel.Range TableRange1 { get => To<global::Microsoft.Office.Interop.Excel.Range>(Get("TableRange1")); }
         public global::Microsoft.Office.Interop.Excel.Range TableRange2 { get => To<global::Microsoft.Office.Interop.Excel.Range>(Get("TableRange2")); }
         public string Value { get => To<string>(Get("Value")); set => Put("Value", value); }
@@ -2192,7 +2192,7 @@ namespace Microsoft.Office.Interop.Excel
         public dynamic ActiveFilters { get => (Get("ActiveFilters")); }
         public bool InGridDropZones { get => To<bool>(Get("InGridDropZones")); set => Put("InGridDropZones", value); }
         public void ClearAllFilters() => Call("ClearAllFilters");
-        public dynamic TableStyle2 { get => (Get("TableStyle2")); set => Put("TableStyle2", value); }
+        public dynamic TableStyle2 { get => (Get("TableStyle2")); set => Put("TableStyle2", (object)value); }
         public bool ShowTableStyleLastColumn { get => To<bool>(Get("ShowTableStyleLastColumn")); set => Put("ShowTableStyleLastColumn", value); }
         public bool ShowTableStyleRowStripes { get => To<bool>(Get("ShowTableStyleRowStripes")); set => Put("ShowTableStyleRowStripes", value); }
         public bool ShowTableStyleColumnStripes { get => To<bool>(Get("ShowTableStyleColumnStripes")); set => Put("ShowTableStyleColumnStripes", value); }
@@ -2321,7 +2321,7 @@ namespace Microsoft.Office.Interop.Excel
         public global::Microsoft.Office.Interop.Excel.XlCreator Creator { get => To<global::Microsoft.Office.Interop.Excel.XlCreator>(Get("Creator")); }
         public dynamic Parent { get => (Get("Parent")); }
         public dynamic Activate() => (Call("Activate"));
-        public dynamic AddIndent { get => (Get("AddIndent")); set => Put("AddIndent", value); }
+        public dynamic AddIndent { get => (Get("AddIndent")); set => Put("AddIndent", (object)value); }
         public string get_Address([global::System.Runtime.InteropServices.Optional] object @RowAbsolute, [global::System.Runtime.InteropServices.Optional] object @ColumnAbsolute, [global::System.Runtime.InteropServices.Optional, global::System.Runtime.InteropServices.DefaultParameterValue((global::Microsoft.Office.Interop.Excel.XlReferenceStyle)(1))] global::Microsoft.Office.Interop.Excel.XlReferenceStyle @ReferenceStyle, [global::System.Runtime.InteropServices.Optional] object @External, [global::System.Runtime.InteropServices.Optional] object @RelativeTo) => To<string>(Get("Address", @RowAbsolute, @ColumnAbsolute, @ReferenceStyle, @External, @RelativeTo));
         public AddressOf Address => new AddressOf(this);
         public readonly struct AddressOf
@@ -2364,7 +2364,7 @@ namespace Microsoft.Office.Interop.Excel
         public int Column { get => To<int>(Get("Column")); }
         public global::Microsoft.Office.Interop.Excel.Range ColumnDifferences(object @Comparison) => To<global::Microsoft.Office.Interop.Excel.Range>(Call("ColumnDifferences", @Comparison));
         public global::Microsoft.Office.Interop.Excel.Range Columns { get => To<global::Microsoft.Office.Interop.Excel.Range>(Get("Columns")); }
-        public dynamic ColumnWidth { get => (Get("ColumnWidth")); set => Put("ColumnWidth", value); }
+        public dynamic ColumnWidth { get => (Get("ColumnWidth")); set => Put("ColumnWidth", (object)value); }
         public dynamic Consolidate([global::System.Runtime.InteropServices.Optional] object @Sources, [global::System.Runtime.InteropServices.Optional] object @Function, [global::System.Runtime.InteropServices.Optional] object @TopRow, [global::System.Runtime.InteropServices.Optional] object @LeftColumn, [global::System.Runtime.InteropServices.Optional] object @CreateLinks) => (Call("Consolidate", @Sources, @Function, @TopRow, @LeftColumn, @CreateLinks));
         public dynamic Copy([global::System.Runtime.InteropServices.Optional] object @Destination) => (Call("Copy", @Destination));
         public int CopyFromRecordset(object @Data, [global::System.Runtime.InteropServices.Optional] object @MaxRows, [global::System.Runtime.InteropServices.Optional] object @MaxColumns) => To<int>(Call("CopyFromRecordset", @Data, @MaxRows, @MaxColumns));
@@ -2400,22 +2400,22 @@ namespace Microsoft.Office.Interop.Excel
         public global::Microsoft.Office.Interop.Excel.Range FindNext([global::System.Runtime.InteropServices.Optional] object @After) => To<global::Microsoft.Office.Interop.Excel.Range>(Call("FindNext", @After));
         public global::Microsoft.Office.Interop.Excel.Range FindPrevious([global::System.Runtime.InteropServices.Optional] object @After) => To<global::Microsoft.Office.Interop.Excel.Range>(Call("FindPrevious", @After));
         public global::Microsoft.Office.Interop.Excel.Font Font { get => To<global::Microsoft.Office.Interop.Excel.Font>(Get("Font")); }
-        public dynamic Formula { get => (Get("Formula")); set => Put("Formula", value); }
-        public dynamic FormulaArray { get => (Get("FormulaArray")); set => Put("FormulaArray", value); }
+        public dynamic Formula { get => (Get("Formula")); set => Put("Formula", (object)value); }
+        public dynamic FormulaArray { get => (Get("FormulaArray")); set => Put("FormulaArray", (object)value); }
         public global::Microsoft.Office.Interop.Excel.XlFormulaLabel FormulaLabel { get => To<global::Microsoft.Office.Interop.Excel.XlFormulaLabel>(Get("FormulaLabel")); set => Put("FormulaLabel", value); }
-        public dynamic FormulaHidden { get => (Get("FormulaHidden")); set => Put("FormulaHidden", value); }
-        public dynamic FormulaLocal { get => (Get("FormulaLocal")); set => Put("FormulaLocal", value); }
-        public dynamic FormulaR1C1 { get => (Get("FormulaR1C1")); set => Put("FormulaR1C1", value); }
-        public dynamic FormulaR1C1Local { get => (Get("FormulaR1C1Local")); set => Put("FormulaR1C1Local", value); }
+        public dynamic FormulaHidden { get => (Get("FormulaHidden")); set => Put("FormulaHidden", (object)value); }
+        public dynamic FormulaLocal { get => (Get("FormulaLocal")); set => Put("FormulaLocal", (object)value); }
+        public dynamic FormulaR1C1 { get => (Get("FormulaR1C1")); set => Put("FormulaR1C1", (object)value); }
+        public dynamic FormulaR1C1Local { get => (Get("FormulaR1C1Local")); set => Put("FormulaR1C1Local", (object)value); }
         public dynamic FunctionWizard() => (Call("FunctionWizard"));
         public bool GoalSeek(object @Goal, global::Microsoft.Office.Interop.Excel.Range @ChangingCell) => To<bool>(Call("GoalSeek", @Goal, @ChangingCell));
         public dynamic Group([global::System.Runtime.InteropServices.Optional] object @Start, [global::System.Runtime.InteropServices.Optional] object @End, [global::System.Runtime.InteropServices.Optional] object @By, [global::System.Runtime.InteropServices.Optional] object @Periods) => (Call("Group", @Start, @End, @By, @Periods));
         public dynamic HasArray { get => (Get("HasArray")); }
         public dynamic HasFormula { get => (Get("HasFormula")); }
         public dynamic Height { get => (Get("Height")); }
-        public dynamic Hidden { get => (Get("Hidden")); set => Put("Hidden", value); }
-        public dynamic HorizontalAlignment { get => (Get("HorizontalAlignment")); set => Put("HorizontalAlignment", value); }
-        public dynamic IndentLevel { get => (Get("IndentLevel")); set => Put("IndentLevel", value); }
+        public dynamic Hidden { get => (Get("Hidden")); set => Put("Hidden", (object)value); }
+        public dynamic HorizontalAlignment { get => (Get("HorizontalAlignment")); set => Put("HorizontalAlignment", (object)value); }
+        public dynamic IndentLevel { get => (Get("IndentLevel")); set => Put("IndentLevel", (object)value); }
         public void InsertIndent(int @InsertAmount) => Call("InsertIndent", @InsertAmount);
         public dynamic Insert([global::System.Runtime.InteropServices.Optional] object @Shift, [global::System.Runtime.InteropServices.Optional] object @CopyOrigin) => (Call("Insert", @Shift, @CopyOrigin));
         public global::Microsoft.Office.Interop.Excel.Interior Interior { get => To<global::Microsoft.Office.Interop.Excel.Interior>(Get("Interior")); }
@@ -2433,17 +2433,17 @@ namespace Microsoft.Office.Interop.Excel
         public int ListHeaderRows { get => To<int>(Get("ListHeaderRows")); }
         public dynamic ListNames() => (Call("ListNames"));
         public global::Microsoft.Office.Interop.Excel.XlLocationInTable LocationInTable { get => To<global::Microsoft.Office.Interop.Excel.XlLocationInTable>(Get("LocationInTable")); }
-        public dynamic Locked { get => (Get("Locked")); set => Put("Locked", value); }
+        public dynamic Locked { get => (Get("Locked")); set => Put("Locked", (object)value); }
         public void Merge([global::System.Runtime.InteropServices.Optional] object @Across) => Call("Merge", @Across);
         public void UnMerge() => Call("UnMerge");
         public global::Microsoft.Office.Interop.Excel.Range MergeArea { get => To<global::Microsoft.Office.Interop.Excel.Range>(Get("MergeArea")); }
-        public dynamic MergeCells { get => (Get("MergeCells")); set => Put("MergeCells", value); }
-        public dynamic Name { get => (Get("Name")); set => Put("Name", value); }
+        public dynamic MergeCells { get => (Get("MergeCells")); set => Put("MergeCells", (object)value); }
+        public dynamic Name { get => (Get("Name")); set => Put("Name", (object)value); }
         public dynamic NavigateArrow([global::System.Runtime.InteropServices.Optional] object @TowardPrecedent, [global::System.Runtime.InteropServices.Optional] object @ArrowNumber, [global::System.Runtime.InteropServices.Optional] object @LinkNumber) => (Call("NavigateArrow", @TowardPrecedent, @ArrowNumber, @LinkNumber));
         public global::Microsoft.Office.Interop.Excel.Range Next { get => To<global::Microsoft.Office.Interop.Excel.Range>(Get("Next")); }
         public string NoteText([global::System.Runtime.InteropServices.Optional] object @Text, [global::System.Runtime.InteropServices.Optional] object @Start, [global::System.Runtime.InteropServices.Optional] object @Length) => To<string>(Call("NoteText", @Text, @Start, @Length));
-        public dynamic NumberFormat { get => (Get("NumberFormat")); set => Put("NumberFormat", value); }
-        public dynamic NumberFormatLocal { get => (Get("NumberFormatLocal")); set => Put("NumberFormatLocal", value); }
+        public dynamic NumberFormat { get => (Get("NumberFormat")); set => Put("NumberFormat", (object)value); }
+        public dynamic NumberFormatLocal { get => (Get("NumberFormatLocal")); set => Put("NumberFormatLocal", (object)value); }
         public global::Microsoft.Office.Interop.Excel.Range get_Offset([global::System.Runtime.InteropServices.Optional] object @RowOffset, [global::System.Runtime.InteropServices.Optional] object @ColumnOffset) => To<global::Microsoft.Office.Interop.Excel.Range>(Get("Offset", @RowOffset, @ColumnOffset));
         public OffsetOf Offset => new OffsetOf(this);
         public readonly struct OffsetOf
@@ -2454,8 +2454,8 @@ namespace Microsoft.Office.Interop.Excel
             public static implicit operator global::Microsoft.Office.Interop.Excel.Range(OffsetOf of) => To<global::Microsoft.Office.Interop.Excel.Range>(of._of.Get("Offset"));
             public override string ToString() => global::System.Convert.ToString(_of.Get("Offset"));
         }
-        public dynamic Orientation { get => (Get("Orientation")); set => Put("Orientation", value); }
-        public dynamic OutlineLevel { get => (Get("OutlineLevel")); set => Put("OutlineLevel", value); }
+        public dynamic Orientation { get => (Get("Orientation")); set => Put("Orientation", (object)value); }
+        public dynamic OutlineLevel { get => (Get("OutlineLevel")); set => Put("OutlineLevel", (object)value); }
         public int PageBreak { get => To<int>(Get("PageBreak")); set => Put("PageBreak", value); }
         public dynamic Parse([global::System.Runtime.InteropServices.Optional] object @ParseLine, [global::System.Runtime.InteropServices.Optional] object @Destination) => (Call("Parse", @ParseLine, @Destination));
         public dynamic PivotField { get => (Get("PivotField")); }
@@ -2487,20 +2487,20 @@ namespace Microsoft.Office.Interop.Excel
         }
         public int Row { get => To<int>(Get("Row")); }
         public global::Microsoft.Office.Interop.Excel.Range RowDifferences(object @Comparison) => To<global::Microsoft.Office.Interop.Excel.Range>(Call("RowDifferences", @Comparison));
-        public dynamic RowHeight { get => (Get("RowHeight")); set => Put("RowHeight", value); }
+        public dynamic RowHeight { get => (Get("RowHeight")); set => Put("RowHeight", (object)value); }
         public global::Microsoft.Office.Interop.Excel.Range Rows { get => To<global::Microsoft.Office.Interop.Excel.Range>(Get("Rows")); }
         public dynamic Run([global::System.Runtime.InteropServices.Optional] object @Arg1, [global::System.Runtime.InteropServices.Optional] object @Arg2, [global::System.Runtime.InteropServices.Optional] object @Arg3, [global::System.Runtime.InteropServices.Optional] object @Arg4, [global::System.Runtime.InteropServices.Optional] object @Arg5, [global::System.Runtime.InteropServices.Optional] object @Arg6, [global::System.Runtime.InteropServices.Optional] object @Arg7, [global::System.Runtime.InteropServices.Optional] object @Arg8, [global::System.Runtime.InteropServices.Optional] object @Arg9, [global::System.Runtime.InteropServices.Optional] object @Arg10, [global::System.Runtime.InteropServices.Optional] object @Arg11, [global::System.Runtime.InteropServices.Optional] object @Arg12, [global::System.Runtime.InteropServices.Optional] object @Arg13, [global::System.Runtime.InteropServices.Optional] object @Arg14, [global::System.Runtime.InteropServices.Optional] object @Arg15, [global::System.Runtime.InteropServices.Optional] object @Arg16, [global::System.Runtime.InteropServices.Optional] object @Arg17, [global::System.Runtime.InteropServices.Optional] object @Arg18, [global::System.Runtime.InteropServices.Optional] object @Arg19, [global::System.Runtime.InteropServices.Optional] object @Arg20, [global::System.Runtime.InteropServices.Optional] object @Arg21, [global::System.Runtime.InteropServices.Optional] object @Arg22, [global::System.Runtime.InteropServices.Optional] object @Arg23, [global::System.Runtime.InteropServices.Optional] object @Arg24, [global::System.Runtime.InteropServices.Optional] object @Arg25, [global::System.Runtime.InteropServices.Optional] object @Arg26, [global::System.Runtime.InteropServices.Optional] object @Arg27, [global::System.Runtime.InteropServices.Optional] object @Arg28, [global::System.Runtime.InteropServices.Optional] object @Arg29, [global::System.Runtime.InteropServices.Optional] object @Arg30) => (Call("Run", @Arg1, @Arg2, @Arg3, @Arg4, @Arg5, @Arg6, @Arg7, @Arg8, @Arg9, @Arg10, @Arg11, @Arg12, @Arg13, @Arg14, @Arg15, @Arg16, @Arg17, @Arg18, @Arg19, @Arg20, @Arg21, @Arg22, @Arg23, @Arg24, @Arg25, @Arg26, @Arg27, @Arg28, @Arg29, @Arg30));
         public dynamic Select() => (Call("Select"));
         public dynamic Show() => (Call("Show"));
         public dynamic ShowDependents([global::System.Runtime.InteropServices.Optional] object @Remove) => (Call("ShowDependents", @Remove));
-        public dynamic ShowDetail { get => (Get("ShowDetail")); set => Put("ShowDetail", value); }
+        public dynamic ShowDetail { get => (Get("ShowDetail")); set => Put("ShowDetail", (object)value); }
         public dynamic ShowErrors() => (Call("ShowErrors"));
         public dynamic ShowPrecedents([global::System.Runtime.InteropServices.Optional] object @Remove) => (Call("ShowPrecedents", @Remove));
-        public dynamic ShrinkToFit { get => (Get("ShrinkToFit")); set => Put("ShrinkToFit", value); }
+        public dynamic ShrinkToFit { get => (Get("ShrinkToFit")); set => Put("ShrinkToFit", (object)value); }
         public dynamic SortSpecial([global::System.Runtime.InteropServices.Optional, global::System.Runtime.InteropServices.DefaultParameterValue((global::Microsoft.Office.Interop.Excel.XlSortMethod)(1))] global::Microsoft.Office.Interop.Excel.XlSortMethod @SortMethod, [global::System.Runtime.InteropServices.Optional] object @Key1, [global::System.Runtime.InteropServices.Optional, global::System.Runtime.InteropServices.DefaultParameterValue((global::Microsoft.Office.Interop.Excel.XlSortOrder)(1))] global::Microsoft.Office.Interop.Excel.XlSortOrder @Order1, [global::System.Runtime.InteropServices.Optional] object @Type, [global::System.Runtime.InteropServices.Optional] object @Key2, [global::System.Runtime.InteropServices.Optional, global::System.Runtime.InteropServices.DefaultParameterValue((global::Microsoft.Office.Interop.Excel.XlSortOrder)(1))] global::Microsoft.Office.Interop.Excel.XlSortOrder @Order2, [global::System.Runtime.InteropServices.Optional] object @Key3, [global::System.Runtime.InteropServices.Optional, global::System.Runtime.InteropServices.DefaultParameterValue((global::Microsoft.Office.Interop.Excel.XlSortOrder)(1))] global::Microsoft.Office.Interop.Excel.XlSortOrder @Order3, [global::System.Runtime.InteropServices.Optional, global::System.Runtime.InteropServices.DefaultParameterValue((global::Microsoft.Office.Interop.Excel.XlYesNoGuess)(2))] global::Microsoft.Office.Interop.Excel.XlYesNoGuess @Header, [global::System.Runtime.InteropServices.Optional] object @OrderCustom, [global::System.Runtime.InteropServices.Optional] object @MatchCase, [global::System.Runtime.InteropServices.Optional, global::System.Runtime.InteropServices.DefaultParameterValue((global::Microsoft.Office.Interop.Excel.XlSortOrientation)(2))] global::Microsoft.Office.Interop.Excel.XlSortOrientation @Orientation, [global::System.Runtime.InteropServices.Optional, global::System.Runtime.InteropServices.DefaultParameterValue((global::Microsoft.Office.Interop.Excel.XlSortDataOption)(0))] global::Microsoft.Office.Interop.Excel.XlSortDataOption @DataOption1, [global::System.Runtime.InteropServices.Optional, global::System.Runtime.InteropServices.DefaultParameterValue((global::Microsoft.Office.Interop.Excel.XlSortDataOption)(0))] global::Microsoft.Office.Interop.Excel.XlSortDataOption @DataOption2, [global::System.Runtime.InteropServices.Optional, global::System.Runtime.InteropServices.DefaultParameterValue((global::Microsoft.Office.Interop.Excel.XlSortDataOption)(0))] global::Microsoft.Office.Interop.Excel.XlSortDataOption @DataOption3) => (Call("SortSpecial", @SortMethod, @Key1, @Order1, @Type, @Key2, @Order2, @Key3, @Order3, @Header, @OrderCustom, @MatchCase, @Orientation, @DataOption1, @DataOption2, @DataOption3));
         public dynamic SoundNote { get => (Get("SoundNote")); }
         public global::Microsoft.Office.Interop.Excel.Range SpecialCells(global::Microsoft.Office.Interop.Excel.XlCellType @Type, [global::System.Runtime.InteropServices.Optional] object @Value) => To<global::Microsoft.Office.Interop.Excel.Range>(Call("SpecialCells", @Type, @Value));
-        public dynamic Style { get => (Get("Style")); set => Put("Style", value); }
+        public dynamic Style { get => (Get("Style")); set => Put("Style", (object)value); }
         public dynamic SubscribeTo(string @Edition, [global::System.Runtime.InteropServices.Optional, global::System.Runtime.InteropServices.DefaultParameterValue((global::Microsoft.Office.Interop.Excel.XlSubscribeToFormat)(-4158))] global::Microsoft.Office.Interop.Excel.XlSubscribeToFormat @Format) => (Call("SubscribeTo", @Edition, @Format));
         public dynamic Subtotal(int @GroupBy, global::Microsoft.Office.Interop.Excel.XlConsolidationFunction @Function, object @TotalList, [global::System.Runtime.InteropServices.Optional] object @Replace, [global::System.Runtime.InteropServices.Optional] object @PageBreaks, [global::System.Runtime.InteropServices.Optional, global::System.Runtime.InteropServices.DefaultParameterValue((global::Microsoft.Office.Interop.Excel.XlSummaryRow)(1))] global::Microsoft.Office.Interop.Excel.XlSummaryRow @SummaryBelowData) => (Call("Subtotal", @GroupBy, @Function, @TotalList, @Replace, @PageBreaks, @SummaryBelowData));
         public dynamic Summary { get => (Get("Summary")); }
@@ -2509,17 +2509,17 @@ namespace Microsoft.Office.Interop.Excel
         public dynamic TextToColumns([global::System.Runtime.InteropServices.Optional] object @Destination, [global::System.Runtime.InteropServices.Optional, global::System.Runtime.InteropServices.DefaultParameterValue((global::Microsoft.Office.Interop.Excel.XlTextParsingType)(1))] global::Microsoft.Office.Interop.Excel.XlTextParsingType @DataType, [global::System.Runtime.InteropServices.Optional, global::System.Runtime.InteropServices.DefaultParameterValue((global::Microsoft.Office.Interop.Excel.XlTextQualifier)(1))] global::Microsoft.Office.Interop.Excel.XlTextQualifier @TextQualifier, [global::System.Runtime.InteropServices.Optional] object @ConsecutiveDelimiter, [global::System.Runtime.InteropServices.Optional] object @Tab, [global::System.Runtime.InteropServices.Optional] object @Semicolon, [global::System.Runtime.InteropServices.Optional] object @Comma, [global::System.Runtime.InteropServices.Optional] object @Space, [global::System.Runtime.InteropServices.Optional] object @Other, [global::System.Runtime.InteropServices.Optional] object @OtherChar, [global::System.Runtime.InteropServices.Optional] object @FieldInfo, [global::System.Runtime.InteropServices.Optional] object @DecimalSeparator, [global::System.Runtime.InteropServices.Optional] object @ThousandsSeparator, [global::System.Runtime.InteropServices.Optional] object @TrailingMinusNumbers) => (Call("TextToColumns", @Destination, @DataType, @TextQualifier, @ConsecutiveDelimiter, @Tab, @Semicolon, @Comma, @Space, @Other, @OtherChar, @FieldInfo, @DecimalSeparator, @ThousandsSeparator, @TrailingMinusNumbers));
         public dynamic Top { get => (Get("Top")); }
         public dynamic Ungroup() => (Call("Ungroup"));
-        public dynamic UseStandardHeight { get => (Get("UseStandardHeight")); set => Put("UseStandardHeight", value); }
-        public dynamic UseStandardWidth { get => (Get("UseStandardWidth")); set => Put("UseStandardWidth", value); }
+        public dynamic UseStandardHeight { get => (Get("UseStandardHeight")); set => Put("UseStandardHeight", (object)value); }
+        public dynamic UseStandardWidth { get => (Get("UseStandardWidth")); set => Put("UseStandardWidth", (object)value); }
         public dynamic Validation { get => (Get("Validation")); }
-        public dynamic Value { get => (Get("Value")); set => Put("Value", value); }
+        public dynamic Value { get => (Get("Value")); set => Put("Value", (object)value); }
         public dynamic get_Value([global::System.Runtime.InteropServices.Optional] object @RangeValueDataType) => (Get("Value", @RangeValueDataType));
         public void set_Value([global::System.Runtime.InteropServices.Optional] object @RangeValueDataType, object value) => Put("Value", @RangeValueDataType, value);
-        public dynamic Value2 { get => (Get("Value2")); set => Put("Value2", value); }
-        public dynamic VerticalAlignment { get => (Get("VerticalAlignment")); set => Put("VerticalAlignment", value); }
+        public dynamic Value2 { get => (Get("Value2")); set => Put("Value2", (object)value); }
+        public dynamic VerticalAlignment { get => (Get("VerticalAlignment")); set => Put("VerticalAlignment", (object)value); }
         public dynamic Width { get => (Get("Width")); }
         public global::Microsoft.Office.Interop.Excel.Worksheet Worksheet { get => To<global::Microsoft.Office.Interop.Excel.Worksheet>(Get("Worksheet")); }
-        public dynamic WrapText { get => (Get("WrapText")); set => Put("WrapText", value); }
+        public dynamic WrapText { get => (Get("WrapText")); set => Put("WrapText", (object)value); }
         public dynamic AddComment([global::System.Runtime.InteropServices.Optional] object @Text) => (Call("AddComment", @Text));
         public dynamic Comment { get => (Get("Comment")); }
         public void ClearComments() => Call("ClearComments");
@@ -2567,10 +2567,10 @@ namespace Microsoft.Office.Interop.Excel
         public global::Microsoft.Office.Interop.Excel.Range SpillingToRange { get => To<global::Microsoft.Office.Interop.Excel.Range>(Get("SpillingToRange")); }
         public global::Microsoft.Office.Interop.Excel.Range SpillParent { get => To<global::Microsoft.Office.Interop.Excel.Range>(Get("SpillParent")); }
         public void RefreshLinkedDataType([global::System.Runtime.InteropServices.Optional] object @DomainID) => Call("RefreshLinkedDataType", @DomainID);
-        public dynamic Formula2 { get => (Get("Formula2")); set => Put("Formula2", value); }
-        public dynamic Formula2Local { get => (Get("Formula2Local")); set => Put("Formula2Local", value); }
-        public dynamic Formula2R1C1 { get => (Get("Formula2R1C1")); set => Put("Formula2R1C1", value); }
-        public dynamic Formula2R1C1Local { get => (Get("Formula2R1C1Local")); set => Put("Formula2R1C1Local", value); }
+        public dynamic Formula2 { get => (Get("Formula2")); set => Put("Formula2", (object)value); }
+        public dynamic Formula2Local { get => (Get("Formula2Local")); set => Put("Formula2Local", (object)value); }
+        public dynamic Formula2R1C1 { get => (Get("Formula2R1C1")); set => Put("Formula2R1C1", (object)value); }
+        public dynamic Formula2R1C1Local { get => (Get("Formula2R1C1Local")); set => Put("Formula2R1C1Local", (object)value); }
         public dynamic SavedAsArray { get => (Get("SavedAsArray")); }
         public bool Replace(object @What, object @Replacement, [global::System.Runtime.InteropServices.Optional] object @LookAt, [global::System.Runtime.InteropServices.Optional] object @SearchOrder, [global::System.Runtime.InteropServices.Optional] object @MatchCase, [global::System.Runtime.InteropServices.Optional] object @MatchByte, [global::System.Runtime.InteropServices.Optional] object @SearchFormat, [global::System.Runtime.InteropServices.Optional] object @ReplaceFormat, [global::System.Runtime.InteropServices.Optional] object @FormulaVersion) => To<bool>(Call("Replace", @What, @Replacement, @LookAt, @SearchOrder, @MatchCase, @MatchByte, @SearchFormat, @ReplaceFormat, @FormulaVersion));
         public void InsertPictureInCell(string @PictureURI) => Call("InsertPictureInCell", @PictureURI);
@@ -2631,9 +2631,9 @@ namespace Microsoft.Office.Interop.Excel
         public int Type { get => To<int>(Get("Type")); set => Put("Type", value); }
         public global::Microsoft.Office.Interop.Excel.XlChartType ChartType { get => To<global::Microsoft.Office.Interop.Excel.XlChartType>(Get("ChartType")); set => Put("ChartType", value); }
         public void ApplyCustomType(global::Microsoft.Office.Interop.Excel.XlChartType @ChartType) => Call("ApplyCustomType", @ChartType);
-        public dynamic Values { get => (Get("Values")); set => Put("Values", value); }
-        public dynamic XValues { get => (Get("XValues")); set => Put("XValues", value); }
-        public dynamic BubbleSizes { get => (Get("BubbleSizes")); set => Put("BubbleSizes", value); }
+        public dynamic Values { get => (Get("Values")); set => Put("Values", (object)value); }
+        public dynamic XValues { get => (Get("XValues")); set => Put("XValues", (object)value); }
+        public dynamic BubbleSizes { get => (Get("BubbleSizes")); set => Put("BubbleSizes", (object)value); }
         public global::Microsoft.Office.Interop.Excel.XlBarShape BarShape { get => To<global::Microsoft.Office.Interop.Excel.XlBarShape>(Get("BarShape")); set => Put("BarShape", value); }
         public bool ApplyPictToSides { get => To<bool>(Get("ApplyPictToSides")); set => Put("ApplyPictToSides", value); }
         public bool ApplyPictToFront { get => To<bool>(Get("ApplyPictToFront")); set => Put("ApplyPictToFront", value); }
@@ -2949,7 +2949,7 @@ namespace Microsoft.Office.Interop.Excel
         public void Select([global::System.Runtime.InteropServices.Optional] object @Replace) => Call("Select", @Replace);
         public global::Microsoft.Office.Interop.Excel.HPageBreaks HPageBreaks { get => To<global::Microsoft.Office.Interop.Excel.HPageBreaks>(Get("HPageBreaks")); }
         public global::Microsoft.Office.Interop.Excel.VPageBreaks VPageBreaks { get => To<global::Microsoft.Office.Interop.Excel.VPageBreaks>(Get("VPageBreaks")); }
-        public dynamic Visible { get => (Get("Visible")); set => Put("Visible", value); }
+        public dynamic Visible { get => (Get("Visible")); set => Put("Visible", (object)value); }
         public void PrintOut([global::System.Runtime.InteropServices.Optional] object @From, [global::System.Runtime.InteropServices.Optional] object @To, [global::System.Runtime.InteropServices.Optional] object @Copies, [global::System.Runtime.InteropServices.Optional] object @Preview, [global::System.Runtime.InteropServices.Optional] object @ActivePrinter, [global::System.Runtime.InteropServices.Optional] object @PrintToFile, [global::System.Runtime.InteropServices.Optional] object @Collate, [global::System.Runtime.InteropServices.Optional] object @PrToFileName, [global::System.Runtime.InteropServices.Optional] object @IgnorePrintAreas) => Call("PrintOut", @From, @To, @Copies, @Preview, @ActivePrinter, @PrintToFile, @Collate, @PrToFileName, @IgnorePrintAreas);
         public dynamic Add2([global::System.Runtime.InteropServices.Optional] object @Before, [global::System.Runtime.InteropServices.Optional] object @After, [global::System.Runtime.InteropServices.Optional] object @Count, [global::System.Runtime.InteropServices.Optional] object @NewLayout) => (Call("Add2", @Before, @After, @Count, @NewLayout));
     }
@@ -2981,7 +2981,7 @@ namespace Microsoft.Office.Interop.Excel
         public int IndentLevel { get => To<int>(Get("IndentLevel")); set => Put("IndentLevel", value); }
         public global::Microsoft.Office.Interop.Excel.Interior Interior { get => To<global::Microsoft.Office.Interop.Excel.Interior>(Get("Interior")); }
         public bool Locked { get => To<bool>(Get("Locked")); set => Put("Locked", value); }
-        public dynamic MergeCells { get => (Get("MergeCells")); set => Put("MergeCells", value); }
+        public dynamic MergeCells { get => (Get("MergeCells")); set => Put("MergeCells", (object)value); }
         public string Name { get => To<string>(Get("Name")); }
         public string NameLocal { get => To<string>(Get("NameLocal")); }
         public string NumberFormat { get => To<string>(Get("NumberFormat")); set => Put("NumberFormat", value); }
@@ -3037,11 +3037,11 @@ namespace Microsoft.Office.Interop.Excel
         public string Name { get => To<string>(Get("Name")); }
         public string NumberFormat { get => To<string>(Get("NumberFormat")); set => Put("NumberFormat", value); }
         public bool NumberFormatLinked { get => To<bool>(Get("NumberFormatLinked")); set => Put("NumberFormatLinked", value); }
-        public dynamic NumberFormatLocal { get => (Get("NumberFormatLocal")); set => Put("NumberFormatLocal", value); }
+        public dynamic NumberFormatLocal { get => (Get("NumberFormatLocal")); set => Put("NumberFormatLocal", (object)value); }
         public global::Microsoft.Office.Interop.Excel.XlTickLabelOrientation Orientation { get => To<global::Microsoft.Office.Interop.Excel.XlTickLabelOrientation>(Get("Orientation")); set => Put("Orientation", value); }
         public dynamic Select() => (Call("Select"));
         public int ReadingOrder { get => To<int>(Get("ReadingOrder")); set => Put("ReadingOrder", value); }
-        public dynamic AutoScaleFont { get => (Get("AutoScaleFont")); set => Put("AutoScaleFont", value); }
+        public dynamic AutoScaleFont { get => (Get("AutoScaleFont")); set => Put("AutoScaleFont", (object)value); }
         public int Depth { get => To<int>(Get("Depth")); }
         public int Offset { get => To<int>(Get("Offset")); set => Put("Offset", value); }
         public int Alignment { get => To<int>(Get("Alignment")); set => Put("Alignment", value); }
@@ -3121,7 +3121,7 @@ namespace Microsoft.Office.Interop.Excel
         public global::Microsoft.Office.Interop.Excel.Borders Borders { get => To<global::Microsoft.Office.Interop.Excel.Borders>(Get("Borders")); }
         public global::Microsoft.Office.Interop.Excel.Font Font { get => To<global::Microsoft.Office.Interop.Excel.Font>(Get("Font")); }
         public int Type { get => To<int>(Get("Type")); }
-        public dynamic NumberFormat { get => (Get("NumberFormat")); set => Put("NumberFormat", value); }
+        public dynamic NumberFormat { get => (Get("NumberFormat")); set => Put("NumberFormat", (object)value); }
         public void SetFirstPriority() => Call("SetFirstPriority");
         public void SetLastPriority() => Call("SetLastPriority");
         public void Delete() => Call("Delete");
@@ -3150,7 +3150,7 @@ namespace Microsoft.Office.Interop.Excel
         public global::Microsoft.Office.Interop.Excel.Borders Borders { get => To<global::Microsoft.Office.Interop.Excel.Borders>(Get("Borders")); }
         public global::Microsoft.Office.Interop.Excel.Font Font { get => To<global::Microsoft.Office.Interop.Excel.Font>(Get("Font")); }
         public int Type { get => To<int>(Get("Type")); }
-        public dynamic NumberFormat { get => (Get("NumberFormat")); set => Put("NumberFormat", value); }
+        public dynamic NumberFormat { get => (Get("NumberFormat")); set => Put("NumberFormat", (object)value); }
         public void SetFirstPriority() => Call("SetFirstPriority");
         public void SetLastPriority() => Call("SetLastPriority");
         public void Delete() => Call("Delete");
@@ -3221,7 +3221,7 @@ namespace Microsoft.Office.Interop.Excel
         public global::Microsoft.Office.Interop.Excel.Chart ActiveChart { get => To<global::Microsoft.Office.Interop.Excel.Chart>(Get("ActiveChart")); }
         public dynamic ActivePane { get => (Get("ActivePane")); }
         public dynamic ActiveSheet { get => (Get("ActiveSheet")); }
-        public dynamic Caption { get => (Get("Caption")); set => Put("Caption", value); }
+        public dynamic Caption { get => (Get("Caption")); set => Put("Caption", (object)value); }
         public bool Close([global::System.Runtime.InteropServices.Optional] object @SaveChanges, [global::System.Runtime.InteropServices.Optional] object @Filename, [global::System.Runtime.InteropServices.Optional] object @RouteWorkbook) => To<bool>(Call("Close", @SaveChanges, @Filename, @RouteWorkbook));
         public bool DisplayFormulas { get => To<bool>(Get("DisplayFormulas")); set => Put("DisplayFormulas", value); }
         public bool DisplayGridlines { get => To<bool>(Get("DisplayGridlines")); set => Put("DisplayGridlines", value); }
@@ -3265,7 +3265,7 @@ namespace Microsoft.Office.Interop.Excel
         public double Width { get => To<double>(Get("Width")); set => Put("Width", value); }
         public int WindowNumber { get => To<int>(Get("WindowNumber")); }
         public global::Microsoft.Office.Interop.Excel.XlWindowState WindowState { get => To<global::Microsoft.Office.Interop.Excel.XlWindowState>(Get("WindowState")); set => Put("WindowState", value); }
-        public dynamic Zoom { get => (Get("Zoom")); set => Put("Zoom", value); }
+        public dynamic Zoom { get => (Get("Zoom")); set => Put("Zoom", (object)value); }
         public global::Microsoft.Office.Interop.Excel.XlWindowView View { get => To<global::Microsoft.Office.Interop.Excel.XlWindowView>(Get("View")); set => Put("View", value); }
         public bool DisplayRightToLeft { get => To<bool>(Get("DisplayRightToLeft")); set => Put("DisplayRightToLeft", value); }
         public int PointsToScreenPixelsX(int @Points) => To<int>(Call("PointsToScreenPixelsX", @Points));
@@ -3337,7 +3337,7 @@ namespace Microsoft.Office.Interop.Excel
         public global::Microsoft.Office.Interop.Excel.Sheets Charts { get => To<global::Microsoft.Office.Interop.Excel.Sheets>(Get("Charts")); }
         public void Close([global::System.Runtime.InteropServices.Optional] object @SaveChanges, [global::System.Runtime.InteropServices.Optional] object @Filename, [global::System.Runtime.InteropServices.Optional] object @RouteWorkbook) => Call("Close", @SaveChanges, @Filename, @RouteWorkbook);
         public string CodeName { get => To<string>(Get("CodeName")); }
-        public dynamic Colors { get => (Get("Colors")); set => Put("Colors", value); }
+        public dynamic Colors { get => (Get("Colors")); set => Put("Colors", (object)value); }
         public dynamic get_Colors([global::System.Runtime.InteropServices.Optional] object @Index) => (Get("Colors", @Index));
         public void set_Colors([global::System.Runtime.InteropServices.Optional] object @Index, object value) => Put("Colors", @Index, value);
         public dynamic CommandBars { get => (Get("CommandBars")); }
@@ -3491,8 +3491,8 @@ namespace Microsoft.Office.Interop.Excel
         public void PrintOut([global::System.Runtime.InteropServices.Optional] object @From, [global::System.Runtime.InteropServices.Optional] object @To, [global::System.Runtime.InteropServices.Optional] object @Copies, [global::System.Runtime.InteropServices.Optional] object @Preview, [global::System.Runtime.InteropServices.Optional] object @ActivePrinter, [global::System.Runtime.InteropServices.Optional] object @PrintToFile, [global::System.Runtime.InteropServices.Optional] object @Collate, [global::System.Runtime.InteropServices.Optional] object @PrToFileName, [global::System.Runtime.InteropServices.Optional] object @IgnorePrintAreas) => Call("PrintOut", @From, @To, @Copies, @Preview, @ActivePrinter, @PrintToFile, @Collate, @PrToFileName, @IgnorePrintAreas);
         public dynamic ServerViewableItems { get => (Get("ServerViewableItems")); }
         public dynamic TableStyles { get => (Get("TableStyles")); }
-        public dynamic DefaultTableStyle { get => (Get("DefaultTableStyle")); set => Put("DefaultTableStyle", value); }
-        public dynamic DefaultPivotTableStyle { get => (Get("DefaultPivotTableStyle")); set => Put("DefaultPivotTableStyle", value); }
+        public dynamic DefaultTableStyle { get => (Get("DefaultTableStyle")); set => Put("DefaultTableStyle", (object)value); }
+        public dynamic DefaultPivotTableStyle { get => (Get("DefaultPivotTableStyle")); set => Put("DefaultPivotTableStyle", (object)value); }
         public bool CheckCompatibility { get => To<bool>(Get("CheckCompatibility")); set => Put("CheckCompatibility", value); }
         public bool HasVBProject { get => To<bool>(Get("HasVBProject")); }
         public dynamic CustomXMLParts { get => (Get("CustomXMLParts")); }
@@ -3511,7 +3511,7 @@ namespace Microsoft.Office.Interop.Excel
         public void ProtectSharing([global::System.Runtime.InteropServices.Optional] object @Filename, [global::System.Runtime.InteropServices.Optional] object @Password, [global::System.Runtime.InteropServices.Optional] object @WriteResPassword, [global::System.Runtime.InteropServices.Optional] object @ReadOnlyRecommended, [global::System.Runtime.InteropServices.Optional] object @CreateBackup, [global::System.Runtime.InteropServices.Optional] object @SharingPassword, [global::System.Runtime.InteropServices.Optional] object @FileFormat) => Call("ProtectSharing", @Filename, @Password, @WriteResPassword, @ReadOnlyRecommended, @CreateBackup, @SharingPassword, @FileFormat);
         public dynamic SlicerCaches { get => (Get("SlicerCaches")); }
         public dynamic ActiveSlicer { get => (Get("ActiveSlicer")); }
-        public dynamic DefaultSlicerStyle { get => (Get("DefaultSlicerStyle")); set => Put("DefaultSlicerStyle", value); }
+        public dynamic DefaultSlicerStyle { get => (Get("DefaultSlicerStyle")); set => Put("DefaultSlicerStyle", (object)value); }
         public void Dummy26() => Call("Dummy26");
         public void Dummy27() => Call("Dummy27");
         public int AccuracyVersion { get => To<int>(Get("AccuracyVersion")); set => Put("AccuracyVersion", value); }
@@ -3521,7 +3521,7 @@ namespace Microsoft.Office.Interop.Excel
         public dynamic PivotTables { get => (Get("PivotTables")); }
         public dynamic Model { get => (Get("Model")); }
         public bool ChartDataPointTrack { get => To<bool>(Get("ChartDataPointTrack")); set => Put("ChartDataPointTrack", value); }
-        public dynamic DefaultTimelineStyle { get => (Get("DefaultTimelineStyle")); set => Put("DefaultTimelineStyle", value); }
+        public dynamic DefaultTimelineStyle { get => (Get("DefaultTimelineStyle")); set => Put("DefaultTimelineStyle", (object)value); }
         public dynamic Queries { get => (Get("Queries")); }
         public void CreateForecastSheet(global::Microsoft.Office.Interop.Excel.Range @Timeline, global::Microsoft.Office.Interop.Excel.Range @Values, [global::System.Runtime.InteropServices.Optional] object @ForecastStart, [global::System.Runtime.InteropServices.Optional] object @ForecastEnd, [global::System.Runtime.InteropServices.Optional] object @ConfInt, [global::System.Runtime.InteropServices.Optional] object @Seasonality, [global::System.Runtime.InteropServices.Optional] object @DataCompletion, [global::System.Runtime.InteropServices.Optional] object @Aggregation, [global::System.Runtime.InteropServices.Optional] object @ChartType, [global::System.Runtime.InteropServices.Optional] object @ShowStatsTable) => Call("CreateForecastSheet", @Timeline, @Values, @ForecastStart, @ForecastEnd, @ConfInt, @Seasonality, @DataCompletion, @Aggregation, @ChartType, @ShowStatsTable);
         public string WorkIdentity { get => To<string>(Get("WorkIdentity")); set => Put("WorkIdentity", value); }

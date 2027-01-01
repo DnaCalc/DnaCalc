@@ -12,7 +12,7 @@ use calc_formula_kernel::parts::{self, PartEvaluator};
 use calc_formula_kernel::result::formatted_text;
 use calc_func::locale::DateSystem;
 use calc_value::{CalcArray, CalcValue, ExcelText};
-use functions::value::{Builder, MISSING, Payload, Table, Value};
+use functions::value::{ARRAY, BOOL, Builder, DATE, EMPTY, ERROR, MISSING, NUMBER, Payload, RANGE, TEXT, Table, Value, days};
 use functions::{
     Done, Engine, Fault, NOT_MODELLED, Part, bad, give, on, refused, text, value_error, values,
 };
@@ -25,6 +25,16 @@ use std::rc::Rc;
 pub struct Formula {
     engine: *const Engine,
     session: RefCell<Session>,
+    /// The calculation that gave the last value, which its steps and the cells it read belong to.
+    last: RefCell<Option<Ran>>,
+}
+
+/// One calculation of a formula.
+#[derive(Clone)]
+struct Ran {
+    value: CalcValue,
+    nodes: RecordedNodes,
+    reads: Vec<String>,
 }
 
 /// The formulas an engine holds, by their addresses.
@@ -38,6 +48,7 @@ impl Part for Formulas {
                 .session
                 .borrow_mut()
                 .set_user_functions(session::functions(engine));
+            formula.last.take();
         }
         Ok(())
     }
@@ -145,10 +156,34 @@ pub fn part(
 
 impl Formula {
     fn value(&self) -> Done<CalcValue> {
+        Ok(self.run()?.value)
+    }
+
+    /// Calculate the formula, and keep how it went.
+    fn run(&self) -> Done<Ran> {
+        self.last.take();
         let mut session = self.session.borrow_mut();
         session::wind(self.engine(), &mut session);
-        let calculation = session.calculate();
-        answer(&session, &calculation)
+        let text = session.formula().to_owned();
+        let (calculation, nodes) = session.calculate_text_traced(&text);
+        let value = answer(&session, &calculation)?;
+        let mut seen = Vec::new();
+        for read in &calculation.reads {
+            if !seen.contains(&read.area) {
+                seen.push(read.area);
+            }
+        }
+        let reads = seen.iter().map(|area| display::area(&*session, *area)).collect();
+        let ran = Ran { value, nodes: nodes.unwrap_or_default(), reads };
+        self.last.replace(Some(ran.clone()));
+        Ok(ran)
+    }
+
+    /// The calculation of the last value, or one made now when there is none since the formula or a cell changed. Another
+    /// one could give another value: RAND and the program's functions may answer anew each time.
+    fn ran(&self) -> Done<Ran> {
+        let last = self.last.borrow().clone();
+        last.map_or_else(|| self.run(), Ok)
     }
 
     fn engine(&self) -> &Engine {
@@ -207,6 +242,7 @@ impl Formula {
     }
 
     fn set(&self, address: &str, cells: &[Value]) -> Done<()> {
+        self.last.take();
         let mut session = self.session.borrow_mut();
         let bare = address
             .rsplit_once('!')
@@ -249,14 +285,30 @@ impl Formula {
             return Err(bad(format!("{address:?} does not begin at its first cell")));
         };
         let (rows, columns) = (rows + 1, columns + 1);
-        if u64::from(rows) * u64::from(columns) != cells.len() as u64 {
-            return Err(bad(format!(
-                "{address} has {rows} rows of {columns} cells, and {} values were given",
-                cells.len()
-            )));
-        }
+        let cells = fitting(address, (rows, columns), cells)?;
         session::set(&mut session, self.engine().date_1904, first, columns, cells)
     }
+}
+
+/// The values for the cells of `address`, which has this many rows and columns. A single array says itself how many it has,
+/// and those must be the same.
+pub fn fitting<'a>(address: &str, (rows, columns): (u32, u32), cells: &'a [Value]) -> Done<&'a [Value]> {
+    if let [one] = cells && matches!(one.kind, ARRAY | RANGE) {
+        // SAFETY: the caller of the C function vouches for its values.
+        let (table, cells) = unsafe { one.table() }.map_err(bad)?;
+        return if (table.rows, table.columns) == (rows, columns) {
+            Ok(cells)
+        } else {
+            Err(bad(format!(
+                "{address} has {rows} rows of {columns} cells, and {} rows of {} values were given",
+                table.rows, table.columns
+            )))
+        };
+    }
+    if u64::from(rows) * u64::from(columns) != cells.len() as u64 {
+        return Err(bad(format!("{address} has {rows} rows of {columns} cells, and {} values were given", cells.len())));
+    }
+    Ok(cells)
 }
 
 unsafe fn on_formula(formula: *const Formula, call: impl FnOnce(&Formula) -> Done<()>) -> i32 {
@@ -286,6 +338,7 @@ pub unsafe extern "system" fn dna_formula_new(
             let new = Box::new(Formula {
                 engine,
                 session: RefCell::new(session),
+                last: Default::default(),
             });
             let at = &*new as *const Formula as usize;
             owner
@@ -328,6 +381,7 @@ pub unsafe extern "system" fn dna_formula_free(formula: *mut Formula) {
 pub unsafe extern "system" fn dna_formula_text(formula: *mut Formula, new: *const u16) -> i32 {
     unsafe {
         on_formula(formula, |formula| {
+            formula.last.take();
             formula.session.borrow_mut().set_formula(&text(new)?);
             Ok(())
         })
@@ -338,6 +392,7 @@ pub unsafe extern "system" fn dna_formula_text(formula: *mut Formula, new: *cons
 pub unsafe extern "system" fn dna_formula_place(formula: *mut Formula, address: *const u16) -> i32 {
     unsafe {
         on_formula(formula, |formula| {
+            formula.last.take();
             let mut session = formula.session.borrow_mut();
             let done = session.set_formula_cell(&text(address)?);
             done.map(|_| ())
@@ -368,10 +423,13 @@ pub unsafe extern "system" fn dna_formula_name(
 ) -> i32 {
     unsafe {
         on_formula(formula, |formula| {
-            formula
-                .session
-                .borrow_mut()
-                .define_name(&text(name)?, &text(meaning)?);
+            formula.last.take();
+            let mut session = formula.session.borrow_mut();
+            let name = text(name)?;
+            if session.cell(&name).is_ok() {
+                return Err(bad(format!("{name} is the address of a cell, so a formula takes it for that cell and not for a name")));
+            }
+            session.define_name(&name, &text(meaning)?);
             Ok(())
         })
     }
@@ -420,12 +478,9 @@ pub unsafe extern "system" fn dna_formula_steps(
 ) -> i32 {
     unsafe {
         on_formula(formula, |formula| {
-            let mut session = formula.session.borrow_mut();
-            session::wind(formula.engine(), &mut session);
-            let text = session.formula().to_owned();
-            let (calculation, nodes) = session.calculate_text_traced(&text);
-            answer(&session, &calculation)?;
-            give(table, steps(&text, nodes.unwrap_or_default())?)
+            let ran = formula.ran()?;
+            let text = formula.session.borrow().formula().to_owned();
+            give(table, steps(&text, ran.nodes)?)
         })
     }
 }
@@ -458,17 +513,9 @@ pub unsafe extern "system" fn dna_formula_reads(
 ) -> i32 {
     unsafe {
         on_formula(formula, |formula| {
-            let mut session = formula.session.borrow_mut();
-            session::wind(formula.engine(), &mut session);
-            let calculation = session.calculate();
-            answer(&session, &calculation)?;
             let mut rows = Builder::default();
-            let mut seen = Vec::new();
-            for read in &calculation.reads {
-                if !seen.contains(&read.area) {
-                    seen.push(read.area);
-                    rows.text(&display::area(&*session, read.area));
-                }
+            for area in formula.ran()?.reads {
+                rows.text(&area);
             }
             give(table, rows.list(1))
         })
@@ -575,6 +622,7 @@ struct Callback {
     name: String,
     call: Function,
     user: *mut c_void,
+    engine: *const Engine,
 }
 
 impl std::fmt::Debug for Callback {
@@ -585,16 +633,40 @@ impl std::fmt::Debug for Callback {
 
 pub struct CallContext {
     answer: Option<CalcValue>,
+    engine: *const Engine,
+    /// Whether the dates of the workbook that calls count from 1904.
+    date_1904: bool,
+    /// The texts that dna_convert gave, which last as long as the call.
+    texts: RefCell<Vec<Table>>,
 }
 
 impl calc_func::UserFunction for Callback {
     fn call(&self, arguments: &[CalcValue]) -> Result<CalcValue, String> {
+        // SAFETY: the engine owns its functions.
+        self.run(arguments, unsafe { &*self.engine }.date_1904)
+    }
+
+    fn call_with_context(&self, arguments: &[CalcValue], context: &mut dyn calc_func::UserFunctionContext) -> Result<CalcValue, String> {
+        let arguments = arguments.iter().map(|value| match value.as_reference() {
+            Some(reference) => context.argument_values_of(reference),
+            None => Ok(value.clone()),
+        });
+        let arguments = arguments.collect::<Result<Vec<_>, _>>()?;
+        match context.environment() {
+            Some(environment) => self.run(&arguments, environment.date_system == DateSystem::System1904),
+            None => self.call(&arguments),
+        }
+    }
+}
+
+impl Callback {
+    fn run(&self, arguments: &[CalcValue], date_1904: bool) -> Result<CalcValue, String> {
         let mut given = Builder::default();
         for argument in arguments {
             given.push(argument, 0)?;
         }
         let given = given.table(1, arguments.len() as u32);
-        let mut context = CallContext { answer: None };
+        let mut context = CallContext { answer: None, engine: self.engine, date_1904, texts: Default::default() };
         // SAFETY: the caller of dna_define vouches for the function and its data.
         unsafe { (self.call)(self.user, &mut context, given.at.cells, arguments.len() as u32) };
         Ok(context.answer.unwrap_or_else(value_error))
@@ -621,6 +693,7 @@ pub unsafe extern "system" fn dna_define(
                     name: name.clone(),
                     call,
                     user,
+                    engine,
                 }),
             )
         })
@@ -656,6 +729,61 @@ pub unsafe extern "C" fn dna_define_number(
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_answer(call: *mut CallContext, value: *const Value) {
     if let (Some(call), Some(value)) = unsafe { (call.as_mut(), value.as_ref()) } {
-        call.answer = unsafe { value.calc() }.ok();
+        call.answer = unsafe { value.calc_from(call.date_1904) }.ok();
+    }
+}
+
+/// What a parameter of the program's function gets for a value of a cell, by Excel's rules: a text is read as VALUE reads
+/// it in the engine's locale, a number becomes a text as `&` makes it, an empty cell is 0 or "". An error and an array are refused.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn dna_convert(call: *const CallContext, given: *const Value, kind: u32, converted: *mut Value) -> i32 {
+    let (Some(call), Some(given), Some(converted)) = (unsafe { call.as_ref() }, unsafe { given.as_ref() }, unsafe { converted.as_mut() }) else {
+        return functions::BAD_ARGUMENT;
+    };
+    unsafe {
+        on(call.engine, |engine| {
+            if kind == u32::from(TEXT) {
+                match given.kind {
+                    ERROR => return Err(refused("the cell has an error")),
+                    ARRAY | RANGE => return Err(refused("one value was expected, and not an array")),
+                    _ => {}
+                }
+                let given = if given.kind == MISSING { Value { kind: EMPTY, ..*given } } else { *given };
+                let text = engine.call("CONCAT", &[given])?;
+                // SAFETY: the answer of CONCAT is one cell.
+                *converted = *text.at.cells;
+                call.texts.borrow_mut().push(text);
+                return Ok(());
+            }
+            let number = match given.kind {
+                EMPTY | MISSING => 0.0,
+                NUMBER => given.payload.number,
+                BOOL => given.payload.integer as f64,
+                TEXT => {
+                    let read = |function: &str| {
+                        let answer = engine.call(function, std::slice::from_ref(given)).ok()?;
+                        // SAFETY: the answer of these functions is one cell.
+                        let cell = &*answer.at.cells;
+                        match cell.kind {
+                            NUMBER => Some(cell.payload.number),
+                            BOOL => Some(cell.payload.integer as f64),
+                            _ => None,
+                        }
+                    };
+                    let logical = (kind == u32::from(BOOL)).then(|| read("NOT").map(|not| 1.0 - not)).flatten();
+                    logical.or_else(|| read("VALUE")).ok_or_else(|| refused("the text is no number"))?
+                }
+                ERROR => return Err(refused("the cell has an error")),
+                _ => return Err(refused("one value was expected, and not an array")),
+            };
+            let (kind, payload) = match u16::try_from(kind) {
+                Ok(NUMBER) => (NUMBER, Payload { number }),
+                Ok(DATE) => (DATE, Payload { number: days(number, call.date_1904) }),
+                Ok(BOOL) => (BOOL, Payload { integer: (number != 0.0).into() }),
+                _ => return Err(bad("the kind is DNA_NUMBER, DNA_TEXT, DNA_DATE or DNA_BOOL")),
+            };
+            *converted = Value { kind, state: 0, length: 0, payload };
+            Ok(())
+        })
     }
 }

@@ -38,6 +38,8 @@ pub trait Host {
     /// The workbook read from `path` is open now.
     fn opened(&mut self, path: &str);
     fn exists(&self, path: &str) -> bool;
+    /// Whether the workbook's own file at `path` holds something else than this window read or saved there last.
+    fn changed_elsewhere(&self, path: &str) -> bool;
     /// Where the workbook's file is, when it has one.
     fn location(&self) -> Option<String>;
     /// Whether the workbook has macros that a file named `path` cannot hold.

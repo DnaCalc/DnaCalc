@@ -1,6 +1,6 @@
 //! `print`: a workbook's pages as a PDF or as pictures.
 
-use crate::session::{clock_now, file_name, open_with_native, recalculate_with};
+use crate::session::{self, clock_now, file_name};
 use crate::{Cli, Failure, fail};
 use calc_grid_draw::{DrawingList, Fonts, PRINTER_DPI, pdf, picture};
 use calc_host::{FormatProfile, SheetVisibility, page_export::PagePart};
@@ -17,7 +17,7 @@ pub(crate) fn install() {
     calc_chart_render::install();
     calc_page_export::install(
         || Fonts::new(calc_platform_desktop::fonts::system("Carlito", &calc_chart_render::FONTS)),
-        || calc_host_vba::files::native_vba_clock()().unwrap_or_else(clock_now),
+        || clock_now(),
     );
 }
 
@@ -25,8 +25,9 @@ pub(crate) fn install() {
 fn lay<T>(
     cli: &Cli, dpi: f64, paint: impl FnOnce(Vec<(String, usize)>, &mut dyn Iterator<Item = Result<DrawingList, String>>) -> Result<T, Failure>,
 ) -> Result<T, Failure> {
-    let (mut session, addins) = open_with_native(cli)?;
-    recalculate_with(&addins, cli.wait.map(std::time::Duration::from_secs_f64), &mut session)?;
+    let book = session::open(cli)?;
+    let mut session = book.session.borrow_mut();
+    book.recalculate(&mut session)?;
     let sheets: Vec<_> = session.host().sheets().iter()
         .filter(|sheet| cli.sheet.is_some() || sheet.visibility() == SheetVisibility::Visible)
         .map(|sheet| (sheet.id(), sheet.name().text().to_string_lossy()))

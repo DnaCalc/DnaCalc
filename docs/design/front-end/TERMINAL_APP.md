@@ -21,7 +21,7 @@ It is the second window over `calc-skin`, and the first without a page. So it al
 - A row is one line. A column is as many characters wide as it is digits wide in the Normal font. A number whose column ends off the screen moves into the part that shows, or gives `›`: half a number would be another number.
 - A command that needs a value asks for it on one line or in a short list: a font size, a color, a number format, icon sets, a table's name. The palette lists these commands too.
 - A setting that a terminal does not draw, such as zoom, gridlines or margins, is made in the workbook all the same, and the status line says where it shows.
-- Copied cells also go to the terminal's clipboard as text (OSC 52), and the terminal's own paste brings text in. Copying and pasting inside the workbook takes the cells whole.
+- Copied cells also go to the terminal's clipboard as text (OSC 52), and the terminal's own paste brings text in. Rows end with a line break, the last one too when there are several, so an empty last cell clears the one it is pasted on. The program cannot see who filled the terminal's clipboard: a pasted text equal to the one it gave is taken as the copied cells. Copying and pasting inside the workbook takes the cells whole.
 - Macros do not run.
 
 ### The workbook's App

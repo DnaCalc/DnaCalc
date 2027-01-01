@@ -1128,6 +1128,60 @@ fn text_gives_one_line_a_cell_and_changes_only_where_the_workbook_did() {
     assert_eq!(changed, [("Sheet1!Z1 2", "Sheet1!Z1 5"), ("Sheet1!Z2 =Z1*2\t4", "Sheet1!Z2 =Z1*2\t10")]);
 }
 
+/// Two files that differ only where a cell of its own would not show it: compare-after.xlsx changes the date system, a
+/// hidden column, a filter, a spilled result, a formula from one that spills to one that does not, two texts, a data
+/// table's result, a validation rule, a link and a scenario.
+#[test]
+fn text_shows_what_stands_outside_the_cells_with_an_input() {
+    let fixture = |name: &str| format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+    let of = |name: &str| dnacalc(&["text", &fixture(name)]).2.lines().map(str::to_owned).collect::<Vec<_>>();
+    let (old, new) = (of("compare-before.xlsx"), of("compare-after.xlsx"));
+    let only = |held: &[String], other: &[String]| held.iter().filter(|line| !other.contains(line)).cloned().collect::<Vec<_>>();
+    assert_eq!(only(&old, &new), [
+        "hidden columns C:C",
+        "  column A \"tea\" \"bread\" \"milk\"",
+        "Bill!F2 (from E2) 100",
+        "Bill!E3 =SUM(B2:B4*C2:C4)\t450",
+        "Bill!A6 \"C:\\\\new\\\\tab\"",
+        "Bill!B6 \"North\"",
+        "Bill!I10 =TABLE(,B2)\t50",
+        "validation Bill!B2:B4 whole lessThanOrEqual =6",
+        "link Bill!A7 #Bill!B2",
+        "scenario \"Low monthly\" B2=5",
+    ]);
+    assert_eq!(only(&new, &old), [
+        "dates count from 1904",
+        "  column A \"tea\" \"milk\"",
+        "Bill!F2 (from E2) 125",
+        "Bill!E3 =SUM(@B2:B4*@C2:C4)\t100",
+        "Bill!A6 \"C:\\new\\tab\"",
+        "Bill!B6 \"North\\u{7}\"",
+        "Bill!I10 =TABLE(,B2)\t75",
+        "validation Bill!B2:B4 whole lessThanOrEqual =9",
+        "link Bill!A7 #Bill!B3",
+        "scenario \"Low monthly\" B2=6",
+    ]);
+}
+
+/// A formula matches when every cell it fills does, and one that cannot be calculated is refused with no value beside it too.
+#[test]
+fn diff_compares_every_cell_that_a_formula_fills() {
+    let fixture = |name: &str| format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+    let (report, code, _) = dnacalc(&["diff", &fixture("compare-before.xlsx"), "--json"]);
+    assert_eq!((code, &report["matched"]), (0, &report["formula_cells"]), "{report}");
+    let (report, code, _) = dnacalc(&["diff", &fixture("compare-after.xlsx"), "--json"]);
+    assert_eq!((code, &report["mismatched"]), (1, &serde_json::json!(2)), "{report}");
+    let spilled = &report["cells"].as_array().unwrap().iter().find(|row| row["cell"] == "Bill!E2").unwrap()["spilled"];
+    assert_eq!(spilled[0]["cell"], "Bill!F2", "{report}");
+    assert_eq!((&spilled[0]["cached"]["value"], &spilled[0]["calculated"]["value"]), (&serde_json::json!(125.0), &serde_json::json!(100.0)));
+
+    let made = temp("refused-without-value.xlsx");
+    let unknown = "=STOCKHISTORY(\"MSFT\",1)";
+    let (report, _, _) = dnacalc(&["set", &fixture("compare-before.xlsx"), "K1", unknown, "--out", &made, "--json"]);
+    let (diff, code, _) = dnacalc(&["diff", &made, "--json"]);
+    assert_eq!((code, &diff["refused"], &diff["missing"]), (1, &serde_json::json!(1), &serde_json::json!(0)), "{report} {diff}");
+}
+
 #[test]
 fn recalc_counts_and_saves() {
     let out = temp("recalc.xlsx");
@@ -3353,4 +3407,110 @@ End Function"#,
     ]);
     assert_eq!(code, 0, "{report}");
     assert_eq!(report["result"]["value"].as_str().unwrap_or_default(), "20,30 150,20 100,80 3 2 10 190");
+}
+
+/// A command calculates in automatic mode, and the file it saves keeps the mode that the workbook names. A macro meets
+/// that mode and can change it.
+#[test]
+fn a_saved_file_keeps_the_calculation_mode() {
+    let book = dialog_workbook(
+        "own-mode.xlsm",
+        "Public Sub Prepare()\r\n\
+         Application.Calculation = xlCalculationManual\r\n\
+         Range(\"A1\").Value = 2\r\nRange(\"A2\").Formula = \"=A1*10\"\r\n\
+         End Sub\r\n\
+         Public Function Mode() As Long\r\nMode = Application.Calculation\r\nEnd Function\r\n",
+    );
+    let manual = temp("own-mode-manual.xlsm");
+    let (_, code, text) = dnacalc(&["run", &book, "--macro", "Dialogs.Prepare", "--macro-level", "guarded", "--out", &manual]);
+    assert_eq!(code, 0, "{text}");
+    let mode = |path: &str| {
+        let (report, code, text) = dnacalc(&["run", path, "--macro", "Dialogs.Mode", "--macro-level", "guarded", "--json"]);
+        assert_eq!(code, 0, "{text}");
+        report["result"]["value"].as_f64().unwrap()
+    };
+    assert_eq!(mode(&manual), -4135.0);
+    let out = temp("own-mode-out.xlsm");
+    for (command, twenty) in [
+        (vec!["set", &manual, "A1", "3", "--out", &out], 30.0),
+        (vec!["recalc", &manual, "--out", &out], 20.0),
+    ] {
+        let (_, code, text) = dnacalc(&command);
+        assert_eq!(code, 0, "{text}");
+        assert_eq!(mode(&out), -4135.0, "{command:?}");
+        let (report, ..) = dnacalc(&["get", &out, "A2", "--json"]);
+        assert_eq!(report["cells"][0]["cached"]["value"], twenty, "{report}");
+    }
+}
+
+/// A formula that reads its workbook's file name has the new file's name in the new file.
+#[test]
+fn a_saved_file_holds_its_own_name() {
+    let source = root().join("crates/calc-host/tests/fixtures/dc_6yw/conditional-formats.xlsx").to_string_lossy().into_owned();
+    let (january, february) = (temp("Jan.xlsx"), temp("Feb.xlsx"));
+    for (from, to) in [(&source, &january), (&january, &february)] {
+        let (_, code, text) = dnacalc(&["set", from, "Z1", "=CELL(\"filename\",A1)", "--out", to]);
+        assert_eq!(code, 0, "{text}");
+        let (report, _, text) = dnacalc(&["get", to, "Z1", "--json"]);
+        let cell = &report["cells"][0];
+        let name = format!("[{}]", Path::new(to).file_name().unwrap().to_string_lossy());
+        assert!(cell["cached"]["value"].as_str().unwrap().contains(&name), "{text}");
+        assert_eq!(cell["cached"], cell["value"], "{text}");
+    }
+}
+
+/// What a macro did before it failed is not written over an earlier result.
+#[test]
+fn a_failed_macro_leaves_the_file_at_the_new_name() {
+    let book = dialog_workbook("stopped.xlsm", "Public Sub Half()\r\nRange(\"A1\").Value = 1\r\nErr.Raise 1004\r\nEnd Sub\r\n");
+    let out = temp("stopped-out.xlsm");
+    std::fs::write(&out, "an earlier report").unwrap();
+    for how in ["--macro", "--open"] {
+        let mut args = vec!["run", &book, how];
+        args.extend(if how == "--macro" { vec!["Dialogs.Half"] } else { vec!["--click", "Dialogs.Half"] });
+        args.extend(["--macro-level", "guarded", "--out", &out, "--json"]);
+        let (report, code, text) = dnacalc(&args);
+        assert_ne!(code, 0, "{text}");
+        assert!(report["saved"].is_null() && report["not_saved"].as_str().unwrap().contains(&out), "{text}");
+        assert_eq!(std::fs::read(&out).unwrap(), b"an earlier report");
+    }
+}
+
+/// Pages are printed with the functions that the other commands calculate with, and a cell that cannot be printed is named.
+#[test]
+fn print_calculates_with_macros_and_addins() {
+    let book = dialog_workbook(
+        "printed-tax.xlsm",
+        "Public Function Gross(net)\r\nGross = net * 1.15\r\nEnd Function\r\n\
+         Public Sub Fill()\r\nRange(\"A1\").Formula = \"=Gross(100)\"\r\nRange(\"A2\").Formula = \"=Probe.DOUBLE(21)\"\r\nEnd Sub\r\n",
+    );
+    let addin = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/office-addin/manifest.xml");
+    let addin = addin.to_str().unwrap();
+    let (ready, out) = (temp("printed-tax-ready.xlsm"), temp("printed-tax.pdf"));
+    let (_, code, text) = dnacalc(&["run", &book, "--macro", "Dialogs.Fill", "--addin", addin, "--macro-level", "guarded", "--out", &ready]);
+    assert_eq!(code, 0, "{text}");
+    let (report, code, text) = dnacalc(&["print", &ready, "--out", &out, "--addin", addin, "--macro-level", "guarded", "--json"]);
+    assert_eq!((code, count(&report, "pages")), (0, 1), "{text}");
+    // Without macros the function is not calculated, and the refusal says where.
+    let (_, code, text) = dnacalc(&["print", &ready, "--out", &out, "--macro-level", "off"]);
+    assert!(code == 2 && text.contains("!A1"), "{text}");
+}
+
+/// The worksheet and a macro have the same day, whatever the time zone. One of the two is a day ahead of, or behind, UTC.
+#[cfg(unix)]
+#[test]
+fn now_is_the_local_time_in_cells_and_macros() {
+    let book = dialog_workbook(
+        "local-time.xlsm",
+        "Public Function Both() As Double\r\nRange(\"A1\").Formula = \"=NOW()\"\r\nBoth = Abs(CDbl(Now) - Range(\"A1\").Value2)\r\nEnd Function\r\n",
+    );
+    for zone in ["AHEAD-14", "BEHIND12"] {
+        let run = std::process::Command::new(env!("CARGO_BIN_EXE_dnacalc"))
+            .env("TZ", zone)
+            .args(["run", &book, "--macro", "Dialogs.Both", "--macro-level", "guarded", "--json"])
+            .output()
+            .unwrap();
+        let report: Value = serde_json::from_slice(&run.stdout).unwrap();
+        assert!(report["result"]["value"].as_f64().unwrap() < 0.01, "{zone}: {report}");
+    }
 }

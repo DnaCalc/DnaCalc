@@ -129,11 +129,14 @@ fn occupied(host: &HostState, sheet: SheetId) -> BTreeSet<CellKey> {
     cells
 }
 
-/// What a link keeps of the values that the cells show.
-fn shown(host: &HostState, cells: Vec<CellKey>) -> BTreeMap<(u32, u32), CachedValue> {
-    let mut values = BTreeMap::new();
-    let Ok(page) = crate::project(host, &ProjectionRequest { cells }) else { return values };
+/// What a link keeps of the values that the cells show, and the cells that have none because DNA Calc cannot calculate them.
+fn shown(host: &HostState, cells: Vec<CellKey>) -> (BTreeMap<(u32, u32), CachedValue>, BTreeSet<(u32, u32)>) {
+    let (mut values, mut unsupported) = (BTreeMap::new(), BTreeSet::new());
+    let Ok(page) = crate::project(host, &ProjectionRequest { cells }) else { return (values, unsupported) };
     for cell in page.cells() {
+        if matches!(cell.value(), crate::ProjectedValue::NotModeled { .. }) {
+            unsupported.insert((cell.at().row(), cell.at().column()));
+        }
         let value = conditional::projected_value(cell.value());
         let kept = value.as_ref().and_then(|value| match value.core_ref() {
             CoreRef::Number(number) => FiniteNumber::new(number).map(CachedValue::Number),
@@ -146,24 +149,18 @@ fn shown(host: &HostState, cells: Vec<CellKey>) -> BTreeMap<(u32, u32), CachedVa
             values.insert((cell.at().row(), cell.at().column()), kept);
         }
     }
-    values
+    (values, unsupported)
 }
 
-/// The areas of other workbooks' sheets that the formulas of `host` read. `None` while there are formulas whose reads are
+/// The areas of other workbooks' sheets that the formulas of `host` need. `None` while there are formulas whose reads are
 /// not known yet.
 fn read_areas(host: &HostState) -> Option<Vec<GridArea>> {
-    let own: BTreeSet<SheetId> = host.model().sheets().iter().map(|sheet| sheet.id()).collect();
-    let mut areas = Vec::new();
-    for at in own.iter().flat_map(|sheet| host.formula_cells(*sheet)) {
-        areas.extend(host.precedents(at)?.into_iter().filter(|area| !own.contains(&area.sheet())));
-    }
-    areas.sort_unstable_by_key(|area| (area.first(), area.last()));
-    areas.dedup();
-    Some(areas)
+    let known = host.model().sheets().iter().flat_map(|sheet| host.formula_cells(sheet.id())).all(|at| host.precedents(at).is_some());
+    known.then(|| areas_to_take(host))
 }
 
-/// The areas of other workbooks' sheets whose values the formulas of `host` need: what they read, and of a formula that waits
-/// for a calculation, as one does whose link was just written anew, what it says, through its names too.
+/// The areas of other workbooks' sheets whose values the formulas of `host` need: what they read, and what they say, through their
+/// names too. A lookup reads one price of the list it names, and the next product needs another.
 fn areas_to_take(host: &HostState) -> Vec<GridArea> {
     let own: BTreeSet<SheetId> = host.model().sheets().iter().map(|sheet| sheet.id()).collect();
     let named = host.model().definitions().names().iter().any(|name| name.formula.contains('['));
@@ -174,7 +171,7 @@ fn areas_to_take(host: &HostState) -> Vec<GridArea> {
     let mut areas: Vec<GridArea> = own
         .iter()
         .flat_map(|sheet| host.formula_cells(*sheet))
-        .flat_map(|at| host.precedents(at).unwrap_or_else(|| written(at)))
+        .flat_map(|at| host.precedents(at).into_iter().flatten().chain(written(at)))
         .filter(|area| !own.contains(&area.sheet()))
         .collect();
     areas.sort_unstable_by_key(|area| (area.first(), area.last()));
@@ -188,13 +185,14 @@ fn taken(book: &ExternalBook, areas: &[GridArea], source: &HostState) -> Vec<Ext
         if !sheet.cached && !sheet.id.is_some_and(|id| areas.iter().any(|area| area.sheet() == id)) {
             return sheet.clone();
         }
-        let empty = ExternalSheet { cells: BTreeMap::new(), blanks: BTreeSet::new(), cached: true, refresh_error: false, ..sheet.clone() };
+        let empty = ExternalSheet { cached: true, ..new_sheet(sheet.name.clone(), sheet.id) };
         let Some(from) = source.model().sheets().iter().find(|own| same_name(&own.name().text().to_string_lossy(), &sheet.name)) else {
             return ExternalSheet { refresh_error: true, ..empty };
         };
         let mut cells = occupied(source, from.id());
         if book.whole {
-            return ExternalSheet { cells: shown(source, cells.into_iter().collect()), ..empty };
+            let (cells, unsupported) = shown(source, cells.into_iter().collect());
+            return ExternalSheet { cells, unsupported, ..empty };
         }
         let held: BTreeSet<(u32, u32)> = sheet.cells.keys().chain(&sheet.blanks).copied().collect();
         let read = |at: &CellKey| {
@@ -206,15 +204,15 @@ fn taken(book: &ExternalBook, areas: &[GridArea], source: &HostState) -> Vec<Ext
                 })
         };
         cells.retain(read);
-        let cells = shown(source, cells.into_iter().collect());
-        let blanks = held.into_iter().filter(|at| !cells.contains_key(at)).collect();
-        ExternalSheet { cells, blanks, ..empty }
+        let (cells, unsupported) = shown(source, cells.into_iter().collect());
+        let blanks = held.into_iter().filter(|at| !cells.contains_key(at) && !unsupported.contains(at)).collect();
+        ExternalSheet { cells, blanks, unsupported, ..empty }
     };
     book.sheets.iter().map(renew).collect()
 }
 
 pub(crate) fn new_sheet(name: String, id: Option<SheetId>) -> ExternalSheet {
-    ExternalSheet { name, id, cached: false, refresh_error: false, cells: BTreeMap::new(), blanks: BTreeSet::new() }
+    ExternalSheet { name, id, cached: false, refresh_error: false, cells: BTreeMap::new(), blanks: BTreeSet::new(), unsupported: BTreeSet::new() }
 }
 
 impl HostSession {
@@ -590,7 +588,9 @@ impl HostSession {
             for sheet in &mut book.sheets {
                 let Some(id) = sheet.id else { continue };
                 let read: Vec<_> = areas.iter().filter(|area| area.sheet() == id).collect();
-                sheet.cells.retain(|(row, column), _| CellKey::new(id, *row, *column).is_ok_and(|at| read.iter().any(|area| area.contains(at))));
+                let needed = |row, column| CellKey::new(id, row, column).is_ok_and(|at| read.iter().any(|area| area.contains(at)));
+                sheet.cells.retain(|(row, column), _| needed(*row, *column));
+                sheet.unsupported.retain(|(row, column)| needed(*row, *column));
                 sheet.cached = !read.is_empty();
             }
         }

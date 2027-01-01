@@ -431,6 +431,12 @@ pub enum SaveFormat {
     Xlsb,
 }
 
+impl From<SpreadsheetFormat> for SaveFormat {
+    fn from(format: SpreadsheetFormat) -> Self {
+        Self::Spreadsheet(format)
+    }
+}
+
 impl SaveFormat {
     /// The format that the extension of the file `path` stands for. Excel refuses a file of another format under it.
     pub fn of_file(path: &str) -> Option<Self> {

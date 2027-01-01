@@ -1,6 +1,6 @@
 """DNA Calc from Python: workbooks, formulas and Excel's worksheet functions, over the C library."""
 import ctypes as c, os
-from ._library import CellError, Cells, ExcelError, Missing, P, Unsupported, cells, lib, pack, units, utf16
+from ._library import CellError, Cells, ExcelError, Missing, P, Unsupported, given, lib, pack, units, utf16
 from .formulas import Formula, Formulas, Step, place, steps
 
 OFF, GUARDED, UNGUARDED = range(3)
@@ -10,6 +10,7 @@ class Engine(Formulas):
     """One application: its settings, its functions and its open workbooks."""
     def __init__(self, macros=OFF, **settings):
         super().__init__(**settings)
+        self._books = []  # the handles of the open ones
         if macros:
             self.check(lib.dna_allow_macros(self.handle, macros))
 
@@ -24,7 +25,9 @@ class Workbook:
     """A workbook. `book["B4"]` calculates and reads; an assignment writes, a text that starts with "=" as a formula."""
     def __init__(self, engine, make):
         self.engine, self._handle = engine, P()
+        engine.own(engine.handle, "engine")
         engine.check(make(c.byref(self._handle)))
+        engine._books.append(self._handle)
 
     @property
     def handle(self):
@@ -38,7 +41,7 @@ class Workbook:
         if isinstance(value, str) and value.startswith("="):
             return self.engine.check(lib.dna_enter(self.handle, address, utf16(value)))
         keep = []
-        _, _, packed = cells(value if isinstance(value, (list, tuple)) or hasattr(value, "tolist") else [value], keep)
+        packed = given(value, keep)
         self.engine.check(lib.dna_set(self.handle, address, packed, len(packed)))
 
     def enter(self, address, text):
@@ -65,16 +68,20 @@ class Workbook:
 
     @property
     def application(self):
-        """Excel's object model, with this workbook active."""
-        return Member(self, 0)
+        """Excel's object model. To ask for it makes this workbook active. What it answers keeps to the workbook that is active
+        then: hold it in a variable when a later `Activate` must last."""
+        return Member(self, 0).get("Application")
 
     def save(self, path):
+        """Save the workbook as this file, which is its file from then on, as Excel's Save As does."""
         self.engine.check(lib.dna_workbook_save(self.handle, utf16(os.fspath(path))))
 
     def close(self):
-        """Close the workbook without saving it. Closing the engine closes all of its workbooks."""
+        """Close the workbook without saving it. Closing the engine closes all of its workbooks. Refused, with the workbook left
+        open, on another thread than the engine's and from a function that this workbook's calculation calls."""
         if self.engine.handle and self._handle:
-            lib.dna_workbook_close(self._handle)
+            self.engine.check(lib.dna_workbook_close(self._handle))
+            self.engine._books.remove(self._handle)
         self._handle = None
 
 
@@ -83,12 +90,24 @@ class Member:
     def __init__(self, book, number):
         self.__dict__.update(_book=book, _number=number)
 
+    def __del__(self):
+        engine = self._book.engine
+        if self._number and engine.handle and engine._books:
+            lib.dna_release(engine._books[0], self._number)
+
+    def _through(self):
+        """The handle of a workbook that takes the call: the object's own, or when that one is closed any other of the engine,
+        for an object such as Application outlives it."""
+        book = self._book
+        others = book.engine.handle and not book._handle and book.engine._books
+        return others[0] if others else book.handle
+
     def _send(self, name, how, arguments):
         keep, book = [], self._book
         packed = pack(arguments, keep)
         for value in packed:
             if value.kind == 11: value.kind = 5  # the object model takes arrays
-        return book.engine.table("member", book.handle, self._number, utf16(name), how, packed, len(arguments),
+        return book.engine.table("member", self._through(), self._number, utf16(name), how, packed, len(arguments),
                                  wrap=lambda number: Member(book, number), single=True)
 
     def get(self, name, *arguments):
@@ -106,4 +125,4 @@ class Member:
         self._send(name, 1, (value,))
 
     def __repr__(self):
-        return f"<{self._book.engine.table('class', self._book.handle, self._number, single=True)}>"
+        return f"<{self._book.engine.table('class', self._through(), self._number, single=True)}>"
