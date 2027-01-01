@@ -4,16 +4,6 @@ $SliceVariants=foreach($method in 'direct','index','choose','take','drop','filte
     foreach($suffix in '','-last','-row','-row-last'){"$method$suffix"}
 }
 
-function Get-SliceColumn([int]$Index){
-    $name=''
-    while($Index -gt 0){
-        $Index--
-        $name=[char](65+($Index%26))+$name
-        $Index=[math]::Floor($Index/26)
-    }
-    return $name
-}
-
 function New-SliceBook($Job,$Template){
     $n=[int]$Job.rows
     $width=[int]$Job.cols
@@ -22,11 +12,11 @@ function New-SliceBook($Job,$Template){
     $which=if($last){$width}else{1}
     $signed=if($last){-1}else{1}
     $discard=if($last){$width-1}else{1-$width}
-    $endCol=if($horizontal){Get-SliceColumn ($n+2)}else{Get-SliceColumn ($width+2)}
+    $endCol=if($horizontal){Get-ScaleColumn ($n+2)}else{Get-ScaleColumn ($width+2)}
     $endRow=if($horizontal){$width}else{$n}
     $area='C1:'+$endCol+$endRow
     if($horizontal){
-        $maskCol=Get-SliceColumn ($n+3)
+        $maskCol=Get-ScaleColumn ($n+3)
         $mask=$maskCol+'1:'+$maskCol+$width
         $kept='C'+$which+':'+$endCol+$which
         $selector='_xlfn.CHOOSEROWS'
@@ -34,7 +24,7 @@ function New-SliceBook($Job,$Template){
         $drop="_xlfn.DROP($area,$discard)"
         $index="INDEX($area,$which,0)"
     }else{
-        $keptCol=Get-SliceColumn ($which+2)
+        $keptCol=Get-ScaleColumn ($which+2)
         $mask='C'+($n+1)+':'+$endCol+($n+1)
         $kept=$keptCol+'1:'+$keptCol+$n
         $selector='_xlfn.CHOOSECOLS'
@@ -68,7 +58,7 @@ function New-SliceBook($Job,$Template){
             $writer.Write('<row r="1">'+$anchor)
             if($last){$writer.Write('</row><row r="'+$which+'">')}
             for($i=1;$i -le $n;$i++){
-                $letter=Get-SliceColumn ($i+2)
+                $letter=Get-ScaleColumn ($i+2)
                 $writer.Write('<c r="'+$letter+$which+'"><v>'+$i+'</v></c>')
             }
             $writer.Write('<c r="'+$maskCol+$which+'"><v>1</v></c></row>')

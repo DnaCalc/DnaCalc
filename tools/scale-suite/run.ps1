@@ -43,6 +43,7 @@ if($Lookup){
     if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='512,2048,8192'}
     if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='1'}
 }elseif($Aggregate){
+    . "$PSScriptRoot/gaps.ps1"
     if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='sum,zero,inside,split,average,extra-one'}
     if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='128,512,2048'}
     if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='128,512,2048'}
@@ -55,7 +56,7 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
     }elseif($Unique){
         if($shape -cnotin $UniqueVariants){throw "Unknown UNIQUE variant $shape"}
     }elseif($Aggregate){
-        if($shape -cnotin $AggregateShapes){throw "Unknown aggregate shape $shape"}
+        if($shape -cnotin $AggregateShapes -and $shape -cnotin $GapShapes){throw "Unknown aggregate shape $shape"}
     }elseif($shape -cnotin 'grid','spill','strips','resize','direct','index','hash'){throw "Unknown shape $shape"}
     foreach($c in ($Columns.Split(',')|ForEach-Object {[int]$_}|Sort-Object -Unique)){
         foreach($n in ($Rows.Split(',')|ForEach-Object {[int]$_}|Sort-Object -Unique)){
@@ -74,6 +75,15 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
                 if($shape.StartsWith('once-') -and $c -ne 1){throw 'Exactly-once variants need one copy'}
                 if($shape.StartsWith('paired-') -and $c -ne 2){throw 'Paired variants need two copies'}
             }elseif($Aggregate){
+                if($shape -cin $GapShapes){
+                    $half=$shape -match '-(packed|alternating)$'
+                    $budget=if($half){1048576}else{8388608}
+                    if($n -lt 4 -or $n -gt 8192 -or $c -lt 130 -or $c -gt 65536 -or
+                        ($half -and $c%2) -or [long]$n*$c -gt $budget -or
+                        ($shape -match '-row' -and $c -gt 16382) -or ($shape -match '-box' -and $c%16)){
+                        throw "Invalid gap sizes, $n readers of $c inputs"
+                    }
+                }
                 $limit=if($shape -match '-(aligned|below)$'){8192*8192}else{32000000}
                 if($c -lt 4 -or $c -gt 100000 -or $n -lt 4 -or $n -gt 100000 -or [long]$n*$c -gt $limit){
                     throw "Invalid aggregate sizes, $n readers of $c inputs"
@@ -104,6 +114,7 @@ function Invoke-ScalePoint($Job){
         if($Job.slice){New-SliceBook $Job $template}
         elseif($Job.unique){New-UniqueBook $Job $template}
         elseif($Job.lookup){New-LookupBook $Job}
+        elseif($Job.shape -cin $GapShapes){New-GapBook $Job}
         else{New-AggregateBook $Job}
         $arguments='bench','--one-growth','--fixture',$Job.path,'--shape','fan','--rung',$Job.rows,'--threads',$Threads
     }else{
