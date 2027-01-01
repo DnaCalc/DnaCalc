@@ -4154,7 +4154,13 @@ fn install(state: &mut EngineState, inputs: &ModelRoot, mut work: RecalcWork) ->
         state.cycle_members = outside;
         state.cycle_members.extend(work.cyclic);
     }
-    update_circular_reported(state, &was_circular, &work.kept);
+    if work.admission.selection == EvalSelection::FormulaEntry {
+        state.circular_before_entries.get_or_insert(was_circular);
+        state.circular_reported = state.circular_reported.filter(|at| state.circular_cells().binary_search(at).is_ok());
+    } else {
+        let was_circular = state.circular_before_entries.take().unwrap_or(was_circular);
+        update_circular_reported(state, &was_circular, &work.kept);
+    }
     state.table_waits.calculated(|node: NodeId| published.get(node.slot()).is_some());
     // A narrower command, as the entry of one formula, leaves tables that are still to be calculated.
     if matches!(work.admission.scope, CalcScope::Workbook) {
@@ -4207,12 +4213,7 @@ fn update_circular_reported(
     kept: &BTreeSet<NodeId>,
 ) {
     let now = state.circular_cells();
-    // In manual mode an entry calculates its own cell alone. The ring that it closes shows when the rest is calculated.
-    let entries = if now.is_empty() && !state.pending.is_empty() {
-        state.entry_log.clone()
-    } else {
-        std::mem::take(&mut state.entry_log)
-    };
+    let entries = std::mem::take(&mut state.entry_log);
     let on_cycle = |at: &CellKey| now.binary_search(at).is_ok();
     state.circular_reported = if now.is_empty() {
         None

@@ -3276,13 +3276,13 @@ impl HostSession {
     }
 
     /// Plan Data > Remove Duplicates (see [`crate::find_duplicates`] for the arguments): no edits when no row shows
-    /// the same as one above it.
+    /// the same as one above it. Also where the formulas of the edits come from.
     pub fn prepare_remove_duplicates(
         &self,
         selected: calc_value::GridArea,
         columns: &[u32],
         header: Option<bool>,
-    ) -> Result<(Vec<CellEdit>, crate::Duplicates), String> {
+    ) -> Result<(Vec<CellEdit>, crate::Duplicates, Option<crate::ShownFrom>), String> {
         crate::duplicates::prepare(self, selected, columns, header)
     }
 
@@ -4586,7 +4586,12 @@ impl HostSession {
     ) -> Result<(), IntentError> {
         let mut edits = edits;
         self.map_view_part(&mut edits, coordinates.as_ref());
-        self.record_edit(edits, coordinates.into_iter().collect(), after_shown, skin, receipt)
+        let done = self.record_edit(edits, coordinates.into_iter().collect(), after_shown, skin, receipt);
+        if done.is_err() {
+            // Refused before its commit: the next one must not take its values.
+            self.brought = Default::default();
+        }
+        done
     }
 
     /// Commit `edits`, which already carry the view part through each of `coordinates`, as one history step.
