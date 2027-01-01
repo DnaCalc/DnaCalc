@@ -3750,7 +3750,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
-        name: "Classic Paste Special uses the copied snapshot, supports its Values mnemonic and cancels cleanly",
+        name: "Classic Paste Special gives the copied cells as they are at the paste, supports its Values mnemonic and cancels cleanly",
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Into("formula-bar", "=2+3"),
@@ -3775,7 +3775,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("Values is checked", "document.querySelector('[data-field=\"paste.part\"] [value=values]')?.checked === true")),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dialog='paste-special']")),
-            Action::Wait(Check::Text("[data-cell=B2]", "5")),
+            // While the copy is marked a paste gives the source as it is now, as Excel does after a macro's change (16.0.20729,
+            // 1 January 2027). Whether typing leaves the copy marked in Excel is not asked.
+            Action::Wait(Check::Text("[data-cell=B2]", "6")),
             Action::Wait(Check::Attr("[data-cell=B2]", "data-provenance", "literal")),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
         ],
@@ -18498,7 +18500,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[Check::Text("[data-cell=F1]", "0.625")],
     },
     Case {
-        name: "Classic Paste Special values and number formats use the captured source value",
+        name: "Classic Paste Special values and number formats use the source value at the paste",
         actions: &[
             Action::Click("[data-cell=B1]"),
             Action::Into("formula-bar", "=A1/8"),
@@ -18518,7 +18520,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-field='paste.part'] [value='value-formats']"),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dialog='paste-special']")),
-            Action::Wait(Check::Text("[data-cell=E1]", "62.5%")),
+            Action::Wait(Check::Text("[data-cell=E1]", "100.0%")),
             Action::Wait(Check::Attr("[data-cell=E1]", "data-provenance", "literal")),
             Action::Click("[data-cell=E1]"),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
