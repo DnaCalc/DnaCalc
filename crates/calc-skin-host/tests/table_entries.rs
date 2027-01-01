@@ -510,14 +510,17 @@ fn a_total_over_two_workbooks_comes_back_with_each_undo_also_after_it_moved() {
     use std::{cell::RefCell, rc::Rc, time::Duration};
 
     // What happens, to sales (0), costs (1) or the summary (2), and what the total is then.
-    enum Step { Delete(usize), Undo(usize), InsertAbove, DeleteTotal }
+    enum Step { Delete(usize), Undo(usize), Redo, InsertAbove, DeleteTotal }
     use Step::*;
-    let cases: [(Vec<Step>, Vec<f64>); 5] = [
+    let cases: [(Vec<Step>, Vec<f64>); 7] = [
         (vec![Delete(0), Delete(1), Undo(0), Undo(1)], vec![-82., -20., -51. + 62., -51.]),
         (vec![Delete(0), Delete(1), Undo(1), Undo(0)], vec![-82., -20., -82., -51.]),
         (vec![Delete(0), InsertAbove, Undo(0)], vec![-82., -82., -51.]),
         (vec![Delete(0), InsertAbove, Delete(1), Undo(2), Undo(0), Undo(1)], vec![-82., -82., -20., -20., 11., -51.]),
         (vec![Delete(0), DeleteTotal, Undo(2), Undo(0)], vec![-82., f64::NAN, -82., -51.]),
+        // The formula that Redo enters again was written before.
+        (vec![Delete(0), Undo(0), Undo(2), Redo], vec![-82., -51., f64::NAN, -51.]),
+        (vec![Delete(0), Delete(1), Undo(2), Redo, Undo(0), Undo(1)], vec![-82., -20., f64::NAN, -20., 11., -51.]),
     ];
     for (case, (steps, totals)) in cases.into_iter().enumerate() {
         let runtime = HostRuntime::new();
@@ -563,6 +566,7 @@ fn a_total_over_two_workbooks_comes_back_with_each_undo_also_after_it_moved() {
                     run(summary, SkinIntent::Undo);
                     at = 1;
                 }
+                Redo => run(summary, SkinIntent::Redo),
                 Undo(source) => run(&windows[*source], SkinIntent::Undo),
                 InsertAbove => {
                     row(summary, AxisChange::Insert, 1);

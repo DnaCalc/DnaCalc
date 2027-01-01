@@ -1655,6 +1655,7 @@ impl HostSession {
             lost: taken.cells().collect(),
             taken,
             rounded: false,
+            links: Vec::new(),
         });
     }
 
@@ -4390,6 +4391,7 @@ impl HostSession {
                 lost: taken.cells().collect(),
                 taken,
                 rounded: false,
+                links: Vec::new(),
             });
             moves.extend(unit.coordinates);
             if let Some(chosen) = unit.selection {
@@ -4647,6 +4649,7 @@ impl HostSession {
             lost: taken.cells().collect(),
             taken,
             rounded: false,
+            links: Vec::new(),
         });
         if let Some(before) = earlier {
             let step = self.history.step();
@@ -4859,6 +4862,7 @@ impl HostSession {
             taken: Default::default(),
             lost: Vec::new(),
             rounded: false,
+            links: Vec::new(),
         });
         self.after_commit(receipt, None);
         Ok(())

@@ -489,8 +489,8 @@ impl CellReader for ReaderCells<'_, '_> {
         self.shared.reader.borrow_mut().keep_cells(area, crate::reference::AreaCells { cells, blanks: Vec::new() });
     }
 
-    fn rows_hold_a_cell(&mut self, sheet: SheetId, first_row: u32, last_row: u32) -> Option<bool> {
-        self.shared.reader.borrow_mut().rows_hold_a_cell(sheet, first_row, last_row)
+    fn holds_a_cell(&mut self, area: GridArea) -> Option<bool> {
+        self.shared.reader.borrow_mut().holds_a_cell(area)
     }
 
     fn subtotal_exclusions(&mut self, area: GridArea) -> Option<SubtotalExclusions> {

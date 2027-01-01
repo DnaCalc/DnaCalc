@@ -1,25 +1,6 @@
-Cases of the review of copying and links on 1 January 2027, for the open lines of findings.tsv with source `review` and for
-pr-33. They are in the form of crates/calc-host-vba/tests/fixtures/ordinary-macros: after the bar stands what is right.
+Cases of the review of copying and links on 1 January 2027, for the open lines of findings.tsv with source `review`. They are in the form of crates/calc-host-vba/tests/fixtures/ordinary-macros: after the bar stands what is right.
 Take a case into links.txt or sheet_objects.txt there with the repair, and out of this file.
 
-## linked-chart-stays. The cell follows, the chart doesn't.
-# copied_chart_follows | =[first.xlsx]Sheet1!A1 =SERIES(,,[first.xlsx]Sheet1!$A$1:$A$2,1) / =[first.xlsx]Prices!A2 =SERIES(,,[first.xlsx]Prices!$A$2:$A$3,1)
-Dim s, k, p, t, c, q: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
-Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.Worksheets(1).Range("A2").Value2 = 29: Set q = s.Worksheets.Add(After:=s.Worksheets(1)): q.Name = "Show": q.Range("A1").Formula = "=Sheet1!A1"
-Set c = q.ChartObjects.Add(10, 10, 200, 100).Chart: c.SeriesCollection.NewSeries.Values = s.Worksheets(1).Range("A1:A2"): s.SaveAs p & "first.xlsx"
-Set k = Workbooks.Add(xlWBATWorksheet): q.Copy After:=k.Worksheets(1): Set t = k.Worksheets("Show"): Set c = t.ChartObjects(1).Chart: r = t.Range("A1").Formula & " " & c.SeriesCollection(1).Formula
-s.Worksheets("Sheet1").Rows(1).Insert: s.Worksheets("Sheet1").Name = "Prices": r = r & " / " & t.Range("A1").Formula & " " & c.SeriesCollection(1).Formula
-
-## linked-books-time. It gives the seconds of 200 reads beside 20, 40 and 80 linked workbooks: 0.6, 1.6 and 5.7 in a debug build. They should be alike.
-# time_of_reads_beside_linked_books | alike
-Dim s, k(90), i, n, p, t0, x, j: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
-Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.SaveAs p & "sales.xlsx"
-For n = 1 To 80
- Set k(n) = Workbooks.Add(xlWBATWorksheet): k(n).Worksheets(1).Range("A1").Formula = "=[sales.xlsx]Sheet1!A1*2"
- If n = 20 Or n = 40 Or n = 80 Then
-  t0 = Timer: For i = 1 To 200: x = k(1).Worksheets(1).Range("A1").Value2: Next: r = r & n & ":" & Format(Timer - t0, "0.000") & " "
- End If
-Next
 
 ## activex-copied-link. DNA Calc gives [macros.xlsm]Results!C5.
 # activex_linked_cell | 'Results (2)'!C5 / Results (2) / =6*7

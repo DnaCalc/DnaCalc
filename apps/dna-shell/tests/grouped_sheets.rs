@@ -272,11 +272,14 @@ fn a_group_pastes_in_order_into_another_workbook_whichever_was_reopened() {
         page.host.runtime().activate_workbook(page.host.shown_workbook().unwrap());
         page.settle();
         let sheets = tabs(page);
+        // A cell of another worksheet is not taken while several are selected.
+        page.session.group_worksheets(Vec::new());
+        page.settle();
         page.session.select_cell(at(sheets[active], 1, 1));
         page.settle();
         page.session.group_worksheets(picked.map(|tab| sheets[tab]).to_vec());
         page.settle();
-        assert_eq!(page.session.selection().unwrap().grouped.len(), 2);
+        assert_eq!(page.session.selection().unwrap().grouped, picked.map(|tab| sheets[tab]), "{:?}", page.session.last_refusal());
     };
     for (source_reopened, dest_reopened) in [(false, false), (true, false), (false, true), (true, true)] {
         for active in [0, 1] {
