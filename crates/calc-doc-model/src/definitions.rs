@@ -250,7 +250,7 @@ pub struct Table {
     /// The formula of each column whose totals function is `custom`. While the total row shows, its cell has the
     /// current one ([`ModelRoot::totals_formula`](crate::ModelRoot::totals_formula)).
     pub totals_formulas: Vec<Option<String>>,
-    /// The table's last sort, the first key first. Empty also where the file tells of a sort by a color or an icon.
+    /// The table's last sort, the first key first. Empty also where the file tells of a sort that can't be read.
     pub sorted: Vec<crate::SortedKey>,
     /// The table has no data rows: the one it shows is empty and stands ready for the first entry (`insertRow`). Ask
     /// [`crate::ModelRoot::table_is_empty`], which also looks at the cells.

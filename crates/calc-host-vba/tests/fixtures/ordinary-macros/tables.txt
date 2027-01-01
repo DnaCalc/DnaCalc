@@ -160,6 +160,22 @@ For i = 3 To 7: r = r & IIf(i > 3, ",", "") & " " & w.Cells(i, 1).Value
 Next
 t.Sort.SortFields.Clear: On Error Resume Next: t.Sort.Apply: r = r & ": " & t.Sort.SortFields.Count & " " & Err.Number: On Error GoTo 0
 b.Close False: Kill p: Set t = Workbooks(1).Worksheets("Data").ListObjects(1): t.Sort.SortFields.Clear: r = r & " " & t.Sort.SortFields.Count
+# a sort and a filter by color go with a sheet to another workbook and through a file | table 1 255 255 3 4 6 2 5, list 1 255 255 3 4 6 2 5
+Dim b As Workbook, w As Worksheet, i, p, way, f: Application.DisplayAlerts = False
+For Each way In Array("table", "list")
+Set w = Worksheets("Data"): w.Cells.Clear: w.Range("A1:B1").Value = Array("No", "Name"): For i = 2 To 6: w.Cells(i, 1).Value = i: w.Cells(i, 2).Value = "n" & i: Next
+w.Range("A4,A6").Interior.Color = 255: w.Range("H1").FormatConditions.Add(2, , "=TRUE").Interior.Color = 65280
+If way = "table" Then Set f = w.ListObjects.Add(1, w.Range("A1:B6"), , 1).AutoFilter Else w.Range("A1:B6").AutoFilter: Set f = w.AutoFilter
+f.Sort.SortFields.Add(w.Range("A2:A6"), xlSortOnCellColor, xlAscending).SortOnValue.Color = 255: f.Sort.Apply: w.Range("A1:B6").AutoFilter 1, 255, xlFilterCellColor
+p = Environ("TEMP") & "\color-key.xlsx": Workbooks.Add: Set b = ActiveWorkbook: b.Worksheets(1).Range("A1").FormatConditions.Add(2, , "=TRUE").Interior.Color = 16711680
+w.Copy b.Worksheets(1): b.SaveAs p, 51: b.Close False: Set b = Workbooks.Open(p): Set w = b.Worksheets(1)
+If way = "table" Then Set f = w.ListObjects(1).AutoFilter Else Set f = w.AutoFilter
+r = r & way & " " & f.Sort.SortFields(1).SortOn & " " & f.Sort.SortFields(1).SortOnValue.Color & " " & f.Filters(1).Criteria1.Color: f.ShowAllData
+w.Range("A2,A3").Interior.ColorIndex = xlNone: w.Range("A5").Interior.Color = 255: f.Sort.Apply
+For i = 2 To 6: r = r & " " & w.Cells(i, 1).Value: Next: r = r & ", "
+b.Close False: Kill p: If way = "table" Then Worksheets("Data").ListObjects(1).Delete
+Next
+r = Left(r, Len(r) - 2)
 # a filtered list keeps its sort key through a file | 1/1 $B$2:$B$6 2: Long bolt, Large nut, Flat washer, Small bolt, Lock washer
 Dim b As Workbook, w As Worksheet, i, p: Call Seed: Range("A1:E6").AutoFilter
 With ActiveSheet.AutoFilter.Sort: .SortFields.Add Range("B2:B6"), xlSortOnValues, xlDescending: .Apply: r = .SortFields.Count & "/": End With
