@@ -122,7 +122,7 @@ fn touching(session: &HostSession, sheet: SheetId, areas: &[GridArea]) -> Vec<us
 pub(super) fn rule_at(
     session: &HostSession,
     sheet: SheetId,
-    index: u32,
+    serial: u32,
 ) -> Result<
     (
         calc_doc_model::ConditionalRuleSource,
@@ -135,7 +135,7 @@ pub(super) fn rule_at(
         .model()
         .definitions()
         .conditional_rules(sheet);
-    let source = rules.get(index as usize).ok_or_else(refused)?.clone();
+    let source = rules.iter().find(|rule| rule.serial.get() == serial).ok_or_else(refused)?.clone();
     let parsed = crate::conditional_rule(&source).map_err(|_| refused())?;
     Ok((source, parsed))
 }
@@ -157,6 +157,7 @@ fn dxf_of(
         })
 }
 
+/// The serial number of the rule that `target` is or belongs to.
 pub(super) fn condition_index(target: &ObjectRef) -> Result<u32, AutoError> {
     match &target.key {
         ObjectKey::Report {
@@ -515,12 +516,13 @@ impl WorkbookAutomation {
                 .ok()
                 .and_then(|n| order.get(n))
                 .ok_or_else(refused)?;
-            let (_, rule) = rule_at(session, sheet, *n as u32)?;
+            let serial = session.host().model().definitions().conditional_rules(sheet)[*n].serial.get();
+            let (_, rule) = rule_at(session, sheet, serial)?;
             Ok(report(
                 meta.workbook,
                 sheet,
                 super::condition_rules::class_of(&rule.kind),
-                ReportItem::FormatCondition(*n as u32),
+                ReportItem::FormatCondition(serial),
             ))
         })
     }
@@ -599,17 +601,11 @@ impl WorkbookAutomation {
                 return Err(refused());
             };
             let sheet = range.areas()[0].first().sheet();
-            // The new rule is appended to the worksheet's list: its position is the current length.
-            let next = session
-                .host()
-                .model()
-                .definitions()
-                .conditional_rules(sheet)
-                .len();
-            found = Some((meta.workbook, sheet, next, applies_text(range.areas())));
+            found = Some((meta.workbook, sheet, applies_text(range.areas())));
             Ok(AutoValue::Empty)
         })?;
-        let (workbook, sheet, before, areas) = found.ok_or_else(refused)?;
+        let (workbook, sheet, areas) = found.ok_or_else(refused)?;
+        let mut added = None;
         self.with_write(|session| {
             self.guard_conditional_rules(session, sheet)?;
             let revision = session.host().revision().get();
@@ -623,18 +619,21 @@ impl WorkbookAutomation {
             if receipt.error.is_some() {
                 return Err(refused());
             }
+            // It is appended to the worksheet's list.
+            added = session.host().model().definitions().conditional_rules(sheet).last().map(|rule| rule.serial.get());
             self.context_changed(session);
             Ok(AutoValue::Empty)
         })?;
+        let added = added.ok_or_else(refused)?;
         let mut class = "FormatCondition";
-        let made = report(workbook, sheet, class, ReportItem::FormatCondition(before as u32));
+        let made = report(workbook, sheet, class, ReportItem::FormatCondition(added));
         if let AutoValue::Object(made) = &made {
             self.read_host(made, |session, sheet, _| {
-                class = super::condition_rules::class_of(&rule_at(session, sheet, before as u32)?.1.kind);
+                class = super::condition_rules::class_of(&rule_at(session, sheet, added)?.1.kind);
                 Ok(())
             })?;
         }
-        Ok(report(workbook, sheet, class, ReportItem::FormatCondition(before as u32)))
+        Ok(report(workbook, sheet, class, ReportItem::FormatCondition(added)))
     }
 
     fn conditions_delete(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -650,15 +649,13 @@ impl WorkbookAutomation {
                 .model()
                 .definitions()
                 .conditional_rules(sheet);
-            let mut order = touching(session, sheet, range.areas());
-            // Apply from the highest position down so earlier positions stay valid after removals.
-            order.sort_unstable_by(|a, b| b.cmp(a));
+            let order = touching(session, sheet, range.areas());
             let mut edits = Vec::new();
             for n in order {
                 let source = &rules[n];
                 let remaining = subtract_areas(&source.areas, range.areas());
                 if remaining.is_empty() {
-                    edits.push((n as u32, ConditionalChange::Remove));
+                    edits.push((source.serial.get(), ConditionalChange::Remove));
                 } else if remaining.len() > 128 {
                     return Err(AutoError::not_modelled(
                         "FormatConditions.Delete splitting a rule into more than 128 ranges",
@@ -666,7 +663,7 @@ impl WorkbookAutomation {
                     ));
                 } else if remaining != source.areas {
                     edits.push((
-                        n as u32,
+                        source.serial.get(),
                         ConditionalChange::Update {
                             applies: applies_text(&remaining),
                             formulas: source.formulas.clone(),
@@ -680,15 +677,17 @@ impl WorkbookAutomation {
             Ok(AutoValue::Empty)
         })?;
         let (sheet, edits) = plan.ok_or_else(refused)?;
-        for (index, change) in edits {
-            self.rule_change(sheet, index, change)?;
+        for (serial, change) in edits {
+            self.rule_change(sheet, serial, change)?;
         }
         Ok(AutoValue::Empty)
     }
 
-    /// Dispatch one change to the rule at `index` as the Automation ingress.
-    pub(super) fn rule_change(&self, sheet: SheetId, index: u32, change: ConditionalChange) -> Reply {
+    /// Dispatch one change to the rule with that serial number as the Automation ingress.
+    pub(super) fn rule_change(&self, sheet: SheetId, serial: u32, change: ConditionalChange) -> Reply {
         self.with_write(|session| {
+            let index = session.host().model().definitions().conditional_rules(sheet).iter()
+                .position(|rule| rule.serial.get() == serial).ok_or_else(refused)? as u32;
             self.guard_conditional_rules(session, sheet)?;
             let revision = session.host().revision().get();
             let receipt = session.execute(SessionCommand::Command(WorkbookCommand::Conditional {

@@ -48,6 +48,26 @@ Not answered: a file whose stored definition is the unqualified `=InitialCost*2`
 
 Not changed. A `.frm` file says nothing about its encoding, and `D8 B1` is both `Ø±` in Windows-1252 and one Arabic letter in UTF-8. CalcForms takes a file that is valid UTF-8 as UTF-8, because editors and tools other than the VBA editor save it so. The bytes that it writes are right: Excel reads the file with the Windows code page and shows `Ø±0.1 mm`. Another guess would read some UTF-8 files wrong instead. A form within a workbook is not affected, because its project names the code page.
 
+## Cells and worksheets of the two later sets: no fault
+
+Reports of `codex/findings-docs` and `codex/findings-page` whose result we keep, looked at on 1 January 2027. "Recorded" means that Excel's own answer is in this repository. The others follow from how Excel is documented or known to work and were not asked again.
+
+| Report | Why it stays |
+|---|---|
+| finish-time, weekly-fee | Recorded: F2 and Enter without a change keep whole seconds and 15 digits ([formula-bar-2026-12-23](../research/formula-bar-2026-12-23/README.md)). Escape leaves the cell as it was. |
+| percent-entry | Recorded in the same place: the % that appears while typing belongs to the editor. A program or a paste that gives 12 gets 12. |
+| local-rate | Range.Value2 reads a text as US English in every region; the comma is a thousands separator there. FormulaLocal and the keyboard read the region. |
+| north-units | A reference to a table's own row gets the table's name when it is copied outside the table, so it goes on reading North. |
+| clear-branch | Go To Special with one cell selected searches the whole worksheet. |
+| february-bill | Paste Formulas pastes what the formula bar shows, constants and blanks included. |
+| second-extract | An output range that already has one heading takes that column only. |
+| refund-sign | Two positive examples fit both readings of the hyphen. Undo takes the fill back. |
+| hidden-budget, held-refund (documents), hidden-march | Paste writes into hidden rows, a cut of an area holds its hidden rows, and a filter that is applied again leaves the selection where it was. |
+| rate-filter | A list filter keeps the shown text, as the file does, so another number format needs another choice. |
+| year-bills | COUNTIF and SUMIF read a criterion that looks like a date as one, text cells too, and a date without a year is in the current year. |
+| retype-total | An entry over a spilled value is taken and the formula shows #SPILL!, recorded by the workbook fuzzer's questions. |
+| hidden-fill | Recorded (16.0.20729, 1 January 2027): Fill Down in one cell takes the row above it, also when a filter or a person hides it. Over several rows a fill leaves the filtered ones alone. |
+
 ## Reports of a newcomer with the libraries and the terminal, 1 January 2027
 
 These reports of `codex/findings-docs` describe what Excel, the programming language or a plain text does too. Nothing in DNA Calc's answers changed for them; the guides in [docs/guide/libraries](../guide/libraries/README.md), [LINUX.md](../guide/LINUX.md) and [TERMINAL_APP.md](../design/front-end/TERMINAL_APP.md) now say what to expect.

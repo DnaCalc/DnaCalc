@@ -72,6 +72,8 @@ mod cells;
 mod validation;
 pub use validation::Validation;
 mod scenario;
+mod serial;
+pub use serial::Serial;
 pub use scenario::{ScenarioInput, WorksheetScenario, WorksheetScenarios};
 mod review;
 pub use review::{

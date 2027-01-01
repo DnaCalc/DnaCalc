@@ -21691,6 +21691,40 @@ fn dc_oxh8w_43__range_auto_filter_sets_criteria() {
     ));
 }
 
+/// A sort from a header's arrow takes the place of the sort field that a macro set or read before, and `Range.Sort` leaves it
+/// (Excel 16.0.20729, 1 January 2027).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_40__sort_fields_follow_a_sort_from_the_arrow() {
+    let (host, model) = setup_session(
+        HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), HostOptions::default()).unwrap(),
+    );
+    fill(&host, (1, 1), &[&["A", "B"], &["1", "9"], &["2", "8"], &["3", "7"]]);
+    invoke_kind(&model, &range(&model, "A1:B4"), "AutoFilter", InvokeKind::Method, vec![]).unwrap();
+    let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let sort = obj(invoke(&model, &obj(invoke(&model, &sheet, "AutoFilter", vec![]).unwrap()), "Sort", vec![]).unwrap());
+    let fields = obj(invoke(&model, &sort, "SortFields", vec![]).unwrap());
+    let key = || {
+        let field = obj(invoke(&model, &fields, "Item", vec![AutoValue::I4(1)]).unwrap());
+        let key = obj(invoke(&model, &field, "Key", vec![]).unwrap());
+        (format!("{:?}", invoke(&model, &fields, "Count", vec![]).unwrap()), format!("{:?}", invoke(&model, &key, "Column", vec![]).unwrap()))
+    };
+    let only = |column: i32| (format!("{:?}", AutoValue::I4(1)), format!("{:?}", AutoValue::I4(column)));
+    invoke_kind(&model, &fields, "Add", InvokeKind::Method, vec![AutoValue::Object(range(&model, "A2:A4"))]).unwrap();
+    invoke_kind(&model, &sort, "Apply", InvokeKind::Method, vec![]).unwrap();
+    assert_eq!(key(), only(1));
+    invoke_kind(&model, &range(&model, "A1:B4"), "Sort", InvokeKind::Method, vec![AutoValue::Object(range(&model, "B1"))]).unwrap();
+    assert_eq!(key(), only(1));
+    let area = calc_host::value::GridArea::new(at(&host, 1, 1), at(&host, 4, 2)).unwrap();
+    let edits = {
+        let session = host.session.borrow();
+        let keys = [calc_host::SortKey { column: 2, descending: true }];
+        calc_host::prepare_sort_rows(session.host(), area, &keys, true, session.host().revision().get(), &Default::default()).unwrap()
+    };
+    assert!(host.session.borrow_mut().dispatch(SkinIntent::Edit { edits }).accepted());
+    assert_eq!(key(), only(2));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_43__paste_special_column_widths_and_source_theme() {

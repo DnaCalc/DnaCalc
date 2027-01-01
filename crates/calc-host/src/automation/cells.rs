@@ -92,7 +92,8 @@ impl WorkbookAutomation {
             // Merged cells go along, which the plain copy of cells knows nothing of.
             let host = session.host();
             let merged = |area: GridArea| host.merged_areas(area.sheet()).iter().any(|merge| merge.intersection(area).is_some());
-            if mode != crate::PasteMode::All || merged(from) || merged(written) {
+            let filtered = !cut && from.row_count() == 1 && crate::paste::hides_rows(host, to);
+            if mode != crate::PasteMode::All || merged(from) || merged(written) || filtered {
                 let failed = |why: String| super::clipboard::paste_failed(&format!("Range.{}", call.member.name), why);
                 let snapshot = crate::CopySnapshot::capture(host, from).map_err(|why| failed(why.to_string()))?;
                 let plan = host.prepare_range_transfer(&snapshot, to, cut, false, mode).map_err(failed)?;
@@ -773,6 +774,7 @@ impl WorkbookAutomation {
                     case_sensitive,
                     custom_orders: if custom.is_empty() { Vec::new() } else { vec![custom.clone()] },
                     texts_as_numbers: texts_as_numbers.clone(),
+                    unremembered: true,
                     ..Default::default()
                 },
             }))
