@@ -999,7 +999,12 @@ impl App {
             let _for = self.serving(window);
             self.with_shown_host(|host| host.has_pending_calculation()).unwrap_or(false)
         });
-        let rtd_inputs = addins.poll_rtd(evaluating).unwrap_or_else(|why| {
+        let all_again = windows.iter().any(|window| {
+            let _for = self.serving(window);
+            self.with_shown_host(|host| host.calculates_everything()).unwrap_or(false)
+        });
+        let polled = if all_again { Ok(Vec::new()) } else { addins.poll_rtd(evaluating) };
+        let rtd_inputs = polled.unwrap_or_else(|why| {
             eprintln!("RTD: {why}");
             Vec::new()
         });
