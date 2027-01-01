@@ -29879,6 +29879,72 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Rendered("[data-cell=B2]", true)],
     },
+    // dc-k5ldq: Slow takes half a second for each call.
+    Case {
+        name: "A Goal Seek through a slow macro function shows how far it is, can be paused and stopped, and enters what it found",
+        actions: &[
+            Action::WriteDownload("MacroSlow.xlsm", include_bytes!("../fixtures/macro-slow.xlsm")),
+            Action::UploadDownloadTo("MacroSlow.xlsm", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "MacroSlow.xlsm")),
+            Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
+            Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
+            Action::Wait(Check::Js(
+                "Guarded is chosen",
+                "document.querySelector('[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)')?.getAttribute('aria-pressed') === 'true'",
+            )),
+            Action::Keys("[data-dnacalc=macro-card] input", "\u{e00c}"),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "2\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "8")),
+            Action::Ribbon("a", &["a-w", "a-w-g"]),
+            Action::Wait(Check::Value("[data-field='goal-seek.set']", "$A$2")),
+            Action::Keys("[data-field='goal-seek.goal']", "1000"),
+            Action::Keys("[data-field='goal-seek.changing']", "A1\u{e007}"),
+            Action::Wait(Check::Rendered("[data-dialog='goal-seek-status'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::TextContains("[data-dialog='goal-seek-status']", "Goal Seeking with Cell A2, trial 3.")),
+            Action::Wait(Check::TextContains("[data-dialog='goal-seek-status']", "Each trial takes about 0.")),
+            Action::Click("[data-dnacalc=goal-seek-pause]"),
+            Action::Wait(Check::TextContains("[data-dialog='goal-seek-status']", "is paused after trial")),
+            Action::Wait(Check::Text("[data-dnacalc=goal-seek-pause]", "Continue")),
+            // Stop keeps the nearest number for OK. Cancel enters nothing.
+            Action::Click("[data-dnacalc=goal-seek-stop]"),
+            Action::Wait(Check::TextContains("[data-dialog='goal-seek-status']", "was stopped after trial")),
+            Action::Keys("[data-dialog='goal-seek-status']", "\u{e00c}"),
+            Action::Wait(Check::Rendered("[data-dialog='goal-seek-status']", false)),
+            Action::Wait(Check::Text("[data-cell=A1]", "2")),
+            Action::Ribbon("a", &["a-w", "a-w-g"]),
+            Action::Wait(Check::Value("[data-field='goal-seek.set']", "$A$2")),
+            Action::Keys("[data-field='goal-seek.goal']", "27"),
+            Action::Keys("[data-field='goal-seek.changing']", "A1\u{e007}"),
+            Action::Wait(Check::TextContains("[data-dialog='goal-seek-status']", "Goal Seeking with Cell A2 found a solution.")),
+            Action::Keys("[data-dialog='goal-seek-status']", "\u{e007}"),
+            Action::Wait(Check::Rendered("[data-dialog='goal-seek-status']", false)),
+            Action::Wait(Check::Js("A1 has the number", "Math.abs(parseFloat(document.querySelector('[data-cell=A1]').textContent) - 3) < 0.001")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
+    Case {
+        name: "What-if asks before it spends long on a slow macro function",
+        actions: &[
+            Action::WriteDownload("MacroSlow.xlsm", include_bytes!("../fixtures/macro-slow.xlsm")),
+            Action::UploadDownloadTo("MacroSlow.xlsm", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "MacroSlow.xlsm")),
+            Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
+            Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
+            Action::Wait(Check::Js(
+                "Guarded is chosen",
+                "document.querySelector('[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)')?.getAttribute('aria-pressed') === 'true'",
+            )),
+            Action::Keys("[data-dnacalc=macro-card] input", "\u{e00c}"),
+            Action::Click("[data-command='view.what-if']"),
+            Action::Wait(Check::Rendered("[data-what-if=plan]", true)),
+            Action::Click("[data-what-if=explore]"),
+            Action::Wait(Check::TextContains("[data-what-if=rest]", "The rest takes about")),
+            Action::Click("[data-what-if=patient]"),
+            Action::Wait(Check::Absent("[data-what-if=rest]")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -29891,7 +29957,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 757;
+const DIALOG_CASES: usize = 759;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -34679,4 +34745,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("views-follow", 754),
     dialog_single_case("filter-keys-behind", 755),
     dialog_single_case("recovery-two-tabs", 756),
+    dialog_single_case("goal-seek-slow", 757),
+    dialog_single_case("what-if-slow", 758),
 ];

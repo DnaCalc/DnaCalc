@@ -50,7 +50,7 @@ mod refops;
 mod run;
 
 pub use allows::Why;
-pub use slopes::{LocalSlopes, SlopeSource, SumOf, Warning};
+pub use slopes::{LocalSlopes, Part, SlopeSource, SumOf, Total, Warning};
 pub use compile::{
     CompileError, Gap, NameAnalysis, analyze_loaded_names, compile, compile_loaded,
     compile_loaded_with, compile_loaded_with_bindings, compile_loaded_with_functions, compile_with,
