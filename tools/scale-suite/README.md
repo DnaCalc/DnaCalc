@@ -8,8 +8,9 @@ See the measurements and reproduction commands for
 [blocked spills and linked arrays](WAVE.md),
 [sorting with calculated keys](RANK.md),
 [shared ranges and changing spills](INTERLEAVE.md),
-[whole-row and whole-column dependencies](SPAN.md) and
-[conditional aggregation](CRITERIA.md).
+[whole-row and whole-column dependencies](SPAN.md),
+[conditional aggregation](CRITERIA.md) and
+[GROUPBY and PIVOTBY](GROUPING.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -572,3 +573,42 @@ empty set has no average. For every pair except `-number`, append
 `-k1` to give every row the same ID. For wild, reverse, negative,
 exact and eight, also try `-k4`, `-k16`, `-k64`, `-k256` or `-k1024`. The IDs cycle
 after that many rows. Without a limit every ID is distinct.
+
+## GROUPBY and PIVOTBY
+
+```powershell
+./tools/scale-suite/run.ps1 -Grouping -Distinct '64,256,1024' -Extra '0,512,4096' -Shapes 'sum-first,sum-last,sum-switch' -Excel
+```
+
+Use N = 4–4096 distinct keys and M = 0–65536 extra rows with N × (N + M)
+at most 16,777,216. The CSV fields rows and cols carry N and M. Growth
+from zero extra rows has a timing ratio and no size exponent.
+
+The first N input rows introduce each key once. The next M repeat key 1.
+For SUM, the first amount for that key is 1 − M, then each extra row
+contributes 1. All other amounts equal their key. The formula in B1
+extracts sorted totals and adds A1. Both engines check every output for
+its row number plus A1 after calculations and each edit (1 → 2 → 1 → 2).
+DNA must publish one anchor. Excel also checks the first cell below B.
+
+| Prefix | Operation |
+| --- | --- |
+| sum, text | GROUPBY with SUM on numeric keys or fixed-width labels |
+| max | GROUPBY with MAX. All amounts equal their key |
+| pair, prefix | GROUPBY with two fields. Put a constant field after or before the numeric key |
+| pivot, across | PIVOTBY with the keys on rows or columns and a constant on the other axis. Remove headers and return a vertical result |
+| unique | SORT of UNIQUE on the numeric keys alone. This control omits the aggregation |
+
+For each prefix, add `-first`, `-second`, `-quarter`, `-half` or `-last`.
+Swap the first record with the record at that position in the first N
+(rounded up). All subsequent repeats are unchanged.
+
+* `sum-switch`, `text-switch`, `pivot-switch` include one extra candidate
+  for key 1 just after the first N. A filter admits only one candidate.
+  Changing A1 from 1 to 2 makes key 1 appear last among distinct keys
+  and adds 10,000 to its total. The formula subtracts this exact change
+  from just the first output before adding A1.
+* `sum-toggle`, `pivot-toggle`, `across-toggle` keep key 1 first. They
+  start with amounts equal to the keys. A1 = 2 includes the M repeats
+  and A1 = 1 excludes them. The formula removes the expected increase
+  of M from just the first output when included.
