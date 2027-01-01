@@ -100,10 +100,13 @@ function Read-FanPoint($Job,[string]$Line,$Threads){
         $phases[$phase]=1e6*$seconds
         if($phase -ne 'save'){$phases[$phase+'_published']=$r.($phase+'_published')}
     }
-    # The raw growth record describes the fan oracle. UNIQUE has one actual anchor.
-    if($Job.unique -and ($r.first_published -ne 1 -or $r.full_published -ne 1 -or $r.edit_published -ne 1)){
+    # The raw growth record describes the fan oracle. The spill cases have one anchor.
+    if(($Job.unique -or $Job.slice) -and ($r.first_published -ne 1 -or $r.full_published -ne 1 -or $r.edit_published -ne 1)){
         throw 'Expected one published anchor per phase'
     }
     [pscustomobject]@{shape=$Job.shape;rows=$Job.rows;cols=$Job.cols;threads=$r.threads
-        open=1e6*$r.open_s;phases=$phases;growth=$r}
+        open=1e6*$r.open_s;phases=$phases;growth=$r
+        peak_private_bytes=$r.peak_private_bytes;peak_ws_bytes=$r.peak_ws_bytes
+        before_first_peak_private_bytes=$r.before_first_peak_private_bytes
+        after_first_peak_private_bytes=$r.after_first_peak_private_bytes}
 }

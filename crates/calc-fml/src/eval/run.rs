@@ -5942,6 +5942,8 @@ mod tests {
                 let lazy = demand.is_lazy();
                 let lifted_admission = if form == FormulaForm::Dynamic {
                     Admission::Lift
+                } else if lazy && place == Place::Value {
+                    Place::Aggregate.admission()
                 } else {
                     place.admission()
                 };
