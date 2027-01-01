@@ -63,6 +63,8 @@ struct DesktopAutomationHost {
     native: Weak<calc_xll_host::XllHost>,
     session: SessionAccess,
     events: RefCell<Rc<Cell<bool>>>,
+    /// The model that it belongs to, which knows the macros of the open workbooks.
+    model: RefCell<Weak<calc_host::automation::WorkbookAutomation>>,
 }
 impl calc_object_model::profile::ApplicationHost for DesktopAutomationHost {
     /// The window the person works in, as Excel gives it; the program's first until another is active.
@@ -80,7 +82,12 @@ impl calc_object_model::profile::ApplicationHost for DesktopAutomationHost {
         name: &str,
         args: &[calc_object_model::AutoValue],
     ) -> Result<calc_object_model::AutoValue, calc_object_model::AutoError> {
-        self.application.run(name, args)
+        // A macro of an open workbook comes before what an add-in registered.
+        let model = self.model.borrow().upgrade();
+        match model.map_or(Ok(None), |model| model.run_workbook_macro(name, args))? {
+            Some(answer) => Ok(answer),
+            None => self.application.run(name, args),
+        }
     }
     fn events_enabled(&self) -> bool {
         self.events.borrow().get()
@@ -281,9 +288,11 @@ fn object_model(
         native: Rc::downgrade(&addins.native_handle()),
         session,
         events: RefCell::new(events),
+        model: RefCell::default(),
     });
     // The model joins the app's runtime and the workbook id it issued for this session (dc-7gz86).
-    let model = Rc::new(calc_host::automation::WorkbookAutomation::with_runtime(host, runtime));
+    let model = Rc::new(calc_host::automation::WorkbookAutomation::with_runtime(host.clone(), runtime));
+    host.model.replace(Rc::downgrade(&model));
     session_host.with(|held| {
         model.context_changed_from_host_in(held.host(), held.file_full_name(), Some(workbook));
     })
@@ -369,6 +378,7 @@ mod tests {
             native: std::rc::Weak::new(),
             session: SessionAccess::Session(Rc::downgrade(&session)),
             events: RefCell::new(events.clone()),
+            model: RefCell::default(),
         };
         let callback = session.borrow_mut();
         callback.workbook_events_switch().set(false);
@@ -412,6 +422,7 @@ mod tests {
                 native: std::rc::Weak::new(),
                 session: SessionAccess::Session(Rc::downgrade(session)),
                 events: RefCell::new(events),
+                model: RefCell::default(),
             }), &runtime);
             let held = session.borrow();
             model.context_changed_from_host_in(held.host(), held.file_full_name(), Some(workbook));
@@ -474,6 +485,56 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
+    /// `Application.Run` of a COM client or an add-in finds the macros of the open workbooks, as in Excel: of the
+    /// workbook that its object model is bound to and of another one.
+    #[test]
+    fn a_program_runs_the_macros_of_open_workbooks() {
+        use calc_host::automation::{HostRuntime, MadeBy};
+        use calc_object_model::{Call, Descriptor, InvokeKind, ObjectModel};
+        let shell = calc_platform_desktop::Shell::new("macro test").unwrap();
+        let document = calc_addin_host::Document { workbook: "Book1", active_sheet: None, sheets: &[] };
+        let addins = AddinHost::new(&shell, &document).unwrap();
+        let runtime = HostRuntime::thread_default();
+        let path = std::env::temp_dir().join(format!("dna-calc-program-macros-{}.xlsm", std::process::id()));
+        let source = "Public Function Twice(x)\r\nTwice = x * 2\r\nEnd Function\r\n\
+                      Public Sub Mark()\r\nThisWorkbook.Worksheets(1).Range(\"A1\").Value = 5\r\nEnd Sub\r\n";
+        let module = calc_doc::SourceModule { name: "Ours", kind: calc_doc::SourceModuleKind::Standard, source };
+        std::fs::write(&path, calc_doc::source_vba_package(&[module]).unwrap()).unwrap();
+        let grant = calc_host_vba::ProjectGrant::trust_all("the test", calc_macro_security::VbaPolicy::Full);
+        calc_host_vba::install_application_in(&runtime, calc_host_vba::ApplicationOptions {
+            max_steps: calc_host_vba::MACRO_STEPS, backend: None, loader: None, saver: None, grant: Some(grant),
+            context: Default::default(),
+        });
+        let first = blank();
+        let id = runtime.adopt(first.clone());
+        let bound = |id| hear_new_workbook(&addins, &runtime, id, MadeBy::Person).unwrap().0;
+        let model = bound(id);
+        model.register();
+        let call = |model: &calc_host::automation::WorkbookAutomation, on: &ObjectRef, name: &str, kind, args: Vec<AutoValue>| {
+            let member = Descriptor::get().member(on.interface, name, kind).unwrap();
+            model.invoke(on, &Call { interface: on.interface, member, args, lcid: 0 })
+        };
+        let Ok(AutoValue::Object(books)) = call(&model, &model.application(), "Workbooks", InvokeKind::Get, vec![]) else { panic!() };
+        call(&model, &books, "Open", InvokeKind::Method, vec![AutoValue::text(&path.display().to_string())]).unwrap();
+        let opened = runtime.active_workbook().unwrap();
+        assert_ne!(opened, id);
+        let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+        for model in [model, bound(opened)] {
+            let run = |name: &str, args: &[AutoValue]| {
+                let args = [&[AutoValue::text(name)], args].concat();
+                call(&model, &model.application(), "Run", InvokeKind::Method, args)
+            };
+            for macro_name in ["Twice", "Ours.Twice", &format!("'{name}'!Twice")] {
+                let answer = run(macro_name, &[AutoValue::R8(21.0)]);
+                assert!(matches!(answer, Ok(AutoValue::R8(42.0))), "{macro_name}: {answer:?}");
+            }
+            run("Mark", &[]).unwrap();
+            let none = run("Nowhere", &[]).unwrap_err();
+            assert!(none.description().starts_with("Cannot run the macro 'Nowhere'."), "{none:?}");
+        }
+        std::fs::remove_file(&path).unwrap();
+    }
+
     /// Native-only: drives the page's session route (the session lent mutably by
     /// `with_session_mut`) with command-context writes, then reads the workbook state back, as
     /// the engine-route `dc_piw0__excel_answers_*` tests do.
@@ -489,6 +550,7 @@ mod tests {
             native: std::rc::Weak::new(),
             session: SessionAccess::Session(Rc::downgrade(&session)),
             events: RefCell::new(events),
+            model: RefCell::default(),
         });
         let model = calc_host::automation::WorkbookAutomation::new(host);
         let call = |object: &ObjectRef, name: &str, kind: InvokeKind, args: Vec<AutoValue>| {

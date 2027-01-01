@@ -489,7 +489,12 @@ impl XllHost {
             let id = state
                 .names
                 .get(&calc_value::fold_workbook_name(name))
-                .ok_or_else(|| format!("unknown XLL command: {name}"))?;
+                .ok_or_else(|| {
+                    format!(
+                        "Cannot run the macro '{name}'. The macro may not be available in this workbook or all macros \
+                         may be disabled."
+                    )
+                })?;
             state
                 .registrations
                 .get(id)
