@@ -77,8 +77,8 @@ fn unanswered(session: &HostSession, cells: Vec<CellKey>) -> usize {
 }
 
 /// Runs the calculation of the whole workbook to its end (`ForceAll`: every formula, as Excel's
-/// full calculation does), and what the add-ins answer later: asynchronous functions, and live data until no cell that
-/// reads it shows #N/A or #GETTING_DATA any more, so a clock that never ends has its first value. The number of
+/// full calculation does), and what the add-ins answer later: asynchronous functions, and live data until it has
+/// come and no cell that reads it shows #N/A or #GETTING_DATA any more, so a clock that never ends has its first value. The number of
 /// cells that got no answer in the time there is.
 pub(crate) fn recalculate_with(
     addins: &ApplicationAddins, wait: Option<Duration>, session: &mut HostSession,
@@ -109,7 +109,7 @@ fn settle(addins: &ApplicationAddins, wait: Option<Duration>, session: &mut Host
         // Thousands of clocks always have news, and their cells may never all be answered at once.
         let late = Instant::now() >= end && calls.is_empty() && !session.has_pending_calculation();
         if (late || came.is_empty()) && (!calls.is_empty() || !session.has_pending_calculation()) {
-            let waiting = calls.len() + unanswered(session, addins.live_cells());
+            let waiting = calls.len() + unanswered(session, addins.live_cells()).max(addins.unanswered_topics());
             addins.tell_calculations(|| session.take_calculation_endings());
             if waiting == 0 || Instant::now() >= end {
                 return Ok(waiting);
@@ -795,7 +795,7 @@ pub(crate) fn provenance(value: &ProjectedValue) -> (&'static str, Option<CalcVa
         }
         ProjectedValue::Calculated { value, .. } => ("calculated", Some(value.clone()), None),
         ProjectedValue::NotModeled { refusal, .. } => {
-            ("not-modelled", None, Some(refusal.to_string()))
+            ("not-modelled", None, Some(calc_host::calculation_reason(refusal)))
         }
         ProjectedValue::Stale(stale) => ("stale", None, Some(format!("{stale:?}"))),
     }

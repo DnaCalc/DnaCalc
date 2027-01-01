@@ -726,6 +726,22 @@ End Sub"#,
     assert_eq!(code, 0, "{report}");
     assert_eq!(report["calculated"], 1);
 
+    // The same add-in as Excel's own manifests have it, by web addresses, and in the .zip that is given to others.
+    let folder = PathBuf::from(temp("office-addin-web"));
+    std::fs::create_dir_all(&folder).unwrap();
+    for name in ["Probe.js", "Probe.json"] {
+        std::fs::copy(addin.join(name), folder.join(name)).unwrap();
+    }
+    let local = std::fs::read_to_string(manifest).unwrap();
+    let web = local.replace("DefaultValue=\"Probe.", "DefaultValue=\"https://localhost:3000/addin/Probe.");
+    assert_ne!(local, web, "{local}");
+    std::fs::write(folder.join("manifest.xml"), &web).unwrap();
+    for source in [folder.join("manifest.xml"), addin.join("probe.zip")] {
+        let (report, code, text) = dnacalc(&["recalc", &saved, "--addin", source.to_str().unwrap(), "--macro-level", "guarded", "--json"]);
+        assert_eq!((code, &report["calculated"]), (0, &Value::from(1)), "{text}");
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+
     for args in [
         vec!["recalc", &saved, "--addin", "missing.js"],
         vec!["serve", "--addin", "missing.js"],
@@ -1087,6 +1103,12 @@ fn get_gives_formula_cached_and_calculated_values() {
     assert_eq!(a1["value"]["value"], -2.5);
     assert_eq!(a1["provenance"], "calculated");
     assert_eq!(report["cells"][1]["provenance"], "empty");
+    // A cell that could not be calculated is told by the exit code too, as by the commands that save.
+    let book = temp("get-refused.xlsx");
+    let (_, code, text) = dnacalc(&["set", &inbook("dna-simple.xlsm"), "B1", "=STOCKHISTORY(\"MSFT\",1)", "B2", "=1/0", "--out", &book]);
+    assert_eq!(code, 1, "{text}");
+    assert_eq!(dnacalc(&["get", &book, "B2", "--json"]).1, 0, "an error of Excel's is a value");
+    assert_eq!(dnacalc(&["get", &book, "B1", "B2", "--json"]).1, 1);
 }
 
 /// The lines `git diff` compares (dc-oknmw.2): what the file holds, with no calculation, and the module's code.
@@ -2976,6 +2998,8 @@ fn the_first_addins_of_the_linux_guide() {
     let csharp = "csharp/bin/Release/net10.0/packed/FirstAddIn.xll";
     let values = run(csharp, &["set", source, "Z1", "=SUM(SHARES({1,3}))", "Z2", "=SLOW_TWICE(21)"]);
     assert_eq!(json!(values), json!([1.0, 42.0]));
+    // A formula that catches the #N/A which stands there until the value comes is waited for too.
+    assert_eq!(json!(run(csharp, &["set", source, "Z2", "=IFERROR(SLOW_TWICE(21),0)"])), json!([42.0]));
     assert_eq!(json!(run(csharp, &["run", source, "--macro", "WriteReport", "B4"])), json!([6.5]));
     let python = "python/Prices.xll";
     let sorted = "=TEXTJOIN(\",\",FALSE,SORTED_COLUMNS({3;1;2}))";
@@ -3185,6 +3209,14 @@ fn print_says_what_it_needs() {
         assert!(code == 2 && text.contains(said), "{args:?}: {text}");
     }
     assert!(!Path::new(&out).exists());
+}
+
+/// A conditional format whose formula cannot be calculated may leave out a color or a word, so the print says so.
+#[test]
+fn print_says_which_conditional_format_it_could_not_calculate() {
+    let book = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/undecided-format.xlsx");
+    let (report, code, text) = dnacalc(&["print", book, "--out", &temp("undecided.pdf"), "--json"]);
+    assert_eq!((code, &report["conditional_formats_not_calculated"]), (1, &serde_json::json!(["Requests!A1"])), "{text}");
 }
 
 /// A sheet longer than the print preview takes (dc-bh2hz).
@@ -3524,16 +3556,33 @@ fn set_reads_a_linked_workbook_that_is_not_open() {
     let [source, own, next] = ["prices.xlsx", "summary.xlsx", "next.xlsx"].map(|name| folder.join(name).to_string_lossy().into_owned());
     std::fs::write(&source, calc_host::blank_package()).unwrap();
     std::fs::write(&own, calc_host::blank_package()).unwrap();
-    let (report, code, text) = dnacalc(&["set", &source, "A1", "7", "A3", "31", "--out", &source]);
+    let (report, code, text) = dnacalc(&["set", &source, "A1", "7", "A3", "31", "--out", &source, "--json"]);
     assert_eq!(code, 0, "{report} {text}");
-    let (report, code, text) = dnacalc(&["set", &own, "A1", "=[prices.xlsx]Sheet1!A1", "--out", &next]);
-    assert_eq!((code, &report["cells"][0]["value"]), (0, &serde_json::json!(7.0)), "{text}");
-    let (report, _, text) = dnacalc(&["set", &next, "B1", "=[prices.xlsx]Sheet1!A3"]);
-    assert_eq!(report["cells"][0]["value"], serde_json::json!(31.0), "{text}");
+    let (report, code, text) = dnacalc(&["set", &own, "A1", "=[prices.xlsx]Sheet1!A1", "--out", &next, "--json"]);
+    assert_eq!((code, &report["cells"][0]["value"]["value"]), (0, &serde_json::json!(7.0)), "{text}");
+    let (report, _, text) = dnacalc(&["set", &next, "B1", "=[prices.xlsx]Sheet1!A3", "--json"]);
+    assert_eq!(report["cells"][0]["value"]["value"], serde_json::json!(31.0), "{text}");
     assert_eq!(report["notice"], Value::Null);
     std::fs::remove_file(&source).unwrap();
-    let (report, _, text) = dnacalc(&["set", &next, "B1", "=[prices.xlsx]Sheet1!A3"]);
-    assert!(report["cells"][0].to_string().contains("#REF!"), "{text}");
+    let (report, _, text) = dnacalc(&["set", &next, "B1", "=[prices.xlsx]Sheet1!A3", "--json"]);
+    assert!(report["cells"][0]["value"]["value"] == "Ref", "{text}");
     assert!(report["notice"].as_str().is_some_and(|notice| notice.contains("Open prices.xlsx")), "{text}");
     std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Binding gives the file anchors and changes nothing else: the results of a manual workbook stay as they were saved
+/// (B1 of North is out of date in this one). A name of one worksheet is bound by its sheet and name.
+#[test]
+fn bind_leaves_the_results_and_takes_a_name_of_one_sheet() {
+    let book = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/manual-rates.xlsx");
+    let bound = temp("bound-rates.xlsx");
+    let (report, code, text) = dnacalc(&["skin", "bind", book, "South!Rate", "South!A1", "--out", &bound, "--json"]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(report["bound"].as_array().map(Vec::len), Some(2), "{report}");
+    let (_, _, before) = dnacalc(&["text", book]);
+    let (_, _, after) = dnacalc(&["text", &bound]);
+    assert!(before.contains("North!B1 =A1*10\t10"), "{before}");
+    assert_eq!(before, after);
+    let (_, code, text) = dnacalc(&["skin", "bind", book, "Rate", "--out", &bound]);
+    assert!(code == 2 && text.contains("sheet"), "{text}");
 }

@@ -104,7 +104,13 @@ impl WorkbookAutomation {
                     let font = super::font::cell_font(host, host.cell_style(at))?;
                     let table = tables.look(host, at).map(|style| dressed(host, at, style)).transpose()?;
                     // A rule that sets one of the two leaves the other to the table.
-                    let rule = formats.look(host, at).map(|look| match &table {
+                    let undecided = formats.refused();
+                    let look = formats.look(host, at);
+                    if formats.refused() != undecided {
+                        // The colour of a cell can be the answer to a question, so no answer is better than the wrong one.
+                        return Err(AutoError::not_modelled("DisplayFormat of a cell whose conditional format has a formula that could not be calculated", "dc-3zb90"));
+                    }
+                    let rule = look.map(|look| match &table {
                         Some(table) => CellLook { bold: look.bold.or(table.bold), italic: look.italic.or(table.italic), ..look },
                         None => look,
                     });

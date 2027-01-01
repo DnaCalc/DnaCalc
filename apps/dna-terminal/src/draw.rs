@@ -7,7 +7,7 @@ use crate::sheet::{ABOVE, BELOW, Column, Layout};
 use crate::window::Window;
 use calc_skin::address::{address, column_letters};
 use calc_skin::grid::{Area, Key, Sheet};
-use calc_skin::{WorkbookCell, WorkbookSummary};
+use calc_skin::{Provenance, WorkbookCell, WorkbookSummary};
 use dna_skin_runtime::client::{Client, Seam};
 use dna_skin_runtime::movement::merge_at;
 use ratatui::Frame;
@@ -78,6 +78,8 @@ fn over(window: &Window, frame: &mut Frame, mut caret: Option<(u16, u16)>) {
                 format!("{}  {}", address(write.at.2, write.at.3), write.after.as_deref().unwrap_or("(empty)"))
             }).collect();
         }
+        // A message of a validation rule can take several lines.
+        let lines: Vec<String> = lines.iter().flat_map(|line| crate::app::wrapped(line, (area.width - 4).min(64) - 4)).collect();
         let inside = boxed(out, area, "Enter applies this change, Esc leaves it", lines.len() as u16);
         for (line, y) in lines.iter().zip(inside.top()..inside.bottom()) {
             put(out, inside.x, y, inside.width, line, Style::new());
@@ -350,8 +352,10 @@ fn entry_in_cell(window: &Window, out: &mut Buffer, layout: &Layout, width: u16)
 
 /// The tabs that fit, the active one among them: the sheet, where its tab starts and its text.
 fn tabs(book: &WorkbookSummary, active: Option<Sheet>, width: u16) -> Vec<(Sheet, u16, String)> {
-    let all: Vec<(Sheet, String)> = book.sheets.iter().filter(|sheet| sheet.visible && sheet.worksheet)
-        .map(|sheet| (sheet.sheet, format!(" {} ", sheet.name))).collect();
+    let all: Vec<(Sheet, String)> = book.sheets.iter()
+        // A hidden sheet that Go To led to has its tab for as long as it shows.
+        .filter(|sheet| (sheet.visible && sheet.worksheet) || Some(sheet.sheet) == active)
+        .map(|sheet| (sheet.sheet, format!(" {}{} ", sheet.name, if sheet.visible { "" } else { " (hidden)" }))).collect();
     let on = all.iter().position(|(sheet, _)| Some(*sheet) == active).unwrap_or(0);
     let mut first = 0;
     while first < on && all[first..=on].iter().map(|(_, text)| text.width() + 1).sum::<usize>() > usize::from(width) {
@@ -408,7 +412,14 @@ fn status_bar(window: &Window, out: &mut Buffer, width: u16, y: u16) {
         }
     });
     let mode = window.mode().label();
-    let said = window.peek(|client| Some(client.notice()).filter(|notice| !notice.is_empty()).or(client.application_status()).map(str::to_owned));
+    let said = window.peek(|client| Some(client.notice()).filter(|notice| !notice.is_empty()).or(client.application_status()).map(str::to_owned))
+        .or_else(|| {
+            let at = window.active().filter(|_| !window.in_app())?;
+            window.cells().iter().find(|cell| cell.at == at).and_then(|cell| match &cell.shown.provenance {
+                Provenance::Refused { reason, .. } => Some(format!("{}: {reason}", address(at.2, at.3))),
+                _ => None,
+            })
+        });
     if right.is_empty() && said.is_none() {
         right.push(if window.mode().editing() { "Enter commits  Esc cancels" } else { "/ commands  F1 keys" }.into());
     }
@@ -456,7 +467,11 @@ fn question(window: &Window, out: &mut Buffer, area: Rect, ask: &Ask) -> Option<
             let inside = boxed(out, area, "Commands: type to find, Enter runs", area.height.saturating_sub(6).min(15));
             let x = put(out, inside.x, inside.y, inside.width, text, Style::new().add_modifier(Modifier::BOLD));
             if found.is_empty() {
-                put(out, inside.x, inside.y + 1, inside.width, "No command has these words.", QUIET);
+                let known = window.unavailable(text);
+                let none = ["No command has these words.".to_owned()];
+                for (line, y) in (if known.is_empty() { &none[..] } else { &known[..] }).iter().zip(inside.y + 1..inside.bottom()) {
+                    put(out, inside.x, y, inside.width, line, QUIET);
+                }
             }
             let below = Rect { y: inside.y + 1, height: inside.height - 1, ..inside };
             list(out, below, Some(*selected), found.into_iter().map(|found| (found.label, found.keys)).collect());

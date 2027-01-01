@@ -736,9 +736,9 @@ impl WorkbookAutomation {
                     rows.push((area.first(), order_a == 2));
                 }
                 // Columns have no header: xlYes changes nothing (Excel 16.0.20729).
-                let edits = crate::sort_columns::prepare(session.host(), area, &rows, false)
+                let (edits, from) = crate::sort_columns::prepare(session.host(), area, &rows, false)
                     .map_err(|why| super::mutation::refused_edit(why, OWNER))?;
-                return Ok(SessionCommand::Edit { edits });
+                return Ok(SessionCommand::EditFrom { edits, sources: vec![from] });
             }
             let header = table_header || match header {
                 0 => guess_sort_header(session.host(), area)?,

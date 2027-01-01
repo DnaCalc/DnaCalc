@@ -313,7 +313,7 @@ All behaviour described here is verified from the application code (`apps/dna-ca
 - **Drop-down list:** `Alt+Down` or clicking `▼` opens the listbox (up to `32,767` items); `ArrowUp`/`ArrowDown`/`Home`/`End` move selection; `Enter` or click enters the value; `Escape` or `Tab` closes without entering.
 - **Entry alerts (`Stop`, `Warning`, `Information`):**
   - **Stop:** Rejects invalid single-cell or `Ctrl+Enter` range edits (up to `10,000` cells) with `Retry` (keeps and focuses draft) and `Cancel entry`.
-  - **Warning / Information:** Pauses before committing and presents `Keep entry` (undoable commit), `Edit entry` (Warning only), and `Cancel entry` / `Escape`.
+  - **Warning / Information:** The entry waits above the cells with the message of the rule. `Apply` keeps it, as one step of Undo, and `Cancel` or `Escape` drops it.
 - **Validation audit:** **Circle Invalid Data** / **Clear circles** in **Manage Rules & review** checks up to `10,000` cells on the active sheet, draws red circles (`data-dnacalc="validation-invalid"`) that update automatically as cells are edited/undone (view-only, not saved to XLSX), and lists up to 50 clickable invalid addresses.
 
 ### Differences from Excel today

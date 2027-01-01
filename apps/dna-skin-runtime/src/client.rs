@@ -1438,8 +1438,14 @@ impl Client {
             Some(edit) if edit.text != text => {
                 edit.text = text;
                 edit.copied_value = None;
+                // What the workbook asked was about the text before.
+                let seam = matches!(&self.seam, Some((Seam::Review(_), _, Submission::Draft)));
+                if seam {
+                    self.seam = None;
+                }
                 Changes {
                     edit: true,
+                    seam,
                     ..Changes::default()
                 }
             }
@@ -1614,6 +1620,10 @@ impl Client {
         let Some(edit) = self.edit.clone() else {
             return Changes::default();
         };
+        // The same entry once more accepts what its review says.
+        if matches!(&self.seam, Some((Seam::Review(_), _, Submission::Draft))) {
+            return self.apply_review();
+        }
         if !matches!(self.seam(), Seam::Idle | Seam::Queued) {
             return Changes::default();
         }
@@ -3020,7 +3030,13 @@ mod tests {
         client.deliver(reply(request, preview(&["Closes a cycle"], None)));
         assert!(matches!(client.seam(), Seam::Review(p) if p.warnings == ["Closes a cycle"]));
         assert!(sent(&mut client).is_empty(), "nothing commits unasked");
-        client.apply_review();
+        // Another text is another entry, with a preview of its own. The same one again is a yes.
+        client.edit_text("=A3".into());
+        assert_eq!(client.seam(), &Seam::Idle);
+        client.commit_edit();
+        let request = sent(&mut client).pop().unwrap().0;
+        client.deliver(reply(request, preview(&["Closes a cycle"], None)));
+        client.commit_edit();
         assert!(matches!(
             sent(&mut client).pop().unwrap().1,
             WorkbookRequest::Commit(_)

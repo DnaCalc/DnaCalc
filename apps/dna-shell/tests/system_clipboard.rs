@@ -853,16 +853,19 @@ fn grouped_copy_keeps_each_sheets_source_and_undo_restores_both_destinations() {
     select_source();
     assert!(page.press("Ctrl+C", Focus::Stage));
     assert_eq!(held.borrow().as_ref(), Some(&text));
-    // Changing only the inactive member must not mix two different groups.
+    // Of copied worksheets with another between them, the first goes to every selected one (Excel 16.0.20729).
     session.group_worksheets(vec![active, gap]);
     session.select_cell(at(active, 3, 3));
     page.settle();
-    let unchanged = session.stamp().unwrap().model;
     paste(&page, &text);
-    assert_eq!(session.stamp().unwrap().model, unchanged);
-    assert_eq!(page.shown(at(active, 3, 3)), "");
-    assert_eq!(page.shown(at(gap, 3, 3)), "");
+    for sheet in [active, gap] {
+        assert_eq!((page.shown(at(sheet, 3, 3)), page.shown(at(sheet, 3, 4))), ("20".into(), "60".into()), "{:?}", session.last_refusal());
+    }
     assert_eq!(page.shown(at(original, 3, 3)), "old");
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    for sheet in [active, gap] {
+        assert_eq!(page.shown(at(sheet, 3, 3)), "");
+    }
     session.group_worksheets(members.to_vec());
     page.settle();
     let before = session.stamp().unwrap().model.0;

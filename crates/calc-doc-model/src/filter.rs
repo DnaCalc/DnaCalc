@@ -104,6 +104,47 @@ impl FilterOperator {
         }
     }
 }
+/// What the rows of a color or icon key of a sort show. Colors are texts such as `#FF0000`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum SortMark {
+    /// This fill, a conditional one included, or none.
+    Fill(Option<String>),
+    /// This font color, a conditional one included.
+    Font(Option<String>),
+    /// The icon of a conditional format: the name of its set and its place there, from zero.
+    Icon(Option<(String, usize)>),
+}
+
+/// A key of the last sort that a table or a filter remembers, for Reapply.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct SortedKey {
+    /// Counted from the table's first column, or from the first of the worksheet for its own filter.
+    pub column: u32,
+    /// From high to low.
+    pub descending: bool,
+    /// The texts of a custom list in their order; empty without one.
+    pub list: Vec<String>,
+    /// The color or icon that it looks at instead of values.
+    pub mark: Option<SortMark>,
+    /// Upper case counts. The same for all keys of a sort.
+    pub case_sensitive: bool,
+    /// Texts that read as numbers count as those.
+    pub texts_as_numbers: bool,
+}
+
+impl SortedKey {
+    /// A key that compares the values.
+    pub fn values(column: u32, descending: bool) -> Self {
+        Self { column, descending, ..Self::default() }
+    }
+
+    /// Whether the file's record of a sort is written for this key. Not for a color or an icon, whose record names a
+    /// differential format, nor for texts as numbers.
+    pub fn in_files(&self) -> bool {
+        self.mark.is_none() && !self.texts_as_numbers
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct AutoFilter {
     pub area: GridArea,
@@ -112,8 +153,8 @@ pub struct AutoFilter {
     /// Absolute worksheet column numbers, independent of the selected cell.
     pub columns: BTreeMap<u32, FilterCriteria>,
     pub filtered_rows: BTreeSet<u32>,
-    /// The columns the list was last sorted by, the first key first, and whether from high to low.
-    pub sorted: Vec<(u32, bool)>,
+    /// The list's last sort, the first key first.
+    pub sorted: Vec<SortedKey>,
     /// The columns whose arrow a macro took away (`VisibleDropDown`).
     pub hidden_buttons: BTreeSet<u32>,
     /// The columns without an arrow because their header is merged with the one before.
@@ -161,7 +202,10 @@ impl AutoFilter {
             .into_iter()
             .filter_map(|(column, criteria)| Some((place(column)?, criteria)))
             .collect();
-        self.sorted = self.sorted.iter().filter_map(|&(column, descending)| Some((place(column)?, descending))).collect();
+        self.sorted = std::mem::take(&mut self.sorted)
+            .into_iter()
+            .filter_map(|key| Some(SortedKey { column: place(key.column)?, ..key }))
+            .collect();
         for buttons in [&mut self.hidden_buttons, &mut self.merged_buttons] {
             *buttons = buttons.iter().filter_map(|&column| place(column)).collect();
         }

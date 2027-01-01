@@ -171,6 +171,20 @@ def dates_before_march_1900_and_from_1904(engine):
         assert macs.DAY(DATE(2026, 12, 31)) == 31 and macs.DAY(macs.TODAY()) == 31 and macs.YEAR(macs.NOW()) == 2026
 
 
+def a_date_of_a_function_is_the_same_day_in_a_workbook_from_1904(engine):
+    @engine.function
+    def FELLDUE():
+        return DATE(2026, 12, 31)
+
+    @engine.function
+    def FIRSTOFYEAR(day: datetime.date):
+        return day.replace(month=1, day=1)
+    book = engine.new_workbook()
+    book.application.ActiveWorkbook.Date1904 = True
+    book["A1"], book["A2"], book["A3"] = '=TEXT(FELLDUE(),"yyyy-mm-dd")', '=TEXT(FIRSTOFYEAR(FELLDUE()),"yyyy-mm-dd")', "=FELLDUE()-DATE(2026,12,31)"
+    assert book["A1:A3"] == [["2026-12-31"], ["2026-01-01"], [0]]
+
+
 def the_last_comma_counts(engine):
     codes, prices = [100, 200, 300], [5, 6, 7]
     assert engine.MATCH(250, codes) == 2
@@ -248,6 +262,53 @@ def two_open_workbooks_of_one_name_are_told_apart(engine):
         books = book.application.Workbooks
         refused(lambda: books.get("Item", "Sales.xlsx"), "whole path")
         assert books.get("Item", paths[1]).FullName == paths[1]
+
+
+def arguments_are_given_by_name(engine):
+    from dnacalc import functions
+    assert abs(engine.PMT(rate=0.01, nper=12, pv=-1000) - 88.84878867834168) < 1e-9
+    assert engine.XLOOKUP("x", ["a"], [1], if_not_found="none", match_mode=0) == "none"
+    assert functions.ROUND(2.5, num_digits=0) == 3
+    # One left out on the way is missing, as between two commas.
+    assert engine.PMT(0.01, 12, -1000, type=1) == engine.PMT(0.01, 12, -1000, Missing, 1)
+    refused(lambda: engine.PMT(0.01, periods=12), "PMT has no argument 'periods'", "nper", of=TypeError)
+    refused(lambda: engine.PMT(0.01, rate=0.02), "two values", of=TypeError)
+
+
+def a_color_that_could_not_be_decided_is_not_given(engine):
+    book = engine.new_workbook()
+    sheet = book.application
+    sheet.get("Range", "A1").FormatConditions.call("Add", 2, Missing, '=STOCKHISTORY("MSFT",46000)>1').Interior.Color = 255
+    sheet.get("Range", "A2").FormatConditions.call("Add", 2, Missing, "=TRUE").Interior.Color = 255
+    refused(lambda: sheet.get("Range", "A1").DisplayFormat.Interior.Color, "could not be calculated")
+    assert sheet.get("Range", "A2").DisplayFormat.Interior.Color == 255
+
+
+def a_shown_number_format_is_given_in_the_regions_own_words(_):
+    with Engine(locale="de-DE") as german:
+        book = german.new_workbook()
+        book["B1"] = 150.0
+        cell = book.application.get("Range", "B1")
+        cell.FormatConditions.call("Add", 2, Missing, "=B1>100").NumberFormat = '"EUR "0.00'
+        assert (cell.DisplayFormat.NumberFormat, cell.DisplayFormat.NumberFormatLocal) == ('"EUR "0.00', '"EUR "0,00')
+
+
+def the_last_failure_is_none_before_there_was_one(engine):
+    assert engine.failure is None
+
+    @engine.function
+    def HALF(score: float):
+        return 1 / score
+    book = engine.new_workbook()
+    book["A1"], book["A2"] = "=HALF(2)", "=HALF(0)"
+    assert book["A1"] == 0.5 and book["A2"] == CellError.DIV and isinstance(engine.failure, ZeroDivisionError)
+
+
+def a_spill_is_read_by_its_first_cell(engine):
+    book = engine.new_workbook()
+    book["D1"] = "=SEQUENCE(2,2)"
+    assert book["D1#"] == [[1, 2], [3, 4]] and book["Sheet1!D1#"] == book["D1:E2"]
+    refused(lambda: book["A1#"], "fills no others")
 
 
 if __name__ == "__main__":

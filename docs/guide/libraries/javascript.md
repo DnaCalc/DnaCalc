@@ -14,7 +14,7 @@ npm install ./dnacalc-*.tgz
 |---|---|---|
 | `dnacalc/functions` | the functions | 4 MB |
 | `dnacalc/formulas` | also formulas | 7 MB |
-| `dnacalc` | also workbooks | 44 MB |
+| `dnacalc` | also workbooks | 67 MB |
 
 A server that compresses files sends about a third of that. In a page, import the smallest that does the work.
 

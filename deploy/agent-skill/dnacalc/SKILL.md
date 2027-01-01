@@ -34,8 +34,8 @@ meant to work on every platform. Decide first which of these a request is:
 
 ## Workbook files
 
-`dnacalc` opens a workbook with DNA Calc's own calculation engine. Every command takes `--json` for one JSON document on standard
-output. `dnacalc --help` lists all options.
+`dnacalc` opens a workbook with DNA Calc's own calculation engine. Every command that reads or changes a file takes `--json` for one JSON
+document on standard output. `dnacalc --help` lists all options.
 
 | To | Run |
 |---|---|
@@ -87,5 +87,5 @@ diff <(dnacalc text old.xlsx) <(dnacalc text book.xlsx)
 
 ## More than cells
 
-`dnacalc` runs macros and does not show or change their code. For VBA, for views of a workbook, for how one Excel function behaves, and for
+`dnacalc text` lists the code of the macros, so the Git comparison above shows it too; no command changes it. For VBA, for views of a workbook, for how one Excel function behaves, and for
 working in the workbook a person has open, read <https://dnacalc.com/help/agents/index.md>. It says which tool does what.
