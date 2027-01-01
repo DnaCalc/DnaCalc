@@ -9679,6 +9679,10 @@ fn read_certificate(
         reads.omitted_name_invocations = local.effects.omitted_name_invocations();
     }
     if matches!(state.bindings.get(&node),Some(Binding::Placed(instance,_)) if instance.plan().has_user_calls() || instance.plan().has_names())
+        // SUMIF with a sum range smaller than its range asks for it too, until an evaluation finds another shape.
+        || local.effects.volatile()
+        || state.volatile.contains(&node)
+            && !matches!(state.bindings.get(&node),Some(Binding::Placed(instance,_)) if instance.plan().volatile())
     {
         reads.udf_volatility = Some(local.effects.volatility());
     }

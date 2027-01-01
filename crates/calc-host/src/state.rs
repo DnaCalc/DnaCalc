@@ -342,6 +342,9 @@ pub struct HostState {
     pub(crate) calculation_cancelled: bool,
     pub(crate) calc_events: Vec<calc_engine::CalcEvent>,
     pub(crate) called_values: std::cell::RefCell<crate::conditional::CalledValues>,
+    /// What `Worksheet.EnableSelection` keeps a person from selecting while a sheet is protected: locked cells, and
+    /// unlocked ones. No file keeps it. The last says that it was set while the sheet was protected.
+    pub(crate) unselectable: std::cell::RefCell<std::collections::BTreeMap<SheetId, ([bool; 2], bool)>>,
     /// The revision the last published generation calculated; `None` before the first.
     pub(crate) published: Option<AuthoredRevision>,
     /// The last edit changed only looks, so the formulas that call a volatile function wait for the next entry even
@@ -376,6 +379,9 @@ pub struct HostState {
     /// Each sheet's last row with an input before the edit of this revision cleared or deleted it: the calculation the
     /// edit starts still takes it for the sheet's last used row (see [`HostState::keep_last_rows`]).
     pub(crate) last_rows_before: Option<(calc_doc_model::AuthoredRevision, BTreeMap<SheetId, u32>)>,
+    /// The definitions before the edit of this revision, which hid, showed or filtered rows: the calculation the edit
+    /// starts still takes the rows hidden there as used (see [`HostState::keep_hidden_rows`]).
+    pub(crate) rows_before: Option<(calc_doc_model::AuthoredRevision, Arc<calc_doc_model::Definitions>)>,
     /// The sheets whose last rows were cleared or deleted since the file was opened. Empty rows the file held count
     /// for the last used row no more.
     pub(crate) last_rows_cleared: BTreeSet<SheetId>,
@@ -967,6 +973,7 @@ impl HostState {
             resume_requested: false,
             calc_events: Vec::new(),
             called_values: Default::default(),
+            unselectable: Default::default(),
             published: None,
             volatile_rests: false,
             last_failure: None,
@@ -977,6 +984,7 @@ impl HostState {
             clock: None,
             axis_edits: Vec::new(),
             last_rows_before: None,
+            rows_before: None,
             last_rows_cleared: BTreeSet::new(),
             moves: Vec::new(),
             file: None,
@@ -1493,7 +1501,8 @@ impl HostState {
         }
         let definitions = self.model.definitions();
         let full = GridArea::full_sheet(sheet);
-        for array in definitions.arrays_meeting(full) {
+        // A dynamic array's own area is the one its file had; its spill below says what it fills now.
+        for array in definitions.arrays_meeting(full).filter(|array| array.kind() == calc_doc_model::ArrayKind::Legacy) {
             let area = array.area();
             take(
                 area.first().row(),
@@ -1548,7 +1557,7 @@ impl HostState {
     /// hiding of rows only with `heights`.
     pub(crate) fn extent_used(&self, sheet: SheetId, whole_columns: bool, heights: bool) -> Option<GridArea> {
         let formatted =
-            crate::facts::extent_of_formats(&self.model, self.loaded.sheet(sheet), &self.axis_edits, sheet, whole_columns, heights, true);
+            crate::facts::extent_of_formats(&self.model, self.loaded.sheet(sheet), &self.axis_edits, sheet, whole_columns, heights);
         let held = self.used_area(sheet);
         if held.is_none() && formatted == crate::facts::FormattedExtent::default() {
             return None;
@@ -1586,10 +1595,20 @@ impl HostState {
 
     /// `corner`, back past hidden rows and columns, or on to the first visible one.
     fn back_to_visible(&self, corner: CellKey) -> Option<CellKey> {
+        self.to_visible(corner, true)
+    }
+
+    /// `corner`, on to the first visible row and column. Where all are hidden it stays.
+    pub(crate) fn on_to_visible(&self, corner: CellKey) -> Option<CellKey> {
+        self.to_visible(corner, false)
+    }
+
+    fn to_visible(&self, corner: CellKey, back: bool) -> Option<CellKey> {
         let sheet = corner.sheet();
         let layout = self.sheet_geometry(sheet)?;
         let visible = |at: u32, last: u32, hidden: &dyn Fn(u32) -> bool| {
-            (1..=at).rev().chain(at + 1..=last).find(|index| !hidden(*index)).unwrap_or(at)
+            let before = if back { at } else { 0 };
+            (1..=before).rev().chain(before.max(at - 1) + 1..=last).find(|index| !hidden(*index)).unwrap_or(at)
         };
         let full = GridArea::full_sheet(sheet).last();
         let row = visible(corner.row(), full.row(), &|row| {
@@ -1856,7 +1875,8 @@ impl HostState {
                 .filter(|t| t.area.sheet() == sheet)
                 .map(|t| t.area),
         );
-        areas.extend(definitions.arrays_meeting(full).map(|array| array.area()));
+        let legacy = definitions.arrays_meeting(full).filter(|array| array.kind() == calc_doc_model::ArrayKind::Legacy);
+        areas.extend(legacy.map(|array| array.area()));
         areas.extend(
             definitions
                 .data_tables()
