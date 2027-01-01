@@ -569,8 +569,8 @@ End Function"#,
     }
 }
 
-/// Native-only: runs a Linux serve process with a disposable settings directory.
-#[cfg(target_os = "linux")]
+/// Native-only: runs a Linux or Mac serve process with a disposable settings directory.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn served_vba_addins_share_the_linux_settings_store() {
     use std::{
