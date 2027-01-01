@@ -24,7 +24,7 @@ fn take_links_in(session: &mut HostSession) -> bool {
 }
 
 /// Calculates what waits, up to an answer from outside. Whether anything did.
-fn calculate_to_the_end(session: &mut HostSession) -> bool {
+pub(crate) fn calculate_to_the_end(session: &mut HostSession) -> bool {
     let waits = session.has_pending_calculation();
     while session.has_pending_calculation()
         && matches!(session.advance_calculation(), crate::HostProgress::Calculating { .. } | crate::HostProgress::Published(_))
@@ -101,6 +101,15 @@ impl WorkbookAutomation {
     /// The same for the other open workbooks: a link of workbook `own` can go through them, and through more than one.
     fn follow_links_beside(&self, own: u64) {
         let runtime = self.runtime();
+        // A macro asks at each of its calls, and each workbook looks at all others: once is enough until one changes.
+        let states = || -> Option<Vec<crate::open_books::BookState>> {
+            let state = |session: &HostSession| (session.file_full_name().to_owned(), session.host().revision(), session.host().engine.result_view());
+            runtime.open_beside(None).iter().map(|book| book.look(state).map(|(name, revision, results)| (book.id, name, revision, results))).collect()
+        };
+        let now = states();
+        if now.is_some() && runtime.open_providers.settled.borrow().as_ref().is_some_and(|(of, then)| *of == own && Some(then) == now.as_ref()) {
+            return;
+        }
         let mut linked = runtime.open_beside(Some(own));
         linked.retain(|book| runtime.open_providers.has_links(book.id));
         // Each round takes a value one workbook further. Those that read each other end with the last round.
@@ -116,6 +125,8 @@ impl WorkbookAutomation {
                 break;
             }
         }
+        let behind = linked.iter().any(|book| book.look(HostSession::links_behind) != Some(false));
+        *runtime.open_providers.settled.borrow_mut() = if behind { None } else { states().map(|now| (own, now)) };
     }
 
     /// Runs `enter` with the files that this macro may read at hand, for the workbooks its formulas name.

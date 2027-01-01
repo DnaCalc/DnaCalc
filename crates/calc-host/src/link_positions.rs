@@ -22,18 +22,39 @@ pub(crate) struct Position {
 pub(crate) struct Positions {
     held: BTreeMap<u64, Rc<Position>>,
     last: BTreeMap<u32, u64>,
-    origins: HashMap<(u32, Place), Vec<Origin>>,
+    /// The links that the look under way has come to, with the states that the formulas are written for since.
+    pub(crate) come_to: BTreeMap<u32, u64>,
+    origins: HashMap<Place, Vec<Origin>>,
 }
 
-/// A formula or name as it was written for an earlier state of the workbook that it reads. Once a row is deleted there,
+/// A formula or name as it was written for an earlier state of the workbooks that it reads. Once a row is deleted there,
 /// what follows from it no longer tells where the row was, so when Undo brings the row back the formula is written
 /// anew from here.
 #[derive(Debug)]
 struct Origin {
-    position: Rc<Position>,
+    /// The states of all the links that it reads.
+    positions: BTreeMap<u32, Rc<Position>>,
     formula: FormulaText,
     /// What it became. When the place holds something else, a person or program changed it since.
     now: FormulaText,
+    /// What had moved in this workbook when the place, `formula` and `now` were written down.
+    own: Rc<Vec<StructuralEdit>>,
+}
+
+impl Origin {
+    /// The same after `moves` of this workbook, with its place then; `None` once the place is gone.
+    fn moved(&self, place: &Place, model: &ModelRoot, moves: &[StructuralEdit], own: &Rc<Vec<StructuralEdit>>) -> Option<(Place, Self)> {
+        let (mut place, mut formula, mut now) = (place.clone(), self.formula.clone(), self.now.clone());
+        for change in moves {
+            for text in [&mut formula, &mut now] {
+                *text = place.moved_text(model, text, change).unwrap_or_else(|| text.clone());
+            }
+            if let Place::Cell(at) = &mut place {
+                *at = change.cell(*at)?;
+            }
+        }
+        Some((place, Self { positions: self.positions.clone(), formula, now, own: own.clone() }))
+    }
 }
 
 /// The most formulas that are kept for that. With more, those of the oldest states are dropped.
@@ -67,6 +88,17 @@ impl Place {
             Self::Name(name, scope) => {
                 let held = model.definitions().names().iter().find(|held| held.name == *name && held.scope == *scope)?;
                 FormulaText::new(ExcelText::from_interop_assignment(held.formula.as_str())).ok()
+            }
+        }
+    }
+
+    /// Its text after cells of this workbook moved; `None` when it stays as it is.
+    fn moved_text(&self, model: &ModelRoot, formula: &FormulaText, change: &StructuralEdit) -> Option<FormulaText> {
+        match self {
+            Self::Cell(at) => calc_engine::move_references(model, formula, *at, change),
+            Self::Name(_, scope) => {
+                let text = calc_engine::move_name(model, &formula.text().to_string_lossy(), *scope, change)?;
+                FormulaText::new(ExcelText::from_interop_assignment(text.as_str())).ok()
             }
         }
     }
@@ -277,6 +309,7 @@ impl HostSession {
                 let now = self.followed.positions.held[&last].clone();
                 let edits = self.positions_edits(number, book, was.as_ref(), &now);
                 book.positions = last;
+                self.followed.positions.come_to.insert(number, last);
                 return edits;
             }
             None => Rc::new(current),
@@ -291,6 +324,7 @@ impl HostSession {
         }
         let changed = self.positions_edits(number, book, was.as_ref(), &now);
         book.positions = self.followed.positions.set(number, now);
+        self.followed.positions.come_to.insert(number, book.positions);
         changed
     }
 
@@ -357,28 +391,62 @@ impl HostSession {
         !edits.is_empty() && self.commit_unrecorded(&edits)
     }
 
-    /// Puts right in `edits` what an earlier state of the workbook, from which `now` follows without anything undone,
-    /// tells better than `was`, and keeps what they change.
+    /// Puts right in `edits` what an earlier state of the workbooks, from which their states now follow without anything
+    /// undone, tells better than `was`, and keeps what they change.
     fn from_origins(&mut self, number: u32, book: &ExternalBook, was: &Rc<Position>, now: &Position, edits: &mut Vec<CellEdit>) {
         let model = self.host.model.clone();
-        let origins = &mut self.followed.positions.origins;
-        // Where the sheets were called or stood otherwise, the texts are written for other names.
-        origins.retain(|(link, place), held| {
-            if *link == number {
-                let holds = place.formula(&model);
-                held.retain(|held| {
-                    held.position.workbook == was.workbook && held.position.sheets == was.sheets && holds.as_ref() == Some(&held.now)
-                });
-            }
-            !held.is_empty()
-        });
         let mut changed: HashMap<Place, (FormulaText, CellEdit)> =
             edits.drain(..).filter_map(|edit| Place::of(&edit).map(|(place, formula)| (place, (formula, edit)))).collect();
-        for ((_, place), held) in origins.iter().filter(|((link, _), _)| *link == number) {
-            let earlier = held.iter().filter(|held| now.moves.starts_with(&held.position.moves));
-            let Some(held) = earlier.max_by_key(|held| held.position.moves.len()) else { continue };
+        let positions = &mut self.followed.positions;
+        if changed.is_empty() && positions.origins.is_empty() {
+            return;
+        }
+        // The states that the formulas are written for, before this change.
+        let mut written: BTreeMap<u32, Rc<Position>> = model.definitions().external_books()
+            .filter_map(|(link, book)| Some((link, positions.of(*positions.come_to.get(&link).unwrap_or(&book.positions))?.clone())))
+            .collect();
+        written.insert(number, was.clone());
+        let origins = &mut positions.origins;
+        let own = origins.values().flatten().map(|held| &held.own).find(|own| ***own == self.host.moves).cloned();
+        let own = own.unwrap_or_else(|| Rc::new(self.host.moves.clone()));
+        if origins.values().flatten().any(|held| !Rc::ptr_eq(&held.own, &own)) {
+            // Cells moved in this workbook, or moved back. What was deleted may come back too.
+            let mut moves = HashMap::new();
+            for (place, held) in std::mem::take(origins) {
+                for held in held {
+                    let moves = moves.entry(Rc::as_ptr(&held.own)).or_insert_with(|| crate::command::moves_between(&held.own, &own));
+                    let (place, held) = if Rc::ptr_eq(&held.own, &own) { None } else { held.moved(&place, &model, moves, &own) }.unwrap_or((place.clone(), held));
+                    origins.entry(place).or_default().push(held);
+                }
+            }
+        }
+        // Where the sheets were called or stood otherwise, the texts are written for other names.
+        origins.retain(|place, held| {
+            let holds = place.formula(&model);
+            held.retain(|held| {
+                !Rc::ptr_eq(&held.own, &own) || holds.as_ref() == Some(&held.now)
+                    && held.positions.iter().all(|(link, position)| {
+                        written.get(link).is_some_and(|now| position.workbook == now.workbook && position.sheets == now.sheets)
+                    })
+            });
+            !held.is_empty()
+        });
+        for (place, held) in origins.iter() {
+            let earlier = held.iter().filter(|held| {
+                Rc::ptr_eq(&held.own, &own) && held.positions.contains_key(&number)
+                    && held.positions.iter().all(|(link, position)| if *link == number { now } else { &*written[link] }.moves.starts_with(&position.moves))
+            });
+            let Some(held) = earlier.max_by_key(|held| held.positions.values().map(|position| position.moves.len()).sum::<usize>()) else { continue };
             let mut edit = place.edit(&model, held.formula.clone());
-            Way::between(number, book, &held.position, now).edit(&model, &mut edit);
+            for (link, position) in &held.positions {
+                let way = if *link == number {
+                    Way::between(number, book, position, now)
+                } else {
+                    let Some(book) = model.definitions().external_book(*link) else { continue };
+                    Way::between(*link, book, position, &written[link])
+                };
+                way.edit(&model, &mut edit);
+            }
             let Some((_, formula)) = Place::of(&edit) else { continue };
             if formula == held.now {
                 changed.remove(place);
@@ -388,12 +456,18 @@ impl HostSession {
         }
         for (place, (formula, _)) in &changed {
             let Some(before) = place.formula(&model) else { continue };
-            let held = origins.entry((number, place.clone())).or_default();
-            for held in &mut *held {
+            let text = format!("={}", before.text().to_string_lossy());
+            let mut read: BTreeSet<u32> = calc_fml::array_form::numbered_books(&text).into_iter().map(|(link, _)| link).collect();
+            read.extend(calc_fml::array_form::named_books(&text).iter().filter_map(|(_, file, _)| model.definitions().external_book_named(file)));
+            read.insert(number);
+            let positions: BTreeMap<_, _> = written.iter().filter(|(link, _)| read.contains(link)).map(|(link, position)| (*link, position.clone())).collect();
+            let held = origins.entry(place.clone()).or_default();
+            for held in held.iter_mut().filter(|held| Rc::ptr_eq(&held.own, &own)) {
                 held.now = formula.clone();
             }
-            if held.iter().all(|held| held.position.moves != was.moves) {
-                held.push(Origin { position: was.clone(), formula: before, now: formula.clone() });
+            let same = |held: &Origin| held.positions.len() == positions.len() && held.positions.iter().zip(&positions).all(|(one, other)| one.0 == other.0 && one.1.moves == other.1.moves);
+            if !held.iter().any(|held| Rc::ptr_eq(&held.own, &own) && same(held)) {
+                held.push(Origin { positions, formula: before, now: formula.clone(), own: own.clone() });
             }
         }
         while origins.values().map(Vec::len).sum::<usize>() > MOST_ORIGINS {

@@ -238,11 +238,11 @@ fn a_command_the_group_cannot_repeat_changes_no_sheet() {
     assert!(matches!(group.page.session.last_refusal(), Some(Refusal::NotModelled { .. } | Refusal::Excel { .. })));
 }
 
-/// Native-only: cells copied from grouped sheets go to the same tabs of another workbook. A sheet's number is its workbook's
-/// own and changes when the file is opened again, so it cannot say which tab is meant (sheet-prices of the reviewer's
-/// findings).
+/// Native-only: cells copied from worksheets side by side go to the selected ones of another workbook in their order, and
+/// from others not at all (Excel 16.0.20729, 1 January 2027). A sheet's number is its workbook's own and changes when the
+/// file is opened again, so it cannot say which tab is meant (sheet-prices of the reviewer's findings).
 #[test]
-fn a_group_pastes_onto_the_same_tabs_of_another_workbook_whichever_was_reopened() {
+fn a_group_pastes_in_order_into_another_workbook_whichever_was_reopened() {
     let tabs = |page: &Page| -> [Sheet; 3] {
         let sheets = page.session.summary().unwrap().sheets;
         assert_eq!(sheets.iter().map(|sheet| sheet.name.as_str()).collect::<Vec<_>>(), ["Sheet3", "Sheet2", "Sheet1"]);
@@ -279,7 +279,7 @@ fn a_group_pastes_onto_the_same_tabs_of_another_workbook_whichever_was_reopened(
         assert_eq!(page.session.selection().unwrap().grouped.len(), 2);
     };
     for (source_reopened, dest_reopened) in [(false, false), (true, false), (false, true), (true, true)] {
-        for active in [0, 2] {
+        for active in [0, 1] {
             for command in ["classic.paste-all", "classic.paste-values", "classic.paste-link"] {
                 let case = format!("reopened {source_reopened} {dest_reopened}, tab {active}, {command}");
                 let made = Page::open();
@@ -301,23 +301,26 @@ fn a_group_pastes_onto_the_same_tabs_of_another_workbook_whichever_was_reopened(
                     three_tabs(&dest, 2, ["=A1*2", "=A1*3", "=A1*4"]);
                 }
                 let shown = |column| tabs(&dest).map(|sheet| dest.shown(at(sheet, 1, column)));
-                group(&source, [0, 2], active);
+                group(&source, [0, 2], active * 2);
                 assert!(source.press("Ctrl+c", Focus::Stage));
                 source.settle();
+                for picked in [[0, 2], [0, 1]] {
+                    group(&dest, picked, picked[active]);
+                    let model = dest.session.stamp().unwrap().model;
+                    dest.session.command(command).unwrap();
+                    dest.settle();
+                    assert_eq!(dest.session.stamp().unwrap().model, model, "{case}");
+                    assert_eq!(shown(1), ["", "", ""], "{case}");
+                }
 
-                // Other tabs than those copied from are refused, as within one workbook.
-                group(&dest, [0, 1], 0);
-                let model = dest.session.stamp().unwrap().model;
+                group(&source, [0, 1], active);
+                assert!(source.press("Ctrl+c", Focus::Stage));
+                source.settle();
+                group(&dest, [1, 2], active + 1);
                 dest.session.command(command).unwrap();
                 dest.settle();
-                assert_eq!(dest.session.stamp().unwrap().model, model, "{case}");
-                assert_eq!(shown(1), ["", "", ""], "{case}");
-
-                group(&dest, [0, 2], active);
-                dest.session.command(command).unwrap();
-                dest.settle();
-                assert_eq!(shown(1), ["17", "", "29"], "{case}: {:?}", dest.session.last_refusal());
-                assert_eq!(shown(2), ["34", "0", "116"], "{case}");
+                assert_eq!(shown(1), ["", "17", "19"], "{case}: {:?}", dest.session.last_refusal());
+                assert_eq!(shown(2), ["0", "51", "76"], "{case}");
                 assert!(dest.press("Ctrl+z", Focus::Stage));
                 dest.settle();
                 assert_eq!(shown(1), ["", "", ""], "{case}");

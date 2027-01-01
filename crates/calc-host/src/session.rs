@@ -1836,7 +1836,6 @@ impl HostSession {
         policy: &SavePolicy,
         context: crate::ExcelSaveContext<'_>,
     ) -> Result<crate::OrdinarySave, SaveFailed> {
-        self.trim_links();
         let save_copy = context.operation == crate::SaveOperation::SaveCopyAs;
         let demand = self.normalize_save_context(context)?;
         let mut policy = policy.clone();
@@ -3919,6 +3918,14 @@ impl HostSession {
                 let written = crate::shown::written_references(model, text).map(|text| format!("{equals}{text}"))
                     .or_else(|| Some(format!("{equals}{}", numbered.as_deref()?)));
                 CellEdit::SetName { name, scope, formula: Some(written.unwrap_or(formula)) }
+            }
+            CellEdit::Controls { sheet, mut controls } => {
+                for text in controls.iter_mut().flat_map(|control| [&mut control.link, &mut control.range]).flatten() {
+                    if let Some(numbered) = crate::between_books::with_link_numbers(model, text, calc_doc_model::NameScope::Sheet(sheet)) {
+                        *text = numbered;
+                    }
+                }
+                CellEdit::Controls { sheet, controls }
             }
             edit => edit,
         }
