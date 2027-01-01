@@ -127,6 +127,11 @@ const HELP: &[(&str, &str, &str)] = &[
         "Where DNA Calc differs from Excel: missing functions and fonts, regions, and what you can choose.",
     ),
     (
+        "steady-answers.md",
+        "/help/steady-answers/",
+        "Where Excel's answer depends on chance or on what it calculated before, and what DNA Calc gives, with examples.",
+    ),
+    (
         "workshop.md",
         "/help/workshop/",
         "The Workshop: choose the editor you write macros, scripts and add-ins in, and what it leaves alone.",
