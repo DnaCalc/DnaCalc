@@ -108,7 +108,8 @@ struct Tests<'a> {
 }
 impl<'a> Tests<'a> {
     fn new(root: &'a Path) -> Result<Self, String> {
-        let found = cargo::git(root, &["grep", "-hoE", r"\bfn +[A-Za-z0-9_]+", "--", "*.rs"])?;
+        // No `\b` before it: git on a Mac doesn't know that sign and finds nothing.
+        let found = cargo::git(root, &["grep", "-hoE", r"fn +[A-Za-z0-9_]+", "--", "*.rs"])?;
         let functions = found.lines().filter_map(|line| line.split_whitespace().nth(1)).map(str::to_owned).collect();
         Ok(Self { root, functions })
     }
