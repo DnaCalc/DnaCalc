@@ -155,6 +155,8 @@ does not name `DnaCalc`.
 1. **CalcVBA** in DNA Calc's installer is built from the commit that DNA Calc uses itself. A newer one of the IDE alone is replaced. Tried on
    Windows Server 2025 on 1 January: every file is then DNA Calc's, and none is missing, with `REINSTALLMODE` `amus` in the installer and
    also without it. Each component has a registry value as its key, so Windows Installer does not skip one for a newer file. The setting stays as a safeguard.
+   CalcVBA's service runs on for up to 15 minutes after the IDE is closed. Tried the same evening with a stand-in without a window: a silent
+   installation (`/qn`) closes it and every file is then DNA Calc's; a double-click on the MSI asks the person whether to close it.
 2. **`InstallDir`** in the IDE's key is the full path of the folder `IDE`. DNA Calc's installer writes it (5000) after the IDE alone is removed
    (1501), which takes the key away. Tried too: the key is there afterwards. Folders in the MSI end with a backslash.
 3. **The first version** of the new layout is 0.3.1 at least. The IDE's own installer stops where DNA Calc

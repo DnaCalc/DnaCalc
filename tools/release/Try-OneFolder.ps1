@@ -123,7 +123,9 @@ foreach ($ui in '/qn', '/qb!') {
             Write-Host "INSTALLER note    $ui ended: $ended, code $($msi.ExitCode), the service still runs: $(-not $run.HasExited)"
             Get-Content $log | Select-String 'in use|RESTART|Restart Manager|reboot|PendingFile|calcvba-service' | Select-Object -First 25 | ForEach-Object { Write-Host "    $_" }
             Get-ChildItem (Join-Path $folder 'CalcVBA') | ForEach-Object { Write-Host "    $($_.Name) $($_.Length)" }
-            if (-not $ended) { throw 'the installer waits for an answer' }
+            # With a window Windows Installer asks: close the program, or start the computer again later. Nobody is here to answer.
+            if ($ui -ne '/qn') { Assert-Same 'it asks' $ended $false; return }
+            if (-not $ended) { throw 'the installer waits' }
             Assert-Calc
         } finally { if (-not $run.HasExited) { Stop-Process -Id $run.Id -Force } }
     }
