@@ -1700,7 +1700,7 @@ impl HostState {
 
     /// The names of a hierarchy chart's categories as its cells hold them now, where their reference has several lines:
     /// the last level and the levels above it, nearest first. Its lines run as the values do.
-    fn category_levels(
+    pub(crate) fn category_levels(
         &self,
         series: &ChartSeries,
         origin: CellKey,
