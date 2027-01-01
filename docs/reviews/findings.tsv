@@ -3,9 +3,9 @@ reviewer	added-link-sheet	links	repaired	PR 40	1b24592d4	crates/calc-host-vba/te
 reviewer	array-ratios	calculation	repaired	engine thread	7b845bb04	what_a_reviewer_found_shows_the_right_values tools/workbook-cases/cases/reviewed-array-ratios.json	Editing a numerator loses both array results and their total	
 reviewer	axis-cent	charts	repaired	PR 93	9c390e187	a_tick_keeps_what_is_small_beside_the_step	A chart labels a one-cent minimum as zero	
 reviewer	blank-discount	rules	repaired	PR 64	d92a8f0de	crates/calc-host-vba/tests/fixtures/ordinary-macros/ranges.txt	A blank discount fails a rule that admits zero	
-reviewer	board-filter	views	written	PR 29	03e925d89		Selecting code 007 on the Board shows the task for 7	merged, no test keeps it
-reviewer	board-header	views	written	PR 29	03e925d89		Moving a Status card changes Previous	PR 68, closed, held the same repair; merged, no test keeps it
-reviewer	board-month	views	written	PR 29	03e925d89		A monthly Board total splits by time of day	merged, no test keeps it
+reviewer	board-filter	views	repaired	PR 29	03e925d89	a_text_of_digits_in_the_overview_chooses_its_own_rows	Selecting code 007 on the Board shows the task for 7	
+reviewer	board-header	views	repaired	PR 29	03e925d89	a_named_list_has_the_headers_of_its_own_worksheet	Moving a Status card changes Previous	PR 68, closed, held the same repair
+reviewer	board-month	views	repaired	PR 29	03e925d89	a_month_has_the_rows_of_every_time_of_day	A monthly Board total splits by time of day	
 reviewer	box-amount	forms	repaired	PR 56	1682fda2c	crates/calc-host-vba/tests/fixtures/ordinary-macros/shapes_of_cells.txt#box_of_the_file_linked_after_rows_moved crates/calc-host-vba/tests/fixtures/ordinary-macros/shapes_of_cells.txt#box_of_the_file_linked_to_a_new_row crates/calc-host-vba/tests/fixtures/ordinary-macros/shapes_of_cells.txt#box_of_the_file_linked_on_another_sheet crates/calc-host-vba/tests/fixtures/ordinary-macros/shapes_of_cells.txt#linked_box_of_the_file_copied_after_rows_moved	A text box linked to A2 shows and saves A3 instead	
 reviewer	broken-path	links	repaired	PR 44	9bd484787	break_link_leaves_no_part_of_a_new_link	BreakLink leaves the price list's full path in the XLSX	
 reviewer	button	forms	repaired	engine thread	7b845bb04	a_button_hands_its_macro_a_text_with_an_exclamation_mark	A Forms button stops working when its text argument contains !	
@@ -79,7 +79,7 @@ reviewer	page-value	addins	repaired	PR 77	d983d0ef1	a_function_is_called_through
 reviewer	paste-add	copy	repaired	PR 32	fa0580fe3	an_operation_never_replaces_an_amount_with_a_copied_array_formula	Paste Special with Add replaces 40 with 7	
 reviewer	paste-header	copy	repaired	PR 78	7b845bb04	a_formula_pasted_under_a_new_heading_gets_its_own_value	Pasting a table heading and formula together keeps the old number	
 reviewer	pasted-scan	calculation	repaired	PR 117	0761021e8	scan_hands_on_the_value_it_shows	SCAN gives 2 instead of 9 before a copy	extends a group of the engine workbooks
-reviewer	paused-recording	views	written	PR 29	03e925d89		The Model map saves a number that an error replaced	merged, no test keeps it
+reviewer	paused-recording	views	repaired	PR 29	03e925d89	a_number_that_goes_within_a_tick_leaves_a_gap	The Model map saves a number that an error replaced	
 reviewer	pending-payment	rules	repaired	PR 54	06d4db241	crates/calc-host-vba/tests/fixtures/ordinary-macros/workbook_settings.txt	A macro approves 40 while its maximum stays at 17	
 reviewer	pie-quarter	charts	repaired	PR 84	d739f07f6	crates/calc-host-vba/tests/fixtures/ordinary-macros/chart_kinds.txt	A pie groups exactly 25% with the amounts below 25%	
 reviewer	plot-color	charts	repaired	PR 96	36b46cc9c	every_plot_shows_its_fill_and_outline	A pie or doughnut ignores the plot's fill and outline	
@@ -102,8 +102,8 @@ reviewer	saved-link-price	links	repaired	PR 41	16db6c30f	crates/calc-host-vba/te
 reviewer	saved-rate	files	repaired	PR 31	895326b6a	a_saved_formula_means_its_own_sheets_name_before_another_of_the_same_spelling an_array_formula_copied_over_another_is_saved_as_one	An XLSB total of three prices reopens with just one	
 reviewer	saved-sort-column	filters	repaired	PR 74	d336eb8fb	a_sort_that_moves_no_row_is_remembered	Classic saves the previous sort column	
 reviewer	saved-zero	testing	repaired	PR 106	091c641fd	a_saved_zero_for_a_subnormal_result_is_what_the_writer_owes	The save check stops at a required zero	
-reviewer	scenario-clear	views	written	PR 29	03e925d89		Entering a What-if case writes back a cleared value	merged, no test keeps it
-reviewer	scenario-fifth	views	written	PR 29	03e925d89		Keeping a What-if trial changes its result from 75 to 36	merged, no test keeps it
+reviewer	scenario-clear	views	repaired	PR 29	03e925d89	a_value_cleared_in_a_case_is_gone_on_every_worksheet	Entering a What-if case writes back a cleared value	
+reviewer	scenario-fifth	views	repaired	PR 29	03e925d89	a_case_over_five_worksheets_comes_back_whole	Keeping a What-if trial changes its result from 75 to 36	
 reviewer	scenario-pair	testing	repaired	PR 103	60b42166f	no_two_cases_have_one_name a_key_that_comes_twice_is_compared_twice	Two files named scenario.json hide a changed answer	
 reviewer	second-filter	calculation	repaired	PR 76	f1fffe377	crates/calc-host-vba/tests/fixtures/ordinary-macros/tables.txt	The same filter on two tables leaves 48 instead of 5	
 reviewer	second-selection	forms	repaired	PR 63	c01da36bb	a_pick_replaces_the_selected_text_and_not_the_pick_before	Selecting a second reference changes the wrong amount	
@@ -137,7 +137,7 @@ reviewer	undo-linked-total	calculation	repaired	PR 29	03e925d89	a_link_gets_its_
 reviewer	visibility	calculation	repaired	engine thread	7b845bb04	a_name_goes_with_the_worksheet_that_is_hidden_and_one_undo_brings_both_back	Undo stops at a combined name removal and sheet visibility change	
 reviewer	visible-total	copy	repaired	PR 104	d165cc550	hidden_bands_are_cut_out_of_the_copied_ones hidden_rows_and_columns_stay_out_of_the_text_for_other_programs	Classic sends a hidden amount to another program	
 reviewer	wave-limit	calculation	repaired	engine thread	7b845bb04	tools/workbook-cases/cases/reviewed-wave-33.json	The fuzzer rejects a valid 33rd recalculation wave	
-reviewer	whatif-label	views	written	PR 29	03e925d89		An error in the first label hides a good What-if range	merged, no test keeps it
+reviewer	whatif-label	views	repaired	PR 29	03e925d89	an_error_in_the_first_label_leaves_the_other_ranges	An error in the first label hides a good What-if range	
 reviewer	whole-binding	calculation	repaired	PR 29	03e925d89	a_view_bound_to_a_whole_column_follows_an_inserted_one	Inserting a column disconnects a view from its whole column	
 reviewer	whole-reentry	calculation	repaired	engine thread	7b845bb04	tools/workbook-cases/cases/reviewed-whole-reentry.json	The fuzzer rejects a fixed whole column	
 function-fuzzer	group-blank-first	functions	repaired	engine thread	31d49ed4	function_fuzzer_findings_give_excels_answers	The first amount is 10 instead of 30	
@@ -275,3 +275,9 @@ review	sort-fields-when-read	filters	excel				After Range.Sort the sort keys of 
 review	clear-keeps-sort	filters	excel				After Data > Clear, Reapply sorts a table again	Seen since pull request 75. Ask Excel whether Clear also takes away what a table remembers of its sort
 review	totals-line-sorted	filters	excel				A sort from a filter's arrow moves the line of totals that the filter leaves alone	A1:B4 with =SUBTOTAL(9,B2:B3) in B4, filter on, sort B from high to low: the totals stand in row 2 and give 0. Ask Excel whether the arrow's sort leaves that line out
 review	fill-from-hidden-row	filters	excel				Fill Down of one cell takes the value of a hidden row right above it	The engine cases ms-fillrows have no hidden row above the selection. A1:B6 filtered so that row 3 is hidden, Range("B4").FillDown gives B3's value. Ask Excel whether it takes B2
+review	whatif-part-of-case	views	open				A saved What-if case is shown, entered and deleted only in part	1 to 45 in Sheet1!A1:A45, 11 in Site2!A1, a sum of all 46 in Sheet1!B1; the case Busy with A1 = 10 and Site2!A1 = 50 shows 1055 instead of 1094: only worksheets of the first 40 inputs, and at most 24, are asked for their cases (reading.rs)
+review	notebook-function-name	views	open				Deleting a function cell of the Notebook removes another name that took its old name	Make DoubleIt in the Notebook, rename it to Twice in the Name Manager, define DoubleIt as 99, enter =DoubleIt+1 and delete the function cell: the formula shows #NAME?, and Twice stays; the repair of notebook-name covers only cells with a place
+review	submenu-first-key	screen	open				A letter typed at once after the letter that opens a submenu still goes to the outer menu	Read from the code, not run in a browser: in a filter's menu F, then S before the submenu has the keys, sorts; menu_key_waits waits only behind keys that wait already, and the submenus of the cell menu (dna-grid cell_menu.rs, expand) do not wait at all
+review	pictogram-half	screen	repaired	Review of views and screen	990531d3f	crates/calc-host-vba/tests/fixtures/ordinary-macros/drawing_objects.txt#each_half_of_a_pictogram_is_the_whole_of_it	A text range on the second half of a pictogram is empty instead of the whole pictogram	Text a, pictogram, b: Characters(3, 1) starts at 2 with length 2 in Excel 16.0.20729; TextFrame.Characters(5, 1) gives error 1004 there
+review	map-cleared-cell	views	repaired	Review of views and screen	990531d3f	a_number_that_goes_within_a_tick_leaves_a_gap	The Model map keeps the number of a cell that was cleared within a tick	Clear a cell while the clock is paused: its series kept the old number at that tick
+review	table-over-filter	filters	open				A table made over more rows than the filter leaves the worksheet's filter on and its rows hidden	The macro case table_over_more_than_the_filter in crates/calc-host-vba/tests/fixtures/ordinary-macros/tables.txt fails on master 81038daf8: $A$1:$E$6 True/False/1 2 3 5 instead of False/False/1. A1:E4 filtered, a table over A1:E6. Probably since 31d49ed46, where a filter takes in the rows below it
