@@ -205,6 +205,8 @@ pub(super) struct Host {
     pub(super) pointing: RwSignal<Option<FieldId>>,
     /// The box for cells that had the focus last.
     pub(super) focused: RwSignal<Option<FieldId>>,
+    /// Counts how often OK became the answer that is next, and so gets the focus.
+    pub(super) to_accept: RwSignal<u32>,
 }
 
 /// Whether the dialog has a box that takes cells: it leaves the worksheet in reach.
@@ -621,13 +623,17 @@ pub fn say(session: Session, message: String) {
     });
 }
 
-/// Whether the open dialog's OK can be pressed.
+/// Whether the open dialog's OK can be pressed. Once it can, it has the focus.
 pub(crate) fn allow(session: Session, accepts: bool) {
-    session.local::<Host>().state.update(|state| {
+    let host = session.local::<Host>();
+    host.state.update(|state| {
         if let Some(state) = state {
             state.accepts = accepts;
         }
     });
+    if accepts {
+        host.to_accept.update(|count| *count += 1);
+    }
 }
 
 pub(super) fn cancel(session: Session) {

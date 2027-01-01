@@ -368,12 +368,12 @@ Function Arguments has a small status bar of its own at the bottom with the same
 
 - **The first trial shows how long one takes.** No time is known before it, because a function can take longer with other arguments, or the first time it is called.
 - **Goal Seek in the dialog** goes on in turns of a tenth of a second once the goal follows from user functions (`HostSession::goal_seek_turn`, asked with `WorkbookQuery::GoalSeek`). Each turn makes at least one new trial. It gives back every value so far, and the next turn goes over those again without a call, so the host keeps nothing between turns and the trials are those of a search in one go. Its own window shows the number of trials, the nearest value, the time of a trial, **Pause** and **Stop**. After Stop, OK enters the nearest number and Cancel leaves the first one. If the workbook changes meanwhile, the search ends and says so.
-- **What-if** also asks in turns and shows how many values it has. After each turn it works out the time for the rest. If that is more than ten seconds, it stops and says "What-if has calculated 8 of 300 values. The rest takes about 6 minutes", with the button **Calculate the rest**. What it has is kept. A newer move makes the older questions void, and Suspend ends them.
+- **What-if** also asks in turns and shows how many values it has. After each turn it works out the time for the rest. If that is more than five seconds, it stops and says "What-if has calculated 8 of 300 values. The rest takes about 6 minutes", with the button **Calculate the rest**. What it has is kept. A newer move makes the older questions void, and Suspend ends them.
 - **Between the calls of one trial** nothing stops. Stop works when the running trial ends.
 - **A search that needs sheet-calc** runs in one go. The window says so first, and the person decides.
 - **One call that doesn't return** can't be stopped from outside, in Excel neither. A function that asks `xlAbort` hears of Esc at once. A thread-safe function runs on another thread, so the window stays alive meanwhile.
 
-The tenth of a second and the ten seconds are first values, to be tried with real add-ins.
+The tenth of a second and the five seconds are first values, to be tried with real add-ins.
 
 ## 6. Gradients
 

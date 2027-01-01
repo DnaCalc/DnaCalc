@@ -131,7 +131,7 @@ pub(crate) fn follow<T: Clone + PartialEq + Send + Sync + 'static>(session: Sess
 }
 
 /// The time, in thousandths of a second, that values with calls may still take before the person is asked.
-const LONG: f64 = 10_000.;
+const LONG: f64 = 5_000.;
 
 /// The time in thousandths of a second. The tests of this crate have no page to ask.
 fn now() -> f64 {
