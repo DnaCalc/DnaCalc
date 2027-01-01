@@ -382,9 +382,33 @@ pub fn prepare_filter_reapply_from(host: &HostState, at: CellKey) -> Result<(Vec
 }
 
 /// Prepares Clear for the table that holds `at`, or else for the worksheet's AutoFilter: the criteria go, the
-/// filter stays.
+/// filter stays. The sort that it remembers goes too, and the rows keep their order; `ShowAllData` keeps the sort
+/// (Excel 16.0.20729).
 pub fn prepare_filter_clear(host: &HostState, at: CellKey) -> Result<Vec<CellEdit>, String> {
-    prepare_filter_at(host, at, FilterChange::Clear, "clear")
+    let mut edits = prepare_filter_at(host, at, FilterChange::Clear, "clear")?;
+    let definitions = host.model().definitions();
+    if let Some(table) = definitions.tables().iter().find(|table| table.filter.is_some() && table.area.contains(at)) {
+        if !table.sorted.is_empty() {
+            if !edits.iter().any(|edit| matches!(edit, CellEdit::Tables(_))) {
+                edits.push(CellEdit::Tables(definitions.tables().to_vec()));
+            }
+            for edit in &mut edits {
+                if let CellEdit::Tables(tables) = edit {
+                    tables.iter_mut().filter(|own| own.part == table.part).for_each(|own| own.sorted.clear());
+                }
+            }
+        }
+    } else if let Some(filter) = definitions.auto_filter(at.sheet()).filter(|filter| !filter.sorted.is_empty()) {
+        if !edits.iter().any(|edit| matches!(edit, CellEdit::AutoFilter { .. })) {
+            edits.push(CellEdit::AutoFilter { sheet: at.sheet(), filter: Some(filter.clone()) });
+        }
+        for edit in &mut edits {
+            if let CellEdit::AutoFilter { filter: Some(next), .. } = edit {
+                next.sorted.clear();
+            }
+        }
+    }
+    Ok(edits)
 }
 
 fn prepare_filter_at(host: &HostState, at: CellKey, change: FilterChange, verb: &str) -> Result<Vec<CellEdit>, String> {
@@ -1400,7 +1424,7 @@ pub(crate) fn apply(
 /// holds one SUBTOTAL and nothing else, so neither `(SUBTOTAL(9,B2:B9))` nor `SUBTOTAL(9,B2:B9)+0`. Rows below what the
 /// sheet uses do not count (Excel, engine cases ms-digitkey-last* and -trail*). In a table the totals row is outside the
 /// filter, and a data row with a SUBTOTAL is like any other.
-fn totals_row(host: &HostState, area: GridArea) -> Option<u32> {
+pub(crate) fn totals_row(host: &HostState, area: GridArea) -> Option<u32> {
     use calc_fml::syntax::SyntaxKind;
     if host.model().definitions().tables().iter().any(|table| table.area.contains(area.first())) {
         return None;
