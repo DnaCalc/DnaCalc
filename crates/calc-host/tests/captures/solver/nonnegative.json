@@ -1,0 +1,33 @@
+{
+ "invocation": "Application.Run; SolverOk engine 2; SolverOptions AssumeNonNeg; SolverSolve UserFinish=true; SolverFinish KeepFinal=1",
+ "runs": [
+  {
+   "assume_nonnegative": true,
+   "result_code": 0,
+   "changing_value": -5,
+   "objective_value": -5,
+   "names_before_solve": {
+    "solver_adj": "=Capture!$A$1",
+    "solver_eng": "=2",
+    "solver_lhs1": "=Capture!$A$1",
+    "solver_neg": "=1",
+    "solver_num": "=1",
+    "solver_opt": "=Capture!$B$1",
+    "solver_rel1": "=3",
+    "solver_rhs1": "=-5",
+    "solver_typ": "=2",
+    "solver_val": "=0",
+    "solver_ver": "=3"
+   },
+   "names_after_solve": "same"
+  },
+  {
+   "assume_nonnegative": false,
+   "result_code": 0,
+   "changing_value": -5,
+   "objective_value": -5,
+   "names_before_solve": { "solver_neg": "=2" },
+   "names_after_solve": "same"
+  }
+ ]
+}

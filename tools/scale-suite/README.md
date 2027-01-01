@@ -1,0 +1,96 @@
+# Calculation and navigation at scale
+
+See [measured findings and reproduction commands](FINDINGS.md) for the first five sweeps.
+
+Run from the repository root on Windows with PowerShell 7. Start small. The suite
+makes its own single-sheet, macro-free workbooks and never needs a user workbook.
+
+```powershell
+cargo build --locked --profile perf -p xtask-harness
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Rows '64,256' -Runs 1
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Rows '256,1024,4096' -Columns '2,8' -Runs 3 -Excel -Out target/scale-first
+```
+
+Use a **new** folder for each run. Supply comma-separated lists without spaces.
+The Cartesian product of shapes, rows and columns runs once per repetition.
+The default is all seven shapes, 256/1024/4096 rows, four columns, three runs,
+one requested DNA worker. Use `-Threads` to rerun with another worker count.
+`-Excel` adds the installed Excel via the repository's guarded private desktop.
+It uses the same files, checks their hashes and opens them read-only. Check
+`guard.json` and the number of successful samples before interpreting a run.
+
+## Controlled changes
+
+Every sheet has inputs A1 and A2, B1 = A2 × 2 and a rectangle starting at B3.
+The A2 edit has one dependent. The A1 edit changes the entire rectangle.
+All shapes of a given size have the same number of result cells.
+
+| -Shapes | What fills the rectangle | Comparison |
+| --- | --- | --- |
+| grid | One scalar formula per output | Many dependents of A1 |
+| spill | One rectangular SEQUENCE | Same values as grid |
+| strips | One horizontal SEQUENCE per row | Same values, vary spill count |
+| resize | SEQUENCE with A1 rows | Halve height, check cleared tail, regrow |
+| direct | One SEQUENCE column and per-row references to its cells | Reader control |
+| index | Same, with INDEX of a fixed range | Vary referenced length and reader count |
+| hash | Same, with INDEX of B3# | Change only reference form from index |
+
+For readers the first column is part of the requested width. The other columns
+add multiples of the height. Each phase checks **every** result against exact
+small integers, the local dependent and the active bottom edge. DNA also checks
+the reverse and short jumps after each phase. A wrong value, uncleared tail or
+wrong jump fails the point. These probes cover exact integer values and blanks,
+not general floating-point equivalence.
+
+## Reading results
+
+* `meta.json` records revision, executable hash and settings. Rebuild after a
+  source change. A custom `-Runner` may have a different revision.
+* `dna.jsonl` and optional `excel.jsonl` store samples. Each DNA point uses a
+  fresh process. Excel uses a fresh private session per suite, closing each
+  workbook before opening the next. The reported Excel thread count comes
+  from its own settings. Generation and disk writes are outside the clocks.
+* DNA `open` imports bytes. Excel open can include calculation and disk access.
+  DNA `first` drains initial calculation. Excel does a warm-up CalculateFull.
+  Then both measure a full calculation, an A2 edit (`local`), an A1 change
+  (`edit`) and reversal of the A1 change (`restore`). Edits include calculation
+  and publication. DNA also reports the request (including edit dispatch),
+  ordering step and remaining evaluation with publication separately.
+  Full-output checks are outside those intervals.
+* After restoration, `near` jumps from A1 to A2, while `down` and `up` traverse
+  column B from B3 to the last output and back. Times are per call. Excel
+  Range.End includes COM overhead. DNA calls the host directly and also
+  measures Ctrl+End (`used_end`). Compare the first and last four outputs in
+  column B (`head4`, `tail4`) via DNA projection or Excel Range.Value2.
+  No UI rendering or human input is timed.
+* `medians.csv` gives sample count, median and range in microseconds or bytes.
+  DNA memory is the process lifetime peak including generation, import and
+  checks. `growth.csv` compares adjacent sizes along each axis with the other
+  fixed. An exponent of 2 means the measured cost quadrupled per doubling
+  over that interval. Compare trends and controls, repeat interesting cases,
+  and inspect noise before inferring complexity. Small timings have fixed
+  overheads. Different API boundaries preclude direct engine speed ratios.
+
+Use 4 or more rows, 1–1024 columns (2 or more for readers) and at most one
+million outputs. The default DNA limits are `-Seconds 45 -PrivateMiB 1536` per
+process, sampled every 80 ms. A failure skips equal or larger heights in that
+shape and width. Failed samples go to `failures.jsonl` or `excel-errors.jsonl`,
+outside the summaries. Partial runs return an error. Only successful DNA
+points are sent to Excel. The private Excel job has a separate session timeout
+and no per-point memory limit. Keep the Excel batch modest. A stopped run
+is a bound on what was tested, never a timing sample or proof of a hang.
+
+For a targeted test of the spill index, try
+`-Shapes 'strips,spill' -Rows '16,64,256' -Columns '255,256'`.
+Starting at B, an individual horizontal strip then touches 64 or 65 blocks
+of four columns. Compare the head and tail reads as strip count increases.
+The adjacent-width ratio is more useful here than its exponent.
+
+To repeat the analysis of recorded results use
+`pwsh -NoProfile -File tools/scale-suite/report.ps1 -Folder target/scale-first`.
+For diagnosis the single-point interface below writes a new file and one JSON
+record. It has **no parent resource limits**.
+
+```powershell
+target/perf/xtask-harness.exe bench --surface grid 128 4 1 target/example.xlsx
+```

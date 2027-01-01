@@ -412,7 +412,7 @@ impl CopyShape {
         ranges.sort_unstable();
         let mut positions = Vec::new();
         for (start, end) in ranges {
-            let after_last = positions.last().map_or(start, |last| last + 1);
+            let after_last = positions.last().map_or(start, |last| *last + 1);
             positions.extend(start.max(after_last)..=end);
         }
         positions

@@ -1,0 +1,236 @@
+[
+ {
+  "setup": {
+   "invocation": "Application.Run SolverReset; SolverOk SetCell=$B$1 MaxMinVal=1 ValueOf omitted ByChange=$A$1 Engine=2",
+   "reset_result": 0,
+   "ok_result": 0
+  },
+  "option_case": "none",
+  "invocation": "Application.Run SolverOptions with recorded positional arguments",
+  "arguments": [],
+  "result": 0,
+  "names_before": {
+   "solver_adj": "=Capture!$A$1",
+   "solver_eng": "=2",
+   "solver_lhs1": "=Capture!$A$1",
+   "solver_neg": "=1",
+   "solver_num": "=0",
+   "solver_opt": "=Capture!$B$1",
+   "solver_rel1": "=1",
+   "solver_rhs1": "=5",
+   "solver_typ": "=1",
+   "solver_val": "=0",
+   "solver_ver": "=3"
+  },
+  "names_after": "same",
+  "names_after_save_reopen": "same"
+ },
+ {
+  "setup": {
+   "invocation": "Application.Run SolverReset; SolverOk SetCell=$B$1 MaxMinVal=1 ValueOf omitted ByChange=$A$1 Engine=2",
+   "reset_result": 0,
+   "ok_result": 0
+  },
+  "option_case": "all-omitted",
+  "invocation": "Application.Run SolverOptions with recorded positional arguments",
+  "arguments": {},
+  "result": 0,
+  "names_before": {
+   "solver_adj": "=Capture!$A$1",
+   "solver_eng": "=2",
+   "solver_lhs1": "=Capture!$A$1",
+   "solver_neg": "=1",
+   "solver_num": "=0",
+   "solver_opt": "=Capture!$B$1",
+   "solver_rel1": "=1",
+   "solver_rhs1": "=5",
+   "solver_typ": "=1",
+   "solver_val": "=0",
+   "solver_ver": "=3"
+  },
+  "names_after": "same",
+  "names_after_save_reopen": "same"
+ },
+ {
+  "setup": {
+   "invocation": "Application.Run SolverReset; SolverOk SetCell=$B$1 MaxMinVal=1 ValueOf omitted ByChange=$A$1 Engine=2",
+   "reset_result": 0,
+   "ok_result": 0
+  },
+  "option_case": "max-valid",
+  "invocation": "Application.Run SolverOptions with recorded positional arguments",
+  "arguments": { "MaxTime": 10 },
+  "result": 0,
+  "names_before": {
+   "solver_adj": "=Capture!$A$1",
+   "solver_eng": "=2",
+   "solver_lhs1": "=Capture!$A$1",
+   "solver_neg": "=1",
+   "solver_num": "=0",
+   "solver_opt": "=Capture!$B$1",
+   "solver_rel1": "=1",
+   "solver_rhs1": "=5",
+   "solver_typ": "=1",
+   "solver_val": "=0",
+   "solver_ver": "=3"
+  },
+  "names_after": { "solver_tim": "=10" },
+  "names_after_save_reopen": "same"
+ },
+ {
+  "setup": {
+   "invocation": "Application.Run SolverReset; SolverOk SetCell=$B$1 MaxMinVal=1 ValueOf omitted ByChange=$A$1 Engine=2",
+   "reset_result": 0,
+   "ok_result": 0
+  },
+  "option_case": "iterations-valid",
+  "invocation": "Application.Run SolverOptions with recorded positional arguments",
+  "arguments": { "Iterations": 20 },
+  "result": 0,
+  "names_before": {
+   "solver_adj": "=Capture!$A$1",
+   "solver_eng": "=2",
+   "solver_lhs1": "=Capture!$A$1",
+   "solver_neg": "=1",
+   "solver_num": "=0",
+   "solver_opt": "=Capture!$B$1",
+   "solver_rel1": "=1",
+   "solver_rhs1": "=5",
+   "solver_typ": "=1",
+   "solver_val": "=0",
+   "solver_ver": "=3"
+  },
+  "names_after": { "solver_itr": "=20" },
+  "names_after_save_reopen": "same"
+ },
+ {
+  "setup": {
+   "invocation": "Application.Run SolverReset; SolverOk SetCell=$B$1 MaxMinVal=1 ValueOf omitted ByChange=$A$1 Engine=2",
+   "reset_result": 0,
+   "ok_result": 0
+  },
+  "option_case": "nonnegative-true",
+  "invocation": "Application.Run SolverOptions with recorded positional arguments",
+  "arguments": { "AssumeNonNeg": true },
+  "result": 0,
+  "names_before": {
+   "solver_adj": "=Capture!$A$1",
+   "solver_eng": "=2",
+   "solver_lhs1": "=Capture!$A$1",
+   "solver_neg": "=1",
+   "solver_num": "=0",
+   "solver_opt": "=Capture!$B$1",
+   "solver_rel1": "=1",
+   "solver_rhs1": "=5",
+   "solver_typ": "=1",
+   "solver_val": "=0",
+   "solver_ver": "=3"
+  },
+  "names_after": "same",
+  "names_after_save_reopen": "same"
+ },
+ {
+  "setup": {
+   "invocation": "Application.Run SolverReset; SolverOk SetCell=$B$1 MaxMinVal=1 ValueOf omitted ByChange=$A$1 Engine=2",
+   "reset_result": 0,
+   "ok_result": 0
+  },
+  "option_case": "nonnegative-false",
+  "invocation": "Application.Run SolverOptions with recorded positional arguments",
+  "arguments": { "AssumeNonNeg": false },
+  "result": 0,
+  "names_before": {
+   "solver_adj": "=Capture!$A$1",
+   "solver_eng": "=2",
+   "solver_lhs1": "=Capture!$A$1",
+   "solver_neg": "=1",
+   "solver_num": "=0",
+   "solver_opt": "=Capture!$B$1",
+   "solver_rel1": "=1",
+   "solver_rhs1": "=5",
+   "solver_typ": "=1",
+   "solver_val": "=0",
+   "solver_ver": "=3"
+  },
+  "names_after": { "solver_neg": "=2" },
+  "names_after_save_reopen": "same"
+ },
+ {
+  "setup": {
+   "invocation": "Application.Run SolverReset; SolverOk SetCell=$B$1 MaxMinVal=1 ValueOf omitted ByChange=$A$1 Engine=2",
+   "reset_result": 0,
+   "ok_result": 0
+  },
+  "option_case": "max-zero",
+  "invocation": "Application.Run SolverOptions with recorded positional arguments",
+  "arguments": { "MaxTime": 0 },
+  "result": 0,
+  "names_before": {
+   "solver_adj": "=Capture!$A$1",
+   "solver_eng": "=2",
+   "solver_lhs1": "=Capture!$A$1",
+   "solver_neg": "=1",
+   "solver_num": "=0",
+   "solver_opt": "=Capture!$B$1",
+   "solver_rel1": "=1",
+   "solver_rhs1": "=5",
+   "solver_typ": "=1",
+   "solver_val": "=0",
+   "solver_ver": "=3"
+  },
+  "names_after": { "solver_tim": "=2147483647" },
+  "names_after_save_reopen": "same"
+ },
+ {
+  "setup": {
+   "invocation": "Application.Run SolverReset; SolverOk SetCell=$B$1 MaxMinVal=1 ValueOf omitted ByChange=$A$1 Engine=2",
+   "reset_result": 0,
+   "ok_result": 0
+  },
+  "option_case": "iterations-zero",
+  "invocation": "Application.Run SolverOptions with recorded positional arguments",
+  "arguments": { "Iterations": 0 },
+  "result": 0,
+  "names_before": {
+   "solver_adj": "=Capture!$A$1",
+   "solver_eng": "=2",
+   "solver_lhs1": "=Capture!$A$1",
+   "solver_neg": "=1",
+   "solver_num": "=0",
+   "solver_opt": "=Capture!$B$1",
+   "solver_rel1": "=1",
+   "solver_rhs1": "=5",
+   "solver_typ": "=1",
+   "solver_val": "=0",
+   "solver_ver": "=3"
+  },
+  "names_after": { "solver_itr": "=2147483647" },
+  "names_after_save_reopen": "same"
+ },
+ {
+  "setup": {
+   "invocation": "Application.Run SolverReset; SolverOk SetCell=$B$1 MaxMinVal=1 ValueOf omitted ByChange=$A$1 Engine=2",
+   "reset_result": 0,
+   "ok_result": 0
+  },
+  "option_case": "nonnegative-invalid",
+  "invocation": "Application.Run SolverOptions with recorded positional arguments",
+  "arguments": { "AssumeNonNeg": "invalid" },
+  "result": 0,
+  "names_before": {
+   "solver_adj": "=Capture!$A$1",
+   "solver_eng": "=2",
+   "solver_lhs1": "=Capture!$A$1",
+   "solver_neg": "=1",
+   "solver_num": "=0",
+   "solver_opt": "=Capture!$B$1",
+   "solver_rel1": "=1",
+   "solver_rhs1": "=5",
+   "solver_typ": "=1",
+   "solver_val": "=0",
+   "solver_ver": "=3"
+  },
+  "names_after": { "solver_neg": "=2" },
+  "names_after_save_reopen": "same"
+ }
+]

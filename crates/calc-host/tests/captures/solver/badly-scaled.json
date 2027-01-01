@@ -1,0 +1,50 @@
+{
+ "case": "poorly-scaled",
+ "setup_ok": true,
+ "setup_calls": [
+  { "call": "SolverReset()", "result": 0 },
+  { "call": "SolverOk(\"$B$1\", 1, , \"$A$1:$A$2\", 2)", "result": 0 },
+  { "call": "SolverAdd(\"$A$1:$A$2\", 3, 0)", "result": 0 },
+  { "call": "SolverAdd(\"$C$1\", 1, 1)", "result": 0 },
+  { "call": "SolverAdd(\"$C$2\", 1, 1)", "result": 0 },
+  { "call": "SolverOptions(10, 1000, , , False)", "result": 0 }
+ ],
+ "solve_call": { "call": "SolverSolve(True)", "result": 0 },
+ "finish_call": { "call": "SolverFinish(1)", "result": 0 },
+ "before_setup": {
+  "enable_events": true,
+  "cells": { "A1": 0, "A2": 0, "B1": "0  =C1+C2", "C1": "0  =0.000001*A1", "C2": "0  =1000000*A2" },
+  "names": {
+   "solver_adj": "=Model!$A$1:$A$2",
+   "solver_eng": "=2",
+   "solver_lhs1": "=Model!$A$1:$A$2",
+   "solver_lhs2": "=Model!$C$1",
+   "solver_lhs3": "=Model!$C$2",
+   "solver_num": "=3",
+   "solver_opt": "=Model!$B$1",
+   "solver_rel1": "=3",
+   "solver_rel2": "=1",
+   "solver_rel3": "=1",
+   "solver_rhs1": "=0",
+   "solver_rhs2": "=1",
+   "solver_rhs3": "=1",
+   "solver_typ": "=1",
+   "solver_val": "=0",
+   "solver_ver": "=3"
+  }
+ },
+ "after_setup": {
+  "enable_events": true,
+  "cells": "same",
+  "names": { "solver_itr": "=1000", "solver_neg": "=1", "solver_sho": "=2", "solver_tim": "=10" }
+ },
+ "after_solve": {
+  "enable_events": true,
+  "cells": { "A2": 1e-06, "B1": "1  =C1+C2", "C2": "1  =1000000*A2" },
+  "names": "same"
+ },
+ "after_solve_explicit_calculate": { "enable_events": true, "cells": "same", "names": "same" },
+ "after_finish": { "enable_events": true, "cells": "same", "names": "same" },
+ "after_save_reopen": { "enable_events": true, "cells": "same", "names": "same" },
+ "after_reopen_explicit_calculate": { "enable_events": true, "cells": "same", "names": "same" }
+}

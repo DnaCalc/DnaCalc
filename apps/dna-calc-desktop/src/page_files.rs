@@ -4,7 +4,7 @@ use calc_host::value::{CellKey, SheetId};
 use calc_page_export::Fonts;
 
 fn fonts() -> Result<Fonts, String> {
-    Fonts::new(calc_platform_desktop::fonts::system("Carlito", &calc_chart_render::FONTS))
+    Fonts::new(calc_platform_desktop::fonts::system(&calc_chart_render::BROUGHT))
 }
 
 /// Brings this computer's fonts and clock.
