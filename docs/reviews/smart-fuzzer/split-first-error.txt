@@ -1,0 +1,10 @@
+A1 = "a,b"
+B2 = =NA()
+=IFNA(TEXTSPLIT(A1,B1:B2),"skip")
+=TEXTSPLIT(A1,B1:B2)
+=TEXTSPLIT("a,b",{"",#N/A})
+=TEXTSPLIT("a,b",{#N/A,""})
+=TEXTSPLIT("",{",",#N/A})
+=TEXTSPLIT("",#N/A)
+=TEXTSPLIT("a,b",",",{"",#N/A})
+=TEXTSPLIT(A1:A2,{",",#N/A})
