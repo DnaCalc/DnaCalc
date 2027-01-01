@@ -7,6 +7,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | State | What goes wrong | Reproduced on |
 |---|---|---|
 | Open | [Retrying Restore drops the workbook that just came back](recovery-retry.md) when the second file was temporarily unavailable | DNA Calc 8016095dc |
+| Open | [Shifting cells erases a new entry where a formula once spilled](shifted-bird-count.md). Create Table above the counts also saves 11 instead of 40, even across a blank row | DNA Calc 76681e5c6 |
 | Open | [Menu Paste skips the new table](menu-price.md), clearing two cells in another workbook and overwriting a formula where Ctrl+V works | DNA Calc 879c2d2fa |
 | Open | [Pasting a new price completes an old Cut in another workbook](old-cut.md), clearing two cells there and overwriting a formula here | DNA Calc 879c2d2fa |
 | Open | [A quick Paste takes prices from the window opened last](quick-copy.md), overwriting a formula and saving 46 instead of 47 | DNA Calc df2690466 |

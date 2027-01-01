@@ -3432,3 +3432,92 @@ fn filter_region_counts() {
     assert_eq!(results[1], results[0]);
     assert_eq!(results[2], results[0]);
 }
+
+// A shift must move the new entry below a shortened SEQUENCE, even when the file once had a spill there.
+#[test]
+fn shifted_bird_count() {
+    let mut results = Vec::new();
+    for table in [false, true] {
+        let first = if table { 4 } else { 1 };
+        for (saved, reopen_again, entry) in [("1", false, "29"), ("2", true, "29"), ("2", false, "=13+16"), ("2", false, "29")] {
+            let (start, sheet) = blank();
+            let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+            let at = |r, c| Key(sheet.0, sheet.1, r, c);
+            let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+            let mut cells = vec![put(1, 4, saved), put(first, 1, "=SEQUENCE(D1,1,11,9)"),
+                put(2, 4, &format!("=SUM(A{first}:A{})", first + 1))];
+            if table { cells.extend([put(1, 1, "13"), put(2, 1, "17")]); }
+            edits(&start, &connect(&start))(cells).unwrap();
+            let host = reopen_survey(&start);
+            {
+                let port = connect(&host);
+                let mut edit = edits(&host, &port);
+                if saved == "2" { edit(vec![put(1, 4, "1")]).unwrap(); }
+                edit(vec![put(first + 1, 1, entry)]).unwrap();
+            }
+            let host = if reopen_again { reopen_survey(&host) } else { host };
+            let read = |h: &SkinHost, row| h.with_session(SelectionCause::Open, |b| {
+                let id = b.host().sheets()[0].id();
+                let next = CellKey::new(id, row + 1, 1).unwrap();
+                let page = calc_host::project(b.host(), &calc_host::ProjectionRequest { cells: vec![next] }).unwrap();
+                assert_eq!(calculated(b, CellKey::new(id, row, 1).unwrap()), 11.);
+                (page.cells()[0].value().shown().and_then(|v| v.as_number()), calculated(b, CellKey::new(id, 2, 4).unwrap()))
+            });
+            let before = read(&host, first);
+            assert_eq!(before, (Some(29.), 40.));
+            let port = connect(&host);
+            let change = if table {
+                ModelChange::CreateTable { selected: Area(at(1, 1), at(2, 1)), headers: false, style: None, name: Some("Birds".into()) }
+            } else {
+                ModelChange::InsertCells { selected: Area(at(1, 1), at(1, 1)), shift: InsertShift::Down }
+            };
+            edits(&host, &port)(vec![Change::Model(change)]).unwrap();
+            let after = read(&host, first + 1);
+            assert_eq!(read(&reopen_survey(&host), first + 1), after);
+            port.run(Operation::Undo).unwrap();
+            while host.advance() {}
+            assert_eq!(read(&host, first), before);
+            port.run(Operation::Redo).unwrap();
+            while host.advance() {}
+            assert_eq!(read(&host, first + 1), after);
+            println!("Table {table}, saved height {saved}, reopened again {reopen_again}, entry {entry}: moved cell and sum {after:?}");
+            results.push(after);
+        }
+    }
+    for result in results { assert_eq!(result, (Some(29.), 40.)); }
+}
+
+// None of the selected numbers belongs to a multi-cell result any more.
+#[test]
+fn table_after_shrink() {
+    let (start, sheet) = blank();
+    let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+    edits(&start, &connect(&start))(vec![put(1, 4, "2"), put(1, 1, "=SEQUENCE(D1,1,11,9)"), put(2, 4, "=SUM(A1:A3)")]).unwrap();
+    let total = |h: &SkinHost| h.with_session(SelectionCause::Open, |b| calculated(b, CellKey::new(b.host().sheets()[0].id(), 2, 4).unwrap()));
+    let mut accepted = Vec::new();
+    for first in [1, 2] {
+        for again in [true, false] {
+            let host = reopen_survey(&start);
+            assert_eq!(total(&host), 31.);
+            {
+                let port = connect(&host);
+                let mut edit = edits(&host, &port);
+                edit(vec![put(1, 4, "1")]).unwrap();
+                assert_eq!(total(&host), 11.);
+                edit(vec![put(2, 1, "29"), put(3, 1, "38")]).unwrap();
+            }
+            let host = if again { reopen_survey(&host) } else { host };
+            assert_eq!(total(&host), 78.);
+            let result = edits(&host, &connect(&host))(vec![Change::Model(ModelChange::CreateTable {
+                selected: Area(at(first, 1), at(first + 1, 1)), headers: false, style: None, name: Some("Birds".into()),
+            })]);
+            println!("Starting row {first}, reopened again {again}: {result:?}");
+            assert_eq!(total(&host), 78.);
+            assert_eq!(total(&reopen_survey(&host)), 78.);
+            accepted.push(result.is_ok());
+        }
+    }
+    assert_eq!(accepted, [true; 4]);
+}
