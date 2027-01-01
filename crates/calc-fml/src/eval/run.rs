@@ -2042,18 +2042,16 @@ impl Run<'_, '_> {
         // The arguments are read where they lie and admitted into the call's own argument list;
         // the stack loses them only when the call completes (see [`ResumePoint`]).
         let start = self.stack.len() - argc;
-        if let Some(blank) = self.stack[start..].iter().position(|value| matches!(value.core_ref(), CoreRef::Empty))
-            && !self.stack[start..start + blank].iter().any(|value| value.as_error().is_some())
-            && (blank..argc).any(|index| {
-                matches!(self.stack[start + index].core_ref(), CoreRef::Empty)
-                    && calc_catalogue::arguments::refuses_a_blank_value(target.0.spelling(), index, argc)
-            })
-        {
-            self.show_call(target, synthetic);
-            let arguments = if retain { self.stack[start..].to_vec() } else { Vec::new() };
-            self.complete_call(start, retain, &arguments, CalcValue::error(WorksheetErrorCode::Value));
-            return Ok(true);
-        }
+        let refused_blank = self.stack[start..]
+            .iter()
+            .position(|value| matches!(value.core_ref(), CoreRef::Empty))
+            .filter(|blank| !self.stack[start..start + blank].iter().any(|value| value.as_error().is_some()))
+            .and_then(|blank| {
+                (blank..argc).find(|&index| {
+                    matches!(self.stack[start + index].core_ref(), CoreRef::Empty)
+                        && calc_catalogue::arguments::refuses_a_blank_value(target.0.spelling(), index, argc)
+                })
+            });
         let mut arguments = std::mem::take(&mut *self.arguments);
         arguments.clear();
         let admitted = self.admit_arguments(target, start, argc, admission, &mut arguments);
@@ -2065,6 +2063,20 @@ impl Run<'_, '_> {
                 return Err(fault);
             }
         };
+        if let Some(blank) = refused_blank {
+            let error = CalcValue::error(WorksheetErrorCode::Value);
+            if !lifted {
+                arguments.clear();
+                *self.arguments = arguments;
+                self.show_call(target, synthetic);
+                let arguments = if retain { self.stack[start..].to_vec() } else { Vec::new() };
+                self.complete_call(start, retain, &arguments, error);
+                return Ok(true);
+            }
+            // Another argument makes several calls of it, and each is #VALUE!: `=TOCOL(IFNA(#N/A,F9),K1:K2)` over a
+            // blank F9 is two of them, as TAKE, DROP and WRAPROWS are (Excel 16.0.20729, fuzz-20270101T1955).
+            arguments[blank] = error;
+        }
         self.call_admitted(
             target,
             arguments,
