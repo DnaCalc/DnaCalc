@@ -462,6 +462,10 @@ impl Layouter<'_> {
             at += wide + 2;
         }
         let end = y + 1 + lines.len() as u16;
+        if page.hidden_rows > 0 {
+            self.put(x, end, width, format!("Rows in gray ({}) are hidden on the sheet; a total can leave them out", page.hidden_rows), QUIET, None);
+        }
+        let end = end + u16::from(page.hidden_rows > 0);
         let more = page.matched_rows.saturating_sub(page.rows.len() as u32);
         if more > 0 {
             // An excerpt is short on purpose.
@@ -469,11 +473,7 @@ impl Layouter<'_> {
             let item = on.then(|| self.item(Item::More));
             self.put(x, end, width, format!("and {more} more rows{}", if on { ": Enter shows more" } else { "" }), QUIET, item);
         }
-        let end = end + u16::from(more > 0);
-        if page.hidden_rows > 0 {
-            self.put(x, end, width, format!("Rows in gray ({}) are hidden on the sheet; a total can leave them out", page.hidden_rows), QUIET, None);
-        }
-        end + 1 + u16::from(page.hidden_rows > 0)
+        end + 1 + u16::from(more > 0)
     }
 }
 
