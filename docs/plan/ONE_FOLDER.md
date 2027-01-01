@@ -158,7 +158,8 @@ does not name `DnaCalc`.
 2. **`InstallDir`** in the IDE's key is the full path of the folder `IDE`. DNA Calc's installer writes it (5000) after the IDE alone is removed
    (1501), which takes the key away. Tried too: the key is there afterwards. Folders in the MSI end with a backslash.
 3. **The first version** of the new layout is 0.3.1 at least. The IDE's own installer stops where DNA Calc
-   has brought the IDE. Changed on the evening of 1 January, when the owner chose to publish both installers from the start: next to
+   has brought the IDE. It sees that by the value `IdeShortcut` (1) in `HKCU\Software\DNA Calc\DNA Calc`, and not by the version, because a
+   package without `--ide` makes an installer without the IDE. So this value keeps its name and place. Changed on the evening of 1 January, when the owner chose to publish both installers from the start: next to
    DNA Calc 0.3.0 the IDE installs, so DNA Calc's installer then takes the place of two installations at once. The install locations have to be
    settled before either of the two goes out, because both use the main folder.
 
