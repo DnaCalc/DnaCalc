@@ -219,8 +219,28 @@ impl HostRuntime {
     /// forms (ww22), or `Application.Calculation`. Each is calculated to its end, or until an outside answer is
     /// waited for; one that a running macro holds is left to it. `clock` is the time their formulas read.
     pub fn calculate_beside(&self, id: u64, command: &crate::SkinIntent, clock: Option<f64>) {
+        self.calculate_those_beside(id, command, clock, |_| true);
+    }
+
+    /// [`Self::calculate_beside`] for a Calculate Now that the workbook `id` was asked for while the one before still
+    /// waited there, which makes one calculation of the two. The others have calculated for that one before, and do so
+    /// again only where something changed since, so that all workbooks calculate equally often.
+    pub fn calculate_changed_beside(&self, id: u64, command: &crate::SkinIntent, clock: Option<f64>) {
+        self.calculate_those_beside(id, command, clock, crate::HostState::changed_since_calculation);
+    }
+
+    fn calculate_those_beside(
+        &self,
+        id: u64,
+        command: &crate::SkinIntent,
+        clock: Option<f64>,
+        takes: impl Fn(&crate::HostState) -> bool,
+    ) {
         for session in self.sessions_beside(id) {
             let Ok(mut session) = session.try_borrow_mut() else { continue };
+            if !takes(session.host()) {
+                continue;
+            }
             if clock.is_some() {
                 session.set_clock(clock);
             }
