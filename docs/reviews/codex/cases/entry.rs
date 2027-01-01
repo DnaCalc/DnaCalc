@@ -3261,3 +3261,39 @@ fn region_counts() {
     }
     assert_eq!(results[2], results[0]);
 }
+
+// Select A2:A3 explicitly. In both books A1 ends up filling those cells with 20 and 29.
+#[test]
+fn chart_spilled_counts() {
+    let results = [true, false].map(|chart_first| {
+        let (host, sheet) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&host, &port);
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let put = |r, text: &str| Change::Model(ModelChange::Enter { at: at(r, 1), text: text.into(), over: false });
+        let counts = || put(1, "=SEQUENCE(3,1,11,9)");
+        if chart_first { edit(vec![put(1, "11"), put(2, "20"), put(3, "29")]).unwrap(); }
+        else { edit(vec![counts()]).unwrap(); }
+        edit(vec![Change::Model(ModelChange::InsertChart {
+            selected: Area(at(2, 1), at(3, 1)), chart: ChartChoice::Column,
+            shown: Area(at(1, 1), at(26, 15)), by_rows: None,
+        })]).unwrap();
+        if chart_first {
+            edit(vec![Change::Model(ModelChange::ClearContents { areas: vec![Area(at(1, 1), at(3, 1))] })]).unwrap();
+            edit(vec![counts()]).unwrap();
+        }
+        let read = |h: &SkinHost| h.with_session(SelectionCause::Open, |b| {
+            let id = b.host().sheets()[0].id();
+            assert_eq!([2, 3].map(|r| calculated(b, CellKey::new(id, r, 1).unwrap())), [20., 29.]);
+            let charts = b.host().charts(id).0;
+            assert_eq!(charts.len(), 1);
+            charts[0].plots.iter().flat_map(|p| p.series.iter().map(|s| s.values.clone())).collect::<Vec<_>>()
+        });
+        let series = read(&host);
+        assert_eq!(read(&reopen_survey(&host)), series);
+        println!("Chart before SEQUENCE: {chart_first}, A2:A3 live and reopened series: {series:?}");
+        series
+    });
+    assert_eq!(results[0], [vec![Some(20.), Some(29.)]]);
+    assert_eq!(results[1], results[0]);
+}
