@@ -475,13 +475,18 @@ pub(crate) fn read(
                             match content(events)? {
                                 Some(XmlEvent::Start(e)) if e.name.is(VISIBILITY, "visibility") => {
                                     filter.unsupported |=
-                                        !known(&e, &["manual", "filtered"]) || manual.is_some();
+                                        !known(&e, &["manual", "filtered", "taken"]) || manual.is_some();
                                     manual = rows(e.attribute("manual"));
                                     filter.unsupported |= manual.is_none();
                                     if let Some(rows) = rows(e.attribute("filtered")) {
                                         filter.filtered_rows = rows;
                                     } else {
                                         filter.unsupported = true;
+                                    }
+                                    match e.attribute("taken").map(str::parse::<u32>) {
+                                        None => {}
+                                        Some(Ok(taken)) if taken < area.row_count() => filter.taken_in = taken,
+                                        Some(_) => filter.unsupported = true,
                                     }
                                     leaf(events, &mut filter.unsupported)?;
                                 }

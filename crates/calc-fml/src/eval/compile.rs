@@ -1713,7 +1713,9 @@ impl<'c> Lowering<'c> {
                 first_block,
                 argc,
                 admission,
-                lifted_admission: self.admission(place),
+                // At the root as below an aggregate: a range that goes along with an array is taken whole, and one value
+                // of the result is shown.
+                lifted_admission: self.admission(if place == Place::Value { Place::Aggregate } else { place }),
                 fallback_reference: tail
                     && (place == Place::Lambda || self.in_name)
                     && demand == calc_func::ArgumentDemand::FallbackOnError,
