@@ -2,15 +2,10 @@
 # Harmless: it only draws a small picture in memory. Runs in Windows PowerShell (.NET Framework) and PowerShell 7 (.NET).
 $ErrorActionPreference = 'Stop'
 $drawing = if ($PSVersionTable.PSEdition -eq 'Core') { Add-Type -AssemblyName System.Drawing.Common, System.Drawing.Primitives; 'System.Drawing.Common', 'System.Drawing.Primitives', 'System.Runtime.InteropServices', 'System.Runtime', 'System.Console', 'System.Collections' } else { 'System.Drawing' }
-Add-Type -ReferencedAssemblies $drawing -TypeDefinition @'
+Add-Type -IgnoreWarnings -ReferencedAssemblies $drawing -TypeDefinition @'
 using System; using System.Drawing; using System.Runtime.InteropServices;
-[ComImport, Guid("00020400-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-public interface IAsk {
-    [PreserveSig] int Count(out int n);
-    [PreserveSig] int Info(int i, int lcid, out IntPtr info);
-    [PreserveSig] int Names(ref Guid none, [MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.LPWStr)] string[] names, int count, int lcid, out int id);
-    [PreserveSig] int Invoke(int id, ref Guid none, int lcid, short how, ref Args args, IntPtr result, IntPtr fault, IntPtr at);
-}
+delegate int Names(IntPtr self, ref Guid none, [MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.LPWStr)] string[] names, int count, int lcid, out int id);
+delegate int Invoke(IntPtr self, int id, ref Guid none, int lcid, short how, ref Args args, IntPtr result, IntPtr fault, IntPtr at);
 [StructLayout(LayoutKind.Sequential)] public struct Args { public IntPtr a, b; public int n, m; }
 [StructLayout(LayoutKind.Sequential)] public struct Icon1 { public int icon, x, y; public IntPtr mask, color; }
 [StructLayout(LayoutKind.Sequential)] public struct Made { public int type, width, height, row; public short planes, bits; public IntPtr at; }
@@ -31,11 +26,13 @@ public static class Pictures {
         Console.WriteLine(Environment.Version + " " + typeof(Bitmap).Assembly);
         var o = Marshal.GetIUnknownForObject(b); var g = new Guid("00020400-0000-0000-C000-000000000046"); IntPtr p;
         Console.WriteLine("IDispatch " + Marshal.QueryInterface(o, ref g, out p).ToString("x8"));
-        var ask = (IAsk)Marshal.GetTypedObjectForIUnknown(p, typeof(IAsk));
+        // By its table of functions, because .NET makes a pointer to its own object the object again.
+        var table = Marshal.ReadIntPtr(p); var names = (Names)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(table, 5 * IntPtr.Size), typeof(Names));
+        var invoke = (Invoke)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(table, 6 * IntPtr.Size), typeof(Invoke));
         foreach (var name in new[] { "GetHbitmap", "GetHicon", "Width", "Height" }) {
-            var none = Guid.Empty; int id; int hr = ask.Names(ref none, new[] { name }, 1, 0x409, out id);
+            var none = Guid.Empty; int id; int hr = names(p, ref none, new[] { name }, 1, 0x409, out id);
             var args = new Args(); var result = Marshal.AllocHGlobal(32); for (int i = 0; i < 32; i++) Marshal.WriteByte(result, i, 0);
-            int called = hr == 0 ? ask.Invoke(id, ref none, 0x409, 3, ref args, result, IntPtr.Zero, IntPtr.Zero) : hr;
+            int called = hr == 0 ? invoke(p, id, ref none, 0x409, 3, ref args, result, IntPtr.Zero, IntPtr.Zero) : hr;
             short kind = Marshal.ReadInt16(result); long value = Marshal.ReadInt64(result, 8);
             Console.WriteLine(name + " names " + hr.ToString("x8") + " invoke " + called.ToString("x8") + " VARIANT kind " + kind + " value " + value.ToString("x"));
             if (called != 0) continue;
