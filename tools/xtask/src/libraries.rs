@@ -36,6 +36,16 @@ const WINDOWS: [(&str, &str, &str, &str); 2] = [
 /// Printed between the examples of a page, which run as one program.
 const NEXT: &str = "~~ next example ~~";
 
+/// Fails and names every import of the given .wasm files that library.js does not give.
+const ONLY_OUR_IMPORTS: &str = r#"
+const given = ["dna_clock", "dna_fault", "dna_run"];
+const others = process.argv.slice(1).flatMap(file =>
+    WebAssembly.Module.imports(new WebAssembly.Module(require("fs").readFileSync(file)))
+        .filter(one => one.module !== "dnacalc" || !given.includes(one.name))
+        .map(one => `${file} imports ${one.module}.${one.name}, which library.js does not give`));
+if (others.length) { console.error(others.join("\n")); process.exit(1); }
+"#;
+
 const PYTHON: &str = if cfg!(windows) { "python" } else { "python3" };
 /// Windows finds a program by its bare name only when it ends in .exe.
 const NPM: &str = if cfg!(windows) { "npm.cmd" } else { "npm" };
@@ -90,6 +100,21 @@ impl Outcome {
         println!("LIBRARIES not run: {what}");
         self.not_run.push(what.to_owned());
     }
+}
+
+/// Whether the libraries have no dependency in WebAssembly that wants its imports from wasm-bindgen: library.js doesn't
+/// give them. Takes a second; building the libraries ([`ONLY_OUR_IMPORTS`]) finds whatever else a dependency may want.
+pub fn stays_plain(root: &Path) -> Result<(), String> {
+    let mut tree = Command::new(cargo::cargo_program());
+    tree.current_dir(root).args(["tree", "--locked", "--target", WASM_TARGET, "--edges", "normal"]);
+    for library in CRATES {
+        tree.args(["-p", library]);
+    }
+    let found = run(tree.args(["--invert", "wasm-bindgen"]))?;
+    if found.trim().is_empty() {
+        return Ok(());
+    }
+    Err(format!("the JavaScript library would not load, because a dependency brings wasm-bindgen:\n{found}"))
 }
 
 /// The program's standard output, or everything it said.
@@ -419,6 +444,8 @@ impl Build<'_> {
             let file = format!("{library}.wasm");
             copy(&self.out.join("build").join(WASM_TARGET).join("web").join(&file), &staged.join(&file))?;
         }
+        // A dependency that wants something of a browser would keep the library from loading.
+        run(Command::new("node").arg("-e").arg(ONLY_OUR_IMPORTS).arg("--").args(LIBRARIES.map(|library| staged.join(library).with_extension("wasm"))))?;
         copy(&self.ws.root.join("LICENSE"), &staged.join("LICENSE"))?;
         copy(notices, &staged.join("THIRD-PARTY-NOTICES.txt"))?;
         copy(&self.ws.root.join(GUIDE).join("javascript.md"), &staged.join("README.md"))?;
@@ -1019,6 +1046,11 @@ mod tests {
         let found = examples(page, "js");
         let seen: Vec<_> = found.iter().map(|one| (one.line, one.code.as_str(), one.output.as_deref())).collect();
         assert_eq!(seen, [(1, "one();\n", Some("1\n")), (8, "two();\n", None)]);
+    }
+
+    #[test]
+    fn the_javascript_library_needs_no_wasm_bindgen() {
+        assert_eq!(stays_plain(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")), Ok(()));
     }
 
     #[test]

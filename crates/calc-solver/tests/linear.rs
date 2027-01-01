@@ -4,6 +4,12 @@ use calc_solver::{Aim, Best, Constraint, End, Linear, Model, Options, Outcome, P
 use std::time::Duration;
 #[cfg(target_arch = "wasm32")]
 wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = Date)]
+    fn now() -> f64;
+}
 
 /// Results given by their lines. `bent` has a formula that isn't linear, and `off` one that gives more than its line says.
 #[derive(Default)]
@@ -268,6 +274,8 @@ fn small_models_match_trying_everything() {
 
 /// Four sums of 30 numbers that are each to be split in equal halves. It takes far longer than any test.
 fn hard_to_split() -> (Problem, Lines) {
+    #[cfg(target_arch = "wasm32")]
+    web_time::set_clock(|| now() / 1000.0);
     let mut dice = Dice(7);
     let lines: Vec<_> = (0..4).map(|_| line(&(0..30).map(|_| dice.from(0, 99)).collect::<Vec<_>>(), 0.0)).collect();
     let halves = lines.iter().enumerate().map(|(place, line)| limit(place, Relation::Equal, (line.by.iter().sum::<f64>() / 2.0).floor()));

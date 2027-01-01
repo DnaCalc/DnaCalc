@@ -220,3 +220,11 @@ Set lo = ActiveSheet.ListObjects.Add(1, Range("A1:E6"), , 1): r = lo.Range.Addre
 r = r & "/" & ActiveSheet.AutoFilterMode & "/" & ActiveSheet.ListObjects.Count
 For i = 1 To 8: If Rows(i).Hidden Then r = r & " " & i
 Next
+# The filter of the table around the active cell is the sheet's for FilterMode and ShowAllData (Excel 16.0.20729.20116, 1 January 2027) | A2 True False False 0, B3 True False False 0, F1 False False True 1004
+Cells.Clear: Dim lo, at: Range("A1:B1").Value = Array("Name", "Place"): Range("A2:B2").Value = Array("One", "Hill"): Range("A3:B3").Value = Array("Two", "Lake"): Range("A4:B4").Value = Array("Three", "Hill")
+Set lo = ActiveSheet.ListObjects.Add(xlSrcRange, Range("A1:B4"), , xlYes)
+For Each at In Array("A2", "B3", "F1")
+lo.Range.AutoFilter 2, "Hill": Range(at).Select
+r = r & IIf(r = "", "", ", ") & at & " " & ActiveSheet.FilterMode & " " & ActiveSheet.AutoFilterMode
+On Error Resume Next: Err.Clear: ActiveSheet.ShowAllData: r = r & " " & Rows(3).Hidden & " " & Err.Number: On Error GoTo 0
+Next
