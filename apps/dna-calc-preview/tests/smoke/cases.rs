@@ -27521,7 +27521,15 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("customize-edge", "\u{e014}\u{e014}"),
             Action::Wait(Check::Js("the arrow keys made it narrower", r#"(() => {
                 const edge = Number(document.querySelector('[data-dnacalc=customize-edge]').getAttribute('aria-valuenow'));
-                return Math.abs(document.querySelector('.dna-customize').getBoundingClientRect().width - edge) < 1;
+                const panel = document.querySelector('.dna-customize').getBoundingClientRect();
+                // What is in the panel follows its size a moment later.
+                const close = document.querySelector('[data-dnacalc=customize-close]').getBoundingClientRect();
+                return Math.abs(panel.width - edge) < 1 && close.right <= panel.right;
+            })()"#)),
+            // The panel has its width at once and its content some 50 ms later: until then the button is past the edge.
+            Action::Wait(Check::Js("the content has the panel's width", r#"(() => {
+                const close = document.querySelector('[data-dnacalc=customize-close]').getBoundingClientRect();
+                return close.right <= document.querySelector('.dna-customize').getBoundingClientRect().right;
             })()"#)),
             Action::Click("customize-close"),
             Action::Wait(Check::Absent("customize")),
