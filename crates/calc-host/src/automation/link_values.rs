@@ -80,22 +80,37 @@ impl WorkbookAutomation {
 
     /// Takes in what the open workbooks show that this one is linked to, before a macro looks at this one.
     pub(super) fn follow_open_links(&self, call: &Call<'_>) {
-        let Ok(own) = self.workbook_identity() else { return };
-        if !self.runtime().open_providers.has_links(own) {
-            return;
-        }
-        // Not while a worksheet function runs: nothing can be taken in then.
-        if !self.with_access(|access| Ok(matches!(access, Access::Session(..)))).is_ok_and(|open| open) {
-            return;
-        }
-        self.follow_links_beside(own);
-        let behind = self.with_access(|access| Ok(matches!(access, Access::Session(session, _) if session.links_behind())));
-        if behind.is_ok_and(|behind| behind) {
+        if self.links_behind() {
             // Where the workbook cannot be written now, as while it calculates, the next call finds it still behind.
             let _ = self.with_write(|session| {
                 if session.follow_links() { self.calculate_volatile(session, call) } else { Ok(AutoValue::Empty) }
             });
         }
+    }
+
+    /// The same before a program looks at this workbook without the object model. Its formulas are calculated then.
+    pub fn follow_open_workbooks(&self) {
+        if self.links_behind() {
+            let _ = self.with_write(|session| {
+                take_links_in(session);
+                Ok(AutoValue::Empty)
+            });
+        }
+    }
+
+    /// Whether an open workbook that this one is linked to changed since this one took its values in. The workbooks between
+    /// the two have taken them in then.
+    fn links_behind(&self) -> bool {
+        let Ok(own) = self.workbook_identity() else { return false };
+        if !self.runtime().open_providers.has_links(own) {
+            return false;
+        }
+        // Not while a worksheet function runs: nothing can be taken in then.
+        if !self.with_access(|access| Ok(matches!(access, Access::Session(..)))).is_ok_and(|open| open) {
+            return false;
+        }
+        self.follow_links_beside(own);
+        self.with_access(|access| Ok(matches!(access, Access::Session(session, _) if session.links_behind()))).unwrap_or(false)
     }
 
     /// The same for the other open workbooks: a link of workbook `own` can go through them, and through more than one.

@@ -2666,12 +2666,14 @@ impl<'a> WorkbookReader<'a> {
             if !held.cached {
                 return sink(CellRun::Missing(count));
             }
-            if !held.refresh_error {
+            if !held.refresh_error && held.unsupported.is_empty() {
                 return sink(CellRun::Blank(count));
             }
             for index in from..from + count {
                 let at = (first.row() + (index / width) as u32, first.column() + (index % width) as u32);
-                if held.blanks.contains(&at) {
+                if held.unsupported.contains(&at) {
+                    sink(CellRun::Missing(1))?;
+                } else if !held.refresh_error || held.blanks.contains(&at) {
                     sink(CellRun::Blank(1))?;
                 } else {
                     sink(CellRun::Values(&ref_error))?;

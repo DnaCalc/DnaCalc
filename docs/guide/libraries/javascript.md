@@ -125,10 +125,15 @@ unsupported true string
 
 ## A function of your own
 
-An exception in it gives `#VALUE!`, and `engine.failure(name)` keeps it.
+It gets what the cells hold: a number, a text, `true` or `false`, `null` for an empty cell, a `CellError`, or rows for several cells.
+Nothing is converted, so `"0"` and `"FALSE"` are texts, and those are true to JavaScript. An exception in it gives `#VALUE!`,
+and `engine.failure(name)` keeps it. To answer nothing gives 0, as an empty cell does.
 
 ```js
-engine.define("RATE_FOR", (score) => (score >= 700 ? 0.0925 : 0.115));
+engine.define("RATE_FOR", (score) => {
+    if (typeof score !== "number") return CellError.NA; // an empty cell, a text or an error is no low score
+    return score >= 700 ? 0.0925 : 0.115;
+});
 book.set("B3", "=RATE_FOR(712)");
 console.log(book.get("B3"), book.get("B4").toFixed(2));
 ```
@@ -139,7 +144,7 @@ console.log(book.get("B3"), book.get("B4").toFixed(2));
 
 ## Excel's object model
 
-`application` is Excel's `Application` with this workbook active, by name: `get`, `set` and `call`.
+`application` is Excel's `Application`, and asking for it makes this workbook active. It works by name: `get`, `set` and `call`.
 
 ```js
 const excel = book.application;

@@ -27,7 +27,7 @@ use crate::state::HostState;
 use crate::{ProjectionRequest, project};
 use calc_doc::Validation;
 use calc_doc_model::{CellInput, ModelRoot};
-use calc_doc_model::value::{CalcValue, CellKey, CoreRef, GridArea};
+use calc_doc_model::value::{CalcValue, CellKey, CoreRef, GridArea, SheetId};
 use calc_engine::{DetachedEvaluationContext, DetachedReadPolicy};
 use std::fmt;
 
@@ -115,6 +115,11 @@ fn literal_source(formula: &str) -> Option<String> {
 /// Whether a rule's fields can be rewritten without losing metadata of the workbook file.
 pub fn validation_editable(rule: &Validation) -> bool {
     calc_doc::validation_movement_supported(rule)
+}
+
+/// A validation rule's formula, as the file keeps it, in the form a person reads, with its `=`.
+pub fn validation_formula_shown(formula: &str) -> String {
+    calc_fml::assist::display_formula(&format!("={formula}"))
 }
 
 /// The source of a native validation list whose formula can be replaced without losing
@@ -313,6 +318,16 @@ impl HostState {
                 .flatten()
                 .collect(),
         )
+    }
+
+    /// A formula that a person or a macro wrote for a validation rule on `sheet`, without its `=`, as the file keeps it: a
+    /// function newer than Excel 2007 takes the prefix without which it is an unknown name, and `A1#` is a call.
+    pub fn validation_formula_filed(&self, sheet: SheetId, formula: &str) -> String {
+        let formula = formula.trim();
+        let text = calc_doc_model::value::ExcelText::from_utf16_code_units(formula.encode_utf16().collect());
+        let form = calc_doc_model::FormulaText::new(text).ok()
+            .and_then(|text| calc_doc::file_form_on_sheet(&text, &self.model, sheet).ok());
+        form.and_then(|form| String::from_utf16(&form.text).ok()).unwrap_or_else(|| formula.to_owned())
     }
 
     /// Whether `formula`, a bound of a rule about numbers, dates, times or lengths, names several cells, which Excel
@@ -1070,25 +1085,33 @@ impl HostState {
             &self.options.numeric,
         )
         .ok()?;
-        self.validation_status_in(at, &context)
+        self.validation_status_in(at, &context, false)
     }
 
-    /// Whether one of `cells` breaks its rule by the values that the sheets show, which are what a macro reads: in Manual
-    /// those that were calculated last, with which an entry is compared too, and those that the file saved.
-    pub(crate) fn shows_invalid(&self, mut cells: impl Iterator<Item = CellKey>) -> bool {
+    /// Whether the cell `at` keeps its rule by the values that the sheets show, which are what a macro reads: in Manual
+    /// those that were calculated last, with which an entry is compared too, and those that the file saved. The error says
+    /// why the rule cannot be judged.
+    pub(crate) fn shows_valid(&self, at: CellKey) -> Result<bool, &'static str> {
         let context = DetachedEvaluationContext::new_with_numeric_mode(
             &self.engine,
             &self.model,
             DetachedReadPolicy::DisplayedValues,
             &self.options.numeric,
-        );
-        context.is_ok_and(|context| cells.any(|at| matches!(self.validation_status_in(at, &context), Some(ValidationStatus::Invalid(_)))))
+        )
+        .map_err(|_| "The workbook has no current values")?;
+        match self.validation_status_in(at, &context, true) {
+            Some(ValidationStatus::Invalid(_)) => Ok(false),
+            Some(ValidationStatus::Unavailable { reason, .. }) => Err(reason),
+            Some(ValidationStatus::Valid) | None => Ok(true),
+        }
     }
 
+    /// With `calls`, a custom rule runs the workbook's own functions too.
     fn validation_status_in(
         &self,
         at: CellKey,
         context: &DetachedEvaluationContext<'_>,
+        calls: bool,
     ) -> Option<ValidationStatus> {
         let (rule, origin) = self.validation_of(at)?;
         if rule.kind == "none" {
@@ -1128,7 +1151,8 @@ impl HostState {
             }) else {
                 return unavailable("The custom validation formula is unavailable");
             };
-            let Some(value) = formula.evaluate_in(context, at).ok().and_then(|value| first_of(value, |at| context.read_cell(at).ok())) else {
+            let value = if calls { formula.evaluate_asked(context, at, &self.functions) } else { formula.evaluate_in(context, at) };
+            let Some(value) = value.ok().and_then(|value| first_of(value, |at| context.read_cell(at).ok())) else {
                 return unavailable("The custom validation formula has no current value");
             };
             let allowed = match value.core_ref() {
@@ -1245,7 +1269,7 @@ impl HostState {
         .expect("host model and engine share a revision");
         for at in keys {
             report.checked += 1;
-            match self.validation_status_in(at, &context) {
+            match self.validation_status_in(at, &context, false) {
                 Some(ValidationStatus::Invalid(_)) => report.invalid.push(at),
                 Some(ValidationStatus::Unavailable { reason, .. }) => {
                     report.unavailable += 1;

@@ -2238,7 +2238,7 @@ fn prepare_one(
                     let session = state.session();
                     let fields = session.split_fields(column, to, split, reads, *replace)
                         .map_err(|reason| Refusal::Excel { reason })?;
-                    for calc_host::SplitField { at, text, as_text } in fields {
+                    for calc_host::SplitField { at, text, as_text, .. } in fields {
                         rules(&session, at)?;
                         let entry = if as_text {
                             let style = calc_skin::clipboard::CellStyle { number_format: Some("@".into()), ..Default::default() };

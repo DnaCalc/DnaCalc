@@ -758,13 +758,15 @@ fn legacy_source(text: &str, root: Option<&calc_doc_model::ModelRoot>, at: CellK
     }
 }
 
-/// The text in which `Range.Find` and `Range.Replace` look in the cell `at`: that of `Range.Formula`.
-pub(crate) fn sought_by_macros(host: &crate::HostState, at: CellKey, input: Option<&CellInput>, own: &[String]) -> String {
+/// The text in which `Range.Find` and `Range.Replace` look in the cell `at`: that of `Range.Formula`, or with `formula2` that
+/// of `Range.Formula2`. Behind it whether it is the latter: for some formulas we can't give it.
+pub(crate) fn sought_by_macros(host: &crate::HostState, at: CellKey, input: Option<&CellInput>, own: &[String], formula2: bool) -> (String, bool) {
     let text = formula_entry_text(input, own);
-    match input {
-        Some(CellInput::Formula(_)) => crate::shown::book_names(host.model(), legacy_source(&text, Some(host.model()), at)),
-        _ => text,
-    }
+    let Some(CellInput::Formula(formula)) = input else { return (text, formula2) };
+    let model = host.model();
+    let second = if formula2 { formula2_source(&text, formula.form(), Some(model), at).ok() } else { None };
+    let known = second.is_some();
+    (crate::shown::book_names(model, second.unwrap_or_else(|| legacy_source(&text, Some(model), at))), known)
 }
 
 /// Show the authored formula through Excel's array-evaluation readback.
