@@ -2078,3 +2078,56 @@ End Function
         assert!(caller.take_macro_observations().is_empty());
     }
 }
+
+/// `Evaluate` calls what the formula calls, as Excel does: a function of the workbook's own VBA and one of an add-in (dc-6c1pt).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_6c1pt__evaluate_calls_functions_of_vba_and_of_add_ins() {
+    #[derive(Debug)]
+    struct AddsOne;
+    impl calc_func::UserFunction for AddsOne {
+        fn call(&self, arguments: &[calc_value::CalcValue]) -> Result<calc_value::CalcValue, String> {
+            Ok(calc_value::CalcValue::number(arguments[0].as_number().ok_or("no number")? + 1.0))
+        }
+        /// To an add-in it is no call from the function wizard.
+        fn call_with_context(
+            &self, arguments: &[calc_value::CalcValue], context: &mut dyn calc_func::UserFunctionContext,
+        ) -> Result<calc_value::CalcValue, String> {
+            if context.purpose().is_exploratory() {
+                return Err("for the function wizard".into());
+            }
+            match arguments[0].as_reference() {
+                Some(cells) => self.call(&[context.argument_values_of(cells)?]),
+                None => self.call(arguments),
+            }
+        }
+    }
+    let source = r#"
+Public Function Twice(x)
+    Twice = x * 2
+End Function
+
+Public Function Sums(cells As Range)
+    Sums = Application.WorksheetFunction.Sum(cells) + cells.Cells.Count
+End Function
+
+Public Function Told() As String
+    Dim sheet As Worksheet: Set sheet = ActiveSheet
+    sheet.Range("E1").Value = 4
+    sheet.Range("E2").Value = 5
+    Told = Application.Evaluate("Twice(E1)") & " " & sheet.Evaluate("=Twice(E1)+1") & " " & [Twice(E2)]
+    Told = Told & " " & Application.Evaluate("Sums(E1:E2)") & " " & Application.Evaluate("AddIn.One(E2)") & " " & [AddIn.One(Twice(E1))]
+    Told = Told & " " & Application.ExecuteExcel4Macro("Twice(21)") & " " & Evaluate("SUM(E1:E2)")
+    Told = Told & " " & IsError(Application.Evaluate("NoSuchFunction(1)"))
+End Function
+"#;
+    for backend in backends() {
+        let (mut session, owner) = project_with(source, calc_macro_security::VbaPolicy::Guarded, backend);
+        let mut functions = calc_host::CallableTable::new();
+        functions.register("AddIn.One", Rc::new(AddsOne)).unwrap();
+        functions.put_over(&owner.functions()).unwrap();
+        session.set_user_functions(functions);
+        let run = owner.run_procedure(&mut session, "Told", &[]);
+        assert_eq!(run.outcome, Outcome::Success(ProcedureResult::Text("8 9 10 11 6 9 42 9 True".into())), "{run:?}");
+    }
+}

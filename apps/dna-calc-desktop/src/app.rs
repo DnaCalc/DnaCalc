@@ -1331,6 +1331,8 @@ Open the download page now?"
     {
         app.addin_list.desk.runs_commands_with(Rc::new(manage_addins::Commands(Rc::downgrade(&app))));
         let weak = Rc::downgrade(&app);
+        runtime.set_addin_loader(Rc::new(move |path| weak.upgrade().ok_or("DNA Calc is closing.")?.register_xll(path)));
+        let weak = Rc::downgrade(&app);
         app.com.objects.shows_messages(Rc::new(move |text, title, buttons| {
             let app = weak.upgrade()?;
             let _others = app.asking();

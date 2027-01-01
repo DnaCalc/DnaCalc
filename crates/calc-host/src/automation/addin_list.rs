@@ -117,6 +117,17 @@ impl WorkbookAutomation {
             });
         }
         handlers.on("AddIn", "Installed", Put, Self::addin_install);
+        handlers.on("Application", "RegisterXLL", Method, Self::register_xll);
+    }
+
+    /// `Application.RegisterXLL(Filename)`: whether the XLL is loaded now. The program decides whether it may load, by the
+    /// macro security of the add-in and not by that of the caller. A caller at Guarded does not come this far.
+    fn register_xll(&self, _target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let [path] = call.args.as_slice() else { return Err(geometry::bad_count()) };
+        let path = self.full_path(&path.as_text().ok_or_else(geometry::type_mismatch)?);
+        let load = self.runtime().addin_loader()
+            .ok_or_else(|| AutoError::not_modelled("Application.RegisterXLL in a program without the Add-ins window", "dc-3z08o"))?;
+        load(&path).map(AutoValue::Bool).map_err(|why| AutoError::excel(1004, why))
     }
 
     /// The add-ins, those of the program first. `open` adds the add-in workbooks that are open without being listed.

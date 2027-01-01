@@ -587,6 +587,33 @@ impl AddinDesk {
         Ok(())
     }
 
+    /// Load the listed add-in `id` at once, for a caller that waits for it. Nobody has approved it. Whether it is loaded
+    /// then; if not, the list says why.
+    pub fn load_now(&self, id: &str, policy: MacroPolicy, provider: &mut dyn AddinProvider) -> Result<bool, String> {
+        let loaded = || self.books.borrow_mut().entry(id).is_ok_and(|entry| entry.summary.state == AddinState::Loaded);
+        if loaded() {
+            return Ok(true);
+        }
+        if self.serving.replace(true) {
+            return Err("DNA Calc is busy with another add-in. Try again.".into());
+        }
+        // The person's list may be about to load it.
+        let asked = |ask: &Ask| matches!(ask, Ask::Load { id: waits, .. } if waits == id);
+        let waits = self.books.borrow().asks.iter().position(asked);
+        let ready = match waits {
+            Some(_) => Ok(()),
+            None => self.ask(AddinCommand::Load { id: id.to_owned(), approved: false }, policy),
+        };
+        let ask = ready.map(|()| {
+            let mut books = self.books.borrow_mut();
+            let at = books.asks.iter().position(asked).expect("it was asked");
+            books.asks.remove(at).expect("it is there")
+        });
+        let ended = ask.map(|ask| self.carry_out(ask, provider));
+        self.serving.set(false);
+        ended.map(|()| loaded())
+    }
+
     /// Carry out the next thing that was asked. The program calls this between its other work, with no
     /// workbook borrowed. Returns whether an add-in was loaded or unloaded, a command ran, or the list
     /// changed.

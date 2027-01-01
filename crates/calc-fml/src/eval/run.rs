@@ -690,7 +690,7 @@ fn evaluate_slice(
     if cursor.base.is_none()
         && let Some(effects) = services.user_function_effects.as_deref_mut()
     {
-        *effects = super::UserFunctionEffects { watching: effects.watching, withheld: effects.withheld, purpose: effects.purpose, ..Default::default() };
+        *effects = super::UserFunctionEffects { watching: effects.watching, withheld: effects.withheld, purpose: effects.purpose, asked: effects.asked, ..Default::default() };
     }
     if !matches!(
         services.request.policy,
@@ -1145,7 +1145,7 @@ impl Run<'_, '_> {
     ) -> Result<bool, EvalFault> {
         self.note_each_time();
         if self.read_policy == crate::ReadPolicy::DiagnosticSnapshot
-            && !self.user_function_effects.as_ref().is_some_and(|effects| effects.purpose == calc_func::CallPurpose::Entry)
+            && !self.user_function_effects.as_ref().is_some_and(|effects| effects.asked)
             && !binding
                 .and_then(|handle| self.functions?.resolve(handle))
                 .is_some_and(|function| function.uses_only_arguments())

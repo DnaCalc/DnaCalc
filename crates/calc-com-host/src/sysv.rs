@@ -1792,7 +1792,8 @@ impl SysvProjection {
                 sys_free_string(exception.help_file);
                 release_foreign(sink);
             }
-            if hr < 0 {
+            // A program that handles some of the events alone says so of the others.
+            if hr < 0 && hr != DISP_E_MEMBERNOTFOUND {
                 first.get_or_insert(AutoError::Status(hr));
             }
         }
@@ -2153,16 +2154,25 @@ mod tests {
         let iid = Guid { data1: iid.data1, data2: iid.data2, data3: iid.data3, data4: iid.data4 };
         let mut point = ptr::null_mut();
         assert_eq!(unsafe { (c.find)(container, &iid, &mut point) }, 0);
+        let (without, mut other) = (unsafe { (c.new)(2) }, 0);
+        assert_eq!(unsafe { (c.advise)(point, without, &mut other) }, 0);
+        let mut cancel = false;
+        // One that has no handler for this event is no reason to fail what raises it.
+        projection
+            .raise_with_cancel(&workbook, "WorkbookEvents", "BeforeSave", &[AutoValue::Bool(false)], &mut cancel)
+            .unwrap();
+        assert_eq!((cancel, unsafe { (c.calls)(without) }), (false, 1));
         let sink = unsafe { (c.new)(1) };
         let mut cookie = 0;
         assert_eq!(unsafe { (c.advise)(point, sink, &mut cookie) }, 0);
-        let mut cancel = false;
         projection
             .raise_with_cancel(&workbook, "WorkbookEvents", "BeforeSave", &[AutoValue::Bool(false)], &mut cancel)
             .unwrap();
         assert!(cancel, "the sink set Cancel");
         assert_eq!(unsafe { (c.calls)(sink) }, 1);
         unsafe {
+            (c.unadvise)(point, other);
+            (c.free)(without);
             (c.unadvise)(point, cookie);
             (c.release)(point);
             (c.release)(container);

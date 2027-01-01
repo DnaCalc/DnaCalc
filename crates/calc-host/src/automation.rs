@@ -44,7 +44,7 @@ pub use application::qualified_address;
 pub use scheduled::seconds_until;
 pub(crate) mod books;
 mod registered_macros;
-pub use registered_macros::{AddinCommands, CallAddin};
+pub use registered_macros::{AddinCommands, CallAddin, LoadAddin};
 mod scheduled;
 mod send_keys;
 pub use send_keys::{Sent, SentKey};
