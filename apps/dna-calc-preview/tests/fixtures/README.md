@@ -26,3 +26,19 @@ Public Sub ShowNextRegion()
     target.ChartTitle.Text = "Sales of " & ws.Cells(row, 1).Value
 End Sub
 ```
+
+`macro-slow.xlsm` is our own work, made in the same way. `A2` is `=Slow(A1)`, and the macro takes half a second for each
+call:
+
+```vba
+Option Explicit
+
+' A function that takes its time: half a second for each call.
+Public Function Slow(ByVal x As Double) As Double
+    Dim began As Double
+    began = Timer
+    Do While Timer - began < 0.5
+    Loop
+    Slow = x * x * x
+End Function
+```

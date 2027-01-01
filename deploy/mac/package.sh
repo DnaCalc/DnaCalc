@@ -41,6 +41,18 @@ plutil -lint -s "$app/Contents/Info.plist"
 install -m 0755 "$build/$target/release/dna-calc-desktop" "$app/Contents/MacOS/dna-calc-desktop"
 strip -x "$app/Contents/MacOS/dna-calc-desktop"
 
+# The program carries its page as it is, so this looks through both: neither may name a folder of the builder's home, as
+# their error messages do without `shorten_paths`. A page that was made on another computer may name folders of that one.
+home=$(printf '%s' "${HOME%/}" | sed 's/[][\\.*^$+?(){}|]/\\&/g')
+if [ -n "$home" ]; then
+  LC_ALL=C grep -aoE "$home/[[:alnum:]_./+-]*" "$app/Contents/MacOS/dna-calc-desktop" > "$stage/own-folders" || [ $? = 1 ]
+  if [ -s "$stage/own-folders" ]; then
+    echo "ERROR: the program or its page names $(wc -l < "$stage/own-folders" | tr -d ' ') times a folder of this computer, such as" >&2
+    sort -u "$stage/own-folders" | sed -n 1,5p >&2
+    exit 1
+  fi
+fi
+
 # The icon, drawn from the SVG in each size a Mac asks for.
 set=$stage/icon.iconset
 mkdir "$set"

@@ -11,11 +11,30 @@ on:
         description: "With page: the number of an earlier run of this workflow whose program is taken, which saves its half hour"
         type: string
         default: ""
+      pictures:
+        description: "Only what a .NET Bitmap answers when asked as Excel asks it, a minute"
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
 jobs:
+  pictures:
+    if: inputs.pictures
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: always()
+        shell: pwsh
+        run: tools/excel-dna-templates-trial/pictures.ps1
+      - if: always()
+        shell: powershell
+        run: tools/excel-dna-templates-trial/pictures.ps1
   templates:
+    if: ${{ !inputs.pictures }}
     runs-on: windows-2025
     timeout-minutes: 90
     steps:
