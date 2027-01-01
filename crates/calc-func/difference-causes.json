@@ -521,6 +521,32 @@
     }
    ],
    "cases": 1
+  },
+  {
+   "id": "groupby-filter-after-the-first-call",
+   "decision": "varies",
+   "functions": [
+    "GROUPBY"
+   ],
+   "bead": "",
+   "decided": "2027-01-01",
+   "reader": "When GROUPBY is given several values where it takes one, such as a range for field_headers, Excel runs it once for each. The filter that the first of these calls read is then changed for the next ones: with an error in the filter the first is #VALUE! and a later one gives a result. DNA Calc reads the same filter each time.",
+   "why": "Excel 16.0.20729: one call with an error in its filter is always #VALUE!, and so is the first of several; the second is not (functions-one-value-places-filter). In the second fuzzer case the filter holds FALSE and it is the second call that fails; that it is the same cause is likely and not proven.",
+   "match": [
+    {
+     "function": "GROUPBY",
+     "formula": "=GROUPBY(B1:C3,*,COUNT,*,-1,-1,L1:L3*"
+    },
+    {
+     "function": "GROUPBY",
+     "formula": "=GROUPBY(B1:C10,D1:D10,COUNTA,E1:E2,2,-3,F1:F10)"
+    },
+    {
+     "function": "GROUPBY",
+     "formula": "=GROUPBY(B1:C3,D1:D3,COUNT,2,-1,-1,E1:E3,F1:K1)"
+    }
+   ],
+   "cases": 7
   }
  ]
 }
