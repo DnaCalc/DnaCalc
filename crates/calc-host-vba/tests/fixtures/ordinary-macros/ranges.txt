@@ -305,6 +305,16 @@ End With
 r = Trim(r) & "/"
 For Each c In Array("K1", "K2", "L1", "L2", "M1", "M2"): r = r & Range(c).Value & " ": Next
 Application.Calculation = xlCalculationAutomatic: r = Trim(r)
+# Remove Duplicates takes the results along under manual calculation | 1 10 2 20 3 30 / 1 10 2 20 3 30
+Dim i, table: For Each table In Array(False, True)
+Range("K1").Value = 1: Range("K2").Value = 1: Range("K3").Value = 2: Range("K4").Value = 3: Range("L1:L4").Formula = "=K1*10"
+If table Then Range("K1:L1").Insert xlShiftDown: Range("K1").Value = "No": Range("L1").Value = "Ten": ActiveSheet.ListObjects.Add 1, Range("K1:L5"), , 1
+Application.Calculation = xlCalculationManual
+If table Then Range("K1:L5").RemoveDuplicates 1, xlYes Else Range("K1:L4").RemoveDuplicates 1, xlNo
+For i = 1 To 3: r = r & Range("K" & i - table).Value & " " & Range("L" & i - table).Value & " ": Next
+Application.Calculation = xlCalculationAutomatic: If Not table Then r = r & "/ "
+Next
+r = Trim(r)
 # Fill Down under a filter leaves the rules and notes of hidden rows | 5 1 5/0 1/0 1/True False
 Range("K1:L5").Value = 1: Range("K3").Value = 2: Range("L2").Value = 5: Range("L2").AddComment "Checked"
 Range("L2").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlBetween, "1", "9": Range("L2").FormatConditions.Add xlCellValue, xlGreater, "3"
