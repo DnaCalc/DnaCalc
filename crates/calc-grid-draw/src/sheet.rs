@@ -585,11 +585,8 @@ impl Region<'_> {
                 whole
             }
         } else if number {
-            // A pixel more or less must not turn a number into marks. The digits have the widths of the workbook's own
-            // face, so one drawn in another needs more only where those are not known.
-            let face = self.face(cell);
-            let slack = (1. + if face.digit_share().is_some() { 0. } else { face.number_slack() }) * self.pixel();
-            text::number(fonts, style, &shown, cell.general_number, inside + slack, inside.max(1.))
+            // A pixel more or less must not turn a number into marks.
+            text::number(fonts, style, &shown, cell.general_number, inside + self.pixel(), inside.max(1.))
         } else if align == H::Fill {
             let one = fonts.width(style, &shown).max(1.);
             fonts.line(style, &shown.repeat((inside / one).floor().clamp(1., (65_536 / shown.len().max(1)).max(1) as f64) as usize))

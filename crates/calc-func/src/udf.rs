@@ -409,7 +409,7 @@ pub enum ReferenceRead {
 
 /// What a user function did, in one call, that its arguments don't account for. Such a call can't stand for what the
 /// function would give if cells held other values.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum BeyondArguments {
     /// It made its formula volatile.
     Volatile,
@@ -423,6 +423,65 @@ pub enum BeyondArguments {
     Later,
     /// It wasn't called, because user functions aren't at this moment.
     NotCalled,
+    /// It asked not to be used at this moment, for this reason ([`UserFunctionContext::hold_back`]).
+    HeldBack(std::sync::Arc<str>),
+}
+
+/// What user functions are called for (docs/design/fast-calc/SPEC.md, 5.5).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum CallPurpose {
+    /// The workbook is calculated.
+    #[default]
+    Calculation,
+    /// Goal Seek or another search tries values.
+    Search,
+    /// A person looks at what other values would give, and nobody entered them.
+    Exploring,
+    /// A person enters a formula and sees what it comes to.
+    Entry,
+}
+
+impl CallPurpose {
+    /// Whether a person only looks, and has not asked for a result to keep.
+    pub fn is_exploratory(self) -> bool {
+        matches!(self, Self::Exploring | Self::Entry)
+    }
+
+    /// The word that a function gets.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Calculation => "calculation",
+            Self::Search => "search",
+            Self::Exploring => "exploring",
+            Self::Entry => "entry",
+        }
+    }
+}
+
+const PURPOSE: &str = "DNACALC.PURPOSE";
+const HOLDBACK: &str = "DNACALC.HOLDBACK";
+
+/// Whether [`exploring_function`] answers to this name.
+pub fn is_exploring_function(name: &str) -> bool {
+    [PURPOSE, HOLDBACK].iter().any(|own| own.eq_ignore_ascii_case(name))
+}
+
+/// The two functions of DNA Calc by which a user function asks what it is called for and ends a call without a result
+/// (docs/design/fast-calc/SPEC.md, 5.5), when `name` is one of them. Add-ins call them through `xlUDF` and macros through
+/// `Application.Run`. Excel doesn't know the names, so there the function goes on as usual. A call without a context is
+/// one of the ordinary calculation.
+pub fn exploring_function(name: &str, arguments: &[CalcValue], context: Option<&mut dyn UserFunctionContext>) -> Option<CalcValue> {
+    if name.eq_ignore_ascii_case(PURPOSE) {
+        Some(CalcValue::text(crate::value::ExcelText::from_interop_assignment(context.map(|context| context.purpose()).unwrap_or_default().word())))
+    } else if name.eq_ignore_ascii_case(HOLDBACK) {
+        let reason = match arguments.first().map(CalcValue::core_ref) {
+            Some(crate::value::CoreRef::Text(text)) => text.to_string_lossy(),
+            _ => String::new(),
+        };
+        Some(CalcValue::logical(context.is_some_and(|context| context.hold_back(&reason))))
+    } else {
+        None
+    }
 }
 
 /// A user function. The default host entry reads references eagerly; adapters can instead
@@ -561,6 +620,15 @@ pub trait UserFunctionContext {
     /// The cells of the formula responsible for the call: more than one for an array formula entered over a range.
     fn caller_area(&self) -> Option<crate::value::GridArea> {
         self.caller().map(crate::value::GridArea::cell)
+    }
+    /// What the function is called for.
+    fn purpose(&self) -> CallPurpose {
+        CallPurpose::default()
+    }
+    /// The function gives no result now, for this reason: what it returns is thrown away. False where that can't be, as
+    /// in an ordinary calculation.
+    fn hold_back(&mut self, _reason: &str) -> bool {
+        false
     }
     /// The calculation's settings: the workbook's date system, the host's locale profile and the
     /// clock. `None` when the host gives none; a call that needs one of them refuses.

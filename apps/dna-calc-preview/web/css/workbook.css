@@ -759,6 +759,19 @@
     font-size-adjust: ch-width 0.5;
     text-overflow: clip;
 }
+/* Each row's heading stays in its place in a layer of its own, and a browser gives the letters in a layer with borders gray
+   edges instead of the screen's colors (dc-wzvrp). So the lines are a box over the heading. */
+.dna-sheet tbody th { border: 0; padding-block-end: 1px; padding-inline-end: calc(var(--dna-gap-1) + 1px); }
+.dna-sheet tbody th::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: solid var(--dna-line);
+    border-width: 0;
+    border-inline-end-width: 1px;
+    border-block-end-width: 1px;
+    pointer-events: none;
+}
 /* The name of a table's column in place of the letters, while the table's header row is scrolled away. */
 .dna-table-heading { display: block; overflow: hidden; white-space: pre; padding-inline: 3px; text-align: start; }
 .dna-table-heading-filter { padding-inline-end: calc(18px * var(--dna-worksheet-scale, 1)); }
@@ -784,6 +797,8 @@
 .dna-sheet-headings-hidden th { padding: 0; border: 0; font-size: 0; }
 .dna-sheet-headings-hidden th :is(.dna-outline-toggle, .dna-outline-level-button) { font-size: 0.7rem; }
 .dna-sheet-headings-hidden .dna-axis-divider { display: none; }
+.dna-sheet .dna-sheet-headings-hidden th { padding: 0; }
+.dna-sheet .dna-sheet-headings-hidden th::after { content: none; }
 .dna-outline-level { position: absolute; background: var(--dna-ink-2); pointer-events: none; }
 .dna-outline-level[data-axis="row"] { inset-block: 0; inset-inline-start: 0; width: 2px; }
 .dna-outline-level[data-axis="column"] { inset-inline: 0; inset-block-end: 0; height: 2px; }
@@ -874,7 +889,7 @@
 .dna-painted .dna-sheet-paned td.dna-frozen-row.dna-frozen-column:has(> :is(.dna-formula-reference, .dna-copy-outline, .dna-review-marker, .dna-fill-preview, .dna-fill-clear-preview, .dna-move-preview, .dna-insert-preview)) { z-index: 9; }
 .dna-sheet .dna-sheet-paned td:is(.dna-frozen-row, .dna-frozen-column):has(> .dna-editor-slot) { z-index: 10; }
 .dna-sheet-paned .dna-sheet-corner { position: sticky; inset-inline-start: 0; z-index: 2; }
-.dna-sheet .dna-sheet-paned .dna-frozen-column-edge { border-inline-end-color: var(--dna-ink-2); }
+.dna-sheet .dna-sheet-paned .dna-frozen-column-edge, .dna-sheet .dna-sheet-paned tbody th.dna-frozen-column-edge::after { border-inline-end-color: var(--dna-ink-2); }
 /* Keep the worksheet editable at the print plan's boundaries. Insets leave
    the row heights, column widths and pointer targets unchanged. */
 .dna-sheet td.dna-outside-print {
@@ -902,7 +917,7 @@
   background-image: repeating-linear-gradient(180deg, #2b579a 0 6px, transparent 6px 10px);
   background-size: 2px 100%; background-repeat: no-repeat; background-position: left;
 }
-.dna-sheet .dna-sheet-paned .dna-frozen-row-edge { border-block-end-color: var(--dna-ink-2); }
+.dna-sheet .dna-sheet-paned .dna-frozen-row-edge, .dna-sheet .dna-sheet-paned tbody th.dna-frozen-row-edge::after { border-block-end-color: var(--dna-ink-2); }
 .dna-sheet td:has(> .dna-fill-handle):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
 .dna-sheet .dna-fill-handle {
     position: absolute;
@@ -1131,10 +1146,6 @@
 .dna-sheet .dna-align-fill { text-align: left; }
 .dna-width-probe { position: absolute; width: max-content; visibility: hidden; }
 .dna-sheet .dna-fit-text { display: block; overflow: clip visible; white-space: pre; }
-/* The pixels more that a number may take (CellFace::number_slack), on the side away from its edge. */
-.dna-sheet .dna-number > .dna-fit-text { margin-inline: 0 calc(-1 * var(--dna-number-slack, 0px)); }
-.dna-sheet .dna-number.dna-align-right > .dna-fit-text { margin-inline: calc(-1 * var(--dna-number-slack, 0px)) 0; }
-.dna-sheet .dna-number.dna-align-center > .dna-fit-text { margin-inline: calc(-0.5 * var(--dna-number-slack, 0px)); }
 .dna-sheet .dna-align-justify { text-align: justify; }
 .dna-sheet .dna-align-distributed {
     text-align: justify;
@@ -1802,6 +1813,47 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
 .dna-ribbon-anchor > * { pointer-events: auto; }
 /* The choices of a box, unseen over the arrow that the form draws. */
 .dna-workbook .dna-ribbon-choices { position: absolute; box-sizing: border-box; inline-size: 16px; min-block-size: 0; margin: 0; padding: 0; border: 0; opacity: 0; }
+/* The sign for a gap between DNA Calc and Excel, on the corner of the control it concerns (dna-kit's notice.rs). */
+.dna-notice { position: absolute; z-index: 31; }
+.dna-workbook .dna-notice .dna-notice-sign:is(*, :hover, :focus-visible, :active) {
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    inline-size: 14px;
+    block-size: 14px;
+    min-inline-size: 0;
+    min-block-size: 0;
+    padding: 0;
+    border: 1px solid var(--dna-paper);
+    border-radius: 50%;
+    background: var(--dna-amber);
+    color: #2b1d00;
+    font: 700 10px/1 "Segoe UI", sans-serif;
+    cursor: help;
+}
+.dna-notice-panel {
+    position: absolute;
+    inset-block-start: calc(100% + 2px);
+    inset-inline-start: 0;
+    display: grid;
+    gap: 8px;
+    box-sizing: border-box;
+    inline-size: 320px;
+    padding: 12px;
+    border: 1px solid var(--dna-line);
+    border-block-start: 3px solid var(--dna-amber);
+    background: var(--dna-paper);
+    color: var(--dna-ink);
+    box-shadow: 0 4px 12px rgb(0 0 0 / 0.2);
+    font: 9pt/1.4 "Segoe UI", Tahoma, sans-serif;
+}
+.dna-notice-panel p { margin: 0; }
+.dna-notice-panel a { color: var(--dna-accent-ink, var(--dna-accent)); }
+.dna-notice-panel small { color: var(--dna-ink-2); font-size: inherit; }
+.dna-notice-panel label { display: flex; align-items: baseline; gap: 6px; }
+.dna-notice-panel label input { margin: 0; flex: none; }
+.dna-notice-hide { padding-block-start: 8px; border-block-start: 1px solid var(--dna-line); }
+.dna-notice-foot { display: flex; align-items: center; justify-content: space-between; }
 .dna-ribbon-flyout { position: absolute; inset-block-start: 100%; z-index: 30; inline-size: max-content; padding: 2px; border: 1px solid var(--dna-line); background: var(--dna-bg); box-shadow: 0 4px 12px rgb(0 0 0 / 0.2); }
 .dna-ribbon-flyout[data-side=start] { inset-inline-start: 0; }
 .dna-ribbon-flyout[data-side=end] { inset-inline-end: 0; }

@@ -352,6 +352,7 @@ pub fn start(registry: &Registry, session: Session, startup: dna_kit::arrange::S
     session.install(mini_app::commands(session));
     session.install(update::commands(session));
     session.install(dna_kit::workshop::commands(session));
+    session.install(dna_kit::notice::commands());
     registry.arrange(session, startup);
     start_check::install(registry, session);
     chrome
@@ -1303,6 +1304,7 @@ pub fn workbook(
     let stray_releases = window_event_listener(leptos::ev::keyup, move |event| if is_stray(&event) {
         key_let_go(event);
     });
+    dna_kit::mac::home_and_end_in_text();
     on_cleanup(move || {
         stray_keys.remove();
         stray_releases.remove();

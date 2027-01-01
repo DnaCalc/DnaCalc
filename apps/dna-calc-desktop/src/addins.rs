@@ -609,6 +609,13 @@ impl Addins {
         }
     }
 
+    /// An add-in of the command line did not load: the Add-ins window says why, and the person can try it again.
+    pub(crate) fn failed_at_start(&self, path: &Path, why: &str) {
+        let place = place(path).unwrap_or_else(|_| path.to_string_lossy().into_owned());
+        let kind = crate::office::kind(&place).unwrap_or(AddinKind::Xll);
+        self.desk.set(AddinSummary { error: Some(why.to_owned()), ..summary(kind, &place, AddinOrigin::Startup, AddinState::Failed) });
+    }
+
     /// Load the add-in that `--addin` names, of any kind, at the first [`Self::serve`]s. Naming it on the command line is the
     /// person's approval, and it does not join their list. `windows` turns Windows compatibility on for it.
     pub(crate) fn load_for_this_run(&self, path: &Path, windows: bool, policy: MacroPolicy) -> Result<(), String> {

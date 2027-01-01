@@ -1,5 +1,8 @@
 # Scaling findings on 68d3e9c28
 
+The [next round](AGGREGATES.md) covers reuse of repeated totals and
+the cost of excluding nested subtotals in sparse ranges.
+
 The standout problem is a small edit alongside many independent spills. The same
 number of outputs in one spill behaves very differently. Two other probes
 isolate slow cell lookup and navigation. All 51 configurations passed three
