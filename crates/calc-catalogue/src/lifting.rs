@@ -148,10 +148,10 @@ pub fn parameter_lifting(
         }
     }
 
-    // The lazy selector admits its scalar operands as though placed below an aggregate, even
-    // in a legacy array context. Eager named calls use the first parameter's SingleValue rule.
+    // The lazy selector admits its scalar operands as though placed below an aggregate, at the
+    // root (`=@IF({TRUE,FALSE},1,2)`) and in a legacy array context. Eager named calls use the first parameter's SingleValue rule.
     let admission = match context {
-        Some(LegacyContext::Array) if lazy => Some(LegacyContext::Aggregate),
+        Some(LegacyContext::Array | LegacyContext::Value) if lazy => Some(LegacyContext::Aggregate),
         Some(LegacyContext::ArrayAggregate) if entry.notation() == Notation::Call => {
             Some(LegacyContext::Value)
         }

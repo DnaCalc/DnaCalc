@@ -803,6 +803,15 @@ fn dc_17spk_12_formula2_reads_the_ww36_legacy_entries() {
         ),
         ("=SampleRange*2", "=SampleRange*2", "=@SampleRange*2"),
         ("=ROW(A1:A4)", "=ROW(A1:A4)", "=@ROW(A1:A4)"),
+        // Excel 16.0.20729, engine cases shown-kinds, shown-spill and ms-typehash-*, and the captures f3_arrays and dc_10y.
+        ("=COUNTIF(B1#,B1#)", "=COUNTIF(B1#,B1#)", "=COUNTIF(B1#,@B1#)"),
+        ("=COUNTIF(A1:A4,A1:A4)", "=COUNTIF(A1:A4,A1:A4)", "=COUNTIF(A1:A4,@A1:A4)"),
+        ("=IF(B1#>0,1,0)", "=IF(B1#>0,1,0)", "=@IF(B1#>0,1,0)"),
+        ("=IFERROR(A1:A4,0)", "=IFERROR(A1:A4,0)", "=IFERROR(@A1:A4,0)"),
+        ("=LAMBDA(x,SUM(x+1))(A1:A4)", "=LAMBDA(x,SUM(x+1))(A1:A4)", "=@LAMBDA(x,SUM(@x+1))(A1:A4)"),
+        ("=REDUCE(0,A1:A4,LAMBDA(a,b,a+b))", "=REDUCE(0,A1:A4,LAMBDA(a,b,a+b))", "=@REDUCE(0,A1:A4,LAMBDA(a,b,@a+@b))"),
+        ("=CONCAT(MAP({1,2,3},LAMBDA(x,x*2)))", "=CONCAT(MAP({1,2,3},LAMBDA(x,x*2)))", "=CONCAT(MAP({1,2,3},LAMBDA(x,@x*2)))"),
+        ("=XLOOKUP(A1,A1:A4,B1:B4,C1:C4)", "=XLOOKUP(A1,A1:A4,B1:B4,C1:C4)", "=@XLOOKUP(A1,A1:A4,B1:B4,C1:C4)"),
     ];
     let mut failures = Vec::new();
     for (i, (source, legacy, modern)) in cases.iter().copied().enumerate() {
