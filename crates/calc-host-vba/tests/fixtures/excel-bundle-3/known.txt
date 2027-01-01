@@ -1,10 +1,1 @@
-SheetActivateOtherBook sheet-activate-other-book
-TextUnderConditionalFormat conditional-format-text
-AutoFillNumberThenEmpty fill-number-and-blank
-FormulaInMerged merged-formula
-ChartTwoColumns chart-two-columns
-GoToLockedCell goto-locked
-ActiveListName activex-list-name
-TwoThirds formula-number-bits
 FixedText fixed-text-by-variant
-ErrorWords typed-error-words (#GETTING_DATA alone)

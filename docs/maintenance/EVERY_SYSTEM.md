@@ -59,6 +59,8 @@ The parts of `program` are `browsers`, `window`, `mac` and `installer`; `open-up
 DNA Calc and has the older one update itself, with the steps of "A trial on Windows" in `docs/architecture/APP_UPDATES.md`. Its input `suite` chooses the `core` cases or the `full` ones.
 Building the page takes nearly an hour, so a try can take the page of an earlier run, and one group of cases:
 `-f 'inputs[parts]=safari' -f 'inputs[page]=<number of that run>' -f 'inputs[group]=classic'`. The files of a run are kept for 90 days.
+For a case that fails now and then, `-f 'inputs[only]=[{"machine": "windows-2025", "browser": "firefox"}]' -f 'inputs[times]=20'` with the part `browsers` repeats it in
+one browser.
 The window's cases run with `--one-window`, since a second workbook otherwise gets a window that the driver doesn't see. With `--save-dir` the
 program also opens no dialog of the system: nobody would answer it, and nothing calculates behind an open dialog.
 Take the page of an earlier run only while the page and its cases haven't changed since. The window's cases go in twelve shares

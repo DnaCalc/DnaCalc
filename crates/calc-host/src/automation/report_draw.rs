@@ -636,7 +636,8 @@ impl WorkbookAutomation {
                 self.activate_in_session(session, sheet, "Chart", "Activate")?;
             }
             Ok(AutoValue::Empty)
-        })
+        })?;
+        self.come_to_front()
     }
 
     /// How the chart's series run, when it has any that name cells: true along rows (Q22).
