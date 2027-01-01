@@ -429,6 +429,16 @@ impl DetachedFormula {
         self.evaluate_recording(context, at, Services::default())
     }
 
+    /// [`DetachedFormula::evaluate_in`] with the workbook's user functions, called because a person or a macro asked for the value.
+    pub fn evaluate_asked(
+        &self,
+        context: &DetachedEvaluationContext<'_>,
+        at: CellKey,
+        functions: &calc_fml::CallableTable,
+    ) -> Result<CalcValue, NotModeled> {
+        self.evaluate_recording(context, at, Services { functions: Some(functions), asked: true, ..Services::default() })
+    }
+
     /// Preserve a reference result so the caller can choose which cells to read.
     pub fn with_reference_result(mut self) -> Self {
         self.reference_result = true;
