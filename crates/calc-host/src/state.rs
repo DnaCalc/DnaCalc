@@ -340,6 +340,7 @@ pub struct HostState {
     pub(crate) calculation_source: Option<calc_engine::contract::CommandId>,
     pub(crate) calculation_cancelled: bool,
     pub(crate) calc_events: Vec<calc_engine::CalcEvent>,
+    pub(crate) called_values: std::cell::RefCell<crate::conditional::CalledValues>,
     /// The revision the last published generation calculated; `None` before the first.
     pub(crate) published: Option<AuthoredRevision>,
     /// The last edit changed only looks, so the formulas that call a volatile function wait for the next entry even
@@ -958,6 +959,7 @@ impl HostState {
             mode_followed: None,
             resume_requested: false,
             calc_events: Vec::new(),
+            called_values: Default::default(),
             published: None,
             volatile_rests: false,
             last_failure: None,
