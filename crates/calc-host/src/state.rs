@@ -1567,7 +1567,7 @@ impl HostState {
     /// hiding of rows only with `heights`.
     pub(crate) fn extent_used(&self, sheet: SheetId, whole_columns: bool, heights: bool) -> Option<GridArea> {
         let formatted =
-            crate::facts::extent_of_formats(&self.model, self.loaded.sheet(sheet), &self.axis_edits, sheet, whole_columns, heights);
+            crate::facts::extent_of_formats(&self.model, self.loaded.sheet(sheet), &self.axis_edits, sheet, whole_columns, heights, true);
         let held = self.used_area(sheet);
         if held.is_none() && formatted == crate::facts::FormattedExtent::default() {
             return None;

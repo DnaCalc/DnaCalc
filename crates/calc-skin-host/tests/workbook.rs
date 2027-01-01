@@ -7684,8 +7684,10 @@ fn a_title_of_the_file_is_linked_after_a_row_is_inserted() {
     give(3, Part::AxisTitle(axis), "=Sheet1!F3").unwrap();
     let linked = [(Some("Sales".into()), Some("=Sheet1!$F$2".into())), (Some("Costs".into()), Some("=Sheet1!$F$3".into()))];
     assert_eq!(titles(&host, sheet), linked);
-    // The file has no such row to name yet.
-    assert!(give(4, Part::Title, "=Sheet1!F1").is_err());
+    // The inserted row has cells to show as well.
+    run(&host, sheet, 4, ModelChange::Enter { at: at(sheet, 1, 6), text: "All".into(), over: false }).unwrap();
+    give(5, Part::Title, "=Sheet1!F1").unwrap();
+    let linked = [(Some("All".into()), Some("=Sheet1!$F$1".into())), linked[1].clone()];
     assert_eq!(titles(&host, sheet), linked);
     let (_runtime, _session, again, there) = open(saved(&session));
     assert_eq!(titles(&again, there), linked);

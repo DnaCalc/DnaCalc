@@ -686,6 +686,9 @@ pub(crate) struct Except {
     pub same_way: bool,
     /// One of the two went through a file, which says of a deleted sheet only `#REF!`, without the address.
     pub filed: bool,
+    /// A name got another meaning. The `@` before it stays as the formula was entered, and a file has it by what the
+    /// name means now, as in Excel (engine cases other-areaorder-*).
+    pub redefined: bool,
 }
 
 /// `text` without the addresses after the `#REF!` of a deleted sheet.
@@ -753,6 +756,13 @@ pub(crate) fn difference(a: &State, b: &State, except: Except) -> Result<Option<
             return found("definitions", String::new(), left, right);
         }
     }
+    // A rounding past the largest number is a number in its cell and #NUM! in a file, as Excel writes it, and what reads
+    // the cell tells the two apart.
+    let past_the_largest = |state: &State| {
+        (state.book.sheets.iter().flat_map(|sheet| sheet.cells.values())).any(|cell| number(cell).is_some_and(f64::is_nan))
+    };
+    let values = except.values
+        || except.filed && except.uncalculated && (past_the_largest(a) || past_the_largest(b));
     for (x, y) in a.book.sheets.iter().zip(&b.book.sheets) {
         let places = x
             .cells
@@ -775,7 +785,10 @@ pub(crate) fn difference(a: &State, b: &State, except: Except) -> Result<Option<
                 );
             }
             let formula = |cell: Option<&DnaCell>| {
-                let text = cell?.formula.clone()?;
+                let mut text = cell?.formula.clone()?;
+                if except.filed && except.redefined {
+                    text = text.replace('@', "");
+                }
                 Some(if except.filed && text.contains("#REF!") {
                     as_filed(&text)
                 } else {
@@ -795,7 +808,7 @@ pub(crate) fn difference(a: &State, b: &State, except: Except) -> Result<Option<
                     format!("{:?}", formula(right)),
                 );
             }
-            if except.values {
+            if values {
                 continue;
             }
             // A value from a file is not marked when an edit under manual calculation leaves it behind.
