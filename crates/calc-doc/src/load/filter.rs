@@ -3,7 +3,7 @@ use super::conditional::X14_NAMESPACE;
 use super::{Events, LoadError, MAIN_NAMESPACE, address};
 use crate::xml::{XmlElement, XmlEvent};
 use calc_doc_model::value::{CellKey, GridArea, SheetId};
-use calc_doc_model::{AutoFilter, FilterCriteria, FilterOperator, FilterPredicate, SortedKey};
+use calc_doc_model::{AutoFilter, FilterCriteria, FilterOperator, FilterPredicate, SortedKey, SortedLook};
 use std::collections::BTreeSet;
 pub(crate) const VISIBILITY: &str = "urn:dnacalc:autofilter-visibility:v1";
 /// The markup-compatibility namespace.
@@ -105,8 +105,8 @@ fn extension_icon(events: &mut Events<'_>) -> Result<Option<FilterCriteria>, Loa
     Ok(found.filter(|_| !unread))
 }
 
-/// The keys of a `sortState`, each with its column of the worksheet; nothing where it sorts by a color or an icon, or
-/// across columns.
+/// The keys of a `sortState`, each with its column of the worksheet; nothing where it sorts across
+/// columns or in a way that isn't known.
 pub(super) fn sort_state(events: &mut Events<'_>, root: &XmlElement) -> Result<Option<Vec<SortedKey>>, LoadError> {
     let off = |e: &XmlElement, name| matches!(e.attribute(name), None | Some("0" | "false"));
     let mut keys = Some(Vec::new());
@@ -118,12 +118,21 @@ pub(super) fn sort_state(events: &mut Events<'_>, root: &XmlElement) -> Result<O
         match events.next()? {
             Some(XmlEvent::Start(e)) => {
                 let column = e.attribute("ref").and_then(address::area).filter(|(_, first, _, last)| first == last);
-                let plain = e.name.is(MAIN_NAMESPACE, "sortCondition")
-                    && matches!(e.attribute("sortBy"), None | Some("value"))
-                    && ["dxfId", "iconSet", "iconId"].iter().all(|name| e.attribute(name).is_none());
-                match (&mut keys, column) {
-                    (Some(keys), Some((_, column, _, _))) if plain => keys.push(SortedKey {
+                let number = |name| e.attribute(name).map(|value| value.parse::<u32>().ok());
+                let look = match (e.attribute("sortBy"), number("dxfId"), e.attribute("iconSet"), number("iconId")) {
+                    (None | Some("value"), None, None, None) => Some(None),
+                    (Some(by @ ("cellColor" | "fontColor")), Some(Some(dxf_id)), None, None) => {
+                        Some(Some(SortedLook::Color { dxf_id, cell_color: by == "cellColor" }))
+                    }
+                    (Some("icon"), None, Some(set), index @ (None | Some(Some(0..5)))) => {
+                        Some(Some(SortedLook::Icon { set: set.to_owned(), index: index.flatten() }))
+                    }
+                    _ => None,
+                }.filter(|_| e.name.is(MAIN_NAMESPACE, "sortCondition"));
+                match (&mut keys, column, look) {
+                    (Some(keys), Some((_, column, _, _)), Some(look)) => keys.push(SortedKey {
                         case_sensitive,
+                        look,
                         list: e.attribute("customList").map_or_else(Vec::new, |list| list.split(',').map(|item| item.trim().to_owned()).collect()),
                         ..SortedKey::values(column, !off(&e, "descending"))
                     }),

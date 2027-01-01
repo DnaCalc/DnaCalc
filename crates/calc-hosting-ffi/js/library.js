@@ -62,13 +62,15 @@ export function toDate(serial) {
 
 /** Rows of values. A flat array is one column. */
 function rowsOf(values) {
-    const rows = Array.from(values, (row) => (Array.isArray(row) || ArrayBuffer.isView(row) ? row : [row]));
+    const rows = Array.from(values, (row) => (isArray(row) ? Array.from(row) : [row]));
     if (!rows.length || !rows[0].length || rows.some((row) => row.length !== rows[0].length))
         throw new DnaCalcError("each row needs the same number of values, and at least one");
     return rows;
 }
 
-const isArray = (value) => Array.isArray(value) || ArrayBuffer.isView(value);
+/** An array, or an object with entries and a length, which is what `ArrayLike` in the types allows. */
+const isArray = (value) => Array.isArray(value) || ArrayBuffer.isView(value)
+    || (typeof value === "object" && value !== null && value[NUMBER_OF] === undefined && Number.isInteger(value.length) && value.length >= 0);
 
 /** The memory of one call: what is given goes in, and is freed after it. */
 class Call {

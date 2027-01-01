@@ -10,7 +10,7 @@ It is the second window over `calc-skin`, and the first without a page. So it al
 
 - **`apps/dna-terminal`** is the window. It uses `calc-skin`, `dna-skin-runtime` and `calc-formula-kernel`, and nothing of the engine, the host or Leptos. A rule in `tools/xtask/architecture.json` checks that.
 - **`apps/dnacalc/src/tui.rs`** implements its `Host`: the workbook in the same process (`calc_skin_host::WireSession`), and the files. Messages go over the same JSON contract as to a page.
-- The commands, their names, conditions and keys come from `apps/dnacalc/data/installation.json`, which the page exports. The terminal can do about 260 of them, and takes some 180 of those from the table that the page uses too (`dna_skin_runtime::edits`). The others are known and answer "… is not in the terminal yet."
+- The commands, their names, conditions and keys come from `apps/dnacalc/data/installation.json`, which the page exports. The terminal can do about 260 of them, and takes some 180 of those from the table that the page uses too (`dna_skin_runtime::edits`). The others are known: the palette lists them as "not in the terminal yet", and a command that waits for something else as "not possible now".
 - Rules that the page's drawing code held moved out when this second user came (rule 5 of [RETARGETING](RETARGETING.md)): moving in the grid to `dna_skin_runtime::movement`, references in a formula being typed to `calc_formula_kernel::references`, reading pasted text to `calc_skin::clipboard`.
 - `Window::press`, `type_keys` and `screen` drive the window without a terminal. The tests in `apps/dnacalc/src/tui/tests.rs` use them at 80 by 24, with the real host.
 
@@ -21,7 +21,11 @@ It is the second window over `calc-skin`, and the first without a page. So it al
 - A row is one line. A column is as many characters wide as it is digits wide in the Normal font. A number whose column ends off the screen moves into the part that shows, or gives `›`: half a number would be another number.
 - A command that needs a value asks for it on one line or in a short list: a font size, a color, a number format, icon sets, a table's name. The palette lists these commands too.
 - A setting that a terminal does not draw, such as zoom, gridlines or margins, is made in the workbook all the same, and the status line says where it shows.
-- Copied cells also go to the terminal's clipboard as text (OSC 52), and the terminal's own paste brings text in. Rows end with a line break, the last one too when there are several, so an empty last cell clears the one it is pasted on. The program cannot see who filled the terminal's clipboard: a pasted text equal to the one it gave is taken as the copied cells. Copying and pasting inside the workbook takes the cells whole.
+- Copied cells also go to the terminal's clipboard as text (OSC 52), and the terminal's own paste brings text in. Rows end with a line break, the last one too when there are several, so an empty last cell clears the one it is pasted on. The program cannot see who filled the terminal's clipboard: a pasted text equal to the one it gave is taken as the copied cells. Esc ends the copying, so press it before pasting a figure from another program that could be the same. When hidden rows are left out of a copy, the text leaves them out too. Copying and pasting inside the workbook takes the cells whole.
+- A rule of the workbook that only warns about an entry, or informs, shows its message first: Enter keeps the entry, Esc goes back to it.
+- A cell that DNA Calc cannot calculate shows `refused`, or `?` in a narrow column, and the status line has the reason.
+- A hidden worksheet that is active has a tab with "(hidden)". Going to a hidden row or column, by Go To or Find, says that it is hidden.
+- Saving waits up to 30 seconds for a calculation that is not finished, and then says what is missing.
 - Macros do not run.
 
 ### The workbook's App
@@ -29,14 +33,16 @@ It is the second window over `calc-skin`, and the first without a page. So it al
 `dnacalc tui book.xlsx --app` shows the workbook's App by itself, as a small program of inputs and results. Inside the terminal, "Show App" in the palette does it, and Esc goes back to the sheet. A workbook whose author suggests the App opens on it. It reads the same `dna.page/1` document as the App view (`apps/dna-terminal/src/app.rs`), so an App made in the window works here as it is. While an input is open, Ctrl+Z and Ctrl+Y undo and redo what is being typed in it; they reach the workbook's history once the input is closed.
 
 - Shown: stacks, rows, grids, sections, tabs, inputs, results, prose with values in it, tables and notebook excerpts. Columns stand side by side where each gets 30 characters, and otherwise below one another.
-- Typing goes into the input that has the focus. Enter, Tab and the arrows enter it. A page that waits for Apply marks what is typed with a star and enters all of it as one step of the undo list.
+- Typing goes into the input that has the focus. Enter, Tab and the arrows enter it, and a field left as it was writes nothing. A page that waits for Apply marks what is typed with a star and enters all of it as one step of the undo list. What is typed stays when you look at the sheet or at another tab, and two fields for the same cell show the same text. Closing asks about it.
+- A field whose cell has a list of allowed values offers that list. A table shows 200 rows, and "more" below it doubles that, up to 6,400.
+- A number that does not fit its place becomes number signs, never a part of the number.
 - All values of the page come from one question (`ConsistentBindings`), so they belong to one calculation.
 - Not shown yet: charts, scenarios, the clock, macro buttons (they say so in their place), the App's baseline and its report.
 
 What the App format lacks for a terminal, found with this trial:
 
 1. **A chart is a picture.** `ChartImageOf` gives an image. A terminal could draw simple bars and lines if the contract gave the series, their names and their values.
-2. **An input has no kind of its own.** The page finds a slider, a list or a checkbox by a form control that is linked to the cell. An App made for a terminal has no such control, and a list in the cell's validation rule is not offered. *Proposal:* the contract's `input_editor` also answers from a validation list, a whole-number range and a logical value. Both windows would gain.
+2. **An input has no kind of its own.** The page finds a slider, a list or a checkbox by a form control that is linked to the cell. An App made for a terminal has no such control; the terminal offers a list in the cell's validation rule by asking for it separately. *Proposal:* the contract's `input_editor` also answers from a validation list, a whole-number range and a logical value. Both windows would gain.
 3. **Labels and units.** A field has a label, and nothing for a unit or a line of help. The input message of the validation rule could serve for the help.
 4. **Size.** A grid has a number of columns for a page. The document can't say what matters most when only 24 lines show. Sections that start folded help. Order does the rest.
 5. **The way in.** The program's name, whether the sheet can be reached and which arguments fill the inputs (`--rate 4.5%`) are not in the document. The last one needs a stable name for each input, which [The App as a calculation](APP_AS_CALCULATION.md) also asks for.

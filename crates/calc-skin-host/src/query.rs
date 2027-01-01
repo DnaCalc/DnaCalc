@@ -1273,7 +1273,7 @@ pub(crate) fn shown_value_for(
             None,
             Provenance::Refused {
                 owner: "dc-b67gh".into(),
-                reason: format!("{refusal:?}"),
+                reason: calc_host::calculation_reason(refusal),
             },
         ),
         ProjectedValue::Stale(stale) => {
@@ -1361,6 +1361,25 @@ pub(crate) fn dress_font(font: &mut CellFontEffects, look: &calc_host::CellLook)
 
 pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCell {
     show_cell_with(state.session().host(), projected, None, None)
+}
+
+/// Shows cells outside the worksheet, on a page or in a list: as their conditional formats have them, because a currency
+/// or a color that a rule gives belongs to what the cell says.
+pub(crate) struct Shower<'a> {
+    host: &'a calc_host::HostState,
+    conditional: BTreeMap<calc_host::value::SheetId, calc_host::ConditionalFormats>,
+}
+
+impl<'a> Shower<'a> {
+    pub(crate) fn new(host: &'a calc_host::HostState) -> Self {
+        Self { host, conditional: BTreeMap::new() }
+    }
+
+    pub(crate) fn show(&mut self, projected: &ProjectedCell) -> WorkbookCell {
+        let at = projected.at();
+        let formats = self.conditional.entry(at.sheet()).or_insert_with(|| self.host.conditional_formats(at.sheet()));
+        show_cell_with(self.host, projected, None, formats.look(self.host, at).as_ref())
+    }
 }
 
 /// The cell as `table`, the style of its table, and `look`, its conditional formats, dress it.

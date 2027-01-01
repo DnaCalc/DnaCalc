@@ -2,6 +2,7 @@
 use crate::value::{CellKey, CoreRef, GridArea, MAX_COLUMNS, MAX_ROWS, SheetId};
 use crate::{CellEdit, HostState, ProjectedValue, ProjectionRequest};
 pub use calc_doc_model::{AutoFilter, FilterCriteria, FilterOperator, FilterPredicate};
+use calc_doc_model::SortedLook;
 pub use calc_object_model::command_bars::SelectedCellFilter;
 use calc_engine::{DetachedEvaluationContext, DetachedReadPolicy};
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
@@ -605,36 +606,8 @@ pub(crate) fn prepare_for(
             cell_color,
             color,
         } => {
-            let color = crate::format::color(&color)?;
             let mut styles = (**host.styles()).clone();
-            let mut dxf = calc_doc_model::DifferentialFormat::default();
-            if cell_color {
-                dxf.fill = Some(calc_doc_model::Fill {
-                    pattern_type: Some(if color.is_some() { "solid" } else { "none" }.into()),
-                    fg_color: color,
-                    ..Default::default()
-                });
-            } else {
-                dxf.font = Some(calc_doc_model::Font {
-                    color: Some(color.unwrap_or(calc_doc_model::StyleColor {
-                        auto: true,
-                        ..Default::default()
-                    })),
-                    ..Default::default()
-                });
-            }
-            let dxf_id = if let Some(id) = styles
-                .differential_formats
-                .iter()
-                .position(|old| old == &dxf)
-            {
-                id as u32
-            } else {
-                let id = u32::try_from(styles.differential_formats.len())
-                    .map_err(|_| refusal("has too many differential formats"))?;
-                styles.differential_formats.push(dxf);
-                id
-            };
+            let dxf_id = color_format(&mut styles, cell_color, &color)?;
             staged_styles = Some(styles);
             let criteria = Some(FilterCriteria::Color { dxf_id, cell_color });
             match seed_area {
@@ -1734,6 +1707,53 @@ pub(crate) fn is_bold(host: &HostState, at: CellKey) -> bool {
         .or_else(|| parent.and_then(|parent| parent.font_id))
         .and_then(|index| table.fonts.get(index as usize))
         .is_some_and(|font| font.bold)
+}
+
+/// The differential format that says this fill or font color, or none with an empty text; a new one where no other does.
+fn color_format(styles: &mut calc_doc_model::StyleTable, cell_color: bool, color: &str) -> Result<u32, String> {
+    let color = crate::format::color(color)?;
+    let mut dxf = calc_doc_model::DifferentialFormat::default();
+    if cell_color {
+        dxf.fill = Some(calc_doc_model::Fill {
+            pattern_type: Some(if color.is_some() { "solid" } else { "none" }.into()),
+            fg_color: color,
+            ..Default::default()
+        });
+    } else {
+        let automatic = || calc_doc_model::StyleColor { auto: true, ..Default::default() };
+        dxf.font = Some(calc_doc_model::Font { color: Some(color.unwrap_or_else(automatic)), ..Default::default() });
+    }
+    if let Some(id) = styles.differential_formats.iter().position(|old| *old == dxf) {
+        return Ok(id as u32);
+    }
+    let id = u32::try_from(styles.differential_formats.len()).map_err(|_| refusal("has too many differential formats"))?;
+    styles.differential_formats.push(dxf);
+    Ok(id)
+}
+
+/// How a table or a filter remembers a sort by `mark`; a color gets its format in `styles`.
+pub(crate) fn remembered_look(styles: &mut calc_doc_model::StyleTable, mark: &crate::SortMark) -> Result<SortedLook, String> {
+    Ok(match mark {
+        crate::SortMark::Fill(color) => SortedLook::Color { dxf_id: color_format(styles, true, color.as_deref().unwrap_or_default())?, cell_color: true },
+        crate::SortMark::Font(color) => SortedLook::Color { dxf_id: color_format(styles, false, color.as_deref().unwrap_or_default())?, cell_color: false },
+        crate::SortMark::Icon(Some((set, index))) => SortedLook::Icon { set: set.clone(), index: Some(*index as u32) },
+        // As a filter by no icon is written.
+        crate::SortMark::Icon(None) => SortedLook::Icon { set: "3Arrows".into(), index: None },
+    })
+}
+
+/// The reverse of [`remembered_look`].
+pub(crate) fn mark_of(host: &HostState, look: &SortedLook) -> Result<crate::SortMark, String> {
+    Ok(match look {
+        SortedLook::Color { dxf_id, cell_color } => {
+            let format = host.styles().differential_formats.get(*dxf_id as usize).ok_or_else(|| refusal("sort color format is unavailable"))?;
+            match cell_color {
+                true => crate::SortMark::Fill(fill_color(host, format.fill.as_ref())?),
+                false => crate::SortMark::Font(font_color(host, format.font.as_ref())?),
+            }
+        }
+        SortedLook::Icon { set, index } => crate::SortMark::Icon(index.map(|index| (set.clone(), index as usize))),
+    })
 }
 
 fn effective_filter_color(

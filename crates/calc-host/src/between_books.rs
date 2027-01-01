@@ -277,7 +277,8 @@ pub(crate) fn cut_leaves(host: &HostState, area: GridArea, target: &ModelRoot, f
 }
 
 /// The worksheets `gone` are in the workbook at `full` now, each under the name given with it: what reads them reads them
-/// there.
+/// there. Only a validation or a conditional format loses the cells: `=Limits!$D$5` becomes `=[Book3]Limits!#REF!` (Excel
+/// 16.0.20729, 1 January 2027).
 pub(crate) fn sheets_leave(host: &HostState, gone: &[(SheetId, &str)], full: &str) -> Vec<CellEdit> {
     let model = host.model();
     let qualify = |written: &WrittenQualifier| match &written.book {
@@ -293,7 +294,18 @@ pub(crate) fn sheets_leave(host: &HostState, gone: &[(SheetId, &str)], full: &st
         let there = WrittenQualifier { sheet: (*name).to_owned(), last: None, book: None };
         Some((table, format!("{}!", with_book(&there, full, false))))
     }).collect();
-    rewritten(host, &|sheet| !gone.iter().any(|(own, _)| *own == sheet), &tables, &qualify)
+    let stays = |sheet: SheetId| !gone.iter().any(|(own, _)| *own == sheet);
+    let mut edits = rewritten(host, &stays, &tables, &qualify);
+    let sheets: Vec<_> = model.sheets().iter().map(|sheet| sheet.id()).filter(|sheet| stays(*sheet)).collect();
+    let without = |text: &str| {
+        gone.iter().flat_map(|(sheet, _)| [(calc_fml::reference::EditAxis::Rows, calc_value::MAX_ROWS), (calc_fml::reference::EditAxis::Columns, calc_value::MAX_COLUMNS)].map(|(axis, count)| {
+            StructuralEdit::Delete { sheet: *sheet, axis, first: 1, count }
+        })).fold(None, |now: Option<String>, edit| {
+            calc_engine::move_name(model, now.as_deref().unwrap_or(text), NameScope::Workbook, &edit).or(now)
+        })
+    };
+    edits.extend(rules_rewritten(host, &sheets, &without, &qualify));
+    edits
 }
 
 /// The worksheets of the workbook at `full` that `came` lists are here now, each under the name given with it: what the
@@ -322,30 +334,34 @@ pub(crate) fn sheets_came(host: &HostState, came: &[(String, String)], full: &st
     };
     let mut edits = rewritten(host, readers, &[], &qualify);
     let sheets: Vec<_> = host.model().sheets().iter().map(|sheet| sheet.id()).filter(|sheet| readers(*sheet)).collect();
-    edits.extend(rules_rewritten(host, &sheets, &qualify));
+    edits.extend(rules_rewritten(host, &sheets, &|_| None, &qualify));
     edits
 }
 
 /// The validation rules, conditional formats, text boxes and table columns of `sheets` with each qualifier as `qualify` writes
-/// it.
-fn rules_rewritten(host: &HostState, sheets: &[SheetId], qualify: &dyn Fn(&WrittenQualifier) -> String) -> Vec<CellEdit> {
+/// it. `lost` gives the text of a rule or a format first without the cells that it loses, if it loses any.
+fn rules_rewritten(host: &HostState, sheets: &[SheetId], lost: &dyn Fn(&str) -> Option<String>, qualify: &dyn Fn(&WrittenQualifier) -> String) -> Vec<CellEdit> {
     let model = host.model();
     let definitions = model.definitions();
-    let follow = |text: &mut String| {
+    let written = |text: &mut String, lost: &dyn Fn(&str) -> Option<String>| {
         let (sign, body) = text.strip_prefix('=').map_or(("", text.as_str()), |body| ("=", body));
-        if let Some(next) = calc_engine::name_for_workbook(model, body, NameScope::Workbook, None, &|written| qualify(written)) {
+        let without = lost(body);
+        let now = without.as_deref().unwrap_or(body);
+        if let Some(next) = calc_engine::name_for_workbook(model, now, NameScope::Workbook, None, &|written| qualify(written)).or(without.clone()) {
             *text = format!("{sign}{next}");
         }
     };
+    let follow = |text: &mut String| written(text, &|_| None);
+    let rule_text = |text: &mut String| written(text, lost);
     let mut edits = Vec::new();
     for sheet in sheets.iter().copied() {
         let mut rules = definitions.validations(sheet).to_vec();
-        rules.iter_mut().flat_map(|rule| [&mut rule.formula1, &mut rule.formula2]).flatten().for_each(follow);
+        rules.iter_mut().flat_map(|rule| [&mut rule.formula1, &mut rule.formula2]).flatten().for_each(rule_text);
         if rules != definitions.validations(sheet) {
             edits.push(CellEdit::Validations { sheet, rules });
         }
         let mut rules = definitions.conditional_rules(sheet).to_vec();
-        rules.iter_mut().flat_map(|rule| rule.formulas.iter_mut().chain(&mut rule.threshold_formulas)).for_each(follow);
+        rules.iter_mut().flat_map(|rule| rule.formulas.iter_mut().chain(&mut rule.threshold_formulas)).for_each(rule_text);
         if rules != definitions.conditional_rules(sheet) {
             edits.push(CellEdit::ConditionalRules { sheet, rules });
         }

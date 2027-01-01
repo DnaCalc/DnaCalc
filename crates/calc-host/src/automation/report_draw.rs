@@ -1303,14 +1303,9 @@ impl WorkbookAutomation {
                 let data = series.categories.as_ref().filter(|data| data.formula.is_none() && data.numeric)?;
                 Some(data.cache.iter().map(|point| point.as_ref().map(|point| CalcValue::text(calc_value::ExcelText::from_interop_assignment(point)))).collect())
             };
-            // Names in several lines of cells are one text for each point, the outermost name first.
             let joined = || {
-                let (leaves, outer) = host.category_levels(series, origin, layouts.as_ref()).filter(|_| !along)?;
-                Some(leaves.values.iter().enumerate().map(|(at, leaf)| {
-                    let above = outer.iter().rev().filter_map(|level| level.get(at).cloned().flatten());
-                    let names: Vec<_> = above.chain(leaf.as_ref().map(crate::chart::text_of)).collect();
-                    (!names.is_empty()).then(|| CalcValue::text(calc_value::ExcelText::from_interop_assignment(&names.join(" "))))
-                }).collect())
+                let texts = host.joined_names(series, origin, layouts.as_ref()).filter(|_| !along)?;
+                Some(texts.into_iter().map(|text| text.map(|text| CalcValue::text(calc_value::ExcelText::from_interop_assignment(&text)))).collect())
             };
             Ok(Some(written().or_else(joined).or_else(|| read(&series.categories)).or_else(shared).unwrap_or_else(counted)))
         })??;

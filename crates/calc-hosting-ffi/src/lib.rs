@@ -347,6 +347,14 @@ impl Book {
         let sheet = WorkbookAutomation::session_active_sheet(session);
         let at =
             CellKey::new(sheet.ok_or_else(|| bad("the workbook has no sheet"))?, 1, 1).expect("A1");
+        // `D1#` is all that the formula in D1 fills.
+        if let Some(first) = address.strip_suffix('#') {
+            return match host.resolve_reference_text(at, first) {
+                ReferenceTarget::Area(area) if area.cell_count() == 1 => host.spill_area(area.first())
+                    .ok_or_else(|| bad(format!("{address:?} names no cells: the formula in {first} fills no others"))),
+                _ => Err(bad(format!("{address:?} names no cells of this workbook"))),
+            };
+        }
         match host.resolve_reference_text(at, address) {
             ReferenceTarget::Area(area) => Ok(area),
             _ => Err(bad(format!("{address:?} names no cells of this workbook"))),
@@ -791,7 +799,7 @@ pub unsafe extern "system" fn dna_why(
             let mut made = Builder::default();
             for value in &values {
                 match value {
-                    ProjectedValue::NotModeled { refusal, .. } => made.text(&refusal.to_string()),
+                    ProjectedValue::NotModeled { refusal, .. } => made.text(&calc_host::calculation_reason(refusal)),
                     _ => made
                         .push(&CalcValue::empty(), value::ENTERED)
                         .map_err(bad)?,

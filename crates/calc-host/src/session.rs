@@ -1861,11 +1861,9 @@ impl HostSession {
         policy: &SavePolicy,
         context: crate::ExcelSaveContext<'_>,
     ) -> Result<crate::OrdinarySave, SaveFailed> {
-        let save_copy = context.operation == crate::SaveOperation::SaveCopyAs;
         let demand = self.normalize_save_context(context)?;
         let mut policy = policy.clone();
         if let Some(active) = self.selected_sheet()
-            && (save_copy || self.active_chart().is_some() || self.host.saved_active_chart().is_some())
             && self.host.loaded.active_sheet() != Some(active)
             && self.host.model.sheet_by_id(active).is_some_and(|sheet| {
                 sheet.visibility() == calc_doc_model::SheetVisibility::Visible
@@ -3591,7 +3589,7 @@ impl HostSession {
     ) -> Result<TypedEntry, IntentError> {
         // Excel's rules are for what a person enters; a macro writes what it likes.
         let program = matches!(entry, CellEntry::Program { .. });
-        let typed = self.read_entries_from(origin, areas, entry)?;
+        let mut typed = self.read_entries_from(origin, areas, entry)?;
         if program {
             return Ok(typed);
         }
@@ -3607,6 +3605,7 @@ impl HostSession {
             if failure.style == crate::validation::ErrorStyle::Stop {
                 return Err(IntentError::Validation(failure));
             }
+            typed.alert.get_or_insert(failure);
         }
         Ok(typed)
     }
@@ -3750,7 +3749,7 @@ impl HostSession {
                 });
             }
         }
-        Ok(TypedEntry { text: text.unwrap_or_default().to_owned(), format, edits, route })
+        Ok(TypedEntry { text: text.unwrap_or_default().to_owned(), format, edits, route, alert: None })
     }
 
     /// An edit as the model holds it. A formula's text is put in its file form

@@ -47,3 +47,24 @@ Not answered: a file whose stored definition is the unqualified `=InitialCost*2`
 ## form-caption.md
 
 Not changed. A `.frm` file says nothing about its encoding, and `D8 B1` is both `Ø±` in Windows-1252 and one Arabic letter in UTF-8. CalcForms takes a file that is valid UTF-8 as UTF-8, because editors and tools other than the VBA editor save it so. The bytes that it writes are right: Excel reads the file with the Windows code page and shows `Ø±0.1 mm`. Another guess would read some UTF-8 files wrong instead. A form within a workbook is not affected, because its project names the code page.
+
+## Reports of a newcomer with the libraries and the terminal, 1 January 2027
+
+These reports of `codex/findings-docs` describe what Excel, the programming language or a plain text does too. Nothing in DNA Calc's answers changed for them; the guides in [docs/guide/libraries](../guide/libraries/README.md), [LINUX.md](../guide/LINUX.md) and [TERMINAL_APP.md](../design/front-end/TERMINAL_APP.md) now say what to expect.
+
+| What happens | Reports |
+|---|---|
+| A cell with the Text format keeps a formula as text, and a list of values keeps every text as text | charge-text, single-transfer |
+| One result is a value and several are a list, and a list in one direction is a row in one language and a column in another | date-receipt, first-row, pending-receipt, trade-price, vba-column, crate-deposit, response-count |
+| C#'s typed signatures of Sort and Value2, where an error is a number, are Excel's own | sort-bill, error-credit, code-transfer |
+| The language converts a parameter or a returned value: text times 100, an empty return, a whole number, a number as text, a division by zero | import-tax, interest-free, missing-score, parcel-label, round-hours, python-division, zero-quote, short-cent, lookup-mode |
+| A change of format does not calculate, and manual calculation stays manual | collection-amount, manual-payment, old-cutoff |
+| A circular sum adds again at each calculation | extra-deposit |
+| A blank cell that a lookup finds counts as 0 | free-milk |
+| A function of the program exists only while that program runs | loan-handoff |
+| The workbook has its own first day of counting, 1900 or 1904, and a local clock skips an hour in spring | replay-clock, weekend-fee, skipped-hour |
+| The region governs typed numbers and VALUE, not the language of formulas; each command and each default engine has its own region | locale-formula, printed-weight, preview-rate, imported-payment, voucher-check, march-receipts |
+| A terminal's clipboard holds text: what the format hides is not in it | holiday-year, lost-hours, night-pay, overdue-dates, red-loss, second-receipt |
+| The file keeps a shared text that no cell uses any more, and dependents are followed within a sheet by some commands | old-discount, branch-review |
+| Each printed payment is rounded for itself, and the loan example shows a fixed number of lines | last-instalment, paid-off |
+| An Excel-DNA add-in looks for the description with its own file name; on Linux it may be tried as it is | freight-name, windows-addin-guidance |

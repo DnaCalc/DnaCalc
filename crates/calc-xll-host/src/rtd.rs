@@ -740,6 +740,14 @@ impl RtdClient {
     pub fn callers(&self) -> BTreeSet<CellKey> {
         self.state.borrow().topics.values().flat_map(|topic| topic.active_callers.iter().copied()).collect()
     }
+    /// The topics in use that have given no value yet, whatever the cells that read them show: a formula can catch the
+    /// #N/A that stands there until then.
+    pub fn unanswered(&self) -> usize {
+        use calc_value::{CoreRef, WorksheetErrorCode as Code};
+        self.state.borrow().topics.values()
+            .filter(|topic| !topic.active_callers.is_empty() && matches!(topic.last_value.core_ref(), CoreRef::Error(Code::NA | Code::GettingData)))
+            .count()
+    }
     /// What `caller`'s current value rests on, whichever functions its formula calls: its native calls and the
     /// topics it read. Other topics no longer count it, and the next idle poll disconnects those nobody reads. Under
     /// the same conditions as [`Self::reconcile_evaluation`].

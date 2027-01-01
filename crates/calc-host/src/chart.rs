@@ -1700,7 +1700,7 @@ impl HostState {
 
     /// The names of a hierarchy chart's categories as its cells hold them now, where their reference has several lines:
     /// the last level and the levels above it, nearest first. Its lines run as the values do.
-    pub(crate) fn category_levels(
+    fn category_levels(
         &self,
         series: &ChartSeries,
         origin: CellKey,
@@ -1743,6 +1743,16 @@ impl HostState {
             .map(|(level, _)| level.into_iter().map(|name| name.map(|name| text_of(&name)).filter(|name| !name.is_empty())).collect())
             .collect();
         Some((leaves, outer))
+    }
+
+    /// Names that stand in several lines of cells as one text for each point, the outermost name first.
+    pub(crate) fn joined_names(&self, series: &ChartSeries, origin: CellKey, layouts: Option<&AxisLayouts>) -> Option<Vec<Option<String>>> {
+        let (leaves, outer) = self.category_levels(series, origin, layouts)?;
+        Some(leaves.values.iter().enumerate().map(|(at, leaf)| {
+            let above = outer.iter().rev().filter_map(|level| level.get(at).cloned().flatten());
+            let names: Vec<_> = above.chain(leaf.as_ref().map(text_of)).collect();
+            (!names.is_empty()).then(|| names.join(" "))
+        }).collect())
     }
 
     pub(crate) fn series_source_visible(
