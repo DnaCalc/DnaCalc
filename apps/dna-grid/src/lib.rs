@@ -2715,6 +2715,9 @@ fn worksheet(
         HeadingDragState::default()
     };
     let press = RwSignal::new(None::<Press>);
+    // Where on the screen the button went down. A view that takes the keyboard can get a ribbon above it then, and the
+    // cells move away under a pointer that stands still: that is no drag.
+    let pressed_at = StoredValue::new(None::<(i32, i32)>);
     let presses = StoredValue::new(0_u64);
     let held_down = session.mounted::<SelectingHeld>().0;
     let end_drag = move |_: leptos::ev::PointerEvent| {
@@ -3859,6 +3862,7 @@ fn worksheet(
                         on:pointerdown=move |event: leptos::ev::PointerEvent| {
                             // The click after this belongs to this press, and to no earlier one.
                             press.set(None);
+                            pressed_at.set_value(Some((event.client_x(), event.client_y())));
                             if let Some((row, column)) = waiting_cell(&event) {
                                 // A press right after a scroll, before the row has its cells: it selects at once, because the
                                 // click would find another element there.
@@ -3943,7 +3947,7 @@ fn worksheet(
                             if let (Some(desk), Some((row, _))) = (desk, waiting_cell(&event)) {
                                 desk.point_at(row);
                             }
-                            if event.buttons() & 1 == 0 {
+                            if event.buttons() & 1 == 0 || pressed_at.get_value() == Some((event.client_x(), event.client_y())) {
                                 return;
                             }
                             let Some(CellHit { key, element, merge, .. }) = hit(&event) else { return };

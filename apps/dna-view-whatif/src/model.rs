@@ -21,6 +21,8 @@ pub(crate) struct Input {
     pub high: f64,
     /// The person gave the range.
     pub own: bool,
+    /// The cell's data validation takes whole numbers alone.
+    pub whole: bool,
 }
 
 /// What a cell shows in one state.
@@ -59,11 +61,12 @@ fn decimals(text: &str) -> bool {
 }
 
 /// How far an input goes when the person has not said: a tenth each way. A whole number goes in whole steps, at least
-/// one, because three people do not become 3.3. A year goes three years each way and a date thirty days.
-pub(crate) fn usual_range(now: f64, text: &str) -> (f64, f64) {
+/// one, because three people do not become 3.3. A number that is called a year goes three years each way, and a date
+/// thirty days.
+pub(crate) fn usual_range(now: f64, text: &str, label: &str) -> (f64, f64) {
     // A tenth of a year or of a date would be another age.
     let digits: String = text.chars().filter(char::is_ascii_digit).collect();
-    let step = if text.len() == 4 && (1900.0..=2200.0).contains(&now) && typed(text) == Some(now) {
+    let step = if text.len() == 4 && (1900.0..=2200.0).contains(&now) && typed(text) == Some(now) && names_a_year(label) {
         3.0
     } else if (20_000.0..=80_000.0).contains(&now) && !digits.is_empty() && !digits.starts_with(&now.trunc().to_string()) && !text.contains(['%', 'E']) {
         30.0
@@ -73,6 +76,26 @@ pub(crate) fn usual_range(now: f64, text: &str) -> (f64, f64) {
     (if now >= 0.0 { low.max(0.0) } else { low }, tidy(now + step))
 }
 
+/// Whether a label is about a year. A rent of 2000 looks like one and is none.
+fn names_a_year(label: &str) -> bool {
+    label.split(|letter: char| !letter.is_alphabetic()).any(|word| {
+        ["year", "jaar", "jahr", "année", "annee", "año", "anno", "ano"].contains(&word.to_lowercase().as_str())
+    })
+}
+
+/// The text of an input's value with the digits that its cell rounds away: the cell shows 12% and holds 12.49%.
+pub(crate) fn exact(shown: &Shown) -> String {
+    let Some(number) = shown.number else { return shown.text.clone() };
+    match typed(&shown.text) {
+        Some(read) if (read - number).abs() > number.abs() * 1e-9 => {
+            let part = if shown.text.ends_with('%') { 100.0 } else { 1.0 };
+            let short = format!("{:.5e}", number * part).parse().unwrap_or(number * part);
+            crate::answers::said(short / part, &shown.text)
+        }
+        _ => shown.text.clone(),
+    }
+}
+
 /// The number without the dust that adding leaves in its last digits.
 pub(crate) fn tidy(number: f64) -> f64 {
     format!("{number:.12e}").parse().unwrap_or(number)
@@ -80,7 +103,7 @@ pub(crate) fn tidy(number: f64) -> f64 {
 
 /// Whether the input moves in whole steps.
 pub(crate) fn steps_whole(input: &Input) -> bool {
-    !decimals(&input.text) && [input.now, input.low, input.high].into_iter().all(whole) && input.high - input.low >= 1.0
+    input.whole || !decimals(&input.text) && [input.now, input.low, input.high].into_iter().all(whole) && input.high - input.low >= 1.0
 }
 
 /// A value of the input that a person can point at: on whole steps, or on one of about 200 round ones.
@@ -163,6 +186,18 @@ impl Curve {
             let through = from == target || (from - target) * (to - target) < 0.0;
             through.then(|| if (from - target).abs() <= (to - target).abs() { [&pair[0], &pair[1]] } else { [&pair[1], &pair[0]] })
         }).chain(self.0.last().filter(|last| last.2.number == Some(target)).map(|last| [last, last])).collect()
+    }
+
+    /// Whether the result jumps between two values that were tried, so that nothing between them is a way through.
+    /// A tariff is 75 up to ten kilograms and 125 above.
+    pub(crate) fn jumps(&self, from: f64, to: f64) -> bool {
+        let Some(at) = self.0.windows(2).position(|pair| [pair[0].0, pair[1].0] == [from.min(to), from.max(to)]) else { return false };
+        let steep = |at: usize| {
+            let pair = self.0.get(at..at + 2)?;
+            Some(((pair[1].2.number? - pair[0].2.number?) / (pair[1].0 - pair[0].0)).abs())
+        };
+        let beside = [at.checked_sub(1).and_then(steep), steep(at + 1)].into_iter().flatten().reduce(f64::max);
+        steep(at).zip(beside).is_some_and(|(own, beside)| own > beside * 10.0)
     }
 
     /// The first and the last point with a number.
@@ -312,7 +347,7 @@ mod tests {
     use super::*;
 
     fn input(now: f64, low: f64, high: f64) -> Input {
-        Input { at: Key(0, 0, 1, 1), label: String::new(), now, text: String::new(), low, high, own: false }
+        Input { at: Key(0, 0, 1, 1), label: String::new(), now, text: String::new(), low, high, own: false, whole: false }
     }
 
     fn curve(of: impl Fn(f64) -> Option<f64>, values: &[f64]) -> Curve {
@@ -322,12 +357,13 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn an_input_goes_a_tenth_each_way_and_whole_numbers_in_whole_steps() {
-        assert_eq!(usual_range(0.05, "5%"), (0.045000000000000005, 0.055));
-        assert_eq!((usual_range(360.0, "360"), usual_range(3.0, "3"), usual_range(0.0, "0.00")), ((324.0, 396.0), (2.0, 4.0), (0.0, 1.0)));
-        assert_eq!(usual_range(-20.0, "-20"), (-22.0, -18.0));
-        assert_eq!((usual_range(2018.0, "2018"), usual_range(2018.0, "2,018")), ((2015.0, 2021.0), (1816.0, 2220.0)));
-        assert_eq!((usual_range(46023.0, "1 Jan 2026"), usual_range(46023.0, "R 46,023")), ((45993.0, 46053.0), (41421.0, 50625.0)));
-        assert_eq!((usual_range(22.0, "22.00"), usual_range(12000.0, "12,000")), ((19.8, 24.2), (10800.0, 13200.0)));
+        assert_eq!(usual_range(0.05, "5%", ""), (0.045000000000000005, 0.055));
+        assert_eq!((usual_range(360.0, "360", ""), usual_range(3.0, "3", ""), usual_range(0.0, "0.00", "")), ((324.0, 396.0), (2.0, 4.0), (0.0, 1.0)));
+        assert_eq!(usual_range(-20.0, "-20", ""), (-22.0, -18.0));
+        assert_eq!((usual_range(2018.0, "2018", "First year"), usual_range(2018.0, "2,018", "")), ((2015.0, 2021.0), (1816.0, 2220.0)));
+        assert_eq!(usual_range(2000.0, "2000", "Rent"), (1800.0, 2200.0));
+        assert_eq!((usual_range(46023.0, "1 Jan 2026", ""), usual_range(46023.0, "R 46,023", "")), ((45993.0, 46053.0), (41421.0, 50625.0)));
+        assert_eq!((usual_range(22.0, "22.00", ""), usual_range(12000.0, "12,000", "")), ((19.8, 24.2), (10800.0, 13200.0)));
         assert_eq!(["R 22.00", "1,5 %", "1.200", "3 yr", "."].map(decimals), [true, true, false, false, false]);
         assert_eq!(points(&input(3.0, 2.0, 4.0), 3.0, &[]), [2.0, 3.0, 4.0]);
         let rate = points(&input(0.05, 0.04, 0.06), 0.0512, &[]);
@@ -354,6 +390,16 @@ mod tests {
         let turns = |curve: &Curve, target| curve.turns(target).iter().map(|turn| turn[0].0).collect::<Vec<_>>();
         assert_eq!(turns(&curve(|x| Some((x - 5.0).abs()), &at), 2.0), [3.0, 7.0]);
         assert_eq!(turns(&straight, 20.0), [10.0]);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_jump_reaches_nothing_between_and_a_rounded_text_gets_its_digits() {
+        let tariff = curve(|x| Some(if x <= 10.0 { 75.0 } else { 125.0 }), &[9.0, 9.9, 9.99, 10.02, 10.5, 11.0]);
+        assert!(tariff.jumps(10.02, 9.99));
+        assert!(!curve(|x| Some(1.0 / x), &[1.0, 2.0, 3.0, 4.0]).jumps(2.0, 3.0));
+        let shown = |number, text: &str| exact(&Shown { number: Some(number), text: text.into(), why: None });
+        assert_eq!([shown(0.1249, "12%"), shown(0.12, "12%"), shown(1234.5678, "1,235"), shown(46023.0, "1 Jan 2026")], ["12.49%", "12%", "1,234.57", "1 Jan 2026"]);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -3357,6 +3357,9 @@ pub struct Driver {
     pub label: Option<String>,
     /// How many formulas read an input, or how many cells a result reads.
     pub links: u64,
+    /// The input's data validation takes whole numbers alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub whole: bool,
 }
 
 /// What a cell would show in one state of a [`WorkbookQuery::Trials`]. New in 1.118.

@@ -120,6 +120,10 @@ pub(crate) struct State {
     pub follow: RwSignal<Option<u32>>,
     /// The search field takes the keyboard.
     pub find: RwSignal<u32>,
+    /// The column that made the lanes of each list when nobody had chosen one.
+    pub settled: RwSignal<BTreeMap<String, Named>>,
+    /// While a filter is on: the list and the rows whose cards are there.
+    pub filtered: RwSignal<Option<(String, Vec<u32>)>>,
 }
 
 impl Default for State {
@@ -142,6 +146,8 @@ impl Default for State {
             dragging: RwSignal::new(None),
             follow: RwSignal::new(None),
             find: RwSignal::new(0),
+            settled: RwSignal::new(BTreeMap::new()),
+            filtered: RwSignal::new(None),
         }
     }
 }

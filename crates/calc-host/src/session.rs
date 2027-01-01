@@ -3459,6 +3459,11 @@ impl HostSession {
         self.prepare_entries_from(origin, areas, CellEntry::Typed(text))
     }
 
+    /// What `text` typed in the cell `at` is, also where the cell's data validation does not take it.
+    pub fn read_typed(&self, at: CellKey, text: &str) -> Result<TypedEntry, IntentError> {
+        self.read_entries_from(at, &[GridArea::cell(at)], CellEntry::Typed(text))
+    }
+
     /// What Excel makes of `text` typed over the cell `at` (not begun with F2, nor pasted): in a percent cell a text
     /// that starts with a digit, or a sign and a digit, gets a percent sign ([`crate::entry_format::percent_entry`]).
     pub fn typed_over<'a>(&self, at: CellKey, text: &'a str) -> std::borrow::Cow<'a, str> {
@@ -3524,6 +3529,35 @@ impl HostSession {
         areas: &[GridArea],
         entry: CellEntry<'_>,
     ) -> Result<TypedEntry, IntentError> {
+        // Excel's rules are for what a person enters; a macro writes what it likes.
+        let program = matches!(entry, CellEntry::Program { .. });
+        let typed = self.read_entries_from(origin, areas, entry)?;
+        if program {
+            return Ok(typed);
+        }
+        let entries: Vec<_> = typed.edits
+            .iter()
+            .filter_map(|edit| match edit {
+                CellEdit::Set { at, input } => Some((*at, Some(input))),
+                CellEdit::Clear { area } => Some((area.first(), None)),
+                _ => None,
+            })
+            .collect();
+        for (_, failure) in self.host.check_entries(&entries, &[]) {
+            if failure.style == crate::validation::ErrorStyle::Stop {
+                return Err(IntentError::Validation(failure));
+            }
+        }
+        Ok(typed)
+    }
+
+    /// The edits that an entry comes to, before the cells' data validation is asked.
+    fn read_entries_from(
+        &self,
+        origin: CellKey,
+        areas: &[GridArea],
+        entry: CellEntry<'_>,
+    ) -> Result<TypedEntry, IntentError> {
         let count = areas.iter().map(|area| area.cell_count()).sum::<u64>();
         if count == 0 {
             return Err(IntentError::EmptySelection);
@@ -3533,7 +3567,6 @@ impl HostSession {
                 cells: count,
             }));
         }
-        let program = matches!(entry, CellEntry::Program { .. });
         let mut edits = Vec::new();
         let mut seen = BTreeSet::new();
         // Ctrl+Enter targets each merged cell once. Exclude covered addresses
@@ -3655,23 +3688,6 @@ impl HostSession {
                         area: GridArea::cell(at),
                     },
                 });
-            }
-        }
-        let entries: Vec<_> = edits
-            .iter()
-            .filter_map(|edit| match edit {
-                CellEdit::Set { at, input } => Some((*at, Some(input))),
-                CellEdit::Clear { area } => Some((area.first(), None)),
-                _ => None,
-            })
-            .collect();
-        // Excel's rules are for what a person enters; a macro writes what it likes.
-        if program {
-            return Ok(TypedEntry { text: text.unwrap_or_default().to_owned(), format, edits, route });
-        }
-        for (_, failure) in self.host.check_entries(&entries, &[]) {
-            if failure.style == crate::validation::ErrorStyle::Stop {
-                return Err(IntentError::Validation(failure));
             }
         }
         Ok(TypedEntry { text: text.unwrap_or_default().to_owned(), format, edits, route })

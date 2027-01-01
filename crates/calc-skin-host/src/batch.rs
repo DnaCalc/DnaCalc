@@ -3755,7 +3755,31 @@ fn edit_scenario(state: &State, scenario: &ScenarioRef, change: &ScenarioChange,
             records.entries.remove(i);
         }
         ScenarioChange::Values { values } => {
-            records.entries[i].inputs = scenario_inputs(state, id, given_values(values)?)?.0;
+            // A value that stays as it was is not judged again: a rule made since then is for entering it in the cell.
+            let held = state.session();
+            let mut kept = Vec::new();
+            let mut fresh = Vec::new();
+            for (at, value) in values {
+                let own = cell(*at)?;
+                let same = records.entries[i].inputs.iter().find(|input| {
+                    input.at == own && !input.deleted
+                        && String::from_utf16(input.value.utf16_code_units()).ok()
+                            .and_then(|text| scenario_value(&held, own, &text)).as_ref() == Some(value)
+                });
+                match same {
+                    Some(input) => kept.push(input.clone()),
+                    None => fresh.push((*at, value.clone())),
+                }
+            }
+            if !fresh.is_empty() || kept.is_empty() {
+                kept.extend(scenario_inputs(state, id, given_values(&fresh)?)?.0);
+            }
+            if kept.len() > 32 {
+                return Err(invalid("Choose 1–32 changing cells on the worksheet"));
+            }
+            kept.sort_by_key(|input| input.at);
+            kept.dedup_by_key(|input| input.at);
+            records.entries[i].inputs = kept;
         }
     }
     let records = (!records.entries.is_empty()).then_some(records);
@@ -3878,9 +3902,10 @@ fn given_values(values: &[(Key, RawValue)]) -> Result<BTreeMap<CellKey, Option<C
     }).collect()
 }
 
-/// The value that a scenario's text gives its changing cell.
+/// The value that a scenario's text gives its changing cell, also when the cell's data validation takes it no more:
+/// Excel keeps such a value in the scenario.
 pub(crate) fn scenario_value(session: &HostSession, at: CellKey, text: &str) -> Option<RawValue> {
-    match prepare_typed(session, at, text).ok()?.edits.as_slice() {
+    match session.read_typed(at, text).ok()?.edits.as_slice() {
         [CellEdit::Set { input, .. }] => Some(match input {
             CellInput::Number(number) => RawValue::Number { bits: number.get().to_bits() },
             CellInput::Text(text) => RawValue::Text(text.text().utf16_code_units().to_vec()),
