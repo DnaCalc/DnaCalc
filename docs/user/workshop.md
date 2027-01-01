@@ -3,7 +3,7 @@
 The Workshop is the page in DNA Calc where you choose what you write macros, scripts and add-ins in. Excel has nothing like it, because
 Excel brings its own Visual Basic window. DNA Calc works with the code editor you like.
 
-You may never need it. If DNA Kode, our editor for Windows, came with your DNA Calc, **Alt+F11** opens your macros there at once. Otherwise
+You may never need it. If DNA Calc IDE, our editor for Windows, came with your DNA Calc, **Alt+F11** opens your macros there at once. Otherwise
 the first Alt+F11 opens the Workshop, you choose an editor, and from then on Alt+F11 goes straight to it.
 
 **To open it**, press **Alt+Shift+F11**, or choose **Workshop** on the **Developer** tab, or **File**, **Options**, **Workshop…**. Esc closes it.

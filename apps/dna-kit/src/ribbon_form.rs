@@ -151,7 +151,7 @@ fn control(bar: Bar, node: &CommandNode, look: &Appearance, part: Option<&Part>,
             _ => String::new(),
         };
         marks.push(mark("aria-label", &label));
-        // What the sign on its corner says, for who doesn't see it.
+        // What the card on its corner says, for who doesn't see it.
         if node.command.as_deref() == Some("grid.font-name") && crate::notice::shown(crate::fonts::NOTICE) {
             marks.extend(crate::fonts::gap(&now).map(|gap| mark("aria-description", format!("{}. Press F1 for the choices.", gap.title))));
         }
@@ -572,7 +572,7 @@ pub(crate) fn view(bar: Bar, title: String, groups: Vec<Group>, room: Room, kept
                 <FormView form=shown handle=Handle::default() on_event=on_event on_key=on_key quiet=true keep=kept.clone()/>
             </Show>
             {boxes.lists(shown.into(), move |id| place(id))}
-            {crate::notice::sign(panel, gap, move || font_box.get().and_then(|id| place(&id)), bar.leave, || ().into_any())}
+            {crate::notice::card(panel, gap, move || font_box.get().and_then(|id| place(&id)), bar.leave, Some(Callback::new(move |()| bar.compatibility())), || ().into_any())}
             {move || open.get().map(|node| anchored(node.id.clone(), "dna-bar-entry dna-ribbon-anchor", menu_of(bar, &node)))}
             {move || flyout.get().map(|at| {
                 let middle = room.width.get_untracked() / 2.;

@@ -1,7 +1,7 @@
-//! The sign for a gap between DNA Calc and Excel that a person can do something about: a small amber (i) on the corner of
-//! the control it concerns. The pointer on it, or the keyboard in that control, opens a panel that says what differs, with
-//! the choice, the way to more help, and the way to be rid of the sign. Every such gap uses this one sign, and has its
-//! entry in docs/design/COMPATIBILITY.md. The sign that steps are kept for a report ([`crate::steps::sign`]) is drawn here too.
+//! The card for a gap between DNA Calc and Excel that a person can do something about. Its mark is a small amber (i) on
+//! the corner of the control it concerns. The pointer on the mark, or the keyboard in that control, opens the card: what
+//! differs, the choice, the way to more help and to all such settings, and the way to be rid of it. Every such gap uses
+//! this one card, and has its entry in docs/design/COMPATIBILITY.md. The card for the steps kept for a report ([`crate::steps::card`]) is drawn here too.
 use crate::ViewCommand;
 use calc_skin::site::SitePage;
 use dna_skin_runtime::commands::Args;
@@ -24,10 +24,10 @@ impl PartialEq for Choice {
     }
 }
 
-/// What a sign says.
+/// What a card says.
 #[derive(Clone, Default, PartialEq)]
 pub struct Gap {
-    /// The name its hiding is remembered under. A sign without one stays, and is not about Excel.
+    /// The name its hiding is remembered under. A card without one stays, and is not about Excel.
     pub notice: Option<&'static str>,
     pub title: String,
     pub text: String,
@@ -40,7 +40,7 @@ thread_local! {
     static REVISION: ArcRwSignal<u64> = ArcRwSignal::new(0);
 }
 
-/// Whether the person still wants this sign, read reactively.
+/// Whether the person still wants this card, read reactively.
 pub fn shown(notice: &str) -> bool {
     REVISION.with(ArcRwSignal::track);
     #[cfg(target_arch = "wasm32")]
@@ -57,7 +57,7 @@ fn key(notice: &str) -> String {
     format!("dnacalc.notice.{notice}")
 }
 
-/// Shows a sign or hides it, and remembers that in this browser.
+/// Shows a card or hides it, and remembers that in this browser.
 pub fn show(notice: &str, on: bool) {
     #[cfg(target_arch = "wasm32")]
     if let Some(storage) = window().local_storage().ok().flatten() {
@@ -69,18 +69,38 @@ pub fn show(notice: &str, on: bool) {
 }
 
 /// The same levers for a key, a macro or an agent.
-pub fn commands() -> Vec<ViewCommand> {
+pub fn commands(session: crate::Session) -> Vec<ViewCommand> {
     vec![
         ViewCommand::global("compatibility.aptos", "Show Aptos in this font", &[], |invocation| {
             crate::fonts::choose(invocation.args.as_str() == Some("morrow"));
             Ok(())
         })
         .args(Args::Schema(serde_json::json!({ "type": "string", "enum": ["aptos", "morrow"] }))),
-        ViewCommand::global("compatibility.font-sign", "Show the sign for a missing font", &[], |invocation| {
+        ViewCommand::global("compatibility.font-card", "Show the card for a missing font", &[], |invocation| {
             show(crate::fonts::NOTICE, invocation.args.as_bool().unwrap_or(true));
             Ok(())
         })
         .args(Args::Schema(serde_json::json!({ "type": "boolean" }))),
+        ViewCommand::global("compatibility.processor", "Calculate as this processor", &[], move |invocation| {
+            let processor = invocation.args.as_str().and_then(crate::processor::named).ok_or("Say this, amd or intel.")?;
+            let facts = untrack(|| session.summary()).and_then(|summary| summary.processor).ok_or("The processor cannot be chosen here.")?;
+            if processor == calc_skin::Processor::This && !facts.this_available {
+                return Err("This computer's own processor cannot be used here. Say amd or intel.".into());
+            }
+            crate::processor::choose(session, processor);
+            Ok(())
+        })
+        .args(Args::Schema(serde_json::json!({ "type": "string", "enum": ["this", "amd", "intel"] }))),
+        ViewCommand::global("compatibility.excel-version", "Answer as this version of Excel", &[], move |invocation| {
+            let version = invocation.args.as_u64().and_then(|version| u32::try_from(version).ok()).ok_or("Say a version such as 2609.")?;
+            let facts = untrack(|| session.summary()).and_then(|summary| summary.excel_version).ok_or("The version cannot be chosen here.")?;
+            if !facts.known.contains(&version) {
+                return Err(format!("DNA Calc knows these versions: {}.", facts.known.iter().map(u32::to_string).collect::<Vec<_>>().join(", ")));
+            }
+            crate::excel_version::choose(session, version);
+            Ok(())
+        })
+        .args(Args::Schema(serde_json::json!({ "type": "integer" }))),
     ]
 }
 
@@ -146,10 +166,10 @@ impl Panel {
     }
 }
 
-/// The sign and its panel, at the upper right corner of the control that stands at `place` (left, top, width, height).
-/// `more` is drawn below the text.
-pub(crate) fn sign(panel: Panel, gap: Memo<Option<Gap>>, place: impl Fn() -> Option<[f64; 4]> + Copy + Send + Sync + 'static, back: Callback<()>,
-    more: impl Fn() -> AnyView + Copy + Send + Sync + 'static) -> impl IntoView {
+/// The card and its mark, at the upper right corner of the control that stands at `place` (left, top, width, height).
+/// `more` is drawn below the text, and `settings` opens the place with all the settings of this kind.
+pub(crate) fn card(panel: Panel, gap: Memo<Option<Gap>>, place: impl Fn() -> Option<[f64; 4]> + Copy + Send + Sync + 'static, back: Callback<()>,
+    settings: Option<Callback<()>>, more: impl Fn() -> AnyView + Copy + Send + Sync + 'static) -> impl IntoView {
     let is_there = Memo::new(move |_| gap.with(Option::is_some) && place().is_some());
     let said = move |read: fn(&Gap) -> String| move || gap.with(|gap| gap.as_ref().map(read).unwrap_or_default());
     let choices = Memo::new(move |_| gap.with(|gap| gap.as_ref().map(|gap| gap.choices.clone()).unwrap_or_default()));
@@ -158,7 +178,7 @@ pub(crate) fn sign(panel: Panel, gap: Memo<Option<Gap>>, place: impl Fn() -> Opt
     let side = move |at: fn([f64; 4]) -> f64| move || place().map(|place| format!("{}px", at(place)));
     view! {
         <Show when=move || is_there.get()>
-            <div class="dna-notice" data-dnacalc="compatibility-sign" style:left=side(|[x, _, w, _]| x + w - 7.) style:top=side(|[_, y, ..]| y - 7.)
+            <div class="dna-notice" data-dnacalc="compatibility-card" style:left=side(|[x, _, w, _]| x + w - 7.) style:top=side(|[_, y, ..]| y - 7.)
                 on:pointerenter=move |_| panel.stay() on:pointerleave=move |_| panel.leave()
                 on:focusin=move |_| panel.stay() on:focusout=move |_| panel.leave()
                 on:keydown=move |event| if event.key() == "Escape" {
@@ -166,10 +186,10 @@ pub(crate) fn sign(panel: Panel, gap: Memo<Option<Gap>>, place: impl Fn() -> Opt
                     panel.close();
                     back.run(());
                 }>
-                <button type="button" class="dna-notice-sign" aria-label=said(|gap| if gap.notice.is_some() { format!("Compatibility: {}", gap.title) } else { gap.title.clone() })
+                <button type="button" class="dna-notice-mark" aria-label=said(|gap| if gap.notice.is_some() { format!("Compatibility: {}", gap.title) } else { gap.title.clone() })
                     aria-expanded=move || panel.open.get().to_string() on:click=move |_| panel.stay()>"i"</button>
                 <Show when=move || panel.open.get()>
-                    <div class="dna-notice-panel" role="dialog" aria-label=said(|gap| gap.title.clone()) node_ref=panel.node>
+                    <div class="dna-notice-card" role="dialog" aria-label=said(|gap| gap.title.clone()) node_ref=panel.node>
                         <strong>{said(|gap| gap.title.clone())}</strong>
                         <p>{said(|gap| gap.text.clone())}</p>
                         {more()}
@@ -185,15 +205,18 @@ pub(crate) fn sign(panel: Panel, gap: Memo<Option<Gap>>, place: impl Fn() -> Opt
                                 panel.close();
                                 show(notice, false);
                                 back.run(());
-                            }/>"Don't show this sign again"</label>
+                            }/>"Don't show this card again"</label>
                         })}
                         <div class="dna-notice-foot">
                             {move || hides.get().map(|_| view! {
                                 <a href=SitePage::CompatibilityGuide.url() target="_blank" rel="noopener">"More about compatibility"</a>
                             })}
+                            {settings.map(|settings| view! {
+                                <button type="button" on:click=move |_| { panel.close(); settings.run(()); }>"All settings…"</button>
+                            })}
                             <button type="button" on:click=move |_| { panel.close(); back.run(()); }>"Dismiss"</button>
                         </div>
-                        <Show when=move || panel.by_keys.get()><small>"Press F1 to go into this panel."</small></Show>
+                        <Show when=move || panel.by_keys.get()><small>"Press F1 to go into this card."</small></Show>
                     </div>
                 </Show>
             </div>

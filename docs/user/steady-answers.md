@@ -17,6 +17,7 @@ version 2612, build 16.0.20729.20116. Other versions may behave differently. For
 | [AGGREGATE and MATCH in an array formula](#aggregate-and-match-in-an-array-formula) | Goes by the kind of calculation that came last | Always as a full calculation |
 | [An array calculated in row order](#an-array-calculated-in-row-order) | Shows other values until it is calculated again | Always the usual values |
 | [Values that change in the file](#values-that-change-in-the-file) | Shows the changed value after opening | Calculates as it opens |
+| [GROUPBY with a filter, run several times](#groupby-with-a-filter-run-several-times) | The first run changes the filter for the next | The same filter each time |
 | [AMORDEGRC for part of a period](#amordegrc-for-part-of-a-period) | Gives a number left over from before | Refuses |
 
 ## WEEKNUM with an unknown type
@@ -133,6 +134,19 @@ C1:  =B1*2^1022
 - **Excel:** C1 shows 0.5, but B1 is now 0. A new formula such as `=B1*2^1022` gives 0. That lasts until something calculates B1 again, for example
   **Ctrl+Alt+F9**.
 - **DNA Calc:** calculates the workbook as it opens, so B1 has its right value at once.
+
+## GROUPBY with a filter, run several times
+
+GROUPBY takes one number that says whether there are headers. Given two, it runs twice and shows the first cell of each result. Type North, South,
+North in B1:B3, Book, Pen, Pad in C1:C3, `=SQRT(-1)`, 125 and -1 in D1:D3. The filter is in E1:E3: type 1 in E1, leave E2 empty and enter
+`=SQRT(-1)` in E3.
+
+```
+=GROUPBY(B1:C3,D1:D3,COUNT,{2;0},-1,-1,E1:E3)
+```
+
+- **Excel:** `#VALUE!` and then Total. An error in the filter makes the first run fail, as it should, but the second run no longer sees it.
+- **DNA Calc:** `#VALUE!` twice.
 
 ## AMORDEGRC for part of a period
 

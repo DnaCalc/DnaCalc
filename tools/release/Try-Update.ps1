@@ -53,7 +53,7 @@ function Send-Answer($client) {
     $path = Join-Path $Kit $name
     $status = '404 Not Found'
     $bytes = [byte[]]@()
-    if ($name -match '^updates/dna-calc-windows-x64/[A-Za-z0-9._-]+$' -and (Test-Path -LiteralPath $path)) {
+    if ($name -match '^updates/dnacalc-windows-x64/[A-Za-z0-9._-]+$' -and (Test-Path -LiteralPath $path)) {
         $status = '200 OK'
         $bytes = [IO.File]::ReadAllBytes($path)
         if ($name.EndsWith('/release.json') -and (Test-Path -LiteralPath $Damaged)) {
@@ -72,7 +72,7 @@ function Test-Server {
     foreach ($try in 1..20) {
         Start-Sleep -Milliseconds 500
         try {
-            $answer = Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 'http://localhost:8099/updates/dna-calc-windows-x64/release.json'
+            $answer = Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 'http://localhost:8099/updates/dnacalc-windows-x64/release.json'
             if ($answer.StatusCode -eq 200) { return $true }
         } catch { }
     }

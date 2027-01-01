@@ -122,6 +122,11 @@ pub(crate) struct Bar {
 }
 
 impl Bar {
+    /// Opens the place with all the compatibility settings.
+    pub(crate) fn compatibility(self) {
+        let _ = self.session.command(crate::dialogs::compatibility::OPEN);
+    }
+
     /// A command's state, as this bar shows it. The states that follow the selection cost two watches at the
     /// host. They are held only while a bar that reads one is drawn, so the bar counts itself at the first such
     /// read and not when it is drawn: a command that an extension registers later is counted like any other,
