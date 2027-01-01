@@ -309,6 +309,7 @@ impl CompiledPlan {
                     | Instruction::ThisRow
                     | Instruction::ImplicitReference
                     | Instruction::ImplicitName
+                    | Instruction::ImplicitOffset
                     | Instruction::WholeReference
                     | Instruction::KeepReferences
                     | Instruction::ImplicitResult
@@ -1168,6 +1169,8 @@ enum Instruction {
     /// Implicit intersection of an array a defined name gives, as the `@` Excel writes before a name
     /// under an operator of a legacy formula takes of it. Any other value stays as it is.
     ImplicitName,
+    /// Takes of a range of offsets, in an OFFSET within a name, the one in line with the cell; an array stays whole.
+    ImplicitOffset,
     /// The array of its cells for a reference of several cells, for the operand of a legacy formula that is the answer
     /// of TAKE, DROP and their kind. Any other value stays as it is.
     WholeReference,

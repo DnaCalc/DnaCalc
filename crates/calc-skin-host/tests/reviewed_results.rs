@@ -664,3 +664,801 @@ fn a_file_of_excel_says_which_range_its_filter_was_given() {
     edits(&host, &port)(vec![Change::Model(ModelChange::CreateTable { selected, headers: true, style: None, name: None })]).unwrap();
     assert_eq!(hidden(), [0; 0]);
 }
+
+// The cases of linked-trial.md, matching-averages.md, saved-site-code.md, fill-spilled-count.md, switched-error-length.md,
+// cut-named-offset.md, shortcut-time.md, shortcut-date.md, current-array-counts.md, region-counts.md,
+// chart-spilled-counts.md, saved-chart-counts.md and shifted-bird-count.md.
+
+// Reapplying the last sort without editing either row should leave the first sighting first.
+// Test a custom list on both a table and a range with filter arrows.
+fn reapply_sites(sites: &[&str]) {
+    use calc_skin::query::Query;
+    let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut differences = Vec::new();
+    for table in [true, false] {
+        for &site in sites {
+            let (host, sheet) = blank();
+            let port = connect(&host);
+            let mut commit = edits(&host, &port);
+            let at = |r, c| Key(sheet.0, sheet.1, r, c);
+            let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+            commit(vec![
+                put(1, 1, "Site"), put(1, 2, "Birds"), put(1, 4, "=B2+0"),
+                put(2, 1, "Hill"), put(2, 2, "11"), put(3, 1, site), put(3, 2, "29"),
+            ]).unwrap();
+            let selected = Area(at(1, 1), at(3, 2));
+            commit(vec![Change::Model(if table {
+                ModelChange::CreateTable { selected, headers: true, style: None, name: Some("Sightings".into()) }
+            } else {
+                ModelChange::ToggleAutoFilter { selected }
+            })]).unwrap();
+            commit(vec![Change::Model(ModelChange::SortRows {
+                selected, keys: vec![RowSort { column: 0, descending: false }], header: true,
+                case_sensitive: false, orders: vec![vec![site.into(), "Hill".into()]],
+            })]).unwrap();
+            let read = |h: &SkinHost| {
+                let q = query::Cells { interest: Interest::Area(Area(at(2, 1), at(3, 1))) };
+                let cells = query::Cells::decode(connect(h).ask(q.request(), BUDGET).unwrap()).unwrap().body.cells;
+                let sites = [2, 3].map(|r| cells.iter().find(|c| c.at == at(r, 1)).unwrap().input.clone());
+                let first = h.with_session(SelectionCause::Open, |b| calculated(b, CellKey::new(b.host().sheets()[0].id(), 1, 4).unwrap()));
+                (sites, first)
+            };
+            let sorted = ([site.to_owned(), "Hill".to_owned()], 29.);
+            let back = reopen_survey(&host);
+            for (reopened, h) in [(false, &host), (true, &back)] {
+                assert_eq!(read(h), sorted);
+                let p = connect(h);
+                edits(h, &p)(vec![Change::Model(ModelChange::ReapplyFilter { at: at(1, 1) })]).unwrap();
+                let after = read(h);
+                println!("table={table} reopened={reopened} sorted={sorted:?} reapplied={after:?}");
+                assert_eq!(read(&reopen_survey(h)), after);
+                if after != sorted { differences.push((table, site, reopened, after)); }
+            }
+        }
+    }
+    assert!(differences.is_empty(), "Reapply changed the order: {differences:?}");
+}
+
+// Only G reads the first table. H substitutes the same 11 the formula already uses.
+#[test]
+fn linked_trial_after_undo() {
+    let results = [false, true].map(|undo| {
+        let (host, sheet) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        let mut edit = edits(&host, &port);
+        edit(vec![
+            put(1, 1, "7"), put(2, 1, "11"), put(3, 1, "17"), put(4, 1, "19"),
+            put(1, 4, "=A1+A3"), put(2, 3, "5"),
+            put(1, 7, "=D2+A2"), put(1, 8, "=A2+A4"), put(2, 6, "11"),
+        ]).unwrap();
+        for (left, right, input) in [(3, 4, 1), (6, 8, 2)] {
+            edit(vec![Change::Model(ModelChange::DataTable {
+                area: Area(at(1, left), at(2, right)), row_input: None, column_input: Some(at(input, 1)),
+            })]).unwrap();
+        }
+        let read = |h: &SkinHost| h.with_session(SelectionCause::Open, |book| {
+            let s = book.host().sheets()[0].id();
+            [(2, 4), (2, 7), (1, 8), (2, 8)].map(|(r, c)| calculated(book, CellKey::new(s, r, c).unwrap()))
+        });
+        port.run(Operation::SetCalculation(CalculationMode::Manual)).unwrap();
+        while host.advance() {}
+        assert_eq!(read(&host), [22., 33., 30., 30.]);
+        if undo {
+            edit(vec![put(3, 1, "29")]).unwrap();
+            port.run(Operation::Undo).unwrap();
+            while host.advance() {}
+        }
+        edit(vec![put(4, 1, "47")]).unwrap();
+        port.run(Operation::Calculate { scope: SourceRef::Workbook }).unwrap();
+        while host.advance() {}
+        let first = read(&host);
+        let workbook = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+        let h2 = at(2, 8);
+        port.run(Operation::CopyCells { workbook, copy: 1, from: Area(h2, h2) }).unwrap();
+        edit(vec![Change::Model(ModelChange::PasteCopied {
+            copy: 1, to: Area(at(2, 10), at(2, 10)), contents: PasteContents::Values,
+        })]).unwrap();
+        let back = reopen_survey(&host);
+        assert_eq!(read(&back), [22., 33., 58., 58.]);
+        let copied = back.with_session(SelectionCause::Open, |book| {
+            let j2 = CellKey::new(book.host().sheets()[0].id(), 2, 10).unwrap();
+            book.host().model().cell(j2).cloned()
+        });
+        println!("Undid A3: {undo}, D2 G2 H1 H2 after Calculate: {first:?}, reopened J2: {copied:?}");
+        (first, copied)
+    });
+    assert_eq!(results[0], ([22., 33., 58., 58.], calc_host::interpret_entry("58").unwrap()));
+    assert_eq!(results[1], results[0]);
+}
+
+// Choose Average from the Total Row list for two identical columns, as Classic does.
+#[test]
+fn matching_averages() {
+    use calc_skin::query::Query;
+    let (host, sheet) = blank();
+    host.with_session(SelectionCause::Open, |book| {
+        assert!(book.dispatch(calc_host::SkinIntent::SetDisplayedPrecision).accepted());
+    });
+    while host.advance() {}
+    let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut edit = edits(&host, &port);
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+    edit(vec![
+        put(1, 1, "North"), put(1, 2, "South"), put(2, 1, "11"), put(2, 2, "11"), put(3, 1, "14"), put(3, 2, "14"),
+    ]).unwrap();
+    edit(vec![Change::Model(ModelChange::CreateTable {
+        selected: Area(at(1, 1), at(3, 2)), headers: true, style: None, name: Some("Birds".into()),
+    })]).unwrap();
+    edit(vec![Change::Model(ModelChange::FormatCells {
+        areas: vec![Area(at(2, 1), at(3, 2))],
+        format: Box::new(CellFormatting { number_format: Some("0".into()), ..Default::default() }),
+    })]).unwrap();
+    edit(vec![Change::Model(ModelChange::ChangeTable {
+        at: at(2, 1), change: TableEdit::Set { option: TableOption::TotalRow, on: true },
+    })]).unwrap();
+    for c in [1, 2] {
+        let q = query::ColumnEntries { at: at(4, c), use_validation: true };
+        let choices = || query::ColumnEntries::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap().body.totals.unwrap();
+        let menu = choices();
+        let i = menu.functions.iter().position(|(name, _)| name == "Average").unwrap();
+        edit(vec![put(4, c, &menu.functions[i].1)]).unwrap();
+        assert_eq!(choices().chosen, Some(i as u32));
+    }
+    edit(vec![put(1, 4, "=A4=B4")]).unwrap();
+    let read = |h: &SkinHost| h.with_session(SelectionCause::Open, |book| {
+        assert!(book.host().precision_as_displayed());
+        let key = |r, c| CellKey::new(book.host().sheets()[0].id(), r, c).unwrap();
+        let formats = [1, 2].map(|c| book.host().number_format(key(4, c)).unwrap_or("General").to_owned());
+        let averages = [1, 2].map(|c| calculated(book, key(4, c)));
+        let page = calc_host::project(book.host(), &calc_host::ProjectionRequest { cells: vec![key(1, 4)] }).unwrap();
+        let equal = page.cells()[0].value();
+        assert!(matches!(equal, calc_host::ProjectedValue::Calculated { .. }));
+        (formats, averages, equal.shown().unwrap().as_logical().unwrap())
+    });
+    let live = read(&host);
+    let back = read(&reopen_survey(&host));
+    println!("A4 and B4 formats, averages and equality: live {live:?}, reopened {back:?}");
+    assert_eq!(back, live);
+    assert_eq!(live, (["0".to_owned(), "0".to_owned()], [13., 13.], true));
+}
+
+
+#[test]
+fn saved_site_code() {
+    reapply_sites(&["Plot_X2025_North", "Plot_x2025_North"]);
+}
+
+#[test]
+fn fill_spilled_count() {
+    let fill = |spill, ctrl| {
+        let (host, s) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut commit = edits(&host, &port);
+        let at = |r, c| Key(s.0, s.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter {
+            at: at(r, c), text: text.into(), over: false,
+        });
+        commit(vec![
+            if spill { put(1, 1, "=SEQUENCE(1,2,11,18)") } else { put(1, 2, "29") },
+            put(2, 2, "11"), put(3, 2, "97"), put(1, 4, "=SUM(B3:B4)"),
+        ]).unwrap();
+        let read = |h: &SkinHost| h.with_session(SelectionCause::Open, |book| {
+            let id = book.host().sheets()[0].id();
+            let cells = (1..=4).map(|r| CellKey::new(id, r, 2).unwrap()).collect();
+            let page = calc_host::project(book.host(), &calc_host::ProjectionRequest { cells }).unwrap();
+            let counts = page.cells().iter().map(|c| c.value().shown().and_then(|v| v.as_number())).collect::<Vec<_>>();
+            assert_eq!(counts[..2], [Some(29.), Some(11.)]);
+            assert_eq!(page.cells()[0].spill().is_some(), spill);
+            (counts[2], counts[3], calculated(book, CellKey::new(id, 1, 4).unwrap()))
+        });
+        let before = (Some(97.), None, 97.);
+        assert_eq!(read(&host), before);
+        let from = Area(at(1, 2), at(2, 2));
+        let to = Area(at(3, 2), at(4, 2));
+        commit(vec![Change::Model(if ctrl {
+            ModelChange::ExtendFill { from, to, invert_series: true, lists: vec![] }
+        } else {
+            ModelChange::ExtendFillWithChoice { from, to, choice: FillHandleChoice::Copy, lists: vec![] }
+        })]).unwrap();
+        let result = read(&host);
+        port.run(Operation::Undo).unwrap();
+        while host.advance() {}
+        assert_eq!(read(&host), before);
+        port.run(Operation::Redo).unwrap();
+        while host.advance() {}
+        assert_eq!(read(&host), result);
+        assert_eq!(read(&reopen_survey(&host)), result);
+        println!("spill={spill} Ctrl={ctrl}, B3 B4 and D1 after reopening: {result:?}");
+        result
+    };
+    let expected = (Some(29.), Some(11.), 40.);
+    assert_eq!(fill(false, false), expected);
+    assert_eq!(fill(false, true), expected);
+    assert_eq!(fill(true, false), expected);
+    assert_eq!(fill(true, true), expected);
+}
+
+#[test]
+fn switched_error_length() {
+    let results = [false, true].map(|full| {
+        let (host, s) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&host, &port);
+        let at = |c| Key(s.0, s.1, 1, c);
+        let put = |c, text: &str| Change::Model(ModelChange::Enter {
+            at: at(c), text: text.into(), over: false,
+        });
+        edit(vec![
+            put(1, "0"), put(2, "=IF(A1,REGEXEXTRACT(\"Owl\",\"[0-9]+\"),NA())"),
+            put(3, "=LEN(VALUETOTEXT(B1,1))"),
+        ]).unwrap();
+        let length = |h: &SkinHost| h.with_session(SelectionCause::Open, |book| {
+            assert!(!book.has_unfinished_calculation());
+            calculated(book, CellKey::new(book.host().sheets()[0].id(), 1, 3).unwrap())
+        });
+        assert_eq!(length(&host), 4.);
+        edit(vec![put(1, "1")]).unwrap();
+        if full {
+            port.run(Operation::CalculateFull).unwrap();
+            while host.advance() {}
+        }
+        let live = length(&host);
+        let workbook = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+        port.run(Operation::CopyCells { workbook, copy: 1, from: Area(at(3), at(3)) }).unwrap();
+        edit(vec![Change::Model(ModelChange::PasteCopied {
+            copy: 1, to: Area(at(4), at(4)),
+            contents: PasteContents::Special { part: PastePart::Values, transpose: false, skip_blanks: false, arithmetic: None },
+        })]).unwrap();
+        let back = reopen_survey(&host);
+        let copy = back.with_session(SelectionCause::Open, |book| {
+            let cell = CellKey::new(book.host().sheets()[0].id(), 1, 4).unwrap();
+            let page = calc_host::project(book.host(), &calc_host::ProjectionRequest { cells: vec![cell] }).unwrap();
+            let calc_host::ProjectedValue::Literal(value) = page.cells()[0].value() else { panic!("Expected a number in D1") };
+            value.as_number().unwrap()
+        });
+        assert_eq!(copy, live);
+        (live, length(&back), copy)
+    });
+    println!("Length before copying, reopened formula and copy, without and with full calculation: {results:?}");
+    assert_eq!(results[1], (6., 6., 6.));
+    assert_eq!(results[0], results[1]);
+}
+
+// The cut adds Sheet1! to the inner name. Neither the offsets nor the calling row move.
+#[test]
+fn cut_named_offset() {
+    let mut results = Vec::new();
+    for offsets in ["@StepsHere", "Sheet1!StepsHere", "StepsHere"] {
+        let (host, sheet) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&host, &port);
+        edit(vec![Change::Model(ModelChange::InsertWorksheetAfter { after: sheet })]).unwrap();
+        let other = host.with_session(SelectionCause::Open, |b| Sheet::of(b.host().sheets()[1].id()));
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter {
+            at: Key(sheet.0, sheet.1, r, c), text: text.into(), over: false,
+        });
+        edit(vec![put(1, 1, "0"), put(2, 1, "1"), put(1, 2, "11"), put(2, 2, "29"), put(3, 2, "53")]).unwrap();
+        let define = |name: &str, formula: &str| Change::Model(ModelChange::Name {
+            scope: NameScope::Sheet(sheet),
+            change: NameChange::Define { name: name.into(), formula: formula.into(), comment: None },
+        });
+        edit(vec![define("StepsHere", "=Sheet1!$A$1:$A$2")]).unwrap();
+        edit(vec![define("BirdArea", &format!("=OFFSET(Sheet1!$B$1,{offsets},0,2)"))]).unwrap();
+        edit(vec![put(2, 4, "=SUM(BirdArea)"), put(2, 5, "=SUM(BirdArea)")]).unwrap();
+        let pair = |h: &SkinHost, moved: bool| h.with_session(SelectionCause::Open, |b| {
+            assert!(!b.has_unfinished_calculation());
+            [(0, 5), (usize::from(moved), 4)].map(|(i, c)| {
+                let cell = CellKey::new(b.host().sheets()[i].id(), 2, c).unwrap();
+                assert_eq!(b.host().shown_formula(cell).as_deref(), Some("=SUM(BirdArea)"));
+                calculated(b, cell)
+            })
+        });
+        let before = pair(&host, false);
+        assert_eq!(before[0], before[1]);
+        let d2 = |s: Sheet| Key(s.0, s.1, 2, 4);
+        let from = Area(d2(sheet), d2(sheet));
+        let to = Area(d2(other), d2(other));
+        let workbook = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+        port.run(Operation::CutCells { workbook, copy: 1, from }).unwrap();
+        edit(vec![Change::Model(ModelChange::MoveRange { from, to, alert_before_overwriting: true })]).unwrap();
+        let after = pair(&host, true);
+        port.run(Operation::Undo).unwrap();
+        while host.advance() {}
+        assert_eq!(pair(&host, false), before);
+        port.run(Operation::Redo).unwrap();
+        while host.advance() {}
+        assert_eq!(pair(&host, true), after);
+        let back = pair(&reopen_survey(&host), true);
+        println!("{offsets}: E2 and D2 before {before:?}, after Cut {after:?}, reopened {back:?}");
+        assert_eq!(back, after);
+        results.push((before, after));
+    }
+    assert_eq!(results[0], ([82., 82.], [82., 82.]));
+    for (before, after) in results { assert_eq!(after, before); }
+}
+
+// Compare the grid's clock entry with the same date or time typed in a second General cell.
+fn clock_entry(region: &str, time: bool, control: &str) -> [f64; 2] {
+    use calc_skin::query::Query;
+    let open = |bytes| {
+        let options = calc_host::HostOptions {
+            locale: Some(calc_host::FormatProfile::for_culture(region).unwrap()),
+            ..Default::default()
+        };
+        SkinHost::new(HostSession::open(Arc::new(MemorySource::new(bytes)), &Default::default(), options).unwrap())
+    };
+    let host = open(blank_package());
+    host.set_wall_clock(|| Some(46812. + 43170. / 86400.)); // 29 February 2028, 11:59:30
+    let sheet = host.with_session(SelectionCause::Open, |b| Sheet::of(b.host().sheets()[0].id()));
+    let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut edit = edits(&host, &port);
+    let put = |r, c, text: &str| Change::Model(ModelChange::Enter {
+        at: Key(sheet.0, sheet.1, r, c), text: text.into(), over: false,
+    });
+    let readers = if time { ["=A1*1440", "=B1*1440"] } else { ["=COUNT(A1)", "=COUNT(B1)"] };
+    edit(vec![put(1, 2, control), put(2, 1, readers[0]), put(2, 2, readers[1])]).unwrap();
+    let read = |h: &SkinHost| h.with_session(SelectionCause::Open, |b| {
+        let key = |c| CellKey::new(b.host().sheets()[0].id(), 2, c).unwrap();
+        [1, 2].map(|c| calculated(b, key(c)))
+    });
+    let before = read(&host);
+    let query = query::NowTextOf { time };
+    let typed = query::NowTextOf::decode(port.ask(query.request(), BUDGET).unwrap()).unwrap().body;
+    edit(vec![put(1, 1, &typed)]).unwrap();
+    let live = read(&host);
+    port.run(Operation::Undo).unwrap();
+    while host.advance() {}
+    assert_eq!(read(&host), before);
+    port.run(Operation::Redo).unwrap();
+    while host.advance() {}
+    assert_eq!(read(&host), live);
+    let mut bytes = vec![];
+    host.with_session(SelectionCause::Open, |b| b.save_copy(&Default::default(), &mut bytes).unwrap());
+    let back = open(bytes);
+    back.with_session(SelectionCause::Open, |b| {
+        assert!(b.dispatch(calc_host::SkinIntent::Rebuild).accepted());
+        while b.has_pending_calculation() { b.advance_calculation(); }
+    });
+    let saved = read(&back);
+    println!("{region}: {typed:?} and {control:?}, A2 and B2 live {live:?}, reopened {saved:?}");
+    assert_eq!(saved, live);
+    saved
+}
+
+#[test]
+fn shortcut_time() {
+    assert_eq!(clock_entry("sv-SE", true, "11:59"), [719.; 2]);
+    assert_eq!(clock_entry("fi-FI", true, "11:59"), [719.; 2]);
+}
+
+#[test]
+fn shortcut_date() {
+    assert_eq!(clock_entry("de-DE", false, "29.02.2028"), [1.; 2]);
+    let counts = [("hr-HR", "29.02.2028"), ("hu-HU", "2028. 02. 29"), ("ko-KR", "2028/2/29")]
+        .map(|(region, control)| clock_entry(region, false, control));
+    assert_eq!(counts, [[1.; 2]; 3]);
+}
+
+// Select Current Array should give the same two counts from either cell, regardless of the saved height.
+#[test]
+fn current_array_counts() {
+    use calc_skin::query::Query;
+    let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut results = Vec::new();
+    for saved in [Some("2"), None, Some("3")] {
+        let (start, sheet) = blank();
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        edits(&start, &connect(&start))(vec![
+            put(1, 1, saved.unwrap_or("2")), put(2, 2, "=SEQUENCE(A1,1,13,7)"),
+            put(1, 2, "=SUM(B2#)"), put(1, 4, "=SUM(D2:D4)"),
+        ]).unwrap();
+        let host = if saved.is_some() { reopen_survey(&start) } else { start };
+        let port = connect(&host);
+        let mut edit = edits(&host, &port);
+        if saved == Some("3") { edit(vec![put(1, 1, "2")]).unwrap(); }
+        edit(vec![put(4, 2, "97")]).unwrap();
+        let current = Area(at(2, 2), at(3, 2));
+        let q = query::Cells { interest: Interest::Area(current) };
+        let cells = query::Cells::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap().body.cells;
+        let picks = [2, 3].map(|row| {
+            let active = at(row, 2);
+            let cell = cells.iter().find(|c| c.at == active).unwrap();
+            assert_eq!(cell.spill, Some(SpillExtent::Filled(current)));
+            let q = query::SpecialCellsOf { areas: vec![Area(active, active)], active, kind: SpecialCells::CurrentArray };
+            let found = query::SpecialCellsOf::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap().body;
+            assert_eq!(found.active, active);
+            let [area] = found.areas.as_slice() else { panic!("Expected one array") };
+            *area
+        });
+        let workbook = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+        port.run(Operation::CopyCells { workbook, copy: 1, from: picks[0] }).unwrap();
+        edit(vec![Change::Model(ModelChange::PasteCopied {
+            copy: 1, to: Area(at(2, 4), at(2, 4)), contents: PasteContents::Values,
+        })]).unwrap();
+        let sums = |h: &SkinHost| h.with_session(SelectionCause::Open, |b| {
+            [2, 4].map(|c| calculated(b, CellKey::new(b.host().sheets()[0].id(), 1, c).unwrap()))
+        });
+        let totals = sums(&host);
+        assert_eq!(sums(&reopen_survey(&host)), totals);
+        println!("Saved height {saved:?}, selections from B2 and B3 {picks:?}, source and pasted sums {totals:?}");
+        results.push((picks, totals));
+        assert_eq!(totals[0], 33.);
+        if saved == Some("2") { assert_eq!((picks, totals), ([current; 2], [33.; 2])); }
+    }
+    for result in &results[1..] { assert_eq!(result, &results[0]); }
+}
+
+// A2 holds 20. It cannot be a blank row between 11 and 29.
+#[test]
+fn region_counts() {
+    use calc_skin::query::Query;
+    let mut results = Vec::new();
+    for (spill, direct) in [(false, false), (true, true), (true, false)] {
+        let (host, sheet) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&host, &port);
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        let mut cells = vec![put(3, 1, "29"), put(1, 5, "=COUNTBLANK(A1:A3)"), put(2, 5, "=SUM(A1:A3)"), put(3, 5, "=SUM(C1:C3)")];
+        if spill { cells.push(put(1, 1, "=SEQUENCE(2,1,11,9)")); }
+        else { cells.extend([put(1, 1, "11"), put(2, 1, "20")]); }
+        edit(cells).unwrap();
+        let full = Area(at(1, 1), at(3, 1));
+        let picks = [1, 2, 3].map(|row| {
+            let active = at(row, 1);
+            let q = query::SpecialCellsOf { areas: vec![Area(active, active)], active, kind: SpecialCells::CurrentRegion };
+            let found = query::SpecialCellsOf::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap().body;
+            let [area] = found.areas.as_slice() else { panic!("Expected one region") };
+            *area
+        });
+        let from = if direct { full } else { picks[0] };
+        let workbook = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+        port.run(Operation::CopyCells { workbook, copy: 1, from }).unwrap();
+        edit(vec![Change::Model(ModelChange::PasteCopied {
+            copy: 1, to: Area(at(1, 3), at(1, 3)), contents: PasteContents::Values,
+        })]).unwrap();
+        let read = |h: &SkinHost| h.with_session(SelectionCause::Open, |b| {
+            [1, 2, 3].map(|r| calculated(b, CellKey::new(b.host().sheets()[0].id(), r, 5).unwrap()))
+        });
+        let counts = read(&host);
+        assert_eq!(read(&reopen_survey(&host)), counts);
+        println!("Spill {spill}, direct {direct}, regions {picks:?}, blanks, original and copied totals {counts:?}");
+        assert_eq!(&counts[..2], &[0., 60.]);
+        if !spill { assert_eq!(picks, [full; 3]); }
+        if !spill || direct { assert_eq!(counts[2], 60.); }
+        results.push((picks, counts));
+    }
+    assert_eq!(results[2], results[0]);
+}
+
+// Select A2:A3 explicitly. In both books A1 ends up filling those cells with 20 and 29.
+#[test]
+fn chart_spilled_counts() {
+    let results = [true, false].map(|chart_first| {
+        let (host, sheet) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&host, &port);
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let put = |r, text: &str| Change::Model(ModelChange::Enter { at: at(r, 1), text: text.into(), over: false });
+        let counts = || put(1, "=SEQUENCE(3,1,11,9)");
+        if chart_first { edit(vec![put(1, "11"), put(2, "20"), put(3, "29")]).unwrap(); }
+        else { edit(vec![counts()]).unwrap(); }
+        edit(vec![Change::Model(ModelChange::InsertChart {
+            selected: Area(at(2, 1), at(3, 1)), chart: ChartChoice::Column,
+            shown: Area(at(1, 1), at(26, 15)), by_rows: None,
+        })]).unwrap();
+        if chart_first {
+            edit(vec![Change::Model(ModelChange::ClearContents { areas: vec![Area(at(1, 1), at(3, 1))] })]).unwrap();
+            edit(vec![counts()]).unwrap();
+        }
+        let read = |h: &SkinHost| h.with_session(SelectionCause::Open, |b| {
+            let id = b.host().sheets()[0].id();
+            assert_eq!([2, 3].map(|r| calculated(b, CellKey::new(id, r, 1).unwrap())), [20., 29.]);
+            let charts = b.host().charts(id).0;
+            assert_eq!(charts.len(), 1);
+            charts[0].plots.iter().flat_map(|p| p.series.iter().map(|s| s.values.clone())).collect::<Vec<_>>()
+        });
+        let series = read(&host);
+        assert_eq!(read(&reopen_survey(&host)), series);
+        println!("Chart before SEQUENCE: {chart_first}, A2:A3 live and reopened series: {series:?}");
+        series
+    });
+    assert_eq!(results[0], [vec![Some(20.), Some(29.)]]);
+    assert_eq!(results[1], results[0]);
+}
+
+// The chart has its complete series. Compare the numbers stored with that reference in the file.
+#[test]
+fn saved_chart_counts() {
+    let caches = [true, false].map(|open_chart| {
+        let (start, sheet) = blank();
+        let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let put = |r, text: &str| Change::Model(ModelChange::Enter { at: at(r, 1), text: text.into(), over: false });
+        let selected = Area(at(1, 1), at(2, 1));
+        {
+            let port = connect(&start);
+            let mut edit = edits(&start, &port);
+            edit(vec![put(1, "71"), put(2, "74")]).unwrap();
+            edit(vec![Change::Model(ModelChange::InsertChart {
+                selected, chart: ChartChoice::Column, shown: Area(at(1, 1), at(26, 15)), by_rows: None,
+            })]).unwrap();
+        }
+        let host = if open_chart { reopen_survey(&start) } else { start };
+        let port = connect(&host);
+        let mut edit = edits(&host, &port);
+        edit(vec![Change::Model(ModelChange::ClearContents { areas: vec![selected] })]).unwrap();
+        edit(vec![put(1, "=SEQUENCE(2,1,11,9)")]).unwrap();
+        let live = |h: &SkinHost| h.with_session(SelectionCause::Open, |b| {
+            let id = b.host().sheets()[0].id();
+            assert_eq!([1, 2].map(|r| calculated(b, CellKey::new(id, r, 1).unwrap())), [11., 20.]);
+            assert_eq!(b.host().charts(id).0[0].plots[0].series[0].values, [Some(11.), Some(20.)]);
+        });
+        live(&host);
+        let back = reopen_survey(&host);
+        live(&back);
+        let cache = back.with_session(SelectionCause::Open, |b| {
+            let id = b.host().sheets()[0].id();
+            let series = &b.host().model().definitions().charts(id)[0].plots[0].series[0];
+            let data = series.values.as_ref().unwrap();
+            assert_eq!(data.formula.as_deref(), Some("Sheet1!$A$1:$A$2"));
+            data.cache.clone()
+        });
+        println!("Reopened before changing counts: {open_chart}, live 11 and 20, saved points {cache:?}");
+        cache
+    });
+    assert_eq!(caches[0], [Some("11".into()), Some("20".into())]);
+    assert_eq!(caches[1], caches[0]);
+}
+
+// Change Sum to Count from the Total Row list. Recreating that row should not change the count.
+#[test]
+fn count_after_sum() {
+    use calc_skin::query::Query;
+    let (host, sheet) = blank();
+    host.with_session(SelectionCause::Open, |book| {
+        assert!(book.dispatch(calc_host::SkinIntent::SetDisplayedPrecision).accepted());
+    });
+    while host.advance() {}
+    let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut edit = edits(&host, &port);
+    let at = |r| Key(sheet.0, sheet.1, r, 1);
+    let put = |r, text: &str| Change::Model(ModelChange::Enter { at: at(r), text: text.into(), over: false });
+    let show = |on| Change::Model(ModelChange::ChangeTable {
+        at: at(2), change: TableEdit::Set { option: TableOption::TotalRow, on },
+    });
+    edit(vec![put(1, "North"), put(2, "11000"), put(3, "14000")]).unwrap();
+    edit(vec![Change::Model(ModelChange::CreateTable {
+        selected: Area(at(1), at(3)), headers: true, style: None, name: Some("Birds".into()),
+    })]).unwrap();
+    edit(vec![Change::Model(ModelChange::FormatCells {
+        areas: vec![Area(at(2), at(3))],
+        format: Box::new(CellFormatting { number_format: Some("0,".into()), ..Default::default() }),
+    })]).unwrap();
+    edit(vec![show(true)]).unwrap();
+    let choices = || {
+        let q = query::ColumnEntries { at: at(4), use_validation: true };
+        query::ColumnEntries::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap().body.totals.unwrap()
+    };
+    let menu = choices();
+    assert_eq!(menu.functions[menu.chosen.unwrap() as usize].0, "Sum");
+    let i = menu.functions.iter().position(|(name, _)| name == "Count").unwrap();
+    edit(vec![put(4, &menu.functions[i].1)]).unwrap();
+    let read = |h: &SkinHost| h.with_session(SelectionCause::Open, |book| {
+        assert!(book.host().precision_as_displayed());
+        let cell = CellKey::new(book.host().sheets()[0].id(), 4, 1).unwrap();
+        let format = book.host().number_format(cell).unwrap_or("General").to_owned();
+        (book.host().shown_formula(cell).unwrap(), format, calculated(book, cell))
+    });
+    assert_eq!(choices().chosen, Some(i as u32));
+    let first = read(&host);
+    assert_eq!(read(&reopen_survey(&host)), first);
+    edit(vec![show(false)]).unwrap();
+    edit(vec![show(true)]).unwrap();
+    assert_eq!(choices().chosen, Some(i as u32));
+    let again = read(&host);
+    println!("Count live and reopened: {first:?}, after hiding and showing the row: {again:?}");
+    assert_eq!((again.1.as_str(), again.2), ("General", 2.));
+    assert_eq!(first, again);
+}
+
+// Filter by Selected Cell's Value should find the same heading above four nonblank counts.
+#[test]
+fn filter_region_counts() {
+    let results = [(false, false), (true, true), (true, false)].map(|(spill, select_list)| {
+        let (host, sheet) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&host, &port);
+        let at = |r| Key(sheet.0, sheet.1, r, 1);
+        let put = |at, text: &str| Change::Model(ModelChange::Enter { at, text: text.into(), over: false });
+        let mut cells = vec![put(at(1), "Birds"), put(at(4), "29"), put(at(5), "38"),
+            put(Key(sheet.0, sheet.1, 1, 3), "=SUBTOTAL(109,A2:A5)"),
+            put(Key(sheet.0, sheet.1, 2, 3), "=COUNTBLANK(A2:A5)"),
+        ];
+        if spill {
+            cells.push(put(at(2), "=SEQUENCE(2,1,11,9)"));
+        } else {
+            cells.extend([put(at(2), "11"), put(at(3), "20")]);
+        }
+        edit(cells).unwrap();
+        if select_list {
+            edit(vec![Change::Model(ModelChange::ToggleAutoFilter { selected: Area(at(1), at(5)) })]).unwrap();
+        }
+        edit(vec![Change::Model(ModelChange::FilterByCell { at: at(5), by: CellFilter::Value })]).unwrap();
+        let read = |h: &SkinHost| h.with_session(SelectionCause::Open, |b| {
+            let id = b.host().sheets()[0].id();
+            assert_eq!(calculated(b, CellKey::new(id, 2, 3).unwrap()), 0.);
+            let f = b.host().model().definitions().auto_filter(id).unwrap();
+            assert_eq!(f.area.last().row(), 5);
+            (f.area.first().row(), f.filtered_rows.iter().copied().collect::<Vec<_>>(), calculated(b, CellKey::new(id, 1, 3).unwrap()))
+        });
+        let live = read(&host);
+        assert_eq!(read(&reopen_survey(&host)), live);
+        println!("Spill {spill}, explicit list {select_list}: header row, hidden rows, subtotal {live:?}");
+        live
+    });
+    assert_eq!(results[0], (1, vec![2, 3, 4], 38.));
+    assert_eq!(results[1], results[0]);
+    assert_eq!(results[2], results[0]);
+}
+
+// A shift must move the new entry below a shortened SEQUENCE, even when the file once had a spill there.
+#[test]
+fn shifted_bird_count() {
+    let mut results = Vec::new();
+    for table in [false, true] {
+        let first = if table { 4 } else { 1 };
+        for (saved, reopen_again, entry) in [("1", false, "29"), ("2", true, "29"), ("2", false, "=13+16"), ("2", false, "29")] {
+            let (start, sheet) = blank();
+            let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+            let at = |r, c| Key(sheet.0, sheet.1, r, c);
+            let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+            let mut cells = vec![put(1, 4, saved), put(first, 1, "=SEQUENCE(D1,1,11,9)"),
+                put(2, 4, &format!("=SUM(A{first}:A{})", first + 1))];
+            if table { cells.extend([put(1, 1, "13"), put(2, 1, "17")]); }
+            edits(&start, &connect(&start))(cells).unwrap();
+            let host = reopen_survey(&start);
+            {
+                let port = connect(&host);
+                let mut edit = edits(&host, &port);
+                if saved == "2" { edit(vec![put(1, 4, "1")]).unwrap(); }
+                edit(vec![put(first + 1, 1, entry)]).unwrap();
+            }
+            let host = if reopen_again { reopen_survey(&host) } else { host };
+            let read = |h: &SkinHost, row| h.with_session(SelectionCause::Open, |b| {
+                let id = b.host().sheets()[0].id();
+                let next = CellKey::new(id, row + 1, 1).unwrap();
+                let page = calc_host::project(b.host(), &calc_host::ProjectionRequest { cells: vec![next] }).unwrap();
+                assert_eq!(calculated(b, CellKey::new(id, row, 1).unwrap()), 11.);
+                (page.cells()[0].value().shown().and_then(|v| v.as_number()), calculated(b, CellKey::new(id, 2, 4).unwrap()))
+            });
+            let before = read(&host, first);
+            assert_eq!(before, (Some(29.), 40.));
+            let port = connect(&host);
+            let change = if table {
+                ModelChange::CreateTable { selected: Area(at(1, 1), at(2, 1)), headers: false, style: None, name: Some("Birds".into()) }
+            } else {
+                ModelChange::InsertCells { selected: Area(at(1, 1), at(1, 1)), shift: InsertShift::Down }
+            };
+            edits(&host, &port)(vec![Change::Model(change)]).unwrap();
+            let after = read(&host, first + 1);
+            assert_eq!(read(&reopen_survey(&host), first + 1), after);
+            port.run(Operation::Undo).unwrap();
+            while host.advance() {}
+            assert_eq!(read(&host, first), before);
+            port.run(Operation::Redo).unwrap();
+            while host.advance() {}
+            assert_eq!(read(&host, first + 1), after);
+            println!("Table {table}, saved height {saved}, reopened again {reopen_again}, entry {entry}: moved cell and sum {after:?}");
+            results.push(after);
+        }
+    }
+    for result in results { assert_eq!(result, (Some(29.), 40.)); }
+}
+
+// None of the selected numbers belongs to a multi-cell result any more.
+#[test]
+fn table_after_shrink() {
+    let (start, sheet) = blank();
+    let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+    edits(&start, &connect(&start))(vec![put(1, 4, "2"), put(1, 1, "=SEQUENCE(D1,1,11,9)"), put(2, 4, "=SUM(A1:A3)")]).unwrap();
+    let total = |h: &SkinHost| h.with_session(SelectionCause::Open, |b| calculated(b, CellKey::new(b.host().sheets()[0].id(), 2, 4).unwrap()));
+    let mut accepted = Vec::new();
+    for first in [1, 2] {
+        for again in [true, false] {
+            let host = reopen_survey(&start);
+            assert_eq!(total(&host), 31.);
+            {
+                let port = connect(&host);
+                let mut edit = edits(&host, &port);
+                edit(vec![put(1, 4, "1")]).unwrap();
+                assert_eq!(total(&host), 11.);
+                edit(vec![put(2, 1, "29"), put(3, 1, "38")]).unwrap();
+            }
+            let host = if again { reopen_survey(&host) } else { host };
+            assert_eq!(total(&host), 78.);
+            let result = edits(&host, &connect(&host))(vec![Change::Model(ModelChange::CreateTable {
+                selected: Area(at(first, 1), at(first + 1, 1)), headers: false, style: None, name: Some("Birds".into()),
+            })]);
+            println!("Starting row {first}, reopened again {again}: {result:?}");
+            assert_eq!(total(&host), 78.);
+            assert_eq!(total(&reopen_survey(&host)), 78.);
+            accepted.push(result.is_ok());
+        }
+    }
+    assert_eq!(accepted, [true; 4]);
+}
+
+/// Beside shifted-bird-count.md: what was entered where a dynamic array reached in the file also takes part in a sort.
+#[test]
+fn a_sort_moves_what_was_entered_where_an_array_once_reached() {
+    let (start, sheet) = blank();
+    let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+    edits(&start, &connect(&start))(vec![
+        put(1, 1, "1"), put(2, 1, "2"), put(1, 4, "2"), put(1, 2, "=SEQUENCE($D$1,1,11,9)"),
+    ]).unwrap();
+    let host = reopen_survey(&start);
+    let port = connect(&host);
+    let mut edit = edits(&host, &port);
+    edit(vec![put(1, 4, "1")]).unwrap();
+    edit(vec![put(2, 2, "29")]).unwrap();
+    edit(vec![Change::Model(ModelChange::SortRows {
+        selected: Area(at(1, 1), at(2, 2)), keys: vec![RowSort { column: 0, descending: true }], header: false,
+        case_sensitive: false, orders: vec![],
+    })]).unwrap();
+    edit(vec![put(1, 6, "=B1*100+B2")]).unwrap();
+    let read = |h: &SkinHost| h.with_session(SelectionCause::Open, |b| {
+        calculated(b, CellKey::new(b.host().sheets()[0].id(), 1, 6).unwrap())
+    });
+    assert_eq!(read(&host), 2911.);
+    assert_eq!(read(&reopen_survey(&host)), 2911.);
+}
+
+/// Beside cut-named-offset.md: a name that gives an array instead of a range still gives OFFSET all its numbers.
+#[test]
+fn an_offset_in_a_name_takes_all_of_a_named_array() {
+    let (host, sheet) = blank();
+    let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut edit = edits(&host, &port);
+    let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: Key(sheet.0, sheet.1, r, c), text: text.into(), over: false });
+    let define = |name: &str, formula: &str| Change::Model(ModelChange::Name {
+        scope: NameScope::Workbook, change: NameChange::Define { name: name.into(), formula: formula.into(), comment: None },
+    });
+    edit(vec![put(1, 2, "11"), put(2, 2, "29")]).unwrap();
+    edit(vec![define("Steps", "={0;1}")]).unwrap();
+    edit(vec![define("Birds", "=SUBTOTAL(9,OFFSET(Sheet1!$B$1,Steps,0,1))")]).unwrap();
+    edit(vec![put(5, 4, "=SUM(Birds)")]).unwrap();
+    let sum = host.with_session(SelectionCause::Open, |b| calculated(b, CellKey::new(b.host().sheets()[0].id(), 5, 4).unwrap()));
+    assert_eq!(sum, 40.);
+}
+
+/// Engine case trialmeet-blocker: Excel saves `B1:B2` as what the array fills after a what-if table tried a blank in B2, and
+/// the 9 there is no entry any more. Our own file keeps it as one.
+#[test]
+fn a_number_in_an_arrays_way_stays_an_entry_beside_a_table_that_tries_a_blank() {
+    let (host, sheet) = blank();
+    let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut edit = edits(&host, &port);
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+    edit(vec![put(2, 2, "9"), put(1, 2, "=SEQUENCE(2)"), put(3, 7, "=B2"), put(5, 6, "5"), put(1, 4, "=IFERROR(B1,40)+B2")]).unwrap();
+    edit(vec![Change::Model(ModelChange::DataTable {
+        area: Area(at(3, 6), at(5, 7)), row_input: None, column_input: Some(at(2, 2)),
+    })]).unwrap();
+    let read = |h: &SkinHost| h.with_session(SelectionCause::Open, |b| {
+        let id = b.host().sheets()[0].id();
+        let entry = b.host().model().cell(CellKey::new(id, 2, 2).unwrap()).cloned();
+        (entry, calculated(b, CellKey::new(id, 1, 4).unwrap()))
+    });
+    let expected = (calc_host::interpret_entry("9").unwrap(), 49.);
+    assert_eq!(read(&host), expected);
+    assert_eq!(read(&reopen_survey(&host)), expected);
+}

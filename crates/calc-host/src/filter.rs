@@ -13,26 +13,25 @@ pub use menu::{
     shown_filter_operand,
 };
 
-/// The block of non-empty cells around `at`, grown through every neighbouring non-empty cell (Excel's CurrentRegion).
-pub fn current_region(model: &calc_doc_model::ModelRoot, at: CellKey) -> GridArea {
-    region_around(GridArea::cell(at), |key| model.cell(key).is_some())
-}
-
-/// [`current_region`] that also counts the cells arrays, data tables and spilled results fill.
-pub(crate) fn current_region_of(host: &HostState, at: CellKey) -> GridArea {
+/// The block of non-empty cells around `at`, grown through every neighbouring non-empty cell (Excel's CurrentRegion). The
+/// cells that arrays, data tables and spilled results fill count as any other.
+pub fn current_region(host: &HostState, at: CellKey) -> GridArea {
     region(host, GridArea::cell(at))
 }
 
 fn region(host: &HostState, area: GridArea) -> GridArea {
+    region_around(area, |key| has_content(host, key))
+}
+
+/// Whether the cell `at` holds something: an entry of its own, or a value that a formula elsewhere puts there.
+pub(crate) fn has_content(host: &HostState, at: CellKey) -> bool {
     let definitions = host.model().definitions();
-    region_around(area, |key| {
-        host.model().cell(key).is_some()
-            || definitions.arrays_meeting(GridArea::cell(key)).any(|array| {
-                array.kind() == calc_doc_model::ArrayKind::Legacy || host.engine.cached_array(array.anchor()).is_some()
-            })
-            || definitions.data_table_containing(key).is_some()
-            || host.spill_owner(key).is_some()
-    })
+    host.model().cell(at).is_some()
+        || definitions.arrays_meeting(GridArea::cell(at)).any(|array| {
+            array.kind() == calc_doc_model::ArrayKind::Legacy || host.engine.cached_array(array.anchor()).is_some()
+        })
+        || definitions.data_table_containing(at).is_some()
+        || host.spill_owner(at).is_some()
 }
 
 /// `area` of a worksheet's filter with the rows right below it, as far down as the block of cells around it reaches:
@@ -125,7 +124,7 @@ pub fn prepare_filter_toggle(
         FilterChange::Remove
     } else {
         let area = if selected.cell_count() == 1 {
-            current_region(host.model(), selected.first())
+            current_region(host, selected.first())
         } else {
             selected
         };
@@ -201,7 +200,7 @@ fn selected_filter(host: &HostState, at: CellKey) -> Result<(GridArea, Option<&s
         None => match definitions.auto_filter(sheet).map(|filter| filter.area) {
             Some(own) if own.contains(at) => own,
             Some(own) => with_rows_below(host, own),
-            None => current_region(host.model(), at),
+            None => current_region(host, at),
         },
     };
     if !area.contains(at) || at.row() == area.first().row() {

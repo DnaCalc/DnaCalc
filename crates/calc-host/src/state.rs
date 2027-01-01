@@ -1740,6 +1740,22 @@ impl HostState {
         self.engine.spill(anchor).or_else(of_file).map(|spill| spill.area())
     }
 
+    /// The cells that `array` fills: those of its definition where it is fixed, and those it fills now where it is dynamic,
+    /// for then the definition tells how far it reached in the file.
+    pub(crate) fn array_extent(&self, array: &calc_doc_model::ArrayFormula) -> GridArea {
+        if array.kind() == calc_doc_model::ArrayKind::Legacy {
+            return array.area();
+        }
+        let anchor = array.anchor();
+        let area = self.spill_area(anchor).unwrap_or_else(|| match self.engine.result(anchor) {
+            Some(calc_engine::FormulaResult::Calculated { .. }) => GridArea::cell(anchor),
+            _ => array.area(),
+        });
+        // What was entered there since stands in its way.
+        let entered = self.model.cells(area).into_iter().flatten().any(|(at, _)| at != anchor);
+        if entered { GridArea::cell(anchor) } else { area }
+    }
+
     /// What the formula in the cell `at` reads (dc-gf0, a skin's dependency trace): each placed
     /// reference and each area its last evaluation computed (INDIRECT's, OFFSET's, a spill's),
     /// as areas in the order the engine holds them, each once. Whole rows or columns are the

@@ -451,7 +451,9 @@ pub fn special_cells<S>(
 
 /// The array formula area or the spill range that `at` belongs to.
 pub fn current_array(host: &HostState, at: CellKey) -> Option<GridArea> {
-    host.model().array_containing(at).map(|array| array.area()).or_else(|| {
+    // What a dynamic array's definition says is how far it reached in the file.
+    let fixed = host.model().array_containing(at).filter(|array| array.kind() == calc_doc_model::ArrayKind::Legacy);
+    fixed.map(|array| array.area()).or_else(|| {
         let anchor = host.spill_owner(at).unwrap_or(at);
         host.spill_area(anchor)
     })

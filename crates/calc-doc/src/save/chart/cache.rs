@@ -234,12 +234,13 @@ pub(crate) fn reference(model: &ModelRoot, text: &str) -> Option<(SheetId, u32, 
 /// One point of a cache: what the cell shows as text, or as a number for a numeric reference
 /// (a text cell is no number, so it leaves no point).
 fn point(source: &CacheSource<'_>, at: CellKey, numeric: bool) -> Option<String> {
-    let value = match source.model.cell(at)? {
-        CellInput::Formula(_) => source.values?.get(&at)?.clone(),
-        CellInput::Number(n) => CachedValue::Number(*n),
-        CellInput::Text(t) => CachedValue::Text(t.clone()),
-        CellInput::Logical(b) => CachedValue::Logical(*b),
-        CellInput::Error(e) => CachedValue::Error(*e),
+    let value = match source.model.cell(at) {
+        // Without an entry of its own a formula elsewhere may have filled it.
+        Some(CellInput::Formula(_)) | None => source.values?.get(&at)?.clone(),
+        Some(CellInput::Number(n)) => CachedValue::Number(*n),
+        Some(CellInput::Text(t)) => CachedValue::Text(t.clone()),
+        Some(CellInput::Logical(b)) => CachedValue::Logical(*b),
+        Some(CellInput::Error(e)) => CachedValue::Error(*e),
     };
     match value {
         CachedValue::Number(_) if !numeric && source.shown_names.contains_key(&at) => source.shown_names.get(&at).cloned(),

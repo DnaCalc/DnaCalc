@@ -62,7 +62,7 @@ pub fn find_duplicates(
         }
         None => {
             let area = if selected.cell_count() == 1 {
-                crate::current_region(host.model(), selected.first())
+                crate::current_region(host, selected.first())
             } else {
                 host.used_area(sheet).and_then(|used| used.intersection(selected)).ok_or("The selected cells are empty.")?
             };

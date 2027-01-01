@@ -48,7 +48,8 @@ Some results depend on things that you can choose, under **File**, **Options**, 
 - **The processor.** Excel's last digit can differ between Intel and AMD computers.
 - **The version of Excel.** Microsoft now and then changes what a function gives.
 
-In a few rare cases Excel's answer depends on what it calculated before. DNA Calc then declines instead of making one up. Our
+In a few rare cases Excel's answer depends on chance or on what it calculated before. DNA Calc then keeps to one steady answer or refuses
+the formula. [Where Excel's answer can change](steady-answers.md) lists them, with examples. Our
 [status page](https://dnacalc.com/status/) shows how results compare today.
 
 ## Regions
