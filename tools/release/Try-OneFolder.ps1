@@ -97,6 +97,15 @@ Check 'DNA Calc over the published 0.3.0: nothing is left in the old folder' {
     Assert-Same 'what opens workbooks' $open "`"$folder\dna-calc-desktop.exe`" --open `"%1`""
 }
 try { Remove-All } catch { Write-Host "$_" }
+Check 'DNA Calc over the published 0.3.0 and the IDE alone, both there: it takes the place of both' {
+    Invoke-Installer '/i' $Before
+    Invoke-Installer '/i' $alone
+    Assert-Same 'both in the list' "$(@(Get-Installed).Count) $(@(Get-Installed 'DNA Calc IDE').Count)" '1 1'
+    Invoke-Installer '/i' $calc
+    Assert-Calc
+    Assert-Same 'the old folder' (Test-Path $old) $false
+}
+try { Remove-All } catch { Write-Host "$_" }
 
 # Not a check: whether the installer needs REINSTALLMODE for this. On 1 January 2027 it did not.
 try {
