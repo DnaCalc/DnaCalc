@@ -625,3 +625,22 @@ fn a_counter_that_waits_starts_at_zero_after_an_undone_row() {
         }
     }
 }
+
+/// A formula typed beside the header of a table makes the table one column wider, also when a calculation that stops
+/// after each formula has not come to it yet.
+#[test]
+fn a_table_grows_for_a_header_formula_while_the_workbook_calculates() {
+    use calc_host::{TableChange, WorkbookCommand, WorkBudget};
+    let mut book = blank();
+    let area = GridArea::new(key(&book, "E1"), key(&book, "G4")).unwrap();
+    let change = TableChange::Create { area, name: "Stock".into() };
+    let revision = book.host().revision().get();
+    go(&mut book, SkinIntent::Command(WorkbookCommand::Table { revision, change }));
+    // A volatile formula, calculated before the new one.
+    enter(&mut book, &[("A1", "=INDIRECT(\"B1\")")]);
+    book.set_calculation_budget(WorkBudget::evaluations(1));
+    enter(&mut book, &[("H1", "=1")]);
+    drain(&mut book);
+    let tables = book.host().model().definitions().tables();
+    assert_eq!(tables[0].area, GridArea::new(key(&book, "E1"), key(&book, "H4")).unwrap());
+}
