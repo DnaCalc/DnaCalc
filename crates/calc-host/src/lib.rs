@@ -192,7 +192,7 @@ pub use calc_engine::DependencySpelling;
 pub use facts::alignment as style_alignment;
 pub use format::{
     BorderPatch, FillColor, FormatPatch, InteriorPatch, RangeEdges, border_affected_areas,
-    border_for_style, format_regions, format_samples, indent_step, patched_style, prepare_all_borders,
+    border_for_style, currency_format, currency_format_of, format_regions, format_samples, indent_step, patched_style, prepare_all_borders,
     prepare_cell_style, prepare_format_cells, prepare_horizontal_borders, prepare_no_borders, prepare_outline_border,
     prepare_side_border, prepare_thick_outline_border,
 };
@@ -319,7 +319,7 @@ pub use session_command::SessionCommand;
 pub use state::{ActiveXCellsState, HostOptions, HostState, OpenFailure, OpenReport, PreparedWorkbook, RecalcContext};
 pub use validation::{
     ErrorStyle, ValidationFailure, ValidationRule, ValidationScan, ValidationStatus,
-    editable_validation_list, validation_areas, validation_editable,
+    editable_validation_list, validation_areas, validation_editable, validation_formula_shown,
 };
 
 pub use calc_doc::{
@@ -346,7 +346,7 @@ pub use calc_doc_model::{
     DefinedName, Definitions, FileCached, FiniteNumber, FormulaForm, FormulaText, FrozenPanes,
     IterationSettings, ModelRoot, NameScope, NoteStyle, PaneLayout, PlacementId, ReviewNote, ReviewSource,
     RowHidden, SheetEdit, SheetEntry, SheetKey, SheetName, SheetVisibility, SkinLayoutEdit,
-    SourcePart, SplitPanes, Spot, StyleColor, StyleTable, UnloadedCell, ViewKind,
+    SourcePart, SplitPanes, Spot, StyleColor, StyleTable, UnloadedCell, Validation, ViewKind,
 };
 pub use calc_engine::FormulaResult;
 

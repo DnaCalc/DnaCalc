@@ -1,12 +1,12 @@
 //! `dnacalc tui`: the worksheet in this terminal. The window is `dna_terminal`, which knows the skin contract alone;
 //! here are the workbook it talks to, in this process, and the files.
 
-use calc_host::SpreadsheetFormat;
+use calc_host::SaveFormat;
 use calc_skin_host::{Pace, WireSession};
 use calc_platform_desktop::write_replacing;
 use dna_terminal::{Colors, Host, Options, Packets, Window};
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 const USAGE: &str = "usage: dnacalc tui [<book>] [--app] [--locale <culture>] [--colors terminal|workbook] [--no-mouse]
@@ -20,6 +20,17 @@ const USAGE: &str = "usage: dnacalc tui [<book>] [--app] [--locale <culture>] [-
 struct Workbook {
     wire: WireSession,
     pace: Pace,
+    /// The file as this window read or wrote it last: the place, and a hash of what it held.
+    seen: Option<(PathBuf, u64)>,
+    /// The file read last, which is not open yet.
+    reading: Option<(PathBuf, u64)>,
+}
+
+fn hash(bytes: &[u8]) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
 }
 
 impl Workbook {
@@ -27,7 +38,7 @@ impl Workbook {
         let wire = WireSession::open_blank(crate::serve::regional_options(locale)?).map_err(|why| format!("{why:?}"))?;
         wire.host().set_wall_clock(|| Some(crate::session::clock_now()));
         wire.host().set_function_info_reader(calc_addin_host::function_info_beside);
-        Ok(Self { wire, pace: Pace::default() })
+        Ok(Self { wire, pace: Pace::default(), seen: None, reading: None })
     }
 }
 
@@ -50,10 +61,12 @@ impl Host for Workbook {
     fn read(&mut self, path: &str) -> Result<(String, Vec<u8>), String> {
         let path = full(path);
         let bytes = std::fs::read(&path).map_err(|why| format!("{}: {why}", path.display()))?;
+        self.reading = Some((path.clone(), hash(&bytes)));
         Ok((path.file_name().unwrap_or_default().to_string_lossy().into_owned(), bytes))
     }
 
     fn opened(&mut self, path: &str) {
+        self.seen = self.reading.take().filter(|(read, _)| *read == full(path));
         self.wire.host().set_file_location(full(path).to_string_lossy().into_owned());
     }
 
@@ -61,20 +74,34 @@ impl Host for Workbook {
         full(path).exists()
     }
 
+    fn changed_elsewhere(&self, path: &str) -> bool {
+        let path = full(path);
+        self.seen.as_ref().is_some_and(|(place, held)| *place == path && std::fs::read(&path).is_ok_and(|now| hash(&now) != *held))
+    }
+
     fn location(&self) -> Option<String> {
         self.wire.host().file()?.location
     }
 
     fn loses_macros(&self, path: &str) -> bool {
-        format_of(&full(path)).is_some_and(|format| !format.macro_enabled())
+        matches!(SaveFormat::of_file(path), Some(SaveFormat::Spreadsheet(format)) if !format.macro_enabled())
             && self.wire.host().file().is_some_and(|file| file.macros)
     }
 
     fn save(&mut self, path: &str, drop_macros: bool) -> Result<bool, String> {
         let path = full(path);
-        let format = format_of(&path).ok_or("DNA Calc saves .xlsx, .xlsm, .xltx, .xltm and .xlam files.")?;
-        let (host, name, write) = (self.wire.host(), path.to_string_lossy(), |bytes: &[u8]| write_replacing(&path, bytes));
-        if drop_macros { host.save_without_macros(&name, format, write) } else { host.save_as(&name, format, write) }
+        let name = path.to_string_lossy();
+        let format = SaveFormat::of_file(&name).ok_or("DNA Calc saves .xlsx, .xlsm, .xlsb, .xltx, .xltm and .xlam files.")?;
+        let mut written = None;
+        let (host, write) = (self.wire.host(), |bytes: &[u8]| {
+            written = Some(hash(bytes));
+            write_replacing(&path, bytes)
+        });
+        let saved = if drop_macros { host.save_without_macros(&name, format, write) } else { host.save_as(&name, format, write) }?;
+        if let (true, Some(held)) = (saved, written) {
+            self.seen = Some((path, held));
+        }
+        Ok(saved)
     }
 }
 
@@ -83,12 +110,6 @@ fn full(path: &str) -> PathBuf {
     let home = path.strip_prefix("~/").and_then(|rest| Some(std::env::home_dir()?.join(rest)));
     let path = home.unwrap_or_else(|| PathBuf::from(path));
     std::path::absolute(&path).unwrap_or(path)
-}
-
-fn format_of(path: &Path) -> Option<SpreadsheetFormat> {
-    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
-    [SpreadsheetFormat::Xlsx, SpreadsheetFormat::Xlsm, SpreadsheetFormat::Xltx, SpreadsheetFormat::Xltm, SpreadsheetFormat::Xlam]
-        .into_iter().find(|format| format.extension() == extension)
 }
 
 /// A window over a new workbook, with `book` opened in it. A file that is not there yet gives its name to Save.

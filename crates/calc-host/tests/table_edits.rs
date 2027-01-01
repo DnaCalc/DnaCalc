@@ -299,9 +299,8 @@ fn dc_p1ef1__a_chart_of_the_file_never_loses_a_row_of_the_table() {
     done(axis(&mut book, sheet, Axis::Rows, AxisChange::Insert, 1));
     let mut again = reopened(&mut book);
     let change = || shift(&part, area(sheet, "A4", "B4"), true);
-    // The chart's text still means the cells of the opened file, so a second shift waits for a save.
-    let receipt = table_action(&mut book, change());
-    assert!(format!("{:?}", receipt.error).contains("save and reopen first"), "{:?}", receipt.error);
+    // The same with the insertion still unsaved.
+    done(table_action(&mut book, change()));
     done(table_action(&mut again, change()));
     let series = |book: &HostSession| {
         let host = book.host();
@@ -309,6 +308,7 @@ fn dc_p1ef1__a_chart_of_the_file_never_loses_a_row_of_the_table() {
         chart.formulas_mut().map(|text| text.clone()).collect::<Vec<_>>()
     };
     let texts = |last: u32| vec!["Sheet1!$B$2".to_owned(), format!("Sheet1!$A$3:$A${last}"), format!("Sheet1!$B$3:$B${last}")];
+    stays(&mut book, texts(4), texts(5), series);
     stays(&mut again, texts(4), texts(5), series);
 }
 

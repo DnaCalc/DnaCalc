@@ -58,7 +58,7 @@ Private Declare PtrSafe Function dna_call Lib "dnacalc" (ByVal engine As LongPtr
 Private Declare PtrSafe Function dna_workbook_new Lib "dnacalc" (ByVal engine As LongPtr, ByRef book As LongPtr) As Long
 Private Declare PtrSafe Function dna_workbook_open Lib "dnacalc" (ByVal engine As LongPtr, ByVal path As LongPtr, ByRef book As LongPtr) As Long
 Private Declare PtrSafe Function dna_workbook_save Lib "dnacalc" (ByVal book As LongPtr, ByVal path As LongPtr) As Long
-Private Declare PtrSafe Sub dna_workbook_close Lib "dnacalc" (ByVal book As LongPtr)
+Private Declare PtrSafe Function dna_workbook_close Lib "dnacalc" (ByVal book As LongPtr) As Long
 Private Declare PtrSafe Function dna_enter Lib "dnacalc" (ByVal book As LongPtr, ByVal address As LongPtr, ByVal text As LongPtr) As Long
 Private Declare PtrSafe Function dna_set Lib "dnacalc" (ByVal book As LongPtr, ByVal address As LongPtr, ByVal cells As LongPtr, ByVal count As Long) As Long
 Private Declare PtrSafe Function dna_get Lib "dnacalc" (ByVal book As LongPtr, ByVal address As LongPtr, ByRef answer As LongPtr) As Long
@@ -134,7 +134,7 @@ End Sub
 
 ' Without saving. Do not use the number of the workbook again.
 Public Sub DnaWorkbookClose(ByVal book As LongPtr)
-    dna_workbook_close book
+    Check dna_workbook_close(book)
 End Sub
 
 ' The value of cells, calculated.
@@ -144,9 +144,10 @@ Public Function DnaGet(ByVal book As LongPtr, ByVal address As String) As Varian
     DnaGet = Taken(answer)
 End Function
 
-' Puts a value, an array of them or a formula in cells.
+' Puts a value, an array of them or a formula in cells. An array with two dimensions must have the rows and columns of the cells; a
+' flat one fills a row or a column. A formula goes in each cell, and its relative references go along.
 Public Sub DnaPut(ByVal book As LongPtr, ByVal address As String, ByVal value As Variant)
-    Dim cells() As DnaValue, text As String, formula As String
+    Dim cells() As DnaValue, table As DnaTable, whole As DnaValue, text As String, formula As String
     Dim size As Long, at As Long, rows As Long, columns As Long, used As Long
     If VarType(value) = vbString Then
         If Left$(value, 1) = "=" Then
@@ -164,7 +165,15 @@ Public Sub DnaPut(ByVal book As LongPtr, ByVal address As String, ByVal value As
         cells(0) = Packed(value, text, used)
     End If
     Settle cells, size, text
-    Check dna_set(book, StrPtr(address), VarPtr(cells(0)), size)
+    If Second_Size(value) > 0 Then
+        table.Rows = rows
+        table.Columns = columns
+        table.Cells = VarPtr(cells(0))
+        whole = Pointed(5, 0, VarPtr(table))
+        Check dna_set(book, StrPtr(address), VarPtr(whole), 1)
+    Else
+        Check dna_set(book, StrPtr(address), VarPtr(cells(0)), size)
+    End If
 End Sub
 
 Private Function Engine() As LongPtr

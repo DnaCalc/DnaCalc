@@ -554,6 +554,14 @@ impl WorkbookAutomation {
                         Ok(AutoValue::Object(object(&c.member.name, ObjectKey::ShownFormat(shown))))
                     }
                     (Some(shown), "NumberFormat") => m.shown_format(&object("DisplayFormat", ObjectKey::ShownFormat(shown)), c),
+                    (Some(shown), "NumberFormatLocal") => {
+                        let mut profile = None;
+                        m.with_range(&range, |_, meta, _, _| {
+                            profile = meta.formats.profile;
+                            Ok(AutoValue::Empty)
+                        })?;
+                        m.format_code_local(&object("DisplayFormat", ObjectKey::ShownFormat(shown)), c, profile)
+                    }
                     (Some(_), "Borders") => Err(AutoError::not_modelled("DisplayFormat.Borders of cells with conditional formats", RANGES)),
                     _ => m.invoke_named(&range, &c.member.name, Get, &c.args),
                 }

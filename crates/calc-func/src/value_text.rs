@@ -253,7 +253,11 @@ pub(crate) fn read_entry(units: &[u16], context: &ReadContext<'_>) -> Result<(f6
     // " 1/2" is text, as a leading blank is a field of its own.
     let (reading, format) = read_text(units, context, units.first() == Some(&u16::from(b' ')))?;
     // A digit of another script brings a format of its own (Arabic digits give [$-2000401]0).
-    let format = if units.iter().all(|&unit| unit < 0x80 || unit == 0x20ac) { format } else { EntryFormat::Unmeasured };
+    // The letters of a month's name and the region's own currency symbol bring none ("3 février", "£5").
+    let plain = |c: char| {
+        c.is_ascii() || c == '€' || c.is_alphabetic() || context.profile.is_some_and(|profile| profile.currency_symbol.contains(c))
+    };
+    let format = if char::decode_utf16(units.iter().copied()).all(|c| c.is_ok_and(plain)) { format } else { EntryFormat::Unmeasured };
     Ok((reading.value(), format))
 }
 

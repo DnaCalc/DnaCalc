@@ -1677,6 +1677,20 @@ impl HostSession {
         self.view.borrow().borrow_mut().remembered.insert(sheet, selection);
     }
 
+    /// Selects the cell that was active when the file was saved, on the sheet that was, or on the first visible sheet.
+    pub fn select_saved(&mut self) {
+        let host = self.host();
+        let shown = |id: &SheetId| host.sheets().iter().any(|sheet| sheet.id() == *id && sheet.visibility() == crate::SheetVisibility::Visible);
+        let at = host.loaded().active_sheet().filter(shown).and_then(|sheet| {
+            let (row, column) = host.sheet_view(sheet)?.active_cell.unwrap_or((1, 1));
+            CellKey::new(sheet, row, column).ok()
+        });
+        match at {
+            Some(at) => drop(self.dispatch(SkinIntent::Select(Selection::cell(at)))),
+            None => self.select_default(),
+        }
+    }
+
     /// Sets the clock NOW and TODAY read ([`HostState::set_clock`]).
     pub fn set_clock(&mut self, now: Option<f64>) {
         self.host.set_clock(now);
@@ -2125,6 +2139,24 @@ impl HostSession {
         typed: &mut IntentReceipt,
     ) -> Option<IntentReceipt> {
         self.grow_table(entered, Some(entry), typed)
+    }
+
+    /// Let the table beside `entered` take in those cells, which a program has just given values, as
+    /// [`SkinIntent::EnterValues`] does.
+    pub fn grow_table_beside(&mut self, entered: GridArea) {
+        let mut receipt = IntentReceipt {
+            ingress: CommandIngress::Automation,
+            seq: self.next_seq,
+            parent: None,
+            error: None,
+            committed: None,
+            recalc: None,
+            revision: self.host.revision(),
+            deltas: 0,
+        };
+        if self.any_filled(&[entered]) {
+            self.grow_table(entered, None, &mut receipt);
+        }
     }
 
     /// The cells of `entered` outside the table it starts in, which a table may take in once something stands there. A
@@ -3833,43 +3865,9 @@ impl HostSession {
         }
         let file_form = |formula: &FormulaText, sheet| {
             let lookup = |qualifier: Option<&str>, spelling: &str| {
-                let local = match qualifier {
-                    Some(name) => model
-                        .sheets()
-                        .iter()
-                        .find(|entry| {
-                            entry
-                                .name()
-                                .text()
-                                .to_string_lossy()
-                                .chars()
-                                .flat_map(char::to_uppercase)
-                                .eq(name.chars().flat_map(char::to_uppercase))
-                        })
-                        .map(|entry| entry.id())?,
-                    None => sheet,
-                };
-                for scope in [
-                    Some(calc_doc_model::NameScope::Sheet(local)),
-                    qualifier
-                        .is_none()
-                        .then_some(calc_doc_model::NameScope::Workbook),
-                ]
-                .into_iter()
-                .flatten()
-                {
-                    let key = calc_doc_model::value::NameKey::new(scope, spelling);
-                    match names.get(&key) {
-                        Some(Some(formula)) => return Some(formula.as_str()),
-                        Some(None) => continue,
-                        None => {
-                            if let Some(node) = model.definitions().name_table().lookup_key(&key) {
-                                return Some(node.definition().formula.as_str());
-                            }
-                        }
-                    }
-                }
-                None
+                calc_doc::name_meant(model, Some(sheet), qualifier, spelling, |scope, name| {
+                    names.get(&calc_doc_model::value::NameKey::new(scope, name)).map(Option::as_deref)
+                })
             };
             let mut links = model.definitions().external_file_names();
             if let Some(own) = model.definitions().workbook_name() {

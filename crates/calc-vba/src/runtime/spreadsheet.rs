@@ -701,6 +701,10 @@ impl HostServices for SpreadsheetHost {
     }
     fn time_locale(&self) -> &dyn TimeLocaleHal {
         #[cfg(not(target_arch = "wasm32"))]
+        if let Some(clock) = crate::files::LocalClock::get() {
+            return clock;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(native) = &self.native_local {
             return native.time_locale();
         }

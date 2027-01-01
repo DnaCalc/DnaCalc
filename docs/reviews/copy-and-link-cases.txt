@@ -36,14 +36,6 @@ Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17:
 Set k = Workbooks.Add(xlWBATWorksheet): Set t = k.Worksheets(1): t.Range("A1").Formula = "=[first.xlsx]Sheet1!A1*2": k.SaveAs p & "k.xlsx": s.Close False
 t.Range("A1").AutoFill t.Range("A1:A3"): r = t.Range("A1").Value2 & " " & t.Range("A2").Value2 & " " & t.Range("A3").Value2
 
-## linked-chart-stays. The cell follows, the chart doesn't.
-# copied_chart_follows | =[first.xlsx]Sheet1!A1 =SERIES(,,[first.xlsx]Sheet1!$A$1:$A$2,1) / =[first.xlsx]Prices!A2 =SERIES(,,[first.xlsx]Prices!$A$2:$A$3,1)
-Dim s, k, p, t, c, q: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
-Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.Worksheets(1).Range("A2").Value2 = 29: Set q = s.Worksheets.Add(After:=s.Worksheets(1)): q.Name = "Show": q.Range("A1").Formula = "=Sheet1!A1"
-Set c = q.ChartObjects.Add(10, 10, 200, 100).Chart: c.SeriesCollection.NewSeries.Values = s.Worksheets(1).Range("A1:A2"): s.SaveAs p & "first.xlsx"
-Set k = Workbooks.Add(xlWBATWorksheet): q.Copy After:=k.Worksheets(1): Set t = k.Worksheets("Show"): Set c = t.ChartObjects(1).Chart: r = t.Range("A1").Formula & " " & c.SeriesCollection(1).Formula
-s.Worksheets("Sheet1").Rows(1).Insert: s.Worksheets("Sheet1").Name = "Prices": r = r & " / " & t.Range("A1").Formula & " " & c.SeriesCollection(1).Formula
-
 ## unread-cells-in-manual. DNA Calc gives 34 unread 34. A file that is gone can't give the text.
 # manual_save_keeps_unread_cells_out | 34 Error 2023 34
 Dim s, k, p, t: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"

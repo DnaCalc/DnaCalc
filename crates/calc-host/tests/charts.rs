@@ -633,22 +633,17 @@ fn dc_971p_46__new_series_and_ranges_compose_with_unsaved_axis_edits() {
         );
     }
     let shifted = book.host().charts(sheet).0;
-    let revision = book.host().revision();
-    let history = book.history_depth();
-    let command = series_command(
-        &book,
-        0,
-        Some(0),
-        Some("Refuse after structural edit"),
-        None,
-        Some("Data!B2:B7"),
-        false,
-    );
-    assert!(!book.dispatch(SkinIntent::Command(command)).accepted());
-    assert_eq!(book.host().revision(), revision);
-    assert_eq!(book.history_depth(), history);
-    assert_eq!(book.host().charts(sheet).0, shifted);
     assert_eq!(reopened(&mut book).host().charts(sheet).0, shifted);
+    // Another range then counts the rows as they are now, and the other series stays.
+    let command = series_command(&book, 0, Some(0), Some("After structural edits"), None, Some("Data!B2:B7"), false);
+    assert!(book.dispatch(SkinIntent::Command(command)).accepted());
+    let changed = book.host().charts(sheet).0;
+    let values = |charts: &[calc_host::ChartView], place: usize| charts[0].plots[0].series[place].values.clone();
+    assert_ne!(values(&changed, 0), values(&shifted, 0));
+    assert_eq!(values(&changed, 1), values(&shifted, 1));
+    assert_eq!(reopened(&mut book).host().charts(sheet).0, changed);
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!(book.host().charts(sheet).0, shifted);
 }
 
 fn axis_command(
