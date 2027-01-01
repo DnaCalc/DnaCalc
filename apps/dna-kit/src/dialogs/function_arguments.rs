@@ -412,11 +412,11 @@ fn start(session: Session) {
     Effect::new(move |_| {
         let Some(now) = now.get() else { return };
         let focused = dialog::focused(session);
+        let held = untrack(|| dialog::state(session)).map(|state| (0..now.arguments.len()).map(|at| state.text(argument_id(at)).trim().to_owned()).collect::<Vec<_>>());
         values.with(|values| for (at, text) in now.arguments.iter().enumerate() {
-            match values.get(text) {
-                _ if text.is_empty() => dialog::note(session, value_id(at), String::new()),
-                Some(value) => dialog::note(session, value_id(at), value.as_ref().map(|value| format!("= {value}")).unwrap_or_default()),
-                None => {}
+            let held = held.as_ref().map_or(text, |held| &held[at]);
+            if let Some(note) = noted(held, text, values) {
+                dialog::note(session, value_id(at), note);
             }
         });
         // A box that the person has left shows its text as the formula has it.
@@ -437,6 +437,16 @@ fn start(session: Session) {
             dialog::note(session, TOP, (top - 1).to_string());
         }
     });
+}
+
+/// What stands beside a box that holds `held`, which the formula gets as `text`; `None` while the value isn't known.
+/// Beside a word without quotes it stays #NAME?, because that is why the formula gets the word as text (`meant`).
+fn noted(held: &str, text: &str, values: &BTreeMap<String, Result<String, String>>) -> Option<String> {
+    if text.is_empty() {
+        return Some(String::new());
+    }
+    let unknown = held != text && values.get(held).is_some_and(|value| value.as_deref() == Ok("#NAME?"));
+    values.get(if unknown { held } else { text }).map(|value| value.as_ref().map(|value| format!("= {value}")).unwrap_or_default())
 }
 
 /// Asks the workbook for what the boxes, the call and the formula come to.
@@ -698,5 +708,31 @@ mod tests {
         state.set_text(value_id(1), "= 3");
         write(&mut state, 1, "Rate");
         assert_eq!(formula(&state), "=COUNTIF(A1:A9,Rate)");
+    }
+
+    /// The value of a word with its quotes took the quotes away again, without end.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_word_without_its_quotes_comes_to_rest() {
+        let mut state = dialog("=LEN(1)", None, &FunctionList::default());
+        let mut values = BTreeMap::new();
+        for (word, wants) in [("abc", "=LEN(\"abc\")"), ("abcd", "=LEN(\"abcd\")"), ("Rate", "=LEN(Rate)"), (">5", "=LEN(\">5\")"), ("\"abc\"", "=LEN(\"abc\")")] {
+            write(&mut state, 0, word);
+            let rests = (0..8).any(|_| {
+                let before = (meant(&state, 0), state.text(value_id(0)).to_owned());
+                let value = match before.0.as_str() {
+                    "Rate" => "3".to_owned(),
+                    text if text.starts_with('"') => text.to_owned(),
+                    _ => "#NAME?".to_owned(),
+                };
+                values.insert(before.0.clone(), Ok(value));
+                if let Some(note) = noted(state.text(argument_id(0)).trim(), &before.0, &values) {
+                    state.set_text(value_id(0), &note);
+                }
+                (meant(&state, 0), state.text(value_id(0)).to_owned()) == before
+            });
+            assert!(rests, "{word}");
+            assert_eq!(formula(&state), wants);
+        }
     }
 }
