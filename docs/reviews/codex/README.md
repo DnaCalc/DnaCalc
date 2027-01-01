@@ -88,7 +88,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [The Finnish time shortcut enters November 1959 at 11:59](shortcut-time.md). All 1,440 minutes gave dates or a refusal. Typing a colon worked | DNA Calc c41695146 |
 | Open | [COUNT skips the date entered by Ctrl+;](shortcut-date.md) under Croatian, Hungarian and Korean settings. The file stores text instead of a date | DNA Calc a9c41e37c |
 | Open | [Changing the source of `#N/A` leaves a text length at 4 instead of 6](switched-error-length.md). A full calculation corrects the formula but the pasted number stays at 4 | DNA Calc e43000ac9 |
-| Open | [Identical columns give different averages in the Total Row](matching-averages.md). With displayed precision on, the menu gives 12.5 and 13 and the sheet still says FALSE after reopening | DNA Calc 33be52944 |
+| Open | [Identical columns give different averages in the Total Row](matching-averages.md). With displayed precision on, the menu gives 12.5 and 13. [Count saves 0 for two observations](matching-averages.md#count-gives-zero-for-two-observations) until the row is hidden and shown again | DNA Calc bcb661bf9 |
 | Open | [Reapply no longer recognizes a site code after reopening](saved-site-code.md). The cell still says `Plot_x2025_North` but the first count changes from 29 to 11 | DNA Calc 84d61c75d |
 | Repaired [11da31b5c][january] | [Reapply moves an appended subtotal above the observations](appended-subtotal.md), saving 0 instead of 40. Reapplying again hides it | DNA Calc 935730e3e |
 | Repaired [11da31b5c][january] | [Reopening before making a table keeps a sighting hidden](saved-filter-range.md), giving 11 instead of 40. Saving loses the original filter range | DNA Calc 935730e3e |

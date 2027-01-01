@@ -9,22 +9,35 @@
 3. Show the Total Row. A4 starts with a label and B4 with a sum. Choose Average from the arrow in A4, then from the arrow in B4.
 4. Enter `=A4=B4` in D1. A4 has General and gives **12.5**. B4 has `0` and gives **13**. D1 gives **FALSE**. Reopen the XLSX file and recalculate. All three results persist.
 
-The unrounded average is 12.5 in both columns. The [existing test based on Excel](../../../crates/calc-host/tests/table_edits.rs#L842-L856) says a total chosen later also takes its column's number format. Both cells should therefore use `0` and give 13 with this option on. The [register](../findings.tsv) entry `totals-row-formats` covers which cells get a format **when the row first appears**. That part works. The difference starts when the user chooses a function later.
+The unrounded average is 12.5 in both columns. The [test based on Excel](../../../crates/calc-host/tests/table_edits.rs#L842-L863) says a total chosen later takes its column's number format, except for counts. Both averages should therefore use `0` and give 13 with this option on. The [register](../findings.tsv) entry `totals-row-formats` covers which cells get a format **when the row first appears**. That part works. The difference starts when the user chooses a function later.
+
+## Count gives zero for two observations
+
+With Set precision as displayed on, put North, 11000 and 14000 in A1:A3. Make this one column a table with a header. Format A2:A3 as `0,` to show whole thousands. Turn on the Total Row and change Sum to Count using the arrow in A4.
+
+**A4 gives 0, even after saving and reopening.** Hide the Total Row and show it again. A4 now gives **2**. Both times the arrow says Count and the formula bar shows `=SUBTOTAL(103,[North])`. Only the first count uses the sum's format, which rounds two to zero. With displayed precision off the number stays 2, even when the format hides it.
+
+The [January 1 repair](https://github.com/DnaCalc/DnaCalc/commit/9d84a12c17b7f5165f05cc07c0b9eddb1a44ed57) makes the table command and the recreated row use General. It leaves the menu unchanged. The [Windows Excel observation](../../../crates/calc-host/src/tables.rs#L666-L675) covers Count. DNA Calc assumes the same rule for Count Numbers. The two routes disagree for both, without needing to assume how Excel would round this particular count.
 
 ## The menu enters a formula instead of using the table command
 
-The table [starts with a sum in the last column](../../../crates/calc-host/src/tables.rs#L665-L676). Only [cells with a function](../../../crates/calc-host/src/tables.rs#L694-L708) inherit a format then. The [table command used in the test](../../../crates/calc-host/src/tables.rs#L2021-L2034) also applies it when assigning a function later.
+The table [starts with a sum in the last column](../../../crates/calc-host/src/tables.rs#L677-L688). When [creating the row](../../../crates/calc-host/src/tables.rs#L707-L720), the workbook assigns the column format to totals other than counts. The [table command](../../../crates/calc-host/src/tables.rs#L2035-L2049) also changes between General and the column format when a user changes the function.
 
-The likely gap is in Classic's other route. Classic gets [the menu formulas](../../../crates/calc-skin-host/src/query.rs#L157-L162) and [enters the selected formula](../../../apps/dna-grid/src/column_entries.rs#L324-L335) as a [cell edit](../../../apps/dna-grid/src/column_entries.rs#L369-L379). The [workbook](../../../crates/calc-skin-host/src/batch.rs#L3492-L3497) then [recognizes and remembers the function](../../../crates/calc-host/src/tables.rs#L2948-L2991) without assigning a format. A middle column that started blank fails too. Sum and Count also miss the format, though their numbers did not change in these examples.
+Classic gets [the menu formulas](../../../crates/calc-skin-host/src/query.rs#L157-L162) and [enters the selected formula](../../../apps/dna-grid/src/column_entries.rs#L324-L335) as a [cell edit](../../../apps/dna-grid/src/column_entries.rs#L369-L379). The [workbook](../../../crates/calc-skin-host/src/batch.rs#L3492-L3497) then [recognizes and remembers the function](../../../crates/calc-host/src/tables.rs#L2965-L3009) without changing the format. A blank middle cell keeps General when it needs the column format. A sum changed to Count keeps the column format when it needs General.
 
-## Run the case
+## Run the cases
 
 From the repository root with Bash, jq and Rust 1.94.1:
 
 ```sh
 bash docs/reviews/codex/cases/entry.sh matching_averages target/matching-averages-review
+bash docs/reviews/codex/cases/entry.sh count_after_sum target/matching-averages-review
 ```
 
-The [case](cases/entry.rs#L2899-L2949) uses the menu query and workbook edits that Classic sends. It checks the selected functions, formats and calculated values, including D1. It passed on `4b7a232a7` with 13, 13 and TRUE. It failed on clean Linux x86-64 builds of `009d0fbfd` and `33be529449944f3c24bd33bb1cffe8d92d48d369`. No browser or live Excel run.
+The [average case](cases/entry.rs#L2899-L2949) and [count case](cases/entry.rs#L3345-L3394) use the menu query and workbook edits that Classic sends. Both failed their final comparisons on a clean Linux x86-64 build of `bcb661bf9f3fe29a632c1571985a41aaf449e2c5`. No browser or live Excel run.
 
-In 256 further trials per build I compared the menu with the table command, before and after reopening. I varied the column, the precision option, Average, Sum and Count, and formats General, `0`, `0.00` and `0%`. Undo restored the starting state and Redo repeated the choice. On the earlier build all choices kept the column format. On the newer builds **72 of 128 menu choices** missed it, always in the first or middle column. In 12 the number itself differed, all averages with displayed precision on. All 128 direct commands worked. Hiding and showing the Total Row restored the format in every affected trial, with the same formula and inputs.
+The average case passed on `4b7a232a7` with 13, 13 and TRUE. It failed on `009d0fbfd` and `33be52944`. In 256 trials per build I varied the column, precision, reopening first, Average, Sum and Count, and General, `0`, `0.00` and `0%`. On the two newer builds 72 of 128 menu choices differed from the column format. **24 were correct** because Count needs General. The other 48 were averages and sums. Twelve averages changed value. In the last column 12 choices of Count wrongly kept the format. The table command also kept it for 36 counts before the repair.
+
+In 256 separate trials per build I compared Count and Count Numbers in two columns, using numeric or mixed data, with `0,` in place of `0`. On `60257dfb0` the menu gave eight wrong numbers and the command gave 16. On `bcb661bf9` all 128 commands worked. Of 128 menu choices **48 retained the wrong format and eight saved zero**: four counts and four numeric counts. Undo restored the starting state. Redo, full calculation and reopening repeated the result. Recreating the row corrected every affected count.
+
+I checked the table functions, inputs, formulas, formats and saved results in 1,024 XLSX files. In all eight affected pairs on the repaired build, only the worksheet and styles differed between menu and command. The wrong values were in B4 and a formula reading B4. A separate COUNT or COUNTA of the same column always agreed with the observations.

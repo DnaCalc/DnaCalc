@@ -3341,3 +3341,54 @@ fn saved_chart_counts() {
     assert_eq!(caches[0], [Some("11".into()), Some("20".into())]);
     assert_eq!(caches[1], caches[0]);
 }
+
+// Change Sum to Count from the Total Row list. Recreating that row should not change the count.
+#[test]
+fn count_after_sum() {
+    use calc_skin::query::Query;
+    let (host, sheet) = blank();
+    host.with_session(SelectionCause::Open, |book| {
+        assert!(book.dispatch(calc_host::SkinIntent::SetDisplayedPrecision).accepted());
+    });
+    while host.advance() {}
+    let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut edit = edits(&host, &port);
+    let at = |r| Key(sheet.0, sheet.1, r, 1);
+    let put = |r, text: &str| Change::Model(ModelChange::Enter { at: at(r), text: text.into(), over: false });
+    let show = |on| Change::Model(ModelChange::ChangeTable {
+        at: at(2), change: TableEdit::Set { option: TableOption::TotalRow, on },
+    });
+    edit(vec![put(1, "North"), put(2, "11000"), put(3, "14000")]).unwrap();
+    edit(vec![Change::Model(ModelChange::CreateTable {
+        selected: Area(at(1), at(3)), headers: true, style: None, name: Some("Birds".into()),
+    })]).unwrap();
+    edit(vec![Change::Model(ModelChange::FormatCells {
+        areas: vec![Area(at(2), at(3))],
+        format: Box::new(CellFormatting { number_format: Some("0,".into()), ..Default::default() }),
+    })]).unwrap();
+    edit(vec![show(true)]).unwrap();
+    let choices = || {
+        let q = query::ColumnEntries { at: at(4), use_validation: true };
+        query::ColumnEntries::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap().body.totals.unwrap()
+    };
+    let menu = choices();
+    assert_eq!(menu.functions[menu.chosen.unwrap() as usize].0, "Sum");
+    let i = menu.functions.iter().position(|(name, _)| name == "Count").unwrap();
+    edit(vec![put(4, &menu.functions[i].1)]).unwrap();
+    let read = |h: &SkinHost| h.with_session(SelectionCause::Open, |book| {
+        assert!(book.host().precision_as_displayed());
+        let cell = CellKey::new(book.host().sheets()[0].id(), 4, 1).unwrap();
+        let format = book.host().number_format(cell).unwrap_or("General").to_owned();
+        (book.host().shown_formula(cell).unwrap(), format, calculated(book, cell))
+    });
+    assert_eq!(choices().chosen, Some(i as u32));
+    let first = read(&host);
+    assert_eq!(read(&reopen_survey(&host)), first);
+    edit(vec![show(false)]).unwrap();
+    edit(vec![show(true)]).unwrap();
+    assert_eq!(choices().chosen, Some(i as u32));
+    let again = read(&host);
+    println!("Count live and reopened: {first:?}, after hiding and showing the row: {again:?}");
+    assert_eq!((again.1.as_str(), again.2), ("General", 2.));
+    assert_eq!(first, again);
+}
