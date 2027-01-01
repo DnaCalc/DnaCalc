@@ -390,9 +390,8 @@ pub(super) fn apply(
             } else {
                 FilterChange::Reapply
             };
-            // `Worksheet.AutoFilter` is the filter of the active cell's table where the sheet has none.
-            let own = session.host().model().definitions().auto_filter(sheet).is_some();
-            let command = match session.filtered_table_at_active_cell(sheet).filter(|_| !off && !own) {
+            // `Worksheet.AutoFilter` is the filter of the active cell's table, also where the sheet has one.
+            let command = match session.filtered_table_at_active_cell(sheet).filter(|_| !off) {
                 Some(part) => WorkbookCommand::TableFilter { sheet, revision, part, change },
                 None => WorkbookCommand::AutoFilter { sheet, revision, change },
             };

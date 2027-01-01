@@ -1694,8 +1694,9 @@ impl HostSession {
         self.view.borrow().borrow().remembered.get(&sheet).cloned()
     }
 
-    /// The table with a filter that holds the active cell of `sheet`, by its part: `Worksheet.AutoFilter` is that table's
-    /// filter where the sheet has none of its own (Excel 16.0.20729, engine case ms-sortkeys-tableagain).
+    /// The table with a filter that holds the active cell of `sheet`, by its part: `Worksheet.AutoFilter`, `FilterMode` and
+    /// `ShowAllData` are about that table's filter, `AutoFilter` also where the sheet has one of its own (Excel 16.0.20729,
+    /// engine cases ms-sortkeys-tableagain and shared-again-both).
     pub fn filtered_table_at_active_cell(&self, sheet: SheetId) -> Option<String> {
         let here = self.selection().active.filter(|at| at.sheet() == sheet);
         let left = || self.remembered_selection(sheet).and_then(|selection| selection.active);
