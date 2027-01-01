@@ -959,7 +959,7 @@ pub fn prepare_edit_showing<'s, 'r>(
     let reached = if everything { reached } else { members.clone() };
     let tables_behind = areas.as_deref().filter(|_| !everything).map_or_else(Default::default, |areas| {
         crate::table_waits::behind_another(state, inputs, areas, &roots, &reached)
-    });
+    }).with_fresh(crate::table_waits::fresh(state, inputs));
     let (mut invalidated, downstream): (Vec<_>, Vec<_>) =
         members.into_iter().partition(|node| roots.contains(node));
     invalidated.extend(node_changes.iter().filter_map(|change| {

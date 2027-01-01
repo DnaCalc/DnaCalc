@@ -176,10 +176,15 @@ pub(super) fn read(op: &str, args: &Args<'_>) -> Result<Edit, String> {
         },
         "filter-off" => Edit::FilterOff { sheet: text(0)? },
         "filter-again" => Edit::FilterAgain { sheet: text(0)? },
-        "cut" => Edit::Cut {
-            from: range(0)?,
-            to: cell(1)?,
-        },
+        "cut" => {
+            // The target is its first cell, or a range as large as the one that is cut.
+            let (from, to) = (range(0)?, range(1)?);
+            let size = |range: &RangeRef| (range.last.0 - range.first.0, range.last.1 - range.first.1);
+            if to.first != to.last && size(&from) != size(&to) {
+                return Err(format!("{op}: the target has another size than what is cut"));
+            }
+            Edit::Cut { from, to: CellRef { sheet: to.sheet, at: to.first } }
+        }
         "insert-cells" | "delete-cells" => {
             let down = match text(1)?.as_str() {
                 "rows" => true,

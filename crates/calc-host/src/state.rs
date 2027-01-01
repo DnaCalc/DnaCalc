@@ -1956,7 +1956,7 @@ impl HostState {
         let tables = definitions.data_tables().iter().map(|table| table.area());
         let filled: Vec<GridArea> = legacy
             .chain(tables)
-            .filter(|area| area.sheet() == sheet && area.cell_count() > 1)
+            .filter(|area| area.sheet() == sheet)
             .collect();
         if filled.is_empty() {
             return inputs;
