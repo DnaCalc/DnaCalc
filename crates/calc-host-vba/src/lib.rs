@@ -1372,7 +1372,7 @@ fn prepare_project_compiled(
     let mut workbook = false;
     let page_modules: Vec<_> = modules
         .iter()
-        .map(|module| calcforms::PageModule { name: &module.name, form: is_form(&module), source: &module.source })
+        .map(|module| calcforms::PageModule { name: &module.name, form: is_form(&module), standard: matches!(module.target, ModuleTarget::Standard), source: &module.source })
         .collect();
     let sources = calcforms::pages_by_name(&page_modules, form_designs);
     let own_control = modules.iter().any(|module| module.name.eq_ignore_ascii_case("Control"));
