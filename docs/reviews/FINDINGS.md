@@ -14,7 +14,7 @@ somebody to look at it (Govert, 31 December 2026). The reports themselves stay w
 | who | Who has it: a pull request as `PR 29`, or the thread |
 | commit | The commit on master that repaired it |
 | tests | The tests that keep it, with spaces between: the name of a Rust test, a file, or `file#name of the case`. `CalcVBA:file#name` is in the CalcVBA repository, where the check can't look; the commit is then the one here that moved to that CalcVBA. `soft_x87:` before a commit and a `file#text` means the soft_x87 repository |
-| note | The reason for `no-fault` and `excel`, the other finding for `same`, and anything a reader needs |
+| note | The reason for `no-fault`, `known` and `excel`, the other finding for `same`, and anything a reader needs |
 
 | State | Meaning |
 |---|---|
@@ -25,6 +25,7 @@ somebody to look at it (Govert, 31 December 2026). The reports themselves stay w
 | `no-fault` | Our answer is right, or Excel does the same. Evidence in [codex-answers.md](codex-answers.md) |
 | `same` | Another finding covers it |
 | `excel` | Excel has to be asked first |
+| `known` | Excel's answer depends on chance or on what ran before. Ours stays steady, on purpose (Govert, 1 January 2027). The engine workbooks that differ for this are in [known-differences.tsv](../../crates/calc-host/tests/fixtures/engine/known-differences.tsv), and `cargo xtask findings` counts them apart |
 
 - **One line for a cause**, not for a case. All cases stay as tests.
 - Function results that differ from Excel have their own list, [RESULTS.md](../maintenance/RESULTS.md). Only what a person

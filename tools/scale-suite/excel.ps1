@@ -59,7 +59,7 @@ foreach($job in (Get-Content "$Folder/jobs.json" -Raw|ConvertFrom-Json)){
             $block=$sheet.Range("B1:B$count")
             $phases=[ordered]@{}
             $steps='warmup','full','edit'
-            if($job.window -or $job.wave -or $job.rank){$steps+='restore','reedit'}
+            if($job.window -or $job.wave -or $job.rank -or $job.interleave){$steps+='restore','reedit'}
             foreach($phase in $steps){
                 $write=$phase -in 'edit','restore','reedit'
                 $v=if($phase -in 'edit','reedit'){2}else{1}
