@@ -10,10 +10,12 @@
 - Checking both spill dimensions cut oversized local results from 32 to zero and raised readable spills from 1,801 to 1,912 in 2,400 TOROW, TOCOL, HSTACK and VSTACK questions.
 
 ## 1–2 January 2027, round 9
-- In visits 634–1329 the engine received 223,258 answers in 36,445 Excel seconds, settled 1,266,662 behaviours and wrote 98 records. Six causes led to reports here.
+- In visits 634–1329 the engine logged 223,258 questions (51 unread) in 36,445 Excel seconds, settled 1,266,662 behaviours and wrote 98 records. Six causes led to reports here.
 - In order of questions, Excel seconds, gains and reports, `related` had 10,908 / 2,939 / 666,645 / 2 and `ordinary` 116,361 / 16,643 / 19,601 / 0. The other four came from `block`, `pair`, `change` and a kept answer.
 - By family the same counts were 55,164 / 10,012 / 335,838 / 2 for statistics, 32,654 / 5,456 / 217,715 / 2 for text and 17,814 / 2,938 / 93,523 / 2 for lookup and references.
 - Of 874 answers in rounds 5–7, independent probes had 546 in 214 seconds including waits, 19 unanswered and two new causes, both in lookup and reference. We counted 148 new combinations of function, result shape and kinds, separate from code coverage.
 - Single calls miss the reviewer’s named OFFSET (`f580643eb`) and legacy reference arrays (dc-xiigx). Replaying two builds caught the TEXTJOIN, TEXTSPLIT and PROB changes but missed the ranking repair in 3,434 questions.
 - We tried [building around a selected row](https://arxiv.org/abs/2001.04174) at interior ranks. Mixing ordinary numbers, very large values, the finite maximum and the gap below it beat fixing the surrounding values, 46 versus 20 changes between a number and #NUM! in 1,728 questions each.
 - Replacing four of every 96 questions across nine functions distinguished `590d9a79f` and `69c9f7cb8` 87 times versus zero in 3,456 fresh questions. We dropped ranges of ranks for AGGREGATE. A single middle rank exposed nine changes versus one in 384 questions.
+- With the new `rank-scales` generator, the first 96 per function and seed exposed 30 changes between a number and #NUM! across nine functions versus zero in 3,840 questions each. Excel agreed with the repaired build on the first change for each of the nine. Numeric first cells rose from 2,741 to 2,757. Longer AGGREGATE calls had five entry refusals, up from three.
+- After `78360eb7a`, one filter flag stopped the two-field GROUPBY test before the sort. A flag per sale raised visible ties between regions from 3 to 25 in 576 selected questions, with gains in both sort directions.

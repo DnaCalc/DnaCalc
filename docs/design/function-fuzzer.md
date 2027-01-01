@@ -65,6 +65,13 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    a number stored as text, a blank or an existing error can change which error
    reaches that position.
 
+   The `rank-scales` shape mixes ordinary amounts, very large numbers of
+   either sign, the largest finite number and the gap to its predecessor.
+   MEDIAN reads the list. LARGE and SMALL request three places including
+   the middle one. The percentile and quartile functions request the three
+   quartiles. AGGREGATE takes one middle rank so the position of the formula
+   cannot decide which rank a range supplies.
+
    FORMULATEXT and ISFORMULA read a formula on a sheet. The first cell calls a named
    aggregate with a small integer, sometimes followed by a cell holding the same
    number directly. Upper, lower and mixed case show how the function name is read

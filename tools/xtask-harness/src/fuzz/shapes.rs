@@ -164,6 +164,21 @@ pub const FAMILIES: &[(&str, &[&str])] = &[
         &["VALUE", "DATEVALUE", "TIMEVALUE", "NUMBERVALUE"],
     ),
     ("aggregate", AGGREGATES),
+    (
+        "rank-scales",
+        &[
+            "AGGREGATE",
+            "MEDIAN",
+            "LARGE",
+            "SMALL",
+            "PERCENTILE",
+            "PERCENTILE.INC",
+            "PERCENTILE.EXC",
+            "QUARTILE",
+            "QUARTILE.INC",
+            "QUARTILE.EXC",
+        ],
+    ),
     ("aggregate-edges", AGGREGATES),
     (
         "lookup",
@@ -1767,6 +1782,54 @@ fn arrays(function: &str, rng: &mut Rng) -> Vec<Value> {
     }
 }
 
+/// Mix ordinary numbers, a largest finite number and the spacing just below it.
+/// Request interior places too. The two ends alone don't exercise interpolation.
+fn rank_scales(function: &str, rng: &mut Rng) -> Vec<Value> {
+    let n = 5 + 2 * rng.gen_range(4);
+    let numbers = (0..n)
+        .map(|_| {
+            hex_f64(match rng.gen_range(4) {
+                0 => f64::MAX,
+                1 => f64::MAX - f64::MAX.next_down(),
+                2 => rng.uniform(1.0, 200_000.0),
+                _ => rng.uniform(-1.0, 1.0) * 1e308,
+            })
+        })
+        .collect();
+    let data = line(numbers, rng.chance(0.5));
+    // AGGREGATE's array form takes one rank. A range there may intersect
+    // the formula's row or column, losing the place we wanted to test.
+    let mut args = Vec::new();
+    let ranked = if function == "AGGREGATE" {
+        let &(code, name) = rng.pick(&[
+            (12, "MEDIAN"),
+            (14, "LARGE"),
+            (15, "SMALL"),
+            (16, "PERCENTILE.INC"),
+            (17, "QUARTILE.INC"),
+            (18, "PERCENTILE.EXC"),
+            (19, "QUARTILE.EXC"),
+        ]);
+        args.extend([hex_f64(code as f64), hex_f64(rng.gen_range(8) as f64)]);
+        name
+    } else {
+        function
+    };
+    args.push(data);
+    let positions = match ranked {
+        "MEDIAN" => return args,
+        "LARGE" | "SMALL" => [1.0, n.div_ceil(2) as f64, (n - 1) as f64],
+        "QUARTILE" | "QUARTILE.INC" | "QUARTILE.EXC" => [1.0, 2.0, 3.0],
+        _ => [0.25, 0.5, 0.75],
+    };
+    args.push(if function == "AGGREGATE" {
+        hex_f64(positions[1])
+    } else {
+        line(positions.map(hex_f64).to_vec(), rng.chance(0.5))
+    });
+    args
+}
+
 /// One case of `family` for `function`.
 pub fn generate(family: &str, function: &str, rng: &mut Rng) -> Vec<Value> {
     let edges = if family.ends_with("-edges") {
@@ -1784,6 +1847,7 @@ pub fn generate(family: &str, function: &str, rng: &mut Rng) -> Vec<Value> {
         family.trim_end_matches("-edges").trim_end_matches("-cancel")
     };
     match base {
+        "rank-scales" => rank_scales(function, rng),
         "typed-text" => typed_text(function, rng),
         "lookup" => lookup(function, rng),
         "criteria" => criteria(function, rng, edges),
@@ -1805,6 +1869,49 @@ mod tests {
         value["range"].as_array().map_or(0, |rows| {
             rows.iter().map(|r| r.as_array().map_or(0, Vec::len)).sum()
         })
+    }
+
+    #[test]
+    fn rank_ranges_mix_extreme_and_ordinary_values_and_request_the_middle() {
+        let mut rng = Rng::from_seed(71);
+        let family = FAMILIES
+            .iter()
+            .find(|(name, _)| *name == "rank-scales")
+            .unwrap();
+        for &function in family.1 {
+            let mut mixed = 0;
+            for _ in 0..48 {
+                let args = generate(family.0, function, &mut rng);
+                let values = |arg: &Value| {
+                    arg["range"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .flat_map(|row| row.as_array().unwrap())
+                        .map(|n| f64::from_bits(super::super::rng::parse_hex_bits(n).unwrap()))
+                        .collect::<Vec<_>>()
+                };
+                let data = values(&args[if function == "AGGREGATE" { 2 } else { 0 }]);
+                assert!(data.iter().all(|v| v.is_finite() && !v.is_subnormal()));
+                if data.contains(&f64::MAX)
+                    && data.contains(&(f64::MAX - f64::MAX.next_down()))
+                    && data.iter().any(|n| n.abs() < 1e6)
+                {
+                    mixed += 1;
+                }
+                match function {
+                    "AGGREGATE" if args[0] == hex_f64(12.0) => assert_eq!(args.len(), 3),
+                    "AGGREGATE" => assert!(super::super::rng::parse_hex_bits(&args[3]).is_some()),
+                    "MEDIAN" => assert_eq!(args.len(), 1),
+                    "LARGE" | "SMALL" => {
+                        assert_eq!(values(&args[1])[1], data.len().div_ceil(2) as f64)
+                    }
+                    f if f.starts_with("QUARTILE") => assert_eq!(values(&args[1])[1], 2.0),
+                    _ => assert_eq!(values(&args[1])[1], 0.5),
+                }
+            }
+            assert!(mixed > 8, "{function} mixed scales only {mixed} times");
+        }
     }
 
     /// The edge families put DBL_MIN, DBL_MAX and their neighbours in the cells, never a
