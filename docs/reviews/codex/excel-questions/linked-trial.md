@@ -1,10 +1,16 @@
 # When does the second what-if table update?
 
-**Waiting for Excel for Windows · 2027-01-01.** The [existing recording](../../../../crates/calc-host/tests/fixtures/engine/cw-triallink-manual/excel.json) starts with calculated tables. A direct edit to a second input and an edit before the first calculation after reopening are separate questions.
+**Windows Excel 16.0.20729.20116 gave 58 on the first F9 in all three recorded sequences.** With [only A4 changed](../../../../crates/calc-host/tests/fixtures/engine/cw-triallink-pending-direct/excel.json), [A3 changed and typed back before changing A4](../../../../crates/calc-host/tests/fixtures/engine/cw-triallink-pending-through-then-direct/excel.json), or [A4 changed before A3 and both left in place](../../../../crates/calc-host/tests/fixtures/engine/cw-triallink-pending-direct-then-through/excel.json), H1 and H2 both gave 58 on both calculations. These January 1 recordings use Manual. Typing 17 again reproduced the [original DNA Calc error](../linked-trial.md) just as Undo did. Excel's recordings do not use Undo or compare the two openings below.
+
+## What if the direct change is to a name?
+
+Use the two [one-row tables](../linked-trial.md#the-trial-uses-the-same-11-as-the-formula). Define `Birds` as `=19` at workbook scope and put `=A2+Birds` in H1 instead of `=A2+A4`. In Manual change A3 to 29 and then change `Birds` to `=47` in Name Manager. Record H1 and H2 after each of two presses of F9. Repeat with the edits reversed and with only the name changed. Please include the Excel build and whether editing the name itself calculated either cell.
+
+I expect H2 to match H1 because F2 and A2 are both 11 and neither H formula uses A3. On DNA Calc `0e06372fd` the first F9 gives [58 and 30](../linked-trial.md#changing-a-name-still-saves-30) in both orders, but 58 and 58 when changing only the name. The second F9 always gives 58 and 58.
 
 ## Does an undone change affect the next calculation?
 
-Use the two [one-row tables](../linked-trial.md#the-trial-uses-the-same-11-as-the-formula). Record H1 and H2 immediately after the first and second F9. Repeat without changing and undoing A3, then with both changes left in place. Please record the build and keep calculation Manual throughout the edits.
+Use the two [one-row tables](../linked-trial.md#the-trial-uses-the-same-11-as-the-formula). Change A3 to 29, use Undo, then change A4 to 47. Record H1 and H2 immediately after the first and second F9. Please record the build and keep calculation Manual throughout the edits.
 
 I expect H2 to give 58 on the first F9 because A4 feeds its formula directly. DNA Calc `6ed568973` gives 30, then 58, after the undone change. Skipping the undone change gives 58 both times. This checks the Excel timing of the [DNA Calc regression](../linked-trial.md).
 

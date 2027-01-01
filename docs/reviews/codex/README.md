@@ -88,7 +88,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Repaired [f580643eb][evening] | [Select Current Region stops at a visible count](region-counts.md). Starting at the first of three counts copies 11 instead of 60. [Filtering for 38 leaves 98](region-counts.md#filtering-for-38-leaves-98) because the filter takes 29 as the heading | DNA Calc bcb661bf9 |
 | Repaired [f580643eb][evening] | [Ctrl-drag clears a cell where Copy Cells puts 29](fill-spilled-count.md) when a neighboring formula supplies one of two counts. The total reopens as 11 instead of 40 | DNA Calc e43000ac9 |
 | Repaired [f580643eb][evening] | [Cutting a sum to the same address on another sheet changes 40 to 82](cut-named-offset.md). Adding the sheet name to an OFFSET argument does the same even on one sheet | DNA Calc 448c1aee7 |
-| Repaired [f580643eb][evening] | [A what-if table keeps 30 when its formula gives 58](linked-trial.md) after an edit and Undo in Manual. Paste Values keeps 30 after reopening | DNA Calc 4b7a232a7 |
+| Open for names, cell edit [repaired][evening] | [A what-if table keeps 30 when its formula gives 58](linked-trial.md) after changing a defined name in Manual. Paste Values keeps 30 after reopening | DNA Calc 0e06372fd |
 | Repaired [f580643eb][evening] | [The Finnish time shortcut enters November 1959 at 11:59](shortcut-time.md). All 1,440 minutes gave dates or a refusal. Typing a colon worked | DNA Calc c41695146 |
 | Repaired [f580643eb][evening] | [COUNT skips the date entered by Ctrl+;](shortcut-date.md) under Croatian, Hungarian and Korean settings. The file stores text instead of a date | DNA Calc a9c41e37c |
 | Repaired [f580643eb][evening] | [Changing the source of `#N/A` leaves a text length at 4 instead of 6](switched-error-length.md). A full calculation corrects the formula but the pasted number stays at 4 | DNA Calc e43000ac9 |
@@ -184,6 +184,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | Question | What we checked |
 |---|---|
+| Can a calculation finish with an old table result? | **Yes.** [TrialDelay](cases/TrialDelay.tla) predicted [34 late answers in 120 edit sequences](linked-trial.md#a-name-edit-can-hide-a-later-cell-edit). All 120 second calculations gave the current answer. The two-edit example needs no Undo. |
 | Does work finish when a spill needs a later formula? | [ArrayHandoff](cases/ArrayHandoff.tla) checks one chain of four formulas, all 24 orders, worker attempts and a return to the owner. With finite steps it allows one edit or cancellation followed by restart. Assuming enabled work continues to run, all 860 states satisfied freshness, completeness and eventual completion. Four deliberate faults broke those checks. |
 | Can workers skip or double-claim a formula? | [WorkerSlots](cases/WorkerSlots.lean) proves unique coverage of every slot by the [32-cell claims](../../../crates/calc-engine/src/recalc.rs#L3584-L3672), bounds, progress and a sufficient condition for the counter not to wrap. This assumes ordered atomic claims and workers returning from their evaluations. It is a proof about the model, not the Rust program. |
 | Can scrolling starve an off-screen formula? | While both classes remain eligible and A stays the oldest off-screen candidate, Lean predicts A on the eighth contested turn. The [evaluator trace](cases/handoff.rs#L87) agreed on all 256 ways to choose B or C for eight turns. |
@@ -211,11 +212,11 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 ## Waiting for Excel
 
-The TRIMRANGE, named OFFSET and linked table questions are new. Of the earlier questions below, only the trend question is still pending in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
+The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
 - [What does TRIMRANGE show for two trim choices?](excel-questions/trimrange-spill.md)
-- [Does a name in OFFSET select the offset in the caller's row?](excel-questions/cut-named-offset.md)
-- [When does the second what-if table update after Undo or reopening?](excel-questions/linked-trial.md)
+- [Does a sheet-local name in OFFSET behave like a workbook name after Cut and reopening?](excel-questions/cut-named-offset.md#does-a-sheet-local-name-behave-the-same-way)
+- [When does the second what-if table update after editing a name, Undo or reopening?](excel-questions/linked-trial.md)
 - [Does Skip Blanks keep the invoice note and internal link?](excel-questions/skip-note.md)
 - [Does a blank source cell let someone type zero into a list?](excel-questions/list-blank.md)
 - [Removing subtotals when an original sale has a formula beginning with SUBTOTAL](excel-questions/remove-subtotal.md)
@@ -224,6 +225,8 @@ The TRIMRANGE, named OFFSET and linked table questions are new. Of the earlier q
 
 ## Answered by Excel
 
+- [A named range in OFFSET supplies the offset in the caller's row](excel-questions/cut-named-offset.md). Cutting to the same row on another sheet keeps the sum. An array constant gives a different result.
+- [The second what-if table updates on the first F9](excel-questions/linked-trial.md) when the direct input changes, even after changing and restoring another input by hand.
 - [A hidden Total Row follows a moved input](excel-questions/hidden-total.md). [Repaired](https://github.com/DnaCalc/DnaCalc/commit/10a924901537fce8fc1e642bd7615022b340f7ee) and checked again on January 1.
 - [A time rounded to midnight belongs to the next day](excel-questions/midnight-filter.md). [Repaired](https://github.com/DnaCalc/DnaCalc/commit/10a924901537fce8fc1e642bd7615022b340f7ee) and checked again on January 1.
 - [Cutting a formula keeps 26 and copies only the directly used names](excel-questions/cut-nested.md)

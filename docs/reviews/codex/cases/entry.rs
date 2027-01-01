@@ -2843,18 +2843,18 @@ fn saved_spill_range() {
 }
 
 // Only G reads the first table. H substitutes the same 11 the formula already uses.
-#[test]
-fn linked_trial_after_undo() {
-    let results = [false, true].map(|undo| {
+fn check_linked_trial(named: bool) {
+    let results = ["only", "both", "reverse", "undo"].map(|route| {
         let (host, sheet) = blank();
         let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
         let at = |r, c| Key(sheet.0, sheet.1, r, c);
         let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
         let mut edit = edits(&host, &port);
+        if named { edit(vec![trial_name(false)]).unwrap(); }
         edit(vec![
             put(1, 1, "7"), put(2, 1, "11"), put(3, 1, "17"), put(4, 1, "19"),
             put(1, 4, "=A1+A3"), put(2, 3, "5"),
-            put(1, 7, "=D2+A2"), put(1, 8, "=A2+A4"), put(2, 6, "11"),
+            put(1, 7, "=D2+A2"), put(1, 8, if named { "=A2+Birds" } else { "=A2+A4" }), put(2, 6, "11"),
         ]).unwrap();
         for (left, right, input) in [(3, 4, 1), (6, 8, 2)] {
             edit(vec![Change::Model(ModelChange::DataTable {
@@ -2865,35 +2865,35 @@ fn linked_trial_after_undo() {
             let s = book.host().sheets()[0].id();
             [(2, 4), (2, 7), (1, 8), (2, 8)].map(|(r, c)| calculated(book, CellKey::new(s, r, c).unwrap()))
         });
-        port.run(Operation::SetCalculation(CalculationMode::Manual)).unwrap();
-        while host.advance() {}
+        let run = |op| { port.run(op).unwrap(); while host.advance() {} };
+        run(Operation::SetCalculation(CalculationMode::Manual));
         assert_eq!(read(&host), [22., 33., 30., 30.]);
-        if undo {
-            edit(vec![put(3, 1, "29")]).unwrap();
-            port.run(Operation::Undo).unwrap();
-            while host.advance() {}
-        }
-        edit(vec![put(4, 1, "47")]).unwrap();
-        port.run(Operation::Calculate { scope: SourceRef::Workbook }).unwrap();
-        while host.advance() {}
+        if matches!(route, "both" | "undo") { edit(vec![put(3, 1, "29")]).unwrap(); }
+        if route == "undo" { run(Operation::Undo); }
+        edit(vec![if named { trial_name(true) } else { put(4, 1, "47") }]).unwrap();
+        if route == "reverse" { edit(vec![put(3, 1, "29")]).unwrap(); }
+        run(Operation::Calculate { scope: SourceRef::Workbook });
         let first = read(&host);
         let workbook = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
         let h2 = at(2, 8);
-        port.run(Operation::CopyCells { workbook, copy: 1, from: Area(h2, h2) }).unwrap();
+        run(Operation::CopyCells { workbook, copy: 1, from: Area(h2, h2) });
         edit(vec![Change::Model(ModelChange::PasteCopied {
             copy: 1, to: Area(at(2, 10), at(2, 10)), contents: PasteContents::Values,
         })]).unwrap();
         let back = reopen_survey(&host);
-        assert_eq!(read(&back), [22., 33., 58., 58.]);
+        let d2 = if matches!(route, "both" | "reverse") { 34. } else { 22. };
+        assert_eq!(read(&back), [d2, d2 + 11., 58., 58.]);
         let copied = back.with_session(SelectionCause::Open, |book| {
             let j2 = CellKey::new(book.host().sheets()[0].id(), 2, 10).unwrap();
             book.host().model().cell(j2).cloned()
         });
-        println!("Undid A3: {undo}, D2 G2 H1 H2 after Calculate: {first:?}, reopened J2: {copied:?}");
-        (first, copied)
+        println!("{route}: D2 G2 H1 H2 after Calculate: {first:?}, reopened J2: {copied:?}");
+        assert_eq!(first[0], d2);
+        if d2 == 22. { assert_eq!(first[1], 33.); }
+        ([first[2], first[3]], copied)
     });
-    assert_eq!(results[0], ([22., 33., 58., 58.], calc_host::interpret_entry("58").unwrap()));
-    assert_eq!(results[1], results[0]);
+    assert_eq!(results[0], ([58., 58.], calc_host::interpret_entry("58").unwrap()));
+    for result in &results[1..] { assert_eq!(*result, results[0]); }
 }
 
 // Choose Average from the Total Row list for two identical columns, as Classic does.
@@ -3620,3 +3620,23 @@ fn saved_chart_code() {
 }
 
 mod handoff;
+
+#[test]
+fn linked_trial_after_undo() {
+    check_linked_trial(false);
+}
+
+fn trial_name(replace: bool) -> Change {
+    let name = "Birds".into();
+    let change = if replace {
+        NameChange::SetFormula { name, formula: "=47".into(), comment: None }
+    } else {
+        NameChange::Define { name, formula: "=19".into(), comment: None }
+    };
+    Change::Model(ModelChange::Name { scope: NameScope::Workbook, change })
+}
+
+#[test]
+fn linked_trial_name() {
+    check_linked_trial(true);
+}
