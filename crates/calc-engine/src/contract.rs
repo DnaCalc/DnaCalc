@@ -631,6 +631,9 @@ pub struct ReadDetails {
     pub udf_volatility: Option<calc_fml::UdfVolatility>,
     /// The first thing a user function did that its arguments don't account for, with the function's name.
     pub beyond_arguments: Option<(std::sync::Arc<str>, calc_fml::BeyondArguments)>,
+    /// Whether the evaluation read a cell past the end of a reference, which is not among its reads
+    /// ([`calc_func::CellReader::read_unfiled`]).
+    pub read_past: bool,
     /// Pinned boundary-cache reads with their source lineage.
     pub boundary_caches: Vec<BoundaryReadSpan>,
     /// Facts and versions observed by the evaluation.
@@ -650,6 +653,7 @@ static EMPTY_READ_DETAILS: ReadDetails = ReadDetails {
     omitted_name_invocations: 0,
     udf_volatility: None,
     beyond_arguments: None,
+    read_past: false,
     boundary_caches: Vec::new(),
     facts: Vec::new(),
     absences: Vec::new(),

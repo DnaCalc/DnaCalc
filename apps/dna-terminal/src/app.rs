@@ -469,7 +469,11 @@ impl Layouter<'_> {
             let item = on.then(|| self.item(Item::More));
             self.put(x, end, width, format!("and {more} more rows{}", if on { ": Enter shows more" } else { "" }), QUIET, item);
         }
-        end + 1 + u16::from(more > 0)
+        let end = end + u16::from(more > 0);
+        if page.hidden_rows > 0 {
+            self.put(x, end, width, format!("gray: {} rows that the sheet hides. A total can leave them out", page.hidden_rows), QUIET, None);
+        }
+        end + 1 + u16::from(page.hidden_rows > 0)
     }
 }
 
@@ -484,7 +488,11 @@ fn lines_of(page: &RowPage, colors: Colors) -> Vec<Vec<Told>> {
         }
         line
     };
-    let mut lines: Vec<_> = page.rows.iter().map(|row| line(&row.cells)).collect();
+    let mut lines: Vec<_> = page.rows.iter().map(|row| {
+        let mut line = line(&row.cells);
+        line.iter_mut().filter(|_| row.hidden).for_each(|cell| cell.ink = QUIET);
+        line
+    }).collect();
     if let Some(headers) = &page.headers {
         // A heading stands over its numbers.
         let right = |column: usize| lines.iter().any(|line: &Vec<Told>| line.get(column).is_some_and(|cell| cell.number));

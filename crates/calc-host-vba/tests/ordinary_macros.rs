@@ -294,6 +294,17 @@ fn numbers_and_dates_are_read_as_excel_reads_them_in_each_region() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// A date without a year is one of the year that Now gives, also where the host has a clock of its own: the browser, and a
+/// program that fixes the time. 25568.75 is 31 December 1969, 18:00. The thread is this test's own.
+#[test]
+fn a_date_without_a_year_has_the_year_of_now() {
+    calc_host_vba::files::set_local_clock(|| 25568.75);
+    let body = "r = Year(Now) & Year(Date) & Year(CDate(\"1/2\")) & Year(DateValue(\"2 Jan\")) & Year(#1/2#)\nDim d As Date\nd = \"3 May\"\nr = r & Year(d)";
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        assert_eq!(run_in("en-ZA", "", body, backend), "1969".repeat(6), "{backend:?}");
+    }
+}
+
 /// Macros that write macros, in both engines.
 #[test]
 fn macros_write_macros() {

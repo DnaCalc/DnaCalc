@@ -297,8 +297,6 @@ mod formula_display_tests {
             ("=SUM(Sales[#All])", "=SUM(Sales[#All])", "=SUM(Sales[#All])"),
             ("=Sales[[#Headers],[Qty]]", "=Sales[[#Headers],[Qty]]", "=Sales[[#Headers],[Qty]]"),
             ("=SUM(Sales[[Qty]:[Price]])", "=SUM(Sales[[Qty]:[Price]])", "=SUM(Sales[[Qty]:[Price]])"),
-            // Beside a parameter of the same name, the short spelling is the parameter.
-            ("=LET(Sales,3,SUM(Sales[])+Sales)", "=LET(Sales,3,SUM(Sales[])+Sales)", "=LET(Sales,3,SUM(Sales[])+Sales)"),
             ("=LAMBDA([Qty],SUM(Sales[Qty]))()", "=LAMBDA([Qty],SUM(Sales[Qty]))()", "=LAMBDA([Qty],SUM(Sales[Qty]))()"),
         ] {
             assert_eq!(display_formula_in(stored, Some("SALES")), inside, "{stored}");
@@ -311,6 +309,9 @@ mod formula_display_tests {
                 assert_eq!(back, operators, "{shown}");
             }
         }
+        // Beside a parameter of the same name the table shows without brackets too, and entered again it is the parameter
+        // (Excel 16.0.20729, engine case tableparam-enter).
+        assert_eq!(display_formula("=LET(Sales,3,SUM(Sales[])+Sales)"), "=LET(Sales,3,SUM(Sales)+Sales)");
         // A parameter keeps its spelling, also where a table or a column has the name.
         for typed in ["=LAMBDA([Qty],Qty+1)(2)", "=LET(Sales,2,Sales+1)", "=Sales(1)", "='x'!Sales"] {
             assert_eq!(stored_table_references(typed, Some("Sales"), &|_| true), None, "{typed}");

@@ -993,9 +993,9 @@ fn row_caption(page: &RowPage) -> String {
     let start = page.offset + 1;
     let end = page.offset + page.rows.len() as u32;
     let rows = format!("Rows {start}–{end} of {}", page.matched_rows);
-    match (page.hidden_rows, &page.totals) {
-        (1.., Some(_)) => format!("{rows}. The worksheet hides {} of them, shown here in gray. A total can leave them out.", page.hidden_rows),
-        _ => rows,
+    match page.hidden_rows {
+        0 => rows,
+        hidden => format!("{rows}. The worksheet hides {hidden} of them, shown here in gray. A total can leave them out."),
     }
 }
 
@@ -1017,13 +1017,12 @@ fn rows_table(page: RowPage, caption: String) -> impl IntoView {
             <td class:dna-page-words=word(column)>{cell.text}</td>
         }).collect_view()}</tr></tfoot>
     });
-    let grayed = totals.is_some();
     view! {
         <table>
             <caption>{caption}</caption>
             {headings}
             <tbody>{page.rows.into_iter().map(|row| view! {
-                <tr class:dna-page-hidden-row=grayed && row.hidden>{row.cells.into_iter().enumerate().map(|(column, cell)| view! {
+                <tr class:dna-page-hidden-row=row.hidden>{row.cells.into_iter().enumerate().map(|(column, cell)| view! {
                     <td class:dna-page-words=word(column)>{cell.text}</td>
                 }).collect_view()}</tr>
             }).collect_view()}</tbody>

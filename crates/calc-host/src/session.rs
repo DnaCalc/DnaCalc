@@ -611,6 +611,8 @@ pub struct HostSession {
     sheet_keys: BTreeSet<crate::SheetKey>,
     /// Formulas that the running command entered under Manual calculation ([`Self::show_entered`]).
     unshown: Vec<CellKey>,
+    /// What copied, filled and sorted formulas show when the calculation of their own commit begins.
+    brought: (Vec<(CellKey, calc_engine::FormulaResult)>, Vec<calc_engine::Spill>),
     /// Those entered while another calculation ran, by formula, with how many steps could be undone then: they are
     /// calculated when it ends, unless their step was undone.
     owed: BTreeMap<calc_doc_model::value::NodeId, usize>,
@@ -1027,6 +1029,7 @@ impl HostSession {
             async_source: None,
             sheet_keys: host.sheets().iter().map(|s| s.key()).collect(),
             unshown: Vec::new(),
+            brought: Default::default(),
             owed: BTreeMap::new(),
             pivot_fit: None,
             replacing: BTreeSet::new(),
@@ -2493,10 +2496,10 @@ impl HostSession {
                     _ => None,
                 };
                 let copied = match &command {
-                    crate::WorkbookCommand::Paste(plan) if self.host.calc_mode() == CalcMode::Manual => plan.copied(),
+                    crate::WorkbookCommand::Paste(plan) if self.formulas_bring_values() => plan.copied(),
                     _ => None,
                 };
-                let mut held = Vec::new();
+                let (mut held, mut spills) = (Vec::new(), Vec::new());
                 // The formulas a longer table takes in its columns are calculated at once, under Manual calculation
                 // too (Excel 16.0.20625, dc-v3ikr.25), and so are those a column is given (dc-v3ikr.49).
                 let resized = matches!(&command,
@@ -2565,12 +2568,12 @@ impl HostSession {
                         header,
                         revision,
                         options,
-                    } if self.host.calc_mode() == CalcMode::Manual => {
+                    } if self.formulas_bring_values() => {
                         crate::actions::prepare_sort_rows_moving(
                             &self.host, *area, keys, *header, *revision, options,
                         )
                         .map(|(edits, rows)| {
-                            held = crate::copy::shown_values_of_moved_rows(&self.host, *area, &rows, &edits);
+                            (held, spills) = crate::copy::shown_values_of_moved_rows(&self.host, *area, &rows, &edits);
                             edits
                         })
                     }
@@ -2597,10 +2600,10 @@ impl HostSession {
                             return Ok(());
                         }
                         let edits = self.authored_edits(edits);
-                        let mut spills = Vec::new();
                         if let Some(copied) = copied {
                             (held, spills) = copied.shown(&self.host, &edits);
                         }
+                        self.bring(&mut held, &mut spills);
                         let results = self.data_table_results(&edits);
                         let mut entered = self.spills_entered_into(&edits);
                         if resized {
@@ -2738,12 +2741,13 @@ impl HostSession {
                     let anchors = self.spills_entered_into(&edits);
                     let results = self.data_table_results(&edits);
                     let (mut held, mut spills) = (Vec::new(), Vec::new());
-                    if let Some(SkinHistory::From { sources, .. }) = &history && self.host.calc_mode() == CalcMode::Manual {
+                    if let Some(SkinHistory::From { sources, .. }) = &history && self.formulas_bring_values() {
                         for source in sources {
                             let (values, areas) = source.values(&self.host, &edits);
                             held.extend(values);
                             spills.extend(areas);
                         }
+                        self.bring(&mut held, &mut spills);
                     }
                     let shown = history.as_ref().and_then(|history| {
                         if let SkinHistory::Showing { sheet, selection, .. } = history {
@@ -2794,9 +2798,11 @@ impl HostSession {
                         let edits = self.authored_edits(edits);
                         let coordinates = cut
                             .then(|| crate::copy::move_coordinates(&self.host, from, to.first()));
-                        let (held, spills) = (!cut && self.host.calc_mode() == CalcMode::Manual)
-                            .then(|| crate::copy::shown_values_of_sources(&self.host, from, to))
+                        let (mut held, mut spills) = (!cut && self.formulas_bring_values())
+                            .then(|| Some(crate::copy::shown_values_of_sources(&self.host, crate::copy::copied_area(&self.host, from)?, to)))
+                            .flatten()
                             .unwrap_or_default();
+                        self.bring(&mut held, &mut spills);
                         let anchors = self.spills_entered_into(&edits);
                         let done = self.edit_coordinates(edits, coordinates, None, &mut receipt);
                         if done.is_ok() {
@@ -4746,7 +4752,14 @@ impl HostSession {
         moving.dedup();
         let committed = self.moving_controls(&moving, |session| dispatch_slice(&mut session.host, base, edits));
         self.host.replaying = false;
+        let (brought, spills) = std::mem::take(&mut self.brought);
         let committed = committed.map_err(IntentError::Command)?;
+        for (at, result) in brought {
+            self.host.engine.hold_result(at, result);
+        }
+        for spill in spills {
+            self.host.engine.hold_spill(spill);
+        }
         self.unshown.extend(filled);
         self.moved |= !coordinates.is_empty() || edits.iter().any(|edit| matches!(edit, CellEdit::Axis(_)));
         // Under Automatic calculation the calculation that follows fills them.
@@ -4766,6 +4779,21 @@ impl HostSession {
             receipt.deltas += self.deliver_changes(DeltaCause::Committed { revision }, refresh_all);
         }
         Ok(())
+    }
+
+    /// Whether a copied, filled or sorted formula brings the value it shows along: under Manual calculation it shows that
+    /// until it is calculated, and a formula on a circle goes on from it (Excel 16.0.20729, engine cases ms-sortkeys-copy,
+    /// -move and others).
+    fn formulas_bring_values(&self) -> bool {
+        self.host.calc_mode() == CalcMode::Manual || self.host.model.definitions().iteration().enabled()
+    }
+
+    /// Keeps what these cells show for the calculation that follows the commit at once. Under Manual calculation there is
+    /// none, and [`Self::hold_shown`] shows them afterwards.
+    fn bring(&mut self, held: &mut Vec<(CellKey, calc_engine::FormulaResult)>, spills: &mut Vec<calc_engine::Spill>) {
+        if self.host.calc_mode() != CalcMode::Manual {
+            self.brought = (std::mem::take(held), std::mem::take(spills));
+        }
     }
 
     /// Commits `edits` that are no step of the person's. Whether they were committed.

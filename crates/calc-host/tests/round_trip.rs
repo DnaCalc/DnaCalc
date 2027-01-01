@@ -14043,6 +14043,7 @@ fn dc_971p__transpose_paste_preserves_formula_offsets_formats_history_and_xlsx()
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p__transpose_modes_keep_captured_values_and_refuse_unsupported_arrays() {
     use calc_host::{
+        ArrayFormula, ArrayKind,
         CopySnapshot, FormatPatch, PasteMode, PasteSource, WorkbookCommand as C,
         prepare_paste_oriented,
     };
@@ -14063,6 +14064,12 @@ fn dc_971p__transpose_modes_keep_captured_values_and_refuse_unsupported_arrays()
     );
     let snapshot = CopySnapshot::capture(book.host(), from).unwrap();
     assert!(book.dispatch(SkinIntent::Undo).accepted());
+    let fixed_area = GridArea::new(at(sheet, "A10"), at(sheet, "C11")).unwrap();
+    let CellInput::Formula(formula) = formula("SEQUENCE(2,3)") else { unreachable!() };
+    let edits = vec![CellEdit::SetArray { array: ArrayFormula::new(fixed_area, ArrayKind::Legacy), formula }];
+    assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
+    let fixed = CopySnapshot::capture(book.host(), fixed_area).unwrap();
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
     assert!(
         book.dispatch(SkinIntent::Command(C::FormatCells {
             areas: vec![GridArea::cell(at(sheet, "A1"))],
@@ -14075,18 +14082,20 @@ fn dc_971p__transpose_modes_keep_captured_values_and_refuse_unsupported_arrays()
         .accepted()
     );
     let original = (book.host().revision(), book.history_depth());
-    for cut in [false, true] {
-        let reason = prepare_paste_oriented(
+    // A formula that spills is turned as any other when it is copied (Excel 16.0.20729, engine case
+    // ms-pastegrid-rotate), an array entered with Ctrl+Shift+Enter isn't, and nothing that was cut is.
+    let turned = |snapshot: &CopySnapshot, cut: bool| {
+        prepare_paste_oriented(
             book.host(),
-            PasteSource::Snapshot {
-                snapshot: &snapshot,
-                cut,
-            },
+            PasteSource::Snapshot { snapshot, cut },
             GridArea::cell(at(sheet, "E1")),
             PasteMode::All,
             true,
         )
-        .unwrap_err();
+    };
+    assert!(turned(&snapshot, false).is_ok());
+    for (snapshot, cut) in [(&snapshot, true), (&fixed, false), (&fixed, true)] {
+        let reason = turned(snapshot, cut).unwrap_err();
         assert!(
             reason.contains("not modelled") && reason.contains("dc-971p"),
             "{reason}"
@@ -15799,7 +15808,9 @@ fn dc_971p_64__sort_around_a_stationary_blocked_spill_keeps_the_blocker() {
             }
         };
         let before = book.host().revision();
-        for last in ["B4", "C3"] {
+        // A blocked spill of one row moves with what blocks it (Excel 16.0.20729, engine case ms-sortkeys-block).
+        let refused: &[_] = if blocker == "C2" { &["B4"] } else { &["B4", "C3"] };
+        for &last in refused {
             assert!(!sort(&mut book, last, 1).accepted(), "partial or displaced spill at {last}");
             assert_eq!(book.host().revision(), before);
             check(book.host(), sheet, 4.);

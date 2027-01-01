@@ -1678,7 +1678,7 @@ fn classic_horizontal_border_presets_change_the_matching_neighbors_in_one_undo()
 
 /// Native-only: drives workbook clipboard commands through the real host.
 #[test]
-fn classic_paste_values_keeps_the_copied_result_and_pastes_as_one_edit() {
+fn classic_paste_values_gives_the_result_at_the_paste_as_one_edit() {
     let page = Page::open();
     let session = page.session;
     session.begin_edit(page.at(1, 1), Some("=21*2".into()));
@@ -1706,9 +1706,10 @@ fn classic_paste_values_keeps_the_copied_result_and_pastes_as_one_edit() {
     for key in ["F10", "h", "v", "v"] {
         assert!(page.press(key, Focus::Stage), "{key}");
     }
-    assert_eq!(page.shown(page.at(2, 2)), "42");
+    // The copied cell as it is now (Excel 16.0.20729, 1 January 2027).
+    assert_eq!(page.shown(page.at(2, 2)), "40");
     assert_eq!(page.shown(page.at(2, 3)), "001");
-    assert_eq!(session.entry(), "42");
+    assert_eq!(session.entry(), "40");
     assert!(page.press("Ctrl+z", Focus::Stage));
     assert_eq!(page.shown(page.at(2, 2)), "");
     assert_eq!(page.shown(page.at(2, 3)), "");
@@ -1717,7 +1718,7 @@ fn classic_paste_values_keeps_the_copied_result_and_pastes_as_one_edit() {
     for key in ["F10", "e", "s", "v", "Enter"] {
         assert!(page.press(key, Focus::Stage), "{key}");
     }
-    assert_eq!(session.entry(), "42");
+    assert_eq!(session.entry(), "40");
 }
 
 /// Native-only: drives workbook clipboard commands through the real host.
