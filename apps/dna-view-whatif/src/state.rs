@@ -82,6 +82,10 @@ pub(crate) struct State {
     /// The macros and add-in functions that a trial calls, and whether they are called.
     pub calls: RwSignal<Vec<String>>,
     pub calling: RwSignal<Calling>,
+    /// What is said of a function that gives something else here than in its cell.
+    pub unlike: RwSignal<Option<String>>,
+    /// The person wants such functions calculated as in a search, where they don't hear that somebody explores.
+    pub anyway: RwSignal<bool>,
     /// While values are tried: how many states have an answer, of how many.
     pub trying: RwSignal<Option<(usize, usize)>>,
     /// Which workbook and which of its models all this belongs to. It is kept here, because the view goes and comes
@@ -113,6 +117,8 @@ impl Default for State {
             only: RwSignal::new(None),
             calls: RwSignal::default(),
             calling: RwSignal::default(),
+            unlike: RwSignal::new(None),
+            anyway: RwSignal::new(false),
             trying: RwSignal::default(),
             owner: StoredValue::new(None),
             called: StoredValue::default(),
@@ -146,6 +152,8 @@ impl State {
     fn clear(self) {
         self.planning.set(false);
         self.calling.set(Calling::Waiting);
+        self.unlike.set(None);
+        self.anyway.set(false);
         self.draft.set(Draft::default());
         self.setting.set(Setting::default());
         self.go(None);

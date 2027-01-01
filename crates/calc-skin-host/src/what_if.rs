@@ -181,11 +181,18 @@ fn label(host: &HostState, at: CellKey) -> Option<String> {
     }
 }
 
+/// Whether macros and add-in functions are called for a trial, and whether as in a search when a person explores.
+#[derive(Clone, Copy)]
+pub(crate) struct Calls {
+    pub made: bool,
+    pub anyway: bool,
+}
+
 pub(crate) fn trials(
     host: &HostState,
     states: &[Vec<(Key, RawValue)>],
     results: &[Key],
-    calls: bool,
+    calls: Calls,
     meter: &mut QueryWork,
 ) -> Result<Vec<Vec<TrialAnswer>>, Refusal> {
     let asked = states.len().saturating_mul(results.len());
@@ -202,8 +209,8 @@ pub(crate) fn trials(
         state.iter().map(|(at, value)| Ok((own(*at)?, given(value)?))).collect::<Result<Vec<_>, Refusal>>()
     }).collect::<Result<Vec<_>, _>>()?;
     let answers = host.with_fast_calc_of(|fast| {
-        let fast = fast.exploring();
-        let fast = if calls { fast } else { fast.without_calls() };
+        let fast = if calls.anyway { fast } else { fast.exploring() };
+        let fast = if calls.made { fast } else { fast.without_calls() };
         let mut answers = Vec::new();
         for state in states {
             answers.push(fast.trial(state.into_iter().collect(), &results));
@@ -223,7 +230,7 @@ pub(crate) fn trials(
 }
 
 /// Whether trials can answer, and what stands in the way.
-pub(crate) fn fast_calc(host: &HostState, inputs: &[Key], results: &[Key], meter: &mut QueryWork) -> Result<FastCalcAnswer, Refusal> {
+pub(crate) fn fast_calc(host: &HostState, inputs: &[Key], results: &[Key], calls: bool, meter: &mut QueryWork) -> Result<FastCalcAnswer, Refusal> {
     if inputs.len() > MOST_DRIVERS || results.len() > MOST_DRIVERS {
         return Err(query::over_budget((inputs.len() + results.len()) as u64, 0));
     }
@@ -243,12 +250,15 @@ pub(crate) fn fast_calc(host: &HostState, inputs: &[Key], results: &[Key], meter
         text: host.obstacle_sentence(found, on),
         results: found.results.iter().map(|place| *place as u32).collect(),
     };
-    let (told, slower) = host.with_fast_calc(|fast| {
-        let told = fast.survey(&inputs, &results);
+    let (told, slower) = host.with_fast_calc_of(|fast| {
+        let mut told = fast.survey(&inputs, &results);
         let slower = match (&inputs[..], &results[..]) {
-            ([_], [result]) => calc_host::slower_goal_seek(fast, &told, *result),
+            ([_], [result]) => calc_host::slower_goal_seek(&fast, &told, *result),
             _ => None,
         };
+        if calls && told.work.calls > 0 {
+            told.remarks.extend(fast.exploring().unlike_the_sheet(&inputs, &results));
+        }
         (told, slower)
     }).map_err(crate::invalid)?;
     Ok(FastCalcAnswer {

@@ -469,19 +469,28 @@ pub enum WorkbookQuery {
     Drivers { scope: SourceRef },
     /// What `results` would show if other cells held other values, once for each of `states`. A cell that a state
     /// leaves out stays as it is. Nothing is written and nothing on the worksheet changes. At most [`MOST_TRIALS`]
-    /// results over all states; the answer can hold fewer states than were asked when their time is over. New in 1.118. Macros and add-in functions
-    /// are called for it only with `calls`, which is new in 1.120: set it when the person has asked for values that need
-    /// them. Otherwise a result that needs one is withheld.
+    /// results over all states; the answer can hold fewer states than were asked when their time is over. New in 1.118.
+    /// Macros and add-in functions are called for it only with `calls`, which is new in 1.120: set it when the person has
+    /// asked for values that need them. Otherwise a result that needs one is withheld. They can hear that a person
+    /// explores, and some then give no real answer. With `anyway`, new in 1.122, they hear of a search instead.
     Trials {
         states: Vec<Vec<(Key, RawValue)>>,
         results: Vec<Key>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         calls: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        anyway: bool,
     },
     /// Whether [`Self::Trials`] can tell `results` when `inputs` change, and if not, which cells stand in the way.
     /// Without inputs every formula that the results follow from counts. At most [`MOST_DRIVERS`] cells of each. New in
-    /// 1.120.
-    FastCalc { inputs: Vec<Key>, results: Vec<Key> },
+    /// 1.120. With `calls`, new in 1.122, the functions are called once with the values that the cells hold, and the
+    /// remark `UnlikeTheSheet` tells when one gives something else than its cell shows.
+    FastCalc {
+        inputs: Vec<Key>,
+        results: Vec<Key>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        calls: bool,
+    },
     /// The scenarios of a worksheet with the values they hold. New in 1.118.
     ScenarioCases { sheet: Sheet },
     ViewPart,

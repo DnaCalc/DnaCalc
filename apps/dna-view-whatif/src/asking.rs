@@ -61,7 +61,7 @@ pub(crate) fn follow<T: Clone + PartialEq + Send + Sync + 'static>(session: Sess
     let again = RwSignal::new(0_u32);
     // Another workbook, another value in it and another calculation each make every answer old.
     let state = session.local::<State>();
-    let cut = Memo::new(move |_| (session.stamp().map(|stamp| (stamp.workbook, stamp.model, stamp.calc)), state.calling.get() == Calling::On));
+    let cut = Memo::new(move |_| (session.stamp().map(|stamp| (stamp.workbook, stamp.model, stamp.calc)), state.calling.get() == Calling::On, state.anyway.get()));
     let asked = StoredValue::new(None);
     Effect::new(move |_| {
         again.track();
@@ -76,7 +76,7 @@ pub(crate) fn follow<T: Clone + PartialEq + Send + Sync + 'static>(session: Sess
         busy.set_value(true);
         state.trying.set(Some((0, ask.states.len())));
         asked.set_value(Some((cut, want)));
-        next(session, ask, cut.1, Vec::new(), move |answer| {
+        next(session, ask, (cut.1, cut.2), Vec::new(), move |answer| {
             if busy.try_set_value(false).is_some() {
                 return;
             }
@@ -92,13 +92,13 @@ pub(crate) fn follow<T: Clone + PartialEq + Send + Sync + 'static>(session: Sess
 }
 
 /// Asks for the states that have no answer yet, in as many turns as it takes.
-fn next<T: 'static>(session: Session, ask: Ask<T>, calls: bool, mut states: Vec<Vec<Shown>>, done: impl FnOnce(Result<Told<T>, String>) + 'static) {
+fn next<T: 'static>(session: Session, ask: Ask<T>, calls: (bool, bool), mut states: Vec<Vec<Shown>>, done: impl FnOnce(Result<Told<T>, String>) + 'static) {
     if states.len() == ask.states.len() || ask.results.is_empty() {
         return done(Ok(Told { about: ask.about, results: ask.results, states }));
     }
     let turn = (MOST_TRIALS / ask.results.len()).max(1);
     let part = ask.states.iter().skip(states.len()).take(turn).cloned().collect();
-    let query = query::TrialsOf { states: part, results: ask.results.clone(), calls };
+    let query = query::TrialsOf { states: part, results: ask.results.clone(), calls: calls.0, anyway: calls.1 };
     session.ask_once_with_budget(query, BUDGET, move |answer| match answer {
         Ok(answer) if !answer.body.is_empty() => {
             states.extend(answer.body.iter().map(|state| state.iter().map(Shown::of).collect()));

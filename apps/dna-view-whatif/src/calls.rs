@@ -53,11 +53,18 @@ pub(crate) fn note(state: State, planning: bool) -> impl IntoView {
                 Calling::On => (format!("What-if calls {who} in the background."), Some(("Suspend", Calling::Suspended))),
                 Calling::Suspended => ("What-if is suspended. No other values are tried.".to_owned(), Some(("Go on", Calling::On))),
             };
+            let unlike = (calling == Calling::On && !state.anyway.get()).then(|| state.unlike.get()).flatten();
             view! {
                 <p class="dna-whatif-calls" data-what-if="calls" role="status">
                     <span>{text}</span>
                     {button.map(|(label, to)| view! { <button type="button" data-what-if="calling" on:click=move |_| state.calling.set(to)>{label}</button> })}
                 </p>
+                {unlike.map(|text| view! {
+                    <p class="dna-whatif-calls" data-what-if="unlike" role="alert">
+                        <span>{format!("{text}.")}</span>
+                        <button type="button" data-what-if="anyway" on:click=move |_| state.anyway.set(true)>"Calculate it anyway"</button>
+                    </p>
+                })}
             }
         })
     }

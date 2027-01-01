@@ -460,10 +460,43 @@ mod tests {
             assert!(place.contains(folder), "{xll}: {place}");
         }
         assert_eq!(std::env::var_os("DOTNET_ROOT"), before);
+        finds_the_function_wizard(&host);
         // .NET doesn't leave a process in order.
         use std::io::Write;
         println!("all as expected");
         std::io::stdout().flush().unwrap();
         crate::end_process(0);
+    }
+
+    /// Excel-DNA's `IsInFunctionWizard` is true while a person explores or types a formula, and false in the sheet and in a
+    /// search.
+    #[cfg(windows)]
+    fn finds_the_function_wizard(host: &crate::XllHost) {
+        use calc_func::value::{CalcValue, CellKey, CoreRef, ReferenceLike};
+        use calc_func::{CallPurpose, UserFunctionContext};
+        struct For(CallPurpose);
+        impl UserFunctionContext for For {
+            fn caller(&self) -> Option<CellKey> {
+                None
+            }
+            fn refuse(&mut self, reason: &'static str) -> String {
+                reason.into()
+            }
+            fn values_of(&mut self, _: &ReferenceLike) -> Result<CalcValue, String> {
+                Err("no references here".into())
+            }
+            fn purpose(&self) -> CallPurpose {
+                self.0
+            }
+        }
+        let table = host.functions().unwrap();
+        let function = table.bind(None, "InWizard").and_then(|own| table.resolve(own)).expect("the add-in has it");
+        use CallPurpose::{Calculation, Entry, Exploring, Search};
+        for (purpose, wanted) in [(Calculation, "sheet 3"), (Exploring, "wizard"), (Search, "sheet 3"), (Entry, "wizard"), (Calculation, "sheet 3")] {
+            let told = function.call_with_context(&[CalcValue::number(3.)], &mut For(purpose)).unwrap();
+            let CoreRef::Text(word) = told.core_ref() else { panic!("{purpose:?} {told:?}") };
+            assert_eq!(word.to_string_lossy(), wanted, "{purpose:?}");
+        }
+        println!("it finds the function wizard while a person explores");
     }
 }

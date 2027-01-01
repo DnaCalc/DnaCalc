@@ -2376,11 +2376,11 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::Drivers { scope } => {
             query::DriversOf::encode(&crate::what_if::drivers(state, scope, &mut meter)?)?
         }
-        WorkbookQuery::FastCalc { inputs, results } => {
-            query::FastCalcOf::encode(&crate::what_if::fast_calc(host, inputs, results, &mut meter)?)?
+        WorkbookQuery::FastCalc { inputs, results, calls } => {
+            query::FastCalcOf::encode(&crate::what_if::fast_calc(host, inputs, results, *calls, &mut meter)?)?
         }
-        WorkbookQuery::Trials { states, results, calls } => {
-            query::TrialsOf::encode(&crate::what_if::trials(host, states, results, *calls, &mut meter)?)?
+        WorkbookQuery::Trials { states, results, calls, anyway } => {
+            query::TrialsOf::encode(&crate::what_if::trials(host, states, results, crate::what_if::Calls { made: *calls, anyway: *anyway }, &mut meter)?)?
         }
         WorkbookQuery::ScenarioCases { sheet } => {
             query::ScenarioCasesOf::encode(&crate::what_if::cases(state, *sheet, &mut meter)?)?

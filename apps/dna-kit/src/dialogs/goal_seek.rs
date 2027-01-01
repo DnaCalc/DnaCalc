@@ -25,7 +25,7 @@ static WAY: Own = Own {
         Effect::new(move |_| {
             let asked = cells.get();
             let Some((seen, changing)) = asked else { return said.set(String::new()) };
-            session.ask_once(query::FastCalcOf { inputs: vec![changing], results: vec![seen] }, move |answer| {
+            session.ask_once(query::FastCalcOf { inputs: vec![changing], results: vec![seen], calls: false }, move |answer| {
                 if cells.try_get_untracked() != Some(asked) {
                     return;
                 }

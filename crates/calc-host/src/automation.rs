@@ -1672,7 +1672,10 @@ impl WorkbookAutomation {
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             let Access::Invocation(context) = own else { unreachable!("it was made above") };
-            let answer = context.call_user_function(&name, &arguments).map_err(|why| AutoError::not_modelled(why, OWNER))?;
+            let answer = match calc_func::exploring_function(&name, &arguments, Some(&mut *context)) {
+                Some(answer) => answer,
+                None => context.call_user_function(&name, &arguments).map_err(|why| AutoError::not_modelled(why, OWNER))?,
+            };
             access = answer.as_reference().cloned();
             match &access {
                 Some(_) => Ok(AutoValue::Empty),

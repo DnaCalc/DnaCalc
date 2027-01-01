@@ -276,9 +276,10 @@ pub struct Work {
 | `Volatile` | F20 calls GetPrice, which makes itself volatile | Remove `Application.Volatile` if the function doesn't need it |
 | `ReadsOtherCells` | F20 calls GetPrice, which reads B7. B7 isn't one of its arguments | Pass B7 as an argument |
 | `AsksTheWorkbook` | F20 calls GetPrice, which asks for the active sheet or uses other parts of the workbook | Pass what it needs as arguments |
-| `HeldBack` | F20: GetPrice asks not to be called now, with its own reason | What the function says |
+| `HeldBack` | F20 calls GetPrice, which asks not to be called now: it asks the bank | What the function says |
 | `Asynchronous` | F20 waits for GetPrice, which answers later | Enter its last value |
 | `NotCalled` | F20 calls GetPrice, which isn't called at the moment | Begin to explore, or go on (5.5) |
+| `UnlikeTheSheet` | F20 shows another value than GetPrice gives here for the same cells | Remark: Calculate it anyway (5.5) |
 | `UserFunction` | F20 calls GetPrice, a macro or add-in function | Remark: it is called in each trial, and no trouble is known |
 | `LiveData` | F20 gets live data with RTD, or calls GetPrice, which does | Enter its last value, if it needn't follow the inputs |
 | `DataTable` | F20 belongs to a data table that the inputs change | Read the formula that the table repeats, not the table |
@@ -360,9 +361,9 @@ Function Arguments has a small status bar of its own at the bottom with the same
    - `DNACALC.PURPOSE()` gives the purpose as one of the four words.
    - `DNACALC.HOLDBACK(reason)` says that this call gives no result. Whatever the function returns is thrown away, and the obstacle carries the function's own reason: "F20: GetPrice asks not to be called while exploring".
 
-   In Excel neither exists. The call fails there, and the function goes on as usual, so one add-in serves both programs.
+   A thread-safe function may call both too. In Excel neither exists. The call fails there, and the function goes on as usual, so one add-in serves both programs. In a macro that no formula calls, both fail in DNA Calc as well.
 
-**When a function held back without saying so.** A function that sees the wizard often returns `#N/A` or a text, and that looks like a result. So the first trial of an exploration is made with the values that the cells hold now. If a formula with a user function then gives something else than its cell shows, the function treats exploring differently, or depends on something hidden. The view says so and offers **Calculate it anyway**, which repeats the calls without the hidden window. It isn't offered after `HOLDBACK`.
+**When a function held back without saying so.** A function that sees the wizard often returns `#N/A` or a text, and that looks like a result. So the first trial of an exploration is made with the values that the cells hold now. If a formula with a user function then gives something else than its cell shows, the function treats exploring differently, or depends on something hidden. The view says so and offers **Calculate it anyway**, which repeats the calls as in a search: without the hidden window, and with the purpose `search`. It isn't offered after `HOLDBACK`. In the code it is `FastCalc::unlike_the_sheet` with the remark `UnlikeTheSheet`; numbers that agree to nine digits count as the same, because another program may have calculated what the file holds.
 
 **Slow functions.** Nobody should start a thousand calls without knowing it and then find the program hanging.
 
@@ -564,7 +565,7 @@ These are rules about numbers, and the repository adds none without fresh Excel 
 
 | Missing | Where it belongs |
 |---|---|
-| `HeldBack`, `DNACALC.PURPOSE` and `DNACALC.HOLDBACK`, the hidden wizard window, and what What-if says when a function held back | 5.5 |
+| Our runtime for Excel-DNA off Windows asks `DNACALC.PURPOSE` for `IsInFunctionWizard` | 5.5 |
 | `Work::time_of_calls`, and stopping a slow search | 5.5 |
 | A click on the line in Goal Seek that goes to the cell, and a list if there are more obstacles | 5.4 |
 | The last report kept with a set-up, to compare with | 5.4, once the Solver keeps its set-up |

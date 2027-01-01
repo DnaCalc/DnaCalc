@@ -77,6 +77,11 @@ impl HostState {
             Why::NotCalculated => format!("{at} is not calculated yet"),
             Why::NotAnInput(what) => format!("{at} can't hold {what}"),
             Why::NoSlope(why) => format!("{at} {why}, so it has no slope"),
+            Why::UnlikeTheSheet => format!(
+                "{at} shows another value than {} gives here for the same cells. The function may answer differently while you \
+                 explore, or follow from something that isn't in the workbook",
+                function.unwrap_or("its function")
+            ),
             Why::UserFunction => format!("{calls}, which is a macro or an add-in function"),
             Why::LinkedWorkbook => format!("{at} reads another workbook, whose values stay as they are"),
             Why::Random => format!("{at} draws random numbers, which stay the same while values are tried"),

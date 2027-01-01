@@ -458,6 +458,32 @@ impl CallPurpose {
     }
 }
 
+const PURPOSE: &str = "DNACALC.PURPOSE";
+const HOLDBACK: &str = "DNACALC.HOLDBACK";
+
+/// Whether [`exploring_function`] answers to this name.
+pub fn is_exploring_function(name: &str) -> bool {
+    [PURPOSE, HOLDBACK].iter().any(|own| own.eq_ignore_ascii_case(name))
+}
+
+/// The two functions of DNA Calc by which a user function asks what it is called for and ends a call without a result
+/// (docs/design/fast-calc/SPEC.md, 5.5), when `name` is one of them. Add-ins call them through `xlUDF` and macros through
+/// `Application.Run`. Excel doesn't know the names, so there the function goes on as usual. A call without a context is
+/// one of the ordinary calculation.
+pub fn exploring_function(name: &str, arguments: &[CalcValue], context: Option<&mut dyn UserFunctionContext>) -> Option<CalcValue> {
+    if name.eq_ignore_ascii_case(PURPOSE) {
+        Some(CalcValue::text(crate::value::ExcelText::from_interop_assignment(context.map(|context| context.purpose()).unwrap_or_default().word())))
+    } else if name.eq_ignore_ascii_case(HOLDBACK) {
+        let reason = match arguments.first().map(CalcValue::core_ref) {
+            Some(crate::value::CoreRef::Text(text)) => text.to_string_lossy(),
+            _ => String::new(),
+        };
+        Some(CalcValue::logical(context.is_some_and(|context| context.hold_back(&reason))))
+    } else {
+        None
+    }
+}
+
 /// A user function. The default host entry reads references eagerly; adapters can instead
 /// use live reference/caller services for one invocation. An adapter
 /// returns worksheet errors as values and execution failures as diagnostics (mapped to #VALUE!).
