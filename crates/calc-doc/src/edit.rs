@@ -80,8 +80,8 @@ pub enum EditError {
     },
     /// The operation at this index sets an error constant a save could not write: #BUSY!, whose value metadata
     /// is not known. A cell holds the other newer errors (#SPILL!, #CALC!, #FIELD!, #BLOCKED!, #CONNECT!,
-    /// #GETTING_DATA) once their value is pasted (Excel 16.0.20625, dc-v3ikr.56); typed, #SPILL! and the others
-    /// stay text and #GETTING_DATA becomes #N/A (measured, tests/fixtures/d1/excel-errors.json).
+    /// #GETTING_DATA) once their value is pasted (Excel 16.0.20625, dc-v3ikr.56); typed too, all but
+    /// #GETTING_DATA only by a person (Excel 16.0.20729).
     ErrorConstant {
         /// Index of the operation in the batch.
         operation: usize,

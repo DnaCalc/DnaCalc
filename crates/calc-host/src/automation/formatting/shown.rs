@@ -49,7 +49,6 @@ fn ruled(host: &HostState, own: Option<&Font>, look: &CellLook, class: &str, cal
             LookUnderline::Single => 2,
             LookUnderline::Double => -4119,
         })),
-        ("DisplayFormat", "NumberFormat") => look.number_format.as_deref().map(AutoValue::text),
         ("DisplayFormat", "Borders") if look.border.is_some() => return Err(unknown()),
         _ => None,
     })

@@ -238,7 +238,7 @@ impl LaidOut {
     pub(crate) fn enter_all(&mut self, formulas: &[(String, String)]) -> Result<(), String> {
         let entries = formulas
             .iter()
-            .map(|(at, formula)| Ok((GridArea::cell(self.key(at)?), formula.clone())))
+            .map(|(at, formula)| Ok((GridArea::cell(self.key(at)?), formula.as_str().into())))
             .collect::<Result<_, String>>()?;
         self.dispatch("enter", SkinIntent::EnterEntries { entries, form: calc_host::FormulaForm::Legacy, regional: false })
     }
@@ -522,7 +522,7 @@ pub fn evaluate_probes(
     for probe in probes {
         let at = laid.key(probe["at"].as_str().ok_or("probe: at")?)?;
         let formula = probe["formula"].as_str().ok_or("probe: formula")?;
-        entries.push((GridArea::cell(at), formula.to_owned()));
+        entries.push((GridArea::cell(at), formula.into()));
     }
     let receipt = laid.session.dispatch(SkinIntent::EnterEntries {
         entries,
