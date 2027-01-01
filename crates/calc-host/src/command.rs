@@ -1618,6 +1618,9 @@ fn stage_slice<T>(
     if let ControlFlow::Break(value) = prepared(document.model()) {
         return Ok(ControlFlow::Break(value));
     }
+    if host.guarded_code && !only_looks {
+        host.formula_policy.borrow_mut().limit();
+    }
     if let Some((key, identity)) = next_identity {
         assert_eq!(host.sheet_ids.issue(), Ok(identity));
         host.sheet_identities.insert(key, identity);

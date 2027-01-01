@@ -163,6 +163,12 @@ writes macros can put code into any workbook you have open.
 | Reach the network or open a web address | No |
 | Change VBA code | No |
 
+A Guarded macro can also change another workbook that is open, for example one at Unguarded, whose formulas may read files and
+the network. From then on that workbook's formulas reach only what they reached before. When one asks for something new, a line
+above the cells says **Some formulas are held back** and names what they ask for. Press **Allow** if you trust what the macro wrote.
+Changing only how cells look holds nothing back. The workbook remembers this when you save it and open it again in DNA Calc.
+A Guarded macro cannot start an Unguarded workbook's macro later by a time or a key either (`Application.OnTime`, `OnKey`).
+
 At Unguarded all of these are allowed, changing VBA code only after you [allow that too](#macros-that-change-macros). Some still need Windows: on Linux and in the browser there is no Word to start.
 
 ## Macros that press keys

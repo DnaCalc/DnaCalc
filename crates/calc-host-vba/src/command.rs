@@ -1148,6 +1148,19 @@ fn unquote_book(book: &str) -> String {
 }
 
 impl WorkbookEvents {
+    /// Run the macro an application command registered, to its end. It runs without the code that registered it, so
+    /// that code's level has to hold here: Guarded macros start none of a workbook with more rights by this way.
+    pub(crate) fn run_registered(&self, name: &str) -> Result<calc_object_model::AutoValue, calc_object_model::AutoError> {
+        if self.application.guarded
+            && let Some(book) = macro_and_book(name).0
+            && let BookTarget::Other(Some(runner)) = self.automation.locate_book(&unquote_book(book))?
+            && !runner.runs_guarded()
+        {
+            return Err(calc_object_model::AutoError::excel(1004, format!("A Guarded macro cannot start '{name}' later, because that macro is not Guarded.")));
+        }
+        self.application_run(name, &[])
+    }
+
     /// `Application.Run "Name", args...` from a running procedure: the same invocation, nested.
     /// Excel's own errors: an unknown macro raises 1004 with its message; the macro's run-time
     /// error reaches the caller as that error.

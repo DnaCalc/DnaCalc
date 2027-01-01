@@ -26,6 +26,10 @@ pub trait BookRunner {
     fn run_on(&self, _: &mut crate::HostSession, _name: &str, _request: &str, _arguments: &[AutoValue]) -> Reply {
         Err(super::busy())
     }
+    /// Whether the workbook's macros run at the level Guarded.
+    fn runs_guarded(&self) -> bool {
+        false
+    }
     /// Invoke an application command in the workbook that registered its macro.
     fn run_registered_macro(&self, procedure: &str) -> Reply {
         self.run(procedure, procedure, &[])
@@ -101,6 +105,13 @@ pub struct ChangedCode {
 }
 
 impl HostRuntime {
+    /// Whether the code that uses the object model now runs at Guarded.
+    pub fn guarded_code_runs(&self) -> bool {
+        self.guarded_code.runs()
+    }
+    pub(super) fn guarded_code(&self) -> &super::guarded_code::GuardedCode {
+        &self.guarded_code
+    }
     /// How often macros have changed the macros of open workbook `id`.
     pub fn code_revision(&self, id: u64) -> u64 {
         self.app.changed_code.borrow().get(&id).map_or(0, |changed| changed.revision)
@@ -281,6 +292,7 @@ struct Books {
 /// dropped: it is left to the process at thread exit, because dropping its sessions while the thread
 /// tears down its other thread-locals touches destroyed ones (dc-edqo0).
 pub struct HostRuntime {
+    guarded_code: super::guarded_code::GuardedCode,
     pub(crate) command_bars: Rc<calc_object_model::command_bars::CommandBars>,
     books: RefCell<Books>,
     pub(super) scheduled_macros: super::scheduled::ScheduledMacros,
@@ -349,6 +361,7 @@ impl HostRuntime {
     }
     fn build() -> Self {
         Self {
+            guarded_code: Default::default(),
             books: RefCell::new(Books {
                 entries: Vec::new(),
                 next: 1,
@@ -1889,7 +1902,7 @@ impl WorkbookAutomation {
             return Some(automation.invoke_in(target, call));
         }
         if let Some(runner) = &book.runner {
-            return Some(runner.invoke(target, call));
+            return Some(self.runtime().guarded_code().hand_on(|| runner.invoke(target, call)));
         }
         Some(Err(AutoError::not_modelled(
             format!(
@@ -2043,7 +2056,7 @@ impl WorkbookAutomation {
             return Some(automation.invoke_in(target, call));
         }
         if let Some(runner) = &book.runner {
-            return Some(runner.invoke(target, call));
+            return Some(self.runtime().guarded_code().hand_on(|| runner.invoke(target, call)));
         }
         if matches!(target.key, ObjectKey::Workbook(_)) && call.member.name == "Activate" {
             Some(self.switching(false, || {
