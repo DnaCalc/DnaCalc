@@ -575,3 +575,7 @@ s.Range("A3").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlEqual, "
 r = s.Range("A1").Validation.Formula1 & " " & s.Range("A1").Validation.Value
 ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\newer.xlsm": Set s = Workbooks.Open(ThisWorkbook.Path & "\newer.xlsm").Worksheets("Data")
 r = r & "/" & s.Range("A1").Validation.Formula1 & " " & s.Range("A1").Validation.Value & "/" & s.Range("A2").Validation.Formula1 & "/" & s.Range("A3").Validation.Formula1 & " " & s.Range("A3").Validation.Value
+# a_filled_series_of_dates_keeps_the_time_only_where_it_shows | 46364.75 46366.75/46364 46366
+Dim s, a: Set s = ThisWorkbook.Worksheets("Data"): Set a = s.Range("H2"): a.Value2 = 46363.75: a.NumberFormat = "dd mmm yyyy hh:mm": a.AutoFill s.Range("H2:H5"), xlFillSeries
+r = s.Range("H3").Value2 & " " & s.Range("H5").Value2: Set a = s.Range("J2"): a.Value2 = 46363.75: a.NumberFormat = "dd mmm yyyy": a.AutoFill s.Range("J2:J5"), xlFillSeries
+r = r & "/" & s.Range("J3").Value2 & " " & s.Range("J5").Value2
