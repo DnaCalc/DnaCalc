@@ -7,8 +7,9 @@ See the measurements and reproduction commands for
 [sliding references between formulas](WINDOW.md),
 [blocked spills and linked arrays](WAVE.md),
 [sorting with calculated keys](RANK.md),
-[shared ranges and changing spills](INTERLEAVE.md) and
-[whole-row and whole-column dependencies](SPAN.md).
+[shared ranges and changing spills](INTERLEAVE.md),
+[whole-row and whole-column dependencies](SPAN.md) and
+[conditional aggregation](CRITERIA.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -531,3 +532,43 @@ append `-after` to read the later band instead.
 | fixed, switch | As sum, with each active formula checking INDIRECT against A1 throughout, or switching between A1 and blank A2 on each write |
 | stable, single | As fixed or switch respectively, with only the first active formula using INDIRECT |
 | offset | Only the first active formula checks A1 through OFFSET with zero displacement |
+
+## Conditional aggregation and distinct values
+
+```powershell
+./tools/scale-suite/run.ps1 -Criteria -Readers '16,64,256' -Inputs '128,512,2048' -Shapes 'counts-miss,counts-miss-k1,counts-wild,counts-wild-k1' -Excel
+```
+
+Each B formula checks a conditional aggregate over M input rows. All N
+answers must equal the row number plus A1 throughout the edit cycle
+(1 → 2 → 1 → 2). Use 4–4096 readers and 4–32768 inputs with N × M at
+most 4,194,304. C holds one 1 followed by twos. D holds fixed-width
+IDs starting at `item00001x`. E holds amounts starting at 7. The columns
+are dense. At most the first row can satisfy all conditions.
+
+Use `count`, `sum` or `mean` for COUNTIF, SUMIF or AVERAGEIF. Add
+`s` for COUNTIFS, SUMIFS or AVERAGEIFS. Add one of these suffixes.
+
+| Suffix | Criteria |
+| --- | --- |
+| -eq, -lt, -ne | Test C for 1, `<2` or `<>2` |
+| -flip | Use 1 when A1 is 1 and `<>2` when A1 is 2 |
+
+For the plural forms only, use one of the following in place of the
+suffix above. The default pair tests C for 1 and D for `item*x`.
+
+| Suffix | Change from the default pair |
+| --- | --- |
+| -wild, -reverse | Default pair in original or reversed order |
+| -negative | Use `<>2` in C |
+| -exact, -number | Test for the first ID in D or for a positive amount in E instead of the pattern |
+| -none, -miss | Test C for 3, which never occurs. Only miss includes the D pattern |
+| -four, -eight | As miss, with four or eight wildcard tests in total on D |
+| -numeric, -text | As miss, with the number 1 or the word absent as the D criterion |
+| -change, -pattern | Switch the C test to 3 or the D pattern to `missing*x` when A1 is 2 |
+
+The last four rows in this table require COUNTIFS or SUMIFS since an
+empty set has no average. For every pair except `-number`, append
+`-k1` to give every row the same ID. For wild, reverse, negative,
+exact and eight, also try `-k4`, `-k16`, `-k64`, `-k256` or `-k1024`. The IDs cycle
+after that many rows. Without a limit every ID is distinct.
