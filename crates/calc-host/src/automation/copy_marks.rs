@@ -63,6 +63,6 @@ impl WorkbookAutomation {
             };
         }
         let area = marked.area();
-        if clip.cut { CopySnapshot::capture(session.host(), area) } else { CopySnapshot::capture_copy(session.host(), &[area]) }.ok()
+        if clip.cut { CopySnapshot::capture(session.host(), area) } else { CopySnapshot::capture_copy(session.host(), &[area]) }.ok().map(|now| now.of_copy(taken))
     }
 }

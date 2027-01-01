@@ -1052,6 +1052,9 @@ impl WorkbookAutomation {
         let mut formatted = BTreeMap::new();
         let not_reached = Put::Input(Some(CellInput::Error(WorksheetErrorCode::NA)));
         for (index, area) in areas.iter().enumerate() {
+            // A value for a cell under a merged one is dropped (Excel 16.0.20729, 1 January 2027).
+            let merges: Vec<GridArea> =
+                session.host().merged_areas(area.sheet()).iter().filter(|merge| merge.intersection(*area).is_some()).copied().collect();
             for row in 0..area.row_count() {
                 for column in 0..area.column_count() {
                     let at = CellKey::new(
@@ -1060,6 +1063,9 @@ impl WorkbookAutomation {
                         area.first().column() + column,
                     )
                     .unwrap();
+                    if merges.iter().any(|merge| merge.contains(at) && merge.first() != at) {
+                        continue;
+                    }
                     let laid = super::formula::laid(rows, columns, one_dimension, index, row, column);
                     let value = laid.map_or(&not_reached, |[(row, column), _]| &values[(row * columns + column) as usize]);
                     // The cell that a formula was written for: of an array, the first with that element.

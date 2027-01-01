@@ -553,6 +553,7 @@ fn the_index_answers_as_the_search_does_in_a_links_cache() {
                 cells: held_there,
                 blanks,
                 unsupported: Default::default(),
+                left_out: Default::default(),
             }],
             defined_names: vec![],
             ..ExternalBook::default()

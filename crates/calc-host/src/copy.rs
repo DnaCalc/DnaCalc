@@ -37,6 +37,7 @@ use calc_doc_model::value::{CalcValue, CellKey, CoreRef, GridArea, SheetId, fold
 use calc_func::locale::DateSystem;
 use calc_func::{FillAsk, FillLine, FillShown, FillValue};
 use calc_doc_model::{ArrayFormula, ArrayKind, CellInput, CellText, FiniteNumber};
+use std::rc::Rc;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
@@ -530,8 +531,8 @@ pub struct CopySnapshot {
     /// The cells whose format shows a date or a time.
     shown: BTreeMap<CellKey, FillShown>,
     spills: Vec<GridArea>,
-    /// What had moved in the workbook until then.
-    moves: Vec<calc_fml::reference::StructuralEdit>,
+    /// Where the first cell stood at the copy, when the cells were taken again since.
+    at_copy: CellKey,
     /// The results that the values came from.
     results: calc_engine::contract::ReadViewId,
 }
@@ -542,10 +543,17 @@ impl CopySnapshot {
         Arc::ptr_eq(&self.model, &host.model) && self.results == host.engine.result_view()
     }
 
-    /// Where the copied cell `at` of the workbook of `host` stands now: `None` when it was deleted since.
-    pub(crate) fn stands_at(&self, host: &HostState) -> impl Fn(CellKey) -> Option<CellKey> + use<> {
-        let moves = crate::command::moves_between(&self.moves, &host.moves);
-        move |at| moves.iter().try_fold(at, |at, change| change.cell(at))
+    /// These cells, which `earlier` held too, where they stood then.
+    pub(crate) fn of_copy(mut self, earlier: &Self) -> Self {
+        self.at_copy = earlier.at_copy;
+        self
+    }
+
+    /// Where the cell at a row and column of the copied ones stood at the copy.
+    pub(crate) fn stood_at(&self, row: u32, column: u32) -> Option<CellKey> {
+        let (at, now) = (self.shape.source(row, column), self.shape.bounds.first());
+        let moved = |at: u32, now: u32, then: u32| (at + then).checked_sub(now);
+        CellKey::new(at.sheet(), moved(at.row(), now.row(), self.at_copy.row())?, moved(at.column(), now.column(), self.at_copy.column())?).ok()
     }
 
     /// Whether the cells are of the workbook `host` holds.
@@ -710,6 +718,7 @@ impl CopySnapshot {
             }
         }
         Ok(Self {
+            at_copy: shape.bounds.first(),
             shape,
             named: None,
             scattered: false,
@@ -720,7 +729,6 @@ impl CopySnapshot {
             styles,
             shown,
             spills: spill_areas(host).collect(),
-            moves: host.moves.clone(),
             results: host.engine.result_view(),
         })
     }
@@ -2184,6 +2192,8 @@ fn copy_edits_from(
     let mut trends: BTreeMap<u32, calc_func::FillTrend> = BTreeMap::new();
     // What continues each row or column of numbers, dates or times.
     let mut fill_lines: BTreeMap<u32, FillLine> = BTreeMap::new();
+    // Which start values of each row or column hold something.
+    let mut fill_gaps: BTreeMap<u32, Rc<[u32]>> = BTreeMap::new();
     for row in top..=to.last().row() {
         for column in left..=to.last().column() {
             let target = CellKey::new(to.sheet(), row, column).expect("inside the target area");
@@ -2249,7 +2259,7 @@ fn copy_edits_from(
             {
                 let invert = modifier == FillSeriesModifier::Invert;
                 let n = if down { source_rows } else { source_cols };
-                let seed_at = |i| {
+                let cell_at = |i| {
                     CellKey::new(
                         from.sheet(),
                         if down {
@@ -2265,11 +2275,38 @@ fn copy_edits_from(
                     )
                     .unwrap()
                 };
+                let offset = if down {
+                    i64::from(row) - i64::from(from.first().row())
+                } else {
+                    i64::from(column) - i64::from(from.first().column())
+                };
+                // Empty cells among the start values stay a part of the pattern, and what stands in the others goes on
+                // from one to the next (Excel 16.0.20729, 1 January 2027: 17, an empty cell and 19 go on with 21, an
+                // empty cell and 23).
+                let trend = matches!(modifier, FillSeriesModifier::LinearTrend | FillSeriesModifier::GrowthTrend);
+                let line = if down { source.column() } else { source.row() };
+                let seeds: Option<Rc<[u32]>> = (n > 2 && !trend).then(|| {
+                    let read = || (0..n).filter(|&i| source_model.cell(cell_at(i)).is_some()).collect();
+                    Rc::clone(fill_gaps.entry(line).or_insert_with(read))
+                });
+                let seeds = seeds.filter(|seeds| (2..n as usize).contains(&seeds.len()));
+                let (n, offset) = match &seeds {
+                    Some(seeds) => {
+                        let held = seeds.len() as i64;
+                        let Ok(rank) = seeds.binary_search(&(offset.rem_euclid(i64::from(n)) as u32)) else {
+                            edits.push(CellEdit::Clear { area: GridArea::cell(target) });
+                            continue;
+                        };
+                        (held as u32, offset.div_euclid(i64::from(n)) * held + rank as i64)
+                    }
+                    None => (n, offset),
+                };
+                let seed_at = |i: u32| cell_at(seeds.as_ref().map_or(i, |seeds| seeds[i as usize]));
                 let number = |i| match source_model.cell(seed_at(i)) {
                     Some(CellInput::Number(n)) => Some(n.get()),
                     _ => None,
                 };
-                if matches!(modifier, FillSeriesModifier::LinearTrend | FillSeriesModifier::GrowthTrend) {
+                if trend {
                     // Excel AutoFill xlLinearTrend / xlGrowthTrend: least squares over all seeds at
                     // x = 1..n; text seeds are copied (observed 2026-12-03). One seed has no
                     // observation and is refused.
@@ -2285,7 +2322,6 @@ fn copy_edits_from(
                         continue;
                     }
                     if n >= 2 && let Some(ys) = ys {
-                        let line = if down { source.column() } else { source.row() };
                         let trend = match trends.get(&line) {
                             Some(trend) => *trend,
                             None => {
@@ -2295,12 +2331,7 @@ fn copy_edits_from(
                                 trend
                             }
                         };
-                        let index = if down {
-                            i64::from(row) - i64::from(from.first().row())
-                        } else {
-                            i64::from(column) - i64::from(from.first().column())
-                        };
-                        let value = i32::try_from(index).ok().and_then(|steps| trend.value(steps)).ok_or(CopyRefusal::Series)?;
+                        let value = i32::try_from(offset).ok().and_then(|steps| trend.value(steps)).ok_or(CopyRefusal::Series)?;
                         edits.push(CellEdit::Set {
                             at: target,
                             input: CellInput::Number(FiniteNumber::new(value).ok_or(CopyRefusal::Series)?),
@@ -2328,7 +2359,6 @@ fn copy_edits_from(
                     FillSeriesModifier::LinearTrend | FillSeriesModifier::GrowthTrend => Some(FillAsk::Series),
                 };
                 if let Some(ask) = ask && number(0).is_some() {
-                    let line = if down { source.column() } else { source.row() };
                     let read = match fill_lines.get(&line) {
                         Some(read) => *read,
                         None => {
@@ -2342,12 +2372,7 @@ fn copy_edits_from(
                             read
                         }
                     };
-                    let steps = if down {
-                        i64::from(row) - i64::from(from.first().row())
-                    } else {
-                        i64::from(column) - i64::from(from.first().column())
-                    };
-                    let value = i32::try_from(steps).ok().and_then(|steps| read.value(steps)).ok_or(CopyRefusal::Series)?;
+                    let value = i32::try_from(offset).ok().and_then(|steps| read.value(steps)).ok_or(CopyRefusal::Series)?;
                     if let FillValue::Number(value) = value {
                         edits.push(CellEdit::Set {
                             at: target,
@@ -2375,11 +2400,7 @@ fn copy_edits_from(
                             return Err(CopyRefusal::Series);
                         }
                     }
-                    let index = if down {
-                        row - from.first().row()
-                    } else {
-                        column - from.first().column()
-                    } as usize;
+                    let index = offset.rem_euclid(length as i64) as usize;
                     let word = in_case_of(
                         word(0).as_deref().unwrap_or_default(),
                         lists.word(list, first),
@@ -2420,13 +2441,8 @@ fn copy_edits_from(
                             return Err(CopyRefusal::Series);
                         }
                     }
-                    let index = if down {
-                        i128::from(row) - i128::from(from.first().row())
-                    } else {
-                        i128::from(column) - i128::from(from.first().column())
-                    };
                     let value = step
-                        .checked_mul(index)
+                        .checked_mul(i128::from(offset))
                         .and_then(|v| first.checked_add(v))
                         .filter(|v| *v >= 0)
                         .ok_or(CopyRefusal::Series)?;

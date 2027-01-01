@@ -672,28 +672,23 @@ fn prepare_paste_links(
         return Err("The paste area must be a whole multiple of the source size".into());
     }
     let own = snapshot.is_of(host);
-    // The links follow what moved between the copy and now, like any other reference to those cells.
-    let stands_at = own.then(|| snapshot.stands_at(host));
-    let now = |at: CellKey| match &stands_at {
-        Some(stands_at) => stands_at(at).ok_or("The copied cells were deleted. Copy the cells again."),
-        None => Ok(at),
-    };
+    // The links name the cells as they stood at the copy, whatever was inserted since (Excel 16.0.20729, 1 January 2027).
     let all = (0..rows).flat_map(|row| (0..columns).map(move |column| (row, column)));
-    if own && all.into_iter().any(|(row, column)| now(shape.source(row, column)).is_ok_and(|at| target.contains(at))) {
+    if own && all.into_iter().any(|(row, column)| snapshot.stood_at(row, column).is_some_and(|at| target.contains(at))) {
         return Err("Paste Link over its source cells is unavailable (dc-s2xup)".into());
     }
     crate::check_destination(host, target, PasteMode::Formulas)
         .map_err(|reason| reason.to_string())?;
     let qualifier = if own && source.sheet() == target.sheet() { String::new() } else { snapshot.qualifier(host)? };
-    // Several cells of another workbook get relative references (Excel 16.0.20729, 26 December 2026).
-    let fixed = if own || rows * columns == 1 { "$" } else { "" };
+    // Several cells get relative references, of the own workbook and of another (Excel 16.0.20729, 1 January 2027 and
+    // 26 December 2026).
+    let fixed = if rows * columns == 1 { "$" } else { "" };
     let mut edits = Vec::with_capacity(target.cell_count() as usize);
     for row in target.first().row()..=target.last().row() {
         for column in target.first().column()..=target.last().column() {
-            let source = now(shape.source(
-                (row - target.first().row()) % rows,
-                (column - target.first().column()) % columns,
-            ))?;
+            let source = snapshot
+                .stood_at((row - target.first().row()) % rows, (column - target.first().column()) % columns)
+                .ok_or("The source reference could not be authored")?;
             let source_row = source.row();
             let letters = column_letters(source.column());
             let formula = format!("={qualifier}{fixed}{letters}{fixed}{source_row}");
@@ -931,12 +926,12 @@ fn prepare_paste_plan(
         PasteSource::Fill { from, .. } => Some((*from, Some(from.first()))),
         _ => None,
     };
-    // Over a filtered list a fill, and one row that is copied to several, go into the rows that show.
+    // Over a filtered list one row that is copied to several goes into the rows that show. AutoFill and the fill handle
+    // fill the hidden ones too (Excel 16.0.20729, 1 January 2027); Fill Down leaves them out itself, in `prepare_fill`.
     let spreads = match &source {
-        PasteSource::Fill { .. } => true,
         PasteSource::Snapshot { snapshot, cut } => !cut && !transpose && snapshot.named_area().row_count() == 1,
         PasteSource::External(rows) => !transpose && rows.len() == 1,
-        PasteSource::Link(_) | PasteSource::FlashFill => false,
+        PasteSource::Fill { .. } | PasteSource::Link(_) | PasteSource::FlashFill => false,
     };
     let from = from.filter(|_| matches!(mode.base(), PasteMode::All | PasteMode::Formulas));
     let (mut edits, target) = match source {

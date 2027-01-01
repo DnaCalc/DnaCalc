@@ -174,6 +174,16 @@ fn shown(host: &HostState, cells: Vec<CellKey>) -> (BTreeMap<(u32, u32), CachedV
     (values, unsupported)
 }
 
+/// What SUBTOTAL leaves out of the sheet.
+fn left_out(host: &HostState, sheet: SheetId) -> calc_doc_model::LeftOutOfSubtotals {
+    let Some(left_out) = host.used_area(sheet).map(|used| host.subtotal_exclusions(used)) else { return Default::default() };
+    calc_doc_model::LeftOutOfSubtotals {
+        subtotals: left_out.nested_subtotals.iter().map(|at| (at.row(), at.column())).collect(),
+        hidden: left_out.hidden_rows.into_iter().collect(),
+        filtered: left_out.filtered_rows.into_iter().collect(),
+    }
+}
+
 /// The areas of other workbooks' sheets whose values the formulas of `host` need: what they read, and what they say, through their
 /// names too. A lookup reads one price of the list it names, and the next product needs another.
 fn areas_to_take(host: &HostState) -> Vec<GridArea> {
@@ -201,10 +211,11 @@ fn taken(book: &ExternalBook, areas: &[GridArea], source: &HostState) -> Vec<Ext
         if !sheet.cached && !sheet.id.is_some_and(|id| areas.iter().any(|area| area.sheet() == id)) {
             return sheet.clone();
         }
-        let empty = ExternalSheet { cached: true, ..new_sheet(sheet.name.clone(), sheet.id) };
+        let mut empty = ExternalSheet { cached: true, ..new_sheet(sheet.name.clone(), sheet.id) };
         let Some(from) = source.model().sheets().iter().find(|own| same_name(&own.name().text().to_string_lossy(), &sheet.name)) else {
             return ExternalSheet { refresh_error: true, ..empty };
         };
+        empty.left_out = left_out(source, from.id());
         let mut cells = occupied(source, from.id());
         if book.whole {
             let (cells, unsupported) = shown(source, cells.into_iter().collect());
@@ -228,7 +239,30 @@ fn taken(book: &ExternalBook, areas: &[GridArea], source: &HostState) -> Vec<Ext
 }
 
 pub(crate) fn new_sheet(name: String, id: Option<SheetId>) -> ExternalSheet {
-    ExternalSheet { name, id, cached: false, refresh_error: false, cells: BTreeMap::new(), blanks: BTreeSet::new(), unsupported: BTreeSet::new() }
+    ExternalSheet { name, id, cached: false, refresh_error: false, cells: BTreeMap::new(), blanks: BTreeSet::new(), unsupported: BTreeSet::new(), left_out: Default::default() }
+}
+
+impl HostState {
+    /// What SUBTOTAL and AGGREGATE leave out of `area`: cells with a subtotal of their own, and hidden rows.
+    pub(crate) fn subtotal_exclusions(&self, area: GridArea) -> calc_func::SubtotalExclusions {
+        let mut left_out = calc_func::SubtotalExclusions {
+            nested_subtotals: self.engine.subtotal_cells_in(area),
+            ..Default::default()
+        };
+        let rows = (area.first().row(), area.last().row());
+        for (row, why) in self.model().definitions().hidden_rows(area.sheet(), rows.0, rows.1) {
+            match why {
+                crate::RowHidden::Manual => left_out.hidden_rows.push(row),
+                crate::RowHidden::Filtered => left_out.filtered_rows.push(row),
+            }
+        }
+        left_out.hidden_rows.extend(self.engine.rows_hidden_by_default(self.model(), area));
+        if self.model().definitions().hidden_rows_count_as_filtered(area.sheet()) {
+            left_out.filtered_rows.append(&mut left_out.hidden_rows);
+            left_out.filtered_rows.sort_unstable();
+        }
+        left_out
+    }
 }
 
 impl HostSession {

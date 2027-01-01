@@ -688,23 +688,7 @@ impl HostState {
         };
         let bound = |text: &Option<String>| self.validation_bound(text, origin, at, context);
         let meets = |value: f64| -> Option<bool> {
-            let one = bound(&validation.formula1)?;
-            Some(match validation.operator.as_str() {
-                "notBetween" => {
-                    let two = bound(&validation.formula2)?;
-                    value < one.min(two) || value > one.max(two)
-                }
-                "equal" => value == one,
-                "notEqual" => value != one,
-                "greaterThan" => value > one,
-                "lessThan" => value < one,
-                "greaterThanOrEqual" => value >= one,
-                "lessThanOrEqual" => value <= one,
-                _ => {
-                    let two = bound(&validation.formula2)?;
-                    value >= one.min(two) && value <= one.max(two)
-                }
-            })
+            meets(&validation.operator, value, bound(&validation.formula1)?, || bound(&validation.formula2), &self.options.numeric)
         };
         if matches!(input, CellInput::Formula(_)) {
             return Ok(());
@@ -946,24 +930,7 @@ impl HostState {
             }
         };
         let meets = |v: f64| -> Option<bool> {
-            let one = bound(&rule.formula1)?;
-            Some(match rule.operator.as_str() {
-                "equal" => v == one,
-                "notEqual" => v != one,
-                "greaterThan" => v > one,
-                "lessThan" => v < one,
-                "greaterThanOrEqual" => v >= one,
-                "lessThanOrEqual" => v <= one,
-                "between" | "" => {
-                    let two = bound(&rule.formula2)?;
-                    v >= one.min(two) && v <= one.max(two)
-                }
-                "notBetween" => {
-                    let two = bound(&rule.formula2)?;
-                    v < one.min(two) || v > one.max(two)
-                }
-                _ => return None,
-            })
+            meets(&rule.operator, v, bound(&rule.formula1)?, || bound(&rule.formula2), &self.options.numeric)
         };
         match rule.kind.as_str() {
             "custom" => values
@@ -1304,6 +1271,25 @@ impl HostState {
         report.reasons = reasons.into_iter().collect();
         report
     }
+}
+
+/// Whether `value` keeps to a limit `one`, and to the other limit where the operator has two. The numbers are compared as
+/// `=115<=C2` compares them, to 15 digits (Excel 16.0.20729, 1 January 2027).
+fn meets(operator: &str, value: f64, one: f64, two: impl FnOnce() -> Option<f64>, mode: &calc_value::NumericMode) -> Option<bool> {
+    let against = |limit: f64| calc_func::number_order(value, limit, mode).unwrap_or_else(|| value.total_cmp(&limit));
+    Some(match operator {
+        "equal" => against(one).is_eq(),
+        "notEqual" => against(one).is_ne(),
+        "greaterThan" => against(one).is_gt(),
+        "lessThan" => against(one).is_lt(),
+        "greaterThanOrEqual" => against(one).is_ge(),
+        "lessThanOrEqual" => against(one).is_le(),
+        _ => {
+            let two = two()?;
+            let inside = against(one.min(two)).is_ge() && against(one.max(two)).is_le();
+            inside != (operator == "notBetween")
+        }
+    })
 }
 
 /// Whether a list item matches an entry: a number by value (an item written as text read as a

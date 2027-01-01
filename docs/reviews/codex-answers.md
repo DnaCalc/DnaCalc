@@ -67,6 +67,12 @@ Reports of `codex/findings-docs` and `codex/findings-page` whose result we keep,
 | year-bills | COUNTIF and SUMIF read a criterion that looks like a date as one, text cells too, and a date without a year is in the current year. |
 | retype-total | An entry over a spilled value is taken and the formula shows #SPILL!, recorded by the workbook fuzzer's questions. |
 | hidden-fill | Recorded (16.0.20729, 1 January 2027): Fill Down in one cell takes the row above it, also when a filter or a person hides it. Over several rows a fill leaves the filtered ones alone. |
+| west-till | Recorded (16.0.20729, 1 January 2027, as are the next five): a line of subtotals has the text that the cell's own number format gives, not that of a conditional format. |
+| tomorrow-milk | Recorded: a row hidden by hand stays hidden after Subtotal and shows again after Remove Subtotals. |
+| hidden-rebate | Recorded: with notes printed at the end of the sheet, those of hidden and filtered rows are printed too; printed as displayed, they are not. |
+| paid-branch | Recorded: a chart whose names are on another sheet than its amounts leaves out the hidden amount only, so the names move up. |
+| red-returns | Recorded: a filter by font colour does not count a red that only comes from `[Red]` in the number format. |
+| shift-pay (documents) | Recorded: Range.Formula and Formula2 give a number as text with 15 digits, so writing it back changes its last bits. |
 
 ## Reports of a newcomer with the libraries and the terminal, 1 January 2027
 

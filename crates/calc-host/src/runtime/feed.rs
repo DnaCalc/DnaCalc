@@ -263,6 +263,7 @@ impl HostRuntime {
             let host = source.host();
             taken.is_of(host).then(|| crate::CopySnapshot::capture(host, marked.area()).ok()).flatten()
         })?
+        .map(|now| now.of_copy(taken))
     }
 
     /// Takes the marked cells of a page's copy again when they changed since Copy, as a calculation or a macro changes them:
@@ -287,7 +288,7 @@ impl HostRuntime {
             changed.then(|| self.marked_beside(marked, taken)).flatten()
         };
         if let (Some(now), Some(clip)) = (now, self.app.clipboard.borrow_mut().as_mut()) {
-            clip.renew(now);
+            clip.renew(now.of_copy(taken));
         }
     }
 

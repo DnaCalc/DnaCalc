@@ -1,8 +1,9 @@
 //! Data > Remove Duplicates.
 //!
-//! Of the rows that show the same in the chosen columns, the first stays; those below move up inside the range, and
-//! nothing outside it moves. Microsoft's page "Filter for unique values or remove duplicate values" states both rules,
-//! and that the comparison is of what the cells show, not of their stored values.
+//! Of the rows that hold and show the same in the chosen columns, the first stays; those below move up inside the range,
+//! and nothing outside it moves. Microsoft's page "Filter for unique values or remove duplicate values" states both
+//! rules, and that the comparison is of what the cells show: one date in two formats is two values. Different numbers
+//! that show the same are not duplicates either (Excel 16.0.20729, 1 January 2027: 1.01 and 1.02 under the format 0).
 
 use crate::{CellEdit, HostSession, HostState};
 use calc_value::{CellKey, GridArea};
@@ -92,7 +93,12 @@ pub fn find_duplicates(
             }
             let text = crate::automation::WorkbookAutomation::text_in_width(host, cell, cell.at(), None)
                 .map_err(|_| "A cell in the range shows something that can't be compared.")?;
-            shown.push(text.to_lowercase());
+            let number = match cell.value() {
+                crate::ProjectedValue::Literal(value) | crate::ProjectedValue::Calculated { value, .. } => value.as_number(),
+                _ => None,
+            };
+            // Numbers are compared by their 15 digits.
+            shown.push((text.to_lowercase(), number.map(|number| format!("{number:.14e}"))));
         }
         let row = cells[0].at().row();
         if seen.insert(shown) { kept.push(row) } else { gone.push(row) }

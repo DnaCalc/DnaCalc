@@ -3113,6 +3113,21 @@ impl ReferenceReader for WorkbookReader<'_> {
     /// SUBTOTAL or AGGREGATE and those it fills, and the rows the snapshot holds hidden, by hand or by a filter
     /// ([`calc_doc_model::Definitions::hidden_rows`]); a row the snapshot does not list is visible.
     fn subtotal_exclusions(&mut self, area: GridArea) -> Option<SubtotalExclusions> {
+        if let Some(held) = self.external_sheet(area.sheet()) {
+            let (rows, columns) = (area.first().row()..=area.last().row(), area.first().column()..=area.last().column());
+            let at = |&(row, column): &(u32, u32)| CellKey::new(area.sheet(), row, column).ok();
+            return Some(SubtotalExclusions {
+                nested_subtotals: held
+                    .left_out
+                    .subtotals
+                    .range((*rows.start(), 0)..=(*rows.end(), u32::MAX))
+                    .filter(|(_, column)| columns.contains(column))
+                    .filter_map(at)
+                    .collect(),
+                hidden_rows: held.left_out.hidden.range(rows.clone()).copied().collect(),
+                filtered_rows: held.left_out.filtered.range(rows).copied().collect(),
+            });
+        }
         let view = self.view;
         let mut exclusions = SubtotalExclusions {
             nested_subtotals: view

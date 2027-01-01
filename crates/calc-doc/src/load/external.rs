@@ -189,6 +189,7 @@ fn read_dde_items(events: &mut Events<'_>) -> Option<ExternalBook> {
             cells,
             blanks: BTreeSet::new(),
             unsupported: BTreeSet::new(),
+            left_out: Default::default(),
         }],
         defined_names: names,
         folder: None,
@@ -312,6 +313,7 @@ fn read_external_book(events: &mut Events<'_>) -> Option<(ExternalBook, Option<S
                 cells,
                 blanks,
                 unsupported: BTreeSet::new(),
+                left_out: Default::default(),
             }
         })
         .collect();
