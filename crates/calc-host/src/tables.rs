@@ -609,7 +609,6 @@ fn reach_in_definitions(host: &HostState, on: crate::value::SheetId, reach: &dyn
             // The stored text of a chart from the file still means the cells before rows or columns of the sheet moved. One
             // that can't be written again stays as it is.
             let mut next = host.current_chart(sheet, chart).into_owned();
-            next.followed_edits = if chart.made { 0 } else { host.axis_edits.len() };
             if follow(origin(sheet), &mut next.formulas_mut())
                 && host.loaded().check_chart_properties(sheet, &next).is_ok()
             {
@@ -1986,15 +1985,8 @@ pub(crate) fn prepare(
                     table.column_formulas[i] = formula.map(|source| {
                         let Ok(formula) = formula_text(&source) else { return source };
                         let stored = crate::shown::stored_references(host.model(), first, &formula).unwrap_or(formula);
-                        let names = host.model().definitions().name_table();
-                        let named = |sheet: Option<&str>, name: &str| {
-                            if sheet.is_some() {
-                                return None;
-                            }
-                            let node = names
-                                .lookup(calc_doc_model::NameScope::Sheet(table.sheet), name)
-                                .or_else(|| names.lookup(calc_doc_model::NameScope::Workbook, name))?;
-                            Some(node.definition().formula.as_str())
+                        let named = |qualifier: Option<&str>, name: &str| {
+                            calc_doc::name_meant(host.model(), Some(table.sheet), qualifier, name, |_, _| None)
                         };
                         match calc_doc::file_form_with_lookup(&stored, &named, &[]) {
                             Ok(form) => {

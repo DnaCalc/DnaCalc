@@ -27,6 +27,8 @@ pub(crate) struct FindState {
     order: i64,
     what: Option<String>,
     match_case: bool,
+    /// In the text of `Formula2`, for a Replace.
+    formula2: bool,
     /// Only cells with `Application.FindFormat`, which `FindNext` does not ask for again.
     format: bool,
 }
@@ -40,6 +42,7 @@ impl Default for FindState {
             order: XL_BY_ROWS,
             what: None,
             match_case: false,
+            formula2: false,
             format: false,
         }
     }
@@ -80,6 +83,7 @@ impl HostRuntime {
             order: if settings.by_columns { XL_BY_COLUMNS } else { XL_BY_ROWS },
             what: settings.what,
             match_case: settings.match_case,
+            formula2: false,
             format: false,
         };
     }
@@ -163,6 +167,7 @@ impl WorkbookAutomation {
             order,
             what: Some(what),
             match_case,
+            formula2: false,
             format: flag(8)?,
         };
         *self.runtime().app.find.borrow_mut() = FindState { format: false, ..state.clone() };
@@ -221,13 +226,14 @@ impl WorkbookAutomation {
     }
 
     /// The cells of the range with the text and the format that Replace looks for.
-    pub(super) fn sought_cells(&self, target: &ObjectRef, settings: &FindSettings, format: bool) -> Result<Vec<CellKey>, AutoError> {
+    pub(super) fn sought_cells(&self, target: &ObjectRef, settings: &FindSettings, formula2: bool, format: bool) -> Result<Vec<CellKey>, AutoError> {
         let state = FindState {
             look_in: XL_FORMULAS,
             look_at: if settings.whole { XL_WHOLE } else { XL_PART },
             order: XL_BY_ROWS,
             what: settings.what.clone(),
             match_case: settings.match_case,
+            formula2,
             format,
         };
         let mut cells = Vec::new();
@@ -437,7 +443,7 @@ impl WorkbookAutomation {
             for (cell, &k) in projected.cells().iter().zip(&order) {
                 let at = to_cell(k);
                 let text = if state.look_in == XL_FORMULAS {
-                    super::formula::sought_by_macros(host, at, cell.input(), &own)
+                    super::formula::sought_by_macros(host, at, cell.input(), &own, state.formula2).0
                 } else {
                     Self::text_of_cell(host, cell, at)?
                 };

@@ -187,6 +187,8 @@ impl Build<'_> {
             // A folder of its own, because these builds leave the names of the functions out.
             command.args(["--profile", profile, "--target-dir", "target/libraries/build"]);
             command.env("CARGO_PROFILE_RELEASE_STRIP", "symbols").env("CARGO_INCREMENTAL", "0");
+            let flags = std::env::var("RUSTFLAGS").unwrap_or_default();
+            command.env("RUSTFLAGS", cargo::without_builders_folders(&self.ws.root, &flags)?);
         }
         if let Some(target) = target {
             command.args(["--target", target]);

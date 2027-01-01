@@ -2,7 +2,7 @@
 
 use crate::{invalid, query::checked_sheet, unavailable};
 use calc_doc_model::Validation;
-use calc_host::value::GridArea;
+use calc_host::value::{GridArea, SheetId};
 use calc_host::{CellEdit, HostState};
 use calc_skin::grid::Sheet;
 use calc_skin::{Refusal, ValidationAlert, ValidationAllow, ValidationOperator, ValidationRule};
@@ -73,11 +73,11 @@ fn boxed(formula: Option<&str>, list: bool) -> String {
     {
         return inner.replace("\"\"", "\"");
     }
-    if formula.parse::<f64>().is_ok() { formula.to_owned() } else { format!("={formula}") }
+    if formula.parse::<f64>().is_ok() { formula.to_owned() } else { calc_host::validation_formula_shown(formula) }
 }
 
 /// What a box holds as the file's formula.
-fn filed(text: &str, list: bool, what: &str) -> Result<Option<String>, Refusal> {
+fn filed(host: &HostState, sheet: SheetId, text: &str, list: bool, what: &str) -> Result<Option<String>, Refusal> {
     let text = text.trim();
     if text.is_empty() {
         return Ok(None);
@@ -86,7 +86,7 @@ fn filed(text: &str, list: bool, what: &str) -> Result<Option<String>, Refusal> 
         return Err(invalid(format!("{what} takes at most 255 characters.")));
     }
     if let Some(formula) = text.strip_prefix('=') {
-        return Ok(Some(formula.trim().to_owned()));
+        return Ok(Some(host.validation_formula_filed(sheet, formula)));
     }
     if list {
         return Ok(Some(format!("\"{}\"", text.replace('"', "\"\""))));
@@ -151,8 +151,8 @@ pub(crate) fn prepare(host: &HostState, selected: GridArea, rule: &ValidationRul
     let list = rule.allow == ValidationAllow::List;
     let two = rule.operator.takes_two()
         && !matches!(rule.allow, ValidationAllow::AnyValue | ValidationAllow::List | ValidationAllow::Custom);
-    let formula1 = if rule.allow == ValidationAllow::AnyValue { None } else { filed(&rule.first, list, "The first box")? };
-    let formula2 = if two { filed(&rule.second, false, "The second box")? } else { None };
+    let formula1 = if rule.allow == ValidationAllow::AnyValue { None } else { filed(host, sheet, &rule.first, list, "The first box")? };
+    let formula2 = if two { filed(host, sheet, &rule.second, false, "The second box")? } else { None };
     match rule.allow {
         ValidationAllow::AnyValue => {}
         ValidationAllow::List if formula1.is_none() => return Err(invalid("You must enter a Source.")),
