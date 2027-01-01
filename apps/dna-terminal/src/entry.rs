@@ -84,9 +84,14 @@ impl Window {
 
     pub(crate) fn cycle_reference(&self) {
         let Some(draft) = self.draft() else { return };
-        let caret = self.view(|view| view.caret);
-        if let Some((text, _, end)) = cycle_anchors(&draft, caret, caret) {
+        let (caret, pointing) = self.view(|view| (view.caret, view.pointing));
+        // Both ends of a range that was just pointed at, and the cell alone at the caret anywhere else.
+        let pointing = pointing.filter(|pointing| pointing.end == caret);
+        let start = pointing.map_or(caret, |pointing| pointing.start);
+        if let Some((text, _, end)) = cycle_anchors(&draft, start, caret) {
             self.set_draft(text, end);
+            // The next F4 goes on with the same range.
+            self.view(|view| view.pointing = pointing.map(|pointing| Pointing { end, ..pointing }));
         }
     }
 

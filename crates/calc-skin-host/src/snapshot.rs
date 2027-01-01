@@ -1,6 +1,6 @@
 //! Read one set of resolved workbook bindings without interleaving calculation work.
 
-use crate::query::{QueryWork, bound_cell, bound_source, chart_image, show_cell};
+use crate::query::{QueryWork, Shower, bound_cell, bound_source, chart_image};
 use crate::{State, invalid};
 use calc_skin::{
     BindingKind, BindingRead, BindingSample, BindingSnapshot, BindingValue, Budget, Coverage,
@@ -97,7 +97,7 @@ fn read_one(
                 .cells()
                 .first()
                 .ok_or_else(|| invalid("Source missing"))?;
-            Ok(BindingValue::Cell(show_cell(state, cell)))
+            Ok(BindingValue::Cell(Shower::new(state.session().host()).show(cell)))
         }
         BindingKind::Rows { limit } => {
             let source = bound_source(state, bound)?;

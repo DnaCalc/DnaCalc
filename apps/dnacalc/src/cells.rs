@@ -83,7 +83,8 @@ pub(crate) fn get(cli: &Cli) -> Result<(Value, u8), Failure> {
             row
         })
         .collect();
-    Ok((json!({"book": cli.book, "macros": book.macros, "cells": cells}), 0))
+    let refused = cells.iter().any(|cell| cell["provenance"] == "not-modelled");
+    Ok((json!({"book": cli.book, "macros": book.macros, "cells": cells}), u8::from(refused)))
 }
 
 pub(crate) fn set(cli: &Cli) -> Result<(Value, u8), Failure> {
