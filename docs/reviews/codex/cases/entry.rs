@@ -2438,3 +2438,60 @@ fn appended_subtotal() {
     }
     assert_eq!(totals, vec![(9, 9, "=SUBTOTAL(9,B6:B8)".into(), 40.); 4]);
 }
+
+// A table takes over the original filter range, not rows the filter reached below it.
+#[test]
+fn saved_filter_range() {
+    use calc_skin::query::Query;
+    let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut pairs = Vec::new();
+    for last in [3, 2] {
+        let (host, sheet) = blank();
+        let port = connect(&host);
+        let mut commit = edits(&host, &port);
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        commit(vec![
+            put(1, 1, "Site"), put(1, 2, "Birds"), put(1, 4, "=SUBTOTAL(109,B2:B3)"),
+            put(2, 1, "Hill"), put(2, 2, "11"), put(3, 1, "Pine"), put(3, 2, "29"),
+        ]).unwrap();
+        let range = |r| Area(at(1, 1), at(r, 2));
+        commit(vec![Change::Model(ModelChange::ToggleAutoFilter { selected: range(last) })]).unwrap();
+        let read = |h: &SkinHost| {
+            let p = connect(h);
+            let q = query::ColumnEntries { at: at(1, 1), use_validation: true };
+            let choices = query::ColumnEntries::decode(p.ask(q.request(), BUDGET).unwrap()).unwrap().body.filter.unwrap();
+            let rows = query::Geometry::decode(p.ask(query::Geometry { sheet }.request(), BUDGET).unwrap()).unwrap().body.rows;
+            let hidden = rows.into_iter().filter(|row| row.2).map(|row| row.0).collect::<Vec<_>>();
+            let subtotal = h.with_session(SelectionCause::Open, |b| calculated(b, CellKey::new(b.host().sheets()[0].id(), 1, 4).unwrap()));
+            (choices.values, hidden, subtotal)
+        };
+        let both = (vec![("Hill".into(), true), ("Pine".into(), true)], vec![], 40.);
+        let hill = (vec![("Hill".into(), true), ("Pine".into(), false)], vec![3], 11.);
+        assert_eq!(read(&host), both);
+        commit(vec![Change::Model(ModelChange::SetColumnFilter {
+            at: at(1, 1), values: vec!["Hill".into()], blank: false, clear: false,
+        })]).unwrap();
+        let back = reopen_survey(&host);
+        let pair = [&host, &back].map(|h| {
+            assert_eq!(read(h), hill);
+            let p = connect(h);
+            edits(h, &p)(vec![Change::Model(ModelChange::CreateTable {
+                selected: range(3), headers: true, style: None, name: None,
+            })]).unwrap();
+            let table = read(h);
+            assert_eq!(read(&reopen_survey(h)), table);
+            p.run(Operation::Undo).unwrap();
+            while h.advance() {}
+            assert_eq!(read(h), hill);
+            p.run(Operation::Redo).unwrap();
+            while h.advance() {}
+            assert_eq!(read(h), table);
+            table
+        });
+        println!("Filter A1:B{last}, then table A1:B3: live and reopened {pair:?}");
+        assert_eq!(pair[0], if last == 3 { hill } else { both });
+        pairs.push(pair);
+    }
+    for [live, reopened] in pairs { assert_eq!(live, reopened); }
+}
