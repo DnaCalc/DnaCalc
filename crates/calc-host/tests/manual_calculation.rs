@@ -459,6 +459,11 @@ fn an_entry_after_opening_in_manual_is_compared_with_the_saved_values() {
                 assert_eq!(receipt.accepted(), taken, "{at} {text}, calculated: {calculated}: {:?}", receipt.error);
             }
         }
+        // Each cell of an array formula by its own value: E3 allows at most 2.
+        let area = GridArea::new(key(&book, "E3"), key(&book, "E4")).unwrap();
+        for (formula, taken) in [("=A1:A2", false), ("=A2:A3", false), ("=A1:A2/2", true)] {
+            assert_eq!(book.prepare_legacy_array(area, formula).is_ok(), taken, "{formula}, calculated: {calculated}");
+        }
     }
 }
 
