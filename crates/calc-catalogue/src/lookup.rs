@@ -211,6 +211,8 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
     }
     // dc-b1l (Touchstone 2026-11-16, three-d): a 3-D later value is #VALUE! where it is chosen
     // (`=CHOOSE(1,1,Ja:Ma!A1)` 1, `=CHOOSE(2,1,Ja:Ma!A1)` #VALUE!).
+    // A first one is #REF! where the ordinary formula `=@CHOOSE(1,Ja:Ma!A1)` takes one value, and handed on elsewhere:
+    // `=SUM(CHOOSE(1,Ja:Ma!A1))` sums the sheets (16.0.20729, 1 January 2027; the compiler knows the place).
     .with_three_d(super::ThreeD::new(None, None, Some(&[0, 1])).value_arguments(&[2, usize::MAX])),
     // ROW's, COLUMN's and AREAS's reference takes only an operand that may give one
     // (dc-mx3x, both forms): `=ROW(2)`, `=ROW({1,2})`, `=ROW(1+1)`, `=COLUMN(2)` and `=AREAS(2)`

@@ -236,7 +236,7 @@ pub fn edited_text(host: &HostState, at: CellKey, input: Option<&CellInput>) -> 
         calc_func::cell_text(&profile, system, &calc_value::CalcValue::number(number), code).ok()
     };
     let kind = host.number_format(at).map_or(calc_func::EditedNumber::Plain, |code| calc_func::edited_number(code, Some(number)));
-    let text = match kind {
+    let text = |long_time: &str| match kind {
         calc_func::EditedNumber::Plain => None,
         calc_func::EditedNumber::Percent => Some(format!("{}%", digits(number * 100.0))),
         calc_func::EditedNumber::DateTime { .. } if number < 0.0 => None,
@@ -245,7 +245,6 @@ pub fn edited_text(host: &HostState, at: CellKey, input: Option<&CellInput>) -> 
             // To the nearest second, a half second down. Excel keeps the day when the time rounds up to midnight, so 46024.999999 is
             // edited as `2026/01/02  00:00:00`, a day less.
             let seconds = (number.fract() * 86_400.0 - 0.5).ceil() % 86_400.0;
-            let long_time = if host.options().time_leading_zero { "hh:mm:ss" } else { "h:mm:ss AM/PM" };
             let date = || shown(day, &profile.short_date_pattern.to_ascii_lowercase());
             let time = || shown(seconds / 86_400.0, long_time);
             if day == 0.0 && !shows_date {
@@ -259,7 +258,7 @@ pub fn edited_text(host: &HostState, at: CellKey, input: Option<&CellInput>) -> 
     };
     // A region whose dates, percentages or decimals are not read back is edited by the bare number. The day 0 is no
     // date to Excel either, which makes `1900/01/00` a text when it is entered.
-    let day_zero = matches!(kind, calc_func::EditedNumber::DateTime { .. }) && (0.0..1.0).contains(&number);
+    let day_zero = matches!(kind, calc_func::EditedNumber::DateTime { date: true, .. }) && (0.0..1.0).contains(&number);
     let reads_back = |text: &String| {
         let units: Vec<u16> = text.encode_utf16().collect();
         match calc_fml::read_entry_text(&units, &environment) {
@@ -268,7 +267,13 @@ pub fn edited_text(host: &HostState, at: CellKey, input: Option<&CellInput>) -> 
             Err(_) => false,
         }
     };
-    text.filter(reads_back).or_else(|| Some(digits(number)).filter(reads_back)).unwrap_or(plain)
+    // A region that writes its times with 24 hours doesn't read AM and PM: `8.30.00 ap.` is a text in Finland.
+    let long_time = if host.options().time_leading_zero { "hh:mm:ss" } else { "h:mm:ss AM/PM" };
+    text(long_time)
+        .filter(reads_back)
+        .or_else(|| text("h:mm:ss").filter(reads_back))
+        .or_else(|| Some(digits(number)).filter(reads_back))
+        .unwrap_or(plain)
 }
 
 /// The text of the cell `at` in which Find and Replace look: [`edited_text`], and a formula as the formula bar shows it, with

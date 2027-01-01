@@ -3581,6 +3581,18 @@ impl HostSession {
         Ok(self.prepare_entries_from(origin, areas, CellEntry::Literal(input))?.edits)
     }
 
+    /// The formula of the cell `at` with its links, when `text` is what the cell shows for it. Another formula is read
+    /// again, as Excel does, and a Ctrl+Shift+Enter array becomes an ordinary formula.
+    fn held_as_shown(&self, at: CellKey, text: &str) -> Option<CellInput> {
+        let model = self.host.model();
+        let input = model.cell(at).filter(|input| {
+            matches!(input, CellInput::Formula(formula)
+                if !calc_fml::array_form::numbered_books(&format!("={}", formula.text().to_string_lossy())).is_empty())
+        })?;
+        let fixed = model.array_containing(at).is_some_and(|array| array.kind() == calc_doc_model::ArrayKind::Legacy);
+        (!fixed && self.host.shown_formula(at)? == text).then(|| input.clone())
+    }
+
     fn prepare_entries_from(
         &self,
         origin: CellKey,
@@ -3659,6 +3671,10 @@ impl HostSession {
                 let formula = FormulaText::with_form(formula.text().clone(), *form)
                     .expect("entry parser accepted a nonempty formula");
                 (Some(CellInput::Formula(formula)), format)
+            }
+            // A link that the cell shows stays with its file where two files have one name.
+            (Ok((Some(CellInput::Formula(_)), format)), CellEntry::Typed(text)) if self.held_as_shown(origin, text).is_some() => {
+                (self.held_as_shown(origin, text), format)
             }
             (Ok((Some(CellInput::Formula(formula)), format)), CellEntry::Typed(_)) => {
                 let closed = crate::entry::closed(&formula.text().to_string_lossy())

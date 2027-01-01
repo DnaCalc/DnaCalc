@@ -1540,7 +1540,7 @@ impl RecalcWork {
         if !cyclic.is_empty()
             && self.iteration.enabled()
             && self.cyclic.is_empty()
-            && self.admission.scope == CalcScope::Workbook
+            && !matches!(self.admission.scope, CalcScope::Range(_))
             && !cyclic.iter().chain(&below).any(calls)
         {
             self.below.clear();

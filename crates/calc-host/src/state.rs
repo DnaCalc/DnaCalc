@@ -718,10 +718,11 @@ impl HostState {
             .set_callable_bindings(&self.model, self.functions.bindings());
     }
 
-    /// Let the defined names call Excel's information functions, once one of them does.
+    /// Let the defined names call Excel's information functions, once one of them does. They need no macros: only a
+    /// workbook with a project whose macros are off goes without them.
     pub(crate) fn refresh_macro_functions(&mut self) {
         let definitions = self.model.definitions();
-        if self.macros_disabled || self.macro_names_seen.as_ref().is_some_and(|seen| Arc::ptr_eq(seen, definitions)) {
+        if self.macros_disabled && self.has_vba_project() || self.macro_names_seen.as_ref().is_some_and(|seen| Arc::ptr_eq(seen, definitions)) {
             return;
         }
         self.macro_names_seen = Some(Arc::clone(definitions));

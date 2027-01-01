@@ -1554,7 +1554,7 @@ impl<'c> Lowering<'c> {
         let mut three_d: Vec<Option<Vec<Instruction>>> = Vec::with_capacity(argc);
         for (index, argument) in arguments.iter().enumerate() {
             match self
-                .three_d_argument(argument, target, index, argc, !lazy)
+                .three_d_argument(argument, target, index, argc, !lazy, self.form == FormulaForm::Legacy && place == Place::Value)
                 .transpose()?
             {
                 Some(ThreeD::CallIs(code)) => {
@@ -2631,6 +2631,7 @@ impl<'c> Lowering<'c> {
         index: usize,
         argc: usize,
         may_spread: bool,
+        one_value: bool,
     ) -> Option<Result<ThreeD, CompileError>> {
         let span = node.span();
         let (operand, wrapped) = self.span_operand(node)?;
@@ -2638,7 +2639,8 @@ impl<'c> Lowering<'c> {
         if place == calc_func::ThreeDPlace::ValueError {
             return Some(Ok(ThreeD::CallIs(WorksheetErrorCode::Value)));
         }
-        if place == calc_func::ThreeDPlace::ReferenceError {
+        let handed_on = !one_value && target.0.id() == calc_catalogue::lookup::CHOOSE && index == 1;
+        if place == calc_func::ThreeDPlace::ReferenceError && !handed_on {
             return Some(Ok(ThreeD::Arguments(vec![Instruction::Literal(
                 Literal::Error(WorksheetErrorCode::Ref),
             )])));
@@ -2885,9 +2887,15 @@ fn gives_a_value(node: &SyntaxNode) -> bool {
     {
         node = inner;
     }
+    // What fills from a cell is taken whole in an ordinary formula too: `=SUM(B2#*D2#)`, `=TYPE(B2#)` is 64 (Excel
+    // 16.0.20729, engine cases ms-typehash-*).
+    if node.kind() == SyntaxKind::PostfixExpr {
+        return node.text().ends_with('#');
+    }
     node.kind() == SyntaxKind::CallExpr
         && node.tokens().iter().find(|token| !token.kind().is_trivia()).is_some_and(|name| {
-            calc_catalogue::named(&file_function(name.text()).to_ascii_uppercase()).is_some_and(|d| {
+            let name = file_function(name.text()).to_ascii_uppercase();
+            name == "ANCHORARRAY" || calc_catalogue::named(&name).is_some_and(|d| {
                 d.result().may_be_reference_or_callable()
                     && d.result() != calc_catalogue::ResultForm::Unknown
                     && !d.result().is_reference_operand()
