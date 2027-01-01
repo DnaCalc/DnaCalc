@@ -3941,6 +3941,7 @@ fn chooses_guarded(action: &Action) -> bool {
 /// Cases of the page that say what only a browser's page does, by the start of their name, with what the program does.
 const ONLY_IN_A_BROWSER: &[(&str, &str)] = &[
     ("Classic recovers what was committed when the workbook engine stops", "the program calculates itself and has no worker to stop"),
+    ("A second tab keeps its unsaved work", "the program has windows, not tabs, and numbers the journal of each itself"),
     ("The File page: New, Save As", "the program can save to the file, so Save is there"),
     ("File, New and Open put workbooks beside", "the program asks with a box of the system when a workbook closes"),
     ("Agentic takes speech only", "the program says that speech is not tried there yet"),
