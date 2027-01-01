@@ -178,16 +178,6 @@ fn differs(run: StyleRun, under: impl Iterator<Item = StyleRun>) -> bool {
     calc_doc_model::StyleRuns::regions(run.area, under).iter().any(|part| part.format != run.format)
 }
 
-/// The [`FormattedExtent`] of `sheet`.
-pub(crate) fn formatted_extent(
-    model: &ModelRoot,
-    loaded: Option<&LoadedSheet>,
-    edits: &[AxisEdit],
-    sheet: SheetId,
-) -> FormattedExtent {
-    extent_of_formats(model, loaded, edits, sheet, true, true)
-}
-
 /// Where the format of `before`, moved to `moved`, holds: that of a whole column or row goes on to the end of the
 /// worksheet also after rows or columns before it were deleted.
 pub(crate) fn still_whole(before: GridArea, moved: GridArea) -> GridArea {
@@ -197,7 +187,7 @@ pub(crate) fn still_whole(before: GridArea, moved: GridArea) -> GridArea {
 }
 
 /// The [`FormattedExtent`] of `sheet`, in which the formats of whole columns count only with `whole_columns`, and the
-/// heights and hiding of rows only with `heights`.
+/// heights and hiding of rows only with `heights`. Without `filtered` a row that a filter hides counts for nothing.
 pub(crate) fn extent_of_formats(
     model: &ModelRoot,
     loaded: Option<&LoadedSheet>,
@@ -205,6 +195,7 @@ pub(crate) fn extent_of_formats(
     sheet: SheetId,
     whole_columns: bool,
     heights: bool,
+    filtered: bool,
 ) -> FormattedExtent {
     let definitions = model.definitions();
     let runs = &definitions.styles().runs;
@@ -274,7 +265,7 @@ pub(crate) fn extent_of_formats(
     // A height that the row's letters gave it does not count.
     let grown = |format: &calc_doc_model::AxisFormat| format.best_fit() && !format.hidden() && format.outline_level() == 0 && format.collapsed() == 0;
     extent.equal_rows(definitions.axis_layouts().bands(sheet, calc_doc_model::Axis::Rows).filter(|(_, format)| !grown(format)));
-    extent.equal_rows(definitions.hidden_rows(sheet, 1, MAX_ROWS));
+    extent.equal_rows(definitions.hidden_rows(sheet, 1, MAX_ROWS).filter(|(_, why)| filtered || *why == calc_doc_model::RowHidden::Manual));
     extent
 }
 
@@ -780,7 +771,9 @@ impl WorkbookFacts for HostFacts {
         let mut known = self.formatted_rows.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         *known.entry(sheet).or_insert_with(|| {
             let loaded = self.sheet(sheet);
-            let extent = formatted_extent(&self.model, loaded, &self.axis_edits, sheet);
+            // DCOUNT stops at the last row before those that only a filter hides (Excel 16.0.20729, engine cases
+            // ms-fitpaths-df*).
+            let extent = extent_of_formats(&self.model, loaded, &self.axis_edits, sheet, true, true, false);
             let read = loaded.map(LoadedSheet::last_row).filter(|row| *row > 0).and_then(|last| {
                 let edits = self.axis_edits.iter();
                 let mut edits = edits.filter(|edit| edit.sheet() == sheet && edit.axis() == calc_doc_model::Axis::Rows);

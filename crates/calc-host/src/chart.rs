@@ -1603,55 +1603,20 @@ impl HostState {
     }
 
     /// The chart with its formulas as they read now: those of a chart the file holds are moved through the session's row
-    /// and column inserts and deletes.
+    /// and column inserts and deletes since they were written. `followed_edits` says so, and the chart can be put back into
+    /// the model as it is or changed.
     pub fn current_chart<'a>(&self, sheet: SheetId, chart: &'a calc_doc_model::Chart) -> std::borrow::Cow<'a, calc_doc_model::Chart> {
-        if chart.made || self.axis_edits.is_empty() {
+        let edits = chart.followed_edits;
+        if chart.made || edits >= self.axis_edits.len() {
             return std::borrow::Cow::Borrowed(chart);
         }
-        let edits = chart.followed_edits;
         let mut chart = chart.clone();
         // The model's text names the sheets as they are called now, with those added since the file was opened.
         for formula in chart.formulas_mut() {
             *formula = self.moved_reference(self.model(), formula, sheet, edits);
         }
+        chart.followed_edits = self.axis_edits.len();
         std::borrow::Cow::Owned(chart)
-    }
-
-    /// The chart `now`, changed from [`Self::current_chart`] of `held`, as the model holds it: the formulas of a chart of
-    /// the file name the rows and columns of the file, and what shows or saves them moves them again.
-    pub(crate) fn stored_chart(
-        &self, sheet: SheetId, held: &calc_doc_model::Chart, mut now: calc_doc_model::Chart,
-    ) -> Result<calc_doc_model::Chart, String> {
-        if held.made || self.axis_edits.is_empty() {
-            return Ok(now);
-        }
-        let known: Vec<_> = held.formulas().map(|stored| (self.reference_since(held.followed_edits, stored, sheet), stored)).collect();
-        for (place, formula) in now.formulas_mut().enumerate() {
-            let same = known.get(place).into_iter().chain(&known).find(|(current, _)| current == formula);
-            *formula = match same {
-                Some((_, stored)) => (*stored).clone(),
-                None => self.reference_in_file(held, formula, sheet)?,
-            };
-        }
-        Ok(now)
-    }
-
-    /// The reference that [`Self::current_chart`] of `held` reads as `formula`. A cell inserted since the file was opened, or
-    /// since the chart followed its table, has none.
-    pub(crate) fn reference_in_file(&self, held: &calc_doc_model::Chart, formula: &str, sheet: SheetId) -> Result<String, String> {
-        use calc_doc_model::{FormulaRewriter, NameScope, StructuralChange};
-        let mut stored = formula.to_owned();
-        for edit in self.axis_edits.iter().skip(held.followed_edits).rev() {
-            let back = StructuralChange::Axis(crate::history::inverse_axis(edit));
-            if let Some(next) = calc_engine::ReferenceRewriter.name(self.model(), &stored, NameScope::Sheet(sheet), &back) {
-                stored = next;
-            }
-        }
-        if self.reference_since(held.followed_edits, &stored, sheet) == formula {
-            Ok(stored)
-        } else {
-            Err("Save and reopen before a chart of the file shows cells inserted since it was opened (dc-zjsg)".into())
-        }
     }
 
     /// A reference that an object on `sheet` holds, rewritten through the session's row and column inserts and deletes: as
@@ -1995,10 +1960,7 @@ pub(crate) fn moved_sources(
             if lost.is_empty() && !now.formulas().any(|formula| moved(sheet, formula).is_some()) {
                 continue;
             }
-            // The stored text of a chart from the file still means the cells before the rows or columns moved.
-            if !chart.made && !host.axis_edits.is_empty() {
-                return refuse("a chart shows the cells after rows or columns were inserted or deleted; save and reopen first");
-            }
+            *chart = now;
             for formula in chart.formulas_mut() {
                 if let Some(next) = moved(sheet, formula) {
                     *formula = next;
@@ -2180,9 +2142,6 @@ pub(crate) fn prepare_series(
 ) -> Result<Vec<crate::CellEdit>, String> {
     // Reuse the chart target, protection, format and revision checks.
     prepare_properties(host, sheet, revision, part, None, false, None)?;
-    if !host.axis_edits.is_empty() && file_held(host, part) {
-        return Err("Save and reopen before editing chart sources after inserting or deleting rows or columns (dc-zjsg)".into());
-    }
     let mut charts = host.model().definitions().charts(sheet).to_vec();
     let chart = charts
         .iter_mut()
@@ -2198,6 +2157,7 @@ pub(crate) fn prepare_series(
         }
         p.series.remove(i);
     } else {
+        *chart = host.current_chart(sheet, chart).into_owned();
         put_series(host, sheet, chart, plot as usize, series, name, categories, values)?;
     }
     host.loaded()
@@ -4469,7 +4429,7 @@ pub(crate) fn prepare_set_source(
         .ok_or_else(|| fail("The chart no longer exists"))?;
     // What the file holds beside the cells stays, and so does the look of each series.
     if from_file(host, &charts[index]) {
-        let mut changed = charts[index].clone();
+        let mut changed = host.current_chart(sheet, &charts[index]).into_owned();
         if area.cell_count() == 1 && host.model().cell(area.first()).is_none() {
             changed.plots.iter_mut().for_each(|plot| plot.series.clear());
         } else {
@@ -5195,7 +5155,7 @@ pub(crate) fn prepare_series_labels(
     series.show_values = labels.as_ref().map(|_| false);
     series.value_labels_source_linked = false;
     series.labels = labels;
-    *chart = host.stored_chart(sheet, chart, changed)?;
+    *chart = changed;
     host.loaded()
         .check_chart_properties(sheet, chart)
         .map_err(|e| e.to_string())?;

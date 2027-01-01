@@ -1,5 +1,5 @@
 //! Worksheet AutoFilter criteria and the rows excluded by the last explicit application.
-use crate::value::GridArea;
+use crate::value::{CellKey, GridArea};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The `dynamicFilter` periods that read the clock or the calendar.
@@ -107,6 +107,8 @@ impl FilterOperator {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct AutoFilter {
     pub area: GridArea,
+    /// How many rows at the end of `area` came in because the list went on below the range the filter was given.
+    pub taken_in: u32,
     /// Absolute worksheet column numbers, independent of the selected cell.
     pub columns: BTreeMap<u32, FilterCriteria>,
     pub filtered_rows: BTreeSet<u32>,
@@ -126,6 +128,7 @@ impl AutoFilter {
     pub fn new(area: GridArea) -> Self {
         Self {
             area,
+            taken_in: 0,
             columns: BTreeMap::new(),
             filtered_rows: BTreeSet::new(),
             sorted: Vec::new(),
@@ -133,6 +136,13 @@ impl AutoFilter {
             merged_buttons: BTreeSet::new(),
             unsupported: false,
         }
+    }
+
+    /// The range it was given, without the rows that came in from below.
+    pub fn given_area(&self) -> GridArea {
+        let (first, last) = (self.area.first(), self.area.last());
+        let row = last.row().saturating_sub(self.taken_in).max(first.row());
+        CellKey::new(last.sheet(), row, last.column()).and_then(|last| GridArea::new(first, last)).unwrap_or(self.area)
     }
 
     /// Whether it only shows its arrows: no column has a criterion and it hides no row.

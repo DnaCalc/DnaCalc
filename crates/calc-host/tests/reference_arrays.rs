@@ -1090,7 +1090,7 @@ fn indirect_reads_two_dots_as_a_range() {
 }
 
 /// What Excel 16.0.20729 answered to findings of the function fuzzer (docs/reviews/smart-fuzzer/ on branch
-/// codex/smart-fuzzer-findings: group-blank-first, short-time and system-sections).
+/// codex/smart-fuzzer-findings: group-blank-first, group-tied-amounts, short-time and system-sections).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn function_fuzzer_findings_give_excels_answers() {
@@ -1124,6 +1124,10 @@ fn function_fuzzer_findings_give_excels_answers() {
         ("=FILTERXML(\"<x>2024-01-01T12:00</x>\",\"/x\")", "45292.5"),
     ] {
         assert_eq!(enter(at(1, 5), formula), expected, "{formula}");
+    }
+    for line in include_str!("fixtures/group-tied-amounts.tsv").lines().filter(|line| line.starts_with('=')) {
+        let (formula, expected) = line.split_once('\t').expect("a formula and its text");
+        assert_eq!(enter(at(1, 5), formula), format!("{expected:?}"), "{formula}");
     }
     enter(at(1, 5), "=FORMULATEXT(D1)");
     for (formula, expected) in [
