@@ -44,7 +44,7 @@ codex-docs	credit-dates	compare-misses
 codex-docs	date-1904	date-system
 codex-docs	date-receipt	libraries-guides
 codex-docs	december-due	december-due
-codex-docs	deposit-release	reenter-shown
+codex-docs	deposit-release	app-entries
 codex-docs	deposit-steps	lib-preview-steps
 codex-docs	discount-copy	lib-writes
 codex-docs	dispatch-chart	charts-view
@@ -310,8 +310,8 @@ codex-page	close-draft	pages-app-forms
 codex-page	closed-school	pages-app-forms
 codex-page	coach	pages-whatif
 codex-page	deposit-refund	pages-app-forms
-codex-page	depot	reenter-shown
-codex-page	depot-reset	reenter-shown
+codex-page	depot	app-entries
+codex-page	depot-reset	app-entries
 codex-page	desk-pay	range-commands-overwrite
 codex-page	double-booked	pages-board
 codex-page	east-payment	pages-notebook-map
@@ -391,7 +391,7 @@ codex-page	side-delete	pages-board
 codex-page	solar-advice	pages-whatif
 codex-page	stock-limit	paste-transpose-validation
 codex-page	two-prices	pages-whatif
-codex-page	two-quantities	reenter-shown
+codex-page	two-quantities	app-entries
 codex-page	uncharged-sale	pages-app-forms
 codex-page	undated-visit	pages-board
 codex-page	undo-step	pages-notebook-map
