@@ -2667,3 +2667,44 @@ fn pasted_fill_result() {
     assert_eq!(results[0], (true, Some(12.)));
     assert_eq!(results[1], results[0]);
 }
+
+// B1 always contains zero. Leaving it out of the sum must not turn a square into a line.
+#[test]
+fn solver_spill_maximum() {
+    use calc_host::{SolverAim, SolverConstraint, SolverEnd, SolverMethod, SolverMust, SolverRelation, SolverRight, SolverSetUp};
+    let answers = ["=SUM(B1:B3)-A1", "=SUM(B2:B3)-A1"].map(|formula| {
+        let mut book = HostSession::open(
+            Arc::new(MemorySource::new(blank_package())), &Default::default(), Default::default(),
+        ).unwrap();
+        let sheet = book.host().sheets()[0].id();
+        let cell = |col| CellKey::new(sheet, 1, col).unwrap();
+        let (input, output) = (cell(1), cell(3));
+        enter(&mut book, input, "0");
+        enter(&mut book, cell(2), "=SEQUENCE(A1+1,1,0,2)");
+        enter(&mut book, output, formula);
+        let scores = ["0", "1", "2"].map(|count| {
+            enter(&mut book, input, count);
+            assert_eq!(calculated(&book, cell(2)), 0.);
+            calculated(&book, output)
+        });
+        assert_eq!(scores, [0., 1., 4.]);
+        let model = SolverSetUp {
+            sheet, changing: vec![input], objective: Some((output, SolverAim::Maximize)),
+            method: SolverMethod::Linear, not_negative: true, precision: 1e-6, seconds: None,
+            constraints: vec![
+                SolverConstraint { left: vec![input], must: SolverMust::BeWhole },
+                SolverConstraint {
+                    left: vec![input],
+                    must: SolverMust::Compare(SolverRelation::AtMost, SolverRight::Number(2.)),
+                },
+            ],
+        };
+        let answer = book.host().solve(&model, &mut || true).unwrap();
+        println!("{formula}: allowed scores {scores:?}, starting at 4, got {answer:?}");
+        assert_eq!(calculated(&book, output), 4.);
+        (answer.end, SolverEnd::NotLinear(output))
+    });
+    for (got, expected) in answers {
+        assert_eq!(got, expected);
+    }
+}
