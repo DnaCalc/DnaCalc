@@ -8,7 +8,11 @@ Use only codex/findings in DnaCalc. No production edits. Only cases, scripts, ge
 
 ## Resume here
 
-Fetched both branches on January 1 at 13:49, 13:56 and 13:59 UTC. Master 33be52944. [Report](STATUS.md) at 14:01, [look back](METHOD.md) at 09:48. Eleven new faults since resuming, latest confirmed at 13:59, plus one saved spill follow-up and one [question for Excel](excel-questions/linked-trial.md), outside the [register](../findings.tsv). It still lists 148 `reviewer` reports, 146 repaired, one no-fault and one waiting for Excel. This includes follow-ups and questions. Keep these separate from December's historical counts. **Ten repairs checked independently on resumption.** Next: AutoFill with one number and blank cells in 79ea7617f.
+Fetched both branches on January 1 at 14:19 and 14:25 UTC. Master 84d61c75d. [Report](STATUS.md) at 14:01, [look back](METHOD.md) at 09:48. **Twelve new faults since resuming, nine repaired and three still reproducible.** The saved spill follow-up is repaired. Keep the [question for Excel](excel-questions/linked-trial.md) separate. The [register](../findings.tsv) now lists 158 `reviewer` reports, 156 repaired, one no-fault and one waiting for Excel. It includes follow-ups and questions but not the three open January faults. Checked ten earlier repairs on resumption and ten more this round. Next: sparse row and column selections in 34f6e2fd0, then AutoFill with one number and blank cells in 79ea7617f.
+
+- January 1, 14:19 round. [Reapply put Hill first instead of `Plot_x2025_North`](saved-site-code.md) after reopening. The [case](cases/entry.rs#L2956-L2959) changed 29 to 11 on a table and a filtered range on clean isolated 84d61c75d. The cell and sort list started with the same file spelling. Only the list kept `_x005F_` on opening. Choosing the original list again restored 29 in all six affected trials without a rebuild. No browser or live Excel.
+- In 256 trials per build, 48 gave the wrong order on both 33be52944 and 84d61c75d, all after reopening first. The 16 extra failures on the earlier build involved commas. The repair now leaves that sort out. Checked 1,920 pairs of sites and counts, 1,280 formulas and results and all sort conditions in 640 files per build. All 128 pairs of starting files agreed part for part on each build.
+- All ten cases listed as repaired in 1246a0fcc passed. Repeated 80 Goal Seek, 160 Undo, 64 saved spill, 192 Paste Formats, 128 appended subtotal, 192 filter color and 256 table conversion trials. The conversions gave 32 expected refusals in each group of 128, before closing and after reopening. No unexpected results. The duplicate 7 filter, spill exchange, fixed array convergence and SCAN copy controls also passed. [The what-if trial](linked-trial.md) still kept 30 instead of 58 and [the Total Row](matching-averages.md) still gave 12.5 and 13.
 
 - January 1, 13:49 round. [The Total Row gave 12.5 and 13 for identical columns](matching-averages.md) with displayed precision on. The [case](cases/entry.rs#L2899-L2949) passed on 4b7a232a7 and failed on clean isolated 009d0fbfd and 33be52944. In 256 trials per build, the first build kept every format. On each newer build 72 of 128 menu choices lost the format and 12 changed the number. All 128 direct commands worked. Hiding and showing the row restored every format. Checked formulas, inputs, results and formats in 1,536 XLSX files. The file uses `Birds[North]` where the sheet shows `[North]`. No browser or live Excel.
 - The filtered-copy repair in 5a0618f67 reduced 480 wrong readings to zero. Each build ran 160 trials, 5,600 checks in 1,120 states, no refusals. Tested tables and filtered ranges, four visibility patterns, five paste choices, Automatic and Manual after Calculate, Undo, Redo, changing both a relative and an absolute input, and reopening. All except borders kept the formulas in all 24 copies with gaps and left the thick destination border in place. Checked 320 files per build. All 832 files from 33be52944 across both experiments matched 009d0fbfd part for part.
@@ -553,10 +557,10 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in Dna
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | 33be529449944f3c24bd33bb1cffe8d92d48d369 | 33be52944 | 1296 | 484 |
+| DnaCalc | 84d61c75d0b065f43c723d60a860bc4ad854c369 | 84d61c75d | 1308 | 488 |
 | CalcVBA | 5d7083fb84148762dcb0fcd52b08416243b6150e | 5d7083fb8 | 53 | 0 |
 
-Of 1,799 DnaCalc commits, 19 exclusions sit outside both columns. See the completed groups below.
+Of 1,816 DnaCalc commits, 20 exclusions sit outside both columns. See the completed groups below.
 
 ## Work and proof
 
@@ -574,7 +578,9 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 
 ### DnaCalc
 
-557 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only`. These are mechanical checks. Keep both parents separate. January 1 added 226 to the previous 331. In `09dd44037..33be52944`, 73 other merges and 411 of 467 non-merges remain to classify or review. Do not treat a review of one change in a mixed commit as clearing the rest.
+562 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only`. These are mechanical checks. Keep both parents separate. January 1 added 231 to the previous 331. In `09dd44037..84d61c75d`, 73 other merges and 415 of 476 non-merges remain to classify or review. Do not treat a review of one change in a mixed commit as clearing the rest.
+
+- January 1, 14:19: five clean merges, repairs 57c3ed05f, register changes 1246a0fcc and 63fec347e, results 1491438e3 and merge resolutions 482c12cff, 7ad2d2fce and 940910e90. Both register merges kept the repair states. The second shortened the note on shown-implicit. At 940910e90 the summary still had 2,773 workbooks and 298 with failures while the text said 2,776 and 294. At 11da31b5c both agreed on 2,776 and 294. At 84d61c75d both give 2,776 and 293. The original 2,773 pairs of hashes did not change. Verified both hashes for the three additions, with 863 matches and no failures in the published results. No replay. Excluded 2915207f7 (dependency update). Tested the filter and sort changes in 11da31b5c. That mixed commit, 5fb77ca20, 571900ea5 and 34f6e2fd0 remain in the queue.
 
 - January 1, 13:49: two clean merges, register changes dc9b18462 and a1b035a37 and their merge a0cda6161. The register kept the three and ten repair entries and the separate open entry. Compared the browser selection and repetition options in 009d0fbfd with the documented example, without dispatching a workflow. Tested the worksheet copy and Total Row changes in 5a0618f67. Both it and 79ea7617f remain in the queue.
 

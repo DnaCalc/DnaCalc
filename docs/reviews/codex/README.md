@@ -17,8 +17,8 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Editing a Notebook result deletes a formula in an inserted column](notebook-column.md) and saves 3 instead of 28 | DNA Calc 588c3093f |
 | Open | [A PowerShell export writes the values on one sheet and their formats on another](split-table.md), changing an unrelated total from 29 to 46,060 | DNA Calc 588c3093f |
 | Open | [An XLSB total of three prices reopens with just one](saved-rate.md), giving 20 instead of 58 when a sheet and workbook both define `Rate` | DNA Calc 8c25b1dd7 |
-| Open | [Sort by Color moves the heading into the data](color-sort-heading.md) and a sighting into the heading, so one owl counts as zero. It can also sort the column beside the filter | DNA Calc c973b72f8 |
-| Open | [Undo changes a length from 12.25 to 12](undo-length.md) after Clear Contents. The cell looks unchanged and the file saves 48 instead of 49 | DNA Calc e1bc5019f |
+| Repaired [11da31b5c][january] | [Sort by Color moves the heading into the data](color-sort-heading.md) and a sighting into the heading, so one owl counts as zero. It can also sort the column beside the filter | DNA Calc c973b72f8 |
+| Repaired [11da31b5c][january] | [Undo changes a length from 12.25 to 12](undo-length.md) after Clear Contents. The cell looks unchanged and the file saves 48 instead of 49 | DNA Calc e1bc5019f |
 | Open | [A quick filter search sorts the rows and overwrites the heading](filter-keys.md), leaving the subtotal at 29 instead of 12 | DNA Calc 0f184a1ae |
 | Open | [Paste Special with Add replaces 40 with 7](paste-add.md) when the copied formula is a fixed array, saving 7 instead of 47 | DNA Calc b0b87f6fe |
 | Open | [A copied drop-down replaces a formula in the receiving workbook](group-payment.md) when two sheets arrive together, saving 10 instead of 20 | DNA Calc 727c33869 |
@@ -78,13 +78,14 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Repaired [7b845bb04][batch] | [A SUBTOTAL entered under a table can switch columns](subtotal-space.md) and silently sum the wrong amounts | DNA Calc 846a73c0e |
 | Open | [Classic sends a hidden amount to another program](visible-total.md) so the receiving total is 49 instead of 9 | DNA Calc ddf86ae38 |
 | Open | [Copying a SUMIF total into an excluded row gives zero](sumif-copy.md) until Calculate, even in automatic mode | DNA Calc 8016095dc |
-| Open | [Solver calls zero the maximum when the sheet already shows four](solver-spill-maximum.md). A sum over cells a spill can reach later also makes a reachable target look impossible | DNA Calc 4505ac9e8 |
-| Open | [Goal Seek accepts 48 while the sheet still calculates 49](seek-length.md) after a format or worksheet copy. The file keeps 49 | DNA Calc 073e73bef |
+| Repaired [11da31b5c][january] | [Solver calls zero the maximum when the sheet already shows four](solver-spill-maximum.md). A sum over cells a spill can reach later also makes a reachable target look impossible | DNA Calc 4505ac9e8 |
+| Repaired [11da31b5c][january] | [Goal Seek accepts 48 while the sheet still calculates 49](seek-length.md) after a format or worksheet copy. The file keeps 49 | DNA Calc 073e73bef |
 | Open | [A what-if table keeps 30 when its formula gives 58](linked-trial.md) after an edit and Undo in Manual. Paste Values keeps 30 after reopening | DNA Calc 4b7a232a7 |
 | Open | [Identical columns give different averages in the Total Row](matching-averages.md). With displayed precision on, the menu gives 12.5 and 13 and the sheet still says FALSE after reopening | DNA Calc 33be52944 |
-| Open | [Reapply moves an appended subtotal above the observations](appended-subtotal.md), saving 0 instead of 40. Reapplying again hides it | DNA Calc 935730e3e |
-| Open | [Reopening before making a table keeps a sighting hidden](saved-filter-range.md), giving 11 instead of 40. Saving loses the original filter range | DNA Calc 935730e3e |
-| Open | [Reapply reverses a custom sort after reopening](saved-site-order.md) when a site name contains a comma, changing the first count from 29 to 11 | DNA Calc 95af0946d |
+| Open | [Reapply no longer recognizes a site code after reopening](saved-site-code.md). The cell still says `Plot_x2025_North` but the first count changes from 29 to 11 | DNA Calc 84d61c75d |
+| Repaired [11da31b5c][january] | [Reapply moves an appended subtotal above the observations](appended-subtotal.md), saving 0 instead of 40. Reapplying again hides it | DNA Calc 935730e3e |
+| Repaired [11da31b5c][january] | [Reopening before making a table keeps a sighting hidden](saved-filter-range.md), giving 11 instead of 40. Saving loses the original filter range | DNA Calc 935730e3e |
+| Repaired [11da31b5c][january] | [Reapply reverses a custom sort after reopening](saved-site-order.md) when a site name contains a comma, changing the first count from 29 to 11 | DNA Calc 95af0946d |
 | Open | [Classic saves the previous sort column](saved-sort-column.md) when the rows already happen to be in the new order | DNA Calc 2bba8acff |
 | Open | [Reapply leaves 30 above 20 in a table sorted smallest first](reapply-sales.md) even though the saved sort column is right | DNA Calc 2bba8acff |
 | Open | [The same filter on two tables leaves 48 instead of 5](second-filter.md) until the second filter is applied again or calculation is rebuilt | DNA Calc 8404e2875 |
@@ -120,7 +121,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [An IF result jumps from 4 to 12](numeric-condition.md) but its slope reads 7 unless the condition spells out the comparison with zero | DNA Calc 2c1d3a83c |
 | Open | [An error in the first label hides a good What-if range](whatif-label.md) with no warning, even though the worksheet still holds both rows | DNA Calc 8016095dc |
 | Repaired [7b845bb04][batch] | [Undo stops at a combined name removal and sheet visibility change](visibility.md) in a skin client | DNA Calc 30e6bf97d |
-| Open | [Filter by Color refuses a fill from the next row](filter-extra-color.md) even though the arrow offers it and selecting the same row by value works | DNA Calc 935730e3e |
+| Repaired [11da31b5c][january] | [Filter by Color refuses a fill from the next row](filter-extra-color.md) even though the arrow offers it and selecting the same row by value works | DNA Calc 935730e3e |
 | Open | [A macro finds no sort fields in a reopened table](table-sort-key.md) and gets error 1004 when it reapplies the saved sort | DNA Calc 851ef0fbf |
 | Open | [One blank amount stops a PowerShell table export](table-blank.md) even when the same module just imported those rows | DNA Calc 588c3093f |
 | Open | [PowerShell refuses to export a table to Sales!C4](table-address.md) even though both C4 and Sheet1!C4 before the rename work | DNA Calc 588c3093f |
@@ -143,8 +144,8 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [FORMULATEXT adds an @ before TYPE](type-ordinary.md) so an audit counts 20 characters instead of the recorded 19 | DNA Calc 2bba8acff |
 | Repaired [7b845bb04][batch] | [SHEET returns #N/A for an uppercase accented name](sheet-case.md) that resolves as a worksheet reference | DNA Calc 846a73c0e |
 | Open | [A subscriber still calls a stale subtotal of 8 calculated](missed-subtotal.md) after a second Hide in Manual, until Calculate gives 0 | DNA Calc ddf86ae38 |
-| Open | [Pasting a fill leaves a sum marked Calculating](pasted-fill-result.md) in an idle workbook. Save omits the 12 still shown in the cell | DNA Calc ddf70ff07 |
-| Open | [An unrelated edit hides a saved spill range from the grid](saved-spill-range.md) in Manual. Undo leaves it missing while the workbook still reports B2:B3 | DNA Calc 03e377297 |
+| Repaired [11da31b5c][january] | [Pasting a fill leaves a sum marked Calculating](pasted-fill-result.md) in an idle workbook. Save omits the 12 still shown in the cell | DNA Calc ddf70ff07 |
+| Repaired [11da31b5c][january] | [An unrelated edit hides a saved spill range from the grid](saved-spill-range.md) in Manual. Undo leaves it missing while the workbook still reports B2:B3 | DNA Calc 03e377297 |
 | Open | [The workbook says a division by zero rises](undefined-response.md) when a client asks which way a result changes | DNA Calc 851ef0fbf |
 | Open | [The library benchmark edits the wrong worksheet](drive-sheet.md) and reads back the expected amount from that same wrong cell | DNA Calc 2c1d3a83c |
 | Open | [A failed model run passes comparison](failed-rerun.md) when the output folder still holds answers from a previous run | DNA Calc 2c1d3a83c |
@@ -158,6 +159,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Repaired [7b845bb04][batch] | [The fuzzer rejects a valid 33rd recalculation wave](wave-limit.md) even though the spill chain finishes correctly | DNA Calc 96f49e65d |
 
 [batch]: https://github.com/DnaCalc/DnaCalc/commit/7b845bb04f371de796e6b7da8dcb590050d599cc
+[january]: https://github.com/DnaCalc/DnaCalc/commit/11da31b5c7795be03e29b6997f5bdc89b24977bd
 
 ## Follow-ups to recorded differences
 

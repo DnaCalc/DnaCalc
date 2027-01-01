@@ -2326,13 +2326,13 @@ fn filter_wednesday() {
 }
 
 // Reapplying the last sort without editing either row should leave the first sighting first.
-#[test]
-fn saved_site_order() {
+// Test a custom list on both a table and a range with filter arrows.
+fn reapply_sites(sites: &[&str]) {
     use calc_skin::query::Query;
     let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
     let mut differences = Vec::new();
     for table in [true, false] {
-        for site in ["Wood East", "Wood, East"] {
+        for &site in sites {
             let (host, sheet) = blank();
             let port = connect(&host);
             let mut commit = edits(&host, &port);
@@ -2946,4 +2946,14 @@ fn matching_averages() {
     println!("A4 and B4 formats, averages and equality: live {live:?}, reopened {back:?}");
     assert_eq!(back, live);
     assert_eq!(live, (["0".to_owned(), "0".to_owned()], [13., 13.], true));
+}
+
+#[test]
+fn saved_site_order() {
+    reapply_sites(&["Wood East", "Wood, East"]);
+}
+
+#[test]
+fn saved_site_code() {
+    reapply_sites(&["Plot_X2025_North", "Plot_x2025_North"]);
 }
