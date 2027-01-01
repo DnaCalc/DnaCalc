@@ -540,13 +540,14 @@ fn group(
     Ok(groups)
 }
 
-/// Spells the fields of a table's `groups`, which stand beside each other and not in one another, as the first row of
-/// the list with that value does: `East`, `East` and `East` for `East a`, `East b` and `east c` (Excel 16.0.20527,
-/// sheet dch9u_functions of the function captures).
+/// Spells the fields above the last of a table's `groups`, which stand beside each other and not in one another, as the
+/// first row of the list with that value does: `East`, `East` and `East` for `East a`, `East b` and `east c` (Excel
+/// 16.0.20527, sheet dch9u_functions of the function captures). The last field keeps its own row's spelling, as in
+/// [`spell_as_first`] (engine case ms-groupedit-table).
 fn spell_as_first_row(site: &Site<'_>, groups: &mut [Group]) -> Step<()> {
     let mut by_row: Vec<usize> = (0..groups.len()).collect();
     by_row.sort_unstable_by_key(|&at| groups[at].1.first().copied());
-    for level in 0..groups.first().map_or(0, |group| group.0.len()) {
+    for level in 0..groups.first().map_or(0, |group| group.0.len().saturating_sub(1)) {
         let mut spelled: Vec<CalcValue> = Vec::new();
         for &at in &by_row {
             let mut first = None;
